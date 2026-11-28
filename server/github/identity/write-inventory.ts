@@ -90,6 +90,7 @@ export const WRITE_INVENTORY: readonly InventoryEntry[] = [
     worker('rest-create-pull', 'server/maintenance/maintenance.ts', 'all'),
     worker('rest-issue-comment', 'server/maintenance/maintenance.ts', 'all'),
     worker('rest-create-issue', 'server/maintenance/brain/brain-maintenance.ts', 'all'),
+    worker('rest-add-assignees', 'server/maintenance/brain/brain-maintenance.ts', 'all'),
     worker('git-push', 'server/maintenance/brain/brain-maintenance.ts', 'all'),
     worker('rest-create-pull', 'server/maintenance/brain/brain-maintenance.ts', 'all'),
     worker('rest-create-issue', 'server/delivery/repairs/queue-repairs.ts', 'all'),
