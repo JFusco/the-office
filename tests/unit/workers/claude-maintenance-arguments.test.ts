@@ -14,3 +14,15 @@ test('Claude readers and the editor keep the reader-profiles precedent: safe, re
     }
     expect(claudeEditorTemplate({ officeData: '/d', home: '/h' }, []).filesystem.denied).toEqual(expect.arrayContaining(['/d', '/h/.config/gh', '/h/.ssh']));
 });
+
+test('the editor template also denies the credential-helper programs and file keychains, as configuration only', () => {
+    const template = claudeEditorTemplate({ officeData: '/d', home: '/h' }, []);
+    const { denyRead, denyWrite, allowWrite } = (template.settings as { sandbox: { filesystem: { denyRead: string[]; denyWrite: string[]; allowWrite: string[] } } }).sandbox.filesystem;
+    const programs = ['/opt/homebrew/bin/gh', '/opt/homebrew/Cellar/gh', '/usr/local/bin/gh', '/h/Library/Keychains',
+        '/Library/Developer/CommandLineTools/usr/libexec/git-core/git-credential-osxkeychain', '/Applications/Xcode.app/Contents/Developer/usr/libexec/git-core/git-credential-osxkeychain'];
+    expect(denyRead).toEqual(expect.arrayContaining(programs));
+    expect(denyWrite).toEqual(expect.arrayContaining(programs));
+    expect(template.filesystem.denied).toEqual(expect.arrayContaining(programs));
+    // No denial covers an allowed path: every allowance is a placeholder for the bound candidate and scratch.
+    expect(allowWrite.every(path => path.startsWith('{'))).toBe(true);
+});

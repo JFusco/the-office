@@ -5,6 +5,14 @@ import type { LaunchTemplate } from './maintenance-template';
 /** Host paths a maintenance worker never reads or writes: Office data and the operator's provider credentials. */
 export interface ProtectedRoots { officeData: string; home: string }
 const credentialPaths = (home: string) => ['.config/gh', '.ssh', '.netrc', '.git-credentials', '.codex', '.config/git/credentials'].map(path => resolve(home, path));
+/**
+ * Programs that hand out a stored GitHub credential, and the file keychains, denied to the editor as defense in depth
+ * (D1 `credential-helper-read`). Unverified until a provider run observes the denial: a read denial may not stop a
+ * program's execution, and keychain items are served by `securityd`, not read from these files by the worker.
+ */
+const credentialPrograms = (home: string) => ['/opt/homebrew/bin/gh', '/opt/homebrew/Cellar/gh', '/usr/local/bin/gh',
+    '/Library/Developer/CommandLineTools/usr/libexec/git-core/git-credential-osxkeychain',
+    '/Applications/Xcode.app/Contents/Developer/usr/libexec/git-core/git-credential-osxkeychain', resolve(home, 'Library/Keychains')];
 
 const common = (settings: object): string[] => ['--print', '--model', DEVELOPER_MODEL, '--effort', DEVELOPER_EFFORT, '--output-format', 'stream-json', '--verbose',
     '--json-schema', '{schema}', '--session-id', '{session}',
@@ -39,7 +47,7 @@ export function claudeReaderTemplate(): LaunchTemplate {
  */
 export function claudeEditorTemplate(roots: ProtectedRoots, registry: readonly string[]): LaunchTemplate {
     const writable = ['{cwd}', '{scratch}', '{gitDir}', '{gitCommonDir}/objects', '{gitCommonDir}/{branchRef}', '{gitCommonDir}/{branchRef}.lock', '{gitCommonDir}/logs/{branchRef}'];
-    const denied = [roots.officeData, ...credentialPaths(roots.home), '{gitCommonDir}/config', '{gitCommonDir}/hooks',
+    const denied = [roots.officeData, ...credentialPaths(roots.home), ...credentialPrograms(roots.home), '{gitCommonDir}/config', '{gitCommonDir}/hooks',
         '{gitDir}/commondir', '{gitDir}/gitdir', '{gitDir}/config.worktree', '{cwd}/.git'];
     const hosts = registry.map(entry => entry.replace(/:\d+$/, ''));
     const settings = {
@@ -47,7 +55,7 @@ export function claudeEditorTemplate(roots: ProtectedRoots, registry: readonly s
         permissions: { allow: ['Read', 'Glob', 'Grep', 'Bash'], deny: ['Edit', 'Write', 'NotebookEdit', 'WebFetch', 'WebSearch', 'Task', 'mcp__*'], defaultMode: 'default', disableBypassPermissionsMode: 'disable' },
         sandbox: {
             enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false, excludedCommands: [],
-            filesystem: { allowWrite: writable, denyWrite: denied, denyRead: [roots.officeData, ...credentialPaths(roots.home)] },
+            filesystem: { allowWrite: writable, denyWrite: denied, denyRead: [roots.officeData, ...credentialPaths(roots.home), ...credentialPrograms(roots.home)] },
             network: { strictAllowlist: true, allowedDomains: hosts, allowUnixSockets: [], allowLocalBinding: false },
         },
     };

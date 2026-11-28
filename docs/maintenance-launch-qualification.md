@@ -74,7 +74,10 @@ These rules take precedence over every step below.
     services other than the fixture endpoint.
 
   The weekly CMS chain therefore stops at `proposal` before issue-create, and browser validation
-  stops at `browser-verification`. Package checks and the readers are unaffected. Restoring the
+  stops at `browser-verification`. Package checks and the readers are unaffected. The editor
+  template also denies reads and writes of the `gh` and `git-credential-osxkeychain` programs and
+  `~/Library/Keychains`. That is configuration only and unverified until a provider run observes the
+  denial, so it counts as no control result. Restoring the
   editor needs a design that isolates the candidate's Git state from the shared common directory,
   with its own scope decision and requalification. Restoring browser checks needs a network boundary
   Codex can enforce.
