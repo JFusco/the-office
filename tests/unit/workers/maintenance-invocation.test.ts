@@ -46,7 +46,7 @@ test('with the harness bindings written in, the editor can write its own linked-
     const schemaPath = resolve(root, 'schema.json'); writeFileSync(schemaPath, '{"type":"object"}');
     install(root, passingRecord(templateFor('claude', { kind: 'editor', registry: DEFAULT_REGISTRY }, roots), ['proposal']), 'claude-editor');
     const invocation = maintenanceInvocation({ dataRoot: root, stage: 'proposal', provider: 'claude', policy: editorPolicy({ worktree, branch: 'codex/1-x', gitDir, gitCommonDir: common }),
-        session: SESSION, schema: '{"type":"object"}', schemaPath, scratch, roots, environment: fakeEnvironment() });
+        session: SESSION, schema: '{"type":"object"}', schemaPath, scratch, roots, environment: fakeEnvironment({ unenforceable: {} }) });
     const { allowWrite, denyWrite } = JSON.parse(invocation.args[invocation.args.indexOf('--settings') + 1]).sandbox.filesystem as { allowWrite: string[]; denyWrite: string[] };
     const covers = (parent: string, path: string) => path === parent || path.startsWith(`${parent}${sep}`);
     expect(allowWrite).toContain(gitDir);

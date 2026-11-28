@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { REQUIRED_CONTROLS, type ControlRequirement } from './qualification/required-controls';
+import { unenforceableRefusal } from './qualification/unenforceable-policies';
 import type { LaunchTemplate } from './maintenance-template';
 
 /**
@@ -107,6 +108,8 @@ export interface QualificationEnvironment {
     realpath: (path: string) => string;
     sha256: (path: string) => string | null;
     read: (path: string) => string | null;
+    /** Tests only: the unenforceable policies to apply instead of `UNENFORCEABLE_POLICIES`. Production never sets it. */
+    unenforceable?: Readonly<Record<string, string>>;
 }
 const fileDigest = (path: string): string | null => {
     try { return createHash('sha256').update(readFileSync(path)).digest('hex'); }
@@ -229,6 +232,9 @@ function bindingMismatch(check: LaunchCheck, environment: QualificationEnvironme
  */
 export function assertQualifiedLaunch(check: LaunchCheck, environment: QualificationEnvironment = HOST_ENVIRONMENT): QualifiedLaunch {
     const refuse = (mismatch: string): never => { throw new LaunchQualificationRefusal(check.stage, check.policy, mismatch); };
+    // A policy this build cannot enforce is refused before its record is read: an installed record never admits it.
+    const blocked = unenforceableRefusal(check.policy, environment.unenforceable);
+    if (blocked) refuse(blocked);
     const found = readQualification(check.dataRoot, check.policy, environment);
     if ('missing' in found) return refuse(found.missing);
     const { record } = found;
@@ -252,6 +258,8 @@ export function assertQualifiedLaunch(check: LaunchCheck, environment: Qualifica
  */
 export function policiesQualified(dataRoot: string, needs: readonly { policy: string; stage: string }[], environment: QualificationEnvironment = HOST_ENVIRONMENT): LaunchQualificationRefusal | undefined {
     for (const need of needs) {
+        const blocked = unenforceableRefusal(need.policy, environment.unenforceable);
+        if (blocked) return new LaunchQualificationRefusal(need.stage, need.policy, blocked);
         const found = readQualification(dataRoot, need.policy, environment);
         if ('missing' in found) return new LaunchQualificationRefusal(need.stage, need.policy, found.missing);
         const host = hostMismatch(found.record, need.policy, need.stage, environment);

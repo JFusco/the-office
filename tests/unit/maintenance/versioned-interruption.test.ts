@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { cleanupFakes } from './publication/support/fake-maintenance-github';
-import { OPEN_LINT, weeklyFixture } from './support/weekly-fixture';
+import { OPEN_LINT, weeklyFixture, RESTORE_REFUSED } from './support/weekly-fixture';
 afterEach(cleanupFakes);
 vi.mock('../../../server/delivery/publication/release-marker-check', async importOriginal => ({ ...await importOriginal<object>(), releaseMarkerApplies: () => false }));
 
@@ -17,7 +17,7 @@ test.each([
     ['after the draft was created and its response lost', 5, 'pr-create'],
     ['after the link comment was posted and its response lost', 5, 'comment'],
 ] as const)('a run interrupted %s reloads unchanged, never resumes by itself, and settles by read-back with no write', async (_phase, claims, fault) => {
-    const w = weeklyFixture({ onDisk: true, project: 'fixture', lint: OPEN_LINT });
+    const w = weeklyFixture({ onDisk: true, project: 'fixture', lint: OPEN_LINT, unenforceable: RESTORE_REFUSED });
     await w.drive('weekly', claims - 1);
     if (fault) w.f.state.faults[fault] = 'lost';
     await w.drive('weekly', 1);
@@ -46,7 +46,7 @@ test.each([
     ['issue-create', 'before'], ['issue-create', 'after'], ['push', 'before'], ['push', 'after'],
     ['pr-create', 'before'], ['pr-create', 'after'], ['comment', 'before'], ['comment', 'after'],
 ] as const)('a crash at the %s send (%s the provider applied it) reopens a working run with its Effect dispatching; startup sends nothing and only an observed write settles', async (op, when) => {
-    const w = weeklyFixture({ onDisk: true, project: 'fixture', lint: OPEN_LINT });
+    const w = weeklyFixture({ onDisk: true, project: 'fixture', lint: OPEN_LINT, unenforceable: RESTORE_REFUSED });
     w.f.state.crashAt = { op, when };
     await expect(w.drive()).rejects.toThrow();
     expect(w.f.state.crashed).toBe(true);

@@ -2,7 +2,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { cleanupFakes, HEAD } from './publication/support/fake-maintenance-github';
-import { OPEN_LINT, weeklyFixture } from './support/weekly-fixture';
+import { OPEN_LINT, weeklyFixture, RESTORE_REFUSED } from './support/weekly-fixture';
 import { install, passingRecord } from '../workers/qualification/support';
 import { policyTemplate } from '../../../server/workers/qualification/policy-templates';
 import { runEffects } from '../../../server/maintenance/publication/reconcile-publication';
@@ -14,7 +14,7 @@ afterEach(cleanupFakes);
 vi.mock('../../../server/delivery/publication/release-marker-check', async importOriginal => ({ ...await importOriginal<object>(), releaseMarkerApplies: () => false }));
 
 /** The publication sequence past the CMS hold and the draft lint refusal: a non-CMS project with the lint gate opened by the test. */
-const publishing = (options: Parameters<typeof weeklyFixture>[0] = {}) => weeklyFixture({ project: 'fixture', lint: OPEN_LINT, ...options });
+const publishing = (options: Parameters<typeof weeklyFixture>[0] = {}) => weeklyFixture({ project: 'fixture', lint: OPEN_LINT, unenforceable: RESTORE_REFUSED, ...options });
 
 test('a weekly run files its issue, prepares the candidate, retains evidence and publishes its draft through Effects, each once', async () => {
     const w = publishing(), f = w.f;
@@ -46,6 +46,15 @@ test('an unqualified chain stops before the issue with an authority stop, writes
     expect(w.f.state.writes).toEqual([]);
     expect((await w.reconcile()).status).toBe('reconciled');
     expect(w.f.state.writes).toEqual([]);
+});
+
+test('with every record installed, the production build refuses the shared-Git editor: the chain stops before issue-create and no editor starts', async () => {
+    const w = weeklyFixture({ project: 'fixture', lint: OPEN_LINT });
+    await w.drive();
+    expect(w.runOf()).toMatchObject({ status: 'blocked', stop: { kind: 'authority', qualification: { stage: 'proposal', qualification: 'claude-editor', mismatch: expect.stringMatching(/^unenforceable: /) } } });
+    expect(w.roles.filter(role => role.startsWith('developer:proposal:'))).toEqual([]);
+    expect(w.f.state.writes).toEqual([]);
+    expect(w.f.store.db.prepare('SELECT COUNT(*) AS n FROM effects').get()).toEqual({ n: 0 });
 });
 
 test('separate developer, lead, QA and draft assignments run under their own policies; QA evidence is retained and gates the draft', async () => {
@@ -94,7 +103,7 @@ test('an installed editor record whose host, binary and controls match but whose
 });
 
 test.each(['cms-field-vocabulary', 'fixture'] as const)('on %s, installed worker records alone do not open the draft lint: the chain stops with a typed lint stop, no candidate script runs and saved steps stay as they were', async project => {
-    const w = weeklyFixture({ project, lintScript: true });
+    const w = weeklyFixture({ project, lintScript: true, unenforceable: RESTORE_REFUSED });
     await w.drive('weekly', 2);
     const steps = JSON.stringify(w.runOf().steps);
     await w.drive();
@@ -109,7 +118,7 @@ test.each(['cms-field-vocabulary', 'fixture'] as const)('on %s, installed worker
 });
 
 test('a resume from saved draft content stops at the lint refusal before any binding, candidate script or write', async () => {
-    const w = weeklyFixture({ project: 'fixture', lint: OPEN_LINT, lintScript: true });
+    const w = weeklyFixture({ project: 'fixture', lint: OPEN_LINT, lintScript: true, unenforceable: RESTORE_REFUSED });
     await w.drive('weekly', 4);
     expect(w.runOf().steps.map(step => step.stage)).toEqual(['follow-up', 'vendor-review', 'proposal', 'draft-pr']);
     // The draft content is saved and unpublished; the lint gate is the production one from here on.
@@ -127,7 +136,7 @@ test('a resume from saved draft content stops at the lint refusal before any bin
 });
 
 test('a CMS run whose lint passes still sends no push: the CMS hold stops it before marker admission, intent or dispatch', async () => {
-    const w = weeklyFixture({ lint: OPEN_LINT });
+    const w = weeklyFixture({ lint: OPEN_LINT, unenforceable: RESTORE_REFUSED });
     await w.drive();
     const run = w.runOf();
     expect(run).toMatchObject({ status: 'blocked', stop: { kind: 'authority' } });

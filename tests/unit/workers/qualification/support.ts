@@ -8,9 +8,14 @@ import type { LaunchTemplate } from '../../../../server/workers/maintenance-temp
 export const HOST = { hostname: 'office-mac', platform: 'darwin', arch: 'arm64', release: '24.3.0' };
 export const DIGEST = 'f'.repeat(64);
 
-/** A host that reports the pinned executables installed with a fixed digest; nothing is read from the real machine. */
-export function fakeEnvironment(overrides: Partial<{ realpath: string; sha256: string; managed: string | null; host: typeof HOST }> = {}): QualificationEnvironment {
+/**
+ * A host that reports the pinned executables installed with a fixed digest; nothing is read from the real machine.
+ * `unenforceable: {}` admits the policies this build refuses (`unenforceable-policies.ts`), only to exercise what
+ * the stages after them would do once an enforcing design restores them.
+ */
+export function fakeEnvironment(overrides: Partial<{ realpath: string; sha256: string; managed: string | null; host: typeof HOST; unenforceable: Readonly<Record<string, string>> }> = {}): QualificationEnvironment {
     return {
+        ...(overrides.unenforceable ? { unenforceable: overrides.unenforceable } : {}),
         host: () => overrides.host ?? HOST,
         realpath: path => overrides.realpath ?? path,
         sha256: path => (MANAGED_CONFIGURATION.claude as readonly string[]).includes(path) || (MANAGED_CONFIGURATION.codex as readonly string[]).includes(path) ? (overrides.managed ?? null) : overrides.sha256 ?? DIGEST,

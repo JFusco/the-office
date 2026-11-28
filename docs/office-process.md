@@ -509,7 +509,9 @@ with read-back, and records what it published and for which head (`server/mainte
   beside the historical `workerProfile` mapping: Claude readers (`proposal-issue`, `proposal-plan`,
   `draft-pr`), the Claude editor (`proposal`, Bash only, in its worktree, sandboxed), Codex readers
   (`vendor-review`, `proposal-plan-review`, `proposal-review`, Brain `maintenance-blocker`) and Codex
-  checks (`package-verification`, `browser-verification`). Each assignment is built from the stage
+  checks (`package-verification`, `browser-verification`). The shared-Git Claude editor and Codex
+  browser checks are refused before any spawn as unenforceable, whatever record is installed
+  (`unenforceable-policies.ts`; see `docs/maintenance-launch-qualification.md`). Each assignment is built from the stage
   contract and harness-read evidence (`versioned-assignment.ts`): the vendor scan artifacts the harness
   downloaded and the registered sources (`vendor-packet.ts`), ownership, holds, issues, PRs and board
   state; the vendor packet keeps looking for the latest full scan past its eight daily observations and states

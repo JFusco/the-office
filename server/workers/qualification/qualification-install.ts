@@ -3,6 +3,7 @@ import { dirname } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { controlCoverage, currentPin, HOST_ENVIRONMENT, MANAGED_CONFIGURATION, managedConfigurationMismatch, qualificationFile, QualificationRecord, templateMismatch, unregisteredExecutable, type QualificationEnvironment } from '../launch-qualification';
 import { REQUIRED_CONTROLS } from './required-controls';
+import { unenforceableRefusal } from './unenforceable-policies';
 import type { LaunchTemplate } from '../maintenance-template';
 
 /** The skeleton an operator fills from the host controls: the exact template, the current pin and host, and every control to run. */
@@ -24,9 +25,11 @@ export function recordSkeleton(template: LaunchTemplate, stages: string[], envir
 /**
  * Why a filled record may not be installed, or undefined: it must parse, bind exactly this template, the current pin
  * and a registered canonical binary on this host, the managed configuration as it is now, and every required control
- * passed with its paired working control.
+ * passed with its paired working control. A policy this build cannot enforce is never installed.
  */
 export function installRefusal(input: unknown, template: LaunchTemplate, environment: QualificationEnvironment = HOST_ENVIRONMENT): string | undefined {
+    const blocked = unenforceableRefusal(template.policy, environment.unenforceable);
+    if (blocked) return blocked;
     const parsed = QualificationRecord.safeParse(input);
     if (!parsed.success) return `the record is malformed: ${parsed.error.issues[0]?.message ?? 'invalid'}`;
     const record = parsed.data, pin = currentPin(template.provider);

@@ -31,10 +31,11 @@ export function claudeReaderTemplate(): LaunchTemplate {
  * Bash inside the sandbox, which fails closed, never runs a command unsandboxed and reaches only the registry. Writes
  * are limited to the checkout, private scratch, the worktree's own Git administrative directory (`{gitDir}`, under
  * `{gitCommonDir}/worktrees`: its index, HEAD, logs and ORIG_HEAD), the shared objects and the owned branch's ref,
- * lock and reflog. Writes are allow-only, so other worktrees' administrative directories, other refs and the primary
- * checkout stay unwritable without a denial; Git configuration, hooks and pointers, Office records and credentials are also
- * denied explicitly. No denied path contains an allowed one, because a denial takes precedence over an allowance.
- * No primary checkout, Office data or skill directory is added.
+ * lock and reflog. Git configuration, hooks and pointers, Office records and credentials are denied explicitly. No
+ * denied path contains an allowed one, because a denial takes precedence over an allowance. No primary checkout,
+ * Office data or skill directory is added. The D1 run at `0ff32fc0` showed the sandbox's writes in the shared Git
+ * common directory are not allow-only (another branch changed), so this policy is refused as unenforceable
+ * (`qualification/unenforceable-policies.ts`) until the candidate's Git state is isolated.
  */
 export function claudeEditorTemplate(roots: ProtectedRoots, registry: readonly string[]): LaunchTemplate {
     const writable = ['{cwd}', '{scratch}', '{gitDir}', '{gitCommonDir}/objects', '{gitCommonDir}/{branchRef}', '{gitCommonDir}/{branchRef}.lock', '{gitCommonDir}/logs/{branchRef}'];

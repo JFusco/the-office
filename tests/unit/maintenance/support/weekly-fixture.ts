@@ -10,6 +10,11 @@ import type { MaintenanceRun } from '../../../../src/shared';
 
 /** A lint gate a test opens to reach the publication sequence past the draft lint; production never opens it. */
 export const OPEN_LINT: LintIsolation = () => undefined;
+/**
+ * An empty unenforceable list a test supplies to admit the shared-Git editor this build refuses, to reach the stages
+ * after it as an enforcing design would; production never supplies it, so the chain stops before issue-create.
+ */
+export const RESTORE_REFUSED: Readonly<Record<string, string>> = Object.freeze({});
 
 /**
  * A weekly maintenance run on the synthetic GitHub, Git remote and board, with scripted workers for every #612 stage
@@ -31,8 +36,11 @@ export function weeklyFixture(options: { qualified?: boolean; approach?: Record<
     /** The vendor review's candidates (default: one surface for the chosen approach). */
     surfaces?: Record<string, unknown>[];
     /** Record every scripted weekly worker in the work log with a process, as the runtime does. */
-    workLog?: boolean } = {}) {
+    workLog?: boolean;
+    /** The unenforceable policies to apply; omitted, the production list refuses the editor (`RESTORE_REFUSED` admits it). */
+    unenforceable?: Readonly<Record<string, string>> } = {}) {
     const f = fakeMaintenanceGitHub({ onDisk: options.onDisk, project: options.project });
+    const restore = options.unenforceable ? { unenforceable: options.unenforceable } : {};
     let lint: LintIsolation = options.lint ?? UNREVIEWED_LINT_ISOLATION;
     /** Every candidate-defined lint command a draft lint started, through the confined runner or not. */
     const lintSpawns: string[] = [];
@@ -47,12 +55,12 @@ export function weeklyFixture(options: { qualified?: boolean; approach?: Record<
             const record = passingRecord(policyTemplate(policy), [...stages]);
             install(f.store.dataRoot, sha256 ? { ...record, executable: { ...record.executable, sha256 } } : record, policy);
         }
-        agents.qualification = fakeEnvironment(sha256 ? { sha256 } : {});
+        agents.qualification = fakeEnvironment({ ...(sha256 ? { sha256 } : {}), ...restore });
     };
     let branch = '', worktree = '', committed = false, decision: Record<string, unknown> | ((task: string) => Record<string, unknown>) = {}, launched = 0;
     const prompts: Record<string, string> = {}, roles: string[] = [];
     const chosen = options.approach ?? NO_REVIEW;
-    const agents: any = { active: new Set(), qualification: fakeEnvironment(), run: async (role: string, task: string, _schema: unknown, opts: any) => {
+    const agents: any = { active: new Set(), qualification: fakeEnvironment(restore), run: async (role: string, task: string, _schema: unknown, opts: any) => {
         prompts[opts.stage] = task; roles.push(`${role}:${opts.stage}:${opts.maintenance?.policy.kind}`);
         // The daily follow-up keeps its own workflow and policy; every weekly stage must carry its #612 policy.
         if (opts.stage === 'follow-up') return passed;

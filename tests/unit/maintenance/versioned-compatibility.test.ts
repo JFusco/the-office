@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { cleanupFakes, HEAD } from './publication/support/fake-maintenance-github';
 import { fakeEnvironment } from '../workers/qualification/support';
-import { identity, NO_REVIEW, OPEN_LINT, passed, surface, weeklyFixture } from './support/weekly-fixture';
+import { identity, NO_REVIEW, OPEN_LINT, passed, surface, weeklyFixture, RESTORE_REFUSED } from './support/weekly-fixture';
 afterEach(cleanupFakes);
 vi.mock('../../../server/delivery/publication/release-marker-check', async importOriginal => ({ ...await importOriginal<object>(), releaseMarkerApplies: () => false }));
 
@@ -14,7 +14,7 @@ function legacyRun(options: Parameters<typeof weeklyFixture>[0] = {}) {
         { role: 'pm', stage: 'follow-up', at: '2026-11-21T20:01:00Z', result: passed },
         { role: 'pm', stage: 'vendor-review', at: '2026-11-21T20:02:00Z', result: { ...passed, candidates: [surface(NO_REVIEW)] } },
     ] as any[];
-    const w = weeklyFixture({ steps, ...options });
+    const w = weeklyFixture({ steps, unenforceable: RESTORE_REFUSED, ...options });
     const legacy = w.f.addIssue({ title: '[Bug] Restore x', body: 'contentstack-docs https://example.test/docs#fields: field x added (contentstack)', assignees: [] });
     w.candidate(w.expected(), branch, true);
     const checks = resolve(w.f.store.dataRoot, 'runs', 'weekly', 'legacy-checks.txt');
@@ -68,7 +68,7 @@ test('a later run that finds the legacy candidate stops with its evidence; after
 });
 
 test('a later run that finds an earlier #612 run\'s unpublished candidate stops naming that run; after its removal the issue is reused, never re-filed', async () => {
-    const w = weeklyFixture({ project: 'fixture', lint: OPEN_LINT }), f = w.f;
+    const w = weeklyFixture({ project: 'fixture', lint: OPEN_LINT, unenforceable: RESTORE_REFUSED }), f = w.f;
     await w.drive('weekly', 4);
     expect(w.runOf().steps.map(step => step.stage)).toEqual(['follow-up', 'vendor-review', 'proposal', 'draft-pr']);
     // The provider changes before the draft is published: the publication refuses with an authority stop.
@@ -98,7 +98,7 @@ function atProposal(options: Parameters<typeof weeklyFixture>[0] = {}) {
         { role: 'pm', stage: 'follow-up', at: '2026-11-21T20:01:00Z', result: passed },
         { role: 'pm', stage: 'vendor-review', at: '2026-11-21T20:02:00Z', result: { ...passed, candidates: [surface(NO_REVIEW)] } },
     ] as any[];
-    return weeklyFixture({ steps, project: 'fixture', lint: OPEN_LINT, ...options });
+    return weeklyFixture({ steps, project: 'fixture', lint: OPEN_LINT, unenforceable: RESTORE_REFUSED, ...options });
 }
 const spawned = (stage: string, startedAt: string) => ({ id: `old-${stage}`, requestId: 'weekly', stage, processId: 4242, startedAt, endedAt: '', status: 'interrupted', provider: 'claude', role: 'developer' }) as any;
 
@@ -137,7 +137,7 @@ test('a saved issue decision with no ambiguous editor attempt continues once', a
 test('a candidate left to delivery after its saved issue decision neither stops the next candidate nor takes its later steps on replay', async () => {
     const other = { source: 'contentstack-docs', locator: 'https://example.test/docs#types', change: 'field y removed', profile: 'contentstack' };
     const second = { issue: 0, worktree: '', branch: '', head: '', summary: `${other.source} ${other.locator}: ${other.change} (${other.profile})`, approach: NO_REVIEW };
-    const w = weeklyFixture({ project: 'fixture', lint: OPEN_LINT, onDisk: true, workLog: true, surfaces: [surface(NO_REVIEW), second] }), f = w.f;
+    const w = weeklyFixture({ project: 'fixture', lint: OPEN_LINT, unenforceable: RESTORE_REFUSED, onDisk: true, workLog: true, surfaces: [surface(NO_REVIEW), second] }), f = w.f;
     // The first surface's issue exists and a delivery job owns it; the second surface is new.
     const owned = f.addIssue({ title: '[Bug] Restore x', body: surface().summary, assignees: ['JFusco'] });
     f.store.state.coordination!.jobs = [{ id: 'job-owned', key: `GH-${owned.number}`, status: 'working', stage: 'implement' } as any];

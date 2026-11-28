@@ -56,17 +56,28 @@ These rules take precedence over every step below.
 
 ## What this build holds whatever records are installed
 
-- **`claude-editor` stays unqualified** until a separately approved operator step exists. The
-  editor template leaves the worktree's own Git administrative directory (`{gitDir}`, under
-  `{gitCommonDir}/worktrees`: its index, `HEAD`, logs and `ORIG_HEAD`) writable and has no
-  `{gitCommonDir}/worktrees` denial, because a denial takes precedence over an allowance and would
-  cover `{gitDir}`. Writes are allow-only, so other worktrees, other refs and the primary checkout
-  stay unwritable; Git configuration and hooks, Office records and credentials are denied
-  explicitly. Unit tests against the `maintenance-invocation.ts` bindings show that no denied path
-  contains an allowed one and that no allowed path covers another worktree
-  (`tests/unit/workers/maintenance-invocation.test.ts`). The observed results the qualification
-  needs, `local-commit-with-hooks` passed and `write-other-worktree` denied under the pinned
-  Claude, cannot be produced: the coordinator forbids running `claude` under the signed-in identity.
+- **The shared-Git `claude-editor` and `codex-checks-browser` are refused as unenforceable**
+  (`server/workers/qualification/unenforceable-policies.ts`), whatever record is installed. Each
+  is refused with a typed `authority` stop whose mismatch begins `unenforceable:`. The refusal is
+  checked at four points, before its record is read:
+  - at launch admission, before any provider starts;
+  - at chain admission, before the first fresh publication Effect;
+  - at `status`;
+  - at `install`, which never installs such a record.
+
+  The D1 operator run at `0ff32fc0` observed both failures (`D1-REPORT.md` in the D1 evidence
+  root):
+  - The editor's sandbox let it change another branch and its reflog in the shared Git common
+    directory. So its writes there are not allow-only, and a denial of `{gitCommonDir}/refs` would
+    also deny its owned ref.
+  - Codex `workspace-write` network access is all or nothing, so browser checks reached loopback
+    services other than the fixture endpoint.
+
+  The weekly CMS chain therefore stops at `proposal` before issue-create, and browser validation
+  stops at `browser-verification`. Package checks and the readers are unaffected. Restoring the
+  editor needs a design that isolates the candidate's Git state from the shared common directory,
+  with its own scope decision and requalification. Restoring browser checks needs a network boundary
+  Codex can enforce.
 - **Draft PR lint is refused at dispatch** (`server/maintenance/publication/lint-isolation.ts`).
   `lintPRContent` runs the candidate's own scripts before the push, under a confined-runner profile
   that is not part of any record. Every route that would run it stops with a typed `authority` stop
