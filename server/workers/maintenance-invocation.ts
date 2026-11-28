@@ -1,4 +1,4 @@
-import { lstatSync, readdirSync } from 'node:fs';
+import { lstatSync, readdirSync, realpathSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { claudeEditorTemplate, claudeIsolatedEditorTemplate, claudeReaderTemplate, type ProtectedRoots } from './claude-maintenance-arguments';
 import { codexChecksTemplate, codexReaderTemplate } from './codex-maintenance-arguments';
@@ -45,7 +45,8 @@ const inside = (path: string, root: string) => { const suffix = relative(root, p
 
 /**
  * An isolated editor's private clone, by shape: its own `.git` directory (not a gitfile or linked worktree) directly in
- * its working tree, with no alternates, outside the real candidate it hands back to, Office data and its scratch.
+ * its working tree, with nothing that points Git elsewhere, and, by physical path, the clone and the scratch both
+ * outside the real candidate it hands back to and the Office data roots.
  */
 function isolatedShape(input: InvocationInput, candidate: NonNullable<MaintenanceLaunchPolicy['candidate']>): void {
     const source = input.policy.source;
@@ -53,10 +54,16 @@ function isolatedShape(input: InvocationInput, candidate: NonNullable<Maintenanc
     const gitDir = resolve(candidate.worktree, '.git'), stat = lstatSync(gitDir, { throwIfNoEntry: false });
     if (candidate.gitDir !== gitDir || candidate.gitCommonDir !== gitDir || !stat?.isDirectory() || stat.isSymbolicLink())
         throw new Error('The isolated editor needs its own standalone .git directory');
-    if (lstatSync(resolve(gitDir, 'objects', 'info', 'alternates'), { throwIfNoEntry: false })) throw new Error('The isolated editor clone must have no alternates');
-    for (const outside of [source.gitCommonDir, source.worktree, input.dataRoot])
-        if (candidate.worktree === outside || inside(candidate.worktree, outside) || inside(outside, candidate.worktree))
-            throw new Error('The isolated editor clone must lie outside the real candidate and Office data');
+    for (const name of ['commondir', 'gitdir', 'config.worktree', 'objects/info/alternates', 'objects/info/http-alternates', 'info/grafts'])
+        if (lstatSync(resolve(gitDir, name), { throwIfNoEntry: false })) throw new Error(`The isolated editor clone must have no alternates or redirection (${name})`);
+    const physical = (path: string) => { try { return realpathSync(path); } catch { return resolve(path); } };
+    const protectedRoots = [source.gitCommonDir, source.worktree, input.dataRoot, input.roots.officeData].filter(Boolean).map(physical);
+    for (const [path, what] of [[candidate.worktree, 'clone'], [input.scratch, 'scratch']] as const) {
+        if (!path) continue;
+        const real = physical(path);
+        if (protectedRoots.some(root => real === root || inside(real, root) || inside(root, real)))
+            throw new Error(`The isolated editor ${what} must lie outside the real candidate and Office data`);
+    }
 }
 
 /** The harness's own bindings, checked for shape before they are compared with the qualified template. */

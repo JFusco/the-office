@@ -1,20 +1,21 @@
 import { afterEach, expect, test } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { Store } from '../../../../server/store/store';
 import { projectById } from '../../../../server/office/projects';
 import { command } from '../../../../server/workers/process';
-import { CLONE_CONFIG_KEYS, importEditorHead, prepareEditorClone, verifyEditorClone } from '../../../../server/maintenance/publication/editor-clone';
+import { CLONE_CONFIG_KEYS, gitEnvironment, importEditorHead, prepareEditorClone, settleEditorHandbacks, verifyEditorClone } from '../../../../server/maintenance/publication/editor-clone';
 import { MaintenanceStop } from '../../../../server/maintenance/publication/maintenance-stop';
 import type { MaintenancePublicationCandidate } from '../../../../src/shared';
 
 const cleanup: (() => void)[] = [];
 afterEach(() => cleanup.splice(0).forEach(fn => fn()));
 
-// Synthetic repositories only: Git runs with no system or global configuration, so nothing of the operator's is read.
-const ENV = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_TERMINAL_PROMPT: '0' };
+// Synthetic repositories only, in an environment built from scratch: no inherited repository selector, and no system
+// or global configuration, so nothing of the operator's is read.
+const ENV = { PATH: process.env.PATH!, HOME: process.env.HOME!, TMPDIR: process.env.TMPDIR || '/tmp', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_TERMINAL_PROMPT: '0' };
 const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, env: ENV, encoding: 'utf8' }).trim();
 const BRANCH = 'codex/1-restore-x';
 
@@ -149,4 +150,111 @@ test('before launch: a clone left unverified, a clone not at the base, or one wh
     await prepareEditorClone(changed.store, command, changed.progress, current, changed.parent);
     appendFileSync(resolve(changed.progress.editor!.gitDir, 'config'), '[credential]\n\thelper = store\n');
     await expect(verifyEditorClone(command, changed.progress.editor!, changed.progress.candidate!, { atBase: true })).rejects.toThrow(/configuration changed/);
+});
+
+test('every harness Git command gets a complete environment: no inherited selector, commits as made, no protocol but file when asked', () => {
+    const environment = gitEnvironment({}, { PATH: '/bin', GIT_DIR: '/elsewhere', GIT_ALTERNATE_OBJECT_DIRECTORIES: '/x', GIT_REPLACE_REF_BASE: 'refs/x' });
+    expect(environment).toMatchObject({ PATH: '/bin', GIT_NO_REPLACE_OBJECTS: '1', GIT_GRAFT_FILE: '/dev/null', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '', GIT_OPTIONAL_LOCKS: '0', GIT_CONFIG_GLOBAL: '/dev/null' });
+    for (const name of ['GIT_DIR', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_REPLACE_REF_BASE']) expect(environment).not.toHaveProperty(name);
+    expect(gitEnvironment({ protocol: 'file' }, {}).GIT_ALLOW_PROTOCOL).toBe('file');
+    expect(gitEnvironment({ globalConfig: true }, {})).not.toHaveProperty('GIT_CONFIG_GLOBAL');
+});
+
+test.each([
+    ['commondir', (gitDir: string) => writeFileSync(resolve(gitDir, 'commondir'), '../elsewhere\n')],
+    ['gitdir', (gitDir: string) => writeFileSync(resolve(gitDir, 'gitdir'), '/elsewhere/.git\n')],
+    ['config.worktree', (gitDir: string) => writeFileSync(resolve(gitDir, 'config.worktree'), '[core]\n')],
+    ['info/grafts', (gitDir: string) => { mkdirSync(resolve(gitDir, 'info'), { recursive: true }); writeFileSync(resolve(gitDir, 'info', 'grafts'), 'x\n'); }],
+    ['a linked object file', (gitDir: string) => { const pack = readdirSync(resolve(gitDir, 'objects', 'pack'))[0]; linkSync(resolve(gitDir, 'objects', 'pack', pack), resolve(gitDir, 'objects', 'pack', `copy-${pack}`)); }],
+] as const)('%s in the clone stops before launch and at the handback, with nothing written to the real repository', async (_name, tamper) => {
+    const f = fixture();
+    await prepareEditorClone(f.store, command, f.progress, current, f.parent);
+    const editor = f.progress.editor!, head = editorCommit(editor.worktree);
+    git(editor.worktree, 'repack', '-q', '-a', '-d');
+    tamper(editor.gitDir);
+    const before = f.refs();
+    await expect(verifyEditorClone(command, editor, f.progress.candidate!, { atBase: false })).rejects.toBeInstanceOf(MaintenanceStop);
+    await expect(importEditorHead(f.store, command, f.progress, head, current)).rejects.toBeInstanceOf(MaintenanceStop);
+    expect(f.refs()).toBe(before);
+});
+
+test('a replacement ref that fakes the ancestry is refused: the clone reads commits as made', async () => {
+    const f = fixture();
+    await prepareEditorClone(f.store, command, f.progress, current, f.parent);
+    const editor = f.progress.editor!;
+    // A head on an unrelated root, and a replacement that would give it the base as parent.
+    git(editor.worktree, 'checkout', '-q', '--orphan', 'tmp');
+    const head = (() => { git(editor.worktree, '-c', 'user.name=E', '-c', 'user.email=e@x.invalid', 'commit', '-q', '--allow-empty', '-m', 'unrelated'); return git(editor.worktree, 'rev-parse', 'HEAD'); })();
+    git(editor.worktree, 'branch', '-f', BRANCH, head); git(editor.worktree, 'checkout', '-q', BRANCH);
+    const fake = git(editor.worktree, '-c', 'user.name=E', '-c', 'user.email=e@x.invalid', 'commit-tree', `${head}^{tree}`, '-p', f.base, '-m', 'unrelated');
+    git(editor.worktree, 'replace', head, fake);
+    const before = f.refs();
+    await expect(importEditorHead(f.store, command, f.progress, head, current)).rejects.toThrow(/replacement refs|not descending/);
+    expect(f.refs()).toBe(before);
+});
+
+test('the real candidate checked out on another branch, or a symbolic owned ref, stops before any write', async () => {
+    const other = fixture();
+    await prepareEditorClone(other.store, command, other.progress, current, other.parent);
+    const head = editorCommit(other.progress.editor!.worktree);
+    git(other.worktree, 'checkout', '-q', '-b', 'elsewhere');
+    const before = other.refs();
+    await expect(importEditorHead(other.store, command, other.progress, head, current)).rejects.toThrow(/not on the owned branch/);
+    expect(other.refs()).toBe(before);
+    const symbolic = fixture();
+    await prepareEditorClone(symbolic.store, command, symbolic.progress, current, symbolic.parent);
+    const tip = editorCommit(symbolic.progress.editor!.worktree);
+    git(symbolic.worktree, 'checkout', '-q', '--detach');
+    git(symbolic.worktree, 'branch', '-q', '-f', 'target', symbolic.base);
+    git(symbolic.worktree, 'update-ref', '-d', `refs/heads/${BRANCH}`);
+    git(symbolic.worktree, 'symbolic-ref', `refs/heads/${BRANCH}`, 'refs/heads/target');
+    git(symbolic.worktree, 'symbolic-ref', 'HEAD', `refs/heads/${BRANCH}`);
+    // Git resolves HEAD through the symbolic owned ref, so either check refuses it; neither writes.
+    const symbolicBefore = symbolic.refs();
+    await expect(importEditorHead(symbolic.store, command, symbolic.progress, tip, current)).rejects.toThrow(/not on the owned branch|missing or symbolic/);
+    expect(git(symbolic.repo, 'rev-parse', 'refs/heads/target')).toBe(symbolic.base);
+    expect(symbolic.refs()).toBe(symbolicBefore);
+});
+
+test('a holding ref at another head stops the handback; the swap never runs and the owned branch stays at the base', async () => {
+    const f = fixture();
+    await prepareEditorClone(f.store, command, f.progress, current, f.parent);
+    const head = editorCommit(f.progress.editor!.worktree);
+    git(f.repo, 'update-ref', `refs/office/editor/${BRANCH}`, f.base);
+    await expect(importEditorHead(f.store, command, f.progress, head, current)).rejects.toThrow(/already at/);
+    expect(git(f.worktree, 'rev-parse', `refs/heads/${BRANCH}`)).toBe(f.base);
+});
+
+test('a failed save of the completed handback keeps the clone and leaves the record resumable', async () => {
+    const f = fixture();
+    await prepareEditorClone(f.store, command, f.progress, current, f.parent);
+    const editor = f.progress.editor!, head = editorCommit(editor.worktree);
+    const save = f.store.save.bind(f.store);
+    let calls = 0;
+    f.store.save = () => { if (++calls === 2) throw new Error('disk full'); save(); };
+    await expect(importEditorHead(f.store, command, f.progress, head, current)).rejects.toThrow(/disk full/);
+    expect(f.progress.editor!.imported).toBeUndefined();
+    expect(existsSync(editor.root)).toBe(true);
+    f.store.save = save;
+    await expect(importEditorHead(f.store, command, f.progress, head, current)).resolves.toBe(head);
+    expect(existsSync(editor.root)).toBe(false);
+});
+
+test('deliberate recovery completes an unfinished handback for the saved editor head, and reports one it cannot finish', async () => {
+    const f = fixture();
+    await prepareEditorClone(f.store, command, f.progress, current, f.parent);
+    const head = editorCommit(f.progress.editor!.worktree);
+    const run = { id: 'run-1', steps: [{ role: 'developer', stage: 'proposal', at: '', publicationVersion: 1, result: { candidates: [{ head }] } }], publication: { version: 1, candidates: [f.progress], evidence: [] } } as any;
+    f.progress.proposalStep = 0;
+    await expect(settleEditorHandbacks(f.store, run, command, current)).resolves.toEqual([]);
+    expect(f.progress.editor).toMatchObject({ imported: head });
+    expect(git(f.worktree, 'rev-parse', 'HEAD')).toBe(head);
+    const blocked = fixture();
+    await prepareEditorClone(blocked.store, command, blocked.progress, current, blocked.parent);
+    const tip = editorCommit(blocked.progress.editor!.worktree);
+    appendFileSync(resolve(blocked.progress.editor!.gitDir, 'config'), '[include]\n\tpath = /x\n');
+    blocked.progress.proposalStep = 0;
+    const stopped = { id: 'run-2', steps: [{ role: 'developer', stage: 'proposal', at: '', publicationVersion: 1, result: { candidates: [{ head: tip }] } }], publication: { version: 1, candidates: [blocked.progress], evidence: [] } } as any;
+    expect(await settleEditorHandbacks(blocked.store, stopped, command, current)).toEqual([expect.stringMatching(/configuration changed/)]);
+    expect(git(blocked.worktree, 'rev-parse', `refs/heads/${BRANCH}`)).toBe(blocked.base);
 });

@@ -4,6 +4,7 @@ import { QualificationRecord } from '../launch-qualification';
 import { installRecord, installRefusal, recordSkeleton } from './qualification-install';
 import { chainQualified } from './chain-qualification';
 import { POLICIES, policyTemplate } from './policy-templates';
+import { unenforceableRefusal } from './unenforceable-policies';
 
 export { POLICIES } from './policy-templates';
 
@@ -11,7 +12,7 @@ const option = (args: string[], name: string) => { const index = args.indexOf(na
 const templateOf = (policy: string) => ({ entry: POLICIES[policy], template: policyTemplate(policy) });
 
 /**
- * `pnpm office launch-qualification template|install|status --project ID [--policy ID] [--record FILE]`. Writes only
+ * `pnpm office launch-qualification template|install|status --project ID [--policy ID] [--record FILE]` (`install` takes both). Writes only
  * the project's own qualification records; runs no provider and sends nothing (docs/maintenance-launch-qualification.md).
  */
 export async function qualificationCommand(args: string[]): Promise<number> {
@@ -24,8 +25,14 @@ export async function qualificationCommand(args: string[]): Promise<number> {
         return 0;
     }
     if (verb === 'install') {
+        // The policy is named on the command, so a held or unenforceable one is refused before the record is opened.
+        const policy = option(args, '--policy');
+        if (!policy) { console.error('install needs --policy ID'); return 1; }
+        const blocked = unenforceableRefusal(policy);
+        if (blocked) { console.error(`Not installed: ${blocked}`); return 1; }
         const record = JSON.parse(readFileSync(option(args, '--record'), 'utf8'));
-        const { template } = templateOf(String(record?.policy));
+        if (record?.policy !== policy) { console.error(`Not installed: the record names ${String(record?.policy)}, not ${policy}`); return 1; }
+        const { template } = templateOf(policy);
         const refusal = installRefusal(record, template);
         if (refusal) { console.error(`Not installed: ${refusal}`); return 1; }
         console.log(`Installed ${installRecord(dataRoot, QualificationRecord.parse(record))}`);
@@ -40,6 +47,6 @@ export async function qualificationCommand(args: string[]): Promise<number> {
         }
         return failed ? 1 : 0;
     }
-    console.error('pnpm office launch-qualification template --project ID --policy ID | install --project ID --record FILE | status --project ID');
+    console.error('pnpm office launch-qualification template --project ID --policy ID | install --project ID --policy ID --record FILE | status --project ID');
     return 1;
 }

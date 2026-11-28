@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { fakeMaintenanceGitHub, HEAD, type FakeProject } from '../publication/support/fake-maintenance-github';
 import { BODY } from '../publication/support/issue-body';
@@ -87,42 +87,61 @@ export function weeklyFixture(options: { qualified?: boolean; approach?: Record<
         throw new Error(`unexpected stage ${opts.stage}`);
     } };
     if (options.qualified !== false) qualify();
-    /** The keys the editor clone's configuration file holds, as `git config --name-only --list` prints them. */
-    const configKeys = (file: string) => {
-        let section = '';
-        return readFileSync(file, 'utf8').split('\n').flatMap(raw => {
-            const text = raw.trim(), head = text.match(/^\[(\S+)\]$/);
-            if (head) { section = head[1].toLowerCase(); return []; }
-            const key = text.match(/^(\w+)\s*=/);
-            return key ? [`${section}.${key[1].toLowerCase()}`] : [];
-        }).join('\n');
+    /** The editor clone's configuration as `git config --file` keeps it: key order and values, written back as text. */
+    const configs = new Map<string, [string, string][]>();
+    const writeConfig = (file: string) => {
+        const sections = new Map<string, string[]>();
+        for (const [key, value] of configs.get(file) || []) { const [section, name] = key.split('.'); (sections.get(section) ?? sections.set(section, []).get(section)!).push(`\t${name} = ${value}`); }
+        writeFileSync(file, [...sections].map(([section, lines]) => `[${section}]\n${lines.join('\n')}\n`).join(''));
     };
-    /** The harness's editor-clone Git commands (`editor-clone.ts`), each run with hooks off. */
+    // The real candidate's handback state: whether the clone's objects arrived and the holding ref.
+    let fetched = false, holding = '';
+    const clean = () => owned === BASE && index === 'tree-base' || owned === HEAD && index === 'tree-head';
+    /** The harness's editor-clone Git commands (`editor-clone.ts`), each run with hooks off in a replacement environment. */
     const editorGit = (args: string[], cwd: string): string | undefined => {
         const line = args.join(' ');
         if (args[0] === 'clone') {
             clone = args[args.length - 1];
-            mkdirSync(resolve(clone, '.git', 'objects'), { recursive: true });
-            writeFileSync(resolve(clone, '.git', 'config'), '[core]\n\trepositoryformatversion = 0\n\tbare = false\n[remote "origin"]\n\turl = file://x\n');
+            mkdirSync(resolve(clone, '.git', 'objects', 'pack'), { recursive: true });
+            const file = resolve(clone, '.git', 'config');
+            configs.set(file, [['core.repositoryformatversion', '0'], ['core.bare', 'false'], ['remote.origin.url', 'file://x']]); writeConfig(file);
             return '';
         }
-        if (args[0] === 'config' && args[1] === '--file') return args.includes('--name-only') ? configKeys(args[2]) : 'core.repositoryformatversion=0\ncore.bare=false\nremote.origin.url=file://x';
-        if (cwd === clone && line === 'symbolic-ref HEAD') return `refs/heads/${branch}`;
-        if (cwd === clone && line === `rev-parse refs/heads/${branch}`) return committed ? HEAD : BASE;
-        if (cwd === clone && (args[0] === 'fsck' || args[0] === 'merge-base')) return '';
-        if (cwd === worktree && line === `rev-parse refs/heads/${branch}`) return owned;
-        if (cwd === worktree && line === `rev-parse refs/office/editor/${branch}`) return HEAD;
-        if (cwd === worktree && args[0] === 'update-ref' && args[1] === '-d') return '';
-        if (cwd === worktree && args[0] === 'update-ref') { if (args[args.length - 1] !== owned) throw new Error('update-ref compare failed'); owned = args[args.length - 2]; return ''; }
-        if (cwd === worktree && line === 'write-tree') return index;
-        if (cwd === worktree && line === `rev-parse ${BASE}^{tree}`) return 'tree-base';
-        if (cwd === worktree && args[0] === 'read-tree') { index = 'tree-head'; return ''; }
+        if (args[0] === 'config' && args[1] === '--file') {
+            const file = args[2];
+            if (args.includes('--name-only')) return (configs.get(file) || []).map(([key]) => key).join('\n');
+            if (args[3] === '--list') return (configs.get(file) || []).map(([key, value]) => `${key}=${value}`).join('\n');
+            if (!configs.has(file) || !existsSync(file)) configs.set(file, []);
+            configs.get(file)!.push([args[3], args[4]]); writeConfig(file);
+            return '';
+        }
+        if (cwd === clone) {
+            if (line === 'symbolic-ref HEAD') return `refs/heads/${branch}`;
+            if (line === `rev-parse --verify refs/heads/${branch}^{commit}`) return committed ? HEAD : BASE;
+            if (line === 'for-each-ref --format=%(refname) refs/replace') return '';
+            if (args[0] === 'fsck' || args[0] === 'merge-base') return '';
+        }
+        if (cwd !== worktree) return undefined;
+        if (line === 'symbolic-ref HEAD') return `refs/heads/${branch}`;
+        if (line === `for-each-ref --format=%(objectname) %(symref) refs/heads/${branch}`) return `${owned} `;
+        if (line === `for-each-ref --format=%(objectname) %(symref) refs/office/editor/${branch}`) return holding ? `${holding} ` : '';
+        if (line === `rev-parse --verify refs/heads/${branch}^{commit}` || line === 'rev-parse HEAD') return owned;
+        if (args[0] === 'status') return clean() ? '' : ' M x.md';
+        if (args[0] === 'fetch') { fetched = true; return ''; }
+        if (args[0] === 'cat-file') { if (!fetched) throw new Error('fatal: not a valid object'); return 'commit'; }
+        if (args[0] === 'merge-base') { if (!holding) throw new Error('merge-base: no holding ref'); return ''; }
+        if (args[0] === 'update-ref' && args.includes('-d')) { if (holding !== args[args.length - 1]) throw new Error('update-ref -d: holding ref changed'); holding = ''; return ''; }
+        if (args[0] === 'update-ref' && args[2] === `refs/office/editor/${branch}`) { if (holding) throw new Error('update-ref: holding ref exists'); holding = args[3]; return ''; }
+        if (args[0] === 'update-ref') { if (args[args.length - 1] !== owned || !holding) throw new Error('update-ref compare failed'); owned = args[args.length - 2]; return ''; }
+        if (line === 'write-tree') return index;
+        if (line === `rev-parse ${BASE}^{tree}`) return 'tree-base';
+        if (args[0] === 'read-tree') { if (owned !== HEAD) throw new Error('read-tree before the swap'); index = 'tree-head'; return ''; }
         return undefined;
     };
     const execute = async (program: string, raw: string[], opts: any = {}) => {
         const hooksOff = raw[0] === '-c' && raw[1] === 'core.hooksPath=/dev/null', args = hooksOff ? raw.slice(2) : raw;
         if (program === 'git' && hooksOff) { const answered = editorGit(args, opts.cwd); if (answered !== undefined) return answered; }
-        if (program === 'git' && args[0] === 'config' && args[1] === '--get') throw new Error(`git config exited 1: ${args[2]} not set`);
+        if (program === 'git' && args[0] === 'config' && args[1] === '--get') return '';
         const line = args.join(' ');
         if (program === 'pnpm') { lintSpawns.push(`${opts.executablePath || program} ${line}`); return ''; }
         if (program === 'gh' && args[0] === 'run' && args[1] === 'list') return '[]';

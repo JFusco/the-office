@@ -80,7 +80,10 @@ export function claudeEditorTemplate(roots: ProtectedRoots, registry: readonly s
 export function claudeIsolatedEditorTemplate(roots: ProtectedRoots, registry: readonly string[]): LaunchTemplate {
     const writable = ['{cwd}', '{scratch}', '{gitDir}'];
     const source = ['{sourceGitDir}', '{sourceWorktree}'];
-    const denied = [roots.officeData, ...credentialPaths(roots.home), ...credentialPrograms(roots.home), '{gitDir}/config', '{gitDir}/hooks', '{gitDir}/objects/info', ...source];
+    // Anything that would point Git elsewhere is denied too: the common-directory and worktree pointers, per-worktree
+    // configuration and `info` (grafts), besides the configuration, hooks and alternates.
+    const denied = [roots.officeData, ...credentialPaths(roots.home), ...credentialPrograms(roots.home), '{gitDir}/config', '{gitDir}/hooks', '{gitDir}/objects/info',
+        '{gitDir}/commondir', '{gitDir}/gitdir', '{gitDir}/config.worktree', '{gitDir}/info', ...source];
     const hosts = registry.map(entry => entry.replace(/:\d+$/, ''));
     const settings = {
         disableAllHooks: true,

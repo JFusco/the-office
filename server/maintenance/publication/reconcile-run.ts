@@ -1,6 +1,7 @@
 import { captureMaintenanceStep } from '../../knowledge/maintenance-learning';
 import { harnessOnlyStop, reconcilePublication, runEffects, versionedMaintenanceRun } from './reconcile-publication';
 import { assertReconcileAuthority } from './reconcile-authority';
+import { settleEditorHandbacks } from './editor-clone';
 import type { command } from '../../workers/process';
 import type { Store } from '../../store/store';
 import type { MaintenanceResult, MaintenanceRun } from '../../../src/shared';
@@ -19,6 +20,15 @@ export async function reconcileVersionedRun(store: Store, run: MaintenanceRun, e
     assertReconcileAuthority(store, run.id);
     if (!settled.settled) {
         run.error = `Publication read-back is incomplete: ${settled.remaining.join('; ')}`;
+        store.emit('maintenance-blocked', run.error, 'pm');
+        store.save();
+        return run;
+    }
+    // An editor that returned but whose handback did not finish is handed back now, under this run's recovery authority.
+    const handbacks = await settleEditorHandbacks(store, run, execute, () => assertReconcileAuthority(store, run.id));
+    assertReconcileAuthority(store, run.id);
+    if (handbacks.length) {
+        run.error = `Editor handback is unfinished: ${handbacks.join('; ')}`;
         store.emit('maintenance-blocked', run.error, 'pm');
         store.save();
         return run;

@@ -27,10 +27,17 @@ export function versionedWorkerDirectories(store: Pick<Store, 'project'>, run: P
     const policy = assignment.maintenancePolicy, cwd = policy.cwd;
     const real = (path: string) => { try { return realpathSync(path); } catch { return resolve(path); } };
     // A harness-prepared candidate, or a legacy group's verified candidate carried forward into versioned readers and checks.
-    // An editor in its private clone ran in the clone the harness recorded for it.
-    const recorded = [...(run.publication?.candidates || []).flatMap(candidate => [candidate.candidate?.worktree ?? '', candidate.editor?.worktree ?? '']),
-        ...run.steps.filter(step => step.stage === 'proposal').flatMap(step => step.result.candidates.map(candidate => candidate.worktree ? real(candidate.worktree) : ''))].filter(Boolean);
-    if (cwd !== store.project.repo && !recorded.includes(cwd)) throw new Error('The versioned maintenance worker ran outside its harness-bound cwd');
+    // An editor in its private clone ran in the clone the harness recorded for it, and only there; every other worker
+    // ran in the primary checkout or a real candidate, never in a clone.
+    const clones = (run.publication?.candidates || []).flatMap(candidate => candidate.editor ? [candidate.editor.worktree] : []);
+    if (policy.kind === 'editor' && policy.isolation === 'private') {
+        if (!clones.includes(cwd)) throw new Error('The versioned maintenance worker ran outside its harness-bound cwd');
+    } else {
+        const recorded = [...(run.publication?.candidates || []).flatMap(candidate => candidate.candidate ? [candidate.candidate.worktree] : []),
+            ...run.steps.filter(step => step.stage === 'proposal').flatMap(step => step.result.candidates.map(candidate => candidate.worktree ? real(candidate.worktree) : ''))]
+            .filter(path => path && !clones.includes(path));
+        if (cwd !== store.project.repo && !recorded.includes(cwd)) throw new Error('The versioned maintenance worker ran outside its harness-bound cwd');
+    }
     const checks = policy.kind === 'checks', process = checks ? policy.scratch || '' : cwd;
     if (checks && (!isAbsolute(process) || resolve(process) !== process)) throw new Error('The versioned checks worker has no harness-bound scratch');
     if (spawned) {
