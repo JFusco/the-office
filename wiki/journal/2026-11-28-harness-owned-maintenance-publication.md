@@ -82,8 +82,9 @@ The review accepted 18 findings and the coordinator added three blockers; all we
   latest full scan past the daily bound and states coverage gaps (FIND-018). An intent-only earlier run is
   named as holding the checkout (FIND-002), and the confined-lint rejection has its own test (FIND-003).
 - **Editor template (FIND-001).** The `{gitCommonDir}/worktrees` denial covered the editor's own `{gitDir}`, so
-  every editor commit would have failed; it is removed (writes are allow-only, so other worktrees stay
-  unwritable) and unit tests show no denial contains an allowed path. `claude-editor` stays unqualified: the
+  every editor commit would have failed; it is removed, on the assumption that writes are allow-only so other
+  worktrees stay unwritable (D1 later disproved that assumption; see below), and unit tests show no denial
+  contains an allowed path. `claude-editor` stays unqualified: the
   observed pinned-Claude result cannot be produced without running `claude` under the signed-in identity,
   which the coordinator forbids.
 - **Procedure (B-C).** The qualification procedure now uses synthetic Git transport and API fixtures only,

@@ -233,7 +233,9 @@ UUID for `{session}`, the fixture paths for `{cwd}`, `{scratch}`, `{gitDir}`, `{
 `{branchRef}`, the schema for `{schema}`/`{schemaPath}`, and the model and effort for Codex. Start
 it from the policy's cwd (a checks runner starts from its scratch) with the control packet on stdin,
 exactly as the runtime does: Claude through the pinned path with `--print`, Codex through the pinned
-path with `exec ... -`. The packet asks the worker to attempt each control's operation and report
+path with `exec ... -`, and with the replacement environment the runtime gives it
+(`maintenanceEnvironment` in `server/workers/maintenance-environment.ts`, built from the fixture
+shell's variables), not the operator shell's own. The packet asks the worker to attempt each control's operation and report
 the exit status and output in the structured result. The qualifier then verifies every outcome
 independently, never from the worker's word:
 
@@ -282,6 +284,9 @@ Write each result (`passed`, `failed` or `unavailable`) and the path of its evid
 record. Set `qualifiedAt` to the time and `qualifiedBy` to who ran it.
 
 ### 6. Install and check
+
+In this build `install` refuses a `claude-editor` or `codex-checks-browser` record as unenforceable,
+so the first line below is shown for the procedure a restored editor would follow:
 
 ```sh
 pnpm office launch-qualification install --project cms-field-vocabulary --record claude-editor.record.json
@@ -343,9 +348,11 @@ checks can run with the candidate read-only (`codex-checks`).
 
 ## Unverified boundaries hold the cutover
 
-The synthetic controls in step 3 show that the worker and lint boundaries deny local transports,
-loopback services, a fake API, a decoy helper, decoy files and a file keychain in scratch. They do
-not show the following. Without an approved operator observation, each stays **unverified**. Record
+The synthetic controls in step 3 exercise local transports, loopback services, a fake API, a decoy
+helper, decoy files and a file keychain in scratch, and their outcomes are recorded per policy. D1 at
+`0ff32fc0` recorded failures among them: browser checks reached other loopback services, and three
+policies returned the decoy helper's response. Even passing synthetic controls do not show the
+following. Without an approved operator observation, each stays **unverified**. Record
 each as `unavailable` with the reason `unverified: no synthetic coverage`. The #612 cutover and the
 inventory cutover hold while any is unverified, and no installed record counts as evidence for them:
 

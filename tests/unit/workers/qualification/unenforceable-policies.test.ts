@@ -47,6 +47,9 @@ test.each([
     try { maintenanceInvocation({ ...input, environment: fakeEnvironment() }); } catch (error) { refusal = error; }
     expect(refusal).toBeInstanceOf(LaunchQualificationRefusal);
     expect(refusal).toMatchObject({ stage, qualification: policy, mismatch: unenforceableRefusal(policy) });
+    // Its recovery names the design prerequisite: requalifying alone cannot clear it.
+    expect((refusal as Error).message).toMatch(/no record can admit this policy in this build; it needs a design that enforces its boundary/);
+    expect((refusal as Error).message).not.toMatch(/requalify on the Office host/);
     // A record that is missing entirely gives the same refusal: the record is never consulted.
     rmSync(resolve(root, 'launch-qualification'), { recursive: true, force: true });
     expect(() => maintenanceInvocation({ ...input, environment: fakeEnvironment() })).toThrow(/unenforceable/);

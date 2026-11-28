@@ -93,7 +93,10 @@ export type QualificationRecord = z.infer<typeof QualificationRecord>;
 /** A refused launch: which stage, which qualification it needed and what did not match. Recorded as an `authority` stop. */
 export class LaunchQualificationRefusal extends Error {
     constructor(public stage: string, public qualification: string, public mismatch: string) {
-        super(`Maintenance launch for ${stage} is not qualified (${qualification}): ${mismatch}. The worker was not started and no fresh Effect was sent; requalify on the Office host (docs/maintenance-launch-qualification.md).`);
+        // An unenforceable policy cannot be cleared by a record; it needs a design that enforces its boundary first.
+        const next = mismatch.startsWith('unenforceable:') ? 'no record can admit this policy in this build; it needs a design that enforces its boundary, then requalification'
+            : 'requalify on the Office host';
+        super(`Maintenance launch for ${stage} is not qualified (${qualification}): ${mismatch}. The worker was not started and no fresh Effect was sent; ${next} (docs/maintenance-launch-qualification.md).`);
         this.name = 'LaunchQualificationRefusal';
     }
 }

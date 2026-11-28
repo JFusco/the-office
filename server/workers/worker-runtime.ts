@@ -46,7 +46,7 @@ import { persistReaderAnalysis } from './reader-analysis';
 import { handoffGuidance } from './handoff-guidance';
 import { parseWorkerResult } from './parse-result';
 import { HOST_ENVIRONMENT, type QualificationEnvironment } from './launch-qualification';
-import { maintenanceAssignment, qualifiedLaunch, type MaintenanceLaunchInput } from './maintenance-runtime';
+import { maintenanceAssignment, qualifiedLaunch, refuseUnenforceable, type MaintenanceLaunchInput } from './maintenance-runtime';
 import { maintenanceEnvironment } from './maintenance-environment';
 import { MAINTENANCE_IMPLEMENTER_TEXT, MAINTENANCE_OWNERSHIP_TEXT, maintenanceIdentityText, maintenancePolicyText } from './maintenance-assignment-text';
 export class WorkerRuntime {
@@ -178,6 +178,7 @@ export class WorkerRuntime {
             this.store.emit('activity', summary, role, opts.ticket);
         };
         try {
+            refuseUnenforceable(opts.stage || 'assignment', claude, maintenance, this.qualification);
             if(lessonPurpose(opts.stage,this.store.project.provider)) {
                 if(this.knowledgeContext)evidence=await taskBriefing(this.knowledgeContext,this.store.project.id,opts.stage||'assignment',publicTask,opts.featureContext?.baseline.scope);
                 if(this.knowledgeContext)assertBriefingScope(this.knowledgeContext,this.store.project.id,lessons);

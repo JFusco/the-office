@@ -3,7 +3,8 @@ import { resolve } from 'node:path';
 import { maintenanceInvocation, type MaintenanceInvocation } from './maintenance-invocation';
 import { maintenanceRoots } from './qualification/policy-templates';
 import { policyId, type MaintenanceLaunchPolicy } from './maintenance-launch';
-import type { QualificationEnvironment } from './launch-qualification';
+import { LaunchQualificationRefusal, type QualificationEnvironment } from './launch-qualification';
+import { unenforceableRefusal } from './qualification/unenforceable-policies';
 import type { Store } from '../store/store';
 
 /** What a #612 maintenance launch adds to `WorkerRuntime.run`: its explicit policy and, for an editor or checks worker, its fresh private scratch. */
@@ -12,6 +13,16 @@ export interface MaintenanceLaunchInput { policy: MaintenanceLaunchPolicy; scrat
 /** The policy a maintenance worker's `assignment.json` records beside its historical capability profile. */
 export const maintenanceAssignment = (maintenance: MaintenanceLaunchInput | undefined, claude: boolean) =>
     maintenance ? { maintenancePolicy: { ...maintenance.policy, id: policyId(claude ? 'claude' : 'codex', maintenance.policy), scratch: maintenance.scratch || null } } : {};
+
+/**
+ * Refuses a maintenance launch whose policy this build cannot enforce, before anything starts for it: no model-route
+ * helper, briefing or provider (`unenforceable-policies.ts`). Launch admission checks the same list again.
+ */
+export function refuseUnenforceable(stage: string, claude: boolean, maintenance: MaintenanceLaunchInput | undefined, environment: QualificationEnvironment): void {
+    if (!maintenance) return;
+    const policy = policyId(claude ? 'claude' : 'codex', maintenance.policy), blocked = unenforceableRefusal(policy, environment.unenforceable);
+    if (blocked) throw new LaunchQualificationRefusal(stage, policy, blocked);
+}
 
 /**
  * The qualified invocation of one maintenance worker, built from its template and admitted by its host record

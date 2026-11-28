@@ -26,12 +26,16 @@ export const GIT_HARDENING: Readonly<Record<string, string>> = Object.freeze({
     GIT_CONFIG_KEY_1: 'core.askPass', GIT_CONFIG_VALUE_1: '',
 });
 
-/** The replacement environment: the kept variables present in `source`, the harness's own `extra`, then the Git settings. */
-export function maintenanceEnvironment(source: NodeJS.ProcessEnv, extra: Readonly<Record<string, string>> = {}): Record<string, string> {
+/**
+ * The replacement environment: the kept variables present in `source`, the harness's candidate workspace directory
+ * when it has one (the only addition it may make), then the Git settings.
+ */
+export function maintenanceEnvironment(source: NodeJS.ProcessEnv, extra: { readonly NPM_CONFIG_WORKSPACE_DIR?: string } = {}): Record<string, string> {
     const environment: Record<string, string> = {};
     for (const name of KEPT_VARIABLES) {
         const value = source[name];
         if (typeof value === 'string') environment[name] = value;
     }
-    return { ...environment, ...extra, ...GIT_HARDENING };
+    if (typeof extra.NPM_CONFIG_WORKSPACE_DIR === 'string') environment.NPM_CONFIG_WORKSPACE_DIR = extra.NPM_CONFIG_WORKSPACE_DIR;
+    return { ...environment, ...GIT_HARDENING };
 }

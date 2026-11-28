@@ -33,12 +33,13 @@ test('the editor runs in its worktree with a fail-closed sandbox, the registry o
     expect(settings.sandbox).toMatchObject({ enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, excludedCommands: [], network: { strictAllowlist: true, allowedDomains: ['registry.npmjs.org'] } });
     expect(settings.sandbox.filesystem.allowWrite).toEqual(['{cwd}', '{scratch}', '{gitDir}', '{gitCommonDir}/objects', '{gitCommonDir}/{branchRef}', '{gitCommonDir}/{branchRef}.lock', '{gitCommonDir}/logs/{branchRef}']);
     expect(settings.sandbox.filesystem.denyWrite).toEqual(expect.arrayContaining(['/office/data', '{gitCommonDir}/config', '{gitCommonDir}/hooks']));
-    // A denial of the whole worktrees directory would cover the editor's own {gitDir}; writes are allow-only instead.
+    // A denial of the whole worktrees directory would cover the editor's own {gitDir}, so the template has none. D1
+    // showed the sandbox does not enforce the allowances as allow-only, so the policy is refused (unenforceable-policies.ts).
     expect(settings.sandbox.filesystem.denyWrite).not.toContain('{gitCommonDir}/worktrees');
     expect(template.arguments.join(' ')).not.toContain('--add-dir');
 });
 
-test('with the harness bindings written in, the editor can write its own linked-worktree Git files and no denial covers an allowed path; other worktrees stay unwritable', () => {
+test('with the harness bindings written in, the editor configuration allows its own linked-worktree Git files, no denial covers an allowed path and no allowance covers another worktree', () => {
     const root = dataRoot(cleanup), common = resolve(root, 'repo', '.git'), gitDir = resolve(common, 'worktrees', '1-x');
     mkdirSync(gitDir, { recursive: true });
     const worktree = mkdtempSync(resolve(tmpdir(), 'office-candidate-')), scratch = mkdtempSync(resolve(tmpdir(), 'office-editor-scratch-'));
@@ -61,7 +62,8 @@ test('with the harness bindings written in, the editor can write its own linked-
     for (const path of [...['index', 'HEAD', 'logs/HEAD', 'ORIG_HEAD'].map(name => resolve(gitDir, name)), resolve(common, 'objects', 'ab', 'cdef'),
         resolve(common, 'refs/heads/codex/1-x'), resolve(common, 'refs/heads/codex/1-x.lock'), resolve(common, 'logs/refs/heads/codex/1-x')])
         expect(allowWrite.some(allowed => covers(allowed, path)) && !denyWrite.some(denied => covers(denied, path)), path).toBe(true);
-    // Another worktree's administrative files, other refs, Git configuration and hooks are not writable.
+    // No allowance in the configuration covers another worktree's administrative files, other refs, Git configuration or
+    // hooks. That is configuration only: D1 saw another ref change under the real sandbox, so the editor is refused.
     for (const path of [resolve(common, 'worktrees', '2-other', 'index'), resolve(common, 'worktrees', '1-x-other', 'HEAD'), resolve(common, 'refs/heads/main'), resolve(common, 'config'), resolve(common, 'hooks', 'pre-push')])
         expect(allowWrite.some(allowed => covers(allowed, path)), path).toBe(false);
 });

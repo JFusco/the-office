@@ -24,10 +24,11 @@ test('only the providers\' start and sign-in variables pass through, then Git lo
     expect(Object.values(environment)).not.toContain('/usr/local/bin/gh auth git-credential');
 });
 
-test('an absent variable stays absent, the harness\'s own additions are kept, and nothing overrides the Git settings', () => {
+test('an absent variable stays absent, only the candidate workspace directory is added, and nothing overrides the Git settings', () => {
     expect(maintenanceEnvironment({ PATH: '/bin' })).toEqual({ PATH: '/bin', ...GIT_HARDENING });
-    const environment = maintenanceEnvironment({ PATH: '/bin' }, { NPM_CONFIG_WORKSPACE_DIR: '/work/candidate', GIT_CONFIG_VALUE_0: '/bin/helper', GIT_CONFIG_COUNT: '0' });
-    expect(environment).toMatchObject({ NPM_CONFIG_WORKSPACE_DIR: '/work/candidate', GIT_CONFIG_VALUE_0: '', GIT_CONFIG_COUNT: '2' });
+    const extra = { NPM_CONFIG_WORKSPACE_DIR: '/work/candidate', GIT_ASKPASS: '/bin/askpass', SSH_AUTH_SOCK: '/tmp/agent.sock', GIT_CONFIG_VALUE_0: '/bin/helper', GIT_CONFIG_COUNT: '0' };
+    const environment = maintenanceEnvironment({ PATH: '/bin' }, extra as { NPM_CONFIG_WORKSPACE_DIR: string });
+    expect(environment).toEqual({ PATH: '/bin', NPM_CONFIG_WORKSPACE_DIR: '/work/candidate', ...GIT_HARDENING });
     expect(Object.isFrozen(KEPT_VARIABLES) && Object.isFrozen(GIT_HARDENING)).toBe(true);
     expect(KEPT_VARIABLES.some(name => /TOKEN|SSH_AUTH|ASKPASS|^GH_|^GITHUB_|^GIT_/.test(name))).toBe(false);
 });
