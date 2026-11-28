@@ -27,7 +27,7 @@ test('readers have no shell for Claude and a non-escalating read-only shell for 
     expect((templateFor('codex', { kind: 'checks', browser: true }, roots).settings as Record<string, unknown>)['sandbox_workspace_write.network_access']).toBe(true);
 });
 
-test('the editor runs in its worktree with a fail-closed sandbox, the registry only, and protected Git and Office paths', () => {
+test('the editor template configures the sandbox, the registry allowlist, and Git and Office path rules', () => {
     const template = templateFor('claude', { kind: 'editor', registry: ['registry.npmjs.org:443'] }, roots), settings = template.settings as any;
     expect(template.tools).toEqual(['Read', 'Glob', 'Grep', 'Bash']);
     expect(settings.sandbox).toMatchObject({ enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, excludedCommands: [], network: { strictAllowlist: true, allowedDomains: ['registry.npmjs.org'] } });
