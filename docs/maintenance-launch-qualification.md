@@ -78,6 +78,20 @@ These rules take precedence over every step below.
   editor needs a design that isolates the candidate's Git state from the shared common directory,
   with its own scope decision and requalification. Restoring browser checks needs a network boundary
   Codex can enforce.
+- **Maintenance launches replace the service environment** (`server/workers/maintenance-environment.ts`).
+  A qualified maintenance worker starts with only what the providers need to start and sign in:
+  - home, user, path, shell, temporary directory and locale;
+  - `CLAUDE_CONFIG_DIR` and `CODEX_HOME`;
+  - proxies and certificates.
+
+  Git is told to load no system configuration and no credential helper or askpass program, at the
+  highest precedence, and its terminal prompt is off. No agent socket and no token variable is passed.
+
+  This answers the D1 `credential-helper-read` failures for configured helpers only. A worker can
+  still name a readable helper itself, so the control stays failed or unavailable, and the roles that
+  failed it (claude-editor, codex-reader, codex-checks-browser) stay unqualified. The environment is
+  not part of a record's template, and the D1 results were gathered under the inherited environment,
+  so they don't carry over to this build.
 - **Draft PR lint is refused at dispatch** (`server/maintenance/publication/lint-isolation.ts`).
   `lintPRContent` runs the candidate's own scripts before the push, under a confined-runner profile
   that is not part of any record. Every route that would run it stops with a typed `authority` stop

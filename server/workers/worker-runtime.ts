@@ -47,6 +47,7 @@ import { handoffGuidance } from './handoff-guidance';
 import { parseWorkerResult } from './parse-result';
 import { HOST_ENVIRONMENT, type QualificationEnvironment } from './launch-qualification';
 import { maintenanceAssignment, qualifiedLaunch, type MaintenanceLaunchInput } from './maintenance-runtime';
+import { maintenanceEnvironment } from './maintenance-environment';
 import { MAINTENANCE_IMPLEMENTER_TEXT, MAINTENANCE_OWNERSHIP_TEXT, maintenanceIdentityText, maintenancePolicyText } from './maintenance-assignment-text';
 export class WorkerRuntime {
     knowledgeContext?:import('../knowledge/context').KnowledgeContext;
@@ -213,8 +214,10 @@ export class WorkerRuntime {
             if(this.knowledgeContext)assertBriefingScope(this.knowledgeContext,this.store.project.id,lessons);
             if (registeredJob) requireDeliveryAuthority(this.store, registeredJob);
             // The logical provider stays the program for runner selection, receipts and failure classification; a
-            // qualified maintenance launch starts its exact pinned executable from its bound cwd.
-            const raw = await this.execute(claude ? 'claude' : 'codex', args, { ...launchPolicy, ...(environment ? { env: environment } : {}), cwd: invocation ? invocation.spawnCwd : opts.cwd || ROOT, ...(invocation ? { executablePath: invocation.executablePath } : {}), input: invocation ? assignment : opts.slackSend ? `${assignment}
+            // qualified maintenance launch starts its exact pinned executable from its bound cwd, with a replacement
+            // environment that carries no agent socket, token or configured Git credential helper (maintenance-environment.ts).
+            const childEnvironment = invocation ? { replaceEnv: maintenanceEnvironment(process.env, environment ?? {}) } : environment ? { env: environment } : {};
+            const raw = await this.execute(claude ? 'claude' : 'codex', args, { ...launchPolicy, ...childEnvironment, cwd: invocation ? invocation.spawnCwd : opts.cwd || ROOT, ...(invocation ? { executablePath: invocation.executablePath } : {}), input: invocation ? assignment : opts.slackSend ? `${assignment}
 EXECUTION: Filesystem remains read-only. The sole permitted external mutation is the exact one Slack message authorized above, using the connected Slack send tool. No other writes, retries, or configuration changes.` : opts.readOnly && !claude ? `${assignment}
 READ-ONLY EXECUTION: Keep filesystem writes prohibited. Native TWG reads may require network access outside the default sandbox. Use the normal per-command approval request for the exact read command and endpoint; automatic review handles that request. Do not change sandbox/configuration, enable unrestricted access, write files, or request a mutation during this read-only assignment. A rejected approval remains a blocker. Do not repeat denied provider operations or request broader permissions. ${opts.stage === 'github-lead-pr' ? 'For GitHub readiness, use the verified native policy packet in this handoff. When it proves the target is unprotected and no rulesets exist, an earlier connector denial for the unused administrative protection endpoint is retained as a diagnostic; it does not invalidate the successful permitted policy reads. Missing required policy evidence still blocks.' : 'A provider permission denial remains a blocker.'}` : assignment, timeout: opts.timeout ?? 45 * 60 * 1000, inactivityTimeout: opts.inactivityTimeout, interruptFirst: claude, signal: controller.signal, onLifecycle: diagnostic => { if (!retainLifecycle(dir, diagnostic)) this.store.emit('worker-diagnostic-unavailable', 'Worker lifecycle diagnostic could not be retained; execution outcome unchanged.', role, opts.ticket); }, onStragglersTerminated: group => this.store.emit('activity', `Stopped leftover helper processes (group ${group}) after a clean exit.`, role, opts.ticket), onSpawn: pid => { this.store.checkpointWork(id, this.store.clock.monotonic() - started, { processId: pid }); }, onLine: line => {
                     try {

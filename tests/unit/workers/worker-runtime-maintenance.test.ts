@@ -70,6 +70,19 @@ test('a missing qualification, changed binary or changed argument refuses with z
     expect(existsSync(resolve(missing.store.dataRoot, 'sessions', work.id, 'maintenance-launch.json'))).toBe(false);
 });
 
+test('a qualified launch replaces the service environment: provider sign-in variables stay, no agent socket, token or Git helper reaches the worker', async () => {
+    vi.stubEnv('SSH_AUTH_SOCK', '/tmp/agent.sock'); vi.stubEnv('GH_TOKEN', 'gh-token'); vi.stubEnv('GITHUB_TOKEN', 'github-token'); vi.stubEnv('GIT_ASKPASS', '/bin/askpass');
+    vi.stubEnv('CODEX_HOME', '/Users/office/.codex');
+    cleanup.push(() => vi.unstubAllEnvs());
+    const f = setup();
+    await expect(f.run()).resolves.toMatchObject({ outcome: 'passed' });
+    const options = f.calls[0].options;
+    expect(options.env).toBeUndefined();
+    expect(options.replaceEnv).toMatchObject({ HOME: process.env.HOME, PATH: process.env.PATH, CODEX_HOME: '/Users/office/.codex',
+        GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_KEY_0: 'credential.helper', GIT_CONFIG_VALUE_0: '' });
+    for (const name of ['SSH_AUTH_SOCK', 'GH_TOKEN', 'GITHUB_TOKEN', 'GIT_ASKPASS']) expect(options.replaceEnv).not.toHaveProperty(name);
+});
+
 test('native Claude failure detail stays under the logical provider name', async () => {
     const f = setup();
     f.execute.mockImplementationOnce(async () => { throw new CommandFailure('claude exited 1: API overloaded', 'other', true); });
