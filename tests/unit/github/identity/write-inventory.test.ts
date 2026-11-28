@@ -39,3 +39,13 @@ test('shared unchecked publishers are recorded per project and operation', () =>
     expect(sharedPublishers({ provider: 'github' as const }, true, 'comment').map(entry => entry.module)).toContain('server/maintenance/maintenance.ts');
     expect(sharedPublishers({ provider: 'github' as const }, true, 'board-field').map(entry => entry.module)).toEqual(['server/time/time-ledger.ts']);
 });
+
+test.each([true, false])('Brain native issue assignments block GitHub promotion with hands-off=%s', handsOff => {
+    expect(sharedPublishers({ provider: 'github' }, handsOff, 'issue-assign')).toContainEqual({
+        adapter: '',
+        module: 'server/maintenance/brain/brain-maintenance.ts',
+        mutation: 'rest-add-assignees',
+        publisher: 'worker',
+        scope: 'all',
+    });
+});
