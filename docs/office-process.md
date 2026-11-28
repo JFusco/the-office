@@ -511,7 +511,9 @@ with read-back, and records what it published and for which head (`server/mainte
   (`vendor-review`, `proposal-plan-review`, `proposal-review`, Brain `maintenance-blocker`) and Codex
   checks (`package-verification`, `browser-verification`). The shared-Git Claude editor and Codex
   browser checks are refused before any spawn as unenforceable, whatever record is installed
-  (`unenforceable-policies.ts`; see `docs/maintenance-launch-qualification.md`). Each assignment is built from the stage
+  (`unenforceable-policies.ts`; see `docs/maintenance-launch-qualification.md`). The editor works only in a
+  standalone private clone of the candidate (`editor-clone.ts`), and the harness hands back exactly its owned head
+  by compare-and-swap. Its policy, `claude-editor-isolated`, is held until host qualification. Each assignment is built from the stage
   contract and harness-read evidence (`versioned-assignment.ts`): the vendor scan artifacts the harness
   downloaded and the registered sources (`vendor-packet.ts`), ownership, holds, issues, PRs and board
   state; the vendor packet keeps looking for the latest full scan past its eight daily observations and states

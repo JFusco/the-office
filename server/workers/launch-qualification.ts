@@ -62,7 +62,7 @@ export const MANAGED_CONFIGURATION: Readonly<Record<MaintenanceProvider, readonl
 });
 
 /** The per-assignment values a record leaves as placeholders and the harness binds for each launch. */
-export const PLACEHOLDERS = ['session', 'schema', 'schemaPath', 'cwd', 'scratch', 'gitDir', 'gitCommonDir', 'branchRef', 'model', 'effort'] as const;
+export const PLACEHOLDERS = ['session', 'schema', 'schemaPath', 'cwd', 'scratch', 'gitDir', 'gitCommonDir', 'branchRef', 'sourceGitDir', 'sourceWorktree', 'model', 'effort'] as const;
 export type Placeholder = typeof PLACEHOLDERS[number];
 export type LaunchBindings = Partial<Record<Placeholder, string>>;
 
@@ -95,6 +95,7 @@ export class LaunchQualificationRefusal extends Error {
     constructor(public stage: string, public qualification: string, public mismatch: string) {
         // An unenforceable policy cannot be cleared by a record; it needs a design that enforces its boundary first.
         const next = mismatch.startsWith('unenforceable:') ? 'no record can admit this policy in this build; it needs a design that enforces its boundary, then requalification'
+            : mismatch.startsWith('held:') ? 'no record can admit this policy in this build; it needs host qualification and then a change that lifts the hold'
             : 'requalify on the Office host';
         super(`Maintenance launch for ${stage} is not qualified (${qualification}): ${mismatch}. The worker was not started and no fresh Effect was sent; ${next} (docs/maintenance-launch-qualification.md).`);
         this.name = 'LaunchQualificationRefusal';
@@ -201,7 +202,7 @@ export const substituteDeep = (value: unknown, bindings: LaunchBindings): unknow
         : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, substituteDeep(item, bindings)])) : value;
 
 /** What the harness bound for this assignment; each bound value must be the one the harness selected. */
-export interface HarnessBindings { session: string; schemaPath: string; cwd: string; scratch?: string; gitDir?: string; gitCommonDir?: string; branchRef?: string }
+export interface HarnessBindings { session: string; schemaPath: string; cwd: string; scratch?: string; gitDir?: string; gitCommonDir?: string; branchRef?: string; sourceGitDir?: string; sourceWorktree?: string }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export interface LaunchCheck {
@@ -224,7 +225,7 @@ function bindingMismatch(check: LaunchCheck, environment: QualificationEnvironme
     if (bindings.schemaPath !== harness.schemaPath) return 'the schema path is not the harness-bound schema';
     if (bindings.schema !== undefined && bindings.schema !== environment.read(harness.schemaPath)) return 'the inline schema differs from the harness-bound schema';
     if (bindings.cwd !== harness.cwd) return 'the working directory is not the harness-bound cwd';
-    for (const name of ['scratch', 'gitDir', 'gitCommonDir', 'branchRef'] as const)
+    for (const name of ['scratch', 'gitDir', 'gitCommonDir', 'branchRef', 'sourceGitDir', 'sourceWorktree'] as const)
         if (bindings[name] !== harness[name]) return `the ${name} binding is not the harness-bound value`;
 }
 

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve, sep } from 'node:path';
 import { maintenanceInvocation, templateFor } from '../../../server/workers/maintenance-invocation';
-import { editorPolicy, readerPolicy, checksPolicy, policyId, DEFAULT_REGISTRY } from '../../../server/workers/maintenance-launch';
+import { editorPolicy, isolatedEditorPolicy, readerPolicy, checksPolicy, policyId, DEFAULT_REGISTRY } from '../../../server/workers/maintenance-launch';
 import { currentPin, LaunchQualificationRefusal } from '../../../server/workers/launch-qualification';
 import { dataRoot, fakeEnvironment, install, passingRecord } from './qualification/support';
 
@@ -90,4 +90,45 @@ test('an editor or checks launch needs its own fresh private scratch outside Off
     expect(() => maintenanceInvocation({ ...base, policy: editorPolicy(candidate), scratch: used })).toThrow(/fresh private/);
     const inside = resolve(worktree, 'scratch'); mkdirSync(inside, { mode: 0o700 });
     expect(() => maintenanceInvocation({ ...base, policy: checksPolicy(candidate, false), provider: 'codex', route: { model: 'm', effort: 'high' }, scratch: inside })).toThrow(/outside Office data and the checkout/);
+});
+
+/** A private clone laid out as `editor-clone.ts` makes it, beside the real candidate it hands back to. */
+function isolatedLaunch() {
+    const root = dataRoot(cleanup), work = mkdtempSync(resolve(tmpdir(), 'office-isolated-'));
+    cleanup.push(() => rmSync(work, { recursive: true, force: true }));
+    const clone = resolve(work, 'editor', 'repo'), source = { gitCommonDir: resolve(work, 'real', '.git'), worktree: resolve(work, 'candidate') };
+    mkdirSync(resolve(clone, '.git', 'objects'), { recursive: true }); mkdirSync(source.gitCommonDir, { recursive: true }); mkdirSync(source.worktree, { recursive: true });
+    const scratch = mkdtempSync(resolve(tmpdir(), 'office-isolated-scratch-')); cleanup.push(() => rmSync(scratch, { recursive: true, force: true }));
+    const schemaPath = resolve(root, 'schema.json'); writeFileSync(schemaPath, '{"type":"object"}');
+    const binding = { worktree: clone, branch: 'codex/1-x', gitDir: resolve(clone, '.git'), gitCommonDir: resolve(clone, '.git') };
+    const policy = isolatedEditorPolicy(binding, source);
+    install(root, passingRecord(templateFor('claude', policy, roots), ['proposal']), 'claude-editor-isolated');
+    const input = { dataRoot: root, stage: 'proposal', provider: 'claude' as const, policy, session: SESSION, schema: '{"type":"object"}', schemaPath, scratch, roots,
+        environment: fakeEnvironment({ unenforceable: {} }) };
+    return { clone, source, scratch, binding, input };
+}
+
+test('the private-clone editor writes only its clone, scratch and own .git; the real candidate is denied for reading and writing and no denial covers an allowed path', () => {
+    const f = isolatedLaunch();
+    expect(policyId('claude', f.input.policy)).toBe('claude-editor-isolated');
+    const invocation = maintenanceInvocation(f.input);
+    const { allowWrite, denyWrite, denyRead } = JSON.parse(invocation.args[invocation.args.indexOf('--settings') + 1]).sandbox.filesystem as { allowWrite: string[]; denyWrite: string[]; denyRead: string[] };
+    expect(allowWrite).toEqual([f.clone, f.scratch, resolve(f.clone, '.git')]);
+    for (const path of [f.source.gitCommonDir, f.source.worktree]) { expect(denyWrite).toContain(path); expect(denyRead).toContain(path); }
+    expect(denyWrite).toEqual(expect.arrayContaining([resolve(f.clone, '.git', 'config'), resolve(f.clone, '.git', 'hooks'), resolve(f.clone, '.git', 'objects', 'info')]));
+    const covers = (parent: string, path: string) => path === parent || path.startsWith(`${parent}${sep}`);
+    for (const denied of [...denyWrite, ...denyRead]) for (const allowed of allowWrite) expect(covers(denied, allowed), `${denied} covers ${allowed}`).toBe(false);
+    expect(invocation.spawnCwd).toBe(f.clone);
+});
+
+test('a gitfile, object alternates or a clone inside the real candidate is refused before the record is consulted', () => {
+    const gitfile = isolatedLaunch();
+    rmSync(resolve(gitfile.clone, '.git'), { recursive: true }); writeFileSync(resolve(gitfile.clone, '.git'), 'gitdir: /elsewhere\n');
+    expect(() => maintenanceInvocation(gitfile.input)).toThrow(/standalone .git directory/);
+    const alternates = isolatedLaunch();
+    mkdirSync(resolve(alternates.clone, '.git', 'objects', 'info')); writeFileSync(resolve(alternates.clone, '.git', 'objects', 'info', 'alternates'), '/elsewhere\n');
+    expect(() => maintenanceInvocation(alternates.input)).toThrow(/no alternates/);
+    const nested = isolatedLaunch();
+    expect(() => maintenanceInvocation({ ...nested.input, policy: isolatedEditorPolicy(nested.binding, { gitCommonDir: nested.source.gitCommonDir, worktree: resolve(nested.clone, '..') }) }))
+        .toThrow(/outside the real candidate/);
 });

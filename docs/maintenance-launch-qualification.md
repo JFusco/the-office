@@ -56,6 +56,21 @@ These rules take precedence over every step below.
 
 ## What this build holds whatever records are installed
 
+- **The editor works only in a standalone private clone** (`server/maintenance/publication/editor-clone.ts`). Its
+  policy is `claude-editor-isolated`, which is held in this build: refused like the policies below, with a mismatch
+  beginning `held:`, until host qualification and a change that lifts the hold.
+  - **The clone.** Before the editor starts, the harness clones the owned candidate at its base over `file://`,
+    with `--no-hardlinks` and no template. The clone has its own objects, no alternates and no remote. Its
+    configuration is written by the harness and holds only Git's repository facts, the candidate's relative hooks
+    path and the author.
+  - **The editor's access.** It writes only the clone, its scratch and the clone's own `.git`. The clone's
+    `config`, `hooks` and `objects/info` are denied, and the real candidate's worktree and `.git` are denied for
+    reading and writing. It reads no global Git configuration.
+  - **The handback.** The harness checks that the clone's configuration, hooks and missing alternates still match,
+    that its owned head is complete and descends from the base, and that it equals the head the editor reported.
+    It then fetches that head alone into `refs/office/editor/<branch>`, moves the real owned branch from the base by
+    compare-and-swap, updates the working tree, and removes the clone. Each step is recorded first, so an
+    interrupted handback resumes once. Anything unexpected is an `authority` stop that preserves both repositories.
 - **The shared-Git `claude-editor` and `codex-checks-browser` are refused as unenforceable**
   (`server/workers/qualification/unenforceable-policies.ts`), whatever record is installed. Each
   is refused with a typed `authority` stop whose mismatch begins `unenforceable:`. The refusal is
@@ -113,7 +128,8 @@ These rules take precedence over every step below.
 | Policy | Provider pin | Stages | Project data roots that need the record |
 | --- | --- | --- | --- |
 | `claude-reader` | `/Users/joe.fusco/.local/share/claude/versions/2.1.332` | `proposal-issue`, `proposal-plan`, `draft-pr` | `cms-field-vocabulary` |
-| `claude-editor` | same | `proposal` | `cms-field-vocabulary` |
+| `claude-editor` | same | `proposal` | `cms-field-vocabulary` (refused as unenforceable) |
+| `claude-editor-isolated` | same | `proposal` | `cms-field-vocabulary` (held pending host qualification) |
 | `codex-reader` | `/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex` (`0.171.0-alpha.13.2`) | `vendor-review`, `proposal-plan-review`, `proposal-review`, `maintenance-blocker` | `cms-field-vocabulary`, `brain` |
 | `codex-checks` | same | `package-verification` | `cms-field-vocabulary` |
 | `codex-checks-browser` | same | `browser-verification` | `cms-field-vocabulary` |

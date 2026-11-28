@@ -268,6 +268,7 @@ RESULT: outcome passed only after actual stage evidence. Return empty candidates
                     if (built.candidates.length !== 1)
                         throw new Error('Proposal did not return exactly one verified candidate');
                     const proposal = group.bind(built);
+                    await group.importEditor(proposal);
                     if (leftToDelivery(index, 'proposal', proposal.issue))
                         continue;
                     if (!proposal.issue || !proposal.worktree || !proposal.branch || !/^[a-f0-9]{40}$/.test(proposal.head))

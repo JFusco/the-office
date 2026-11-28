@@ -9,7 +9,7 @@ test('each policy maps to the one template the runtime launches, with the live O
     expect(maintenanceRoots()).toEqual({ officeData: DATA, home: homedir() });
     for (const [policy, entry] of Object.entries(POLICIES)) {
         const template = policyTemplate(policy);
-        expect(template).toEqual(templateFor(entry.provider, { kind: entry.kind, browser: entry.browser, registry: DEFAULT_REGISTRY }, maintenanceRoots()));
+        expect(template).toEqual(templateFor(entry.provider, { kind: entry.kind, browser: entry.browser, isolation: entry.isolation, registry: DEFAULT_REGISTRY }, maintenanceRoots()));
         expect([template.policy, template.provider], policy).toEqual([policy, entry.provider]);
     }
     expect(() => policyTemplate('codex-editor')).toThrow(/Unknown policy/);

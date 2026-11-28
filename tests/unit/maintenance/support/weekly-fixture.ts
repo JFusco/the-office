@@ -1,4 +1,4 @@
-import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { fakeMaintenanceGitHub, HEAD, type FakeProject } from '../publication/support/fake-maintenance-github';
 import { BODY } from '../publication/support/issue-body';
@@ -30,7 +30,7 @@ export const NO_REVIEW = { plan: 'none', review: 'none', validation: 'developer-
 export const identity = { source: 'contentstack-docs', locator: 'https://example.test/docs#fields', change: 'field x added', profile: 'contentstack' };
 export const surface = (approach: Record<string, unknown> = NO_REVIEW) => ({ issue: 0, worktree: '', branch: '', head: '', summary: 'contentstack-docs https://example.test/docs#fields: field x added (contentstack)', approach });
 const RECORDS = [['codex-reader', 'codex', 'reader', ['vendor-review', 'proposal-review']], ['claude-reader', 'claude', 'reader', ['proposal-issue', 'draft-pr']],
-    ['claude-editor', 'claude', 'editor', ['proposal']], ['codex-checks', 'codex', 'checks', ['package-verification']]] as const;
+    ['claude-editor-isolated', 'claude', 'editor', ['proposal']], ['codex-checks', 'codex', 'checks', ['package-verification']]] as const;
 
 export function weeklyFixture(options: { qualified?: boolean; approach?: Record<string, unknown>; onDisk?: boolean; steps?: MaintenanceRun['steps']; project?: FakeProject; lint?: LintIsolation; lintScript?: boolean;
     /** The vendor review's candidates (default: one surface for the chosen approach). */
@@ -57,6 +57,9 @@ export function weeklyFixture(options: { qualified?: boolean; approach?: Record<
         }
         agents.qualification = fakeEnvironment({ ...(sha256 ? { sha256 } : {}), ...restore });
     };
+    // `committed`: the editor's private clone holds its commit. `owned`: the real candidate's owned branch, which only the
+    // harness's handback moves (by compare-and-swap); `index`: the tree its index holds.
+    let owned = BASE, index = 'tree-base', clone = '';
     let branch = '', worktree = '', committed = false, decision: Record<string, unknown> | ((task: string) => Record<string, unknown>) = {}, launched = 0;
     const prompts: Record<string, string> = {}, roles: string[] = [];
     const chosen = options.approach ?? NO_REVIEW;
@@ -84,7 +87,42 @@ export function weeklyFixture(options: { qualified?: boolean; approach?: Record<
         throw new Error(`unexpected stage ${opts.stage}`);
     } };
     if (options.qualified !== false) qualify();
-    const execute = async (program: string, args: string[], opts: any = {}) => {
+    /** The keys the editor clone's configuration file holds, as `git config --name-only --list` prints them. */
+    const configKeys = (file: string) => {
+        let section = '';
+        return readFileSync(file, 'utf8').split('\n').flatMap(raw => {
+            const text = raw.trim(), head = text.match(/^\[(\S+)\]$/);
+            if (head) { section = head[1].toLowerCase(); return []; }
+            const key = text.match(/^(\w+)\s*=/);
+            return key ? [`${section}.${key[1].toLowerCase()}`] : [];
+        }).join('\n');
+    };
+    /** The harness's editor-clone Git commands (`editor-clone.ts`), each run with hooks off. */
+    const editorGit = (args: string[], cwd: string): string | undefined => {
+        const line = args.join(' ');
+        if (args[0] === 'clone') {
+            clone = args[args.length - 1];
+            mkdirSync(resolve(clone, '.git', 'objects'), { recursive: true });
+            writeFileSync(resolve(clone, '.git', 'config'), '[core]\n\trepositoryformatversion = 0\n\tbare = false\n[remote "origin"]\n\turl = file://x\n');
+            return '';
+        }
+        if (args[0] === 'config' && args[1] === '--file') return args.includes('--name-only') ? configKeys(args[2]) : 'core.repositoryformatversion=0\ncore.bare=false\nremote.origin.url=file://x';
+        if (cwd === clone && line === 'symbolic-ref HEAD') return `refs/heads/${branch}`;
+        if (cwd === clone && line === `rev-parse refs/heads/${branch}`) return committed ? HEAD : BASE;
+        if (cwd === clone && (args[0] === 'fsck' || args[0] === 'merge-base')) return '';
+        if (cwd === worktree && line === `rev-parse refs/heads/${branch}`) return owned;
+        if (cwd === worktree && line === `rev-parse refs/office/editor/${branch}`) return HEAD;
+        if (cwd === worktree && args[0] === 'update-ref' && args[1] === '-d') return '';
+        if (cwd === worktree && args[0] === 'update-ref') { if (args[args.length - 1] !== owned) throw new Error('update-ref compare failed'); owned = args[args.length - 2]; return ''; }
+        if (cwd === worktree && line === 'write-tree') return index;
+        if (cwd === worktree && line === `rev-parse ${BASE}^{tree}`) return 'tree-base';
+        if (cwd === worktree && args[0] === 'read-tree') { index = 'tree-head'; return ''; }
+        return undefined;
+    };
+    const execute = async (program: string, raw: string[], opts: any = {}) => {
+        const hooksOff = raw[0] === '-c' && raw[1] === 'core.hooksPath=/dev/null', args = hooksOff ? raw.slice(2) : raw;
+        if (program === 'git' && hooksOff) { const answered = editorGit(args, opts.cwd); if (answered !== undefined) return answered; }
+        if (program === 'git' && args[0] === 'config' && args[1] === '--get') throw new Error(`git config exited 1: ${args[2]} not set`);
         const line = args.join(' ');
         if (program === 'pnpm') { lintSpawns.push(`${opts.executablePath || program} ${line}`); return ''; }
         if (program === 'gh' && args[0] === 'run' && args[1] === 'list') return '[]';
@@ -94,7 +132,7 @@ export function weeklyFixture(options: { qualified?: boolean; approach?: Record<
         if (args[0] === 'fetch' || args[0] === 'status') return '';
         if (args[0] === 'for-each-ref') return f.state.localBranches.has(args[args.length - 1].replace('refs/heads/', '')) ? `${HEAD}\n` : '';
         if (line === 'rev-parse refs/remotes/origin/main') return BASE;
-        if (line === 'rev-parse HEAD') return opts.cwd === worktree && committed ? HEAD : BASE;
+        if (line === 'rev-parse HEAD') return opts.cwd === worktree ? owned : opts.cwd === clone && committed ? HEAD : BASE;
         if (line === 'rev-parse --show-toplevel') return opts.cwd;
         if (args[0] === 'worktree') { candidate(args[4], args[3], false); return ''; }
         if (line === 'branch --show-current') return branch;
@@ -104,7 +142,7 @@ export function weeklyFixture(options: { qualified?: boolean; approach?: Record<
     };
     /** Where the scripted checkout is: a worktree the editor commits in, as `git worktree add` (or an earlier run) left it. */
     const candidate = (path: string, name: string, hasCommit: boolean) => {
-        mkdirSync(path, { recursive: true }); worktree = realpathSync(path); branch = name; committed = hasCommit;
+        mkdirSync(path, { recursive: true }); worktree = realpathSync(path); branch = name; committed = hasCommit; owned = hasCommit ? HEAD : BASE; index = hasCommit ? 'tree-head' : 'tree-base';
         if (options.lintScript) writeFileSync(resolve(worktree, 'package.json'), JSON.stringify({ scripts: { 'lint:pr': 'node scripts/lint-pr.cjs' } }));
         f.state.localBranches.add(name);
         mkdirSync(resolve(f.project.repo, '.git', 'worktrees', basename(worktree)), { recursive: true });

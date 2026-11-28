@@ -48,13 +48,32 @@ test('an unqualified chain stops before the issue with an authority stop, writes
     expect(w.f.state.writes).toEqual([]);
 });
 
-test('with every record installed, the production build refuses the shared-Git editor: the chain stops before issue-create and no editor starts', async () => {
+test('with every record installed, the production build holds the private-clone editor: the chain stops before issue-create and no editor starts', async () => {
     const w = weeklyFixture({ project: 'fixture', lint: OPEN_LINT });
     await w.drive();
-    expect(w.runOf()).toMatchObject({ status: 'blocked', stop: { kind: 'authority', qualification: { stage: 'proposal', qualification: 'claude-editor', mismatch: expect.stringMatching(/^unenforceable: /) } } });
+    expect(w.runOf()).toMatchObject({ status: 'blocked', stop: { kind: 'authority', qualification: { stage: 'proposal', qualification: 'claude-editor-isolated', mismatch: expect.stringMatching(/^held: /) } } });
     expect(w.roles.filter(role => role.startsWith('developer:proposal:'))).toEqual([]);
     expect(w.f.state.writes).toEqual([]);
     expect(w.f.store.db.prepare('SELECT COUNT(*) AS n FROM effects').get()).toEqual({ n: 0 });
+});
+
+test('the editor works only in its private clone; the harness hands back exactly its head, removes the clone and publishes as before', async () => {
+    const w = publishing(), f = w.f;
+    let editorCwd = '', policy: any;
+    const runWorker = w.agents.run;
+    w.agents.run = async (role: string, task: string, schema: unknown, options: any) => {
+        if (options.stage === 'proposal') { editorCwd = options.cwd; policy = options.maintenance.policy; }
+        return runWorker(role, task, schema, options);
+    };
+    await w.drive();
+    expect([w.runOf().status, w.runOf().error]).toEqual(['completed', '']);
+    const editor = w.runOf().publication!.candidates[0].editor!;
+    expect(policy).toMatchObject({ kind: 'editor', isolation: 'private', cwd: editor.worktree, source: { worktree: w.worktreeOf() } });
+    expect(editorCwd).toBe(editor.worktree);
+    expect(editorCwd).not.toBe(w.worktreeOf());
+    expect(editor).toMatchObject({ verified: true, imported: HEAD });
+    expect(existsSync(editor.root)).toBe(false);
+    expect(f.state.writes).toEqual(['issue-create', `push refs/heads/${w.branchOf()}`, `pr-create ${w.branchOf()}`, 'comment']);
 });
 
 test('separate developer, lead, QA and draft assignments run under their own policies; QA evidence is retained and gates the draft', async () => {
@@ -85,18 +104,18 @@ test('after a provider update the first deliberate continuation, once requalifie
 });
 
 test('an installed editor record whose host, binary and controls match but whose template is stale stops the proposal before issue-create; a matching one permits it', async () => {
-    const stale = publishing(), editor = passingRecord(policyTemplate('claude-editor'), ['proposal']);
-    install(stale.f.store.dataRoot, { ...editor, arguments: [...editor.arguments, '--add-dir', '/'] }, 'claude-editor');
+    const stale = publishing(), editor = passingRecord(policyTemplate('claude-editor-isolated'), ['proposal']);
+    install(stale.f.store.dataRoot, { ...editor, arguments: [...editor.arguments, '--add-dir', '/'] }, 'claude-editor-isolated');
     await stale.drive();
-    expect(stale.runOf()).toMatchObject({ status: 'blocked', stop: { kind: 'authority', qualification: { stage: 'proposal', qualification: 'claude-editor', mismatch: expect.stringMatching(/arguments differ .*\(stale\)/) } } });
+    expect(stale.runOf()).toMatchObject({ status: 'blocked', stop: { kind: 'authority', qualification: { stage: 'proposal', qualification: 'claude-editor-isolated', mismatch: expect.stringMatching(/arguments differ .*\(stale\)/) } } });
     expect(stale.f.state.writes).toEqual([]);
     const settings = publishing();
-    install(settings.f.store.dataRoot, { ...editor, settings: { ...(editor.settings as object), sandbox: { enabled: false } } }, 'claude-editor');
+    install(settings.f.store.dataRoot, { ...editor, settings: { ...(editor.settings as object), sandbox: { enabled: false } } }, 'claude-editor-isolated');
     await settings.drive();
-    expect(settings.runOf().stop).toMatchObject({ qualification: { qualification: 'claude-editor', mismatch: expect.stringMatching(/settings differ/) } });
+    expect(settings.runOf().stop).toMatchObject({ qualification: { qualification: 'claude-editor-isolated', mismatch: expect.stringMatching(/settings differ/) } });
     expect(settings.f.state.writes).toEqual([]);
     const matching = publishing();
-    install(matching.f.store.dataRoot, editor, 'claude-editor');
+    install(matching.f.store.dataRoot, editor, 'claude-editor-isolated');
     await matching.drive();
     expect(matching.runOf().status).toBe('completed');
     expect(matching.f.state.writes[0]).toBe('issue-create');

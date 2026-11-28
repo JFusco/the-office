@@ -30,14 +30,21 @@ export interface MaintenanceLaunchPolicy {
     candidate?: MaintenanceCandidateBinding;
     /** Editor: the registry hosts (host:port) the selected checks need. Nothing else is reachable. */
     registry?: string[];
+    /**
+     * Editor: `private` when its Git state is a standalone private clone the harness made for it
+     * (`server/maintenance/publication/editor-clone.ts`). The real candidate it hands back to is `source`, which
+     * the editor can neither read nor write.
+     */
+    isolation?: 'private';
+    source?: { gitCommonDir: string; worktree: string };
 }
 
 /** Claude for the developer, Codex for every other role, as the runtime already routes them. */
 export const providerFor = (role: Role): MaintenanceProvider => role === 'developer' ? 'claude' : 'codex';
 
 /** The qualification a policy needs: one record per provider and policy kind (browser checks qualify separately). */
-export function policyId(provider: MaintenanceProvider, policy: Pick<MaintenanceLaunchPolicy, 'kind' | 'browser'>): string {
-    return `${provider}-${policy.kind}${policy.kind === 'checks' && policy.browser ? '-browser' : ''}`;
+export function policyId(provider: MaintenanceProvider, policy: Pick<MaintenanceLaunchPolicy, 'kind' | 'browser' | 'isolation'>): string {
+    return `${provider}-${policy.kind}${policy.kind === 'checks' && policy.browser ? '-browser' : ''}${policy.kind === 'editor' && policy.isolation === 'private' ? '-isolated' : ''}`;
 }
 
 /** The registry the editor's dependency setup and package checks read. */
@@ -46,6 +53,9 @@ export const DEFAULT_REGISTRY = ['registry.npmjs.org:443'];
 export const readerPolicy = (cwd: string): MaintenanceLaunchPolicy => ({ version: 1, kind: 'reader', cwd });
 export const editorPolicy = (candidate: MaintenanceCandidateBinding, registry = DEFAULT_REGISTRY): MaintenanceLaunchPolicy =>
     ({ version: 1, kind: 'editor', cwd: candidate.worktree, candidate, registry: [...registry] });
+/** The editor bound to its private clone (`candidate`), handing back to the real candidate `source`. */
+export const isolatedEditorPolicy = (candidate: MaintenanceCandidateBinding, source: { gitCommonDir: string; worktree: string }, registry = DEFAULT_REGISTRY): MaintenanceLaunchPolicy =>
+    ({ version: 1, kind: 'editor', isolation: 'private', cwd: candidate.worktree, candidate, source: { ...source }, registry: [...registry] });
 export const checksPolicy = (candidate: MaintenanceCandidateBinding, browser: boolean): MaintenanceLaunchPolicy =>
     ({ version: 1, kind: 'checks', browser, cwd: candidate.worktree, candidate });
 
@@ -53,7 +63,7 @@ export const checksPolicy = (candidate: MaintenanceCandidateBinding, browser: bo
 export const WEEKLY_CHAIN: readonly { policy: string; stage: string }[] = [
     { policy: 'codex-reader', stage: 'vendor-review' },
     { policy: 'claude-reader', stage: 'proposal-issue' },
-    { policy: 'claude-editor', stage: 'proposal' },
+    { policy: 'claude-editor-isolated', stage: 'proposal' },
     { policy: 'claude-reader', stage: 'draft-pr' },
 ];
 /** Policies a candidate's selected approach adds to the chain. */

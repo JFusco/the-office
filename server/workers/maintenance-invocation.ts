@@ -1,14 +1,15 @@
 import { lstatSync, readdirSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
-import { claudeEditorTemplate, claudeReaderTemplate, type ProtectedRoots } from './claude-maintenance-arguments';
+import { claudeEditorTemplate, claudeIsolatedEditorTemplate, claudeReaderTemplate, type ProtectedRoots } from './claude-maintenance-arguments';
 import { codexChecksTemplate, codexReaderTemplate } from './codex-maintenance-arguments';
 import { assertQualifiedLaunch, currentPin, HOST_ENVIRONMENT, substitute, substituteDeep, type HarnessBindings, type LaunchBindings, type MaintenanceProvider, type QualificationEnvironment, type QualifiedLaunch } from './launch-qualification';
 import { policyId, type MaintenanceLaunchPolicy } from './maintenance-launch';
 import type { LaunchTemplate } from './maintenance-template';
 
 /** The template a provider and policy launch with. A Claude checks or Codex editor launch does not exist. */
-export function templateFor(provider: MaintenanceProvider, policy: Pick<MaintenanceLaunchPolicy, 'kind' | 'browser' | 'registry'>, roots: ProtectedRoots): LaunchTemplate {
+export function templateFor(provider: MaintenanceProvider, policy: Pick<MaintenanceLaunchPolicy, 'kind' | 'browser' | 'registry' | 'isolation'>, roots: ProtectedRoots): LaunchTemplate {
     if (provider === 'claude' && policy.kind === 'reader') return claudeReaderTemplate();
+    if (provider === 'claude' && policy.kind === 'editor' && policy.isolation === 'private') return claudeIsolatedEditorTemplate(roots, policy.registry ?? []);
     if (provider === 'claude' && policy.kind === 'editor') return claudeEditorTemplate(roots, policy.registry ?? []);
     if (provider === 'codex' && policy.kind === 'reader') return codexReaderTemplate();
     if (provider === 'codex' && policy.kind === 'checks') return codexChecksTemplate(!!policy.browser);
@@ -42,6 +43,22 @@ export interface MaintenanceInvocation {
 
 const inside = (path: string, root: string) => { const suffix = relative(root, path); return !!suffix && suffix !== '..' && !suffix.startsWith(`..${sep}`) && !isAbsolute(suffix); };
 
+/**
+ * An isolated editor's private clone, by shape: its own `.git` directory (not a gitfile or linked worktree) directly in
+ * its working tree, with no alternates, outside the real candidate it hands back to, Office data and its scratch.
+ */
+function isolatedShape(input: InvocationInput, candidate: NonNullable<MaintenanceLaunchPolicy['candidate']>): void {
+    const source = input.policy.source;
+    if (!source || !isAbsolute(source.gitCommonDir) || !isAbsolute(source.worktree)) throw new Error('The isolated editor needs the real candidate it hands back to');
+    const gitDir = resolve(candidate.worktree, '.git'), stat = lstatSync(gitDir, { throwIfNoEntry: false });
+    if (candidate.gitDir !== gitDir || candidate.gitCommonDir !== gitDir || !stat?.isDirectory() || stat.isSymbolicLink())
+        throw new Error('The isolated editor needs its own standalone .git directory');
+    if (lstatSync(resolve(gitDir, 'objects', 'info', 'alternates'), { throwIfNoEntry: false })) throw new Error('The isolated editor clone must have no alternates');
+    for (const outside of [source.gitCommonDir, source.worktree, input.dataRoot])
+        if (candidate.worktree === outside || inside(candidate.worktree, outside) || inside(outside, candidate.worktree))
+            throw new Error('The isolated editor clone must lie outside the real candidate and Office data');
+}
+
 /** The harness's own bindings, checked for shape before they are compared with the qualified template. */
 function harnessBindings(input: InvocationInput): HarnessBindings {
     const { policy } = input;
@@ -58,13 +75,17 @@ function harnessBindings(input: InvocationInput): HarnessBindings {
     const candidate = policy.candidate;
     if (policy.kind !== 'reader') {
         if (!candidate || candidate.worktree !== policy.cwd) throw new Error('An editor or checks launch is bound to its owned candidate worktree');
-        if (policy.kind === 'editor' && (!inside(candidate.gitDir, resolve(candidate.gitCommonDir, 'worktrees')) || !/^[\w./-]+$/.test(candidate.branch) || candidate.branch.includes('..')))
+        if (policy.kind === 'editor' && (!/^[\w./-]+$/.test(candidate.branch) || candidate.branch.includes('..'))) throw new Error('The editor needs its own linked-worktree administrative directory and branch');
+        if (policy.kind === 'editor' && policy.isolation === 'private') isolatedShape(input, candidate);
+        else if (policy.kind === 'editor' && !inside(candidate.gitDir, resolve(candidate.gitCommonDir, 'worktrees')))
             throw new Error('The editor needs its own linked-worktree administrative directory and branch');
     }
+    const source = policy.kind === 'editor' && policy.isolation === 'private' ? { sourceGitDir: policy.source!.gitCommonDir, sourceWorktree: policy.source!.worktree } : {};
     return {
         session: input.session, schemaPath: input.schemaPath, cwd: policy.cwd,
         ...(needsScratch ? { scratch: input.scratch } : {}),
         ...(policy.kind === 'editor' ? { gitDir: candidate!.gitDir, gitCommonDir: candidate!.gitCommonDir, branchRef: `refs/heads/${candidate!.branch}` } : {}),
+        ...source,
     };
 }
 

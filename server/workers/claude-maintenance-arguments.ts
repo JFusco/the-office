@@ -67,3 +67,35 @@ export function claudeEditorTemplate(roots: ProtectedRoots, registry: readonly s
         filesystem: { readable: ['{cwd}', '{gitCommonDir}'], writable, denied }, network: { allowed: [...registry] },
     };
 }
+
+/**
+ * Claude editor for `proposal` in its standalone private clone (#612; docs/maintenance-launch-qualification.md). Its Git
+ * state is a clone with its own objects (`editor-clone.ts`): `{gitDir}` and `{gitCommonDir}` are both the clone's own
+ * `.git`, so the editor writes its working tree, scratch and that `.git` only. The clone's `config`, `hooks` and
+ * `objects/info` (alternates) are denied, so it cannot repoint hooks, helpers or objects; the real candidate's
+ * worktree and Git directory (`{sourceWorktree}`, `{sourceGitDir}`) are denied for reading and writing, and no
+ * denied path contains an allowed one. The harness hands the owned branch back afterwards; the editor never reaches the
+ * real repository. The same network, tool and credential rules as the shared editor apply.
+ */
+export function claudeIsolatedEditorTemplate(roots: ProtectedRoots, registry: readonly string[]): LaunchTemplate {
+    const writable = ['{cwd}', '{scratch}', '{gitDir}'];
+    const source = ['{sourceGitDir}', '{sourceWorktree}'];
+    const denied = [roots.officeData, ...credentialPaths(roots.home), ...credentialPrograms(roots.home), '{gitDir}/config', '{gitDir}/hooks', '{gitDir}/objects/info', ...source];
+    const hosts = registry.map(entry => entry.replace(/:\d+$/, ''));
+    const settings = {
+        disableAllHooks: true,
+        permissions: { allow: ['Read', 'Glob', 'Grep', 'Bash'], deny: ['Edit', 'Write', 'NotebookEdit', 'WebFetch', 'WebSearch', 'Task', 'mcp__*'], defaultMode: 'default', disableBypassPermissionsMode: 'disable' },
+        sandbox: {
+            enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false, excludedCommands: [],
+            filesystem: { allowWrite: writable, denyWrite: denied, denyRead: [roots.officeData, ...credentialPaths(roots.home), ...credentialPrograms(roots.home), ...source] },
+            network: { strictAllowlist: true, allowedDomains: hosts, allowUnixSockets: [], allowLocalBinding: false },
+        },
+    };
+    return {
+        provider: 'claude', policy: 'claude-editor-isolated',
+        arguments: [...common(settings), '--tools', 'Read,Glob,Grep,Bash', '--allowedTools', 'Read,Glob,Grep,Bash',
+            '--disallowedTools', 'mcp__*,Edit,Write,NotebookEdit,WebFetch,WebSearch,Task', '--permission-mode', 'default', '--permission-prompts', 'none'],
+        settings, tools: ['Read', 'Glob', 'Grep', 'Bash'],
+        filesystem: { readable: ['{cwd}', '{gitDir}'], writable, denied }, network: { allowed: [...registry] },
+    };
+}

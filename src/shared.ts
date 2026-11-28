@@ -658,6 +658,16 @@ export interface MaintenanceGroupRecord {
     /** The settled Effect ids or verified observations that establish each part. */
     issueEffect: string; pushEffect: string; prEffect: string; linkEffect: string; at: string;
 }
+/**
+ * The private clone a versioned editor works in (#612): its own objects, no remote, no alternates, a harness-written
+ * configuration. `verified` once the clone matches the record; `importing`/`imported` name the head handed back to
+ * the real candidate's owned branch, before and after the exact compare-and-swap.
+ */
+export interface MaintenanceEditorClone {
+    root: string; worktree: string; gitDir: string; branch: string; base: string;
+    source: { gitCommonDir: string; worktree: string };
+    configSha256: string; hooksSha256: string; verified: boolean; importing?: string; imported?: string; at: string;
+}
 export interface MaintenancePublicationCandidate {
     /** The vendor-review candidate's index; stable within the run. */
     index: number;
@@ -669,6 +679,8 @@ export interface MaintenancePublicationCandidate {
     /** The record-before-create intent the shared candidate mechanics keep (`create-candidate.ts`). */
     worktreeIntent?: { key: string; branch: string; worktree: string; candidateBase?: string; head: string };
     candidate?: { branch: string; worktree: string; base: string; gitDir: string; gitCommonDir: string; hooks: PushHookBaseline; createdBy: 'maintenance'; at: string };
+    /** The editor's standalone private clone and its handback to `candidate` (`editor-clone.ts`). */
+    editor?: MaintenanceEditorClone;
     /** run.steps index of the versioned editor result and of the draft content. */
     proposalStep?: number;
     draftStep?: number;

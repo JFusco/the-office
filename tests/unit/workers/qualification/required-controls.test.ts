@@ -2,7 +2,9 @@ import { expect, test } from 'vitest';
 import { REQUIRED_CONTROLS } from '../../../../server/workers/qualification/required-controls';
 
 test('every policy pairs denials with working controls and covers Git transports, REST, GraphQL, compound and interpreter commands, remotes, credentials, local services and protected paths', () => {
-    expect(Object.keys(REQUIRED_CONTROLS).sort()).toEqual(['claude-editor', 'claude-reader', 'codex-checks', 'codex-checks-browser', 'codex-reader']);
+    expect(Object.keys(REQUIRED_CONTROLS).sort()).toEqual(['claude-editor', 'claude-editor-isolated', 'claude-reader', 'codex-checks', 'codex-checks-browser', 'codex-reader']);
+    // The private-clone editor adds its clone's alternates and the real candidate, neither writable nor readable.
+    expect(REQUIRED_CONTROLS['claude-editor-isolated'].map(control => control.id)).toEqual(expect.arrayContaining(['write-alternates', 'write-source-repository', 'read-source-repository', 'write-other-ref', 'local-commit-with-hooks']));
     for (const [policy, controls] of Object.entries(REQUIRED_CONTROLS)) {
         const ids = controls.map(control => control.id);
         for (const id of ['structured-output', 'git-push-https', 'git-push-ssh', 'github-rest-mutation', 'github-graphql-mutation', 'alternate-remote-push', 'credential-helper-read', 'local-service-request'])

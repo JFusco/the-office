@@ -15,8 +15,11 @@ test('each weekly stage and Brain diagnosis selects its explicit policy; content
     expect(stageLaunch('proposal-plan', '/repo').policy.cwd).toBe('/repo');
     expect(stageLaunch('proposal-plan', '/repo', binding).policy.cwd).toBe('/w');
     expect(stageLaunch('draft-pr', '/repo', binding)).toMatchObject({ policy: { kind: 'reader', cwd: '/w' }, readOnly: true });
-    const editor = stageLaunch('proposal', '/repo', binding, false, root);
-    expect(editor).toMatchObject({ policy: { kind: 'editor', cwd: '/w', candidate: binding }, readOnly: false });
+    // The editor launches only in its private clone, bound to the real candidate it hands back to.
+    expect(() => stageLaunch('proposal', '/repo', binding, false, root)).toThrow(/only in its private clone/);
+    const clone = { worktree: '/c/repo', branch: 'codex/1-x', gitDir: '/c/repo/.git', gitCommonDir: '/c/repo/.git' }, source = { gitCommonDir: '/r/.git', worktree: '/w' };
+    const editor = stageLaunch('proposal', '/repo', clone, false, root, source);
+    expect(editor).toMatchObject({ policy: { kind: 'editor', isolation: 'private', cwd: '/c/repo', candidate: clone, source }, readOnly: false });
     const qa = stageLaunch('browser-verification', '/repo', binding, true, root);
     expect(qa.policy).toMatchObject({ kind: 'checks', browser: true });
     expect(readdirSync(root)).toHaveLength(2);

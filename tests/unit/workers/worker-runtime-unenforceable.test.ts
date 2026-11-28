@@ -12,7 +12,7 @@ import { Store } from '../../../server/store/store';
 import { projectById } from '../../../server/office/projects';
 import { WorkerRuntime } from '../../../server/workers/worker-runtime';
 import { templateFor } from '../../../server/workers/maintenance-invocation';
-import { checksPolicy, editorPolicy } from '../../../server/workers/maintenance-launch';
+import { checksPolicy, editorPolicy, isolatedEditorPolicy } from '../../../server/workers/maintenance-launch';
 import { maintenanceRoots } from '../../../server/workers/qualification/policy-templates';
 import { fakeEnvironment, install, passingRecord } from './qualification/support';
 
@@ -49,6 +49,19 @@ test.each([
     const work = f.store.state.workLog!.at(-1)!;
     expect(work.processId).toBeUndefined();
     expect(existsSync(resolve(f.store.dataRoot, 'sessions', work.id, 'maintenance-launch.json'))).toBe(false);
+});
+
+test('the private-clone editor is held in this build: a matching installed record still starts no provider or helper', async () => {
+    const f = setup();
+    const clone = { worktree: f.scratch, branch: 'codex/1-x', gitDir: resolve(f.scratch, '.git'), gitCommonDir: resolve(f.scratch, '.git') };
+    const launch = isolatedEditorPolicy(clone, { gitCommonDir: f.binding.gitCommonDir, worktree: f.binding.worktree });
+    install(f.store.dataRoot, passingRecord(templateFor('claude', launch, maintenanceRoots()), ['proposal']), 'claude-editor-isolated');
+    await expect(f.runtime.run('developer', 'CMS maintenance · proposal', schema, { stage: 'proposal', readOnly: false, requestId: 'run-1', maintenance: { policy: launch, scratch: f.scratch } }))
+        .rejects.toMatchObject({ name: 'LaunchQualificationRefusal', stage: 'proposal', qualification: 'claude-editor-isolated', mismatch: expect.stringMatching(/^held: /),
+            message: expect.stringMatching(/needs host qualification and then a change that lifts the hold/) });
+    expect(f.execute).not.toHaveBeenCalled();
+    expect(helper.command).not.toHaveBeenCalled();
+    expect(f.store.state.workLog!.at(-1)!.processId).toBeUndefined();
 });
 
 test('an enforceable QA checks launch still reaches its model route, so the refusal is what keeps browser checks from it', async () => {

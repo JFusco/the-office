@@ -28,14 +28,16 @@ export const GIT_HARDENING: Readonly<Record<string, string>> = Object.freeze({
 
 /**
  * The replacement environment: the kept variables present in `source`, the harness's candidate workspace directory
- * when it has one (the only addition it may make), then the Git settings.
+ * when it has one (the only addition it may make), then the Git settings. An editor in its private clone also reads
+ * no global Git configuration (`GIT_CONFIG_GLOBAL=/dev/null`): its identity and hooks path come from the clone's own
+ * harness-written configuration (`editor-clone.ts`).
  */
-export function maintenanceEnvironment(source: NodeJS.ProcessEnv, extra: { readonly NPM_CONFIG_WORKSPACE_DIR?: string } = {}): Record<string, string> {
+export function maintenanceEnvironment(source: NodeJS.ProcessEnv, extra: { readonly NPM_CONFIG_WORKSPACE_DIR?: string } = {}, options: { privateGit?: boolean } = {}): Record<string, string> {
     const environment: Record<string, string> = {};
     for (const name of KEPT_VARIABLES) {
         const value = source[name];
         if (typeof value === 'string') environment[name] = value;
     }
     if (typeof extra.NPM_CONFIG_WORKSPACE_DIR === 'string') environment.NPM_CONFIG_WORKSPACE_DIR = extra.NPM_CONFIG_WORKSPACE_DIR;
-    return { ...environment, ...GIT_HARDENING };
+    return { ...environment, ...GIT_HARDENING, ...(options.privateGit ? { GIT_CONFIG_GLOBAL: '/dev/null' } : {}) };
 }

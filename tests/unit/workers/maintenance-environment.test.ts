@@ -32,3 +32,8 @@ test('an absent variable stays absent, only the candidate workspace directory is
     expect(Object.isFrozen(KEPT_VARIABLES) && Object.isFrozen(GIT_HARDENING)).toBe(true);
     expect(KEPT_VARIABLES.some(name => /TOKEN|SSH_AUTH|ASKPASS|^GH_|^GITHUB_|^GIT_/.test(name))).toBe(false);
 });
+
+test('an editor in its private clone also reads no global Git configuration; every other launch keeps it', () => {
+    expect(maintenanceEnvironment({ PATH: '/bin', HOME: '/h' }, {}, { privateGit: true })).toEqual({ PATH: '/bin', HOME: '/h', ...GIT_HARDENING, GIT_CONFIG_GLOBAL: '/dev/null' });
+    expect(maintenanceEnvironment({ PATH: '/bin' })).not.toHaveProperty('GIT_CONFIG_GLOBAL');
+});

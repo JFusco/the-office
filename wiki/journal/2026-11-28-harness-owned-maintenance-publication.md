@@ -128,6 +128,19 @@ Codex, as the independent operator, ran the pinned providers against disposable 
 Restoring the editor needs candidate Git isolation under its own scope decision. Every changed template needs
 requalification.
 
+## Private-clone editor
+
+Joe approved the standalone private-object design for the editor (`612-design-isolation.md` §§3.1 and 11).
+- **Lifecycle** (`editor-clone.ts`). The harness clones the owned candidate at its base, with its own objects, no
+  alternates, no hardlinks, no remote, and a configuration the harness writes. The editor works only there. Then
+  the harness verifies the clone, hands back exactly the reported owned head by compare-and-swap, and removes the
+  clone. An interrupted handback resumes once.
+- **Policy.** The editor's policy is `claude-editor-isolated`. It is held, refused before any provider or helper
+  starts even with a matching record, until host qualification.
+- **Testing.** Ordinary regression tests cover it: real Git on synthetic repositories, plus the weekly fixture
+  with the hold opened.
+- **Browser.** Browser QA stays design only.
+
 ## Not done here
 
 - Host qualification on the Office Mac and the write-inventory cutover are pending

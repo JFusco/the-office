@@ -8,7 +8,7 @@ import { LaunchQualificationRefusal, policiesQualified } from '../../../../serve
 import { chainQualified } from '../../../../server/workers/qualification/chain-qualification';
 import { installRefusal } from '../../../../server/workers/qualification/qualification-install';
 import { policyTemplate } from '../../../../server/workers/qualification/policy-templates';
-import { UNENFORCEABLE_POLICIES, unenforceableRefusal } from '../../../../server/workers/qualification/unenforceable-policies';
+import { HELD_POLICIES, UNENFORCEABLE_POLICIES, unenforceableRefusal } from '../../../../server/workers/qualification/unenforceable-policies';
 import { dataRoot, fakeEnvironment, install, passingRecord } from './support';
 
 const cleanup: (() => void)[] = [];
@@ -32,6 +32,12 @@ test('the production list names exactly the shared-Git Claude editor and Codex b
     expect(unenforceableRefusal('claude-editor')).toMatch(/^unenforceable: .*owned ref/);
     expect(unenforceableRefusal('codex-checks-browser')).toMatch(/^unenforceable: .*fixture endpoint/);
     for (const policy of ['claude-reader', 'codex-reader', 'codex-checks', 'toString', '__proto__']) expect(unenforceableRefusal(policy)).toBeUndefined();
+    // The private-clone editor enforces its boundary by design but is held until host qualification.
+    expect(Object.keys(HELD_POLICIES)).toEqual(['claude-editor-isolated']);
+    expect(Object.isFrozen(HELD_POLICIES)).toBe(true);
+    expect(unenforceableRefusal('claude-editor-isolated')).toMatch(/^held: .*host qualification/);
+    // A test-supplied list replaces both production lists.
+    expect(unenforceableRefusal('claude-editor-isolated', {})).toBeUndefined();
 });
 
 test.each([
@@ -60,7 +66,7 @@ test.each([
 
 test('a record that would enable either policy is never installed, and status and chain admission refuse them', () => {
     const root = dataRoot(cleanup);
-    for (const [policy, stage] of [['claude-editor', 'proposal'], ['codex-checks-browser', 'browser-verification']] as const) {
+    for (const [policy, stage] of [['claude-editor', 'proposal'], ['codex-checks-browser', 'browser-verification'], ['claude-editor-isolated', 'proposal']] as const) {
         const template = policyTemplate(policy, roots), record = passingRecord(template, [stage]);
         expect(installRefusal(record, template, fakeEnvironment())).toBe(unenforceableRefusal(policy));
         expect(installRefusal(record, template, fakeEnvironment({ unenforceable: {} }))).toBeUndefined();

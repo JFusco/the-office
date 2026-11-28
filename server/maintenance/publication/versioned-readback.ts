@@ -12,7 +12,7 @@ const LaunchRecord = z.object({
     executable: QualificationRecord.shape.executable, recordSha256: z.string().regex(/^[a-f0-9]{64}$/),
     args: z.array(z.string()).min(1), cwd: z.string().min(1), at: z.iso.datetime(),
 }).strict();
-type RecordedPolicy = Pick<MaintenanceLaunchPolicy, 'version' | 'kind' | 'browser' | 'cwd'> & { id: string; scratch?: string | null };
+type RecordedPolicy = Pick<MaintenanceLaunchPolicy, 'version' | 'kind' | 'browser' | 'cwd' | 'isolation'> & { id: string; scratch?: string | null };
 
 /**
  * The two directories a versioned (#612) maintenance worker's records must show for its read-back, validated
@@ -27,7 +27,8 @@ export function versionedWorkerDirectories(store: Pick<Store, 'project'>, run: P
     const policy = assignment.maintenancePolicy, cwd = policy.cwd;
     const real = (path: string) => { try { return realpathSync(path); } catch { return resolve(path); } };
     // A harness-prepared candidate, or a legacy group's verified candidate carried forward into versioned readers and checks.
-    const recorded = [...(run.publication?.candidates || []).flatMap(candidate => candidate.candidate ? [candidate.candidate.worktree] : []),
+    // An editor in its private clone ran in the clone the harness recorded for it.
+    const recorded = [...(run.publication?.candidates || []).flatMap(candidate => [candidate.candidate?.worktree ?? '', candidate.editor?.worktree ?? '']),
         ...run.steps.filter(step => step.stage === 'proposal').flatMap(step => step.result.candidates.map(candidate => candidate.worktree ? real(candidate.worktree) : ''))].filter(Boolean);
     if (cwd !== store.project.repo && !recorded.includes(cwd)) throw new Error('The versioned maintenance worker ran outside its harness-bound cwd');
     const checks = policy.kind === 'checks', process = checks ? policy.scratch || '' : cwd;
