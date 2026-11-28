@@ -107,6 +107,26 @@ The review accepted 18 findings and the coordinator added three blockers; all we
 - **Interruption.** A crash at each of the four sends, before and after the provider applied it, reopens a
   working run whose Effect is dispatching; startup sends nothing and only an observed write settles.
 
+## Remediation after the D1 operator run
+
+Codex, as the independent operator, ran the pinned providers against disposable fixtures at `0ff32fc0`. Of
+186 controls, 129 passed, 11 failed and 46 were unavailable. Joe authorized a narrow, fail-closed response:
+
+- **Refused as unenforceable.** The shared-Git Claude editor changed another branch in the shared common
+  directory. Codex browser checks reached loopback services other than the fixture endpoint, because
+  `workspace-write` network access is all or nothing. Both policies are refused before their record is read
+  (`unenforceable-policies.ts`), at launch, chain admission, `status` and `install`. The weekly CMS chain now
+  stops at `proposal` before issue-create.
+- **Clean launch environment.** Qualified maintenance launches replace the service environment with what
+  the providers need to sign in. Git loads no system configuration, credential helper or askpass program
+  (`maintenance-environment.ts`). This removes configured helpers only, so the failed credential controls
+  stand.
+- **Editor template denials.** The `gh` and `git-credential-osxkeychain` programs and `~/Library/Keychains`
+  are denied as configuration only, unverified.
+
+Restoring the editor needs candidate Git isolation under its own scope decision. Every changed template needs
+requalification.
+
 ## Not done here
 
 - Host qualification on the Office Mac and the write-inventory cutover are pending
