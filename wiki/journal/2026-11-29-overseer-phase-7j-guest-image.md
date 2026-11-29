@@ -53,8 +53,12 @@ Phase 7j ([issue #803](https://github.com/JFusco/the-office/issues/803), part of
   - nonzero exit and inner timeout, with no frame;
   - a host-deadline hang, stopped by the launcher itself.
 
+**Post-repair evidence:** one once-only run produced a receipt at `2026-11-29T14:20:29Z`, and the read-only receipt check passes on it.
+
+- **Builds:** two builds were byte-identical: `kernel.Image` `a81de310…`, `initrd.cpio` `6b196409…` and `root.squashfs` `061ec9b4…`.
+- **Rows:** all eight held, including the 2,560-byte smallest packet and `claude descendant left running`. The three refused rows wrote 0 serial bytes.
+
 **Carried forward:**
 
 - The production image needs a reader model and effort for each provider. The pinned TUF timestamp expires at `2026-12-05T19:20:07Z`, the earliest staged expiry. Builds after expiry require refreshed pins verified under decision 3.
-- The post-repair eight-row evidence receipt remains pending.
 - TERM and KILL of a launcher that does not stop its own guest are still unmeasured.

@@ -1918,7 +1918,8 @@ produces them from authenticated inputs, booted through the same signed launcher
   - `signing_config.v0.2.json`, which verification does not need, was not retrieved and returned 404.
   - The builder ran 40 guest tests under Python 3.14.10. All 40 passed.
 - **Post-repair local checks:** tests caught 26 targeted TypeScript mutations, including all three
-  publication regressions. The full guard inventory and the designated-Mac evidence remain pending.
+  publication regressions. The explicit guard inventory ran before the repair and was not rerun: 167 of
+  170 TypeScript mutants killed, the other 3 equivalent, and 45 of 45 Python mutants killed.
 - **Reader rows** (1 CPU, 512 MiB):
   - Claude- and Codex-shaped success was accepted, with frame `ok` and verdict `ok`, in about 1.8 seconds.
   - The stubs saw UID and GID 1000 throughout, no groups, all five capability sets empty, `NoNewPrivs: 1`,
@@ -1927,6 +1928,31 @@ produces them from authenticated inputs, booted through the same signed launcher
   - A nonzero exit and the 20-second inner timeout gave no frame.
   - On a hang, the host's 12-second deadline let the launcher stop its own guest (exit 71, no signal sent).
   - Every service observation was clean.
+
+**Post-repair evidence** (the once-only run, receipt `2026-11-29T14:20:29Z`, 2,585 bound sources, launcher
+`953d0948…`; the read-only receipt check passes):
+
+- **Builds:** two builds gave byte-identical artifacts, and all six host checks passed, including the guest
+  Python gate. The artifacts are `kernel.Image` `a81de310…`, `initrd.cpio` `6b196409…` and `root.squashfs`
+  `061ec9b4…` (14,192,640 bytes). The boots ran these same artifacts.
+- **Rows:** all eight gave the expected result, with no failures and a clean service observation on each.
+- **The five accepted rows** were Claude and Codex success, the descendant, and the largest and smallest
+  packets. Each took 1.9 to 2.2 seconds, with frame `ok`, verdict `ok` and 1,925 to 2,038 serial bytes.
+  - The stubs saw UID and GID 1000, no groups, every capability set empty and `NoNewPrivs: 1`.
+  - The namespace probe read UID and GID maps of `0 1000 1`, the child's hostname `overseer-reader-probe`,
+    and the reader's own hostname `(none)` both before and after.
+  - Descriptor 0 was the prompt snapshot, 1 a pipe and 2 `/dev/null`, and nothing else was inherited.
+    Read and write were denied on the verdict, root, packet and scratch devices.
+- **Packet bounds:** the 67,108,864-byte packet left 169,498,624 bytes available to UID 1000 on scratch.
+  The 2,560-byte packet had three empty members. At both bounds the reader saw all three members, with the
+  packet's own sizes and digests.
+- **The descendant row,** `claude descendant left running`, was accepted in 1.9 seconds. Its scenario leaves a
+  `setsid` descendant holding stdout (`leave_descendant` in `image-build-check.ts`).
+- **The three refused rows** wrote 0 serial bytes:
+  - the nonzero exit, and the inner timeout after 21.8 seconds elapsed, were refused at the frame, which was
+    truncated;
+  - the hang was refused at the host deadline after 12.2 seconds elapsed, with launcher exit 71 and no signal
+    sent.
 
 **What remains**, in this order:
 
