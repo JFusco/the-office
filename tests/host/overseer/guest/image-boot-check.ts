@@ -2,11 +2,10 @@
 //   node --import tsx tests/host/overseer/guest/image-boot-check.ts <build dir> <published launcher path> <published launcher SHA-256> <new work dir>
 import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { guestVerdict } from '../../../../server/overseer/guest/guest-verdict';
-import { hostComparisonsPassed, publishedLauncher, sameLauncher, type BuildReport, type PublishedLauncher } from '../../../../server/overseer/guest/image/build-image';
-import { ARTIFACT_ORDER, artifactMeasurements, sameArtifacts } from '../../../../server/overseer/guest/image/build-receipt';
+import { publishedLauncher, type BuildReport, type PublishedLauncher } from '../../../../server/overseer/guest/image/build-image';
 import { CODEX_EXECUTABLES } from '../../../../server/overseer/guest/image/image-inputs';
 import { sha256 } from '../../../../server/overseer/guest/image/package-files';
 import { readerRecipes } from '../../../../server/overseer/guest/image/reader-recipes';
@@ -17,6 +16,7 @@ import { createServiceObserver, VM_SERVICE_PATH, type ServiceIdentity } from '..
 import { createRunDirectories } from '../../../../server/overseer/run-directories';
 import { validateRunnerRoot } from '../../../../server/overseer/runner-root';
 import { EVIDENCE_CHOICE, evidenceStub } from './image-build-check';
+import { publishedBootInputs } from './published-boot';
 
 type Provider = 'claude' | 'codex';
 type Expect = { status: LaunchOutcome['status']; frame: LaunchOutcome['frame']; cause?: LaunchOutcome['cause']; verdict?: boolean };
@@ -163,21 +163,8 @@ export function reviewedStubDigests(variant: BuildReport['variant'] | undefined)
 }
 
 export function evidenceBootInputs(built: string, launcher: PublishedLauncher) {
-    const folder = realpathSync(built), published = join(folder, 'artifacts');
-    const report: Partial<BuildReport> = JSON.parse(readFileSync(join(folder, 'build-report.json'), 'utf8'));
-    if (report?.published !== published || !reviewedStubDigests(report.variant) ||
-        !hostComparisonsPassed(report.hostChecks) || !sameLauncher(report.launcher, launcher))
-        throw new Error('the build did not publish the reviewed evidence variant with this launcher');
-    const first = artifactMeasurements(report.builds?.[0]?.artifacts), second = artifactMeasurements(report.builds?.[1]?.artifacts);
-    if (report.builds?.length !== 2 || !first || !second || !sameArtifacts(first, second))
-        throw new Error('the evidence build is missing identical artifact measurements');
-    for (const name of ARTIFACT_ORDER) {
-        const path = join(published, name);
-        if (realpathSync(path) !== path) throw new Error('the published artifact path changed: ' + name);
-        const bytes = readFileSync(path), expected = first[name];
-        if (bytes.length !== expected.length || sha256(bytes) !== expected.sha256) throw new Error('the published artifact changed: ' + name);
-    }
-    return { boot: { kernel: join(published, 'kernel.Image'), initrd: join(published, 'initrd.cpio'), root: join(published, 'root.squashfs') }, artifacts: first };
+    const { boot, artifacts } = publishedBootInputs(built, launcher, report => reviewedStubDigests(report.variant), 'evidence');
+    return { boot, artifacts };
 }
 
 /** Capture Running directly from the launcher's diagnostics and sample the service while it is live. */

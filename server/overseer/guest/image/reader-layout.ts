@@ -41,6 +41,8 @@ export interface ReaderFiles {
     readonly recipes: ReadonlyMap<string, Uint8Array>;
     /** The provider executables at their install paths: inputs, verified archive members, or evidence stubs. */
     readonly providers: readonly PlacedFile[];
+    /** Directories only the variant adds (the battery's `pinned/` folders), at mode 0755. */
+    readonly providerDirectories?: readonly string[];
 }
 
 export const READER_LIBRARIES = Object.freeze([
@@ -93,6 +95,7 @@ export function readerLayout(packages: ReadonlyMap<string, ApkPackage>, files: R
         ...librarySelections(packages, READER_LIBRARIES),
     ]), [
         ...directories(0o755, 'dev', 'proc', 'sys', 'run', 'run/r', 'tmp', 'etc/overseer', 'opt', 'opt/claude', 'opt/codex', 'opt/codex/codex-resources'),
+        ...directories(0o755, ...(files.providerDirectories ?? [])),
         link('bin/busybox', 'busybox.static'),
         file('usr/lib/python3.14/reader_init.py', files.readerInit, 0o600),
         file('usr/lib/python3.14/reader_result.py', files.readerResult, 0o600),

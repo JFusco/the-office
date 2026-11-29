@@ -143,7 +143,7 @@ const GUEST_CLOSURES: Record<string, { files: string[]; packages: string[]; buil
         packages: [], builtins: ['node:crypto'],
     },
     [guest('image/build-image.ts')]: {
-        files: ['server/overseer/config.ts', guest('guest-devices.ts'), guest('guest-identity.ts'), guest('image/admit-inputs.ts'), guest('image/alpine-set.ts'), guest('image/apk-index.ts'), guest('image/apk-package.ts'), guest('image/apk-signature.ts'), guest('image/build-image.ts'), guest('image/build-receipt.ts'), guest('image/builder-layout.ts'), guest('image/builder-recipe.ts'), guest('image/codex-archive.ts'), guest('image/cpio-newc.ts'), guest('image/gzip-members.ts'), guest('image/image-inputs.ts'), guest('image/image-tree.ts'), guest('image/kernel-image.ts'), guest('image/openpgp-armor.ts'), guest('image/package-files.ts'), guest('image/reader-layout.ts'), guest('image/tar-entries.ts'), guest('launch-description.ts'), guest('launcher-run.ts'), guest('packet-file.ts'), guest('packet-image.ts'), guest('scratch-disk.ts'), guest('verdict-frame.ts'), guest('vm-service.ts'), 'server/overseer/provider-auth/sign-in-paths.ts', 'server/overseer/run-directories.ts', 'server/overseer/runner-root.ts'],
+        files: ['server/overseer/config.ts', guest('guest-devices.ts'), guest('guest-identity.ts'), guest('image/admit-inputs.ts'), guest('image/alpine-set.ts'), guest('image/apk-index.ts'), guest('image/apk-package.ts'), guest('image/apk-signature.ts'), guest('image/build-image.ts'), guest('image/build-receipt.ts'), guest('image/builder-layout.ts'), guest('image/builder-recipe.ts'), guest('image/codex-archive.ts'), guest('image/cpio-newc.ts'), guest('image/gzip-members.ts'), guest('image/image-inputs.ts'), guest('image/image-tree.ts'), guest('image/kernel-image.ts'), guest('image/openpgp-armor.ts'), guest('image/package-files.ts'), guest('image/provider-files.ts'), guest('image/reader-layout.ts'), guest('image/tar-entries.ts'), guest('launch-description.ts'), guest('launcher-run.ts'), guest('packet-file.ts'), guest('packet-image.ts'), guest('scratch-disk.ts'), guest('verdict-frame.ts'), guest('vm-service.ts'), 'server/overseer/provider-auth/sign-in-paths.ts', 'server/overseer/run-directories.ts', 'server/overseer/runner-root.ts'],
         packages: [], builtins: ['node:child_process', 'node:crypto', 'node:fs', 'node:path'],
     },
     [guest('image/reader-recipes.ts')]: {
@@ -154,6 +154,18 @@ const GUEST_CLOSURES: Record<string, { files: string[]; packages: string[]; buil
         files: [guest('image/repository-files.ts')],
         packages: [], builtins: ['node:fs', 'node:path'],
     },
+    [guest('image/provider-files.ts')]: {
+        files: [guest('image/admit-inputs.ts'), guest('image/codex-archive.ts'), guest('image/gzip-members.ts'), guest('image/image-inputs.ts'), guest('image/package-files.ts'), guest('image/provider-files.ts'), guest('image/tar-entries.ts')],
+        packages: [], builtins: [],
+    },
+    [guest('battery/cases.ts')]: { files: [guest('battery/cases.ts')], packages: [], builtins: [] },
+    [guest('battery/row-results.ts')]: { files: [guest('battery/row-results.ts')], packages: [], builtins: ['node:util'] },
+    [guest('battery/requirements.ts')]: { files: [guest('battery/requirements.ts')], packages: [], builtins: [] },
+    [guest('battery/requirement-results.ts')]: {
+        files: [guest('battery/cases.ts'), guest('battery/requirement-results.ts'), guest('battery/requirements.ts'), guest('battery/row-results.ts')],
+        packages: [], builtins: [],
+    },
+    [guest('battery/image-scan.ts')]: { files: [guest('battery/image-scan.ts')], packages: [], builtins: ['node:path'] },
 };
 const GUEST = Object.keys(GUEST_CLOSURES);
 
@@ -171,7 +183,7 @@ test('the guest modules reach exactly their own files, packages and built-ins, a
     });
     expect(runtimeClosure(['server/overseer.ts']).files.filter(file => file.startsWith('server/overseer/guest/'))).toEqual([]);
     expect(runtimeClosure(['server/index.ts']).files.filter(file => file.startsWith('server/overseer/guest/'))).toEqual([]);
-    expect(GUEST).toHaveLength(34);
+    expect(GUEST).toHaveLength(40);
 });
 
 test('the operator commands reach no Office module that reads configuration or opens a store', () => {

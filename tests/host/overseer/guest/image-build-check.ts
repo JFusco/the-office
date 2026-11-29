@@ -18,7 +18,8 @@ import { needsJoe } from '../../../unit/overseer/triage-world';
 export const EVIDENCE_MODEL = 'synthetic-evidence-model';
 export const EVIDENCE_CHOICE = Object.freeze({ model: EVIDENCE_MODEL, effort: 'high', deadlineSeconds: 20 });
 
-const PROBE = String.raw`import hashlib
+/** The reviewed probe functions, shared with the #808 battery stubs. */
+export const PROBE_FUNCTIONS = String.raw`import hashlib
 import json
 import os
 from pathlib import Path
@@ -141,7 +142,8 @@ def finish_scenario(prompt):
         time.sleep(600)
     if b'scenario:descendant' in prompt:
         leave_descendant()
-
+`;
+const PROBE = PROBE_FUNCTIONS + String.raw`
 
 prompt = sys.stdin.buffer.read()
 facts = reader_facts(prompt)
