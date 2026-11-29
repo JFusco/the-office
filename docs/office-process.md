@@ -736,6 +736,13 @@ dispatched is only read back. A fresh Lead readiness review of the same head mus
 A refused or unprovable attribution is the ordinary human edit below; changes during the reads make the
 decision ineligible.
 
+When a new head needs another metadata repair for the same job and pull request, the earlier handoff must
+have finished its independent review and have a verified publication Effect. The handoff and its evidence
+stay in the job history, while the same save binds a fresh attempt to the new head. Each exact head can
+consume the handoff only once, even if it returns as the current head later. Earlier Effects stay bound to
+their original attempts. Both metadata admission routes still require their own current-head evidence, and
+the CI repair path keeps its existing ownership check.
+
 When neither route applies, the harness parks the job instead (`server/delivery/parking/park-unadmitted-metadata.ts`): one decision
 comment names the pull request, the field, the edit the finding asks for and every other open finding,
 and tells Joe to edit the pull request and then move the issue card back to the pickup lane, which

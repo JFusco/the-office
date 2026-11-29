@@ -28,9 +28,25 @@ export function metadataAppliesToHead(store: Store, job: TicketJob): boolean {
     return !!r && (r.binding.head === job.head || !['review', 'done'].includes(r.phase) || dispatchedMetadataEffect(store, job, r)?.status !== 'verified');
 }
 
+/** One handoff per job and exact head. Only a settled publication can move to history. */
+export function metadataAdmissionRefusal(store: Store, job: TicketJob): string | undefined {
+    if (job.prMetadataRepairHistory?.some(repair => repair.binding.head === job.head))
+        return 'a metadata repair already ran for this head';
+    const prior = job.prMetadataRepair;
+    if (!prior) return undefined;
+    const binding = prior.binding;
+    if (prior.phase !== 'done' || binding.head === job.head || binding.projectId !== store.project.id ||
+        binding.repository !== store.project.repository || binding.jobId !== job.id || binding.key !== job.key ||
+        binding.pr !== job.pr || binding.url !== job.prUrl || binding.branch !== job.branch ||
+        binding.base !== store.project.target || digest(binding) !== prior.bindingSha256 ||
+        dispatchedMetadataEffect(store, job, prior)?.status !== 'verified')
+        return 'a metadata repair is already bound';
+}
+
 /** A stale own-description proof joins the binding before its digest; without one the binding is byte-for-byte the earlier shape. */
 export function bindMetadata(delivery: GitHubDelivery, job: TicketJob, pr: any, findingIds: string[], origin: PRMetadataRepair['origin'], stale?: StaleDescriptionProof): PRMetadataRepair {
-    if (!harnessDelivers(delivery.store, job) || job.prMetadataRepair || !findingIds.length || new Set(findingIds).size !== findingIds.length ||
+    const alreadyBound = origin === 'lead-pr' ? metadataAdmissionRefusal(delivery.store, job) : job.prMetadataRepair;
+    if (!harnessDelivers(delivery.store, job) || alreadyBound || !findingIds.length || new Set(findingIds).size !== findingIds.length ||
         pr.number !== job.pr || pr.html_url !== job.prUrl || pr.state !== 'open' || pr.merged_at || pr.head?.sha !== job.head || pr.head?.ref !== job.branch ||
         pr.head?.repo?.full_name !== delivery.store.project.repository || pr.base?.repo?.full_name !== delivery.store.project.repository ||
         pr.base?.ref !== delivery.store.project.target || typeof pr.title !== 'string' || typeof pr.body !== 'string')
@@ -53,7 +69,7 @@ export function assertMetadataBinding(delivery: GitHubDelivery, job: TicketJob, 
     const ownPreparedMerge = repair?.phase === 'done' && job.stage === 'merge' && claim?.work.kind === 'delivery' && claim.work.id === job.id && claim.stage === 'merge' &&
         !!mergeIntent && ['prepared', 'rejected'].includes(mergeIntent.status) && mergeIntent.operation === 'github-merge' && mergeIntent.work.projectId === store.project.id && mergeIntent.work.kind === 'delivery' && mergeIntent.work.id === job.id && mergeIntent.payload.sha === job.head && !mergeIntent.dispatchedAt;
     const admitting = mode === 'admission';
-    if (!repair || !b || (admitting ? !!job.prMetadataRepair || repair.origin !== 'lead-pr' || repair.phase !== 'assessment' || !!repair.assessmentStartedAt || job.stage !== 'lead-pr' : job.prMetadataRepair !== repair) ||
+    if (!repair || !b || (admitting ? !!metadataAdmissionRefusal(store, job) || repair.origin !== 'lead-pr' || repair.phase !== 'assessment' || !!repair.assessmentStartedAt || job.stage !== 'lead-pr' : job.prMetadataRepair !== repair) ||
         delivery.jobs.filter(j => j.id === job.id).length !== 1 || delivery.jobs.find(j => j.id === job.id) !== job ||
         !harnessDelivers(store, job) || digest(b) !== repair.bindingSha256 || b.projectId !== store.project.id || b.repository !== store.project.repository || b.jobId !== job.id || b.key !== job.key ||
         b.pr !== job.pr || b.url !== job.prUrl || b.head !== job.head || b.branch !== job.branch || b.base !== store.project.target || b.worktree !== job.worktree ||

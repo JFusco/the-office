@@ -3,7 +3,7 @@ import { workKey, type Finding, type StageResult, type TicketJob } from '../../.
 import { deliveryInputSha256 } from '../../github/github-context';
 import { digest } from '../../store/readback-evidence';
 import { harnessDelivers } from '../harness/scope';
-import { assertMetadataBinding, bindMetadata } from './metadata-context';
+import { assertMetadataBinding, bindMetadata, metadataAdmissionRefusal } from './metadata-context';
 import { metadataWorkspace } from './metadata-workspace';
 import { lintPRContent, PRContentRejected } from './pr-body';
 import { readDescriptionHistory } from './description-history';
@@ -40,7 +40,8 @@ function unbound(delivery: GitHubDelivery, job: TicketJob, result: StageResult, 
     const { store } = delivery;
     if (!harnessDelivers(store, job)) return 'not a harness delivery';
     if (job.stage !== 'lead-pr') return 'not at the readiness review';
-    if (job.prMetadataRepair) return 'a metadata repair is already bound';
+    const prior = metadataAdmissionRefusal(store, job);
+    if (prior) return prior;
     if (job.parked) return 'the job is parked';
     if (result.resolution) return 'the review returned a resolution';
     if (!['blocked', 'failed'].includes(result.outcome)) return 'the review did not block';
@@ -99,12 +100,14 @@ export async function evaluatePRMetadata(delivery: GitHubDelivery, job: TicketJo
     const moved = current.head.sha !== record.binding.head || current.head.ref !== record.binding.branch || current.title !== before.title || current.body !== before.body;
     const closed = current.number !== job.pr || current.html_url !== job.prUrl || current.state !== 'open' || !!current.merged_at ||
         current.head?.repo?.full_name !== repository || current.base?.repo?.full_name !== repository || current.base?.ref !== store.project.target;
-    const takeover = (bound: typeof record, detail: string): MetadataDecision => {
+    const takeover = (bound: typeof record, detail: string): MetadataDecision => store.transaction(() => {
+        assertMetadataBinding(delivery, job, bound, 'admission');
+        if (job.prMetadataRepair) (job.prMetadataRepairHistory ??= []).push(job.prMetadataRepair);
         job.prMetadataRepair = bound;
         delete job.reviewContext; delete job.reviewInputSha256; delete job.lastPRFingerprint;
         job.stage = 'prepare-pr'; job.status = 'queued'; job.detail = detail;
-        store.save(); return { route: 'takeover' };
-    };
+        return { route: 'takeover' };
+    });
     if (!rejected) {
         if (closed) return ineligible('the pull request is no longer the open pull request the review read');
         if (moved) return ineligible('the pull request changed while its content was read');
