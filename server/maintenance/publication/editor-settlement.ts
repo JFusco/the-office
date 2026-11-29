@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { basename } from 'node:path';
+import { lstatSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { basename, resolve } from 'node:path';
 import { MaintenanceStop } from './maintenance-stop';
 import { committedPayloads, type DetachedPayload } from './hook-payloads';
 import { instanceOf, readArguments, readHolders, readProcessMeta, type ProcessMeta } from './clone-process-scan';
@@ -25,14 +26,19 @@ export const WATCH_TIMING = Object.freeze({ interval: 2000, settleInterval: 2000
 const PYTHON = /^python(\d+(\.\d+)*)?$/i;
 
 const digest = (text: string) => createHash('sha256').update(text).digest('hex');
+/**
+ * The watch's own record of the programs it linked, in the clone root: outside the editor's writable roots and outside
+ * the store, written as each link or end is seen, so a recovery after a crash before any settlement still follows them.
+ */
+const CHECKPOINT = 'office-editor-watch.json';
+/** No host read takes longer than this, and none outlasts the settling deadline. */
+const READ_LIMIT = 10000;
 
 export class EditorHookWatch {
     private payloads: DetachedPayload[] = [];
     private readonly observations: MaintenanceEditorHookObservation[] = [];
     /** Linked programs not yet seen gone, by process instance. */
     private readonly live = new Map<string, MaintenanceEditorHookObservation>();
-    /** Instances already classified as no committed program, so their arguments are read once. */
-    private readonly checked = new Set<string>();
     private readonly unrecognized = new Set<string>();
     private readonly reasons: string[] = [];
     private scans = 0;
@@ -44,6 +50,11 @@ export class EditorHookWatch {
     private returnedTick?: number;
     private wake?: () => void;
     private loop?: Promise<MaintenanceEditorSettlement>;
+    private finished = false;
+    /** The settling deadline passed during a scan: no further read starts. */
+    private expired = false;
+    /** A link or end seen but not yet checkpointed. */
+    private dirty = false;
     private readonly timing: WatchTiming;
 
     /**
@@ -95,22 +106,38 @@ export class EditorHookWatch {
             this.startedAt = this.timing.now().toISOString();
             this.returned();
             this.loop = this.run();
-        } else this.returned();
-        return this.loop;
+            return this.loop;
+        }
+        this.returned();
+        // A watch that already settled before this handback asked (across the scheduler's yield) scans once more now.
+        if (!this.finished) return this.loop;
+        return this.loop.then(result => result.settled ? this.rescan() : result);
+    }
+
+    /** One more scan at the handback, outside the deadline: a holder or a linked program still running unsettles it. */
+    private async rescan(): Promise<MaintenanceEditorSettlement> {
+        const clear = await this.scan(true, false);
+        if (!clear) this.reasons.push('a scan at the handback found the clone in use, or could not be read');
+        return this.report(clear);
+    }
+
+    /** What is left of the settling deadline, or no limit before the editor returns and under recovery's one scan. */
+    private remaining(): number {
+        if (this.returnedTick === undefined || this.timing.deadline === 0) return Infinity;
+        return this.returnedTick + this.timing.deadline - performance.now();
     }
 
     private async run(): Promise<MaintenanceEditorSettlement> {
         let settled = false;
         while (true) {
             const returned = this.returnedTick;
-            const clear = await this.scan(returned !== undefined);
+            const clear = await this.scan(returned !== undefined, true);
             let wait = this.timing.interval;
             if (returned !== undefined) {
-                const end = returned + this.timing.deadline;
                 // A clear scan settles only when it finished by the deadline; recovery's zero deadline is its one scan.
-                if (clear && (this.timing.deadline === 0 || performance.now() <= end)) { settled = true; break; }
-                if (performance.now() >= end) break;
-                wait = Math.min(this.timing.settleInterval, end - performance.now());
+                if (clear && !this.expired && this.remaining() >= 0) { settled = true; break; }
+                if (this.expired || this.timing.deadline === 0 || this.remaining() <= 0) break;
+                wait = Math.min(this.timing.settleInterval, this.remaining());
             } else if (this.returnedTick !== undefined) continue; // The editor returned during this scan: settle at once.
             // The editor's return ends the wait at once, so its first settling scan does not lag.
             await new Promise<void>(done => {
@@ -119,6 +146,7 @@ export class EditorHookWatch {
             });
             this.wake = undefined;
         }
+        this.finished = true;
         return this.report(settled);
     }
 
@@ -136,35 +164,48 @@ export class EditorHookWatch {
      * One scan. The process table is read before and after the clone's working-directory inventory and each candidate's
      * arguments, so a candidate's directory and arguments belong to the instance both reads show. Only processes
      * working in the clone, leading their own session, have their arguments read. After the editor returned: whether the
-     * scan found the clone settled. A scan that cannot be read settles nothing.
+     * scan found the clone settled. A scan that cannot be read, or a candidate it could not classify, settles nothing.
+     * `budgeted`: no read starts once the settling deadline has passed, and none may outlast it.
      */
-    private async scan(after: boolean): Promise<boolean> {
+    private async scan(after: boolean, budgeted: boolean): Promise<boolean> {
         const at = this.timing.now().toISOString();
         this.scans++;
         const fail = () => { this.failedScans++; return false; };
+        // The time the next read may take; once the deadline has passed, no read starts and the scan stops.
+        const limit = () => {
+            const left = budgeted ? this.remaining() : Infinity;
+            if (left <= 0) { this.expired = true; throw new Error('The settling deadline passed'); }
+            return Math.max(1, Math.min(READ_LIMIT, Math.floor(left)));
+        };
         let before: Map<number, ProcessMeta>, holders: Set<number>, afterwards: Map<number, ProcessMeta>;
         try {
-            before = await readProcessMeta(this.execute);
-            holders = await readHolders(this.execute, this.editor.root, this.timing.uid);
+            before = await readProcessMeta(this.execute, limit());
+            holders = await readHolders(this.execute, this.editor.root, this.timing.uid, limit());
         } catch { return fail(); }
-        let failed = false;
+        // What this scan knows of the clone's holders, kept even when a later read fails.
+        if (after) this.holdersAtEnd = holders.size;
+        let failed = false, changed = false;
         const fresh: { meta: ProcessMeta; args?: { executable: string; argv: string[] } }[] = [];
-        for (const pid of holders) {
-            const meta = before.get(pid);
-            if (!meta) continue; // Started after the first read: the next scan sees it.
-            const key = instanceOf(meta);
-            if (this.live.has(key) || this.checked.has(key)) continue;
-            // A detached program leads its own session (`s` in its state) and its own group; nothing else is linked.
-            if (meta.pgid !== pid || !meta.state.includes('s') || !this.payloads.some(payload => payload.text !== undefined)) { this.checked.add(key); continue; }
-            fresh.push({ meta, args: await readArguments(this.execute, pid).catch(() => undefined) });
-        }
-        try { afterwards = await readProcessMeta(this.execute); } catch { return fail(); }
+        try {
+            for (const pid of holders) {
+                const meta = before.get(pid);
+                if (!meta) continue; // Started after the first read: the next scan sees it.
+                if (this.live.has(instanceOf(meta))) continue;
+                // A detached program leads its own session (`s` in its state) and its own group; nothing else is linked.
+                // An unlinked holder is classified again every scan: a child can start its session or its program
+                // (keeping its id and start time) after a sample that showed neither.
+                if (meta.pgid !== pid || !meta.state.includes('s') || !this.payloads.some(payload => payload.text !== undefined)) continue;
+                const timeout = limit();
+                fresh.push({ meta, args: await readArguments(this.execute, pid, timeout).catch(() => undefined) });
+            }
+            afterwards = await readProcessMeta(this.execute, limit());
+        } catch { return fail(); }
         for (const { meta, args } of fresh) {
             const now = afterwards.get(meta.pid), same = !!now && instanceOf(now) === instanceOf(meta);
-            // Still running, but its arguments could not be read: unclassified.
-            if (!args) { if (same) failed = true; continue; }
+            // Its arguments could not be read, or another process took its id between the reads: unclassified.
+            if (!args || (now && !same)) { failed = true; continue; }
             const matches = this.matching(args);
-            if (!matches.length) { if (same) this.checked.add(instanceOf(meta)); continue; }
+            if (!matches.length) continue;
             // A matching record from an instance that did not outlast the reads names no one process.
             if (!same) { failed = true; continue; }
             const hooks = [...new Set(matches.map(payload => payload.hook))].sort();
@@ -173,21 +214,40 @@ export class EditorHookWatch {
             if (hooks.length > 1) this.reasons.push(`process ${meta.pid} runs a program committed in ${hooks.join(' and ')}, so which hook ran is not known`);
             this.observations.push(seen);
             this.live.set(instanceOf(meta), seen);
+            changed = true;
         }
         // A linked program ends when its instance is gone; changed displayed arguments do not end it.
         for (const [key, seen] of this.live) {
             const now = afterwards.get(seen.pid);
             if (now && instanceOf(now) === key) seen.lastSeen = at;
-            else { seen.goneBy = at; this.live.delete(key); }
+            else { seen.goneBy = at; this.live.delete(key); changed = true; }
         }
-        if (failed) return fail();
+        // A link or end not yet checkpointed is retried each scan; until it is written, no scan settles.
+        if (changed) this.dirty = true;
+        if (this.dirty) this.dirty = !this.checkpoint();
+        if (failed || this.dirty) return fail();
         if (!after) return false;
+        // A holder is unrecognized only once this scan could classify it: the same instance in both table reads. One that
+        // started between the reads is classified by the next scan; meanwhile it holds the clone, so nothing settles.
         for (const pid of holders) {
-            const meta = afterwards.get(pid) ?? before.get(pid), key = meta ? instanceOf(meta) : `${pid}@unknown`;
-            if (!this.live.has(key)) this.unrecognized.add(key);
+            const first = before.get(pid), last = afterwards.get(pid);
+            if (!first || !last || instanceOf(first) !== instanceOf(last)) continue;
+            if (!this.live.has(instanceOf(last))) this.unrecognized.add(instanceOf(last));
         }
-        this.holdersAtEnd = holders.size;
         return !holders.size && !this.live.size;
+    }
+
+    /** Writes every linked program, as now seen, to the clone root's checkpoint, replacing it whole. */
+    private checkpoint(): boolean {
+        const path = resolve(this.editor.root, CHECKPOINT), next = `${path}.next`;
+        try {
+            writeFileSync(next, JSON.stringify({ observations: this.observations }), { mode: 0o600 });
+            renameSync(next, path);
+            return true;
+        } catch (error) {
+            this.reasons.push(`the linked programs could not be checkpointed (${String(error).slice(0, 120)})`);
+            return false;
+        }
     }
 
     private report(settled: boolean): MaintenanceEditorSettlement {
@@ -226,14 +286,35 @@ export function takeWatch(store: Store, editor: Pick<MaintenanceEditorClone, 'id
 }
 
 /**
- * The programs this clone's saved settlements saw running and never saw end: each process instance once, as its
- * latest settlement last recorded it, so an instance a later settlement saw end is not followed again.
+ * The programs the watch checkpointed in the clone root, or none when it wrote nothing. A checkpoint that is not a
+ * private regular file of the expected shape is refused, so recovery never proceeds on unreadable liveness evidence.
  */
-export function unresolvedObservations(editor: Pick<MaintenanceEditorClone, 'settlements'>): MaintenanceEditorHookObservation[] {
-    const latest = new Map<string, MaintenanceEditorHookObservation>();
-    for (const seen of (editor.settlements || []).flatMap(settlement => settlement.observations))
-        if (seen.processStart) latest.set(instanceOf({ pid: seen.pid, start: seen.processStart }), seen);
-    return [...latest.values()].filter(seen => !seen.goneBy);
+export function checkpointedObservations(editor: Pick<MaintenanceEditorClone, 'root'>): MaintenanceEditorHookObservation[] {
+    const path = resolve(editor.root, CHECKPOINT), stat = lstatSync(path, { throwIfNoEntry: false });
+    if (!stat) return [];
+    if (!stat.isFile() || stat.nlink !== 1 || stat.size > 4 * 1024 * 1024) throw new Error(`The clone's liveness checkpoint ${path} is not a private regular file`);
+    let parsed: unknown;
+    try { parsed = JSON.parse(readFileSync(path, 'utf8')); } catch { throw new Error(`The clone's liveness checkpoint ${path} cannot be read`); }
+    const observations = (parsed as { observations?: unknown } | null)?.observations;
+    const valid = (seen: unknown) => !!seen && typeof seen === 'object' && Number.isSafeInteger((seen as { pid?: unknown }).pid)
+        && typeof (seen as { processStart?: unknown }).processStart === 'string' && ['undefined', 'string'].includes(typeof (seen as { goneBy?: unknown }).goneBy);
+    if (!Array.isArray(observations) || !observations.every(valid)) throw new Error(`The clone's liveness checkpoint ${path} is malformed`);
+    return observations as MaintenanceEditorHookObservation[];
+}
+
+/**
+ * The programs this clone's checkpoint and saved settlements saw running and never saw end: each process instance
+ * once, as last recorded. An instance any record saw end is not followed again: an ended process does not return.
+ */
+export function unresolvedObservations(editor: Pick<MaintenanceEditorClone, 'root' | 'settlements'>): MaintenanceEditorHookObservation[] {
+    const latest = new Map<string, MaintenanceEditorHookObservation>(), ended = new Set<string>();
+    for (const seen of [...checkpointedObservations(editor), ...(editor.settlements || []).flatMap(settlement => settlement.observations)]) {
+        if (!seen.processStart) continue;
+        const key = instanceOf({ pid: seen.pid, start: seen.processStart });
+        if (seen.goneBy) ended.add(key);
+        latest.set(key, seen);
+    }
+    return [...latest].filter(([key]) => !ended.has(key)).map(([, seen]) => seen);
 }
 
 /**
@@ -258,5 +339,10 @@ export async function settleEditorClone(store: Store, progress: MaintenancePubli
  */
 export async function assertQuietForRemoval(store: Store, execute: Execute, editor: MaintenanceEditorClone): Promise<void> {
     const quiet = await new EditorHookWatch(execute, editor, { deadline: 0, now: () => store.clock.now() }, unresolvedObservations(editor)).settle();
+    if (!quiet.settled) {
+        // The import is already saved, so this record publishes no position; it says why the removal waits.
+        editor.settlements = [...(editor.settlements || []), quiet];
+        store.save();
+    }
     if (!quiet.settled) throw new MaintenanceStop('authority', `The editor clone ${editor.root} is still in use, so its removal waits for a later recovery (${quiet.reasons.join('; ').slice(0, 200)})`);
 }

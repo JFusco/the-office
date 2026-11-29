@@ -28,8 +28,6 @@ export class CandidateGroup {
     progress?: MaintenancePublicationCandidate;
     proposalStep = -1;
     versioned = false;
-    /** The proposal position the saved state held before `bind` assigned it, restored when the handback stops first. */
-    private savedProposalStep?: number;
     /** The clone's settlement, held unsaved from `settleEditor` until the handback records its intent. */
     private settlement?: MaintenanceEditorSettlement;
     private settled = false;
@@ -86,7 +84,8 @@ export class CandidateGroup {
         this.settled = true;
         if (!progress || !editor?.verified) return;
         if (editor.imported) { if (lstatSync(editor.root, { throwIfNoEntry: false })) await assertQuietForRemoval(store, execute, editor); return; }
-        this.settlement = await settleEditorClone(store, progress, takeWatch(store, editor) ?? new EditorHookWatch(execute, editor, { now: () => store.clock.now() }, unresolvedObservations(editor)));
+        // Without this service's launch watch (a restart since the editor ran), one scan, as recovery settles.
+        this.settlement = await settleEditorClone(store, progress, takeWatch(store, editor) ?? new EditorHookWatch(execute, editor, { deadline: 0, now: () => store.clock.now() }, unresolvedObservations(editor)));
     }
 
     /** An editor reroute after the harness filed the issue or prepared the branch is a changed decision for a person. */
@@ -115,8 +114,9 @@ export class CandidateGroup {
         // Every later stage works on the real candidate the clone hands back to.
         proposal.worktree = progress.candidate.worktree;
         if (progress.proposalStep !== undefined && progress.proposalStep !== this.proposalStep) throw new Error('The saved proposal position changed; reconcile the original run');
-        this.savedProposalStep = progress.proposalStep;
-        progress.proposalStep = this.proposalStep;
+        // A private clone not yet handed back gets its position only with the handback's first saved record
+        // (`importEditor`): recovery reads a saved position as an accepted result.
+        if (!progress.editor || progress.editor.imported) progress.proposalStep = this.proposalStep;
         this.progress = progress;
         this.binding = { worktree: progress.candidate.worktree, branch: progress.candidate.branch, gitDir: progress.candidate.gitDir, gitCommonDir: progress.candidate.gitCommonDir };
         return proposal;
@@ -126,20 +126,17 @@ export class CandidateGroup {
      * Hands an isolated editor's work back to the real candidate before anything reads it: exactly the owned branch's
      * head the editor reported, from its verified private clone (`editor-clone.ts`), once `settleEditor` found
      * nothing working in the clone. A group without a clone (historical, or saved before the private clone) has nothing
-     * to hand back. A stop before the handback records its intent publishes no proposal position: recovery then gates
-     * the saved result as accepted only through `editor-acceptance.ts`.
+     * to hand back. The proposal position is published only with the handback's first saved record, so a stop or a
+     * crash before it leaves none: recovery then gates the saved result as accepted only through `editor-acceptance.ts`.
      */
     async importEditor(proposal: Candidate): Promise<void> {
         const progress = this.versioned ? this.progress : undefined;
         if (!progress?.editor) return;
         const { store, run } = this.ctx, editor = progress.editor;
         if (!this.settled) throw new MaintenanceStop('authority', `The editor clone ${editor.root} was not settled before its handback; preserve it for reconciliation`);
-        try {
-            await importEditorHead(store, this.ctx.execute, progress, proposal.head, () => { if (store.state.paused || run.status !== 'working') throw new Error('Maintenance authority changed before the editor handback'); }, this.settlement);
-        } catch (error) {
-            if (editor.importing === undefined && !editor.imported) progress.proposalStep = this.savedProposalStep;
-            throw error;
-        }
+        const position = this.proposalStep;
+        await importEditorHead(store, this.ctx.execute, progress, proposal.head, () => { if (store.state.paused || run.status !== 'working') throw new Error('Maintenance authority changed before the editor handback'); },
+            { settlement: this.settlement, accept: () => { progress.proposalStep = position; } });
     }
 
     /** A historical group's verified candidate, carried forward into its remaining versioned readers and checks. */

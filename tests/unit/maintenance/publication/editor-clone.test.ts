@@ -10,6 +10,8 @@ import { command } from '../../../../server/workers/process';
 import { CLONE_CONFIG_KEYS, gitEnvironment, importEditorHead, prepareEditorClone, settleEditorHandbacks, verifyEditorClone } from '../../../../server/maintenance/publication/editor-clone';
 import { MaintenanceStop } from '../../../../server/maintenance/publication/maintenance-stop';
 import { HUSKY_RUNNER, huskyDispatchersDigest } from '../../../../server/maintenance/publication/editor-hooks';
+import { EditorHookWatch } from '../../../../server/maintenance/publication/editor-settlement';
+import { detachedHook, sleeper } from './support/detached-hook';
 import type { MaintenancePublicationCandidate } from '../../../../src/shared';
 
 const cleanup: (() => void)[] = [];
@@ -25,7 +27,7 @@ const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd,
 const BRANCH = 'codex/1-restore-x';
 
 /** A synthetic real repository with a linked candidate worktree on its owned branch at the base, and a private parent for clones. */
-function fixture() {
+function fixture(options: { onDisk?: boolean } = {}) {
     vi.stubEnv('HOME', HOME);
     const root = realpathSync(mkdtempSync(resolve(tmpdir(), 'office-editor-clone-')));
     cleanup.push(() => rmSync(root, { recursive: true, force: true }));
@@ -41,12 +43,15 @@ function fixture() {
     git(repo, 'worktree', 'add', '-q', '-b', BRANCH, worktree, 'main');
     const base = git(worktree, 'rev-parse', 'HEAD'), common = realpathSync(resolve(repo, '.git'));
     const gitDir = realpathSync(git(worktree, 'rev-parse', '--absolute-git-dir'));
-    const store = new Store(':memory:', projectById('cms-field-vocabulary'), resolve(root, 'data'));
+    const storePath = options.onDisk ? resolve(root, 'office.sqlite') : ':memory:';
+    const store = new Store(storePath, projectById('cms-field-vocabulary'), resolve(root, 'data'));
     store.state.paused = false;
     cleanup.push(() => store.close());
     const progress = { index: 0, key: 'k', candidate: { branch: BRANCH, worktree: realpathSync(worktree), base, gitDir, gitCommonDir: common, hooks: {} as any, createdBy: 'maintenance', at: '' } } as MaintenancePublicationCandidate;
     const refs = () => git(repo, 'for-each-ref', '--format=%(refname) %(objectname)');
-    return { root, repo, parent, worktree: realpathSync(worktree), base, common, store, progress, refs };
+    /** A connection opened on the store file as it is, with no save from this one first. */
+    const reopen = () => { const opened = new Store(storePath, projectById('cms-field-vocabulary'), resolve(root, 'data')); cleanup.push(() => opened.close()); return opened; };
+    return { root, repo, parent, worktree: realpathSync(worktree), base, common, store, progress, refs, reopen };
 }
 const current = () => undefined;
 /**
@@ -719,19 +724,66 @@ test('recovery keeps a clone while a program an earlier settlement saw running i
     // Recovery's evidence stays partial: it credits nothing.
     expect(f.progress.editor!.settlements!.at(-1)).toMatchObject({ window: 'partial', settled: true, outcome: 'inconclusive', observations: [expect.objectContaining({ pid: 4242, goneBy: expect.any(String) })] });
     // A pending cleanup after the import: the clone is kept until the tracked program is gone, and the import is not repeated.
-    const g = fixture();
+    const g = fixture({ onDisk: true });
     await prepareEditorClone(g.store, command, g.progress, current, g.parent, HOME);
     const tip = editorCommit(g.progress.editor!.worktree);
     await expect(importEditorHead(g.store, command, g.progress, tip, lostAt(8))).rejects.toThrow(/authority changed/);
     unresolved(g.progress.editor!);
     const cleanupRun = { id: 'run-2', steps: [], publication: { version: 1, candidates: [g.progress], evidence: [] } } as any;
+    g.store.state.maintenance = { runs: [cleanupRun], lastDaily: '', lastWeekly: '', ledger: '' };
     let running = true;
     const writes: string[] = [];
     const watched = intercepting(g.worktree, (args, next) => { if (['fetch', 'update-ref', 'read-tree'].some(op => args.includes(op))) writes.push(args.join(' ')); return next(); });
     expect(await settleEditorHandbacks(g.store, cleanupRun, tracking(() => running, watched), current)).toEqual([expect.stringMatching(/still in use.*removal waits for a later recovery/)]);
     expect(existsSync(g.progress.editor!.root)).toBe(true);
+    // Why the removal waits is saved: a partial, one-scan record that still follows the program.
+    const why = (g.reopen().state.maintenance!.runs[0] as any).publication.candidates[0].editor.settlements.at(-1);
+    expect(why).toMatchObject({ window: 'partial', settled: false, outcome: 'timed-out', scans: 1, observations: [expect.objectContaining({ pid: 4242 })] });
+    expect(why.observations[0].goneBy).toBeUndefined();
     running = false;
     expect(await settleEditorHandbacks(g.store, cleanupRun, tracking(() => running, watched), current)).toEqual([]);
     expect(existsSync(g.progress.editor!.root)).toBe(false);
     expect(writes).toEqual([]);
+});
+
+/** The kernel argument record `perl` prints for a process. */
+const argumentRecord = (executable: string, argv: string[]) => {
+    const argc = Buffer.alloc(4); argc.writeInt32LE(argv.length);
+    return Buffer.concat([argc, Buffer.from(`${executable}\0\0`), ...argv.map(arg => Buffer.from(`${arg}\0`))]).toString('hex');
+};
+
+test('a program the launch watch linked is followed by recovery from its checkpoint, before any settlement was saved', async () => {
+    const f = fixture();
+    mkdirSync(resolve(f.worktree, '.husky'));
+    const program = sleeper(30);
+    writeFileSync(resolve(f.worktree, '.husky', 'post-commit'), detachedHook(program), { mode: 0o755 });
+    git(f.worktree, 'add', '.husky'); git(f.worktree, 'commit', '-q', '--no-verify', '-m', 'hooks');
+    f.progress.candidate!.base = git(f.worktree, 'rev-parse', 'HEAD');
+    await prepareEditorClone(f.store, command, f.progress, current, f.parent, HOME);
+    const editor = f.progress.editor!;
+    // The host: process 4242 runs the committed program, first in the clone, then elsewhere, then not at all.
+    let where: string | undefined = editor.worktree;
+    const host = ((program_: string, args: string[], options?: any) => {
+        if (program_ === 'ps') return Promise.resolve(`    1     1 Ss   Sun Nov 29 08:00:00 2026\n${where ? ' 4242  4242 Ss   Sun Nov 29 08:00:07 2026\n' : ''}`);
+        if (program_ === 'lsof') return Promise.resolve(`p1\nfcwd\nn/\n${where ? `p4242\nfcwd\nn${where}\n` : ''}`);
+        if (program_ === '/usr/bin/perl') return Promise.resolve(argumentRecord('/usr/bin/python3', ['/usr/bin/python3', '-c', program]));
+        return command(program_, args, options);
+    }) as typeof command;
+    const watch = new EditorHookWatch(host, editor, { interval: 2, settleInterval: 2, deadline: 50 });
+    await watch.start();
+    for (let tries = 0; tries < 400 && !existsSync(resolve(editor.root, 'office-editor-watch.json')); tries++) await new Promise(done => setTimeout(done, 5));
+    const head = editorCommit(editor.worktree);
+    // The service dies here: the editor result is saved, no settlement ever was. The program moves out of the clone.
+    expect(editor.settlements).toBeUndefined();
+    where = '/elsewhere';
+    f.progress.proposalStep = 0;
+    const run = { id: 'run-1', steps: [{ role: 'developer', stage: 'proposal', at: '', publicationVersion: 1, result: { candidates: [{ head }] } }], publication: { version: 1, candidates: [f.progress], evidence: [] } } as any;
+    try {
+        expect(await settleEditorHandbacks(f.store, run, host, current)).toEqual([expect.stringMatching(/still in use after the editor returned/)]);
+        expect(git(f.worktree, 'rev-parse', OWNED)).toBe(f.progress.candidate!.base);
+        expect(existsSync(editor.root)).toBe(true);
+        where = undefined;
+        expect(await settleEditorHandbacks(f.store, run, host, current)).toEqual([]);
+        expect(f.progress.editor).toMatchObject({ imported: head });
+    } finally { watch.returned(); await watch.settle(); }
 });

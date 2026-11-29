@@ -110,14 +110,20 @@ These rules take precedence over every step below.
     - it leads its own session (`s` in its state) and its own group;
     - it works in the clone.
 
-    A linked program ends only when its instance is gone; changed displayed arguments do not end it. The watch belongs
-    to the service, held per clone identity, so the handback after the scheduler's yield settles on the watch that
-    saw the whole run.
+    A linked program ends only when its instance is gone; changed displayed arguments do not end it. An unlinked holder
+    is classified again every scan, since a child can start its session or its program after an earlier sample. Each
+    link and end is checkpointed at once in the clone root (`office-editor-watch.json`, outside the editor's writable
+    roots and outside the store), so recovery after a crash follows them before any settlement exists. A scan that
+    cannot read a candidate's arguments, or sees its id taken by another process, settles nothing and credits nothing.
+    The watch belongs to the service, held per clone identity, so the handback after the scheduler's yield settles on
+    the watch that saw the whole run. A watch that settled before the handback asked scans once more at the handback.
 
-    The clone settles before the group binds the editor's result, so no proposal position exists yet. A scan finished
-    within 11 minutes of the editor's return must find no process working in the clone and every linked program gone.
-    Otherwise the record is saved and an `authority` stop keeps the clone. A settled record is saved only with the
-    handback's own first record (`importing`); a refusal before that saves neither the record nor the position.
+    The clone settles before the group binds the editor's result. A scan finished within 11 minutes of the editor's
+    return must find no process working in the clone and every linked program gone; no read starts after that
+    deadline, and none outlasts it. Otherwise the record is saved and an `authority` stop keeps the clone. A settled
+    record and the group's proposal position are recorded only with the handback's own first saved record
+    (`importing`): any save before it, a stop or a crash publishes neither, so recovery still gates the saved result
+    through `editor-acceptance.ts`. After a restart between the claims, the handback settles with one scan.
 
     A clear scan settles the clone and credits nothing. `completed` needs a linked program, of one known hook, seen
     running and then gone, through a window that began before the editor launched, with every scan read. It means
@@ -130,7 +136,8 @@ These rules take precedence over every step below.
 
     A file or report the editor wrote never counts. A watch that began after the editor launched reads nothing from
     the clone's Git. Recovery settles with one scan, before a handback or a clone removal. It follows every program
-    an earlier settlement saw running and never saw end, wherever that program now works.
+    the checkpoint or an earlier settlement saw running and never saw end, wherever that program now works. A removal
+    held by such a program saves its record.
   - **The handback.**
     - It needs the editor's reported head to be complete on the clone's objects and to descend from the base, read
       as committed.

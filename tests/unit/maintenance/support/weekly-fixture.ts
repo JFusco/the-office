@@ -95,7 +95,7 @@ export function weeklyFixture(options: { qualified?: boolean; approach?: Record<
         writeFileSync(file, [...sections].map(([section, lines]) => `[${section}]\n${lines.join('\n')}\n`).join(''));
     };
     // The real candidate's handback state: whether the clone's objects arrived and the holding ref.
-    let fetched = false, holding = '', hookListings = 0;
+    let fetched = false, holding = '', hookListings = 0, inventories = 0, holder = false;
     const clean = () => owned === BASE && index === 'tree-base' || owned === HEAD && index === 'tree-head';
     /** The harness's editor-clone Git commands (`editor-clone.ts`), each run with hooks off in a replacement environment. */
     const editorGit = (args: string[], cwd: string): string | undefined => {
@@ -155,8 +155,9 @@ export function weeklyFixture(options: { qualified?: boolean; approach?: Record<
         const line = args.join(' ');
         if (program === 'pnpm') { lintSpawns.push(`${opts.executablePath || program} ${line}`); return ''; }
         // The settlement watch's process scans (`editor-settlement.ts`): nothing works in the clone.
-        if (program === 'ps') return '    1     1 Ss   Sun Nov 29 08:00:00 2026\n';
-        if (program === 'lsof') return 'p1\nfcwd\nn/\n';
+        // `holder`: a process (not a session leader) working in the clone.
+        if (program === 'ps') return `    1     1 Ss   Sun Nov 29 08:00:00 2026\n${holder ? ' 4300  4300 S    Sun Nov 29 08:00:05 2026\n' : ''}`;
+        if (program === 'lsof') { inventories++; return `p1\nfcwd\nn/\n${holder ? `p4300\nfcwd\nn${clone}\n` : ''}`; }
         if (program === 'gh' && args[0] === 'run' && args[1] === 'list') return '[]';
         if (program === 'gh' && args[0] === 'issue' && args[1] === 'view') { const issue = f.state.issues.find(i => i.number === Number(args[2])); return JSON.stringify({ number: issue?.number, state: issue?.state === 'open' ? 'OPEN' : 'CLOSED', url: issue?.html_url }); }
         if (program === 'gh') return f.execute(program, args, opts);
@@ -197,5 +198,7 @@ export function weeklyFixture(options: { qualified?: boolean; approach?: Record<
     return { f, agents, execute, qualify, candidate, decide, runOf, drive, reconcile, restart, restartAfterCrash, expected, prompts, roles, lintSpawns, setLint: (next: LintIsolation) => { lint = next; },
         get maintenance() { return maintenance; }, branchOf: () => branch, worktreeOf: () => worktree, cloneOf: () => clone,
         /** How many times a settlement watch read the clone's committed hooks: once per watch started before an editor. */
-        hookListings: () => hookListings };
+        hookListings: () => hookListings,
+        /** Whether a process works in the clone from now on, and how many working-directory inventories were read. */
+        holdClone: (on: boolean) => { holder = on; }, inventories: () => inventories };
 }

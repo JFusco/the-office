@@ -33,6 +33,16 @@ test('an empty, malformed or incomplete working-directory inventory is a failed 
     expect(() => parseCwdHolders('p7\nn/a\nn/b', root)).toThrow(/malformed/);
     expect(() => parseCwdHolders('p7\nn/a\np7\nn/a', root)).toThrow(/malformed/);
     expect(() => parseCwdHolders('p7\nx?\nn/a', root)).toThrow(/malformed/);
+    // An unexpected descriptor, a second descriptor, or a descriptor after the directory: not a working-directory inventory.
+    expect(() => parseCwdHolders('p7\nftxt\nn/a', root)).toThrow(/malformed/);
+    expect(() => parseCwdHolders('p7\nfcwd\nfcwd\nn/a', root)).toThrow(/malformed/);
+    expect(() => parseCwdHolders('p7\nfcwd\nn/a\nfcwd\n', root)).toThrow(/malformed/);
+    expect(() => parseCwdHolders('fcwd\np7\nn/a', root)).toThrow(/malformed/);
+    expect([...parseCwdHolders(`p7\nfcwd\nn${root}\np8\nn/\n`, root)]).toEqual([7]);
+});
+
+test('a process table naming one id twice is malformed', () => {
+    expect(() => parseProcessMeta('  412   412 Ss   Sun Nov 29 08:00:00 2026\n  412   412 Ss   Sun Nov 29 08:00:09 2026\n')).toThrow(/malformed/);
 });
 
 /** A kernel argument record: argc, the executable path, padding, then each argument, NUL-terminated. */

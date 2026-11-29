@@ -25,6 +25,11 @@ type Candidate = NonNullable<MaintenancePublicationCandidate['candidate']>;
  */
 
 const SHA = /^[0-9a-f]{40}$/;
+/**
+ * What the handback records with its own first save: the clone's settlement, and `accept`, which publishes the
+ * group's proposal position. Recovery reads a saved position as an accepted result.
+ */
+export interface HandbackRecord { settlement?: MaintenanceEditorSettlement; accept?: () => void }
 const ZERO = '0'.repeat(40);
 
 export { gitEnvironment };
@@ -228,7 +233,7 @@ function removeClone(editor: MaintenanceEditorClone, candidate: Pick<Candidate, 
  * saved before the clone is removed.
  */
 export async function importEditorHead(store: Store, execute: Execute, progress: MaintenancePublicationCandidate, expected: string, assertCurrent: () => void,
-    settlement?: MaintenanceEditorSettlement): Promise<string> {
+    record: HandbackRecord = {}): Promise<string> {
     const editor = progress.editor, candidate = progress.candidate;
     if (!editor?.verified || !candidate) throw new MaintenanceStop('authority', 'The editor result has no verified private clone to hand back; reconcile it');
     const stop = (detail: string): never => { throw new MaintenanceStop('authority', `The editor handback ${detail}; preserve both repositories for reconciliation`); };
@@ -257,12 +262,19 @@ export async function importEditorHead(store: Store, execute: Execute, progress:
     const current = await directRef(execute, candidate.worktree, ownedRef);
     if (!current) stop('found the owned branch missing or symbolic');
     if (current !== editor.base && !(editor.importing === head && current === head)) stop(`found the owned branch at ${current}, not the base`);
-    // The clone's settlement is recorded with the handback's first saved record, and only then.
-    let unrecorded = settlement;
+    // The clone's settlement and the group's proposal position are recorded with the handback's first saved record,
+    // synchronously before it, and never sooner: a save anywhere else in between cannot publish either.
+    let unrecorded = true;
+    const recordWithIntent = () => {
+        if (!unrecorded) return;
+        unrecorded = false;
+        if (record.settlement) editor.settlements = [...(editor.settlements || []), record.settlement];
+        record.accept?.();
+    };
     if (current === editor.base) {
         if (await real(['status', '--porcelain=v1', '--untracked-files=all'])) stop('found the real candidate not clean');
         assertCurrent();
-        if (unrecorded) { editor.settlements = [...(editor.settlements || []), unrecorded]; unrecorded = undefined; }
+        recordWithIntent();
         editor.importing = head;
         store.save();
         const held = await refValue(holding);
@@ -308,7 +320,7 @@ export async function importEditorHead(store: Store, execute: Execute, progress:
     if (await refValue(holding)) { assertCurrent(); await real(['update-ref', '-d', '--no-deref', holding, head]); }
     const before = { ...editor };
     assertCurrent();
-    if (unrecorded) editor.settlements = [...(editor.settlements || []), unrecorded];
+    recordWithIntent();
     editor.imported = head;
     delete editor.importing;
     try { store.save(); }
@@ -363,7 +375,7 @@ export async function settleEditorHandbacks(store: Store, run: MaintenanceRun, e
             const expected = recoverableHead(run, progress, editor);
             if (!expected) continue;
             const settlement = await settleEditorClone(store, progress, new EditorHookWatch(execute, editor, { deadline: 0, now: () => store.clock.now() }, unresolvedObservations(editor)));
-            await importEditorHead(store, execute, progress, expected, assertAuthority, settlement);
+            await importEditorHead(store, execute, progress, expected, assertAuthority, { settlement });
         } catch (error) { remaining.push(`${progress.key}: ${String(error).slice(0, 300)}`); }
     }
     return remaining;

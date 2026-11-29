@@ -213,3 +213,44 @@ test('a handback refused at verification after a clear settlement saves no settl
     expect(await w.execute('git', ['-c', 'core.hooksPath=/dev/null', 'rev-parse', '--verify', `refs/heads/${w.branchOf()}^{commit}`], { cwd: w.worktreeOf() })).toBe('b'.repeat(40));
     rmSync(w.runOf().publication!.candidates[0].editor!.root, { recursive: true, force: true });
 });
+
+test('an ordinary save while the handback is under way publishes no proposal position, no import intent and no settlement', async () => {
+    const w = weeklyFixture({ onDisk: true, project: 'fixture', lint: OPEN_LINT, unenforceable: RESTORE_REFUSED });
+    // Another save of the store (a pause event, another run) lands while the handback checks the clone, then the process dies.
+    let crashed = false;
+    w.maintenance.execute = (async (program: string, args: string[], options?: any) => {
+        if (!crashed && program === 'git' && args[2] === 'fsck') { w.f.store.save(); crashed = true; w.f.state.crashed = true; w.f.store.close(); throw new Error('simulated crash at the handback'); }
+        return w.execute(program, args, options);
+    }) as any;
+    await expect(w.drive()).rejects.toThrow();
+    expect(crashed).toBe(true);
+    const saved = fromDisk(w);
+    try {
+        const progress = saved.state.maintenance!.runs.find(run => run.id === 'weekly')!.publication!.candidates[0];
+        expect(progress.proposalStep).toBeUndefined();
+        expect(progress.editor).toMatchObject({ verified: true });
+        expect(progress.editor!.importing).toBeUndefined();
+        expect(progress.editor!.settlements).toBeUndefined();
+        rmSync(progress.editor!.root, { recursive: true, force: true });
+    } finally { saved.close(); }
+});
+
+test('a handback after a restart between the claims settles with one scan: a clone in use is kept, the record saved, the branch at the base', async () => {
+    const w = weeklyFixture({ onDisk: true, project: 'fixture', lint: OPEN_LINT, unenforceable: RESTORE_REFUSED });
+    for (let n = 0; n < 3; n++) await claim(w);
+    w.restart();
+    w.holdClone(true);
+    const read = w.inventories();
+    await claim(w);
+    expect(w.inventories() - read).toBe(1);
+    expect(w.runOf()).toMatchObject({ status: 'blocked', stop: { kind: 'authority' } });
+    const saved = fromDisk(w);
+    try {
+        const editor = saved.state.maintenance!.runs.find(run => run.id === 'weekly')!.publication!.candidates[0].editor!;
+        expect(editor.settlements).toEqual([expect.objectContaining({ window: 'partial', settled: false, outcome: 'timed-out', holdersAtEnd: 1, scans: 1 })]);
+        expect(editor.importing).toBeUndefined();
+        expect(existsSync(editor.root)).toBe(true);
+        rmSync(editor.root, { recursive: true, force: true });
+    } finally { saved.close(); }
+    expect(await w.execute('git', ['-c', 'core.hooksPath=/dev/null', 'rev-parse', '--verify', `refs/heads/${w.branchOf()}^{commit}`], { cwd: w.worktreeOf() })).toBe('b'.repeat(40));
+});

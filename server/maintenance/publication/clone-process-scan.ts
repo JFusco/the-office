@@ -16,7 +16,7 @@ export interface ProcessMeta { pid: number; pgid: number; state: string; start: 
 export const instanceOf = (meta: Pick<ProcessMeta, 'pid' | 'start'>) => `${meta.pid}@${meta.start}`;
 
 const SCAN_ENVIRONMENT = Object.freeze({ PATH: '/bin:/usr/bin:/usr/sbin:/sbin', LC_ALL: 'C' });
-const options = () => ({ timeout: 10000, replaceEnv: { ...SCAN_ENVIRONMENT } });
+const options = (timeout = 10000) => ({ timeout, replaceEnv: { ...SCAN_ENVIRONMENT } });
 const START = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+([A-Za-z]{3}\s+[A-Za-z]{3}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\s+\d{4})\s*$/;
 
 /** `ps -A -o pid=,pgid=,state=,lstart=`: every process, with no arguments. Anything else is a failed read. */
@@ -25,7 +25,7 @@ export function parseProcessMeta(raw: string): Map<number, ProcessMeta> {
     for (const line of raw.split('\n')) {
         if (!line.trim()) continue;
         const match = START.exec(line);
-        if (!match) throw new Error('The process inventory is malformed');
+        if (!match || rows.has(Number(match[1]))) throw new Error('The process inventory is malformed');
         rows.set(Number(match[1]), { pid: Number(match[1]), pgid: Number(match[2]), state: match[3], start: match[4].replace(/\s+/g, ' ') });
     }
     if (!rows.size) throw new Error('The process inventory is empty');
@@ -33,24 +33,29 @@ export function parseProcessMeta(raw: string): Map<number, ProcessMeta> {
 }
 
 /**
- * `lsof -Fpn` of working directories: the processes whose working directory is `root` or below it. Every process
- * the inventory reports must name one absolute working directory. An empty, malformed or incomplete inventory is a
- * failed read, never an empty set.
+ * `lsof -Fpn` of working directories: the processes whose working directory is `root` or below it. Each process the
+ * inventory reports is `p<pid>`, at most one `fcwd`, then exactly one absolute `n<directory>`, in that order. An empty,
+ * malformed, out-of-order or incomplete inventory is a failed read, never an empty set.
  */
 export function parseCwdHolders(raw: string, root: string): Set<number> {
     const holders = new Set<number>(), base = resolve(root), cwd = new Map<number, string>();
-    let pid = 0;
+    let pid = 0, descriptor = false;
+    const malformed = () => new Error('The working-directory inventory is malformed');
     for (const line of raw.split('\n')) {
         if (!line) continue;
         if (line[0] === 'p') {
             pid = Number(line.slice(1));
-            if (!Number.isSafeInteger(pid) || pid <= 0 || cwd.has(pid)) throw new Error('The working-directory inventory is malformed');
+            if (!Number.isSafeInteger(pid) || pid <= 0 || cwd.has(pid)) throw malformed();
             cwd.set(pid, '');
+            descriptor = false;
+        } else if (line[0] === 'f') {
+            if (!pid || line !== 'fcwd' || descriptor || cwd.get(pid)) throw malformed();
+            descriptor = true;
         } else if (line[0] === 'n') {
             const path = line.slice(1);
-            if (!pid || cwd.get(pid) || !isAbsolute(path)) throw new Error('The working-directory inventory is malformed');
+            if (!pid || cwd.get(pid) || !isAbsolute(path)) throw malformed();
             cwd.set(pid, path);
-        } else if (line[0] !== 'f') throw new Error('The working-directory inventory is malformed');
+        } else throw malformed();
     }
     if (!cwd.size) throw new Error('The working-directory inventory is empty');
     for (const [holder, path] of cwd) {
@@ -88,10 +93,11 @@ const PROC_ARGS = 'my ($pid) = @ARGV; exit 2 unless defined $pid && $pid =~ /^[0
     + 'my $buf = "\\0" x 1048576; my $len = pack("Q", length $buf); syscall(202, $mib, 3, $buf, $len, 0, 0) == 0 or exit 3; '
     + 'print unpack("H*", substr($buf, 0, unpack("Q", $len)));';
 
-export const readProcessMeta = async (execute: Execute) => parseProcessMeta(await execute('ps', ['-A', '-o', 'pid=,pgid=,state=,lstart='], options()));
+/** Each read takes at most `timeout` milliseconds. */
+export const readProcessMeta = async (execute: Execute, timeout?: number) => parseProcessMeta(await execute('ps', ['-A', '-o', 'pid=,pgid=,state=,lstart='], options(timeout)));
 /** This user's processes whose working directory is in `root`. */
-export const readHolders = async (execute: Execute, root: string, uid: number) =>
-    parseCwdHolders(await execute('lsof', ['-a', '-u', String(uid), '-d', 'cwd', '-Fpn'], options()), root);
+export const readHolders = async (execute: Execute, root: string, uid: number, timeout?: number) =>
+    parseCwdHolders(await execute('lsof', ['-a', '-u', String(uid), '-d', 'cwd', '-Fpn'], options(timeout)), root);
 /** One process's exact executable and arguments. */
-export const readArguments = async (execute: Execute, pid: number) =>
-    parseProcArgs(await execute('/usr/bin/perl', ['-e', PROC_ARGS, String(pid)], options()));
+export const readArguments = async (execute: Execute, pid: number, timeout?: number) =>
+    parseProcArgs(await execute('/usr/bin/perl', ['-e', PROC_ARGS, String(pid)], options(timeout)));
