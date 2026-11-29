@@ -2,7 +2,11 @@
 topics: [delivery-and-recovery]
 plans: [2026-11-29-admit-a-new-pr-metadata-handoff-after-a-completed-repair-bffb3527e3.md]
 issue: 'https://github.com/jfusco/the-office/issues/820'
-issues: ['https://github.com/jfusco/the-office/issues/820', 'https://github.com/jfusco/the-office/issues/614']
+issues:
+  [
+    'https://github.com/jfusco/the-office/issues/820',
+    'https://github.com/jfusco/the-office/issues/614',
+  ]
 ---
 
 # Recover a repeated PR metadata block
