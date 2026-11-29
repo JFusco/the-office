@@ -64,18 +64,28 @@ test('the worker sandbox reaches nothing of the Office, and no pass reaches the 
     expect(runtimeClosure(['server/index.ts']).packages, 'Office service').not.toContain(SANDBOX_RUNTIME.name);
 });
 
-const GUEST_CLOSURES: Record<string, { files: string[]; builtins: string[] }> = {
-    'outer-backend.ts': { files: ['outer-backend.ts'], builtins: [] },
-    'guest-devices.ts': { files: ['guest-devices.ts'], builtins: [] },
-    'guest-identity.ts': { files: ['guest-devices.ts', 'guest-identity.ts'], builtins: ['node:path'] },
-    'guest-receipt.ts': { files: ['guest-devices.ts', 'guest-identity.ts', 'guest-receipt.ts'], builtins: ['node:util'] },
+/** Every guest module: its exact transitive files, packages and its own direct built-ins. */
+const GUEST_TRIAGE = ['server/incidents/canonical-json.ts', 'server/incidents/cited-sources.ts', 'server/overseer/budget-policy.ts', 'server/overseer/stages/triage.ts', 'src/contracts/overseer.ts'];
+const guest = (name: string) => `server/overseer/guest/${name}`;
+const GUEST_CLOSURES: Record<string, { files: string[]; packages: string[]; builtins: string[] }> = {
+    [guest('outer-backend.ts')]: { files: [guest('outer-backend.ts')], packages: [], builtins: [] },
+    [guest('guest-devices.ts')]: { files: [guest('guest-devices.ts')], packages: [], builtins: [] },
+    [guest('guest-identity.ts')]: { files: [guest('guest-devices.ts'), guest('guest-identity.ts')], packages: [], builtins: ['node:path'] },
+    [guest('guest-receipt.ts')]: { files: [guest('guest-devices.ts'), guest('guest-identity.ts'), guest('guest-receipt.ts')], packages: [], builtins: ['node:util'] },
+    [guest('packet-image.ts')]: { files: [guest('packet-image.ts')], packages: [], builtins: ['node:crypto'] },
+    [guest('verdict-frame.ts')]: { files: [guest('verdict-frame.ts')], packages: [], builtins: ['node:crypto'] },
+    [guest('packet-contents.ts')]: { files: [guest('packet-contents.ts'), guest('packet-image.ts'), ...GUEST_TRIAGE], packages: ['zod'], builtins: ['node:crypto'] },
+    [guest('packet-file.ts')]: {
+        files: [guest('packet-file.ts'), guest('packet-image.ts'), 'server/overseer/provider-auth/sign-in-paths.ts', 'server/overseer/run-directories.ts', 'server/overseer/runner-root.ts', 'server/overseer/config.ts'],
+        packages: [], builtins: ['node:crypto', 'node:fs', 'node:path'],
+    },
+    [guest('guest-verdict.ts')]: { files: [guest('guest-verdict.ts'), 'src/contracts/overseer.ts'], packages: ['zod'], builtins: [] },
 };
-const GUEST = Object.keys(GUEST_CLOSURES).map(file => `server/overseer/guest/${file}`);
+const GUEST = Object.keys(GUEST_CLOSURES);
 
-test('the guest identity modules reach exactly their own files and built-ins, and neither a pass nor the Office reaches them', () => {
-    for (const [file, expected] of Object.entries(GUEST_CLOSURES)) {
-        const entry = `server/overseer/guest/${file}`;
-        expect(runtimeClosure([entry]), entry).toEqual({ files: expected.files.map(name => `server/overseer/guest/${name}`), packages: [] });
+test('the guest modules reach exactly their own files, packages and built-ins, and neither a pass nor the Office reaches them', () => {
+    for (const [entry, expected] of Object.entries(GUEST_CLOSURES)) {
+        expect(runtimeClosure([entry]), entry).toEqual({ files: [...expected.files].sort(), packages: expected.packages });
         const builtins = runtimeSpecifiers(join(process.cwd(), entry)).filter(specifier => specifier.startsWith('node:') || isBuiltin(specifier));
         expect(builtins, entry).toEqual(expected.builtins);
     }
@@ -87,7 +97,7 @@ test('the guest identity modules reach exactly their own files and built-ins, an
     });
     expect(runtimeClosure(['server/overseer.ts']).files.filter(file => file.startsWith('server/overseer/guest/'))).toEqual([]);
     expect(runtimeClosure(['server/index.ts']).files.filter(file => file.startsWith('server/overseer/guest/'))).toEqual([]);
-    expect(GUEST).toHaveLength(4);
+    expect(GUEST).toHaveLength(9);
 });
 
 test('the operator commands reach no Office module that reads configuration or opens a store', () => {
