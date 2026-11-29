@@ -21,6 +21,8 @@ export interface PacketFileFacts extends DirectoryFacts {
     readFiles?: ReadFiles;
     /** The write call; tests present short writes and a failure part way. */
     write?: typeof writeSync;
+    /** The writer's close call; tests present a close that fails. */
+    close?: typeof closeSync;
 }
 export interface PacketReceipt { readonly path: string; readonly sha256: string; readonly size: number }
 
@@ -67,7 +69,7 @@ export function writePacketImage(paths: ValidatedRunnerPaths, run: RunDirectorie
         const reason = cause instanceof Error ? cause.message : 'unknown error';
         throw new Error(`${path}: ${reason}`, { cause });
     } finally {
-        try { closeSync(fd); }
+        try { (facts.close ?? closeSync)(fd); }
         catch (cause) {
             // Keep the earlier failure if cleanup also fails.
             if (receipt) throw new Error(`Could not close ${path} after writing`, { cause });

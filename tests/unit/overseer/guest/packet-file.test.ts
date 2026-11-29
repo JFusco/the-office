@@ -108,6 +108,29 @@ test('a read-back close failure reports the path and prevents a receipt', () => 
     expect(() => writePacketImage(paths, run, IMAGE)).toThrow(expect.objectContaining({ code: 'EEXIST', path }));
 });
 
+test('a writer close failure prevents a receipt, and never hides an earlier failure', () => {
+    const closeError = new Error('writer close failed');
+    let closeCalls = 0;
+    const close = ((fd: number) => { closeCalls++; closeSync(fd); throw closeError; }) as never;
+
+    const { paths, run } = allocate();
+    const path = packetImagePath(run);
+    expect(() => writePacketImage(paths, run, IMAGE, { close })).toThrow(expect.objectContaining({
+        message: `Could not close ${path} after writing`, cause: closeError,
+    }));
+    expect(closeCalls).toBe(1);
+    expect(sha(readFileSync(path))).toBe(IMAGE.sha256);
+    expect(() => writePacketImage(paths, run, IMAGE)).toThrow(expect.objectContaining({ code: 'EEXIST', path }));
+
+    const failed = allocate();
+    const diskFull = new Error('disk full');
+    const failing = (() => { throw diskFull; }) as never;
+    expect(() => writePacketImage(failed.paths, failed.run, IMAGE, { write: failing, close })).toThrow(expect.objectContaining({
+        message: `${packetImagePath(failed.run)}: disk full`, cause: diskFull,
+    }));
+    expect(closeCalls).toBe(2);
+});
+
 test('the run folder must be the allocation’s own, private and the runner’s; nothing is created otherwise', () => {
     const { base, paths, run } = allocate();
     const elsewhere = join(base, 'elsewhere');

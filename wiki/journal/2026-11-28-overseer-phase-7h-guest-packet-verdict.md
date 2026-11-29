@@ -46,12 +46,22 @@ The plan review ([plan](../plans/2026-11-28-overseer-phase-7h-guest-evidence-pac
 - the packet file written through the existing run-folder checks and bounded reader, and verified against the writer's own descriptor;
 - the decoder refusing a byte-order mark and duplicate members.
 
-**Mutation check.** 67 explicit mutants across the five modules, each run alone against its mirrored suite, counted killed only when an assertion failed. 63 are killed.
+Implementation review `af4ffc32` accepted six findings. All six were repaired and passed recheck:
+
+- the packet file now passes Node's own `EEXIST` error through, names its path in every later failure, and returns no receipt when a close fails;
+- an unknown member name is reported by its index, without converting the value;
+- the guide states the evidence limit as its two exact inequalities, and gives the frame's field encodings and that console output is excluded;
+- the frame tests check the refusal on the push that decides it, and the test's ustar reader requires an eleven-digit octal size.
+
+After that review, the writer's close gained a test seam beside the write seam, so the close guard the repair added can be tested and mutated.
+
+**Mutation check.** 70 explicit mutants across the five modules, run on the repaired source. Each ran alone against its mirrored suite and counted as killed only when an assertion failed. 66 are killed.
 
 - **The first run left four live mutants.** Each now has a killing test:
   - the exact file mode, checked under a umask that would strip it;
   - the write-progress guard, which had timed out, checked with a bounded stall;
   - string tracking and escape handling in the decoder's separator count, checked with run strings that hold commas, closing brackets, and a comma between two escaped quotes.
+- **Three new packet-file mutants are killed:** the close guard disabled, the path wrapper removed, and the writer's close skipped.
 - **The four survivors are equivalent**, so no test could tell them apart:
   - the octal-width guard is unreachable, because the largest size and checksum fit their fields;
   - the checksum's trailing space is already set by the space fill;
