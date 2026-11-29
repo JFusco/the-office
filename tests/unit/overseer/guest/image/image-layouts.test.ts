@@ -77,6 +77,22 @@ test('the reader root inventory holds the runtime, supervisor, recipes and provi
     expect(layout.blobs.has(sha(Buffer.from('codex')))).toBe(false);
     expect(() => reader({ providers: [{ path: 'opt/claude/claude', mode: 0o755, bytes: Buffer.from('x'), source: { kind: 'blob', sha256: '0'.repeat(64) } }] })).toThrow(/names another blob/);
     expect(() => reader({ providers: [{ path: 'bin/setpriv', mode: 0o755, bytes: Buffer.from('x'), source: { kind: 'blob', sha256: sha(Buffer.from('x')) } }] })).toThrow(/already supplied/);
+    expect(byPath.has('opt/claude/pinned')).toBe(false);
+});
+
+test('the battery variant adds its pinned folders at 0755 beside the provider paths (#808)', () => {
+    const layout = reader({
+        providerDirectories: ['opt/claude/pinned', 'opt/codex/pinned'],
+        providers: [
+            { path: 'opt/claude/claude', mode: 0o755, bytes: Buffer.from('stub'), source: { kind: 'blob', sha256: sha(Buffer.from('stub')) } },
+            { path: 'opt/claude/pinned/claude', mode: 0o755, bytes: Buffer.from('claude'), source: { kind: 'input', role: 'claude-binary' } },
+        ],
+    });
+    const byPath = new Map(layout.tree.map(entry => [entry.path, entry]));
+    expect(byPath.get('opt/claude/pinned')).toEqual({ type: 'directory', path: 'opt/claude/pinned', mode: 0o755 });
+    expect(byPath.get('opt/codex/pinned')).toEqual({ type: 'directory', path: 'opt/codex/pinned', mode: 0o755 });
+    expect(byPath.get('opt/claude/pinned/claude')).toMatchObject({ mode: 0o755, source: { kind: 'input', role: 'claude-binary' }, length: 6 });
+    expect(layout.blobs.has(sha(Buffer.from('claude')))).toBe(false);
 });
 
 test('the builder initramfs holds the verifiers, interpreter, supervisor, ports and early driver', () => {
