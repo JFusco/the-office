@@ -215,7 +215,7 @@ These rules take precedence over every step below.
     complete coverage accounts for its watch, saved with the handback's intent or by its stop. Complete coverage
     means:
     - every committed hook was read;
-    - every scan was read;
+    - every scan was read, a scan the settling deadline cut short after its first read counting as unread;
     - every link was checkpointed;
     - no holder the watch could not follow was seen after the return.
 

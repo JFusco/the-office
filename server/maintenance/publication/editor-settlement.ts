@@ -19,8 +19,8 @@ type Execute = typeof command;
  * and every linked program gone, or the deadline passes. Its evidence is the harness's own scans, never a file or
  * report the editor wrote. A program seen to run and end is not a successful run: its exit status is not observable.
  */
-/** `now` stamps the record; the deadline runs on the host's monotonic clock from the editor's return. */
-export interface WatchTiming { interval: number; settleInterval: number; deadline: number; now: () => Date; uid: number }
+/** `now` stamps the record; the deadline runs on `tick`, the host's monotonic clock, from the editor's return. */
+export interface WatchTiming { interval: number; settleInterval: number; deadline: number; now: () => Date; tick: () => number; uid: number }
 /** One scan every two seconds; 11 minutes after the editor returns covers the rebuild's own 600-second limit. */
 export const WATCH_TIMING = Object.freeze({ interval: 2000, settleInterval: 2000, deadline: 11 * 60 * 1000 });
 
@@ -91,7 +91,7 @@ export class EditorHookWatch {
      */
     constructor(private readonly execute: Execute, private readonly editor: Pick<MaintenanceEditorClone, 'root' | 'identity' | 'worktree' | 'base'>,
         timing: Partial<WatchTiming> = {}, seed: readonly MaintenanceEditorHookObservation[] = []) {
-        this.timing = { ...WATCH_TIMING, now: () => new Date(), uid: process.getuid?.() ?? -1, ...timing };
+        this.timing = { ...WATCH_TIMING, now: () => new Date(), tick: () => performance.now(), uid: process.getuid?.() ?? -1, ...timing };
         for (const saved of seed) {
             if (saved.goneBy || !saved.processStart) continue;
             const seen = { ...saved };
@@ -120,7 +120,7 @@ export class EditorHookWatch {
     returned(): void {
         if (this.returnedAt) return;
         this.returnedAt = this.timing.now();
-        this.returnedTick = performance.now();
+        this.returnedTick = this.timing.tick();
         this.wake?.();
     }
 
@@ -152,7 +152,7 @@ export class EditorHookWatch {
     /** What is left of the settling deadline, or no limit before the editor returns and under recovery's one scan. */
     private remaining(): number {
         if (this.returnedTick === undefined || this.timing.deadline === 0) return Infinity;
-        return this.returnedTick + this.timing.deadline - performance.now();
+        return this.returnedTick + this.timing.deadline - this.timing.tick();
     }
 
     private async run(): Promise<MaintenanceEditorSettlement> {
@@ -193,14 +193,18 @@ export class EditorHookWatch {
     private async scan(after: boolean, budgeted: boolean): Promise<boolean> {
         const at = this.timing.now().toISOString();
         this.scans++;
-        // A scan the deadline cut short is not a failed read: every scan that ran was read, and none starts after it.
-        const fail = () => { if (!this.expired) this.failedScans++; return false; };
+        // Whether this scan's sample began: its first host read started.
+        let sampled = false;
+        // A deadline that passed before the sample began leaves the earlier scans' coverage whole. A sample it cut short
+        // has no complete inventory and classification, so it is a failed scan.
+        const fail = () => { if (sampled || !this.expired) this.failedScans++; return false; };
         // Links and ends already seen are written first: that needs no host read.
         this.flush();
         // The time the next read may take; once the deadline has passed, no read starts and the scan stops.
         const limit = () => {
             const left = budgeted ? this.remaining() : Infinity;
             if (left <= 0) { this.expired = true; throw new Error('The settling deadline passed'); }
+            sampled = true;
             return Math.max(1, Math.min(READ_LIMIT, Math.floor(left)));
         };
         let before: Map<number, ProcessMeta>, holders: Set<number>, afterwards: Map<number, ProcessMeta>;

@@ -8,7 +8,7 @@ import { Store } from '../../../../server/store/store';
 import { projectById } from '../../../../server/office/projects';
 import { command } from '../../../../server/workers/process';
 import { HUSKY_HOOKS_PATH, provisionHuskyDispatchers } from '../../../../server/maintenance/publication/editor-hooks';
-import { checkpointedObservations, checkpointWrites, EditorHookWatch, launchWatch, settleEditorClone, takeWatch, unresolvedObservations } from '../../../../server/maintenance/publication/editor-settlement';
+import { assertAccounted, checkpointedObservations, checkpointWrites, EditorHookWatch, launchWatch, settleEditorClone, takeWatch, unresolvedObservations, watchAccounted } from '../../../../server/maintenance/publication/editor-settlement';
 import { MaintenanceStop } from '../../../../server/maintenance/publication/maintenance-stop';
 import { detachedHook, sleeper } from './support/detached-hook';
 import type { MaintenancePublicationCandidate } from '../../../../src/shared';
@@ -19,6 +19,11 @@ const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 const scratch = (prefix: string) => { const dir = realpathSync(mkdtempSync(resolve(tmpdir(), prefix))); cleanup.push(() => rmSync(dir, { recursive: true, force: true })); return dir; };
 const PROGRAM = sleeper(1), BASE = 'b'.repeat(40), PY = '/usr/bin/python3';
 const FAST = { interval: 2, settleInterval: 2, deadline: 5000 };
+/** A settling deadline on an injected monotonic clock that stands still until `cross()` moves it past the deadline. */
+const deadlineClock = (deadline = 1000) => {
+    let at = 0;
+    return { timing: { interval: 2, settleInterval: 2, deadline, tick: () => at }, cross: () => { at = deadline + 1; } };
+};
 const T = (second: number) => `Sun Nov 29 08:00:${String(second).padStart(2, '0')} 2026`;
 
 interface Host { pgid: number; state: string; start: string; cwd: string; executable: string; argv: string[] }
@@ -594,8 +599,9 @@ test('coverage is complete only for a whole window with every hook and scan read
     const clean = host(HOOKS, { 1: t => t.set(500, detached(editor.worktree)), 3: t => t.delete(500) });
     expect(await whole(new EditorHookWatch(clean.execute, editor, FAST))).toMatchObject({ settled: true, coverage: 'complete' });
     // A stop record of a clean whole window, with a program still running, is complete too: recovery follows it.
-    const stopped = host(HOOKS, { 1: t => t.set(500, detached(editor.worktree)) });
-    expect(await whole(new EditorHookWatch(stopped.execute, editor, { ...FAST, deadline: 30 }))).toMatchObject({ settled: false, coverage: 'complete' });
+    const passing = deadlineClock();
+    const stopped = host(HOOKS, { 1: t => t.set(500, detached(editor.worktree)) }, { between: { 3: () => passing.cross() } });
+    expect(await whole(new EditorHookWatch(stopped.execute, editor, passing.timing))).toMatchObject({ settled: false, coverage: 'complete' });
     const partial = host(HOOKS, {});
     expect(await new EditorHookWatch(partial.execute, editor, FAST).settle()).toMatchObject({ window: 'partial', coverage: 'incomplete' });
     const failed = host(HOOKS, {}, { failScan: [1] });
@@ -604,4 +610,50 @@ test('coverage is complete only for a whole window with every hook and scan read
     expect(await whole(new EditorHookWatch(stranger.execute, editor, FAST))).toMatchObject({ coverage: 'incomplete', unrecognizedHolders: 1 });
     const unreadable = host({ 'post-commit': detachedHook('\nprint("x")\n') }, {});
     expect(await whole(new EditorHookWatch(unreadable.execute, editor, FAST))).toMatchObject({ coverage: 'incomplete' });
+});
+
+test('a deadline that passes before a sample begins keeps complete coverage; one that cuts a begun sample short leaves it incomplete, and the saved record is held', async () => {
+    const data = scratch('office-settle-store-'), path = resolve(data, 'office.sqlite'), project = projectById('cms-field-vocabulary');
+    const store = new Store(path, project, resolve(data, 'data'));
+    cleanup.push(() => store.close());
+    const candidates: MaintenancePublicationCandidate[] = [];
+    store.state.maintenance = { runs: [{ id: 'run-1', steps: [], publication: { version: 1, candidates, evidence: [] } } as any], lastDaily: '', lastWeekly: '', ledger: '' };
+    // One watched clone, its program still running: the scenario moves the deadline clock past the deadline, and the
+    // handback's settlement saves the stop record.
+    const settle = async (scenario: (editor: ReturnType<typeof clone>, cross: () => void) => { h: ReturnType<typeof host>; now?: () => Date }) => {
+        const editor = clone(), clock = deadlineClock(), { h, now } = scenario(editor, clock.cross);
+        const progress = { index: candidates.length, key: `k${candidates.length}`, editor: { ...editor, gitDir: resolve(editor.worktree, '.git'), branch: 'b', source: { gitCommonDir: '/g', worktree: '/w' },
+            configSha256: '', hooksSha256: '', verified: true, at: '', watchVersion: 1 as const } } as MaintenancePublicationCandidate;
+        candidates.push(progress);
+        const watch = new EditorHookWatch(h.execute, progress.editor!, { ...clock.timing, ...(now ? { now } : {}) });
+        await watch.start(); watch.returned();
+        expect(await settleEditorClone(store, progress, watch).then(() => undefined, error => error)).toMatchObject({ kind: 'authority', message: expect.stringMatching(/still in use after the editor returned/) });
+        return h;
+    };
+    // Before a sample: scan 3 ends whole, and the clock passes as scan 4 begins, before its first host read.
+    let armed = false;
+    const before = await settle((editor, cross) => ({ h: host(HOOKS, { 1: t => t.set(500, detached(editor.worktree)) }, { between: { 3: () => { armed = true; } } }),
+        now: () => { if (armed) cross(); return new Date(); } }));
+    // During scan 3's first table read: its inventory never starts.
+    const inventory = await settle((editor, cross) => ({ h: host(HOOKS, { 1: t => t.set(500, detached(editor.worktree)), 3: () => cross() }) }));
+    // During scan 3's inventory: its closing table read never starts.
+    const closing = await settle((editor, cross) => ({ h: host(HOOKS, { 1: t => t.set(500, detached(editor.worktree)) }, { holders: (raw, scan) => { if (scan === 3) cross(); return raw; } }) }));
+    expect(before.scans()).toBe(3);
+    expect(inventory.calls.filter(call => call === 'lsof')).toHaveLength(2);
+    expect(closing.calls.filter(call => call === 'ps')).toHaveLength(5);
+    // The recovery gate reads the records a fresh connection loads.
+    const reopened = new Store(path, project, resolve(data, 'data'));
+    cleanup.push(() => reopened.close());
+    const [ahead, ...cut] = (reopened.state.maintenance!.runs[0] as any).publication.candidates.map((saved: MaintenancePublicationCandidate) => saved.editor!);
+    expect(ahead.settlements).toEqual([expect.objectContaining({ settled: false, outcome: 'timed-out', scans: 4, failedScans: 0, coverage: 'complete', observations: [expect.objectContaining({ pid: 500, processStart: T(1) })] })]);
+    expect(ahead.settlements[0].observations[0].goneBy).toBeUndefined();
+    expect(watchAccounted(ahead)).toBe(true);
+    expect(() => assertAccounted(ahead)).not.toThrow();
+    expect(cut).toHaveLength(2);
+    for (const editor of cut) {
+        expect(editor).toMatchObject({ watchVersion: 1 });
+        expect(editor.settlements).toEqual([expect.objectContaining({ settled: false, outcome: 'timed-out', scans: 3, failedScans: 1, coverage: 'incomplete' })]);
+        expect(watchAccounted(editor)).toBe(false);
+        expect(() => assertAccounted(editor)).toThrow(/held for reconciliation, neither handed back nor removed automatically/);
+    }
 });
