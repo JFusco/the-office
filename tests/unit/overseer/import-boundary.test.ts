@@ -64,6 +64,32 @@ test('the worker sandbox reaches nothing of the Office, and no pass reaches the 
     expect(runtimeClosure(['server/index.ts']).packages, 'Office service').not.toContain(SANDBOX_RUNTIME.name);
 });
 
+const GUEST_CLOSURES: Record<string, { files: string[]; builtins: string[] }> = {
+    'outer-backend.ts': { files: ['outer-backend.ts'], builtins: [] },
+    'guest-devices.ts': { files: ['guest-devices.ts'], builtins: [] },
+    'guest-identity.ts': { files: ['guest-devices.ts', 'guest-identity.ts'], builtins: ['node:path'] },
+    'guest-receipt.ts': { files: ['guest-devices.ts', 'guest-identity.ts', 'guest-receipt.ts'], builtins: ['node:util'] },
+};
+const GUEST = Object.keys(GUEST_CLOSURES).map(file => `server/overseer/guest/${file}`);
+
+test('the guest identity modules reach exactly their own files and built-ins, and neither a pass nor the Office reaches them', () => {
+    for (const [file, expected] of Object.entries(GUEST_CLOSURES)) {
+        const entry = `server/overseer/guest/${file}`;
+        expect(runtimeClosure([entry]), entry).toEqual({ files: expected.files.map(name => `server/overseer/guest/${name}`), packages: [] });
+        const builtins = runtimeSpecifiers(join(process.cwd(), entry)).filter(specifier => specifier.startsWith('node:') || isBuiltin(specifier));
+        expect(builtins, entry).toEqual(expected.builtins);
+    }
+    // Qualification reaches only the selector from the guest domain.
+    expect(runtimeClosure(['server/overseer/sandbox-qualification.ts'])).toEqual({
+        files: ['budget-policy.ts', 'config.ts', 'guest/outer-backend.ts', 'run-directories.ts', 'runner-root.ts', 'sandbox-qualification.ts', 'worker-environment.ts',
+            'worker-sandbox-policy.ts', 'worker-sandbox-run.ts', 'worker-sandbox-runtime.ts'].map(name => `server/overseer/${name}`),
+        packages: [],
+    });
+    expect(runtimeClosure(['server/overseer.ts']).files.filter(file => file.startsWith('server/overseer/guest/'))).toEqual([]);
+    expect(runtimeClosure(['server/index.ts']).files.filter(file => file.startsWith('server/overseer/guest/'))).toEqual([]);
+    expect(GUEST).toHaveLength(4);
+});
+
 test('the operator commands reach no Office module that reads configuration or opens a store', () => {
     const { files } = runtimeClosure(['server/overseer/commands.ts']);
     expect(files.filter(file => FORBIDDEN.includes(file) || file === 'server/office/config.ts' || file === 'server/store/store.ts')).toEqual([]);

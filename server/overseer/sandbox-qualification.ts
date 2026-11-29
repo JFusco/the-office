@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { approvedOuterBackend } from './guest/outer-backend';
 import type { RunDirectories } from './run-directories';
 import { within } from './runner-root';
 import type { WorkerProvider } from './worker-environment';
@@ -333,6 +334,9 @@ export const SANDBOX_STATUS = {
     reason: 'The recorded host failed outer sandbox qualification and qualifying runner-owned receipts are missing',
     runtime: SANDBOX_RUNTIME,
     profiles: { [READER_PROFILES.claude.id]: 'outer-unqualified', [READER_PROFILES.codex.id]: 'outer-unqualified' },
+    /** The backend each profile is approved to be qualified under (#782); no guest receipt exists for it yet. */
+    outerBackends: { [READER_PROFILES.claude.id]: approvedOuterBackend(READER_PROFILES.claude.id), [READER_PROFILES.codex.id]: approvedOuterBackend(READER_PROFILES.codex.id) },
+    guestReceipt: 'missing',
     knownBlockers: [
         'outer: launchd was reachable under the tested policy (a real /bin/launchctl query reached launchd)',
         'outer: credential-item access was untested, and the runtime base profile permits the com.apple.securityd.xpc and com.apple.SecurityServer lookups',
