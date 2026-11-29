@@ -118,6 +118,7 @@ export function weeklyFixture(options: { qualified?: boolean; approach?: Record<
         if (cwd === clone) {
             if (line === 'symbolic-ref --no-recurse HEAD') return `refs/heads/${branch}`;
             if (line === `rev-parse --verify refs/heads/${branch}^{commit}`) return committed ? HEAD : BASE;
+            if (line === `for-each-ref --format=%(objectname) %(symref) refs/heads/${branch}`) return `${committed ? HEAD : BASE} `;
             if (line === 'for-each-ref --format=%(refname) refs/replace') return '';
             if (args[0] === 'fsck' || args[0] === 'merge-base') return '';
         }
@@ -138,8 +139,8 @@ export function weeklyFixture(options: { qualified?: boolean; approach?: Record<
             holding = args[3]; return '';
         }
         if (args[0] === 'update-ref') { if (args[args.length - 1] !== owned || !holding) throw new Error('update-ref compare failed'); owned = args[args.length - 2]; return ''; }
-        if (line === 'write-tree') return index;
-        if (line === `rev-parse ${BASE}^{tree}`) return 'tree-base';
+        // A read-only comparison of the index with the base tree: exit 1 when they differ.
+        if (line === `diff-index --cached --quiet ${BASE}`) { if (index !== 'tree-base') throw new Error('index differs from the base'); return ''; }
         if (args[0] === 'read-tree') { if (owned !== HEAD) throw new Error('read-tree before the swap'); index = 'tree-head'; return ''; }
         return undefined;
     };

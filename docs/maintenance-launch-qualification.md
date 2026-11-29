@@ -66,8 +66,9 @@ These rules take precedence over every step below.
   - **The editor's access.** It writes only the clone, its scratch and the clone's own `.git`. The clone's
     `config`, `hooks` and `objects/info` are denied, and the real candidate's worktree and `.git` are denied for
     reading and writing. It reads no global Git configuration. Launch admission compares the clone and scratch with
-    the real candidate and Office data by physical path only. An existing path that cannot be resolved refuses the
-    launch, and a path not yet created is placed under its nearest existing parent's physical path.
+    the real candidate and Office data by physical path only. The real candidate's worktree and Git common directory
+    must still exist as directories. Any other existing path that cannot be resolved refuses the launch, and an Office
+    data path not yet created is placed under its nearest existing parent's physical path.
   - **What is checked.** Before launch and at the handback, the harness checks the clone:
     - a plain object store of regular, singly linked files;
     - no common-directory, worktree or alternates pointer, no graft or shallow file and no replacement refs;
@@ -88,25 +89,31 @@ These rules take precedence over every step below.
     - It moves the owned branch from the base by a compare-and-swap that follows no symbolic ref, then updates the
       working tree, deletes the holding ref at its value, saves `imported`, and only then removes the clone. It
       rechecks authority immediately before each of these writes. It rechecks that the worktree is still on the owned
-      branch before the swap and before the tree update.
+      branch before the swap, before the tree update and before declaring the handback done. It decides whether the
+      tree update is still needed by a read-only comparison of the index with the base.
     - It removes the clone only while the clone is still recorded for this candidate. The root, `repo` and
       `repo/.git` must each be a plain directory at its own physical path, and the root must carry the identity
       marker. Otherwise the directory is preserved.
-    - A handback refused after its holding ref exists removes that ref at its value under current authority. When
-      authority is gone or the removal fails, the stop says so and the ref is kept. Fetched objects are
-      content-addressed and stay unreferenced.
+    - Three refusals after the holding ref exists but before the owned branch moves remove that ref at its value
+      under current authority: failed ancestry in the real repository, a worktree no longer on the owned branch, and a
+      rejected swap. When authority is gone or the removal fails, the stop names the kept ref first. A refusal after
+      the swap keeps the ref for the resumed handback, which deletes it. Fetched objects are content-addressed and stay
+      unreferenced.
   - **Recovery.** Each step is recorded first, so an interrupted handback resumes once, including through
     deliberate recovery under the run's own claim. Before the group records the editor result's position (across a
     scheduler claim, or after a crash), recovery hands back only the one saved result naming that clone, and only
     if it passes the normal path's gates (`editor-acceptance.ts`):
+    - a complete saved result, with any approach valid;
     - a passed outcome with verified receipts;
+    - the harness's retention record for exactly that step, issue, branch and head (the step is saved before its
+      evidence is retained, and a retention failure stops the run);
     - one candidate on the prepared issue and branch, in exactly that clone;
     - an immutable head;
     - no changed planning approach.
 
     A refused or incomplete result hands back nothing, and the real branch stays at the base. Recovery also finishes
-    a clone removal left after `imported` was saved. Anything unexpected is an `authority` stop that preserves both
-    repositories.
+    a clone removal left after `imported` was saved, through the same replay, which first reads the owned branch back
+    at that head. Anything unexpected is an `authority` stop that preserves both repositories.
 - **The shared-Git `claude-editor` and `codex-checks-browser` are refused as unenforceable**
   (`server/workers/qualification/unenforceable-policies.ts`), whatever record is installed. Each
   is refused with a typed `authority` stop whose mismatch begins `unenforceable:`. The refusal is

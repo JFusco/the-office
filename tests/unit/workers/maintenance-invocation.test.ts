@@ -137,13 +137,23 @@ test('a gitfile, object alternates or a clone inside the real candidate is refus
 });
 
 test('separation is by physical path even when a protected path cannot be resolved: an unresolvable one refuses, a missing one is placed under its real parent', () => {
-    // A source worktree that exists only as a dangling link cannot be resolved, so the launch is refused.
+    // Office data that exists only as a dangling link cannot be resolved, so the launch is refused.
     const dangling = isolatedLaunch();
     const link = resolve(dangling.source.worktree, '..', 'dangling'); symlinkSync(resolve(dangling.source.worktree, '..', 'nowhere'), link);
-    expect(() => maintenanceInvocation({ ...dangling.input, policy: isolatedEditorPolicy(dangling.binding, { gitCommonDir: dangling.source.gitCommonDir, worktree: link }) }))
-        .toThrow(/cannot resolve .* to a physical path/);
+    expect(() => maintenanceInvocation({ ...dangling.input, roots: { ...dangling.input.roots, officeData: link } })).toThrow(/cannot resolve .* to a physical path/);
     // Office data not created yet, named through an alias of the clone: lexically elsewhere, physically inside the clone.
     const aliased = isolatedLaunch();
     const alias = resolve(aliased.source.worktree, '..', 'alias'); symlinkSync(aliased.clone, alias);
     expect(() => maintenanceInvocation({ ...aliased.input, roots: { ...aliased.input.roots, officeData: resolve(alias, 'office-data') } })).toThrow(/outside the real candidate and Office data/);
+});
+
+test('a recorded real candidate whose worktree or Git common directory no longer exists is refused before qualification', () => {
+    for (const field of ['worktree', 'gitCommonDir'] as const) {
+        const f = isolatedLaunch();
+        rmSync(f.source[field], { recursive: true });
+        expect(() => maintenanceInvocation({ ...f.input, policy: isolatedEditorPolicy(f.binding, f.source) })).toThrow(/real candidate .* is not an existing directory/);
+        // A dangling link in its place is no directory either.
+        symlinkSync(resolve(f.source[field], '..', 'nowhere'), f.source[field]);
+        expect(() => maintenanceInvocation({ ...f.input, policy: isolatedEditorPolicy(f.binding, f.source) })).toThrow(/real candidate .* is not an existing directory/);
+    }
 });

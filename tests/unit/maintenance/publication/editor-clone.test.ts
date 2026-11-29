@@ -366,7 +366,7 @@ test.each([
     const tip = editorCommit(g.progress.editor!.worktree);
     const kept = await stopOf(importEditorHead(g.store, intercepting(g.worktree, (args, run) => refused(args) ? Promise.reject(new Error('refused by the repository')) : run()), g.progress, tip, lostAt(release)));
     expect(kept).toBeInstanceOf(MaintenanceStop);
-    expect(kept.message).toMatch(/is kept/);
+    expect(kept.message).toMatch(new RegExp(`kept ${HOLDING} at ${tip} because authority changed`));
     expect(git(g.repo, 'rev-parse', HOLDING)).toBe(tip);
     expect(git(g.worktree, 'rev-parse', OWNED)).toBe(g.base);
 });
@@ -375,7 +375,10 @@ test.each([2, 3, 4, 5, 6, 7])('authority lost at check %i stops before that writ
     const f = fixture();
     await prepareEditorClone(f.store, command, f.progress, current, f.parent);
     const editor = f.progress.editor!, head = editorCommit(editor.worktree);
-    await expect(importEditorHead(f.store, command, f.progress, head, lostAt(at))).rejects.toThrow(/authority changed/);
+    const stop = await stopOf(importEditorHead(f.store, command, f.progress, head, lostAt(at)));
+    expect(stop.message).toMatch(/authority changed/);
+    // Lost right before the swap, with the holding ref in place: the stop names the ref it keeps.
+    if (at === 4) expect(stop.message).toMatch(new RegExp(`kept ${HOLDING} at ${head} because authority changed before the swap`));
     const has = (id: string) => { try { git(f.repo, 'cat-file', '-e', id); return true; } catch { return false; } };
     const holding = () => git(f.repo, 'for-each-ref', '--format=%(objectname)', HOLDING);
     // Exactly the writes before that check landed.
@@ -438,7 +441,7 @@ test('the configuration baseline is read only from a regular private file', asyn
     expect(f.progress.editor!.verified).toBe(false);
 });
 
-test('recovery finishes a cleanup left after the import, only under authority, and preserves a root whose repo or .git was replaced', async () => {
+test('recovery finishes a cleanup left after the import through the completed-import replay: only under authority, only with the owned branch read back, and never for a replaced repo or .git', async () => {
     const left = async () => {
         const f = fixture();
         await prepareEditorClone(f.store, command, f.progress, current, f.parent);
@@ -446,13 +449,22 @@ test('recovery finishes a cleanup left after the import, only under authority, a
         await expect(importEditorHead(f.store, command, f.progress, head, lostAt(8))).rejects.toThrow(/authority changed/);
         expect(f.progress.editor).toMatchObject({ imported: head });
         const run = { id: 'run-1', steps: [], publication: { version: 1, candidates: [f.progress], evidence: [] } } as any;
-        return { f, editor: f.progress.editor!, run };
+        return { f, head, editor: f.progress.editor!, run };
     };
     const done = await left();
     await expect(settleEditorHandbacks(done.f.store, done.run, command, () => { throw new Error('paused'); })).resolves.toEqual([expect.stringMatching(/paused/)]);
     expect(existsSync(done.editor.root)).toBe(true);
-    await expect(settleEditorHandbacks(done.f.store, done.run, command, current)).resolves.toEqual([]);
+    // With the owned branch at the recorded head, the clone is removed and nothing else is written.
+    const writes: string[] = [];
+    const watching = intercepting(done.f.worktree, (args, run) => { if (['fetch', 'update-ref', 'read-tree'].some(op => args.includes(op))) writes.push(args.join(' ')); return run(); });
+    await expect(settleEditorHandbacks(done.f.store, done.run, watching, current)).resolves.toEqual([]);
     expect(existsSync(done.editor.root)).toBe(false);
+    expect(writes).toEqual([]);
+    // An owned branch that moved since the import is reported, and the clone is kept for reconciliation.
+    const moved = await left();
+    git(moved.f.worktree, 'update-ref', OWNED, moved.f.base, moved.head);
+    await expect(settleEditorHandbacks(moved.f.store, moved.run, command, current)).resolves.toEqual([expect.stringMatching(/owned branch moved/)]);
+    expect(existsSync(moved.editor.root)).toBe(true);
     for (const replaced of ['worktree', 'gitDir'] as const) {
         const { f, editor, run } = await left();
         const elsewhere = resolve(f.root, `elsewhere-${replaced}`);
@@ -460,4 +472,80 @@ test('recovery finishes a cleanup left after the import, only under authority, a
         await expect(settleEditorHandbacks(f.store, run, command, current)).resolves.toEqual([]);
         expect([replaced, existsSync(editor.root), existsSync(elsewhere)]).toEqual([replaced, true, true]);
     }
+});
+
+test('two saved editor results naming the clone, one only as its second candidate, are ambiguous: nothing is handed back', async () => {
+    const f = fixture();
+    await prepareEditorClone(f.store, command, f.progress, current, f.parent);
+    const editor = f.progress.editor!, head = editorCommit(editor.worktree);
+    f.progress.issue = { number: 1, url: '', nodeId: '', title: '', effectId: '', adopted: false, at: '' };
+    const built = { issue: 1, worktree: editor.worktree, branch: BRANCH, head, summary: 's', approach: null };
+    const result = (candidates: unknown[]) => ({ outcome: 'passed', summary: 's', ledger: '', blocker: '', receipts: [], checks: [], approach: null, candidates });
+    // The first would pass every gate on its own, with its retention record; the second names the clone only at index 1.
+    const run = { id: 'run-1', steps: [
+        { role: 'developer', stage: 'proposal', at: '', publicationVersion: 1, result: result([built]) },
+        { role: 'developer', stage: 'proposal', at: '', publicationVersion: 1, result: result([{ ...built, worktree: f.worktree }, built]) },
+    ], publication: { version: 1, candidates: [f.progress], evidence: [{ step: 0, stage: 'proposal', workerId: 'w', issue: 1, branch: BRANCH, head, checks: [] }] } } as any;
+    await expect(settleEditorHandbacks(f.store, run, command, current)).resolves.toEqual([expect.stringMatching(/more than one saved editor result/)]);
+    expect(git(f.worktree, 'rev-parse', OWNED)).toBe(f.base);
+    expect(git(f.repo, 'for-each-ref', '--format=%(refname)', 'refs/office')).toBe('');
+    // Alone, the first result is handed back.
+    run.steps.pop();
+    await expect(settleEditorHandbacks(f.store, run, command, current)).resolves.toEqual([]);
+    expect(git(f.worktree, 'rev-parse', OWNED)).toBe(head);
+});
+
+test('a resumed handback compares the index with the base read-only: no tree object is written before authority is checked', async () => {
+    const f = fixture();
+    await prepareEditorClone(f.store, command, f.progress, current, f.parent);
+    const head = editorCommit(f.progress.editor!.worktree);
+    // Interrupted after the swap, before the tree update; then a change is staged in the real candidate.
+    await expect(importEditorHead(f.store, command, f.progress, head, lostAt(5))).rejects.toThrow(/authority changed/);
+    writeFileSync(resolve(f.worktree, 'staged.md'), 'staged\n'); git(f.worktree, 'add', 'staged.md');
+    const loose = () => git(f.repo, 'count-objects', '-v').split('\n').find(line => line.startsWith('count:'));
+    const before = loose();
+    await expect(importEditorHead(f.store, command, f.progress, head, () => { throw new Error('Maintenance authority changed before the editor handback'); })).rejects.toBeInstanceOf(MaintenanceStop);
+    expect(loose()).toBe(before);
+    expect(f.progress.editor!.imported).toBeUndefined();
+});
+
+test('a clone whose HEAD names the owned branch but whose owned branch is symbolic is refused at verification, before any handback write', async () => {
+    const f = fixture();
+    await prepareEditorClone(f.store, command, f.progress, current, f.parent);
+    const editor = f.progress.editor!, head = editorCommit(editor.worktree);
+    git(editor.worktree, 'branch', '-q', 'target', head);
+    git(editor.worktree, 'update-ref', '-d', OWNED);
+    git(editor.worktree, 'symbolic-ref', OWNED, 'refs/heads/target');
+    const before = f.refs();
+    await expect(verifyEditorClone(command, editor, f.progress.candidate!, { atBase: false })).rejects.toThrow(/owned branch missing or symbolic/);
+    await expect(importEditorHead(f.store, command, f.progress, head, current)).rejects.toThrow(/owned branch missing or symbolic/);
+    expect(f.refs()).toBe(before);
+});
+
+test('a worktree detached at the handed-back head after the tree update is not declared done: imported stays unset and the clone and holding ref are kept', async () => {
+    const f = fixture();
+    await prepareEditorClone(f.store, command, f.progress, current, f.parent);
+    const editor = f.progress.editor!, head = editorCommit(editor.worktree);
+    const detaching = intercepting(f.worktree, async (args, run) => { const out = await run(); if (args.includes('read-tree')) git(f.worktree, 'checkout', '-q', '--detach'); return out; });
+    await expect(importEditorHead(f.store, detaching, f.progress, head, current)).rejects.toThrow(/other than clean on the owned branch/);
+    expect(f.progress.editor!.imported).toBeUndefined();
+    expect(git(f.repo, 'rev-parse', HOLDING)).toBe(head);
+    expect(existsSync(editor.root)).toBe(true);
+});
+
+test('a refused swap whose holding ref cannot be removed reports the cleanup failure first, so recovery\'s shortened report keeps it', async () => {
+    const f = fixture();
+    await prepareEditorClone(f.store, command, f.progress, current, f.parent);
+    const head = editorCommit(f.progress.editor!.worktree);
+    f.progress.proposalStep = 0;
+    const run = { id: 'run-1', steps: [{ role: 'developer', stage: 'proposal', at: '', publicationVersion: 1, result: { candidates: [{ head }] } }], publication: { version: 1, candidates: [f.progress], evidence: [] } } as any;
+    const failing = intercepting(f.worktree, (args, run) => {
+        if (args.includes('update-ref') && args.includes(OWNED)) return Promise.reject(new Error(`refused: ${'x'.repeat(500)}`));
+        if (args.includes('update-ref') && args.includes('-d')) return Promise.reject(new Error('cannot lock ref'));
+        return run();
+    });
+    const [remaining] = await settleEditorHandbacks(f.store, run, failing, current);
+    expect(remaining).toMatch(new RegExp(`kept ${HOLDING} at ${head}, which could not be removed \\(Error: cannot lock ref\\)`));
+    expect(git(f.repo, 'rev-parse', HOLDING)).toBe(head);
+    expect(git(f.worktree, 'rev-parse', OWNED)).toBe(f.base);
 });

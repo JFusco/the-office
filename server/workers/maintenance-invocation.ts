@@ -1,4 +1,4 @@
-import { lstatSync, readdirSync, realpathSync } from 'node:fs';
+import { lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { claudeEditorTemplate, claudeIsolatedEditorTemplate, claudeReaderTemplate, type ProtectedRoots } from './claude-maintenance-arguments';
 import { codexChecksTemplate, codexReaderTemplate } from './codex-maintenance-arguments';
@@ -68,6 +68,11 @@ function isolatedShape(input: InvocationInput, candidate: NonNullable<Maintenanc
         try { return resolve(realpathSync(probe), rest); }
         catch { throw new Error(`The isolated editor cannot resolve ${path} to a physical path`); }
     };
+    // The real candidate was resolved when it was prepared; a source directory that no longer exists invalidates the handback target.
+    for (const path of [source.gitCommonDir, source.worktree]) {
+        let directory = false; try { directory = statSync(realpathSync(path)).isDirectory(); } catch { /* missing or unresolvable */ }
+        if (!directory) throw new Error(`The isolated editor's real candidate ${path} is not an existing directory`);
+    }
     const protectedRoots = [source.gitCommonDir, source.worktree, input.dataRoot, input.roots.officeData].filter(Boolean).map(physical);
     for (const [path, what] of [[candidate.worktree, 'clone'], [input.scratch, 'scratch']] as const) {
         if (!path) continue;

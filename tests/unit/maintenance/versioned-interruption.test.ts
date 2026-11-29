@@ -117,6 +117,7 @@ test.each([
     ['an uncertain receipt', (result: any) => ({ ...result, receipts: [{ id: 'r', action: 'note', target: '', verified: true, uncertain: true, detail: '' }] })],
     ['another issue', (result: any) => ({ ...result, candidates: result.candidates.map((built: any) => ({ ...built, issue: built.issue + 1 })) })],
     ['two candidates', (result: any) => ({ ...result, candidates: [...result.candidates, ...result.candidates] })],
+    ['a check output the harness could not retain', (result: any) => ({ ...result, checks: result.checks.map((check: any) => ({ ...check, path: `${check.path}.missing` })) })],
 ] as const)('an editor result refused with %s, saved but never accepted by its group, is not handed back by the deliberate read-back', async (_name, refuse) => {
     const w = weeklyFixture({ onDisk: true, project: 'fixture', lint: OPEN_LINT, unenforceable: RESTORE_REFUSED });
     const runWorker = w.agents.run;
