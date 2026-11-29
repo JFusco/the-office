@@ -63,9 +63,18 @@ The phase 7 session fixed S1 and S2. A Codex writer supplied S3 and its regressi
 - **FIND-004:** the `guestIdentity` comment now promises a field-bearing error only for schema faults.
 - **FIND-005:** S1–S3 are attributed to the supplemental static review.
 
-A narrow report-only recheck covered these corrections against the reviewed baseline commit.
+A narrow report-only recheck (run `af4890f0`, against baseline commit `11878d93`, which is byte-identical to `c5116cab` in all 19 scoped files) confirmed these corrections. It found one more blocker: an array whose `length` descriptor was shorter than its ordinary length could hide a trailing hole. `readArray` now also requires one ordinary `length` read to agree with the descriptor. It also suggested tighter regression tests and this record.
 
-**Mutation check.** 73 mutants on the combined candidate, each run alone against its suite, counted killed only when an assertion failed:
+Targeted mutants for the corrections were killed:
+
+- FIND-001: the loop bound read again, and key membership dropped, for devices and for argv;
+- FIND-003: the own-`value` check, for records and for elements;
+- the length descriptor's validity;
+- FIND-002: both unguarded helper lookups, and the dropped path.
+
+The `length`-key-present check is equivalent, because the engine requires an array proxy's `ownKeys` to report its own `length`.
+
+**Mutation check.** 73 mutants on the combined candidate (`c5116cab`), each run alone against its suite, counted killed only when an assertion failed:
 
 | Module | Mutants | Killed |
 |---|---|---|

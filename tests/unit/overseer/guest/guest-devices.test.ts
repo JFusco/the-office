@@ -146,6 +146,13 @@ test('the inventory is read to its own length, whatever later length reads say',
         getOwnPropertyDescriptor: (array, key) => key === 'length' ? { value: 'three', writable: true, enumerable: false, configurable: false } : Reflect.getOwnPropertyDescriptor(array, key),
     });
     expect(error(unsized)).toMatchObject({ field: 'devices', message: 'devices: must be an array' });
+    // A descriptor shorter than the ordinary length cannot hide a trailing hole.
+    const holey = [...CANONICAL];
+    holey.length = CANONICAL.length + 1;
+    const shortened = new Proxy(holey, {
+        getOwnPropertyDescriptor: (array, key) => key === 'length' ? { value: CANONICAL.length, writable: true, enumerable: false, configurable: false } : Reflect.getOwnPropertyDescriptor(array, key),
+    });
+    expect(error(shortened)).toMatchObject({ field: 'devices', message: 'devices: must be an array' });
 });
 
 test('only a plain array of plain records is read', () => {

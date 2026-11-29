@@ -180,7 +180,21 @@ test('a trailing element is bound even when later length reads would cut the wal
     expect(identity.argv).toEqual(longer);
     const current = guestProviderIdentity(codexInput());
     expect(compareGuestProvider(codexWith(input => { input.argv = shrinking([...longer]); }), current)).toEqual({ matches: false, field: 'argv' });
-    expect(compareGuestProvider(codexInput(), guestProviderIdentity(codexWith(input => { input.argv = shrinking([...longer]); })))).toEqual({ matches: false, field: 'argv' });
+    expect(compareGuestProvider(codexInput(), { ...current, argv: shrinking([...longer]) })).toEqual({ matches: false, field: 'argv' });
+});
+
+test('a length descriptor shorter than the ordinary length cannot hide a trailing hole', () => {
+    const current = guestProviderIdentity(codexInput());
+    const holey = () => {
+        const argv = [...current.argv];
+        argv.length = current.argv.length + 1;
+        return new Proxy(argv, {
+            getOwnPropertyDescriptor: (array, key) => key === 'length'
+                ? { value: current.argv.length, writable: true, enumerable: false, configurable: false } : Reflect.getOwnPropertyDescriptor(array, key),
+        });
+    };
+    expect(compareGuestProvider(codexWith(input => { input.argv = holey(); }), current)).toEqual({ matches: false, field: 'argv' });
+    expect(compareGuestProvider(codexInput(), { ...current, argv: holey() })).toEqual({ matches: false, field: 'argv' });
 });
 
 test('an index the array does not list as its own key is refused when it is reached', () => {

@@ -104,6 +104,7 @@ test('comparing Claude provider facts skips both Codex helper lookups', () => {
     const build = vi.spyOn(identities, 'guestProviderIdentity').mockReturnValue(facts);
     try {
         expect(compareGuestProvider(provider, provider)).toEqual({ matches: true });
+        expect(build).toHaveBeenCalledTimes(2);
         expect(helperRead).not.toHaveBeenCalled();
     } finally {
         build.mockRestore();

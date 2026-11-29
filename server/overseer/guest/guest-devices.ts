@@ -65,10 +65,11 @@ export function readRecord(value: unknown, path: string): RecordReader {
  */
 export function readArray<T>(value: unknown, path: string, visit: (element: unknown, at: string, index: number) => T): T[] {
     if (!Array.isArray(value) || Object.getPrototypeOf(value) !== Array.prototype) throw new GuestIdentityError(path, 'must be an array');
-    // The length and the key set are each read once, so nothing read later can shorten the walk.
+    // The length and the key set are each read once, so nothing read later can shorten the walk. One
+    // ordinary length read must agree with the descriptor, so a shorter descriptor cannot hide a tail.
     const lengthDescriptor = Object.getOwnPropertyDescriptor(value, 'length');
     const length: unknown = lengthDescriptor && Object.hasOwn(lengthDescriptor, 'value') ? lengthDescriptor.value : undefined;
-    if (!Number.isSafeInteger(length) || (length as number) < 0) throw new GuestIdentityError(path, 'must be an array');
+    if (!Number.isSafeInteger(length) || (length as number) < 0 || value.length !== length) throw new GuestIdentityError(path, 'must be an array');
     const keys = new Set(Reflect.ownKeys(value));
     if (keys.size !== (length as number) + 1 || !keys.has('length')) throw new GuestIdentityError(path, 'must be a dense array with no other keys');
     const visited: T[] = [];
