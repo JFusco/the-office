@@ -121,6 +121,8 @@ export function weeklyFixture(options: { qualified?: boolean; approach?: Record<
             if (line === `for-each-ref --format=%(refname) %(objectname) %(symref) refs/heads/${branch}`) return `refs/heads/${branch} ${committed ? HEAD : BASE} `;
             if (line === 'for-each-ref --format=%(refname) refs/replace') return '';
             if (args[0] === 'fsck' || args[0] === 'merge-base') return '';
+            // The committed hooks the settlement watch reads: none with a detached program.
+            if (args[0] === 'ls-tree') return '';
         }
         if (cwd !== worktree) return undefined;
         if (line === 'symbolic-ref --no-recurse HEAD') return `refs/heads/${branch}`;
@@ -150,6 +152,9 @@ export function weeklyFixture(options: { qualified?: boolean; approach?: Record<
         if (program === 'git' && args[0] === 'config' && args[1] === '--get') return '';
         const line = args.join(' ');
         if (program === 'pnpm') { lintSpawns.push(`${opts.executablePath || program} ${line}`); return ''; }
+        // The settlement watch's process scans (`editor-settlement.ts`): nothing works in the clone.
+        if (program === 'ps') return '    1     1 /sbin/launchd\n';
+        if (program === 'lsof') return 'p1\nn/\n';
         if (program === 'gh' && args[0] === 'run' && args[1] === 'list') return '[]';
         if (program === 'gh' && args[0] === 'issue' && args[1] === 'view') { const issue = f.state.issues.find(i => i.number === Number(args[2])); return JSON.stringify({ number: issue?.number, state: issue?.state === 'open' ? 'OPEN' : 'CLOSED', url: issue?.html_url }); }
         if (program === 'gh') return f.execute(program, args, opts);

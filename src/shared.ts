@@ -668,6 +668,29 @@ export interface MaintenanceEditorClone {
     root: string; identity: string; worktree: string; gitDir: string; branch: string; base: string;
     source: { gitCommonDir: string; worktree: string };
     configSha256: string; hooksSha256: string; verified: boolean; importing?: string; imported?: string; at: string;
+    /** The Husky 9.1.7 dispatchers the harness wrote in `.husky/_` for a candidate that selects it (`editor-hooks.ts`). */
+    huskySha256?: string;
+    /** Each settlement of the clone before its handback, oldest first (`editor-settlement.ts`). */
+    settlements?: MaintenanceEditorSettlement[];
+}
+/**
+ * A process the harness saw running a committed hook's detached program in the clone: its arguments end with exactly
+ * that program, it leads its own session, and it works in the clone. `goneBy`: the first scan that no longer saw it.
+ */
+export interface MaintenanceEditorHookObservation { hook: string; payloadSha256: string; pid: number; pgid: number; argsSha256: string; firstSeen: string; lastSeen: string; goneBy?: string }
+/**
+ * `settled`: a scan after the editor returned found no process working in the clone and every observed hook program
+ * gone; a clear scan settles the clone and credits nothing. `outcome` credits a hook's completion only when the
+ * harness saw its program run and then end, through a window that began before the editor launched, with every scan
+ * read. `not-observed`: no hook program seen; `inconclusive`: the window, a scan, a hook's program or an unrecognized
+ * holder leaves it open; `timed-out`: not settled by the deadline. A worker's own report never counts.
+ */
+export interface MaintenanceEditorSettlement {
+    outcome: 'completed' | 'not-observed' | 'inconclusive' | 'timed-out'; settled: boolean; window: 'whole' | 'partial';
+    payloads: { hook: string; sha256: string; unreadable?: string }[]; observations: MaintenanceEditorHookObservation[];
+    scans: number; failedScans: number; unrecognizedHolders: number; holdersAtEnd: number;
+    outputs: { path: string; before: string; after: string };
+    startedAt: string; returnedAt: string; endedAt: string; reasons: string[];
 }
 export interface MaintenancePublicationCandidate {
     /** The vendor-review candidate's index; stable within the run. */

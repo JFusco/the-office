@@ -23,6 +23,8 @@ export interface VersionedSpec {
     precomputed?: MaintenanceResult;
     /** Stage wording the versioned contract adds to the ordinary instructions. */
     instructionsSuffix?: string;
+    /** The harness's process watch of an editor clone (`editor-settlement.ts`): started right before the worker, told when it returns. */
+    watch?: { start(): Promise<void>; returned(): void };
 }
 export interface VersionedLaunched { result: MaintenanceResult; scratch?: string }
 
@@ -48,8 +50,12 @@ export async function launchVersionedStep(store: Store, agents: Pick<Agents, 'ru
     const launch = spec.launch();
     const before = spec.observe ? await observeTargets(store, execute, spec.observe.targets) : undefined;
     const task = versionedAssignment(store, { run, stage: input.stage, instructions: `${input.instructions}${spec.instructionsSuffix ?? ''}`, candidates: input.candidates, policies: maintenancePolicyEvidence(store), packet: spec.packet, scratch: launch.scratch });
-    const result = await agents.run(input.role, task, spec.schema ?? schema, { cwd: launch.policy.cwd, readOnly: launch.readOnly, stage: input.stage, requestId: run.id,
-        enqueuedAt: input.requestedAt, maintenance: { policy: launch.policy, scratch: launch.scratch } });
+    await spec.watch?.start();
+    let result: MaintenanceResult;
+    try {
+        result = await agents.run(input.role, task, spec.schema ?? schema, { cwd: launch.policy.cwd, readOnly: launch.readOnly, stage: input.stage, requestId: run.id,
+            enqueuedAt: input.requestedAt, maintenance: { policy: launch.policy, scratch: launch.scratch } });
+    } finally { spec.watch?.returned(); }
     if (spec.observe && before) assertInterval(store, run, spec.observe.progress, input.stage, before, await observeTargets(store, execute, spec.observe.targets));
     return { result, scratch: launch.scratch };
 }

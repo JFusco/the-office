@@ -2,11 +2,12 @@ import { createHash, randomUUID } from 'node:crypto';
 import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
-import { AS_COMMITTED } from '../../release/release-floor';
 import { MaintenanceStop } from './maintenance-stop';
 import { assertCandidateGitDirectories } from './worker-interval';
 import { acceptedEditorResult } from './editor-acceptance';
-import { GIT_HARDENING, KEPT_VARIABLES } from '../../workers/maintenance-environment';
+import { gitEnvironment } from './clone-git-environment';
+import { HUSKY_HOOKS_PATH, huskyDispatchersDigest, huskyInitPresent, provisionHuskyDispatchers } from './editor-hooks';
+import { EditorHookWatch, settleEditorClone } from './editor-settlement';
 import type { command } from '../../workers/process';
 import type { Store } from '../../store/store';
 import { CLONE_REDIRECTS, type MaintenanceCandidateBinding } from '../../workers/maintenance-launch';
@@ -26,18 +27,7 @@ type Candidate = NonNullable<MaintenancePublicationCandidate['candidate']>;
 const SHA = /^[0-9a-f]{40}$/;
 const ZERO = '0'.repeat(40);
 
-/**
- * The complete environment of one harness Git command here, in place of the service's: no inherited repository
- * selector, object directory, helper, askpass, prompt or optional lock; commits as made (no replacement refs or graft
- * file) and no lazy fetch; no protocol at all, except `file` for the clone and the handback fetch. Only the one read of
- * the candidate's own author and hooks path keeps the operator's global configuration.
- */
-export function gitEnvironment(options: { protocol?: 'file'; globalConfig?: boolean } = {}, source: NodeJS.ProcessEnv = process.env): Record<string, string> {
-    const environment: Record<string, string> = {};
-    for (const name of KEPT_VARIABLES) { const value = source[name]; if (typeof value === 'string') environment[name] = value; }
-    return { ...environment, ...GIT_HARDENING, ...AS_COMMITTED, GIT_ALLOW_PROTOCOL: options.protocol ?? '', GIT_OPTIONAL_LOCKS: '0',
-        ...(options.globalConfig ? {} : { GIT_CONFIG_GLOBAL: '/dev/null' }) };
-}
+export { gitEnvironment };
 const git = async (execute: Execute, cwd: string, args: string[], protocol?: 'file') =>
     (await execute('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd, timeout: 120000, replaceEnv: gitEnvironment({ protocol }) })).trim();
 /**
@@ -108,10 +98,10 @@ export const editorCloneRoot = (root = resolve(tmpdir(), 'office-maintenance')) 
  * unverified intent left anything behind, otherwise made now. Returns the clone's binding.
  */
 export async function prepareEditorClone(store: Store, execute: Execute, progress: MaintenancePublicationCandidate, assertCurrent: () => void,
-    parent = editorCloneRoot()): Promise<MaintenanceCandidateBinding> {
+    parent = editorCloneRoot(), home = process.env.HOME): Promise<MaintenanceCandidateBinding> {
     const candidate = progress.candidate;
     if (!candidate) throw new Error('The editor clone needs the harness-prepared candidate');
-    if (progress.editor?.verified) return verifyEditorClone(execute, progress.editor, candidate, { atBase: true });
+    if (progress.editor?.verified) return verifyEditorClone(execute, progress.editor, candidate, { atBase: true, home });
     if (progress.editor) {
         // An intent without a verified clone: anything it left is preserved for reconciliation, never reused.
         if (lstatSync(progress.editor.root, { throwIfNoEntry: false }))
@@ -146,8 +136,15 @@ export async function prepareEditorClone(store: Store, execute: Execute, progres
     // The baseline is read only from a regular, singly linked file, as verification requires.
     const config = resolve(gitDir, 'config'), written = lstatSync(config, { throwIfNoEntry: false });
     if (!written?.isFile() || written.nlink !== 1) throw new MaintenanceStop('authority', `The editor clone ${root} has no private configuration file; preserve it for reconciliation`);
-    const next: MaintenanceEditorClone = { ...progress.editor, configSha256: digest(readFileSync(config)), hooksSha256: hooksDigest(gitDir) };
-    const binding = await verifyEditorClone(execute, next, candidate, { atBase: true });
+    // A candidate on Husky's hooks path gets Husky's own dispatchers, since Husky's installer cannot write them here.
+    const husky = facts['core.hookspath'] === HUSKY_HOOKS_PATH;
+    if (husky) {
+        if (huskyInitPresent(home)) throw new MaintenanceStop('authority', `The editor clone ${root} would run every hook after a Husky init.sh in the service's home (or no home is known); preserve it for reconciliation`);
+        try { provisionHuskyDispatchers(worktree); }
+        catch (error) { throw new MaintenanceStop('authority', `The editor clone ${root} could not take Husky's dispatchers (${String(error).slice(0, 160)}); preserve it for reconciliation`); }
+    }
+    const next: MaintenanceEditorClone = { ...progress.editor, configSha256: digest(readFileSync(config)), hooksSha256: hooksDigest(gitDir), ...(husky ? { huskySha256: huskyDispatchersDigest(worktree) } : {}) };
+    const binding = await verifyEditorClone(execute, next, candidate, { atBase: true, home });
     assertCurrent();
     progress.editor = { ...next, verified: true };
     store.save();
@@ -156,11 +153,12 @@ export async function prepareEditorClone(store: Store, execute: Execute, progres
 
 /**
  * The clone is exactly what was recorded: plain directories and private object files with no link or redirection, the
- * harness's configuration and hooks, no replacement refs, on the owned branch, apart from the real candidate. With
+ * harness's configuration, hooks and any Husky dispatchers (with no Husky init.sh in `home`), no replacement refs, on
+ * the owned branch, apart from the real candidate. With
  * `atBase`, its owned branch is still at the candidate's base (before the editor). Any failure is an `authority` stop.
  */
 export async function verifyEditorClone(execute: Execute, editor: MaintenanceEditorClone, candidate: Pick<Candidate, 'branch' | 'base' | 'gitCommonDir' | 'worktree'>,
-    options: { atBase: boolean }): Promise<MaintenanceCandidateBinding> {
+    options: { atBase: boolean; home?: string }): Promise<MaintenanceCandidateBinding> {
     const stop = (detail: string): never => { throw new MaintenanceStop('authority', `The editor clone ${editor.root} ${detail}; preserve it for reconciliation`); };
     try {
         if (editor.branch !== candidate.branch || editor.base !== candidate.base || editor.source.gitCommonDir !== candidate.gitCommonDir || editor.source.worktree !== candidate.worktree)
@@ -180,6 +178,10 @@ export async function verifyEditorClone(execute: Execute, editor: MaintenanceEdi
         if (!stat?.isFile() || stat.nlink !== 1) stop('has no private configuration file');
         if (digest(readFileSync(config)) !== editor.configSha256) stop('configuration changed');
         if (hooksDigest(editor.gitDir) !== editor.hooksSha256) stop('hooks changed');
+        if (editor.huskySha256 !== undefined) {
+            if (huskyDispatchersDigest(editor.worktree) !== editor.huskySha256) stop('Husky dispatchers changed');
+            if (huskyInitPresent('home' in options ? options.home : process.env.HOME)) stop('would run every hook after a Husky init.sh in the service\'s home');
+        }
         const keys = (await git(execute, editor.worktree, ['config', '--file', config, '--name-only', '--list'])).split('\n').filter(Boolean).map(key => key.toLowerCase());
         if (keys.some(key => !CLONE_CONFIG_KEYS.includes(key))) stop('configuration carries a key the harness does not write');
         if (await git(execute, editor.worktree, ['for-each-ref', '--format=%(refname)', 'refs/replace'])) stop('has replacement refs');
@@ -347,7 +349,10 @@ export async function settleEditorHandbacks(store: Store, run: MaintenanceRun, e
                 continue;
             }
             const expected = recoverableHead(run, progress, editor);
-            if (expected) await importEditorHead(store, execute, progress, expected, assertAuthority);
+            if (!expected) continue;
+            // One scan under recovery: a clone still in use is left for a later recovery, never handed back or removed.
+            await settleEditorClone(store, progress, new EditorHookWatch(execute, editor, { deadline: 0, now: () => store.clock.now() }));
+            await importEditorHead(store, execute, progress, expected, assertAuthority);
         } catch (error) { remaining.push(`${progress.key}: ${String(error).slice(0, 300)}`); }
     }
     return remaining;

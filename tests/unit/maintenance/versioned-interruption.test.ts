@@ -106,6 +106,8 @@ test('a crash after the editor returned but before its handback is recorded is h
         // The deliberate read-back finds the one saved editor result for this clone and hands back exactly its head.
         expect((await w.reconcile()).status).toBe('reconciled');
         expect(progress().editor).toMatchObject({ imported: HEAD });
+        // The settlement the crash lost was never saved; recovery's own, a partial window, credits nothing.
+        expect(progress().editor!.settlements).toEqual([expect.objectContaining({ window: 'partial', settled: true, outcome: 'inconclusive', observations: [] })]);
         expect(await w.execute('git', ['-c', 'core.hooksPath=/dev/null', 'rev-parse', '--verify', `refs/heads/${w.branchOf()}^{commit}`], { cwd: w.worktreeOf() })).toBe(HEAD);
         expect(existsSync(editor.root)).toBe(false);
         expect(w.f.state.writes).toEqual(writes);

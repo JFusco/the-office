@@ -4,6 +4,7 @@ import { chainQualified } from '../../workers/qualification/chain-qualification'
 import { chainNeeds, type MaintenanceCandidateBinding } from '../../workers/maintenance-launch';
 import { assertNoAmbiguousAttempt } from './versioned-stage';
 import { importEditorHead, prepareEditorClone } from './editor-clone';
+import { EditorHookWatch, settleEditorClone } from './editor-settlement';
 import { prepareProposal } from './prepare-proposal';
 import { candidateProgress, ensureCandidateProgress } from './publication-state';
 import { retainCheckEvidence } from './retain-evidence';
@@ -26,6 +27,8 @@ export class CandidateGroup {
     progress?: MaintenancePublicationCandidate;
     proposalStep = -1;
     versioned = false;
+    /** The process watch of this group's editor clone, when its editor launched in this service. */
+    private watch?: EditorHookWatch;
     /** `evidence`: the vendor review's saved result, which a proposed issue identity must be grounded in. */
     constructor(readonly ctx: WeeklyContext, readonly index: number, readonly surface: Candidate, private evidence: string) {}
 
@@ -59,7 +62,9 @@ export class CandidateGroup {
         this.binding = ready;
         // The editor works only in its standalone private clone; the real candidate stays the observed target.
         const owned = candidateProgress(run, index)!, clone = await prepareEditorClone(store, execute, owned, assertCurrent);
+        this.watch = new EditorHookWatch(execute, owned.editor!, { now: () => store.clock.now() });
         return { skipped: false, instructions: editorInstructions(clone, issue, approach, this.surface), spec: {
+            watch: this.watch,
             launch: () => stageLaunch('proposal', store.project.repo, clone, false, undefined, owned.editor!.source),
             observe: { targets: { ...ready, issue: issue.number }, progress: candidateProgress(run, index)! },
             retain: (result, position, workerId, scratch) => retainCheckEvidence(store, run, { step: position, stage: 'proposal', workerId, issue: issue.number, branch: ready.branch, head: result.candidates[0]?.head || '', scratch, checks: result.checks || [] }),
@@ -100,13 +105,15 @@ export class CandidateGroup {
 
     /**
      * Hands an isolated editor's work back to the real candidate before anything reads it: exactly the owned branch's
-     * head the editor reported, from its verified private clone (`editor-clone.ts`). A group without a clone (historical,
-     * or saved before the private clone) has nothing to hand back.
+     * head the editor reported, from its verified private clone (`editor-clone.ts`), once nothing works in the clone
+     * any more (`editor-settlement.ts`). A group without a clone (historical, or saved before the private clone) has
+     * nothing to hand back.
      */
     async importEditor(proposal: Candidate): Promise<void> {
         const progress = this.versioned ? this.progress : undefined;
         if (!progress?.editor) return;
         const { store, run } = this.ctx;
+        await settleEditorClone(store, progress, this.watch ?? new EditorHookWatch(this.ctx.execute, progress.editor, { now: () => store.clock.now() }));
         await importEditorHead(store, this.ctx.execute, progress, proposal.head, () => { if (store.state.paused || run.status !== 'working') throw new Error('Maintenance authority changed before the editor handback'); });
     }
 

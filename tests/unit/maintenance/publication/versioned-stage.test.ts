@@ -25,3 +25,31 @@ test('a versioned step replays a precomputed result without launching, and other
     expect(replay.result).toBe(reroute);
     expect(launched).toBe(0);
 });
+
+test('a clone watch starts right before the worker and is told when it returns, also when the worker fails', async () => {
+    const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { resolve } = await import('node:path');
+    const { Store } = await import('../../../../server/store/store');
+    const { projectById } = await import('../../../../server/office/projects');
+    const { launchVersionedStep } = await import('../../../../server/maintenance/publication/versioned-stage');
+    const root = mkdtempSync(resolve(tmpdir(), 'office-versioned-watch-'));
+    const store = new Store(':memory:', projectById('cms-field-vocabulary'), resolve(root, 'data'));
+    store.state.maintenance = { runs: [], lastDaily: '', lastWeekly: '', ledger: '' };
+    mkdirSync(resolve(store.dataRoot, 'handover'), { recursive: true });
+    writeFileSync(resolve(store.dataRoot, 'handover', 'policies.json'), JSON.stringify([{ id: 'cms', prompt: 'p', memory: '' }]));
+    const run: any = { id: 'r', requestedAt: '2026-11-28T00:00:00Z', steps: [] };
+    try {
+        const order: string[] = [];
+        const watch = { start: async () => { order.push('start'); }, returned: () => { order.push('returned'); } };
+        const spec: any = { launch: () => ({ policy: { cwd: root }, readOnly: false, scratch: root }), watch };
+        const input = { role: 'developer' as const, stage: 'proposal', instructions: '', candidates: [] };
+        const agents: any = { run: async () => { order.push('worker'); return { outcome: 'passed' }; } };
+        await launchVersionedStep(store, agents, (async () => '') as any, run, input, spec, {} as any);
+        expect(order).toEqual(['start', 'worker', 'returned']);
+        order.length = 0;
+        const failing: any = { run: async () => { order.push('worker'); throw new Error('worker failed'); } };
+        await expect(launchVersionedStep(store, failing, (async () => '') as any, run, input, spec, {} as any)).rejects.toThrow(/worker failed/);
+        expect(order).toEqual(['start', 'worker', 'returned']);
+    } finally { store.close(); rmSync(root, { recursive: true, force: true }); }
+});

@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { Store } from '../../../../server/store/store';
@@ -9,6 +9,7 @@ import { projectById } from '../../../../server/office/projects';
 import { command } from '../../../../server/workers/process';
 import { CLONE_CONFIG_KEYS, gitEnvironment, importEditorHead, prepareEditorClone, settleEditorHandbacks, verifyEditorClone } from '../../../../server/maintenance/publication/editor-clone';
 import { MaintenanceStop } from '../../../../server/maintenance/publication/maintenance-stop';
+import { HUSKY_RUNNER, huskyDispatchersDigest } from '../../../../server/maintenance/publication/editor-hooks';
 import type { MaintenancePublicationCandidate } from '../../../../src/shared';
 
 const cleanup: (() => void)[] = [];
@@ -625,4 +626,49 @@ test('a refused compare-and-delete reports what the holding ref holds now, read 
     const [removed] = await settleEditorHandbacks(g.store, stopped, replacing, current);
     expect(removed).toMatch(new RegExp(`found ${HOLDING} already removed; the compare-and-delete was refused`));
     expect(removed).not.toMatch(/which could not be removed/);
+});
+
+test('a candidate on Husky\'s hooks path gets the pinned dispatchers bound in the clone record, and its committed hooks run on the editor\'s commit', async () => {
+    const f = fixture();
+    // The authored hook, committed at the candidate's base: it refuses every commit.
+    mkdirSync(resolve(f.worktree, '.husky'));
+    writeFileSync(resolve(f.worktree, '.husky', 'pre-commit'), '#!/bin/sh\necho "refused by the authored pre-commit" >&2\nexit 1\n', { mode: 0o755 });
+    git(f.worktree, 'add', '.husky'); git(f.worktree, 'commit', '-q', '--no-verify', '-m', 'hooks');
+    f.progress.candidate!.base = git(f.worktree, 'rev-parse', 'HEAD');
+    await prepareEditorClone(f.store, command, f.progress, current, f.parent, HOME);
+    const editor = f.progress.editor!;
+    expect(editor.huskySha256).toBe(huskyDispatchersDigest(editor.worktree));
+    expect(readFileSync(resolve(editor.worktree, '.husky', '_', 'h'), 'utf8')).toBe(HUSKY_RUNNER);
+    // Ignored by Husky's own .gitignore: the clone stays clean for the editor.
+    expect(git(editor.worktree, 'status', '--porcelain=v1', '--untracked-files=all')).toBe('');
+    let refusal = '';
+    try { editorCommit(editor.worktree); } catch (error) { refusal = String((error as { stderr?: string }).stderr); }
+    expect(refusal).toMatch(/refused by the authored pre-commit/);
+    expect(git(editor.worktree, 'rev-parse', 'HEAD')).toBe(f.progress.candidate!.base);
+});
+
+test('a changed dispatcher is refused at verification, and a Husky init.sh in the service\'s home stops the clone before the editor', async () => {
+    const f = fixture();
+    await prepareEditorClone(f.store, command, f.progress, current, f.parent, HOME);
+    const editor = f.progress.editor!;
+    writeFileSync(resolve(editor.worktree, '.husky', '_', 'pre-commit'), '#!/usr/bin/env sh\nexit 0\n');
+    await expect(verifyEditorClone(command, editor, f.progress.candidate!, { atBase: true, home: HOME })).rejects.toThrow(/Husky dispatchers changed/);
+    const g = fixture(), home = realpathSync(mkdtempSync(resolve(tmpdir(), 'office-editor-husky-home-')));
+    cleanup.push(() => rmSync(home, { recursive: true, force: true }));
+    mkdirSync(resolve(home, '.config', 'husky'), { recursive: true });
+    writeFileSync(resolve(home, '.config', 'husky', 'init.sh'), 'export HUSKY=0\n');
+    await expect(prepareEditorClone(g.store, command, g.progress, current, g.parent, home)).rejects.toThrow(/Husky init\.sh/);
+    expect(g.progress.editor?.verified).toBe(false);
+    // Present after a verified clone was made: refused at the next verification.
+    const h = fixture();
+    await prepareEditorClone(h.store, command, h.progress, current, h.parent, HOME);
+    await expect(verifyEditorClone(command, h.progress.editor!, h.progress.candidate!, { atBase: true, home })).rejects.toThrow(/Husky init\.sh/);
+});
+
+test('a candidate on any other hooks path gets no dispatchers and no binding', async () => {
+    const f = fixture();
+    git(f.repo, 'config', 'core.hooksPath', '.githooks');
+    await prepareEditorClone(f.store, command, f.progress, current, f.parent, HOME);
+    expect(f.progress.editor!.huskySha256).toBeUndefined();
+    expect(existsSync(resolve(f.progress.editor!.worktree, '.husky'))).toBe(false);
 });
