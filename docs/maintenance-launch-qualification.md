@@ -100,8 +100,11 @@ These rules take precedence over every step below.
     - the process table (group, state and start time, never arguments);
     - this user's working-directory inventory (`lsof`), which must name an absolute directory for every process,
       or the scan fails;
-    - for a process working in the clone that leads its own session and group, its exact arguments, from the
-      kernel's argument record (`KERN_PROCARGS2`);
+    - for a process working in the clone that leads its own session and group, whether its arguments are exactly a
+      committed program. A helper decides this from the kernel's argument record (`KERN_PROCARGS2`) and prints only
+      `none`, or the match's index with the executable path and argv[0]. No other argument byte and no environment
+      byte leaves it. The record cannot tell an empty argv[0] from padding. That can only move the first environment
+      string into the last argument slot, which is compared and never printed;
     - the table again, so the directory and arguments belong to the one process instance (pid and start time)
       both reads show.
 
@@ -117,12 +120,21 @@ These rules take precedence over every step below.
     outside the editor's writable roots and outside the store, and is never rewritten. The append happens only while
     the root is still this clone's (its physical directory and marker), and a pending line is retried before any
     host read. So recovery after a crash follows every link before any settlement exists, and no end is lost.
-    Recovery refuses a checkpoint that ends mid-line, holds a line not exactly as the watch writes it, or sits in a
-    root that is no longer the clone's, and keeps the clone.
+    A failed append is cut back to the earlier size, and a batch that would push the file past 4 MiB is not
+    appended: the clone then stops with its record saved. Recovery keeps the clone and refuses the checkpoint when:
+    - it is empty or ends mid-line;
+    - it holds a blank line;
+    - a line is not exactly as the watch writes it (fields, SHA-256 digests, times that read back as themselves, a
+      valid process start);
+    - it sits in a root that is no longer the clone's.
 
-    A scan settles nothing and credits nothing if it cannot read a candidate's arguments, or if it sees a holder's id
-    taken by another process between its two table reads. The argument helper passes only argc, the executable path
-    and the declared arguments, never the environment.
+    An imported clone whose root is no longer the clone's is left in place without a settling scan, since its removal
+    is refused anyway.
+
+    A scan settles nothing and credits nothing if it cannot read a candidate's record, or if it sees a holder's id
+    taken by another process between its two table reads. Every holder seen by an inventory read after the editor
+    returned is kept until the report. One the scan cannot attribute to a single instance is kept by id alone. Any
+    that never linked count as unrecognized.
     The watch belongs to the service, held per clone identity, so the handback after the scheduler's yield settles on
     the watch that saw the whole run. A watch that settled before the handback asked scans once more at the handback.
 

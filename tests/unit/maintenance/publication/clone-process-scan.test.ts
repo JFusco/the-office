@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { instanceOf, parseCwdHolders, parseProcArgs, parseProcessMeta, PROC_ARGS_EXTRACT, readArguments, readProcessMeta } from '../../../../server/maintenance/publication/clone-process-scan';
+import { instanceOf, parseCwdHolders, parseProcessMeta, parseProgramMatch, PROC_ARGS_MATCH, readProcessMeta, readProgramMatch } from '../../../../server/maintenance/publication/clone-process-scan';
 import { command } from '../../../../server/workers/process';
 
 test('process rows keep each process\'s group, state and start time, and nothing else', () => {
@@ -47,40 +47,49 @@ test('a process table naming one id twice is malformed', () => {
     expect(() => parseProcessMeta('  412   412 Ss   Sun Nov 29 08:00:00 2026\n  412   412 Ss   Sun Nov 29 08:00:09 2026\n')).toThrow(/malformed/);
 });
 
-/** The helper's output: argc, the executable path, then each argument, NUL-terminated, and `rest` after it. */
-const record = (executable: string, argv: string[], rest = '') => {
-    const argc = Buffer.alloc(4); argc.writeInt32LE(argv.length);
-    return Buffer.concat([argc, Buffer.from(`${executable}\0`), ...argv.map(arg => Buffer.from(`${arg}\0`)), Buffer.from(rest)]).toString('hex');
-};
-
-test('the argument record keeps each argument whole, with its own boundaries, and carries nothing more', () => {
-    expect(parseProcArgs(record('/usr/bin/python3', ['/usr/bin/python3', '-c', '\nimport time\ntime.sleep(1)\n', 'x y', ''])))
-        .toEqual({ executable: '/usr/bin/python3', argv: ['/usr/bin/python3', '-c', '\nimport time\ntime.sleep(1)\n', 'x y', ''] });
-    expect(() => parseProcArgs(record('/usr/bin/python3', ['/usr/bin/python3'], 'SYNTHETIC=1\0'))).toThrow(/more than the arguments/);
-    expect(() => parseProcArgs('')).toThrow(/malformed/);
-    expect(() => parseProcArgs('zz')).toThrow(/malformed/);
-    expect(() => parseProcArgs(record('/usr/bin/python3', []))).toThrow(/malformed/);
-    expect(() => parseProcArgs(record('/usr/bin/python3', ['a', 'b']).slice(0, -4))).toThrow(/truncated/);
+test('the helper answers none, or a match with its executable and argv[0], and nothing else', () => {
+    const hex = (text: string) => Buffer.from(text).toString('hex');
+    expect(parseProgramMatch('none\n')).toBeUndefined();
+    expect(parseProgramMatch(`match 1 ${hex('/usr/bin/python3')} ${hex('python3')}`)).toEqual({ index: 1, executable: '/usr/bin/python3', argv0: 'python3' });
+    for (const output of ['', 'match', 'match x 00 00', `match 0 ${hex('a')}`, 'none extra', `match 0 ${hex('a')} ${hex('b')} ${hex('c')}`]) expect(() => parseProgramMatch(output)).toThrow(/malformed/);
 });
 
-test.runIf(existsSync('/usr/bin/perl'))('the helper lets only argc, the executable and the declared arguments out of a synthetic kernel record', () => {
-    // A synthetic kernel record: argc, the executable path, padding, the arguments (one empty), then an environment.
-    const argv = ['/usr/bin/python3', '-c', '\nimport time\n', 'x y', ''];
-    const argc = Buffer.alloc(4); argc.writeInt32LE(argv.length);
-    const kernel = Buffer.concat([argc, Buffer.from('/usr/bin/python3\0\0\0'), ...argv.map(arg => Buffer.from(`${arg}\0`)), Buffer.from('OFFICE_SYNTHETIC_SENTINEL=value-not-for-the-harness\0')]);
-    const out = execFileSync('/usr/bin/perl', ['-e', `my $buf = pack("H*", $ARGV[0]); ${PROC_ARGS_EXTRACT}`, kernel.toString('hex')], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin' } });
-    expect(Buffer.from(out.trim(), 'hex').includes(Buffer.from('OFFICE_SYNTHETIC_SENTINEL'))).toBe(false);
-    expect(parseProcArgs(out)).toEqual({ executable: '/usr/bin/python3', argv });
+test.runIf(existsSync('/usr/bin/perl'))('the helper compares inside itself, so no argument or environment byte of a synthetic kernel record leaves it', () => {
+    const program = '\nimport time\n';
+    const sentinel = 'OFFICE_SYNTHETIC_SENTINEL=value-not-for-the-harness';
+    // A synthetic kernel record: argc, the executable path, padding, the arguments, then an environment.
+    const kernel = (argv: string[], executable = '/usr/bin/python3') => {
+        const argc = Buffer.alloc(4); argc.writeInt32LE(argv.length);
+        return Buffer.concat([argc, Buffer.from(`${executable}\0\0\0`), ...argv.map(arg => Buffer.from(`${arg}\0`)), Buffer.from(`${sentinel}\0`)]).toString('hex');
+    };
+    const ask = (record: string, programs: string[]) => execFileSync('/usr/bin/perl', ['-e', `my ($hex, @programs) = @ARGV; @programs = map { pack("H*", $_) } @programs; my $buf = pack("H*", $hex); ${PROC_ARGS_MATCH}`,
+        record, ...programs.map(text => Buffer.from(text).toString('hex'))], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin' } });
+    const outputs = [
+        ask(kernel(['/usr/bin/python3', '-c', program]), ['other', program]),
+        ask(kernel(['/usr/bin/python3', '-c', 'not committed']), [program]),
+        // An empty argv[0] reads as padding: the arguments shift by one, the environment string is only compared.
+        ask(kernel(['', '-c', program]), [program]),
+        ask(kernel(['', '/usr/bin/python3', '-c']), [program, sentinel]),
+        ask(kernel(['/usr/bin/python3', '-c', program, 'more']), [program]),
+        ask(kernel(['/bin/sh', '-c', program], '/bin/sh'), [program]),
+    ];
+    expect(parseProgramMatch(outputs[0])).toEqual({ index: 1, executable: '/usr/bin/python3', argv0: '/usr/bin/python3' });
+    expect(outputs.slice(1, 3).concat(outputs.slice(4)).map(output => parseProgramMatch(output))).toEqual([undefined, undefined, undefined, undefined]);
+    // Even when a crafted environment string equals a program it is asked about, only the index, the executable and argv[0] come out.
+    expect(parseProgramMatch(outputs[3])).toEqual({ index: 1, executable: '/usr/bin/python3', argv0: '/usr/bin/python3' });
+    for (const output of outputs) {
+        expect(output).not.toContain('SENTINEL');
+        expect(output).not.toContain(Buffer.from('SENTINEL').toString('hex'));
+    }
 });
 
-test.runIf(process.platform === 'darwin')('on this host, a live process reads back with its exact arguments, its session and its start time', async () => {
+test.runIf(process.platform === 'darwin')('on this host, a live process reads back with its session and start time, and a non-Python one never matches', async () => {
     // A child with an explicit, empty environment: nothing of the test runner's.
     const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 3000)', 'x y'], { detached: true, stdio: 'ignore', env: {} });
     try {
         await new Promise(done => setTimeout(done, 700));
-        const args = await readArguments(command, child.pid!);
-        expect(args.argv.slice(1)).toEqual(['-e', 'setTimeout(() => {}, 3000)', 'x y']);
-        expect(args.executable).toBe(process.execPath);
+        // Not a Python interpreter running a committed program: the helper says none, and prints nothing of it.
+        expect(await readProgramMatch(command, child.pid!, ['setTimeout(() => {}, 3000)'])).toBeUndefined();
         expect((await readProcessMeta(command)).get(child.pid!)).toMatchObject({ pid: child.pid, pgid: child.pid, state: expect.stringContaining('s') });
     } finally { child.kill(); }
 }, 15000);

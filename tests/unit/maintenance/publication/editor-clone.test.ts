@@ -746,11 +746,6 @@ test('recovery keeps a clone while a program an earlier settlement saw running i
     expect(writes).toEqual([]);
 });
 
-/** The argument record the helper prints for a process: argc, the executable, the arguments, nothing more. */
-const argumentRecord = (executable: string, argv: string[]) => {
-    const argc = Buffer.alloc(4); argc.writeInt32LE(argv.length);
-    return Buffer.concat([argc, Buffer.from(`${executable}\0`), ...argv.map(arg => Buffer.from(`${arg}\0`))]).toString('hex');
-};
 
 test('a program the launch watch linked is followed by recovery from its checkpoint, before any settlement was saved', async () => {
     const f = fixture();
@@ -766,7 +761,7 @@ test('a program the launch watch linked is followed by recovery from its checkpo
     const host = ((program_: string, args: string[], options?: any) => {
         if (program_ === 'ps') return Promise.resolve(`    1     1 Ss   Sun Nov 29 08:00:00 2026\n${where ? ' 4242  4242 Ss   Sun Nov 29 08:00:07 2026\n' : ''}`);
         if (program_ === 'lsof') return Promise.resolve(`p1\nfcwd\nn/\n${where ? `p4242\nfcwd\nn${where}\n` : ''}`);
-        if (program_ === '/usr/bin/perl') return Promise.resolve(argumentRecord('/usr/bin/python3', ['/usr/bin/python3', '-c', program]));
+        if (program_ === '/usr/bin/perl') return Promise.resolve(Buffer.from(args[3], 'hex').toString('utf8') === program ? `match 0 ${Buffer.from('/usr/bin/python3').toString('hex')} ${Buffer.from('/usr/bin/python3').toString('hex')}` : 'none');
         return command(program_, args, options);
     }) as typeof command;
     const watch = new EditorHookWatch(host, editor, { interval: 2, settleInterval: 2, deadline: 50 });
@@ -829,4 +824,18 @@ test('a failed first handback save leaves no position, settlement or intent; a f
     expect(kept.editor.imported).toBeUndefined();
     // And it still resumes.
     await expect(importEditorHead(g.store, command, g.progress, tip, current)).resolves.toBe(tip);
+});
+
+test('cleanup of an imported clone whose root is no longer the recorded clone neither blocks recovery nor removes the directory', async () => {
+    const f = fixture();
+    await prepareEditorClone(f.store, command, f.progress, current, f.parent, HOME);
+    const head = editorCommit(f.progress.editor!.worktree);
+    await expect(importEditorHead(f.store, command, f.progress, head, lostAt(8))).rejects.toThrow(/authority changed/);
+    writeFileSync(resolve(f.progress.editor!.root, 'office-editor-clone'), 'another clone');
+    const run = { id: 'run-1', steps: [], publication: { version: 1, candidates: [f.progress], evidence: [] } } as any;
+    const writes: string[] = [];
+    const watching = intercepting(f.worktree, (args, next) => { if (['fetch', 'update-ref', 'read-tree'].some(op => args.includes(op))) writes.push(args.join(' ')); return next(); });
+    expect(await settleEditorHandbacks(f.store, run, watching, current)).toEqual([]);
+    expect(existsSync(f.progress.editor!.root)).toBe(true);
+    expect(writes).toEqual([]);
 });

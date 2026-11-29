@@ -6,7 +6,7 @@ import { MaintenanceStop } from './maintenance-stop';
 import { assertCandidateGitDirectories } from './worker-interval';
 import { acceptedEditorResult } from './editor-acceptance';
 import { gitEnvironment } from './clone-git-environment';
-import { identityFile, ownsRoot } from './clone-root';
+import { identityFile, isRecordedRoot, ownsRoot } from './clone-root';
 import { HUSKY_HOOKS_PATH, huskyDispatchersDigest, huskyInitPresent, provisionHuskyDispatchers } from './editor-hooks';
 import { assertQuietForRemoval, EditorHookWatch, settleEditorClone, unresolvedObservations } from './editor-settlement';
 import type { command } from '../../workers/process';
@@ -372,7 +372,8 @@ export async function settleEditorHandbacks(store: Store, run: MaintenanceRun, e
             // clone still in use is left for a later recovery, never handed back or removed.
             // Imported: only the cleanup can be left, through the completed-import replay, which reads the owned branch back first.
             if (editor.imported) {
-                if (!lstatSync(editor.root, { throwIfNoEntry: false })) continue;
+                // An absent root, or one that is no longer this clone's, is never removed: nothing is left to settle.
+                if (!lstatSync(editor.root, { throwIfNoEntry: false }) || !isRecordedRoot(editor)) continue;
                 await assertQuietForRemoval(store, execute, editor);
                 await importEditorHead(store, execute, progress, editor.imported, assertAuthority);
                 continue;

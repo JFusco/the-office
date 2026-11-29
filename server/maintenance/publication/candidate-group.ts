@@ -6,6 +6,7 @@ import { assertNoAmbiguousAttempt } from './versioned-stage';
 import { importEditorHead, prepareEditorClone } from './editor-clone';
 import { assertQuietForRemoval, EditorHookWatch, launchWatch, settleEditorClone, takeWatch, unresolvedObservations } from './editor-settlement';
 import { MaintenanceStop } from './maintenance-stop';
+import { isRecordedRoot } from './clone-root';
 import { prepareProposal } from './prepare-proposal';
 import { candidateProgress, ensureCandidateProgress } from './publication-state';
 import { retainCheckEvidence } from './retain-evidence';
@@ -83,7 +84,8 @@ export class CandidateGroup {
         const progress = versionedAt(this.ctx, this.ctx.at() - 1) ? candidateProgress(run, this.index) : undefined, editor = progress?.editor;
         this.settled = true;
         if (!progress || !editor?.verified) return;
-        if (editor.imported) { if (lstatSync(editor.root, { throwIfNoEntry: false })) await assertQuietForRemoval(store, execute, editor); return; }
+        // An imported clone whose root is absent, or no longer this clone's, is never removed: nothing is left to settle.
+        if (editor.imported) { if (lstatSync(editor.root, { throwIfNoEntry: false }) && isRecordedRoot(editor)) await assertQuietForRemoval(store, execute, editor); return; }
         // Without this service's launch watch (a restart since the editor ran), one scan, as recovery settles.
         this.settlement = await settleEditorClone(store, progress, takeWatch(store, editor) ?? new EditorHookWatch(execute, editor, { deadline: 0, now: () => store.clock.now() }, unresolvedObservations(editor)));
     }

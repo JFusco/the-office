@@ -1,14 +1,14 @@
 import { afterEach, expect, test } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { Store } from '../../../../server/store/store';
 import { projectById } from '../../../../server/office/projects';
 import { command } from '../../../../server/workers/process';
 import { HUSKY_HOOKS_PATH, provisionHuskyDispatchers } from '../../../../server/maintenance/publication/editor-hooks';
-import { checkpointedObservations, EditorHookWatch, launchWatch, settleEditorClone, takeWatch, unresolvedObservations } from '../../../../server/maintenance/publication/editor-settlement';
+import { checkpointedObservations, checkpointWrites, EditorHookWatch, launchWatch, settleEditorClone, takeWatch, unresolvedObservations } from '../../../../server/maintenance/publication/editor-settlement';
 import { MaintenanceStop } from '../../../../server/maintenance/publication/maintenance-stop';
 import { detachedHook, sleeper } from './support/detached-hook';
 import type { MaintenancePublicationCandidate } from '../../../../src/shared';
@@ -22,10 +22,13 @@ const FAST = { interval: 2, settleInterval: 2, deadline: 5000 };
 const T = (second: number) => `Sun Nov 29 08:00:${String(second).padStart(2, '0')} 2026`;
 
 interface Host { pgid: number; state: string; start: string; cwd: string; executable: string; argv: string[] }
-/** The argument record the helper prints for a process: argc, the executable, the arguments, nothing more. */
-const record = (row: Host) => {
-    const argc = Buffer.alloc(4); argc.writeInt32LE(row.argv.length);
-    return Buffer.concat([argc, Buffer.from(`${row.executable}\0`), ...row.argv.map(arg => Buffer.from(`${arg}\0`))]).toString('hex');
+const hex = (text: string) => Buffer.from(text, 'utf8').toString('hex');
+const PYTHON_NAME = /^python(\d+(\.\d+)*)?$/i;
+/** What the helper prints for a process, given the committed programs: `none`, or the match with its executable and argv[0]. */
+const helperAnswer = (row: Host, programs: string[]) => {
+    if (row.argv.length !== 3 || row.argv[1] !== '-c' || !PYTHON_NAME.test(row.executable.split('/').pop()!) || !PYTHON_NAME.test(row.argv[0].split('/').pop()!)) return 'none';
+    const index = programs.indexOf(row.argv[2]);
+    return index < 0 ? 'none' : `match ${index} ${hex(row.executable)} ${hex(row.argv[0])}`;
 };
 /**
  * A scripted host behind the injected runner. Each scan reads the process table, the working-directory inventory, the
@@ -33,7 +36,7 @@ const record = (row: Host) => {
  * 1); `between[n]` just before its second. The committed hooks are `hooks` (name to text).
  */
 function host(hooks: Record<string, string>, timeline: Record<number, (table: Map<number, Host>) => void>,
-    options: { between?: Record<number, (table: Map<number, Host>) => void>; failScan?: number[]; failArgs?: number[]; holders?: (raw: string, scan: number) => string; slow?: Record<number, number>; slowArgs?: number; failArgsFor?: number[]; failFrom?: number } = {}) {
+    options: { between?: Record<number, (table: Map<number, Host>) => void>; failScan?: number[]; failArgs?: number[]; holders?: (raw: string, scan: number) => string; slow?: Record<number, number>; slowArgs?: number; failArgsFor?: number[]; failFrom?: number; failSecond?: number[]; gate?: { scan: number; open: Promise<void> } } = {}) {
     const table = new Map<number, Host>([[1, { pgid: 1, state: 'Ss', start: T(0), cwd: '/', executable: '/sbin/launchd', argv: ['/sbin/launchd'] }]]);
     // `stage`: where the current scan is. A table read after a complete inventory is the scan's second; any other starts the next scan.
     let scan = 0, stage: 'idle' | 'table' | 'inventory' = 'idle';
@@ -43,8 +46,14 @@ function host(hooks: Record<string, string>, timeline: Record<number, (table: Ma
         if (program === 'git' && args.includes('ls-tree')) return Object.keys(hooks).map((name, index) => `100755 blob ${String(index).repeat(40)}\t.husky/${name}\0`).join('');
         if (program === 'git' && args.includes('cat-file')) return Object.values(hooks)[Number(args.at(-1)![0])];
         if (program === 'ps') {
-            if (stage === 'inventory') { options.between?.[scan]?.(table); stage = 'idle'; }
-            else { scan++; stage = 'idle'; timeline[scan]?.(table); if (options.failScan?.includes(scan) || (options.failFrom !== undefined && scan >= options.failFrom)) throw new Error('ps exited 1'); stage = 'table'; }
+            if (stage === 'inventory') { options.between?.[scan]?.(table); stage = 'idle'; if (options.failSecond?.includes(scan)) throw new Error('ps exited 1'); }
+            else {
+                scan++; stage = 'idle';
+                if (options.gate?.scan === scan) await options.gate.open;
+                timeline[scan]?.(table);
+                if (options.failScan?.includes(scan) || (options.failFrom !== undefined && scan >= options.failFrom)) throw new Error('ps exited 1');
+                stage = 'table';
+            }
             return [...table].map(([pid, row]) => `${String(pid).padStart(5)} ${String(row.pgid).padStart(5)} ${row.state.padEnd(4)} ${row.start}`).join('\n') + '\n';
         }
         if (program === 'lsof') {
@@ -57,9 +66,9 @@ function host(hooks: Record<string, string>, timeline: Record<number, (table: Ma
         }
         if (program === '/usr/bin/perl') {
             if (options.slowArgs) await new Promise(done => setTimeout(done, options.slowArgs));
-            const row = table.get(Number(args.at(-1)));
-            if (!row || options.failArgs?.includes(scan) || options.failArgsFor?.includes(Number(args.at(-1)))) throw new Error('/usr/bin/perl exited 3');
-            return record(row);
+            const pid = Number(args[2]), row = table.get(pid), programs = args.slice(3).map(text => Buffer.from(text, 'hex').toString('utf8'));
+            if (!row || options.failArgs?.includes(scan) || options.failArgsFor?.includes(pid)) throw new Error('/usr/bin/perl exited 3');
+            return helperAnswer(row, programs);
         }
         throw new Error(`unexpected ${program} ${args.join(' ')}`);
     }) as unknown as typeof command;
@@ -108,9 +117,14 @@ test('only exact arguments of a session leader in the clone link: elsewhere, a g
         t.set(603, detached(editor.worktree, { pgid: 603, argv: [PY, '-c', ...PROGRAM.split(' ')] }));
         t.set(604, detached(editor.worktree, { pgid: 604, argv: [PY, '-c', PROGRAM, 'extra'] }));
         t.set(605, detached(editor.worktree, { pgid: 605, executable: '/bin/sh', argv: ['/bin/sh', '-c', PROGRAM] }));
-    }, 2: t => { for (const pid of [601, 602, 603, 604, 605]) t.delete(pid); } });
+    }, 3: t => { for (const pid of [601, 602, 603, 604, 605]) t.delete(pid); } });
+    // They are all seen during the editor's run (scans 1 and 2) and gone before any inventory after the return.
+    const watch = new EditorHookWatch(h.execute, editor, FAST);
+    await watch.start();
+    for (let tries = 0; tries < 400 && h.scans() < 3; tries++) await new Promise(done => setTimeout(done, 2));
+    watch.returned();
     // The other checkout's run is still going and does not hold this clone.
-    expect(await whole(new EditorHookWatch(h.execute, editor, FAST))).toMatchObject({ outcome: 'not-observed', settled: true, observations: [], reasons: [] });
+    expect(await watch.settle()).toMatchObject({ outcome: 'not-observed', settled: true, observations: [], reasons: [] });
 });
 
 test('a process id reused between the reads earns no credit, and a linked process is gone only when its instance is', async () => {
@@ -307,7 +321,19 @@ test('each link and end is checkpointed in the clone root, and recovery follows 
         [`${valid}{"event":"ended","pid":600,"processStart":"","goneBy":"2026-11-29T13:00:00.000Z"}\n`, /malformed/],
         [`${valid}{"event":"ended","pid":600,"processStart":"${T(2)}","goneBy":"soon"}\n`, /malformed/],
         [`${valid}{"event":"moved","pid":600,"processStart":"${T(2)}"}\n`, /malformed/],
+        // An empty file or a lone newline is a write cut short; a blank line inside is not the watch's.
+        ['', /incomplete line/],
+        ['\n', /malformed/],
+        [valid.replace('\n', '\n\n'), /malformed/],
+        // Dates and fields exactly as the watch writes them.
+        [`${valid}{"event":"ended","pid":600,"processStart":"${T(2)}","goneBy":"2026-02-30T13:00:00.000Z"}\n`, /malformed/],
+        [`${valid}{"event":"ended","pid":600,"processStart":"Sun Nov 29 25:00:00 2026","goneBy":"2026-11-29T13:00:00.000Z"}\n`, /malformed/],
+        [`${valid.split('\n')[0].replace('"event":"linked"', '"event":"linked","extra":1')}\n`, /malformed/],
+        [`${valid.split('\n')[0].replace(/"argsSha256":"[0-9a-f]{64}"/, '"argsSha256":"a"')}\n`, /malformed/],
     ] as const) { writeFileSync(path, text); expect(() => checkpointedObservations(editor)).toThrow(reason); }
+    // An end for an instance the store saved, with no link line, still loads.
+    writeFileSync(path, `{"event":"ended","pid":600,"processStart":"${T(2)}","goneBy":"2026-11-29T13:00:00.000Z"}\n`);
+    expect(checkpointedObservations(editor)).toEqual([expect.objectContaining({ pid: 600, goneBy: '2026-11-29T13:00:00.000Z' })]);
     rmSync(path); symlinkSync('/dev/null', path);
     expect(() => checkpointedObservations(editor)).toThrow(/not a private regular file/);
 });
@@ -439,7 +465,7 @@ test('a recovery watch writes no checkpoint into a directory that is no longer t
 
 test('an end the checkpoint recorded survives later appends, so an older settlement cannot revive it', async () => {
     const editor = clone();
-    const a = { hook: 'post-commit', payloadSha256: 'p', pid: 500, pgid: 500, processStart: T(1), argsSha256: 'a', firstSeen: '2026-11-29T13:00:00.000Z', lastSeen: '2026-11-29T13:00:00.000Z' };
+    const a = { hook: 'post-commit', payloadSha256: sha('p'), pid: 500, pgid: 500, processStart: T(1), argsSha256: sha('a'), firstSeen: '2026-11-29T13:00:00.000Z', lastSeen: '2026-11-29T13:00:00.000Z' };
     const b = { ...a, pid: 501, pgid: 501, processStart: T(2) };
     writeFileSync(resolve(editor.root, LOG), [{ event: 'linked', ...a }, { event: 'ended', pid: 500, processStart: T(1), goneBy: '2026-11-29T13:00:05.000Z' }, { event: 'linked', ...b }]
         .map(entry => `${JSON.stringify(entry)}\n`).join(''), { mode: 0o600 });
@@ -449,4 +475,62 @@ test('an end the checkpoint recorded survives later appends, so an older settlem
     const h = host(HOOKS, {});
     expect(await new EditorHookWatch(h.execute, editor, { ...FAST, deadline: 0 }, unresolvedObservations({ ...editor, ...older })).settle()).toMatchObject({ settled: true });
     expect(unresolvedObservations({ ...editor, ...older })).toEqual([]);
+});
+
+test('a scan whose inventory runs after the editor returned keeps its sightings, even when the scan began before the return', async () => {
+    const editor = clone();
+    let open!: () => void;
+    const gate = { scan: 2, open: new Promise<void>(done => { open = done; }) };
+    const brief = (pid: number): Host => ({ pgid: pid, state: 'S', start: T(6), cwd: editor.worktree, executable: '/bin/sleep', argv: ['/bin/sleep', '30'] });
+    // Scan 1 links the hook program. Scan 2 starts before the return and its first read waits for it; a brief sleeper then
+    // shows in its inventory and second read only, and is gone by scan 3.
+    const h = host(HOOKS, { 1: t => t.set(500, detached(editor.worktree)), 3: t => t.delete(800), 4: t => t.delete(500) },
+        { gate, holders: (raw, scan) => scan === 2 ? `${raw}p800\nfcwd\nn${editor.worktree}\n` : raw, between: { 2: t => t.set(800, brief(800)) } });
+    const watch = new EditorHookWatch(h.execute, editor, FAST);
+    await watch.start();
+    for (let tries = 0; tries < 400 && h.scans() < 2; tries++) await new Promise(done => setTimeout(done, 2));
+    watch.returned();
+    open();
+    const settlement = await watch.settle();
+    expect(settlement).toMatchObject({ outcome: 'inconclusive', settled: true, unrecognizedHolders: 1, observations: [expect.objectContaining({ pid: 500, goneBy: expect.any(String) })] });
+});
+
+test('a sighting survives a failed second table read, and a holder the two reads disagree on stays unrecognized after a replacement links', async () => {
+    const editor = clone();
+    const brief = (pid: number, start = T(6)): Host => ({ pgid: pid, state: 'S', start, cwd: editor.worktree, executable: '/bin/sleep', argv: ['/bin/sleep', '30'] });
+    // After the return, scan 2's inventory sees a sleeper and its second table read fails; scan 3 is clear.
+    const failing = host(HOOKS, { 2: t => t.set(800, brief(800)), 3: t => t.delete(800) }, { failSecond: [2] });
+    expect(await whole(new EditorHookWatch(failing.execute, editor, FAST))).toMatchObject({ outcome: 'inconclusive', settled: true, failedScans: 1, unrecognizedHolders: 1 });
+    // Scan 2: process 600 is a sleeper in the first read and another instance, running the committed program, in the second.
+    const swapped = host(HOOKS, { 2: t => t.set(600, brief(600)), 4: t => t.delete(600) }, { between: { 2: t => t.set(600, detached(editor.worktree, { pgid: 600, start: T(9) })) } });
+    const settlement = await whole(new EditorHookWatch(swapped.execute, editor, FAST));
+    expect(settlement).toMatchObject({ outcome: 'inconclusive', settled: true, unrecognizedHolders: 1, observations: [expect.objectContaining({ pid: 600, processStart: T(9) })] });
+});
+
+test('a partial checkpoint append is cut back, so the retried lines read whole', async () => {
+    const editor = clone();
+    const original = checkpointWrites.append;
+    let first = true;
+    checkpointWrites.append = (path, data) => { if (first) { first = false; appendFileSync(path, data.slice(0, Math.floor(data.length / 2))); throw new Error('no space left'); } original(path, data); };
+    try {
+        const h = host(HOOKS, { 1: t => t.set(500, detached(editor.worktree)), 3: t => t.delete(500) });
+        const settlement = await whole(new EditorHookWatch(h.execute, editor, FAST));
+        expect(settlement).toMatchObject({ settled: true, failedScans: 1 });
+        const lines = readFileSync(resolve(editor.root, LOG), 'utf8').trim().split('\n').map(line => JSON.parse(line));
+        expect(lines.map(line => line.event)).toEqual(['linked', 'ended']);
+        expect(checkpointedObservations(editor)).toEqual([expect.objectContaining({ pid: 500, goneBy: expect.any(String) })]);
+    } finally { checkpointWrites.append = original; }
+});
+
+test('a batch that would fill the checkpoint is not appended: the earlier log still reads, and the stop record carries the new link', async () => {
+    const editor = clone(), path = resolve(editor.root, LOG);
+    const line = (pid: number) => `${JSON.stringify({ event: 'ended', pid, processStart: T(2), goneBy: '2026-11-29T13:00:00.000Z' })}\n`;
+    const size = Buffer.byteLength(line(10000));
+    writeFileSync(path, Array.from({ length: Math.floor((4 * 1024 * 1024 - 200) / size) }, (_, index) => line(10000 + index)).join(''), { mode: 0o600 });
+    const h = host(HOOKS, { 1: t => t.set(500, detached(editor.worktree)) });
+    const settlement = await whole(new EditorHookWatch(h.execute, editor, { ...FAST, deadline: 40 }));
+    expect(settlement).toMatchObject({ settled: false, outcome: 'timed-out', observations: [expect.objectContaining({ pid: 500 })] });
+    expect(settlement.reasons.filter(reason => /checkpoint is full/.test(reason))).toHaveLength(1);
+    expect(checkpointedObservations(editor).length).toBeGreaterThan(1000);
+    expect(unresolvedObservations({ ...editor, settlements: [settlement] })).toEqual([expect.objectContaining({ pid: 500, processStart: T(1) })]);
 });

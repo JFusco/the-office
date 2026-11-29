@@ -8,8 +8,8 @@ type Execute = typeof command;
  * nothing is written.
  * - Every process's group, state and start time, never its arguments (`ps`).
  * - Which of this user's processes work in the clone (`lsof`).
- * - The exact arguments of one candidate process at a time: the kernel's own argument record (`KERN_PROCARGS2`),
- *   which `ps` reads too but joins with spaces.
+ * - Whether one candidate process runs exactly a committed program: decided from the kernel's own argument record
+ *   (`KERN_PROCARGS2`), which `ps` reads too but joins with spaces, inside the helper, which prints only the answer.
  */
 export interface ProcessMeta { pid: number; pgid: number; state: string; start: string }
 /** A process instance: its id and start time, so a reused id is never taken for the same process. */
@@ -67,48 +67,47 @@ export function parseCwdHolders(raw: string, root: string): Set<number> {
 }
 
 /**
- * One process's arguments as the helper prints them in hex: argc, the executable path, then exactly argc arguments,
- * each NUL-terminated, and nothing after. A record carrying anything more (the kernel record's environment) or
- * anything that does not parse is a failed read.
+ * What the helper says about one process: `none`, or `match <index>` with the hex of its executable path and of its
+ * argv[0]. Nothing else of its arguments, and nothing of its environment, ever leaves the helper. Anything else is a
+ * failed read.
  */
-export function parseProcArgs(hex: string): { executable: string; argv: string[] } {
-    if (!/^(?:[0-9a-f]{2})+$/.test(hex.trim())) throw new Error('The argument record is malformed');
-    const bytes = Buffer.from(hex.trim(), 'hex');
-    if (bytes.length < 4) throw new Error('The argument record is malformed');
-    const argc = bytes.readInt32LE(0);
-    if (argc < 1 || argc > 4096) throw new Error('The argument record is malformed');
-    let at = 4;
-    const next = () => { const end = bytes.indexOf(0, at); if (end < 0) throw new Error('The argument record is truncated'); const text = bytes.subarray(at, end).toString('utf8'); at = end + 1; return text; };
-    const executable = next();
-    const argv: string[] = [];
-    for (let index = 0; index < argc; index++) argv.push(next());
-    if (at !== bytes.length) throw new Error('The argument record carries more than the arguments');
-    return { executable, argv };
+export function parseProgramMatch(output: string): { index: number; executable: string; argv0: string } | undefined {
+    const text = output.trim();
+    if (text === 'none') return undefined;
+    const match = /^match (\d{1,4}) ((?:[0-9a-f]{2})+) ((?:[0-9a-f]{2})+)$/.exec(text);
+    if (!match) throw new Error('The program match is malformed');
+    return { index: Number(match[1]), executable: Buffer.from(match[2], 'hex').toString('utf8'), argv0: Buffer.from(match[3], 'hex').toString('utf8') };
 }
 
 /**
  * `sysctl({CTL_KERN, KERN_PROCARGS2, pid})` (`__sysctl` is BSD system call 202 on every macOS architecture), into a
- * buffer of `kern.argmax` (1 MiB; a larger one is refused), as `$buf`.
+ * buffer of `kern.argmax` (1 MiB; a larger one is refused), as `$buf`. The committed programs follow the pid, in hex.
  */
-export const PROC_ARGS_READ = 'my ($pid) = @ARGV; exit 2 unless defined $pid && $pid =~ /^[0-9]+$/; my $mib = pack("i3", 1, 49, $pid); '
-    + 'my $buf = "\\0" x 1048576; my $len = pack("Q", length $buf); syscall(202, $mib, 3, $buf, $len, 0, 0) == 0 or exit 3; '
+export const PROC_ARGS_READ = 'my ($pid, @programs) = @ARGV; exit 2 unless defined $pid && $pid =~ /^[0-9]+$/ && @programs; @programs = map { pack("H*", $_) } @programs; '
+    + 'my $mib = pack("i3", 1, 49, $pid); my $buf = "\\0" x 1048576; my $len = pack("Q", length $buf); syscall(202, $mib, 3, $buf, $len, 0, 0) == 0 or exit 3; '
     + '$buf = substr($buf, 0, unpack("Q", $len)); ';
 /**
- * From the kernel record in `$buf` (argc, the executable path, padding, the arguments, then the environment): only argc,
- * the executable path and the declared arguments leave the helper. The environment never does.
+ * From the kernel record in `$buf` (argc, the executable path, padding, the arguments, then the environment): whether
+ * the arguments are exactly a Python interpreter, `-c` and one of `@programs`. The comparison happens here, so only
+ * `none`, or the match's index with the executable path and argv[0], is printed. The record cannot tell an empty
+ * argv[0] from the padding before it; that ambiguity can only move the first environment string into the last
+ * argument read, which is compared and never printed.
  */
-export const PROC_ARGS_EXTRACT = 'my $argc = unpack("l<", $buf); exit 4 unless defined $argc && $argc >= 1 && $argc <= 4096; '
+export const PROC_ARGS_MATCH = 'my $argc = unpack("l<", $buf); exit 4 unless defined $argc && $argc >= 1 && $argc <= 4096; if ($argc != 3) { print "none"; exit 0; } '
     + 'my $at = 4; my $end = index($buf, "\\0", $at); exit 4 if $end < 0; my $exec = substr($buf, $at, $end - $at); $at = $end; '
     + '$at++ while $at < length($buf) && substr($buf, $at, 1) eq "\\0"; my @argv; '
-    + 'for (1 .. $argc) { $end = index($buf, "\\0", $at); exit 4 if $end < 0; push @argv, substr($buf, $at, $end - $at); $at = $end + 1; } '
-    + 'print unpack("H*", pack("l<", $argc) . join("", map { "$_\\0" } ($exec, @argv)));';
-const PROC_ARGS = PROC_ARGS_READ + PROC_ARGS_EXTRACT;
+    + 'for (1 .. 3) { $end = index($buf, "\\0", $at); exit 4 if $end < 0; push @argv, substr($buf, $at, $end - $at); $at = $end + 1; } '
+    + 'my $python = qr/^python(?:\\d+(?:\\.\\d+)*)?$/i; my ($interpreter) = $exec =~ m{([^/]*)$}; my ($named) = $argv[0] =~ m{([^/]*)$}; '
+    + 'if ($argv[1] ne "-c" || $interpreter !~ $python || $named !~ $python) { print "none"; exit 0; } '
+    + 'for my $index (0 .. $#programs) { if ($argv[2] eq $programs[$index]) { print "match $index ", unpack("H*", $exec), " ", unpack("H*", $argv[0]); exit 0; } } '
+    + 'print "none";';
+const PROC_ARGS = PROC_ARGS_READ + PROC_ARGS_MATCH;
 
 /** Each read takes at most `timeout` milliseconds. */
 export const readProcessMeta = async (execute: Execute, timeout?: number) => parseProcessMeta(await execute('ps', ['-A', '-o', 'pid=,pgid=,state=,lstart='], options(timeout)));
 /** This user's processes whose working directory is in `root`. */
 export const readHolders = async (execute: Execute, root: string, uid: number, timeout?: number) =>
     parseCwdHolders(await execute('lsof', ['-a', '-u', String(uid), '-d', 'cwd', '-Fpn'], options(timeout)), root);
-/** One process's exact executable and arguments. */
-export const readArguments = async (execute: Execute, pid: number, timeout?: number) =>
-    parseProcArgs(await execute('/usr/bin/perl', ['-e', PROC_ARGS, String(pid)], options(timeout)));
+/** Whether one process runs exactly one of `programs` (by index), from the kernel's own argument record. */
+export const readProgramMatch = async (execute: Execute, pid: number, programs: readonly string[], timeout?: number) =>
+    parseProgramMatch(await execute('/usr/bin/perl', ['-e', PROC_ARGS, String(pid), ...programs.map(program => Buffer.from(program, 'utf8').toString('hex'))], options(timeout)));
