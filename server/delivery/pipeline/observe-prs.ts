@@ -1,3 +1,4 @@
+import { observeHumanMoves } from '../stopped-card/observe-human-move';
 import { observeAutomationMerge } from '../readiness/automation-merge';
 import { checksReadAgain, resumeReviewedMerge } from '../readiness/github-check-selection';
 import { refreshMergeReview } from '../readiness/refresh-merge-review';
@@ -148,4 +149,5 @@ export async function observe(this: GitHubDelivery, dependencyStores?: () => Dep
             }
         }
     }
+    await observeHumanMoves(this);
 }

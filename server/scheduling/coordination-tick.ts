@@ -1,3 +1,4 @@
+import { scheduleStoppedCards } from '../delivery/stopped-card/schedule';
 import { pruneCompletedReads } from '../operations/request-retention';
 import { reconcileContinuations } from '../maintenance/continuations';
 import { reconcileCompletedCheckpoints } from '../maintenance/completed-checkpoints';
@@ -22,6 +23,7 @@ export async function tick(this: Coordinator, now = new Date()) {
     if (!c.enabled || this.store.state.paused)
         return;
     reconcileReadRetries(this.store, now);
+    scheduleStoppedCards(this.store);
     reconcileNoticeConfirmations(this.store);
     reconcileContinuations(this.store);
     await reconcileCompletedCheckpoints(this.store, undefined, this.execute);

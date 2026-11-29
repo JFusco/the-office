@@ -1,3 +1,4 @@
+import { scheduleStoppedCards, waitingForCard } from '../stopped-card/schedule';
 import { hasUncertainEffects } from './uncertain-effects';
 import { stoppedBasePackageInstruction } from '../recovery/stopped-base-package';
 import { runStoppedBaseReview } from '../recovery/stopped-base-review';
@@ -135,6 +136,7 @@ export class GitHubDelivery {
     async continuationGuard(job: TicketJob,reconciliation?:import('../../../src/shared').HarnessRequest) { return continuationGuard.call(this, job, reconciliation); }
     async queueSourceRepair(job: TicketJob, result: StageResult, root: string) { return queueSourceRepair.call(this, job, result, root); }
     async step(job: TicketJob) {
+        if (waitingForCard(job)) { scheduleStoppedCards(this.store); return; }
         bindDelivery(this.store, job, job.id);
         // The job working, a pending release-marker correction bound to this claim, and the stage event commit together.
         const unbound = startWorking(this.store, job, () => this.store.emit('github-delivery-stage', `${job.key} · ${job.stage}`, 'pm', job.key));

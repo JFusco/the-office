@@ -201,6 +201,7 @@ export interface ImplementationContinuation {
     maxRounds: 3;
 }
 export interface TicketJob {
+    stoppedCard?: import('./contracts/stopped-card').StoppedCard;
     /** Last recorded stop; meaningful only while the job is blocked, interrupted or watching. */
     stop?: import('./contracts/work').StopReason;
     qaProtocol?: 'office-v1';

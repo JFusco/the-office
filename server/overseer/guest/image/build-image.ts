@@ -8,16 +8,16 @@ import { runGuestLauncher, type LaunchOutcome } from '../launcher-run';
 import { writePacketImage } from '../packet-file';
 import { packetImage } from '../packet-image';
 import { scratchDiskPath } from '../scratch-disk';
-import { admitInputs, readAdmitted } from './admit-inputs';
+import { admitInputs } from './admit-inputs';
 import { alpineSet } from './alpine-set';
 import { ARTIFACT_ORDER, assembleArtifacts, buildReceipt, partCount, pythonGatePassed, pythonTestCases, type ArtifactMeasurements, type BuildReceipt } from './build-receipt';
 import { builderDataPack } from './builder-recipe';
 import { builderInitrd } from './builder-layout';
-import { archiveExecutable } from './codex-archive';
-import { CODEX_EXECUTABLES, IMAGE_INPUTS } from './image-inputs';
+import { IMAGE_INPUTS } from './image-inputs';
 import { kernelImage } from './kernel-image';
 import { sha256 } from './package-files';
-import { readerLayout, type PlacedFile } from './reader-layout';
+import { pinnedPlacements, providerFiles, type ImageVariant } from './provider-files';
+import { readerLayout } from './reader-layout';
 
 /**
  * The offline host driver for the guest images (#803). It admits the recorded inputs, verifies the
@@ -41,8 +41,8 @@ export interface BuildOptions {
     readonly repository: RepositoryFiles;
     /** `etc/overseer/<provider>.{json,argv}`. */
     readonly recipes: ReadonlyMap<string, Uint8Array>;
-    /** `production` installs the admitted provider binaries; `evidence` installs the given stubs instead. */
-    readonly variant: { readonly kind: 'production' } | { readonly kind: 'evidence'; readonly claude: Uint8Array; readonly codex: Uint8Array };
+    /** `production` installs the admitted provider binaries; `evidence` the given stubs; `battery` the stubs and, beside them, the pinned binaries. */
+    readonly variant: ImageVariant;
     readonly log?: (event: Record<string, unknown>) => void;
 }
 
@@ -66,37 +66,22 @@ export function sameLauncher(candidate: unknown, expected: PublishedLauncher): b
     return path === expected.path && sha256 === expected.sha256;
 }
 
-type BuildVariant = { readonly kind: 'production' } | {
+export type BuildVariant = { readonly kind: 'production' } | {
     readonly kind: 'evidence'; readonly stubs: { readonly claude: string; readonly codex: string };
+} | {
+    readonly kind: 'battery'; readonly stubs: { readonly claude: string; readonly codex: string };
+    readonly pinned: ReturnType<typeof pinnedPlacements>;
 };
 
 export interface BuildReport {
     readonly launcher: PublishedLauncher;
     readonly variant: BuildVariant;
     readonly recipeSha256: string;
+    readonly batteryRecipe?: string;
     readonly builder: { readonly kernel: string; readonly initrd: string; readonly dataPack: string };
     readonly builds: readonly { readonly receipts: readonly BuildReceipt[]; readonly artifacts: ArtifactMeasurements }[];
     readonly hostChecks: Record<typeof HOST_CHECK_NAMES[number], boolean>;
     readonly published: string;
-}
-
-function providerFiles(variant: BuildOptions['variant'], admitted: ReturnType<typeof admitInputs>): PlacedFile[] {
-    const bwrapArchive = admitted.get(CODEX_EXECUTABLES.bwrap.archive)!;
-    const bwrap = archiveExecutable(readAdmitted(bwrapArchive.path, bwrapArchive.input), CODEX_EXECUTABLES.bwrap.member);
-    if (bwrap.sha256 !== CODEX_EXECUTABLES.bwrap.sha256) throw new Error('the bwrap executable is not the recorded one');
-    const files: PlacedFile[] = [{ path: 'opt/codex/codex-resources/bwrap', mode: 0o755, bytes: bwrap.bytes, source: { kind: 'executable', member: bwrap.member } }];
-    if (variant.kind === 'evidence') {
-        files.push({ path: 'opt/claude/claude', mode: 0o755, bytes: variant.claude, source: { kind: 'blob', sha256: sha256(variant.claude) } });
-        files.push({ path: 'opt/codex/codex', mode: 0o755, bytes: variant.codex, source: { kind: 'blob', sha256: sha256(variant.codex) } });
-        return files;
-    }
-    const claude = admitted.get('claude-binary')!;
-    files.push({ path: 'opt/claude/claude', mode: 0o755, bytes: readAdmitted(claude.path, claude.input), source: { kind: 'input', role: 'claude-binary' } });
-    const codexArchive = admitted.get(CODEX_EXECUTABLES.codex.archive)!;
-    const codex = archiveExecutable(readAdmitted(codexArchive.path, codexArchive.input), CODEX_EXECUTABLES.codex.member);
-    if (codex.sha256 !== CODEX_EXECUTABLES.codex.sha256) throw new Error('the Codex executable is not the recorded one');
-    files.push({ path: 'opt/codex/codex', mode: 0o755, bytes: codex.bytes, source: { kind: 'executable', member: codex.member } });
-    return files;
 }
 
 export const BUILDER_FAILURE_MARKER = 'overseer-builder-failure 1\n';
@@ -197,9 +182,10 @@ export async function buildGuestImage(options: BuildOptions): Promise<BuildRepor
     const zboot = linux.entries.find(entry => entry.path === 'boot/vmlinuz-virt');
     if (!zboot) throw new Error('the kernel package has no boot/vmlinuz-virt');
     const kernel = kernelImage(zboot.data);
+    const placement = providerFiles(options.variant, admitted);
     const layout = readerLayout(alpine.packages, {
         init: options.repository.readerEarlyInit, readerInit: options.repository.readerInit, readerResult: options.repository.readerResult,
-        recipes: options.recipes, providers: providerFiles(options.variant, admitted),
+        recipes: options.recipes, providers: placement.files, providerDirectories: placement.directories,
     });
     const pack = builderDataPack({ admitted, alpine, layout, tests: options.repository.tests, hostTime: Math.floor(Date.now() / 1000) });
     const initrd = builderInitrd(alpine.packages, {
@@ -234,12 +220,14 @@ export async function buildGuestImage(options: BuildOptions): Promise<BuildRepor
         kernel: prepared.kernel, initrd: layout.expectedInitrd.sha256,
         pythonPassed: builds.every(build => build.receipts.every(receipt => pythonGatePassed(receipt.detail.pythonTests, cases))),
     }, out);
-    const variant: BuildVariant = options.variant.kind === 'evidence'
-        ? { kind: 'evidence', stubs: { claude: sha256(options.variant.claude), codex: sha256(options.variant.codex) } }
-        : { kind: 'production' };
+    const stubs = options.variant.kind === 'production' ? null : { claude: sha256(options.variant.claude), codex: sha256(options.variant.codex) };
+    const variant: BuildVariant = options.variant.kind === 'production' ? { kind: 'production' }
+        : options.variant.kind === 'evidence' ? { kind: 'evidence', stubs: stubs! }
+            : { kind: 'battery', stubs: stubs!, pinned: pinnedPlacements(placement) };
     const report: BuildReport = {
         launcher: options.launcher, variant, recipeSha256: pack.recipeSha256, builder: prepared,
         builds: builds.map(build => ({ receipts: build.receipts, artifacts: Object.fromEntries([...build.artifacts].map(([name, bytes]) => [name, { length: bytes.length, sha256: sha256(bytes) }])) as ArtifactMeasurements })),
+        ...(variant.kind === 'battery' ? { batteryRecipe: pack.recipe.toString('utf8') } : {}),
         ...publication,
     };
     writeFileSync(join(out, 'build-report.json'), JSON.stringify(report, null, 2), { mode: 0o600, flag: 'wx' });

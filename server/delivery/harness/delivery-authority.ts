@@ -12,6 +12,8 @@ export { resolveDeliveryWork } from './delivery-subject';
 
 export interface DeliveryAuthorityInput {
     request?: HarnessRequest;
+    /** A claim to project this stop grants only the stopped-card adapter its write guard. */
+    stoppedCard?: string;
     context?: { project: string; key: string; complete: boolean; fresh: boolean; ownership?: { status: string }; [key: string]: unknown };
 }
 
@@ -62,7 +64,8 @@ export function assessDeliveryAuthority(store: Store, job: TicketJob, input: Del
         ? store.state.coordination?.requests?.find(r => r.id === assignment.claim.work.id) : undefined);
     const result = assessDeliveryEligibility(store, job, { ...input, request });
     // Drain prevents admission but intentionally lets an already claimed stage finish.
-    const blockers = result.blockers.filter(b => b !== 'Office is draining');
+    const cardOnly = !!input.stoppedCard && request?.action === 'reconcile-stopped-card' && request.head === input.stoppedCard && job.stoppedCard?.id === input.stoppedCard;
+    const blockers = result.blockers.filter(b => b !== 'Office is draining' && !(cardOnly && b === 'This workflow retains its existing native ownership checks'));
     const claim = assignment?.claim, subject = claim && resolveDeliveryWork(store, claim.work);
     if (!claim || assignment.lane !== 'delivery' || (claim.lane || 'delivery') !== 'delivery' || claim.status !== 'running' ||
         !store.activeClaims().some(saved => isDeepStrictEqual(saved, claim)) || subject?.kind !== 'job' || subject.job !== job)
@@ -71,7 +74,7 @@ export function assessDeliveryAuthority(store: Store, job: TicketJob, input: Del
         if (job.status !== 'working' || claim.stage !== job.stage || request) blockers.push('Scheduled delivery stage changed');
     } else if (!request || subject.request !== request || request.status !== 'working' || request.lane !== 'delivery' || request.action !== claim.stage)
         blockers.push('Exact working original recovery request is required');
-    else if (request.action !== 'reconcile-pr-metadata' && !(request.action === 'reconcile-review' && job.stoppedBaseUpdate?.handoffStarted &&
+    else if (!cardOnly && request.action !== 'reconcile-pr-metadata' && !(request.action === 'reconcile-review' && job.stoppedBaseUpdate?.handoffStarted &&
         job.stage === 'lead-pr' && ['lead','checkout'].includes(job.stoppedBaseUpdate.phase) &&
         store.state.workLog?.filter(w => w.id === request.head && w.requestId === job.id && w.stage === 'stopped-base-update-handoff' &&
             w.claimId === job.stoppedBaseUpdate!.handoffStarted!.claimId).length === 1 &&

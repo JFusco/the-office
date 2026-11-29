@@ -1,0 +1,18 @@
+import { deliveryRetryDecision } from '../attempts/delivery-retry';
+import { writerRestartPending } from '../attempts/restart-writer';
+import { holdReason } from '../../office/project-holds';
+import { deliveryAdmission } from '../harness/delivery-admission';
+import type { Store } from '../../store/store';
+import type { TicketJob } from '../../../src/shared';
+
+export function stoppedCardEligible(store: Store, job: TicketJob): boolean {
+    return !!store.project.githubProject && !store.state.paused && !store.state.draining &&
+        job.status === 'blocked' && !job.parked && !job.dependsOnPR &&
+        !holdReason(store.project, job.key) && !(job.pr && holdReason(store.project, `GH-${job.pr}`)) &&
+        !['paused', 'provider-checks'].includes(job.stop?.kind || '') &&
+        !!deliveryAdmission(store, job) && !writerRestartPending(store, job) &&
+        deliveryRetryDecision(store, job, store.clock.now()).state !== 'pending';
+}
+
+/** A historical stop may have no classified timestamp. Its recorded stage and update identify that stop. */
+export const stoppedAt = (job: TicketJob) => JSON.stringify([job.stage, job.head, job.stop?.at || job.updatedAt || job.requestedAt]);

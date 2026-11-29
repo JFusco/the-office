@@ -34,6 +34,7 @@ import { fileLessonIssue } from '../knowledge/file-lesson-issue';
 import { readyPendingLessonIssues } from '../knowledge/lesson-issue-ready';
 import { graduateLessons } from '../knowledge/lesson-exits';
 import { command } from '../workers/process';
+import { runStoppedCardRequest } from '../delivery/stopped-card/reconcile';
 import { reconcilePRMetadata } from '../delivery/recovery/pr-metadata-recovery';
 import { recordAdmission } from '../store/admission-journal';
 import { requireBoundCheckpointRun } from '../incidents/repair/bound-checkpoint-run';
@@ -94,6 +95,7 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
         const delivery = new GitHubDelivery(store, engine, coordinator?.execute);
         switch (request.action) {
             case 'retire-incomplete-history': retireIncompleteHistory(store, request); break;
+            case 'reconcile-stopped-card': await runStoppedCardRequest(delivery, request); break;
             case 'reconcile-pr-metadata': await reconcilePRMetadata(delivery, request); break;
             case 'reconcile-activation': await reconcileActivation(delivery,request.key,request.head); break;
             case 'correct-recovery-time': correctRecoveryClassification(store, request); break;
