@@ -264,9 +264,12 @@ export async function importEditorHead(store: Store, execute: Execute, progress:
             try { assertCurrent(); } catch (error) { return stop(`kept ${holding} at ${head} because authority changed (${String(error).slice(0, 160)}); it ${reason}`); }
             const left = await real(['update-ref', '-d', '--no-deref', holding, head]).then(() => '', error => String(error).slice(0, 160));
             if (!left) return stop(reason);
-            // The compare-and-delete was refused: report what the ref actually holds now, read back, not the value expected.
-            const now = await refValue(holding).then(value => value ? `kept ${holding} at ${value}` : `found ${holding} already removed`, () => `left ${holding} unconfirmed`);
-            return stop(`${now}, which could not be removed (${left}); it ${reason}`);
+            // The compare-and-delete was refused: report what exactly this ref holds now, read back (a ref below its name is
+            // not it), not the value expected.
+            const now = await real(['for-each-ref', '--format=%(refname) %(objectname)', holding])
+                .then(rows => rows.split('\n').map(row => row.trim().split(' ')).find(([name]) => name === holding)?.[1])
+                .then(value => value ? `kept ${holding} at ${value}` : `found ${holding} already removed`, () => `left ${holding} unconfirmed`);
+            return stop(`${now}; the compare-and-delete was refused (${left}); it ${reason}`);
         };
         if (!held) {
             assertCurrent();

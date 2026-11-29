@@ -545,7 +545,7 @@ test('a refused swap whose holding ref cannot be removed reports the cleanup fai
         return run();
     });
     const [remaining] = await settleEditorHandbacks(f.store, run, failing, current);
-    expect(remaining).toMatch(new RegExp(`kept ${HOLDING} at ${head}, which could not be removed \\(Error: cannot lock ref\\)`));
+    expect(remaining).toMatch(new RegExp(`kept ${HOLDING} at ${head}; the compare-and-delete was refused \\(Error: cannot lock ref\\)`));
     expect(git(f.repo, 'rev-parse', HOLDING)).toBe(head);
     expect(git(f.worktree, 'rev-parse', OWNED)).toBe(f.base);
 });
@@ -608,7 +608,21 @@ test('a refused compare-and-delete reports what the holding ref holds now, read 
         return run();
     });
     const [remaining] = await settleEditorHandbacks(f.store, run, moving, current);
-    expect(remaining).toMatch(new RegExp(`kept ${HOLDING} at ${f.base}, which could not be removed`));
+    expect(remaining).toMatch(new RegExp(`kept ${HOLDING} at ${f.base}; the compare-and-delete was refused`));
     expect(git(f.repo, 'rev-parse', HOLDING)).toBe(f.base);
     expect(git(f.worktree, 'rev-parse', OWNED)).toBe(f.base);
+    // The exact ref removed and only a ref below its name left: reported as removed, never under the other ref's value.
+    const g = fixture();
+    await prepareEditorClone(g.store, command, g.progress, current, g.parent);
+    const tip = editorCommit(g.progress.editor!.worktree);
+    g.progress.proposalStep = 0;
+    const stopped = { id: 'run-2', steps: [{ role: 'developer', stage: 'proposal', at: '', publicationVersion: 1, result: { candidates: [{ head: tip }] } }], publication: { version: 1, candidates: [g.progress], evidence: [] } } as any;
+    const replacing = intercepting(g.worktree, (args, run) => {
+        if (args.includes('update-ref') && args.includes(OWNED)) return Promise.reject(new Error('refused'));
+        if (args.includes('update-ref') && args.includes('-d')) { git(g.worktree, 'update-ref', '-d', HOLDING); git(g.worktree, 'update-ref', `${HOLDING}/below`, g.base); }
+        return run();
+    });
+    const [removed] = await settleEditorHandbacks(g.store, stopped, replacing, current);
+    expect(removed).toMatch(new RegExp(`found ${HOLDING} already removed; the compare-and-delete was refused`));
+    expect(removed).not.toMatch(/which could not be removed/);
 });
