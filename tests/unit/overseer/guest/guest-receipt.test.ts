@@ -1,4 +1,5 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
+import * as identities from '../../../../server/overseer/guest/guest-identity';
 import { guestIdentity, guestProviderIdentity, type ClaudeGuestProvider, type CodexGuestProvider, type GuestIdentity, type GuestProviderIdentity } from '../../../../server/overseer/guest/guest-identity';
 import { compareGuestIdentity, compareGuestProvider, type GuestInnerReceipt, type GuestOuterReceipt } from '../../../../server/overseer/guest/guest-receipt';
 import { claudeInput, codexInput, guestInput, hex } from './guest-world';
@@ -93,6 +94,20 @@ test('one changed provider binding is reported at exactly its field', () => {
     expect(compareGuestProvider(codexWith(input => { input.argv.splice(input.argv.indexOf('-c'), 1); }), codexProvider())).toEqual({ matches: false, field: 'argv' });
     expect(compareGuestProvider(claudeWith(input => { input.tools.reverse(); }), claudeProvider())).toEqual({ matches: false, field: 'tools' });
     expect(compareGuestProvider(claudeWith(input => { input.argv.push('--dangerously-skip-permissions'); }), claudeProvider())).toEqual({ matches: false, field: 'argv' });
+});
+
+test('comparing Claude provider facts skips both Codex helper lookups', () => {
+    const provider = claudeProvider();
+    const helperRead = vi.fn(() => undefined);
+    const prototype = Object.defineProperty({}, 'bwrap', { get: helperRead });
+    const facts = Object.assign(Object.create(prototype), provider);
+    const build = vi.spyOn(identities, 'guestProviderIdentity').mockReturnValue(facts);
+    try {
+        expect(compareGuestProvider(provider, provider)).toEqual({ matches: true });
+        expect(helperRead).not.toHaveBeenCalled();
+    } finally {
+        build.mockRestore();
+    }
 });
 
 test('extra keys on the current side, at the top and nested, are mismatches on both comparators', () => {

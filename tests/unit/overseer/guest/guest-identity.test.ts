@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { GuestIdentityError, guestIdentity, guestProviderIdentity } from '../../../../server/overseer/guest/guest-identity';
+import { compareGuestProvider } from '../../../../server/overseer/guest/guest-receipt';
 import { claudeInput, codexInput, guestInput, hex } from './guest-world';
 
 /** The field a constructor's refusal names. */
@@ -165,6 +166,28 @@ test('array elements are checked in index order, each value before the next elem
     expect(refusal(guestProviderIdentity, codexWith(input => { input.argv = Object.assign([7, , 'x'], { note: 1 }); }))).toBe('argv[0]');
     expect(refusal(guestProviderIdentity, codexWith(input => { input.argv = Object.assign(['exec', , 'x'], { note: 1 }); }))).toBe('argv[1]');
     expect(refusal(guestProviderIdentity, codexWith(input => { input.tools = ['shell', '\0']; input.argv = [null]; }))).toBe('argv[0]');
+});
+
+/** An array proxy whose `length` reads after the first report one element fewer. */
+function shrinking(target: string[]): string[] {
+    let reads = 0;
+    return new Proxy(target, { get: (array, key, receiver) => key === 'length' ? (reads++ === 0 ? array.length : array.length - 1) : Reflect.get(array, key, receiver) });
+}
+
+test('a trailing element is bound even when later length reads would cut the walk short', () => {
+    const longer = [...codexInput().argv, '--extra'];
+    const identity = guestProviderIdentity(codexWith(input => { input.argv = shrinking([...longer]); }));
+    expect(identity.argv).toEqual(longer);
+    const current = guestProviderIdentity(codexInput());
+    expect(compareGuestProvider(codexWith(input => { input.argv = shrinking([...longer]); }), current)).toEqual({ matches: false, field: 'argv' });
+    expect(compareGuestProvider(codexInput(), guestProviderIdentity(codexWith(input => { input.argv = shrinking([...longer]); })))).toEqual({ matches: false, field: 'argv' });
+});
+
+test('an index the array does not list as its own key is refused when it is reached', () => {
+    const hiding = (target: string[], hidden: string) => new Proxy(target, { ownKeys: array => [...Reflect.ownKeys(array).filter(key => key !== hidden), 'note'] });
+    expect(refusal(guestProviderIdentity, codexWith(input => { input.argv = hiding([...input.argv], '1'); }))).toBe('argv[1]');
+    // An earlier element's fault still comes first.
+    expect(refusal(guestProviderIdentity, codexWith(input => { input.argv = hiding([7 as unknown as string, ...input.argv.slice(1)], '1'); }))).toBe('argv[0]');
 });
 
 test('an invocation keeps every element, including repeats and empty strings, and cannot be changed after', () => {

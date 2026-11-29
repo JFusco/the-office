@@ -79,7 +79,12 @@ function strings(value: unknown, field: string): readonly string[] {
         typeof element === 'string' && !element.includes('\0') ? element : fault(at, 'must be a string with no NUL')));
 }
 
-/** A strictly validated, frozen guest identity; the first fault throws a `GuestIdentityError` naming its field. */
+/**
+ * A strictly validated, frozen guest identity. The first schema fault throws a `GuestIdentityError`
+ * naming its field. An input that cannot even be inspected (a revoked proxy, a throwing trap) may throw
+ * something else; the comparators in `guest-receipt.ts` are the boundary that maps any such exception to
+ * a `(root)` mismatch.
+ */
 export function guestIdentity(input: unknown): GuestIdentity {
     const top = readRecord(input, ROOT);
     top.only(['host', 'launcher', 'kernel', 'initrd', 'root', 'resources', 'devices']);

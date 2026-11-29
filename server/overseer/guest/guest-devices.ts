@@ -52,7 +52,7 @@ export function readRecord(value: unknown, path: string): RecordReader {
         field(key) {
             const descriptor = Object.getOwnPropertyDescriptor(record, key);
             if (!descriptor) throw new GuestIdentityError(fieldAt(path, key), 'is missing');
-            if (!('value' in descriptor)) throw new GuestIdentityError(fieldAt(path, key), 'must be a data field, not an accessor');
+            if (!Object.hasOwn(descriptor, 'value')) throw new GuestIdentityError(fieldAt(path, key), 'must be a data field, not an accessor');
             return descriptor.value;
         },
     };
@@ -65,13 +65,18 @@ export function readRecord(value: unknown, path: string): RecordReader {
  */
 export function readArray<T>(value: unknown, path: string, visit: (element: unknown, at: string, index: number) => T): T[] {
     if (!Array.isArray(value) || Object.getPrototypeOf(value) !== Array.prototype) throw new GuestIdentityError(path, 'must be an array');
-    const own = Reflect.ownKeys(value);
-    if (own.length !== value.length + 1) throw new GuestIdentityError(path, 'must be a dense array with no other keys');
+    // The length and the key set are each read once, so nothing read later can shorten the walk.
+    const lengthDescriptor = Object.getOwnPropertyDescriptor(value, 'length');
+    const length: unknown = lengthDescriptor && Object.hasOwn(lengthDescriptor, 'value') ? lengthDescriptor.value : undefined;
+    if (!Number.isSafeInteger(length) || (length as number) < 0) throw new GuestIdentityError(path, 'must be an array');
+    const keys = new Set(Reflect.ownKeys(value));
+    if (keys.size !== (length as number) + 1 || !keys.has('length')) throw new GuestIdentityError(path, 'must be a dense array with no other keys');
     const visited: T[] = [];
-    for (let index = 0; index < value.length; index++) {
-        const at = `${path}[${index}]`, descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+    for (let index = 0; index < (length as number); index++) {
+        const at = `${path}[${index}]`, key = String(index);
+        const descriptor = keys.has(key) ? Object.getOwnPropertyDescriptor(value, key) : undefined;
         if (!descriptor) throw new GuestIdentityError(at, 'is missing');
-        if (!('value' in descriptor)) throw new GuestIdentityError(at, 'must be a data element, not an accessor');
+        if (!Object.hasOwn(descriptor, 'value')) throw new GuestIdentityError(at, 'must be a data element, not an accessor');
         visited.push(visit(descriptor.value, at, index));
     }
     return visited;

@@ -60,8 +60,8 @@ const PROVIDER_ORDER: readonly (readonly [string, (identity: GuestProviderIdenti
     ['sha256', identity => identity.sha256],
     ['argv', identity => identity.argv],
     ['tools', identity => identity.tools],
-    ['bwrap.path', identity => identity.bwrap?.path ?? null],
-    ['bwrap.sha256', identity => identity.bwrap?.sha256 ?? null],
+    ['bwrap.path', identity => identity.provider === 'codex' ? identity.bwrap.path : null],
+    ['bwrap.sha256', identity => identity.provider === 'codex' ? identity.bwrap.sha256 : null],
 ];
 
 function compare<T>(build: (input: unknown) => T, order: readonly (readonly [string, (identity: T) => unknown])[], recorded: unknown, current: unknown): IdentityMatch {

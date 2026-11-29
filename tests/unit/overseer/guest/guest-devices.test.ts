@@ -121,6 +121,33 @@ test('entries are checked in index order, each value before the next entry is lo
     expect(refusal([CANONICAL[0], { role: 'scratch', kind: 'block', readOnly: true }, CANONICAL[0]])).toBe('devices[1].readOnly');
 });
 
+test('an accessor is refused even when the prototype of a descriptor offers a value', () => {
+    const entry = { role: 'packet', kind: 'block', get readOnly() { return true; } };
+    const list = [...CANONICAL];
+    Object.defineProperty(list, 1, { get: () => CANONICAL[1], enumerable: true });
+    let record: unknown, element: unknown;
+    Object.defineProperty(Object.prototype, 'value', { value: true, configurable: true, writable: true });
+    try {
+        record = (() => { try { canonicalDevices([entry, ...CANONICAL.slice(1)]); } catch (caught) { return caught; } })();
+        element = (() => { try { canonicalDevices(list); } catch (caught) { return caught; } })();
+    } finally { delete (Object.prototype as { value?: unknown }).value; }
+    expect(record).toMatchObject({ field: 'devices[0].readOnly', message: 'devices[0].readOnly: must be a data field, not an accessor' });
+    expect(element).toMatchObject({ field: 'devices[1]', message: 'devices[1]: must be a data element, not an accessor' });
+});
+
+test('the inventory is read to its own length, whatever later length reads say', () => {
+    let reads = 0;
+    const lying = new Proxy([...CANONICAL], { get: (array, key, receiver) => key === 'length' ? (reads++ === 0 ? array.length : 1) : Reflect.get(array, key, receiver) });
+    expect(canonicalDevices(lying)).toEqual(CANONICAL);
+    const hiding = new Proxy([...CANONICAL], { ownKeys: array => [...Reflect.ownKeys(array).filter(key => key !== '2'), 'note'] });
+    expect(refusal(hiding)).toBe('devices[2]');
+    // A length that is not a count is refused as not an array at all.
+    const unsized = new Proxy([...CANONICAL], {
+        getOwnPropertyDescriptor: (array, key) => key === 'length' ? { value: 'three', writable: true, enumerable: false, configurable: false } : Reflect.getOwnPropertyDescriptor(array, key),
+    });
+    expect(error(unsized)).toMatchObject({ field: 'devices', message: 'devices: must be an array' });
+});
+
 test('only a plain array of plain records is read', () => {
     class Devices extends Array {}
     expect(refusal(Devices.from(CANONICAL))).toBe('devices');

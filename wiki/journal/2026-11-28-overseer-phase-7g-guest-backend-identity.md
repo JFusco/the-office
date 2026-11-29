@@ -47,13 +47,23 @@ The plan review ([plan](../plans/2026-11-28-overseer-phase-7g-guest-backend-sele
 - exact import closures and per-file built-ins, so a new `node:fs` or `node:child_process` import fails a test;
 - an explicit mutation inventory. The phase 7e scanner finds only `if (` guards and would have missed these modules' ternaries.
 
-**A supplemental review and three fixes.** Codex coordinating for Joe ran an independent static review of the frozen candidate: implementation review run `26e3cc09`, target `4f6d2835`. That run was kept as the baseline and never run. Its three findings were accepted:
+**A supplemental review and three fixes.** Codex coordinating for Joe ran an independent static review of the frozen candidate: implementation review run `26e3cc09`, target `4f6d2835`. That run was kept as the baseline and never run. The supplemental static review's three findings against that target were accepted:
 
 - **S1:** `launcher.path` accepted a filesystem root and an embedded NUL. It now must name a file.
 - **S2:** array elements were collected before any value was checked, so a later structural fault could outrank an earlier bad value. Each element's descriptor and its value are now checked together, in index order, after the array's own shape.
 - **S3:** classifying a caught value with `instanceof` could itself throw, for example on a thrown revoked proxy. `GuestIdentityError.fieldOf` now reads a private brand, and the comparators can no longer throw.
 
 The phase 7 session fixed S1 and S2. A Codex writer supplied S3 and its regression test, plus a test-only fixture correction so the test reaches both constructors' first inspection. The phase 7 session applied each patch once, with its preimage and postimage verified. One report-only diff recheck covered the combined candidate.
+
+**The focused recheck and its corrections.** One report-only diff recheck (run `42b42d7a`, target `c5116cab`) confirmed S1–S3 and that the reader gate stays closed. It raised five more findings, all accepted:
+
+- **FIND-001 (blocker):** `readArray` re-read `length` on each pass of the loop, so an array that reported a shorter length partway through could drop a trailing argument. The length and key set are now read once, and each index must be in that set.
+- **FIND-002:** the provider comparison looked up `bwrap` on a Claude identity, which reaches `Object.prototype`. Both helper projections now apply to Codex only. A Codex writer supplied this.
+- **FIND-003:** `'value' in descriptor` matched through the prototype chain. Each reader now requires an own `value`.
+- **FIND-004:** the `guestIdentity` comment now promises a field-bearing error only for schema faults.
+- **FIND-005:** S1–S3 are attributed to the supplemental static review.
+
+A narrow report-only recheck covered these corrections against the reviewed baseline commit.
 
 **Mutation check.** 73 mutants on the combined candidate, each run alone against its suite, counted killed only when an assertion failed:
 
