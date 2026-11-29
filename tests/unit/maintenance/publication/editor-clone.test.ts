@@ -549,3 +549,66 @@ test('a refused swap whose holding ref cannot be removed reports the cleanup fai
     expect(git(f.repo, 'rev-parse', HOLDING)).toBe(head);
     expect(git(f.worktree, 'rev-parse', OWNED)).toBe(f.base);
 });
+
+test('a malformed saved collection names nothing, and a malformed element does not hide a later candidate that names the clone', async () => {
+    const f = fixture();
+    await prepareEditorClone(f.store, command, f.progress, current, f.parent);
+    const editor = f.progress.editor!, head = editorCommit(editor.worktree);
+    f.progress.issue = { number: 1, url: '', nodeId: '', title: '', effectId: '', adopted: false, at: '' };
+    const built = { issue: 1, worktree: editor.worktree, branch: BRANCH, head, summary: 's', approach: null };
+    const result = (candidates: unknown) => ({ outcome: 'passed', summary: 's', ledger: '', blocker: '', receipts: [], checks: [], approach: null, candidates });
+    const proposal = (candidates: unknown) => ({ role: 'developer', stage: 'proposal', at: '', publicationVersion: 1, result: result(candidates) });
+    const retained = [{ step: 0, stage: 'proposal', workerId: 'w', issue: 1, branch: BRANCH, head, checks: [] }];
+    // A second, malformed collection does not stop the one retained result from being handed back.
+    const unique = { id: 'run-1', steps: [proposal([built]), proposal({ worktree: editor.worktree })], publication: { version: 1, candidates: [f.progress], evidence: retained } } as any;
+    // A null element before the clone still counts its step: two results, ambiguous, nothing handed back.
+    const ambiguous = { id: 'run-1', steps: [proposal([built]), proposal([null, built])], publication: { version: 1, candidates: [f.progress], evidence: retained } } as any;
+    await expect(settleEditorHandbacks(f.store, ambiguous, command, current)).resolves.toEqual([expect.stringMatching(/more than one saved editor result/)]);
+    expect(git(f.worktree, 'rev-parse', OWNED)).toBe(f.base);
+    await expect(settleEditorHandbacks(f.store, unique, command, current)).resolves.toEqual([]);
+    expect(git(f.worktree, 'rev-parse', OWNED)).toBe(head);
+});
+
+test('verification needs the exact owned branch: a missing branch is refused even when a ref below its name exists', async () => {
+    const f = fixture();
+    await prepareEditorClone(f.store, command, f.progress, current, f.parent);
+    const editor = f.progress.editor!, head = editorCommit(editor.worktree);
+    git(editor.worktree, 'update-ref', '-d', OWNED);
+    git(editor.worktree, 'update-ref', `${OWNED}/below`, head);
+    const before = f.refs();
+    await expect(verifyEditorClone(command, editor, f.progress.candidate!, { atBase: false })).rejects.toThrow(/owned branch missing or symbolic/);
+    expect(f.refs()).toBe(before);
+});
+
+test('a failed comparison of the real index with the base is a stop, not a differing index: imported stays unset and the clone and holding ref are kept', async () => {
+    const f = fixture();
+    await prepareEditorClone(f.store, command, f.progress, current, f.parent);
+    const editor = f.progress.editor!, head = editorCommit(editor.worktree);
+    // Interrupted after the tree update, before the holding ref is deleted: a resume would otherwise finish cleanly.
+    await expect(importEditorHead(f.store, command, f.progress, head, lostAt(6))).rejects.toThrow(/authority changed/);
+    const unreadable = intercepting(f.worktree, (args, run) => args.includes('diff-index') ? Promise.reject(new Error('fatal: bad object')) : run());
+    const stop = await stopOf(importEditorHead(f.store, unreadable, f.progress, head, current));
+    expect(stop).toBeInstanceOf(MaintenanceStop);
+    expect(stop.message).toMatch(/could not compare the real index with the base/);
+    expect(f.progress.editor!.imported).toBeUndefined();
+    expect(git(f.repo, 'rev-parse', HOLDING)).toBe(head);
+    expect(existsSync(editor.root)).toBe(true);
+});
+
+test('a refused compare-and-delete reports what the holding ref holds now, read back, and leaves the newer value in place', async () => {
+    const f = fixture();
+    await prepareEditorClone(f.store, command, f.progress, current, f.parent);
+    const head = editorCommit(f.progress.editor!.worktree);
+    f.progress.proposalStep = 0;
+    const run = { id: 'run-1', steps: [{ role: 'developer', stage: 'proposal', at: '', publicationVersion: 1, result: { candidates: [{ head }] } }], publication: { version: 1, candidates: [f.progress], evidence: [] } } as any;
+    // The swap is refused; before the release's delete, another actor moves the holding ref.
+    const moving = intercepting(f.worktree, (args, run) => {
+        if (args.includes('update-ref') && args.includes(OWNED)) return Promise.reject(new Error(`refused: ${'x'.repeat(500)}`));
+        if (args.includes('update-ref') && args.includes('-d')) git(f.worktree, 'update-ref', HOLDING, f.base, head);
+        return run();
+    });
+    const [remaining] = await settleEditorHandbacks(f.store, run, moving, current);
+    expect(remaining).toMatch(new RegExp(`kept ${HOLDING} at ${f.base}, which could not be removed`));
+    expect(git(f.repo, 'rev-parse', HOLDING)).toBe(f.base);
+    expect(git(f.worktree, 'rev-parse', OWNED)).toBe(f.base);
+});

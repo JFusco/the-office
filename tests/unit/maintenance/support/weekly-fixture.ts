@@ -118,13 +118,13 @@ export function weeklyFixture(options: { qualified?: boolean; approach?: Record<
         if (cwd === clone) {
             if (line === 'symbolic-ref --no-recurse HEAD') return `refs/heads/${branch}`;
             if (line === `rev-parse --verify refs/heads/${branch}^{commit}`) return committed ? HEAD : BASE;
-            if (line === `for-each-ref --format=%(objectname) %(symref) refs/heads/${branch}`) return `${committed ? HEAD : BASE} `;
+            if (line === `for-each-ref --format=%(refname) %(objectname) %(symref) refs/heads/${branch}`) return `refs/heads/${branch} ${committed ? HEAD : BASE} `;
             if (line === 'for-each-ref --format=%(refname) refs/replace') return '';
             if (args[0] === 'fsck' || args[0] === 'merge-base') return '';
         }
         if (cwd !== worktree) return undefined;
         if (line === 'symbolic-ref --no-recurse HEAD') return `refs/heads/${branch}`;
-        if (line === `for-each-ref --format=%(objectname) %(symref) refs/heads/${branch}`) return `${owned} `;
+        if (line === `for-each-ref --format=%(refname) %(objectname) %(symref) refs/heads/${branch}`) return `refs/heads/${branch} ${owned} `;
         if (line === `for-each-ref --format=%(objectname) %(symref) refs/office/editor/${branch}`) return holding ? `${holding} ` : '';
         if (line === `rev-parse --verify refs/heads/${branch}^{commit}` || line === 'rev-parse HEAD') return owned;
         if (args[0] === 'status') return clean() ? '' : ' M x.md';
@@ -139,8 +139,8 @@ export function weeklyFixture(options: { qualified?: boolean; approach?: Record<
             holding = args[3]; return '';
         }
         if (args[0] === 'update-ref') { if (args[args.length - 1] !== owned || !holding) throw new Error('update-ref compare failed'); owned = args[args.length - 2]; return ''; }
-        // A read-only comparison of the index with the base tree: exit 1 when they differ.
-        if (line === `diff-index --cached --quiet ${BASE}`) { if (index !== 'tree-base') throw new Error('index differs from the base'); return ''; }
+        // A read-only comparison of the index with the base tree: no output when they match.
+        if (line === `diff-index --cached --raw ${BASE} --`) return index === 'tree-base' ? '' : `:100644 100644 ${'1'.repeat(40)} ${'2'.repeat(40)} M\tx.md`;
         if (args[0] === 'read-tree') { if (owned !== HEAD) throw new Error('read-tree before the swap'); index = 'tree-head'; return ''; }
         return undefined;
     };

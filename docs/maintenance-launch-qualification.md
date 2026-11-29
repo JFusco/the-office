@@ -96,8 +96,10 @@ These rules take precedence over every step below.
       marker. Otherwise the directory is preserved.
     - Three refusals after the holding ref exists but before the owned branch moves remove that ref at its value
       under current authority: failed ancestry in the real repository, a worktree no longer on the owned branch, and a
-      rejected swap. When authority is gone or the removal fails, the stop names the kept ref first. A refusal after
-      the swap keeps the ref for the resumed handback, which deletes it. Fetched objects are content-addressed and stay
+      rejected swap. When authority is gone or the removal fails, the stop names the ref first, with the value it
+      holds when read back. A refusal after the swap but before the holding ref is deleted keeps the ref for the
+      resumed handback, which deletes it. A stop after that deletion leaves no holding ref, and the moved owned branch
+      keeps the head reachable. Fetched objects left by a released handback are content-addressed and stay
       unreferenced.
   - **Recovery.** Each step is recorded first, so an interrupted handback resumes once, including through
     deliberate recovery under the run's own claim. Before the group records the editor result's position (across a

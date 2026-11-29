@@ -26,9 +26,11 @@ export function acceptedEditorResult(progress: MaintenancePublicationCandidate, 
     if (!Array.isArray(result.receipts) || !Array.isArray(result.candidates)) return { refused: 'it is an incomplete saved result' };
     if (result.approach != null && !ApproachSchema.safeParse(result.approach).success) return { refused: 'it carries an invalid approach' };
     if (result.outcome !== 'passed') return { refused: `its outcome is ${result.outcome}` };
-    if (result.receipts.some(receipt => receipt.uncertain || !receipt.verified)) return { refused: 'it carries an unverified or uncertain receipt' };
+    // Exactly the booleans the live schema requires: a missing or other-typed flag is not a verified receipt.
+    if (result.receipts.some(receipt => receipt?.verified !== true || receipt?.uncertain !== false)) return { refused: 'it carries an unverified or uncertain receipt' };
     if (result.candidates.length !== 1) return { refused: `it returned ${result.candidates.length} candidates` };
     const [built] = result.candidates;
+    if (!built || typeof built !== 'object') return { refused: 'it is an incomplete saved result' };
     if (!progress.issue || !progress.candidate || !progress.editor) return { refused: 'its group has no verified issue, owned candidate and clone' };
     if (built.issue !== progress.issue.number || built.branch !== progress.candidate.branch || built.worktree !== progress.editor.worktree)
         return { refused: 'it names another issue, branch or worktree than the harness prepared' };

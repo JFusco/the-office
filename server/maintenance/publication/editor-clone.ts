@@ -40,6 +40,16 @@ export function gitEnvironment(options: { protocol?: 'file'; globalConfig?: bool
 }
 const git = async (execute: Execute, cwd: string, args: string[], protocol?: 'file') =>
     (await execute('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd, timeout: 120000, replaceEnv: gitEnvironment({ protocol }) })).trim();
+/**
+ * The object a ref names when the read shows exactly that ref, direct: one line naming it, with no symbolic target.
+ * Otherwise '' (missing, symbolic, or only descendants of the pattern match).
+ */
+const directRef = async (execute: Execute, cwd: string, ref: string) => {
+    const lines = (await git(execute, cwd, ['for-each-ref', '--format=%(refname) %(objectname) %(symref)', ref])).split('\n').map(line => line.trim()).filter(Boolean);
+    if (lines.length !== 1) return '';
+    const [name, object, symref] = lines[0].split(' ');
+    return name === ref && !symref && SHA.test(object) ? object : '';
+};
 /** `execute` for a check shared with other callers, given the same replacement environment. */
 const hardened = (execute: Execute): Execute => ((program, args, options = {}) => execute(program, args, { ...options, replaceEnv: gitEnvironment() })) as Execute;
 
@@ -175,8 +185,7 @@ export async function verifyEditorClone(execute: Execute, editor: MaintenanceEdi
         if (await git(execute, editor.worktree, ['for-each-ref', '--format=%(refname)', 'refs/replace'])) stop('has replacement refs');
         if (await git(execute, editor.worktree, ['symbolic-ref', '--no-recurse', 'HEAD']) !== `refs/heads/${editor.branch}`) stop('is not on the owned branch');
         // The owned branch itself is a direct ref, as the real candidate's must be.
-        const owned = await git(execute, editor.worktree, ['for-each-ref', '--format=%(objectname) %(symref)', `refs/heads/${editor.branch}`]);
-        if (!owned || owned.includes(' refs/')) stop('has its owned branch missing or symbolic');
+        if (!await directRef(execute, editor.worktree, `refs/heads/${editor.branch}`)) stop('has its owned branch missing or symbolic');
         if (options.atBase && await git(execute, editor.worktree, ['rev-parse', '--verify', `refs/heads/${editor.branch}^{commit}`]) !== editor.base) stop('owned branch is not at the candidate base');
     } catch (error) {
         if (error instanceof MaintenanceStop) throw error;
@@ -239,9 +248,8 @@ export async function importEditorHead(store: Store, execute: Execute, progress:
     await assertCandidateGitDirectories(hardened(execute), { worktree: candidate.worktree, gitDir: candidate.gitDir, gitCommonDir: candidate.gitCommonDir });
     // The bound worktree is on the owned branch itself, and that branch is a direct ref.
     if (!await attached()) stop('found the real candidate not on the owned branch');
-    const owned = await refValue(ownedRef);
-    if (!owned || owned.includes(' refs/')) stop('found the owned branch missing or symbolic');
-    const current = owned.split(' ')[0];
+    const current = await directRef(execute, candidate.worktree, ownedRef);
+    if (!current) stop('found the owned branch missing or symbolic');
     if (current !== editor.base && !(editor.importing === head && current === head)) stop(`found the owned branch at ${current}, not the base`);
     if (current === editor.base) {
         if (await real(['status', '--porcelain=v1', '--untracked-files=all'])) stop('found the real candidate not clean');
@@ -255,7 +263,10 @@ export async function importEditorHead(store: Store, execute: Execute, progress:
         const release = async (reason: string): Promise<never> => {
             try { assertCurrent(); } catch (error) { return stop(`kept ${holding} at ${head} because authority changed (${String(error).slice(0, 160)}); it ${reason}`); }
             const left = await real(['update-ref', '-d', '--no-deref', holding, head]).then(() => '', error => String(error).slice(0, 160));
-            return stop(left ? `kept ${holding} at ${head}, which could not be removed (${left}); it ${reason}` : reason);
+            if (!left) return stop(reason);
+            // The compare-and-delete was refused: report what the ref actually holds now, read back, not the value expected.
+            const now = await refValue(holding).then(value => value ? `kept ${holding} at ${value}` : `found ${holding} already removed`, () => `left ${holding} unconfirmed`);
+            return stop(`${now}, which could not be removed (${left}); it ${reason}`);
         };
         if (!held) {
             assertCurrent();
@@ -274,7 +285,8 @@ export async function importEditorHead(store: Store, execute: Execute, progress:
     }
     // The working tree follows the branch: from the base tree when the index still holds it (a read-only comparison),
     // already done after an interruption.
-    if (await real(['diff-index', '--cached', '--quiet', editor.base]).then(() => true, () => false)) {
+    const differs = await real(['diff-index', '--cached', '--raw', editor.base, '--']).catch(error => stop(`could not compare the real index with the base (${String(error).slice(0, 160)})`));
+    if (!differs) {
         if (!await attached()) stop('found the real candidate no longer on the owned branch');
         assertCurrent();
         await real(['read-tree', '-u', '-m', editor.base, head]);
@@ -303,8 +315,9 @@ function recoverableHead(run: MaintenanceRun, progress: MaintenancePublicationCa
     if (editor.importing) return editor.importing;
     if (progress.proposalStep !== undefined) return run.steps[progress.proposalStep]?.result.candidates[0]?.head || undefined;
     // Every saved result naming the clone counts before any gate, so two of them are ambiguous rather than filtered.
-    const matching = run.steps.flatMap((step, index) => step.stage === 'proposal' && step.publicationVersion === 1
-        && (step.result.candidates || []).some(built => built.worktree === editor.worktree) ? [index] : []);
+    // A malformed saved collection names nothing; a malformed element does not hide a later one that names the clone.
+    const matching = run.steps.flatMap((step, index) => step.stage === 'proposal' && step.publicationVersion === 1 && Array.isArray(step.result?.candidates)
+        && step.result.candidates.some(built => built?.worktree === editor.worktree) ? [index] : []);
     if (matching.length > 1) throw new Error('more than one saved editor result names its clone');
     if (!matching.length) return undefined;
     const [index] = matching, retained = (run.publication?.evidence || []).filter(entry => entry.step === index);
