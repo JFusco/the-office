@@ -1557,14 +1557,88 @@ shape that older evidence cannot match.
 - reports the first fault, or the first differing field in a fixed order;
 - never throws.
 
-**What remains**, in the order of the isolation assessment:
+**The evidence packet** (#789). A guest has no shared folder and no host stdin, so a reader's whole
+input travels on its read-only packet disk.
 
-1. the packet disk and the bounded verdict reader;
-2. the launcher;
-3. the guest image and its supply chain;
-4. the guest battery and the boundary battery;
-5. eligibility under the VM backend;
-6. runner integration.
+- **Contents** (`server/overseer/guest/packet-contents.ts`): exactly three members:
+  - `evidence.json`, the frozen evidence, checked against its identity as `prepareReaderInput` checks it;
+  - `provider-schema.json`, `VERDICT_SCHEMA`;
+  - `prompt.txt`, which must equal this input's own `opinionPrompt`.
+- **Image** (`packet-image.ts`): a POSIX ustar archive of those members.
+  - The members are in that fixed order, at mode `0444`, owner `0:0`, mtime `0`, with no link, user, group or prefix.
+  - Each member is padded to 512 bytes, and two zero blocks end the archive.
+  - Its size is exactly `2,560 + Σ B(size)`, where `B(n) = 512 × ceil(n / 512)` rounds up to a whole sector.
+  - A member may be at most 32 MiB and the image at most 64 MiB. The builder checks both inclusive caps
+    before allocating the image and refuses oversized packets.
+  - Let `E` be the serialized evidence's UTF-8 byte length, `S` the schema's UTF-8 byte length, and `H`
+    the UTF-8 byte length of `opinionPrompt(input)` minus `E`. That overhead includes the instructions,
+    schema and framing. The maximum `E` is the largest integer satisfying `E + H ≤ 33,554,432` and
+    `2,560 + B(E) + B(S) + B(E + H) ≤ 67,108,864`. The schema must also fit within the member cap.
+  - The bytes are determined by the members alone. Two reservations with the same frozen input therefore get
+    identical packets, and the members hold no reservation ID.
+- **File** (`packet-file.ts`): `run.root/packet.img`, written once for the run's reservation.
+  1. The run folders are checked against the trusted layout first.
+  2. The file is created exclusively, without following a link, at `0400`, then `fsync`ed.
+  3. It is read back through the runner's bounded reader, from the very file the held descriptor wrote (same
+     device and inode), and checked by digest.
+
+  Once the file exists, any failure spends the allocation: the file stays, and a second attempt is refused.
+  Only the returned receipt qualifies a packet for hand-off.
+
+Three different "read-only"s are in play: the members' mode `0444`, the host file's `0400`, and the launcher's
+`readOnly: true` attachment. Host checks establish the archive's bytes and alignment. The launcher and guest
+image slices must verify attachment and extraction, on this Mac and with the selected guest tool, at the
+smallest and largest permitted sizes.
+
+**The verdict frame** (`verdict-frame.ts`). The guest's only result is one record on its guest-to-host verdict
+port:
+
+```text
+overseer-guest-result 1 <run-id> <length> <sha256>\n<payload: exactly length bytes>\n
+```
+
+The header uses printable ASCII with single spaces between fields and ends with LF. The `<run-id>`
+is lowercase hexadecimal in the 8-4-4-4-12 UUID form. The `<length>` is the decimal payload byte count,
+written as `0` or without leading zeros. The `<sha256>` is the payload's SHA-256 as 64 lowercase
+hexadecimal characters. The verdict port carries only the frame and excludes console output.
+
+- **Bounds:** the header is at most 256 bytes, including its newline. The payload is at most 1 MiB, the same
+  as the last-message bound.
+- **Refusals:** the host refuses, as soon as the deciding byte arrives and in the same way however the
+  stream is chunked, with one of these reasons:
+
+  | Reason | When |
+  |---|---|
+  | `not-a-frame` | Any byte before the exact prefix |
+  | `header-too-long` | A 257th header byte |
+  | `malformed-header` | Bad bytes, fields, version, run-ID syntax, length syntax, digest syntax, or a length over the bound |
+  | `wrong-run` | A valid header naming another run |
+  | `missing-terminator` | The byte after the payload is not a newline |
+  | `digest-mismatch` | The payload's digest differs from the header's |
+  | `over-bound` | Any byte after a complete frame |
+  | `truncated` | End of file before the frame is complete |
+  | `reader-fault` | An internal fault, contained |
+
+- **Ending:** a payload is returned only by `end()`, after the caller has drained the port to an orderly end of
+  file. A newline, a quiet interval, a timeout or a process exit alone does not establish that.
+- **The trusted run ID:** packets carry no reservation ID, and the port takes no host input. The future
+  launcher and init must therefore give the guest its trusted `run.id` through an approved per-run input.
+
+**The verdict** (`guest-verdict.ts`).
+
+- **Shape:** the payload is strict UTF-8 JSON, exactly `{ "run", "verdict" }`, each member once. A byte-order
+  mark is refused.
+- **Checks:** `run` must equal the reservation the frame was read for, and the verdict must pass
+  `TriageResultSchema` and its cross-field rules.
+- **Not yet:** provider session and accounting evidence belong to later qualification.
+
+**What remains**, in this order:
+
+1. the launcher and the scratch disk;
+2. the guest image and its init;
+3. the guest battery and the boundary battery;
+4. eligibility under the VM backend;
+5. runner integration.
 
 The dispatch gate stays closed throughout.
 
