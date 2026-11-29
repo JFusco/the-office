@@ -15,8 +15,8 @@ export function unrecordedStageResult(store: Store, ticket: Ticket, stage: Stage
     const row = store.db.prepare('SELECT id,status,body FROM attempts WHERE ticket=? AND stage=? ORDER BY rowid DESC LIMIT 1').get(ticket.key, stage) as { id: string; status: string; body: string } | undefined;
     // A reroute is handled without a ticket result, and an attempt is applied this way once only: if applying it failed, the stage runs again.
     if (!row || row.status === 'running' || row.status === 'reroute' || ticket.recoveredAttemptId === row.id) return;
-    const { startedAt, endedAt, elapsedMs, ...result } = JSON.parse(row.body) as StageResult & { startedAt?: string; endedAt?: string; elapsedMs?: number };
-    void elapsedMs;
+    const { startedAt, endedAt, elapsedMs, workerKnowledge, ...result } = JSON.parse(row.body) as StageResult & { startedAt?: string; endedAt?: string; elapsedMs?: number; workerKnowledge?: unknown };
+    void elapsedMs; void workerKnowledge;
     // Only a run that returned its own result: a stopped run has its own continuation and reconstruction routes.
     const work = store.state.workLog?.filter(entry => entry.ticket === ticket.key && entry.stage === stage).at(-1);
     if (!work || work.executionStatus !== 'completed' || work.failure || !work.endedAt || !startedAt || !endedAt) return;

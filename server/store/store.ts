@@ -272,13 +272,13 @@ export class Store {
         this.statement('INSERT INTO attempts VALUES(?,?,?,?,?,?)').run(id, ticket.key, stage, 'running', '', JSON.stringify({ startedAt: this.clock.now().toISOString(), commit: ticket.commit }));
         return id;
     }
-    finish(id: string, result: StageResult): void {
+    finish(id: string, result: StageResult, workerKnowledge?: import('../../src/contracts/knowledge-outcomes').WorkerKnowledgeLink): void {
         const prior = this.statement('SELECT body FROM attempts WHERE id=?').get(id) as {
             body: string;
         } | undefined;
         const startedAt = prior ? JSON.parse(prior.body).startedAt : undefined;
         const endedAt = this.clock.now().toISOString();
-        this.statement('UPDATE attempts SET status=?,body=? WHERE id=?').run(result.outcome, JSON.stringify({ ...result, startedAt, endedAt, elapsedMs: startedAt ? Date.parse(endedAt) - Date.parse(startedAt) : null }), id);
+        this.statement('UPDATE attempts SET status=?,body=? WHERE id=?').run(result.outcome, JSON.stringify({ ...result, workerKnowledge, startedAt, endedAt, elapsedMs: startedAt ? Date.parse(endedAt) - Date.parse(startedAt) : null }), id);
     }
     beginWork(record: WorkTime): void {
         this.state.workLog ??= [];
