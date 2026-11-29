@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { Store } from '../../../../server/store/store';
@@ -22,10 +22,10 @@ const FAST = { interval: 2, settleInterval: 2, deadline: 5000 };
 const T = (second: number) => `Sun Nov 29 08:00:${String(second).padStart(2, '0')} 2026`;
 
 interface Host { pgid: number; state: string; start: string; cwd: string; executable: string; argv: string[] }
-/** The kernel argument record `perl` prints for a process. */
+/** The argument record the helper prints for a process: argc, the executable, the arguments, nothing more. */
 const record = (row: Host) => {
     const argc = Buffer.alloc(4); argc.writeInt32LE(row.argv.length);
-    return Buffer.concat([argc, Buffer.from(`${row.executable}\0\0`), ...row.argv.map(arg => Buffer.from(`${arg}\0`))]).toString('hex');
+    return Buffer.concat([argc, Buffer.from(`${row.executable}\0`), ...row.argv.map(arg => Buffer.from(`${arg}\0`))]).toString('hex');
 };
 /**
  * A scripted host behind the injected runner. Each scan reads the process table, the working-directory inventory, the
@@ -33,7 +33,7 @@ const record = (row: Host) => {
  * 1); `between[n]` just before its second. The committed hooks are `hooks` (name to text).
  */
 function host(hooks: Record<string, string>, timeline: Record<number, (table: Map<number, Host>) => void>,
-    options: { between?: Record<number, (table: Map<number, Host>) => void>; failScan?: number[]; failArgs?: number[]; holders?: (raw: string, scan: number) => string; slow?: Record<number, number>; slowArgs?: number; failArgsFor?: number[] } = {}) {
+    options: { between?: Record<number, (table: Map<number, Host>) => void>; failScan?: number[]; failArgs?: number[]; holders?: (raw: string, scan: number) => string; slow?: Record<number, number>; slowArgs?: number; failArgsFor?: number[]; failFrom?: number } = {}) {
     const table = new Map<number, Host>([[1, { pgid: 1, state: 'Ss', start: T(0), cwd: '/', executable: '/sbin/launchd', argv: ['/sbin/launchd'] }]]);
     // `stage`: where the current scan is. A table read after a complete inventory is the scan's second; any other starts the next scan.
     let scan = 0, stage: 'idle' | 'table' | 'inventory' = 'idle';
@@ -44,7 +44,7 @@ function host(hooks: Record<string, string>, timeline: Record<number, (table: Ma
         if (program === 'git' && args.includes('cat-file')) return Object.values(hooks)[Number(args.at(-1)![0])];
         if (program === 'ps') {
             if (stage === 'inventory') { options.between?.[scan]?.(table); stage = 'idle'; }
-            else { scan++; stage = 'idle'; timeline[scan]?.(table); if (options.failScan?.includes(scan)) throw new Error('ps exited 1'); stage = 'table'; }
+            else { scan++; stage = 'idle'; timeline[scan]?.(table); if (options.failScan?.includes(scan) || (options.failFrom !== undefined && scan >= options.failFrom)) throw new Error('ps exited 1'); stage = 'table'; }
             return [...table].map(([pid, row]) => `${String(pid).padStart(5)} ${String(row.pgid).padStart(5)} ${row.state.padEnd(4)} ${row.start}`).join('\n') + '\n';
         }
         if (program === 'lsof') {
@@ -65,7 +65,14 @@ function host(hooks: Record<string, string>, timeline: Record<number, (table: Ma
     }) as unknown as typeof command;
     return { execute, table, calls, scans: () => scan };
 }
-const clone = () => { const root = scratch('office-settle-'), worktree = resolve(root, 'repo'); mkdirSync(worktree); return { root, worktree, base: BASE, identity: `id-${root}` }; };
+/** A clone root as the harness makes it: a private directory with its identity marker and its `repo`. */
+const clone = () => {
+    const root = scratch('office-settle-'), worktree = resolve(root, 'repo'), identity = `id-${root}`;
+    mkdirSync(worktree);
+    writeFileSync(resolve(root, 'office-editor-clone'), identity, { mode: 0o600 });
+    return { root, worktree, base: BASE, identity };
+};
+const LOG = 'office-editor-watch.log';
 /** The committed program running detached in `cwd`, as the supported launcher starts it. */
 const detached = (cwd: string, extra: Partial<Host> = {}): Host => ({ pgid: 500, state: 'Ss', start: T(1), cwd, executable: PY, argv: [PY, '-c', PROGRAM], ...extra });
 const whole = async (watch: EditorHookWatch) => { await watch.start(); watch.returned(); return watch.settle(); };
@@ -198,7 +205,8 @@ test('a timed-out clone is recorded and read back, stops the handback and keeps 
     cleanup.push(() => store.close());
     const progress = { index: 0, key: 'k', editor: { ...editor, gitDir: resolve(editor.worktree, '.git'), branch: 'b', source: { gitCommonDir: '/g', worktree: '/w' }, configSha256: '', hooksSha256: '', verified: true, at: '' } } as MaintenancePublicationCandidate;
     store.state.maintenance = { runs: [{ id: 'run-1', steps: [], publication: { version: 1, candidates: [progress], evidence: [] } } as any], lastDaily: '', lastWeekly: '', ledger: '' };
-    const watch = new EditorHookWatch(h.execute, progress.editor!, { ...FAST, deadline: 30 });
+    // Long enough for one complete scan after the return, which records the holder before the deadline.
+    const watch = new EditorHookWatch(h.execute, progress.editor!, { ...FAST, deadline: 200 });
     await watch.start(); watch.returned();
     const stop = await settleEditorClone(store, progress, watch).then(() => undefined, error => error);
     expect(stop).toBeInstanceOf(MaintenanceStop);
@@ -249,7 +257,8 @@ test.runIf(process.platform === 'darwin')('a real commit in the clone dispatches
     const base = git('rev-parse', 'HEAD');
     git('config', 'core.hooksPath', HUSKY_HOOKS_PATH);
     provisionHuskyDispatchers(worktree);
-    const watch = new EditorHookWatch(command, { root, worktree, base }, { interval: 50, settleInterval: 100, deadline: 20000 });
+    writeFileSync(resolve(root, 'office-editor-clone'), 'real-clone', { mode: 0o600 });
+    const watch = new EditorHookWatch(command, { root, worktree, base, identity: 'real-clone' }, { interval: 50, settleInterval: 100, deadline: 20000 });
     await watch.start();
     writeFileSync(resolve(worktree, 'x.md'), 'x\n');
     git('add', 'x.md'); git('commit', '-q', '-m', 'fix: x');
@@ -264,14 +273,14 @@ test.runIf(process.platform === 'darwin')('a real commit in the clone dispatches
 }, 30000);
 
 test('the programs to follow are each instance once, as last recorded; an instance any record saw end is not followed again', () => {
-    const root = scratch('office-settle-none-');
+    const { root, identity } = clone();
     const seen = (extra: object) => ({ hook: 'post-commit', payloadSha256: 'p', pid: 500, pgid: 500, processStart: T(1), argsSha256: '', firstSeen: '', lastSeen: '', ...extra });
     const settlement = (observations: object[]) => ({ observations }) as any;
-    expect(unresolvedObservations({ root, settlements: [settlement([seen({})]), settlement([seen({ lastSeen: 'later' })])] })).toEqual([seen({ lastSeen: 'later' })]);
+    expect(unresolvedObservations({ root, identity, settlements: [settlement([seen({})]), settlement([seen({ lastSeen: 'later' })])] })).toEqual([seen({ lastSeen: 'later' })]);
     // Seen to end by any record, in either order: not followed again. Another instance under the same id still is.
-    expect(unresolvedObservations({ root, settlements: [settlement([seen({})]), settlement([seen({ goneBy: 'gone' }), seen({ processStart: T(5) })])] })).toEqual([seen({ processStart: T(5) })]);
-    expect(unresolvedObservations({ root, settlements: [settlement([seen({ goneBy: 'gone' })]), settlement([seen({})])] })).toEqual([]);
-    expect(unresolvedObservations({ root })).toEqual([]);
+    expect(unresolvedObservations({ root, identity, settlements: [settlement([seen({})]), settlement([seen({ goneBy: 'gone' }), seen({ processStart: T(5) })])] })).toEqual([seen({ processStart: T(5) })]);
+    expect(unresolvedObservations({ root, identity, settlements: [settlement([seen({ goneBy: 'gone' })]), settlement([seen({})])] })).toEqual([]);
+    expect(unresolvedObservations({ root, identity })).toEqual([]);
 });
 
 test('each link and end is checkpointed in the clone root, and recovery follows the checkpoint before any settlement exists', async () => {
@@ -279,7 +288,7 @@ test('each link and end is checkpointed in the clone root, and recovery follows 
     const h = host(HOOKS, { 1: t => t.set(500, detached(editor.worktree)) });
     const watch = new EditorHookWatch(h.execute, editor, FAST);
     await watch.start();
-    const path = resolve(editor.root, 'office-editor-watch.json');
+    const path = resolve(editor.root, LOG);
     for (let tries = 0; tries < 200 && !existsSync(path); tries++) await new Promise(done => setTimeout(done, 5));
     // A crash here: no settlement was ever recorded, only the watch's checkpoint.
     expect(unresolvedObservations({ ...editor })).toEqual([expect.objectContaining({ pid: 500, processStart: T(1), hook: 'post-commit' })]);
@@ -288,9 +297,17 @@ test('each link and end is checkpointed in the clone root, and recovery follows 
     watch.returned();
     expect(await watch.settle()).toMatchObject({ settled: true, outcome: 'completed' });
     expect(unresolvedObservations({ ...editor })).toEqual([]);
-    // A checkpoint that is not the watch's own file, or not its shape, is refused rather than read as empty.
-    writeFileSync(path, '{"observations":[{"pid":"x"}]}');
-    expect(() => checkpointedObservations(editor)).toThrow(/malformed/);
+    // Appended, never rewritten: the link and its end, one line each.
+    expect(readFileSync(path, 'utf8').trim().split('\n').map(line => JSON.parse(line).event)).toEqual(['linked', 'ended']);
+    // A checkpoint that is not the watch's own file, ends mid-line, or holds a line not as the watch writes it, is refused.
+    const valid = readFileSync(path, 'utf8');
+    for (const [text, reason] of [
+        [valid.slice(0, -5), /incomplete line/],
+        [`${valid}{"event":"linked","pid":"x"}\n`, /malformed/],
+        [`${valid}{"event":"ended","pid":600,"processStart":"","goneBy":"2026-11-29T13:00:00.000Z"}\n`, /malformed/],
+        [`${valid}{"event":"ended","pid":600,"processStart":"${T(2)}","goneBy":"soon"}\n`, /malformed/],
+        [`${valid}{"event":"moved","pid":600,"processStart":"${T(2)}"}\n`, /malformed/],
+    ] as const) { writeFileSync(path, text); expect(() => checkpointedObservations(editor)).toThrow(reason); }
     rmSync(path); symlinkSync('/dev/null', path);
     expect(() => checkpointedObservations(editor)).toThrow(/not a private regular file/);
 });
@@ -360,4 +377,76 @@ test('a holder that starts between a scan\'s table read and its inventory is cla
         between: { 2: t => t.set(500, detached(editor.worktree)) } });
     const settlement = await whole(new EditorHookWatch(h.execute, editor, FAST));
     expect(settlement).toMatchObject({ outcome: 'completed', settled: true, unrecognizedHolders: 0, observations: [expect.objectContaining({ pid: 500, goneBy: expect.any(String) })] });
+});
+
+test('a holder seen after the return and never linked is unrecognized, even when it showed in only one table read; one linked later is not', async () => {
+    const editor = clone();
+    const sleeper_ = (pid: number): Host => ({ pgid: pid, state: 'Ss', start: T(6), cwd: editor.worktree, executable: '/bin/sleep', argv: ['/bin/sleep', '30'] });
+    // Scan 2 (after the return): a sleep process shows in the inventory and the second table read only, then is gone.
+    const brief = host(HOOKS, { 3: t => t.delete(800) }, { holders: (raw, scan) => scan === 2 ? `${raw}p800\nfcwd\nn${editor.worktree}\n` : raw, between: { 2: t => t.set(800, sleeper_(800)) } });
+    const shown = await whole(new EditorHookWatch(brief.execute, editor, FAST));
+    expect(shown).toMatchObject({ outcome: 'inconclusive', unrecognizedHolders: 1 });
+    // The launcher's child in both reads after the return, before its session and program, then linked: not unrecognized.
+    const child = host(HOOKS, {
+        2: t => t.set(500, detached(editor.worktree, { pgid: 77, state: 'S', argv: [PY, '-c', 'import os, subprocess, sys'] })),
+        3: t => Object.assign(t.get(500)!, { pgid: 500, state: 'Ss', argv: [PY, '-c', PROGRAM] }),
+        5: t => t.delete(500),
+    });
+    expect(await whole(new EditorHookWatch(child.execute, editor, FAST))).toMatchObject({ outcome: 'completed', unrecognizedHolders: 0 });
+});
+
+test('a holder whose id names another process in the second read fails that scan, even when it is already linked', async () => {
+    const editor = clone();
+    const h = host(HOOKS, { 1: t => t.set(500, detached(editor.worktree)), 4: t => t.delete(500) }, { between: { 2: t => { t.get(500)!.start = T(9); } } });
+    const watch = new EditorHookWatch(h.execute, editor, FAST);
+    await watch.start();
+    for (let tries = 0; tries < 400 && h.scans() < 3; tries++) await new Promise(done => setTimeout(done, 2));
+    watch.returned();
+    expect(await watch.settle()).toMatchObject({ outcome: 'inconclusive', settled: true, failedScans: 1 });
+});
+
+test('a checkpoint that cannot be written records one reason, is retried before any host read, and a recovered write keeps the link', async () => {
+    const editor = clone();
+    chmodSync(editor.root, 0o500);
+    cleanup.unshift(() => chmodSync(editor.root, 0o700));
+    // From scan 4 on, no process-table read succeeds again.
+    const h = host(HOOKS, { 1: t => t.set(500, detached(editor.worktree)) }, { failFrom: 4 });
+    const watch = new EditorHookWatch(h.execute, editor, { ...FAST, interval: 5, deadline: 50 });
+    await watch.start();
+    for (let tries = 0; tries < 400 && h.scans() < 3; tries++) await new Promise(done => setTimeout(done, 2));
+    // Write access returns while every process-table read fails: the pending link is still written, first thing.
+    chmodSync(editor.root, 0o700);
+    for (let tries = 0; tries < 400 && !existsSync(resolve(editor.root, LOG)); tries++) await new Promise(done => setTimeout(done, 2));
+    expect(checkpointedObservations(editor)).toEqual([expect.objectContaining({ pid: 500, processStart: T(1) })]);
+    watch.returned();
+    const settlement = await new Promise<Awaited<ReturnType<EditorHookWatch['settle']>>>(done => { void watch.settle().then(done); });
+    expect(settlement.reasons.filter(reason => /could not be checkpointed/.test(reason))).toHaveLength(1);
+});
+
+test('a recovery watch writes no checkpoint into a directory that is no longer the recorded clone root, and its reader refuses it', async () => {
+    const editor = clone();
+    const seed = [{ hook: 'post-commit', payloadSha256: sha(PROGRAM), pid: 500, pgid: 500, processStart: T(1), argsSha256: '', firstSeen: '', lastSeen: '' }];
+    // The recorded path now names another directory: no marker of this clone.
+    rmSync(editor.root, { recursive: true, force: true });
+    mkdirSync(resolve(editor.root, 'repo'), { recursive: true });
+    const h = host(HOOKS, {});
+    const settlement = await new EditorHookWatch(h.execute, editor, { ...FAST, deadline: 0 }, seed).settle();
+    expect(settlement).toMatchObject({ settled: false });
+    expect(settlement.reasons.join(' ')).toMatch(/no longer the recorded clone/);
+    expect(existsSync(resolve(editor.root, LOG))).toBe(false);
+    expect(() => checkpointedObservations(editor)).toThrow(/no longer the recorded clone/);
+});
+
+test('an end the checkpoint recorded survives later appends, so an older settlement cannot revive it', async () => {
+    const editor = clone();
+    const a = { hook: 'post-commit', payloadSha256: 'p', pid: 500, pgid: 500, processStart: T(1), argsSha256: 'a', firstSeen: '2026-11-29T13:00:00.000Z', lastSeen: '2026-11-29T13:00:00.000Z' };
+    const b = { ...a, pid: 501, pgid: 501, processStart: T(2) };
+    writeFileSync(resolve(editor.root, LOG), [{ event: 'linked', ...a }, { event: 'ended', pid: 500, processStart: T(1), goneBy: '2026-11-29T13:00:05.000Z' }, { event: 'linked', ...b }]
+        .map(entry => `${JSON.stringify(entry)}\n`).join(''), { mode: 0o600 });
+    const older = { settlements: [{ observations: [a] }] as any };
+    expect(unresolvedObservations({ ...editor, ...older })).toEqual([expect.objectContaining({ pid: 501 })]);
+    // Recovery sees B end and appends it; A's end is still there.
+    const h = host(HOOKS, {});
+    expect(await new EditorHookWatch(h.execute, editor, { ...FAST, deadline: 0 }, unresolvedObservations({ ...editor, ...older })).settle()).toMatchObject({ settled: true });
+    expect(unresolvedObservations({ ...editor, ...older })).toEqual([]);
 });

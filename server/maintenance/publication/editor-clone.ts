@@ -6,6 +6,7 @@ import { MaintenanceStop } from './maintenance-stop';
 import { assertCandidateGitDirectories } from './worker-interval';
 import { acceptedEditorResult } from './editor-acceptance';
 import { gitEnvironment } from './clone-git-environment';
+import { identityFile, ownsRoot } from './clone-root';
 import { HUSKY_HOOKS_PATH, huskyDispatchersDigest, huskyInitPresent, provisionHuskyDispatchers } from './editor-hooks';
 import { assertQuietForRemoval, EditorHookWatch, settleEditorClone, unresolvedObservations } from './editor-settlement';
 import type { command } from '../../workers/process';
@@ -87,13 +88,6 @@ function safeValue(key: string, value: string): boolean {
     return true;
 }
 
-const identityFile = (editor: Pick<MaintenanceEditorClone, 'root'>) => resolve(editor.root, 'office-editor-clone');
-/** The clone root holds this clone's own identity marker, as a regular private file. */
-function ownsRoot(editor: MaintenanceEditorClone): boolean {
-    const stat = lstatSync(identityFile(editor), { throwIfNoEntry: false });
-    if (!stat?.isFile() || stat.nlink !== 1) return false;
-    try { return readFileSync(identityFile(editor), 'utf8') === editor.identity; } catch { return false; }
-}
 
 /** Where every editor clone of this host lives, outside Office data and every checkout. */
 export const editorCloneRoot = (root = resolve(tmpdir(), 'office-maintenance')) => root;
@@ -271,12 +265,24 @@ export async function importEditorHead(store: Store, execute: Execute, progress:
         if (record.settlement) editor.settlements = [...(editor.settlements || []), record.settlement];
         record.accept?.();
     };
+    // A save that fails leaves the record exactly as it was before this save staged anything: every field the save
+    // added is removed, every field it changed is restored, the position included.
+    const staged = () => {
+        const editorBefore = { ...editor }, hadPosition = Object.prototype.hasOwnProperty.call(progress, 'proposalStep'), position = progress.proposalStep, wasUnrecorded = unrecorded;
+        return () => {
+            for (const key of Object.keys(editor) as (keyof MaintenanceEditorClone)[]) if (!(key in editorBefore)) delete editor[key];
+            Object.assign(editor, editorBefore);
+            if (hadPosition) progress.proposalStep = position; else delete progress.proposalStep;
+            unrecorded = wasUnrecorded;
+        };
+    };
     if (current === editor.base) {
         if (await real(['status', '--porcelain=v1', '--untracked-files=all'])) stop('found the real candidate not clean');
         assertCurrent();
+        const unstage = staged();
         recordWithIntent();
         editor.importing = head;
-        store.save();
+        try { store.save(); } catch (error) { unstage(); throw error; }
         const held = await refValue(holding);
         if (held && held !== head) stop(`found ${holding} already at ${held}`);
         // A handback refused once its holding ref exists removes that ref at its value under current authority, or says why not.
@@ -318,13 +324,12 @@ export async function importEditorHead(store: Store, execute: Execute, progress:
     if (!await attached() || await real(['rev-parse', 'HEAD']) !== head || await real(['status', '--porcelain=v1', '--untracked-files=all']))
         stop('left the real candidate other than clean on the owned branch at the handed-back head');
     if (await refValue(holding)) { assertCurrent(); await real(['update-ref', '-d', '--no-deref', holding, head]); }
-    const before = { ...editor };
     assertCurrent();
+    const unstage = staged();
     recordWithIntent();
     editor.imported = head;
     delete editor.importing;
-    try { store.save(); }
-    catch (error) { Object.assign(editor, before); delete editor.imported; throw error; }
+    try { store.save(); } catch (error) { unstage(); throw error; }
     assertCurrent();
     removeClone(editor, candidate);
     return head;

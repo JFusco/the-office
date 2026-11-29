@@ -67,31 +67,42 @@ export function parseCwdHolders(raw: string, root: string): Set<number> {
 }
 
 /**
- * The kernel's argument record for one process, as `perl` prints it in hex: argc, the executable path, then the
- * arguments, each NUL-terminated. Anything that does not parse is a failed read.
+ * One process's arguments as the helper prints them in hex: argc, the executable path, then exactly argc arguments,
+ * each NUL-terminated, and nothing after. A record carrying anything more (the kernel record's environment) or
+ * anything that does not parse is a failed read.
  */
 export function parseProcArgs(hex: string): { executable: string; argv: string[] } {
     if (!/^(?:[0-9a-f]{2})+$/.test(hex.trim())) throw new Error('The argument record is malformed');
     const bytes = Buffer.from(hex.trim(), 'hex');
     if (bytes.length < 4) throw new Error('The argument record is malformed');
     const argc = bytes.readInt32LE(0);
+    if (argc < 1 || argc > 4096) throw new Error('The argument record is malformed');
     let at = 4;
     const next = () => { const end = bytes.indexOf(0, at); if (end < 0) throw new Error('The argument record is truncated'); const text = bytes.subarray(at, end).toString('utf8'); at = end + 1; return text; };
     const executable = next();
-    while (at < bytes.length && bytes[at] === 0) at++;
-    if (argc < 1 || argc > 4096) throw new Error('The argument record is malformed');
     const argv: string[] = [];
     for (let index = 0; index < argc; index++) argv.push(next());
+    if (at !== bytes.length) throw new Error('The argument record carries more than the arguments');
     return { executable, argv };
 }
 
 /**
  * `sysctl({CTL_KERN, KERN_PROCARGS2, pid})` (`__sysctl` is BSD system call 202 on every macOS architecture), into a
- * buffer of `kern.argmax` (1 MiB; a larger one is refused).
+ * buffer of `kern.argmax` (1 MiB; a larger one is refused), as `$buf`.
  */
-const PROC_ARGS = 'my ($pid) = @ARGV; exit 2 unless defined $pid && $pid =~ /^[0-9]+$/; my $mib = pack("i3", 1, 49, $pid); '
+export const PROC_ARGS_READ = 'my ($pid) = @ARGV; exit 2 unless defined $pid && $pid =~ /^[0-9]+$/; my $mib = pack("i3", 1, 49, $pid); '
     + 'my $buf = "\\0" x 1048576; my $len = pack("Q", length $buf); syscall(202, $mib, 3, $buf, $len, 0, 0) == 0 or exit 3; '
-    + 'print unpack("H*", substr($buf, 0, unpack("Q", $len)));';
+    + '$buf = substr($buf, 0, unpack("Q", $len)); ';
+/**
+ * From the kernel record in `$buf` (argc, the executable path, padding, the arguments, then the environment): only argc,
+ * the executable path and the declared arguments leave the helper. The environment never does.
+ */
+export const PROC_ARGS_EXTRACT = 'my $argc = unpack("l<", $buf); exit 4 unless defined $argc && $argc >= 1 && $argc <= 4096; '
+    + 'my $at = 4; my $end = index($buf, "\\0", $at); exit 4 if $end < 0; my $exec = substr($buf, $at, $end - $at); $at = $end; '
+    + '$at++ while $at < length($buf) && substr($buf, $at, 1) eq "\\0"; my @argv; '
+    + 'for (1 .. $argc) { $end = index($buf, "\\0", $at); exit 4 if $end < 0; push @argv, substr($buf, $at, $end - $at); $at = $end + 1; } '
+    + 'print unpack("H*", pack("l<", $argc) . join("", map { "$_\\0" } ($exec, @argv)));';
+const PROC_ARGS = PROC_ARGS_READ + PROC_ARGS_EXTRACT;
 
 /** Each read takes at most `timeout` milliseconds. */
 export const readProcessMeta = async (execute: Execute, timeout?: number) => parseProcessMeta(await execute('ps', ['-A', '-o', 'pid=,pgid=,state=,lstart='], options(timeout)));

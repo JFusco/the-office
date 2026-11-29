@@ -1,6 +1,8 @@
 import { expect, test } from 'vitest';
 import { spawn } from 'node:child_process';
-import { instanceOf, parseCwdHolders, parseProcArgs, parseProcessMeta, readArguments, readProcessMeta } from '../../../../server/maintenance/publication/clone-process-scan';
+import { existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { instanceOf, parseCwdHolders, parseProcArgs, parseProcessMeta, PROC_ARGS_EXTRACT, readArguments, readProcessMeta } from '../../../../server/maintenance/publication/clone-process-scan';
 import { command } from '../../../../server/workers/process';
 
 test('process rows keep each process\'s group, state and start time, and nothing else', () => {
@@ -45,28 +47,40 @@ test('a process table naming one id twice is malformed', () => {
     expect(() => parseProcessMeta('  412   412 Ss   Sun Nov 29 08:00:00 2026\n  412   412 Ss   Sun Nov 29 08:00:09 2026\n')).toThrow(/malformed/);
 });
 
-/** A kernel argument record: argc, the executable path, padding, then each argument, NUL-terminated. */
-const record = (executable: string, argv: string[]) => {
+/** The helper's output: argc, the executable path, then each argument, NUL-terminated, and `rest` after it. */
+const record = (executable: string, argv: string[], rest = '') => {
     const argc = Buffer.alloc(4); argc.writeInt32LE(argv.length);
-    return Buffer.concat([argc, Buffer.from(`${executable}\0\0\0`), ...argv.map(arg => Buffer.from(`${arg}\0`)), Buffer.from('PATH=/bin\0')]).toString('hex');
+    return Buffer.concat([argc, Buffer.from(`${executable}\0`), ...argv.map(arg => Buffer.from(`${arg}\0`)), Buffer.from(rest)]).toString('hex');
 };
 
-test('the argument record keeps each argument whole, with its own boundaries', () => {
-    expect(parseProcArgs(record('/usr/bin/python3', ['/usr/bin/python3', '-c', '\nimport time\ntime.sleep(1)\n', 'x y'])))
-        .toEqual({ executable: '/usr/bin/python3', argv: ['/usr/bin/python3', '-c', '\nimport time\ntime.sleep(1)\n', 'x y'] });
+test('the argument record keeps each argument whole, with its own boundaries, and carries nothing more', () => {
+    expect(parseProcArgs(record('/usr/bin/python3', ['/usr/bin/python3', '-c', '\nimport time\ntime.sleep(1)\n', 'x y', ''])))
+        .toEqual({ executable: '/usr/bin/python3', argv: ['/usr/bin/python3', '-c', '\nimport time\ntime.sleep(1)\n', 'x y', ''] });
+    expect(() => parseProcArgs(record('/usr/bin/python3', ['/usr/bin/python3'], 'SYNTHETIC=1\0'))).toThrow(/more than the arguments/);
     expect(() => parseProcArgs('')).toThrow(/malformed/);
     expect(() => parseProcArgs('zz')).toThrow(/malformed/);
     expect(() => parseProcArgs(record('/usr/bin/python3', []))).toThrow(/malformed/);
-    expect(() => parseProcArgs(record('/usr/bin/python3', ['a', 'b']).slice(0, -24))).toThrow(/truncated/);
+    expect(() => parseProcArgs(record('/usr/bin/python3', ['a', 'b']).slice(0, -4))).toThrow(/truncated/);
+});
+
+test.runIf(existsSync('/usr/bin/perl'))('the helper lets only argc, the executable and the declared arguments out of a synthetic kernel record', () => {
+    // A synthetic kernel record: argc, the executable path, padding, the arguments (one empty), then an environment.
+    const argv = ['/usr/bin/python3', '-c', '\nimport time\n', 'x y', ''];
+    const argc = Buffer.alloc(4); argc.writeInt32LE(argv.length);
+    const kernel = Buffer.concat([argc, Buffer.from('/usr/bin/python3\0\0\0'), ...argv.map(arg => Buffer.from(`${arg}\0`)), Buffer.from('OFFICE_SYNTHETIC_SENTINEL=value-not-for-the-harness\0')]);
+    const out = execFileSync('/usr/bin/perl', ['-e', `my $buf = pack("H*", $ARGV[0]); ${PROC_ARGS_EXTRACT}`, kernel.toString('hex')], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin' } });
+    expect(Buffer.from(out.trim(), 'hex').includes(Buffer.from('OFFICE_SYNTHETIC_SENTINEL'))).toBe(false);
+    expect(parseProcArgs(out)).toEqual({ executable: '/usr/bin/python3', argv });
 });
 
 test.runIf(process.platform === 'darwin')('on this host, a live process reads back with its exact arguments, its session and its start time', async () => {
-    const child = spawn('python3', ['-c', '\nimport time\ntime.sleep(3)\n', 'x y'], { detached: true, stdio: 'ignore' });
+    // A child with an explicit, empty environment: nothing of the test runner's.
+    const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 3000)', 'x y'], { detached: true, stdio: 'ignore', env: {} });
     try {
         await new Promise(done => setTimeout(done, 700));
         const args = await readArguments(command, child.pid!);
-        expect(args.argv.slice(1)).toEqual(['-c', '\nimport time\ntime.sleep(3)\n', 'x y']);
-        expect(args.executable).toMatch(/python3(\.\d+)?$/);
+        expect(args.argv.slice(1)).toEqual(['-e', 'setTimeout(() => {}, 3000)', 'x y']);
+        expect(args.executable).toBe(process.execPath);
         expect((await readProcessMeta(command)).get(child.pid!)).toMatchObject({ pid: child.pid, pgid: child.pid, state: expect.stringContaining('s') });
     } finally { child.kill(); }
 }, 15000);

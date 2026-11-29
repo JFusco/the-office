@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
-import { lstatSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { appendFileSync, lstatSync, readFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { MaintenanceStop } from './maintenance-stop';
+import { isRecordedRoot } from './clone-root';
 import { committedPayloads, type DetachedPayload } from './hook-payloads';
 import { instanceOf, readArguments, readHolders, readProcessMeta, type ProcessMeta } from './clone-process-scan';
 import type { command } from '../../workers/process';
@@ -28,9 +29,13 @@ const PYTHON = /^python(\d+(\.\d+)*)?$/i;
 const digest = (text: string) => createHash('sha256').update(text).digest('hex');
 /**
  * The watch's own record of the programs it linked, in the clone root: outside the editor's writable roots and outside
- * the store, written as each link or end is seen, so a recovery after a crash before any settlement still follows them.
+ * the store. One line per link or end, appended as each is seen and never rewritten, so a recovery after a crash
+ * before any settlement still follows every link, and no end is lost.
  */
-const CHECKPOINT = 'office-editor-watch.json';
+const CHECKPOINT = 'office-editor-watch.log';
+const START = /^[A-Za-z]{3} [A-Za-z]{3} \d{1,2} \d{2}:\d{2}:\d{2} \d{4}$/;
+const isTime = (value: unknown) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value) && !Number.isNaN(Date.parse(value));
+const isPid = (value: unknown) => Number.isSafeInteger(value) && (value as number) > 0;
 /** No host read takes longer than this, and none outlasts the settling deadline. */
 const READ_LIMIT = 10000;
 
@@ -39,7 +44,8 @@ export class EditorHookWatch {
     private readonly observations: MaintenanceEditorHookObservation[] = [];
     /** Linked programs not yet seen gone, by process instance. */
     private readonly live = new Map<string, MaintenanceEditorHookObservation>();
-    private readonly unrecognized = new Set<string>();
+    /** Every process instance seen working in the clone after the editor returned; unrecognized unless it was linked. */
+    private readonly sightings = new Set<string>();
     private readonly reasons: string[] = [];
     private scans = 0;
     private failedScans = 0;
@@ -53,15 +59,16 @@ export class EditorHookWatch {
     private finished = false;
     /** The settling deadline passed during a scan: no further read starts. */
     private expired = false;
-    /** A link or end seen but not yet checkpointed. */
-    private dirty = false;
+    /** Links and ends seen but not yet checkpointed. */
+    private pending: string[] = [];
+    private checkpointFailed = false;
     private readonly timing: WatchTiming;
 
     /**
      * `seed`: programs an earlier settlement of this clone saw running and never saw end. They are followed by
      * process instance, wherever they now work, until they end.
      */
-    constructor(private readonly execute: Execute, private readonly editor: Pick<MaintenanceEditorClone, 'root' | 'worktree' | 'base'>,
+    constructor(private readonly execute: Execute, private readonly editor: Pick<MaintenanceEditorClone, 'root' | 'identity' | 'worktree' | 'base'>,
         timing: Partial<WatchTiming> = {}, seed: readonly MaintenanceEditorHookObservation[] = []) {
         this.timing = { ...WATCH_TIMING, now: () => new Date(), uid: process.getuid?.() ?? -1, ...timing };
         for (const saved of seed) {
@@ -171,6 +178,8 @@ export class EditorHookWatch {
         const at = this.timing.now().toISOString();
         this.scans++;
         const fail = () => { this.failedScans++; return false; };
+        // Links and ends already seen are written first: that needs no host read.
+        this.flush();
         // The time the next read may take; once the deadline has passed, no read starts and the scan stops.
         const limit = () => {
             const left = budgeted ? this.remaining() : Infinity;
@@ -184,7 +193,7 @@ export class EditorHookWatch {
         } catch { return fail(); }
         // What this scan knows of the clone's holders, kept even when a later read fails.
         if (after) this.holdersAtEnd = holders.size;
-        let failed = false, changed = false;
+        let failed = false;
         const fresh: { meta: ProcessMeta; args?: { executable: string; argv: string[] } }[] = [];
         try {
             for (const pid of holders) {
@@ -200,6 +209,11 @@ export class EditorHookWatch {
             }
             afterwards = await readProcessMeta(this.execute, limit());
         } catch { return fail(); }
+        // A holder whose id names another process in the second read than in the first: the scan cannot say which held it.
+        for (const pid of holders) {
+            const first = before.get(pid), last = afterwards.get(pid);
+            if (first && last && instanceOf(first) !== instanceOf(last)) failed = true;
+        }
         for (const { meta, args } of fresh) {
             const now = afterwards.get(meta.pid), same = !!now && instanceOf(now) === instanceOf(meta);
             // Its arguments could not be read, or another process took its id between the reads: unclassified.
@@ -214,38 +228,50 @@ export class EditorHookWatch {
             if (hooks.length > 1) this.reasons.push(`process ${meta.pid} runs a program committed in ${hooks.join(' and ')}, so which hook ran is not known`);
             this.observations.push(seen);
             this.live.set(instanceOf(meta), seen);
-            changed = true;
+            this.pending.push(JSON.stringify({ event: 'linked', ...seen }));
         }
         // A linked program ends when its instance is gone; changed displayed arguments do not end it.
         for (const [key, seen] of this.live) {
             const now = afterwards.get(seen.pid);
             if (now && instanceOf(now) === key) seen.lastSeen = at;
-            else { seen.goneBy = at; this.live.delete(key); changed = true; }
+            else {
+                seen.goneBy = at;
+                this.live.delete(key);
+                this.pending.push(JSON.stringify({ event: 'ended', pid: seen.pid, processStart: seen.processStart, goneBy: at }));
+            }
         }
-        // A link or end not yet checkpointed is retried each scan; until it is written, no scan settles.
-        if (changed) this.dirty = true;
-        if (this.dirty) this.dirty = !this.checkpoint();
-        if (failed || this.dirty) return fail();
+        // A link or end not yet checkpointed is retried at the start of each scan; until it is written, no scan settles.
+        this.flush();
+        if (after) {
+            // Every sighting is kept; the report counts as unrecognized only those never linked.
+            for (const pid of holders) {
+                const meta = afterwards.get(pid) ?? before.get(pid);
+                this.sightings.add(meta ? instanceOf(meta) : `${pid}@unknown`);
+            }
+        }
+        if (failed || this.pending.length) return fail();
         if (!after) return false;
-        // A holder is unrecognized only once this scan could classify it: the same instance in both table reads. One that
-        // started between the reads is classified by the next scan; meanwhile it holds the clone, so nothing settles.
-        for (const pid of holders) {
-            const first = before.get(pid), last = afterwards.get(pid);
-            if (!first || !last || instanceOf(first) !== instanceOf(last)) continue;
-            if (!this.live.has(instanceOf(last))) this.unrecognized.add(instanceOf(last));
-        }
         return !holders.size && !this.live.size;
     }
 
-    /** Writes every linked program, as now seen, to the clone root's checkpoint, replacing it whole. */
-    private checkpoint(): boolean {
-        const path = resolve(this.editor.root, CHECKPOINT), next = `${path}.next`;
+    /**
+     * Appends the links and ends not yet written to the clone root's checkpoint, only while the root is still this
+     * clone's (its physical directory and marker) and the checkpoint is a private regular file.
+     */
+    private flush(): boolean {
+        if (!this.pending.length) return true;
+        const path = resolve(this.editor.root, CHECKPOINT);
         try {
-            writeFileSync(next, JSON.stringify({ observations: this.observations }), { mode: 0o600 });
-            renameSync(next, path);
+            if (!isRecordedRoot(this.editor)) throw new Error('the clone root is no longer the recorded clone');
+            const stat = lstatSync(path, { throwIfNoEntry: false });
+            if (stat && (!stat.isFile() || stat.nlink !== 1)) throw new Error('the checkpoint is not a private regular file');
+            appendFileSync(path, this.pending.map(line => `${line}\n`).join(''), { mode: 0o600 });
+            this.pending = [];
             return true;
         } catch (error) {
-            this.reasons.push(`the linked programs could not be checkpointed (${String(error).slice(0, 120)})`);
+            // One reason for the cause; `failedScans` counts the repeats.
+            if (!this.checkpointFailed) this.reasons.push(`the linked programs could not be checkpointed (${String(error).slice(0, 120)})`);
+            this.checkpointFailed = true;
             return false;
         }
     }
@@ -254,14 +280,16 @@ export class EditorHookWatch {
         const reasons = [...this.reasons];
         if (this.window === 'partial') reasons.push('the watch began after the editor launched, so a hook program could have run unseen');
         if (this.failedScans) reasons.push(`${this.failedScans} of ${this.scans} scans could not be read`);
-        if (this.unrecognized.size) reasons.push(`${this.unrecognized.size} process(es) no committed hook program explains worked in the clone after the editor returned`);
+        const linked = new Set(this.observations.map(seen => instanceOf({ pid: seen.pid, start: seen.processStart })));
+        const unrecognized = [...this.sightings].filter(key => !linked.has(key)).length;
+        if (unrecognized) reasons.push(`${unrecognized} process(es) no committed hook program explains worked in the clone after the editor returned`);
         if (!settled) reasons.push(`not settled within ${Math.round(this.timing.deadline / 1000)} seconds of the editor's return: ${this.holdersAtEnd} process(es) worked in the clone and ${this.live.size} hook program(s) still ran`);
         const outcome = !settled ? 'timed-out' : reasons.length ? 'inconclusive' : this.observations.length ? 'completed' : 'not-observed';
         return {
             outcome, settled, window: this.window,
             payloads: this.payloads.map(({ hook, sha256, unreadable }) => ({ hook, sha256, ...(unreadable ? { unreadable } : {}) })),
             observations: this.observations.map(seen => ({ ...seen })),
-            scans: this.scans, failedScans: this.failedScans, unrecognizedHolders: this.unrecognized.size, holdersAtEnd: this.holdersAtEnd,
+            scans: this.scans, failedScans: this.failedScans, unrecognizedHolders: unrecognized, holdersAtEnd: this.holdersAtEnd,
             startedAt: this.startedAt, returnedAt: (this.returnedAt ?? this.timing.now()).toISOString(), endedAt: this.timing.now().toISOString(), reasons,
         };
     }
@@ -286,27 +314,47 @@ export function takeWatch(store: Store, editor: Pick<MaintenanceEditorClone, 'id
 }
 
 /**
- * The programs the watch checkpointed in the clone root, or none when it wrote nothing. A checkpoint that is not a
- * private regular file of the expected shape is refused, so recovery never proceeds on unreadable liveness evidence.
+ * The programs the watch checkpointed in the clone root: each link, with any end recorded for it. None when the root or
+ * the checkpoint is absent. A root that is no longer this clone's, or a checkpoint that is not a private regular file,
+ * ends without a complete line, or has any line not exactly as the watch writes it, is refused: recovery then holds
+ * the clone rather than proceed on liveness evidence it cannot read.
  */
-export function checkpointedObservations(editor: Pick<MaintenanceEditorClone, 'root'>): MaintenanceEditorHookObservation[] {
-    const path = resolve(editor.root, CHECKPOINT), stat = lstatSync(path, { throwIfNoEntry: false });
+export function checkpointedObservations(editor: Pick<MaintenanceEditorClone, 'root' | 'identity'>): MaintenanceEditorHookObservation[] {
+    if (!lstatSync(editor.root, { throwIfNoEntry: false })) return [];
+    const path = resolve(editor.root, CHECKPOINT);
+    if (!isRecordedRoot(editor)) throw new Error(`The clone root ${editor.root} is no longer the recorded clone, so its liveness checkpoint is not read`);
+    const stat = lstatSync(path, { throwIfNoEntry: false });
     if (!stat) return [];
     if (!stat.isFile() || stat.nlink !== 1 || stat.size > 4 * 1024 * 1024) throw new Error(`The clone's liveness checkpoint ${path} is not a private regular file`);
-    let parsed: unknown;
-    try { parsed = JSON.parse(readFileSync(path, 'utf8')); } catch { throw new Error(`The clone's liveness checkpoint ${path} cannot be read`); }
-    const observations = (parsed as { observations?: unknown } | null)?.observations;
-    const valid = (seen: unknown) => !!seen && typeof seen === 'object' && Number.isSafeInteger((seen as { pid?: unknown }).pid)
-        && typeof (seen as { processStart?: unknown }).processStart === 'string' && ['undefined', 'string'].includes(typeof (seen as { goneBy?: unknown }).goneBy);
-    if (!Array.isArray(observations) || !observations.every(valid)) throw new Error(`The clone's liveness checkpoint ${path} is malformed`);
-    return observations as MaintenanceEditorHookObservation[];
+    const text = readFileSync(path, 'utf8');
+    if (text && !text.endsWith('\n')) throw new Error(`The clone's liveness checkpoint ${path} ends with an incomplete line`);
+    const malformed = () => new Error(`The clone's liveness checkpoint ${path} is malformed`);
+    const byInstance = new Map<string, MaintenanceEditorHookObservation>();
+    for (const line of text.split('\n').filter(Boolean)) {
+        let entry: Record<string, unknown>;
+        try { entry = JSON.parse(line); } catch { throw malformed(); }
+        if (!entry || typeof entry !== 'object' || !isPid(entry.pid) || typeof entry.processStart !== 'string' || !START.test(entry.processStart)) throw malformed();
+        const key = instanceOf({ pid: entry.pid as number, start: entry.processStart });
+        if (entry.event === 'linked') {
+            const { event: _event, ...seen } = entry;
+            if (typeof seen.hook !== 'string' || typeof seen.payloadSha256 !== 'string' || !isPid(seen.pgid) || typeof seen.argsSha256 !== 'string'
+                || !isTime(seen.firstSeen) || !isTime(seen.lastSeen) || seen.goneBy !== undefined || (seen.ambiguous !== undefined && seen.ambiguous !== true)) throw malformed();
+            byInstance.set(key, { ...(seen as unknown as MaintenanceEditorHookObservation), ...(byInstance.get(key)?.goneBy ? { goneBy: byInstance.get(key)!.goneBy } : {}) });
+        } else if (entry.event === 'ended') {
+            if (!isTime(entry.goneBy) || Object.keys(entry).length !== 4) throw malformed();
+            const known = byInstance.get(key);
+            byInstance.set(key, known ? { ...known, goneBy: entry.goneBy as string }
+                : { hook: '', payloadSha256: '', pid: entry.pid as number, pgid: entry.pid as number, processStart: entry.processStart, argsSha256: '', firstSeen: '', lastSeen: '', goneBy: entry.goneBy as string });
+        } else throw malformed();
+    }
+    return [...byInstance.values()];
 }
 
 /**
  * The programs this clone's checkpoint and saved settlements saw running and never saw end: each process instance
  * once, as last recorded. An instance any record saw end is not followed again: an ended process does not return.
  */
-export function unresolvedObservations(editor: Pick<MaintenanceEditorClone, 'root' | 'settlements'>): MaintenanceEditorHookObservation[] {
+export function unresolvedObservations(editor: Pick<MaintenanceEditorClone, 'root' | 'identity' | 'settlements'>): MaintenanceEditorHookObservation[] {
     const latest = new Map<string, MaintenanceEditorHookObservation>(), ended = new Set<string>();
     for (const seen of [...checkpointedObservations(editor), ...(editor.settlements || []).flatMap(settlement => settlement.observations)]) {
         if (!seen.processStart) continue;

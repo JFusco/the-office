@@ -12,7 +12,7 @@ import { MaintenanceStop } from '../../../../server/maintenance/publication/main
 import { HUSKY_RUNNER, huskyDispatchersDigest } from '../../../../server/maintenance/publication/editor-hooks';
 import { EditorHookWatch } from '../../../../server/maintenance/publication/editor-settlement';
 import { detachedHook, sleeper } from './support/detached-hook';
-import type { MaintenancePublicationCandidate } from '../../../../src/shared';
+import type { MaintenanceEditorSettlement, MaintenancePublicationCandidate } from '../../../../src/shared';
 
 const cleanup: (() => void)[] = [];
 afterEach(() => { cleanup.splice(0).forEach(fn => fn()); vi.unstubAllEnvs(); });
@@ -746,10 +746,10 @@ test('recovery keeps a clone while a program an earlier settlement saw running i
     expect(writes).toEqual([]);
 });
 
-/** The kernel argument record `perl` prints for a process. */
+/** The argument record the helper prints for a process: argc, the executable, the arguments, nothing more. */
 const argumentRecord = (executable: string, argv: string[]) => {
     const argc = Buffer.alloc(4); argc.writeInt32LE(argv.length);
-    return Buffer.concat([argc, Buffer.from(`${executable}\0\0`), ...argv.map(arg => Buffer.from(`${arg}\0`))]).toString('hex');
+    return Buffer.concat([argc, Buffer.from(`${executable}\0`), ...argv.map(arg => Buffer.from(`${arg}\0`))]).toString('hex');
 };
 
 test('a program the launch watch linked is followed by recovery from its checkpoint, before any settlement was saved', async () => {
@@ -771,8 +771,11 @@ test('a program the launch watch linked is followed by recovery from its checkpo
     }) as typeof command;
     const watch = new EditorHookWatch(host, editor, { interval: 2, settleInterval: 2, deadline: 50 });
     await watch.start();
-    for (let tries = 0; tries < 400 && !existsSync(resolve(editor.root, 'office-editor-watch.json')); tries++) await new Promise(done => setTimeout(done, 5));
-    const head = editorCommit(editor.worktree);
+    for (let tries = 0; tries < 400 && !existsSync(resolve(editor.root, 'office-editor-watch.log')); tries++) await new Promise(done => setTimeout(done, 5));
+    // The editor's commit, made with hooks off here: the synthetic process 4242 stands for its detached program.
+    writeFileSync(resolve(editor.worktree, 'x.md'), 'restored x\n');
+    git(editor.worktree, 'add', 'x.md'); git(editor.worktree, '-c', 'core.hooksPath=/dev/null', '-c', 'user.name=Editor', '-c', 'user.email=editor@example.invalid', 'commit', '-q', '-m', 'fix: restore x');
+    const head = git(editor.worktree, 'rev-parse', 'HEAD');
     // The service dies here: the editor result is saved, no settlement ever was. The program moves out of the clone.
     expect(editor.settlements).toBeUndefined();
     where = '/elsewhere';
@@ -786,4 +789,44 @@ test('a program the launch watch linked is followed by recovery from its checkpo
         expect(await settleEditorHandbacks(f.store, run, host, current)).toEqual([]);
         expect(f.progress.editor).toMatchObject({ imported: head });
     } finally { watch.returned(); await watch.settle(); }
+});
+
+test('a failed first handback save leaves no position, settlement or intent; a failed resumed save keeps its earlier intent resumable', async () => {
+    const settlement: MaintenanceEditorSettlement = { outcome: 'not-observed', settled: true, window: 'whole', payloads: [], observations: [], scans: 2, failedScans: 0, unrecognizedHolders: 0, holdersAtEnd: 0,
+        startedAt: '', returnedAt: '', endedAt: '', reasons: [] };
+    const failingOnce = (store: Store) => { const save = store.save.bind(store); let fail = true; store.save = () => { if (fail) { fail = false; throw new Error('disk full'); } save(); }; };
+    // The base path: its first save is the intent.
+    const f = fixture({ onDisk: true });
+    await prepareEditorClone(f.store, command, f.progress, current, f.parent, HOME);
+    const head = editorCommit(f.progress.editor!.worktree);
+    const run = { id: 'run-1', steps: [], publication: { version: 1, candidates: [f.progress], evidence: [] } } as any;
+    f.store.state.maintenance = { runs: [run], lastDaily: '', lastWeekly: '', ledger: '' };
+    f.store.save();
+    failingOnce(f.store);
+    await expect(importEditorHead(f.store, command, f.progress, head, current, { settlement: { ...settlement }, accept: () => { f.progress.proposalStep = 0; } })).rejects.toThrow(/disk full/);
+    f.store.save(); // an ordinary save, as any other work would make
+    const saved = (f.reopen().state.maintenance!.runs[0] as any).publication.candidates[0];
+    expect(saved.proposalStep).toBeUndefined();
+    expect(saved.editor.settlements).toBeUndefined();
+    expect(saved.editor.importing).toBeUndefined();
+    expect(saved.editor.imported).toBeUndefined();
+    // The resumed path: an earlier attempt saved the intent and moved the branch; its first save now is `imported`.
+    const g = fixture({ onDisk: true });
+    await prepareEditorClone(g.store, command, g.progress, current, g.parent, HOME);
+    const tip = editorCommit(g.progress.editor!.worktree);
+    await expect(importEditorHead(g.store, command, g.progress, tip, lostAt(5))).rejects.toThrow(/authority changed/);
+    expect(g.progress.editor).toMatchObject({ importing: tip });
+    const resumed = { id: 'run-2', steps: [], publication: { version: 1, candidates: [g.progress], evidence: [] } } as any;
+    g.store.state.maintenance = { runs: [resumed], lastDaily: '', lastWeekly: '', ledger: '' };
+    g.store.save();
+    failingOnce(g.store);
+    await expect(importEditorHead(g.store, command, g.progress, tip, current, { settlement: { ...settlement }, accept: () => { g.progress.proposalStep = 0; } })).rejects.toThrow(/disk full/);
+    g.store.save();
+    const kept = (g.reopen().state.maintenance!.runs[0] as any).publication.candidates[0];
+    expect(kept.proposalStep).toBeUndefined();
+    expect(kept.editor.settlements).toBeUndefined();
+    expect(kept.editor).toMatchObject({ importing: tip });
+    expect(kept.editor.imported).toBeUndefined();
+    // And it still resumes.
+    await expect(importEditorHead(g.store, command, g.progress, tip, current)).resolves.toBe(tip);
 });
