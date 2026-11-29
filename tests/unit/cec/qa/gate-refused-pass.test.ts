@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterEach, expect, test } from 'vitest';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -7,10 +8,14 @@ import { JiraOperations } from '../../../../server/cec/jira-operations';
 import { Store } from '../../../../server/store/store';
 import { projectById } from '../../../../server/office/projects';
 import { GATE_REFUSED, gateRefusedPass } from '../../../../server/cec/qa/gate-refused-pass';
+import { attemptKnowledge } from '../../../../server/cec/attempt-knowledge';
+import { digest } from '../../../../server/knowledge/digest';
+import { prepareExposure, dispatchExposure } from '../../../../server/knowledge/lesson-exposure';
+import { lessonCitation } from '../../../../server/knowledge/outcomes/citation';
 import { saveQAReport } from '../../../../server/qa/save-report';
 import { fakeJira } from '../parking/fake-jira';
 import { ticket } from '../parking/fixtures';
-import type { StageResult, Ticket, WorkApproach } from '../../../../src/shared';
+import type { StageResult, Ticket, WorkApproach, WorkTime } from '../../../../src/shared';
 
 const roots: string[] = [], stores: Store[] = [];
 afterEach(() => { stores.splice(0).forEach(store => store.close()); roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true })); });
@@ -83,4 +88,43 @@ test('the runner accepts the saved pass without a PM transition or a QA worker a
     expect(jira.calls.filter(args => args[2] === 'comment' && args[3] === 'create')).toHaveLength(1);
     expect(live.stage).not.toBe('retest');
     expect(live.activity).not.toBe('blocked');
+});
+
+test.each(['gate-refused', 'unrecorded'])('accepts the exact saved citation from a %s CEC result without another worker', async recovery => {
+    const { store, t } = refused(), jira = fakeJira({ 'CEC-900': { status: 'QA' } });
+    const ref = { scope: 'project', id: 'retest-evidence', revision: 2 } as const;
+    const knowledgeCitations = [{ reference: lessonCitation(ref), reason: 'Compared the named QA evidence against both cases.' }];
+    const blocked = { ...t.results.retest!, knowledgeCitations };
+    const native = { ...blocked, outcome: 'passed', blocker: '' } as const;
+    const attemptId = store.begin(t, 'retest');
+    const id = randomUUID(), dir = resolve(store.dataRoot, 'sessions', id);
+    mkdirSync(dir, { recursive: true });
+    const subject = { kind: 'ticket', id: t.runId } as const;
+    prepareExposure(store, dir, id, 'retest', { text: 'Retest guidance', selected: [ref], eligible: [ref], omitted: [] }, subject);
+    dispatchExposure(store, id);
+    const session = randomUUID(), at = store.clock.now().toISOString();
+    store.state.workLog = [{ id, ticket: t.key, stage: 'retest', role: 'qa', provider: 'codex', sessionId: session,
+        status: 'completed', executionStatus: 'completed', startedAt: at, endedAt: at } as WorkTime];
+    const output = JSON.stringify({ session, provider: 'codex', result: native });
+    writeFileSync(resolve(dir, 'result.json'), output);
+    writeFileSync(resolve(dir, 'assignment.json'), JSON.stringify({ id, stage: 'retest', role: 'qa', claimId: null,
+        work: { projectId: store.project.id }, scope: { repository: store.project.repository } }));
+    writeFileSync(resolve(dir, 'execution-completion.json'), JSON.stringify({ workerId: id, session, provider: 'codex',
+        resultSha256: digest(output) }));
+    const link = { assignmentId: id, resultSha256: digest(JSON.stringify(native)) };
+    const recorded = recovery === 'gate-refused' ? blocked : native;
+    t.results.retest = recovery === 'gate-refused' ? blocked : { ...blocked, commit: 'b'.repeat(40) };
+    store.finish(attemptId, recorded, link);
+    expect(attemptKnowledge(store, t.key, 'retest', recorded)).toEqual(link);
+    expect(attemptKnowledge(store, t.key, 'retest', { ...recorded, summary: 'Different verdict' })).toBeUndefined();
+    expect(store.state.knowledge!.outcomes).toBeUndefined();
+
+    const engine = new Engine(store);
+    engine.jira = new JiraOperations(store, jira.execute);
+    engine.agents.stage = async () => { throw new Error('No worker during saved-result acceptance'); };
+    engine.agents.transition = async () => { throw new Error('No transition during saved-result acceptance'); };
+    await engine.run(t.key);
+    expect(store.ticket(t.key).results.retest?.outcome).toBe('passed');
+    expect(store.state.knowledge!.outcomes).toEqual([expect.objectContaining({ ...link, subject, stage: 'retest', citations: knowledgeCitations })]);
+    expect(store.state.workLog).toHaveLength(1);
 });

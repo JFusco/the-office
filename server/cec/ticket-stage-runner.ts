@@ -2,6 +2,7 @@ import { jiraBinding } from '../office/project-bindings';
 import { REFUSED_RECEIPT, refusedQA, refusedQABlocker } from './qa/refused-result';
 import { captureWorkerKnowledge } from '../knowledge/outcomes/worker-result';
 import { captureLearning } from '../knowledge/learning-events';
+import { attemptKnowledge } from './attempt-knowledge';
 import { unrecordedStageResult } from './unrecorded-result';
 import { GATE_REFUSED, gateRefusedPass } from './qa/gate-refused-pass';
 import { ownReceipts } from './superseded-receipts';
@@ -87,6 +88,8 @@ export async function run(this: Engine, key: string) {
             // A pass the QA gate refused and accepts now is taken as saved, under a new attempt with its own QA comment.
             const refusedPass = unrecorded ? undefined : gateRefusedPass(this.store, t, stage);
             if (refusedPass) this.store.emit('qa-result-reaccepted', `${key}: the saved ${stage} result passes the QA gate that refused it; it is accepted now. No QA run.`, role, key);
+            const retained = unrecorded?.result ?? (refusedPass ? t.results[stage] : undefined);
+            const recoveredKnowledge = retained && attemptKnowledge(this.store, key, stage, retained);
             const attemptId = unrecorded?.attemptId ?? this.store.begin(t, stage);
             const transition = (jiraBinding(this.store.project).statuses.stages as Partial<Record<Stage, string>>)[stage];
             // Sam's assessment of a revised approach after the repair budget ran out is not a code review of a candidate:
@@ -138,7 +141,7 @@ export async function run(this: Engine, key: string) {
                 break;
             }
             const subject = { kind: 'ticket', id: t.runId } as const;
-            const workerKnowledge = captureWorkerKnowledge(this.store, subject, key, stage, role, beforeWorkers, result);
+            const workerKnowledge = captureWorkerKnowledge(this.store, subject, key, stage, role, beforeWorkers, result, recoveredKnowledge);
             // No later stage performed the replaced implementation run's action; a restated receipt must not gate that stage's result.
             result.receipts = ownReceipts(t, result.receipts);
             if (QA_STAGES.includes(stage) && result.outcome !== 'reroute') {
@@ -162,7 +165,7 @@ export async function run(this: Engine, key: string) {
                 }
             }
             const learn = (boundary = false, accepted = true) => captureLearning(this.store, subject, key, stage, attemptId, result, result.summary, 'work', boundary, accepted ? workerKnowledge : undefined);
-            this.store.finish(attemptId, result);
+            this.store.finish(attemptId, result, workerKnowledge && { assignmentId: workerKnowledge.assignmentId, resultSha256: workerKnowledge.resultSha256 });
             if (result.outcome === 'reroute') {
                 if ((t.routeChanges = (t.routeChanges || 0) + 1) > 3)
                     throw new Error('Team approach remains unsettled after three route changes; preserve the discussion before continuing');

@@ -1,5 +1,6 @@
 import { stoppedBaseStageProof } from '../recovery/stopped-base-validation';
 import { officeQAEvidenceGap } from '../../qa/report-evidence';
+import type { WorkerKnowledgeLink } from '../../../src/contracts/knowledge-outcomes';
 import { captureWorkerKnowledge } from '../../knowledge/outcomes/worker-result';
 import { captureLearning } from '../../knowledge/learning-events';
 import { acceptFeatureReview } from '../../features/stage-acceptance';
@@ -51,7 +52,7 @@ export interface StageContext { officeQA?: boolean; job: TicketJob; result: Stag
     /** The checkout an ordinary opted-in implement writer started from (`publication/return-marked-candidate.ts`). */
     writerCheckout?: WriterCheckout;
     /** Set for the implement result the harness derived from a verified release-marker correction. */
-    markerCorrection?: CorrectionAcceptance }
+    markerCorrection?: CorrectionAcceptance; recoveredKnowledge?: WorkerKnowledgeLink }
 /** Validates and applies one stage result: identity fences, proofs, parking, repairs, gates and the next stage. */
 export async function acceptStageResult(this: GitHubDelivery, context: StageContext): Promise<void> {
     const { job, result, project, root, issue, role, continuation, reviewStart, inputSha256, beforeWorkers, candidateAtStart, technicalPhase } = context;
@@ -63,7 +64,7 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
     }
     // A [skip release] package change is returned to its developer before any success write (#617).
     if (await returnMarkedCandidate(this, context)) return;
-    const workerKnowledge = captureWorkerKnowledge(this.store, subject, job.key, originalStage, role, beforeWorkers, result);
+    const workerKnowledge = captureWorkerKnowledge(this.store, subject, job.key, originalStage, role, beforeWorkers, result, context.recoveredKnowledge);
     const learn = (boundary = false) => captureLearning(this.store, subject, job.key, originalStage, String(job.steps.length), result, result.summary, 'work', boundary, workerKnowledge);
     acceptFeatureReview(this.store, job, result, job.stage, beforeWorkers);
     let nativeProof: { workerId?: string; nativeResultSha256?: string } = {};
@@ -102,7 +103,12 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
     }
     if (job.stage === 'validate' && (context.officeQA || result.qa) && result.outcome === 'passed') {
         const gap = officeQAEvidenceGap(withoutReviewAdvisories(this.store, job, result), { key: job.key, head: job.head, stage: 'github-validate', approach: job.approach }, root);
-        if (gap) { job.steps.push({ ...nativeProof, stage: job.stage, result }); job.qaGateRefusal = { step: job.steps.length - 1, inputSha256, at: this.store.clock.now().toISOString() }; throw new Error(gap); }
+        if (gap) {
+            job.steps.push({ ...nativeProof, stage: job.stage, result });
+            job.qaGateRefusal = { step: job.steps.length - 1, inputSha256, at: this.store.clock.now().toISOString(),
+                workerKnowledge: workerKnowledge && { assignmentId: workerKnowledge.assignmentId, resultSha256: workerKnowledge.resultSha256 } };
+            throw new Error(gap);
+        }
     }
     // A correction's retained approach is applied in its acceptance transaction.
     if (result.approach && !context.markerCorrection) {

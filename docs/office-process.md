@@ -1184,8 +1184,10 @@ improvement. Delivery results use the `knowledgeCitations` array for exact
 references from supplied lessons or recorded excerpts and a brief explanation of
 the concrete action each informed. An empty array is valid. Activity counts one
 citation event per assignment only when the harness accepts a passing stage,
-using the original completed worker result before harness additions. Assignment
-detail shows the accepted references and explanations.
+using the original completed worker result before harness additions. A Codex
+result completed from its checkpoint retains the exact checkpoint digest.
+Re-accepted QA and recovered CEC attempts retain the original worker link.
+Assignment detail shows the accepted references and explanations.
 Feedback/curation is asynchronous and does not gate a completed delivery. External
 Brain content stays read-only. A lesson proposal is not an accepted lesson or a
 global rule. Repeated mechanical defects belong in code and behavioral tests.
