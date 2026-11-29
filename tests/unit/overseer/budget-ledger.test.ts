@@ -117,8 +117,6 @@ test('two processes reserving at once against room for one: one is admitted, the
     ceiling(paths, 3_000_000);
     expect(readStanding(paths, at())).toMatchObject({ standing: { available: 3_000_000 } });
     admitDeployment(paths, 'create-the-ledger', clock(at()));
-    const holder = new DatabaseSync(paths.budgetDb);
-    holder.exec('BEGIN IMMEDIATE');
     const start = (n: number) => {
         const proc = spawn(process.execPath, ['--import', 'tsx', child, 'admit', paths.root, JSON.stringify(ask('triage', 1, incidentId(n)))], { stdio: ['ignore', 'pipe', 'inherit'] });
         let out = '';
@@ -126,11 +124,18 @@ test('two processes reserving at once against room for one: one is admitted, the
         const result = new Promise<unknown>(done => proc.on('close', () => done(JSON.parse(out.split('\n').filter(Boolean).at(-1)!))));
         return { ready, result };
     };
-    const a = start(1), b = start(2);
-    await Promise.all([a.ready, b.ready]);
-    await new Promise(done => setTimeout(done, 500));
-    holder.exec('COMMIT');
-    holder.close();
+    let a, b;
+    const holder = new DatabaseSync(paths.budgetDb);
+    try {
+        holder.exec('BEGIN IMMEDIATE');
+        a = start(1);
+        b = start(2);
+        await Promise.all([a.ready, b.ready]);
+        await new Promise(done => setTimeout(done, 500));
+    } finally {
+        // Closing rolls back the empty transaction without needing an exclusive lock.
+        holder.close();
+    }
     const results = await Promise.all([a.result, b.result]) as { admitted?: boolean; code?: string }[];
     expect(results.filter(result => result.admitted).length).toBe(1);
     expect(results.filter(result => result.admitted === false).map(result => result.code)).toEqual(['ceiling']);
