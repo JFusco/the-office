@@ -53,3 +53,12 @@ test('a verified incident accepts nothing but its recurrence; a recurred one can
     for (const event of ['fix-bound', 'fix-deployed', 'fix-withdrawn', 'incident-verified', 'incident-recurred', 'dismissal-invalidated'] as const)
         expect(() => nextState('recurred', event), event).toThrow(/An incident that is recurred cannot record/);
 });
+
+test('a stale-state settlement houses keeping from observed, triaged or recurred, and only its lapse returns a housekept incident to observed', () => {
+    for (const state of STATES) {
+        if (['observed', 'triaged', 'recurred'].includes(state)) expect(nextState(state, 'stale-state-settled')).toBe('housekept');
+        else expect(() => nextState(state, 'stale-state-settled')).toThrow(`An incident that is ${state} cannot record stale-state-settled; it must be observed or triaged or recurred`);
+        if (state === 'housekept') expect(nextState(state, 'housekeeping-lapsed')).toBe('observed');
+        else expect(() => nextState(state, 'housekeeping-lapsed')).toThrow(/must be housekept/);
+    }
+});

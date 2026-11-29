@@ -29,15 +29,16 @@ function shared(subjects: readonly IncidentSubjectRecord[]): ExpectedWait | null
 /** A source that could not be seen for a project, as `project/source`; `project/*` is every source of it. */
 export const frozenKey = (projectId: string, source: IncidentSource | '*') => `${projectId}/${source}`;
 
-const sourceHidden = (frozen: ReadonlySet<string>, projectId: string, source: IncidentSource) =>
+export const sourceHidden = (frozen: ReadonlySet<string>, projectId: string, source: IncidentSource) =>
     frozen.has(frozenKey(projectId, source)) || frozen.has(frozenKey(projectId, '*'));
 
-/** Full keys the planner keeps when an outage prevents a fresh observation. */
-export function retainedSubjectKeys(current: readonly Incident[], frozen: ReadonlySet<string>): Set<string> {
+/** Open subjects kept during an outage, plus any cleared subjects a caller still needs to verify. */
+export function retainedSubjectKeys(current: readonly Incident[], frozen: ReadonlySet<string>, verifyCleared?: ReadonlySet<string>): Set<string> {
     const retained = new Set<string>();
     for (const incident of current) for (const subject of incident.subjects) {
-        if (subject.status !== 'open') continue;
-        const key = subjectKey(subject), hidden = (source: IncidentSource) => sourceHidden(frozen, subject.projectId, source);
+        const key = subjectKey(subject);
+        if (subject.status !== 'open' && !verifyCleared?.has(key)) continue;
+        const hidden = (source: IncidentSource) => sourceHidden(frozen, subject.projectId, source);
         if (frozen.has(key) || hidden(incident.cause.source) || hasHiddenSources(subject, hidden)) retained.add(key);
     }
     return retained;

@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'vitest';
-import { enqueueHistoryRetirement, historicalRecordDigest, retireIncompleteHistory } from '../../../server/operations/retire-history';
+import { checkHistoryRetirement, enqueueHistoryRetirement, historicalRecordDigest, retireHistoryForIncident, retireIncompleteHistory } from '../../../server/operations/retire-history';
 import { investigationFixture } from '../it/investigations/fixture';
 import { syncInvestigations } from '../../../server/it/investigations/ledger';
 import { investigationFollowUps } from '../../../server/it/investigations/follow-ups';
@@ -95,4 +95,29 @@ test('the retirement request is journaled as an admission once; the repeated int
     const request = f.enqueue();
     expect(f.enqueue().id).toBe(request.id);
     expect(admissionsSince(f.store.db, before).map(row => [row.kind, row.ref])).toEqual([['request', request.id]]);
+});
+
+test("the Overseer's retirement names itself and the incident; Joe's keeps his request ID and wording", () => {
+    const f = fixture(), actor = { kind: 'overseer' as const, incident: 'inc-0000000000000001', event: 'inc-settlement:00000000-0000-4000-8000-000000000001', settlement: 'a'.repeat(64) };
+    const intent = { acceptIncompleteHistory: true as const, reason: 'Retired as incomplete history by the Overseer for incident inc-0000000000000001: stale.', targets: [f.intent().targets[0]] };
+    expect(checkHistoryRetirement(f.store, intent, () => false)).toEqual(intent);
+    retireHistoryForIncident(f.store, intent, actor, () => false);
+    expect(f.run.retirement).toMatchObject({ kind: 'incomplete-history', recordSha256: intent.targets[0].sha256, actor });
+    expect(f.run.retirement).not.toHaveProperty('requestId');
+    expect(f.store.replay(0).at(-1)?.message).toBe('1 historical records retired by the Overseer for incident inc-0000000000000001. Original failures and counters remain; no success, cause or maintenance completion is claimed.');
+    expect(() => retireHistoryForIncident(f.store, intent, actor, () => false)).toThrow('already exists');
+    const request = enqueueHistoryRetirement(f.store, { ...f.intent(), targets: [f.intent().targets[1]] }, () => false); request.status = 'working';
+    retireIncompleteHistory(f.store, request, () => false);
+    expect(f.entry.retirement).toMatchObject({ requestId: request.id });
+    expect(f.entry.retirement).not.toHaveProperty('actor');
+    expect(f.store.replay(0).at(-1)?.message).toContain('retired by Joe');
+});
+
+test("an invalid intent or Joe's queued retirement of the same record is refused before anything is written", () => {
+    const f = fixture(), actor = { kind: 'overseer' as const, incident: 'inc-0000000000000001', event: 'inc-settlement:00000000-0000-4000-8000-000000000001', settlement: 'a'.repeat(64) };
+    expect(() => checkHistoryRetirement(f.store, { ...f.intent(), reason: 'short' }, () => false)).toThrow();
+    expect(() => checkHistoryRetirement(f.store, { ...f.intent(), acceptIncompleteHistory: false }, () => false)).toThrow();
+    f.enqueue();
+    expect(() => retireHistoryForIncident(f.store, f.intent(), actor, () => false)).toThrow("Joe's own retirement of this record is already queued");
+    expect(f.run.retirement).toBeUndefined();
 });

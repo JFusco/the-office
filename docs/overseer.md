@@ -17,6 +17,9 @@ journals outages in its own folder and forwards them to the incident ledger, and
 it is running, paused or stopped. It calls no model; its only writes to the Office are those
 reports. See [Runner](#runner), [Forwarding and reports](#forwarding-and-reports) and
 [Launcher](#launcher).
+Stale-state settlement (phase 8) ships disabled. It is the Office route by which the Overseer could
+close a stale alert source under one of three existing local operations. Its gate is closed and no
+runner pass calls it; see [Settling stale state](#settling-stale-state).
 The process rules are in the Office process, under
 [Deployment](office-process.md#deployment), [Incident ledger](office-process.md#incident-ledger)
 and [Overseer runner](office-process.md#overseer-runner).
@@ -241,9 +244,10 @@ investigation and not dismissed, the third one incident with its event history.
 | `expected` | The kind of wait when the stop is one the Office already understands (`hold`, `decision`, `merge-approval`, `prerequisite`, `pause`, `authentication`, `provider-wait`, `retry`, `uncertain-effect`, `question`). Each subject has its own; the incident's is the one every open subject shares, or `null`. |
 | `research` | Whether the incident may be investigated now, and why: no explanation, or an expected wait that came back after two resumes, holds three subjects or two projects, or stood 24 hours. Withdrawn as soon as none of those holds. |
 | `subjects` | Each affected piece of work: project, kind, ID, stage, saved stop, the run that last worked it, candidate head, whether a write is unsettled, `open` or `cleared`, and its episodes. Every return after a clear is one episode. |
-| `state` | `observed` until a repair starts, then `fixing`, then `shipped` once a bound fix is on `main`, then `deployed` once the Office finds that fix in the release it runs. It returns to `shipped` if the running release is confirmed to lack the fix or its identity is unknown. `dismissed` while a false-positive verdict stands; back to `observed` when it lapses. `verified` once its resumes show the fix worked, and `recurred` when the ledger sees the cause stop work again (see When an incident is verified or has recurred). The remaining states are set by later phases. |
+| `state` | `observed` until a repair starts, then `fixing`, then `shipped` once a bound fix is on `main`, then `deployed` once the Office finds that fix in the release it runs. It returns to `shipped` if the running release is confirmed to lack the fix or its identity is unknown. `dismissed` while a false-positive verdict stands; back to `observed` when it lapses. `housekept` once a stale-state settlement settled its alert sources (disabled in this release; see Settling stale state), back to `observed` when that lapses. `verified` once its resumes show the fix worked, and `recurred` when the ledger sees the cause stop work again (see When an incident is verified or has recurred). The remaining states are set by later phases. |
 | `repair`, `fixes` | The repair issue and the subjects it is for; every fix bound so far, with what it declares per subject. A fix found in the running release carries `deployed`: the release commit, its hash, the deployment that activated it and when. The first recorded judgment adds `outcomes` to the fix, with one entry per subject judged so far. The field is absent while all admitted resumes for the fix are pending. See [What became of a resume](#what-became-of-a-resume). |
 | `dismissals` | Every false-positive verdict recorded: its reason, the evidence packet and source files it was tied to, the subjects it covered, and `lapsed` with the reason once it no longer holds. |
+| `settlements` | Every stale-state settlement recorded: the event, the revision and packet it was proposed on, its basis and reason, each covered subject with its mapping and exact records, and `lapsed` with the reason once it no longer holds. Absent until one is recorded, which this release does not do. |
 
 ### Binding a fix you made by hand
 
@@ -386,6 +390,137 @@ cited file changes or disappears in the running release, when another piece of w
 same cause, or when covered work stops again or stands differently. The incident's `dismissals`
 keep the lapsed verdict and say why. A file you did not cite can change freely, so cite every file
 the verdict depends on.
+
+### Settling stale state
+
+**Live settlement is disabled.** Both routes below answer `403` in this release, before they read
+anything: the body, the release, a project or the ledger. No runner pass calls the stage that would
+use them, and no live timer runs the lapse check. The gate is `staleStateSettlementGate` in
+`server/incidents/settlement/gate.ts`. Its type fixes it closed, and no request, environment
+variable or configuration opens it. Opening it needs Joe's separate go-ahead. What follows is the
+contract, tested on synthetic records only.
+
+An incident is stale when its work is not stopped by a defect: a later, verified record already
+made the alert moot, and nothing settled it. Settling it changes no code and repairs nothing. The
+Office closes the alert's source under one of three local operations it already has, and the
+incident becomes `housekept`.
+
+**How it would run.**
+
+1. Both triage opinions call the incident `stale-state` and agree (see
+   [Triage and corroboration](#triage-and-corroboration)).
+2. The runner reads what the Office would settle, then turns that reading and the two opinions
+   into one proposal (`server/overseer/stages/stale-state.ts`).
+3. The runner sends the proposal back. The Office checks it against its own stores and settles.
+
+The stage re-runs the real corroborator over the same request, so the reason, the covered stops, the
+input identity and the two launches all come from one call pair. An unresolved authority
+prerequisite, a protected wait behind a displayed one, or a valid `real-block` prevents a
+proposal.
+
+**Reading what the Office would settle.**
+
+```bash
+curl -s http://127.0.0.1:4318/api/incidents/inc-0123456789abcdef/settlement
+```
+
+The Office first observes every project afresh, the way a sync would, and records nothing. The
+reading stops short with a reason when:
+
+- a project could not be read;
+- a source of the incident is frozen;
+- the fresh observation would change the incident: a new stop of the cause in any project, a new
+  episode or a changed standing.
+
+Otherwise, for each open subject, in key order, it returns the mapping and the exact records it would
+accept now, or why the subject cannot be settled.
+
+**The three mappings.** Nothing else is settled.
+
+| Subject | Mapping | Exact records | What changes |
+|---|---|---|---|
+| `slack-delivery`, a standalone one that only the delivery source reports | `supersede-slack-delivery` | Every uncertain delivery of the request, each with the one confirmed delivery created strictly after it whose human request to Morgan names it in `slackReplacement.originalDeliveryId`. The existing proof also accepts the pair: same recipient, target type, workspace and linked work, a verified receipt, in time. Each record is bound by fingerprint, request and context digest. | A supersession on each original, which stays `uncertain`, and the resolution of the Slack investigations bound to that exact delivery. |
+| `conversation` | `reconcile-conversation` | The failed human message; its one later answered retry anywhere in the Office (same recipient, same ticket or none, carrying its words, standing for no other failure); and that retry's one answered reply, with every receipt verified and certain. Each is bound by digest. | A resolution on the original naming the retry; both messages stay. |
+| `maintenance`, `investigation` | `retire-incomplete-history` | The subject's own record by its digest, with the `incomplete-history` disposition, only when `server/operations/retire-history.ts` accepts it. | A retirement disposition. Status, failures, attempts, counters and checkpoints stay. |
+
+A shared ticket or pull request is not a Slack binding. Without the explicit `slackReplacement`, or
+with a wrong or a second binding, the delivery is left alone. A notice or failed conversation that
+absorbs the delivery is a different subject and is not settled this way.
+
+**Receipts.** Every settled record carries `actor: { kind: 'overseer', incident, event, settlement }`.
+`settlement` is the SHA-256 of the route incident and the whole proposal. A retirement's reason and
+the project's event text name the Overseer and the incident, never Joe. Retirements Joe queued keep
+his request ID and wording, and the health panel credits him only for those.
+
+**Left untouched.** A subject is refused, and so is the incident, when any of these holds:
+
+- a fresh observation does not report it;
+- its kind is not one of the four above, such as a notice, a checkpoint or a delivery job;
+- its project is not configured, or is paused or draining;
+- what each source said is unknown or carried;
+- a source reports an explained wait (a hold, a decision, a merge approval, a prerequisite, a pause,
+  missing authentication, a question, a planned retry, a provider wait). The one exception is the
+  uncertain delivery of a standalone Slack subject.
+- an unsettled write or claim stands that no mapping settles, including one on the Slack replacement's own request;
+- an IT investigation of the Slack delivery is being worked;
+- its ticket is held;
+- the conversation has an unanswered question or a stopped IT read-back;
+- its records are missing, ambiguous or already settled, by an operator or by another event;
+- Joe's retirement of the record is already queued;
+- retire-history refuses it;
+- for a run, an independent stopped checkpoint that the retirement would hide.
+
+**Settling.** Shipped closed. The runner posts the proposal:
+
+```bash
+curl -s -X POST http://127.0.0.1:4318/api/incidents/inc-0123456789abcdef/settlement -H 'Content-Type: application/json' -d @settlement.json
+```
+
+The proposal carries:
+
+- an `inc-settlement:<uuid>` event ID, which only this route can write;
+- the incident revision it read;
+- the packet digest;
+- a reason, of which only the first line is kept, as with a dismissal;
+- its basis: the frozen input's identity, both launches and the verified release, kept as evidence;
+- for every open subject, its key, stop digest, mapping and records.
+
+The Office refuses a first send, and changes nothing, when any of these holds:
+
+- the revision, packet or release is not the current one;
+- the incident is not eligible for research;
+- the proposal does not cover exactly the open subjects as they stand;
+- any record differs from what the Office would settle now.
+
+It checks every subject before it writes any. Then, one project at a time and in one transaction, it
+reads that project's whole admission again before the first write: the incident as the ledger holds
+it now, a fresh observation, the project's state, every source's part and the mapping's guards. It
+writes the records through the source's own entry point and reads them back. After the last commit it
+reads every mapping back and observes every project again with the same completeness checks: no
+project unread or missing, no frozen source. Only when every covered source has cleared and no new
+stop of the cause appeared does it record `stale-state-settled` and move the incident to `housekept`.
+
+**When a settlement stops partway.** The receipts on the committed records show what was written.
+While they are unfinished, another event for the incident is refused. The same proposal sent again
+reads those proofs back, checks every remaining record before writing any, and finishes. If a
+committed proof no longer holds, a remaining record changed, an operator chose otherwise or a new
+stop appeared, the answer is `409` with `partial`, naming the committed and the refused subjects.
+The commits stand and nothing more is written. An event already recorded only replays.
+
+**What housekept means.** The incident's alert sources were settled under these contracts. It is not
+a repaired defect and carries no fix. Its subjects clear at the next observation. In synthetic
+observation with the gate open, the settlement lapses, and the incident returns to `observed` with
+`housekeeping-lapsed`, on any of these:
+
+- another stop of the cause;
+- a covered subject that stops again or stands differently;
+- a fresh sighting that a covered alert still stands, for example after the explicit Slack binding
+  is removed;
+- the reply behind an Overseer conversation resolution turning uncertain.
+
+The settled records keep their receipts. After a lapse, a new event with a newly qualifying
+replacement may settle the delivery again, and the earlier proof is kept in its history. A proof
+that still holds is never replaced.
 
 ### Work awaiting a repair
 
@@ -1509,7 +1644,11 @@ timeout settles its reservation but publishes nothing.
    valid `real-block`, even without a peer.
 4. An unresolved authority prerequisite vetoes repair. Two `needs-joe` opinions go to Joe. Two agreeing
    `stale-state` or `false-positive` opinions covering every open subject become that proposal, for the
-   Office's own settlement or dismissal flow.
+   Office's own settlement or dismissal flow. A `stale-state` proposal also needs no unresolved
+   authority prerequisite and no protected wait masked behind a displayed one. Rule 3's protection
+   steps aside for one thing only: a standalone Slack delivery's own uncertainty, when the pair is an
+   agreed `stale-state` and the Office's settlement reading of this packet offers that exact stop a
+   `supersede-slack-delivery`. Any other unsettled source keeps its block.
 5. A multi-source subject showing only a retry may hide a protected wait. Its per-source detail must
    come from the selected incident at the packet's revision. The detail is bound to the stop by
    recomputing `repairSubject(record)`, and both the subject key and the stop digest must match. A

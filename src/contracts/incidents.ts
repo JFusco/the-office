@@ -246,6 +246,30 @@ export interface IncidentDismissal {
     lapsed?: { event: string; reason: string; at: string };
 }
 
+/**
+ * The incident's alert sources settled under one of three existing local contracts (Overseer
+ * phase 8): not a repaired defect. It holds while the covered sources stay settled and no other
+ * stop of the cause appears; once that changes it is kept, marked as lapsed.
+ */
+export interface IncidentSettlement {
+    event: string;
+    /** The revision the proposal was made at; the event itself is recorded at the revision current when it completed. */
+    expectedRevision: number;
+    /** Digest of the evidence packet the proposal was formed on. */
+    packet: string;
+    basis: import('./stale-state').SettlementBasis;
+    /** The proposal's reason as evidence: one line, bounded, credentials removed. */
+    reason: string;
+    /** SHA-256 of the reason exactly as it was sent. */
+    reasonDigest: string;
+    /** SHA-256 of the canonical route incident and whole proposal; every settled record carries it. */
+    settlement: string;
+    /** Every covered subject with its stop digest, mapping and exact records. */
+    subjects: import('./stale-state').SubjectSettlement[];
+    settledAt: string;
+    lapsed?: { event: string; reason: string; at: string };
+}
+
 export interface Incident {
     id: string;
     fingerprint: string;
@@ -264,6 +288,8 @@ export interface Incident {
     fixes?: IncidentFix[];
     /** Every dismissal so far, oldest first; only the last can still stand. */
     dismissals?: IncidentDismissal[];
+    /** Every stale-state settlement so far, oldest first; only the last can still stand. */
+    settlements?: IncidentSettlement[];
     /** The last time the incident was verified: the event, the fix it was for and when. Kept when the cause returns and the incident becomes `recurred`. */
     verified?: { event: string; fix: string; at: string };
 }
@@ -295,9 +321,12 @@ export interface EvidencePacket {
  * `release-identity-unknown`, `dismissal-invalidated`, `repair-wait-expired`, `resume-admitted`,
  * `resume-refused`, `resume-outcome`, `incident-verified` and `incident-recurred` are written by
  * the Office itself. `runner-failure` is a failure the repair runner journaled and forwarded, under
- * its journal ID (server/incidents/record-runner-failure.ts).
+ * its journal ID (server/incidents/record-runner-failure.ts). `stale-state-settled` is written by
+ * the Office's stale-state settlement only (server/incidents/settle-stale-state.ts), under an
+ * `inc-settlement:` ID, and `housekeeping-lapsed` by the Office when that settlement no longer
+ * holds (server/incidents/housekeeping-validity.ts); both ship behind a closed gate.
  */
-export type IncidentEventKind = 'incident-observed' | 'subject-observed' | 'episode-observed' | 'subject-cleared' | 'research-promoted' | 'research-withdrawn' | 'repair-started' | 'fix-bound' | 'fix-deployed' | 'fix-withdrawn' | 'release-identity-unknown' | 'dismissed' | 'dismissal-invalidated' | 'repair-wait-expired' | 'resume-admitted' | 'resume-refused' | 'resume-outcome' | 'incident-verified' | 'incident-recurred' | 'runner-failure';
+export type IncidentEventKind = 'incident-observed' | 'subject-observed' | 'episode-observed' | 'subject-cleared' | 'research-promoted' | 'research-withdrawn' | 'repair-started' | 'fix-bound' | 'fix-deployed' | 'fix-withdrawn' | 'release-identity-unknown' | 'dismissed' | 'dismissal-invalidated' | 'repair-wait-expired' | 'resume-admitted' | 'resume-refused' | 'resume-outcome' | 'incident-verified' | 'incident-recurred' | 'runner-failure' | 'stale-state-settled' | 'housekeeping-lapsed';
 
 export interface IncidentEvent {
     /** Stable: the same event recorded twice is one event. */
