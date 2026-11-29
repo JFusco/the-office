@@ -736,6 +736,14 @@ dispatched is only read back. A fresh Lead readiness review of the same head mus
 A refused or unprovable attribution is the ordinary human edit below; changes during the reads make the
 decision ineligible.
 
+When a new head needs another metadata repair for the same job and pull request, the earlier handoff must
+have finished its independent review and have a verified publication Effect. The handoff and its evidence
+stay in the job history, while the same save binds a fresh attempt to the new head. Each exact head can
+consume the handoff only once in a job, even if it returns as the current head later. An unsettled original
+Effect must be read back first. Admission verifies the retained history and rechecks the saved review, park,
+and previously bound attempts before it replaces the active binding. Both metadata admission routes still
+require their own current-head evidence, and the CI repair path keeps its existing ownership check.
+
 When neither route applies, the harness parks the job instead (`server/delivery/parking/park-unadmitted-metadata.ts`): one decision
 comment names the pull request, the field, the edit the finding asks for and every other open finding,
 and tells Joe to edit the pull request and then move the issue card back to the pickup lane, which
@@ -779,9 +787,9 @@ holds or a person takes an issue card it had in Block out again
 (`server/delivery/parking/release-metadata-park.ts`): its never-sent intents are closed as rejected
 before dispatch, the record is kept, and `review-pr` then runs an ordinary review, after the issue card
 is returned to a lane a review starts from, when a fresh review still applies. A historical park also
-needs every recorded card and the enabled pickup lane named in its original instruction. Jobs the harness does not deliver, source resolutions, older
-metadata bindings and a saved conflict assessment acted on again keep the reconciliation stop. A job
-keeps one metadata binding: a second stale description after a completed repair is not admitted again.
+needs every recorded card and the enabled pickup lane named in its original instruction. Jobs the harness
+does not deliver, source resolutions, incomplete prior metadata bindings, and replayed conflict assessments
+keep the reconciliation stop.
 Before rolling back past the stale own-description route, drain or hold its bound repairs so an older
 release cannot publish without the proof; dispatched writes are reconciled by read-back.
 

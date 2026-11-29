@@ -12,7 +12,7 @@ import { acceptStageResult } from '../../../../server/delivery/pipeline/accept-s
 import { deliveryInputSha256 } from '../../../../server/github/github-context';
 import { readDescriptionHistory } from '../../../../server/delivery/publication/description-history';
 import { publishMetadata } from '../../../../server/delivery/publication/publish-metadata';
-import { metadataAppliesToHead } from '../../../../server/delivery/publication/metadata-context';
+import { metadataAdmissionRefusal, metadataAppliesToHead } from '../../../../server/delivery/publication/metadata-context';
 import { plan } from '../../../fixtures/ci-repair';
 import { resumeParked } from '../../../../server/delivery/parking/resume';
 import { expectedWait } from '../../../../server/incidents/expected-block';
@@ -43,6 +43,15 @@ async function acceptLead(f: ReturnType<typeof metadataFixture>, result: StageRe
             candidateAtStart: JSON.stringify({ id: f.job.id, stage: f.job.stage, head: f.job.head, branch: f.job.branch, worktree: f.job.worktree }) }));
     } finally { f.store.finishClaim(claim.id, 'completed'); }
     return native;
+}
+
+async function completeMetadataHandoff(f: ReturnType<typeof metadataFixture>) {
+    const preparation = await f.run(() => harnessPrepare(f.delivery, f.job, f.root, true));
+    f.job.steps.push({ stage: 'prepare-pr', result: preparation! });
+    f.store.finishClaim(f.claim.id, 'completed');
+    await acceptLead(f, leadResult(f));
+    expect(f.record.phase).toBe('done');
+    return `harness:${f.job.id}:pr-metadata:${f.record.id}`;
 }
 
 test('one actual native read-only assessment is persisted and reused without another model', async () => {
@@ -94,21 +103,119 @@ test('a native provider wait keeps metadata proof pending while ordinary observa
     expect(f.writes.patches).toBe(1); expect(model).not.toHaveBeenCalled(); expect(f.job.repairCycle).toBeUndefined();
 });
 
-test.each(['source-resolution', 'older-metadata'])('an unadmitted reserved metadata finding never falls through to source or CI repair: %s', async kind => {
+test('a new head reopens a completed metadata handoff and preserves the prior receipt across restart', async () => {
+    const f = metadataFixture(true, { onDisk: true });
+    const effectId = await completeMetadataHandoff(f);
+    const previous = structuredClone(f.record);
+    const receipt = f.store.getEffect(effectId);
+    expect(receipt?.status).toBe('verified');
+    const head = 'd'.repeat(40);
+    f.job.head = f.pr.head.sha = f.state.local.head = head;
+    const execute = f.delivery.execute;
+    f.delivery.execute = async (program, args, options) => {
+        if (program === 'pnpm' && args[0] === 'run' && args.at(-1) === 'lint:pr')
+            throw new CommandFailure('pnpm exited 1: Pull request body does not match the repository contract:\n- Missing Summary', 'other', true);
+        return execute(program, args, options);
+    };
+    const stopped = leadResult(f, { outcome: 'blocked', resolution: null });
+    stopped.findings[0].status = 'open';
+
+    await acceptLead(f, stopped);
+
+    expect(f.job).toMatchObject({ stage: 'prepare-pr', status: 'queued', prMetadataRepairHistory: [previous],
+        prMetadataRepair: { phase: 'assessment', binding: { head } } });
+    expect(f.job.prMetadataRepair?.id).not.toBe(previous.id);
+    expect(f.store.getEffect(effectId)).toEqual(receipt);
+    expect(f.writes.patches).toBe(1);
+
+    const restarted = f.reopen(), restored = restarted.delivery.jobs.find(job => job.id === f.job.id)!;
+    expect(restored.prMetadataRepairHistory).toEqual([previous]);
+    expect(restored.prMetadataRepair).toEqual(f.job.prMetadataRepair);
+    expect(restarted.store.getEffect(effectId)).toEqual(receipt);
+    expect(metadataAdmissionRefusal(restarted.store, { ...restored, head: previous.binding.head })).toContain('already ran for this head');
+});
+
+test.each(['missing review', 'wrong review step', 'damaged history', 'orphan history'])(
+    'a later head does not consume a metadata handoff with %s', async condition => {
+        const f = metadataFixture();
+        const effectId = await completeMetadataHandoff(f);
+        const receipt = f.store.getEffect(effectId);
+        f.job.head = f.pr.head.sha = f.state.local.head = 'd'.repeat(40);
+        if (condition === 'missing review') delete f.record.review;
+        if (condition === 'wrong review step') f.job.steps[f.record.reviewedAfterStep!].nativeResultSha256 = '0'.repeat(64);
+        if (condition === 'damaged history') {
+            const older = structuredClone(f.record);
+            older.binding.head = 'e'.repeat(40);
+            f.job.prMetadataRepairHistory = [older];
+        }
+        if (condition === 'orphan history') {
+            f.job.prMetadataRepairHistory = [structuredClone(f.record)];
+            delete f.job.prMetadataRepair;
+        }
+        expect(metadataAdmissionRefusal(f.store, f.job)).toContain(condition === 'orphan history'
+            ? 'history has no current binding' : 'lacks verified publication or independent review');
+        const stopped = leadResult(f, { outcome: 'blocked', resolution: null });
+        stopped.findings[0].status = 'open';
+        await expect(acceptLead(f, stopped)).rejects.toThrow('Unadmitted reserved PR metadata');
+        expect(f.job.prMetadataRepair).toBe(condition === 'orphan history' ? undefined : f.record);
+        expect(f.store.getEffect(effectId)).toEqual(receipt);
+        expect(f.writes.patches).toBe(1);
+    },
+);
+
+test.each(['dispatching', 'uncertain'] as const)('a prior %s metadata Effect requires readback before repeat admission', async status => {
     const f = metadataFixture();
-    if (kind === 'older-metadata') await f.run(() => harnessPrepare(f.delivery, f.job, f.root, true));
+    const effectId = await completeMetadataHandoff(f);
+    f.store.putEffect({ ...f.store.getEffect(effectId)!, status });
+    f.job.head = f.pr.head.sha = f.state.local.head = 'd'.repeat(40);
+    const stopped = leadResult(f, { outcome: 'blocked', resolution: null });
+    stopped.findings[0].status = 'open';
+    await expect(acceptLead(f, stopped)).rejects.toThrow('Original effects need readback before metadata admission');
+    expect(f.store.getEffect(effectId)?.status).toBe(status);
+    expect(f.job.prMetadataRepair).toBe(f.record);
+    expect(f.job.prMetadataRepairHistory).toBeUndefined();
+    expect(f.writes.patches).toBe(1);
+});
+
+test('a prior handoff changed during the final provider read is not archived', async () => {
+    const f = metadataFixture();
+    const effectId = await completeMetadataHandoff(f);
+    const receipt = f.store.getEffect(effectId);
+    f.job.head = f.pr.head.sha = f.state.local.head = 'd'.repeat(40);
+    const execute = f.delivery.execute;
+    let reads = 0;
+    f.delivery.execute = async (program, args, options) => {
+        if (program === 'pnpm' && args[0] === 'run' && args.at(-1) === 'lint:pr')
+            throw new CommandFailure('pnpm exited 1: Pull request body does not match the repository contract:\n- Missing Summary', 'other', true);
+        if (program === 'gh' && args[0] === 'api' && args[1]?.endsWith(`/pulls/${f.job.pr}`) && ++reads === 2)
+            f.record.review!.claimId = 'different-claim';
+        return execute(program, args, options);
+    };
+    const stopped = leadResult(f, { outcome: 'blocked', resolution: null });
+    stopped.findings[0].status = 'open';
+    await expect(acceptLead(f, stopped)).rejects.toThrow('Unadmitted reserved PR metadata');
+    expect(f.record.review?.claimId).toBe('different-claim');
+    expect(f.job.prMetadataRepair).toBe(f.record);
+    expect(f.job.prMetadataRepairHistory).toBeUndefined();
+    expect(f.store.getEffect(effectId)).toEqual(receipt);
+    expect(f.writes.patches).toBe(1);
+});
+
+test.each(['source-resolution', 'older-incomplete-metadata'])('an unadmitted reserved metadata finding never falls through to source or CI repair: %s', async kind => {
+    const f = metadataFixture();
+    if (kind === 'older-incomplete-metadata') await f.run(() => harnessPrepare(f.delivery, f.job, f.root, true));
     const record = structuredClone(f.record);
     f.store.finishClaim(f.claim.id, 'completed');
     if (kind === 'source-resolution') delete f.job.prMetadataRepair;
-    else { f.record.phase = 'done'; f.job.head = f.pr.head.sha = 'd'.repeat(40); }
+    else f.job.head = f.pr.head.sha = f.state.local.head = 'd'.repeat(40);
     const cycle = structuredClone(f.job.repairCycle), model = vi.spyOn(f.engine.agents, 'run'), ci = vi.spyOn(f.delivery, 'queueCIRepair'), source = vi.spyOn(f.delivery, 'queueSourceRepair');
-    const result = leadResult(f, { outcome: 'blocked', resolution: kind === 'older-metadata' ? null : { kind: 'source-repair', findingIds: ['pr-metadata'], evidenceIds: ['checks'], release: null } });
+    const result = leadResult(f, { outcome: 'blocked', resolution: kind === 'older-incomplete-metadata' ? null : { kind: 'source-repair', findingIds: ['pr-metadata'], evidenceIds: ['checks'], release: null } });
     result.findings[0].status = 'open';
     await expect(acceptLead(f, result)).rejects.toThrow('Unadmitted reserved PR metadata');
     expect(f.job.steps.at(-1)?.result).toEqual(result); expect(f.job.repairCycle).toEqual(cycle); expect(f.job.ciRepairs).toBeUndefined();
-    expect(source).not.toHaveBeenCalled(); expect(ci).not.toHaveBeenCalled(); expect(model).not.toHaveBeenCalled(); expect(f.writes.patches).toBe(kind === 'older-metadata' ? 1 : 0);
+    expect(source).not.toHaveBeenCalled(); expect(ci).not.toHaveBeenCalled(); expect(model).not.toHaveBeenCalled(); expect(f.writes.patches).toBe(kind === 'older-incomplete-metadata' ? 1 : 0);
     if (kind === 'source-resolution') expect(f.job.prMetadataRepair).toBeUndefined();
-    else expect(f.record).toEqual({ ...record, phase: 'done' });
+    else expect(f.record).toEqual(record);
 });
 
 test('fresh native Lead review accepts later authenticated human input while retaining the original binding', async () => {
@@ -300,6 +407,34 @@ function humanEditFixture() {
 }
 
 const stores = (f: ReturnType<typeof metadataFixture>) => new Map([[f.store.project.id, f.store]]);
+
+test('a prior PATCH with unproved authorship uses the existing human edit and resume route on the next head', async () => {
+    const f = metadataFixture();
+    const preparation = await f.run(() => harnessPrepare(f.delivery, f.job, f.root, true));
+    f.job.steps.push({ stage: 'prepare-pr', result: preparation! });
+    f.store.finishClaim(f.claim.id, 'completed');
+    await acceptLead(f, leadResult(f));
+    expect(f.record.phase).toBe('done');
+
+    f.job.head = f.pr.head.sha = f.state.local.head = 'd'.repeat(40);
+    f.state.cards[0].status = 'review';
+    const stopped = humanEditReview(f, false);
+    stopped.findings[0].summary = 'Update verification for the current head';
+    await acceptLead(f, stopped);
+
+    expect(f.job).toMatchObject({ stage: 'lead-pr', status: 'blocked', parked: { published: true, metadata: { pr: { head: f.job.head } } } });
+    expect(f.job.prMetadataRepair).toBe(f.record);
+    expect(f.job.prMetadataRepairHistory).toBeUndefined();
+    expect(f.writes.patches).toBe(1);
+
+    editDescription(f.pr, `${f.pr.body}\nVerified on the current head.\n`);
+    f.state.cards[0].status = 'ready';
+    const assigned = [{ key: f.job.key, pickupStatus: 'Ready' }] as any;
+    expect(resumeParked(f.store, f.delivery.jobs, assigned, { enabled: true, status: 'Ready' }, stores(f), new Date())).toEqual([f.job.key]);
+    expect(f.job).toMatchObject({ stage: 'lead-pr', status: 'queued' });
+    expect(f.job.parked).toBeUndefined();
+    expect(f.writes.patches).toBe(1);
+});
 
 test.each([true, false])('a current PR edit the harness may not make parks once with one actionable comment; the edit and the issue card return run a fresh lead-pr (advisory=%s)', async advisory => {
     const f = humanEditFixture(), ci = vi.spyOn(f.delivery, 'queueCIRepair'), source = vi.spyOn(f.delivery, 'queueSourceRepair');

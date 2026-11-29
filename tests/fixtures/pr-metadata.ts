@@ -12,12 +12,12 @@ import { reconcilePRMetadata } from '../../server/delivery/recovery/pr-metadata-
 import { workerProfile } from '../../server/workers/worker-profiles';
 
 /** The pull request a metadata fixture publishes; the defaults are the long-standing issue 5 and PR 200. */
-export interface MetadataShape { issue?: number; pr?: number; head?: string; branch?: string; title?: string; body?: string; refreshed?: string }
+export interface MetadataShape { issue?: number; pr?: number; head?: string; branch?: string; title?: string; body?: string; refreshed?: string; onDisk?: boolean }
 
 /** Synthetic native result/claim/provider evidence; never contacts GitHub or a model. */
 export function metadataFixture(saved = true, shape: MetadataShape = {}) {
     const issue = shape.issue ?? 5, number = shape.pr ?? 200;
-    const f = fakeGitHub(issue), job = f.candidate({ stage: 'prepare-pr', status: 'working', pr: number, prUrl: `https://github.com/${REPOSITORY}/pull/${number}`,
+    const f = fakeGitHub(issue, { onDisk: shape.onDisk }), job = f.candidate({ stage: 'prepare-pr', status: 'working', pr: number, prUrl: `https://github.com/${REPOSITORY}/pull/${number}`,
         ...(shape.head ? { head: shape.head } : {}), ...(shape.branch ? { branch: shape.branch } : {}) });
     onTestFinished(cleanupFakes);
     f.store.state.coordination!.enabled = true;

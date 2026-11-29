@@ -132,6 +132,22 @@ test('replacing the saved finding during the final PR read invalidates the origi
     expect(review.f.state.calls.filter(call => call.includes('mutation') || call.includes('--method POST'))).toEqual([]);
 });
 
+test('admission preserves a decision park recorded during the final provider read', async () => {
+    const review = accepted(0, undefined, reads => {
+        if (reads === 2) review.f.job.parked = { stage: 'lead-pr', reason: 'Operator decision', at: '2026-11-29T21:31:00Z', published: true };
+    });
+    const execute = review.f.delivery.execute;
+    review.f.delivery.execute = async (program, args, options) => {
+        if (program === 'pnpm' && args[0] === 'run' && args.at(-1) === 'lint:pr')
+            throw new CommandFailure('pnpm exited 1: Pull request body does not match the repository contract:\n- Missing Summary', 'other', true);
+        return execute(program, args, options);
+    };
+    await expect(review.evaluate()).rejects.toThrow('Bound PR metadata identity, source gates, inputs or controls changed');
+    expect(review.f.job).toMatchObject({ stage: 'lead-pr', parked: { reason: 'Operator decision', published: true } });
+    expect(review.f.job.prMetadataRepair).toBeUndefined();
+    expect(review.f.writes.patches).toBe(0);
+});
+
 // The incident histories. Their native draft records live under a synthetic home.
 const home = vi.hoisted(() => ({ path: '/nonexistent-office-home' }));
 vi.mock('node:os', async original => ({ ...await original<typeof import('node:os')>(), homedir: () => home.path }));
