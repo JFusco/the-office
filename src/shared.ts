@@ -950,6 +950,18 @@ export interface HumanAction {
     /** Set when only the owner can clear this item: why, the steps and what shows it worked. */
     ownerSteps?: OwnerSteps;
 }
+/**
+ * A failed human message's verified completed retry. `actor` and `proof` are set only when the
+ * Overseer's stale-state settlement recorded it (Overseer phase 8): the incident and event, and
+ * the exact original, retry and reply it was bound to.
+ */
+export interface TeamMessageResolution {
+    messageId: string;
+    project: string;
+    verifiedAt: string;
+    actor?: import('./contracts/stale-state').SettlementActor;
+    proof?: import('./contracts/stale-state').ConversationRecords;
+}
 export interface TeamMessage {
     timing?: QueueTiming[];
     inputRecovery?: { originalMessageId: string; workerId: string; originalSha256: string; artifacts: { path: string; sha256: string }[] };
@@ -957,11 +969,9 @@ export interface TeamMessage {
     goalEvidenceReturn?: { requestId: string; answerId: string };
     goalEvidenceRequest?: { reviewId: string; projectId: string; goalIds: string[]; goals: { goalId: string; expectedUpdatedAt: string }[]; fingerprint: string };
     goalReport?: { projectId: string; goalIds: string[]; summary: string };
-    resolvedBy?: {
-        messageId: string;
-        project: string;
-        verifiedAt: string;
-    };
+    resolvedBy?: TeamMessageResolution;
+    /** Resolutions the Overseer recorded that an operator later replaced with another retry, oldest first. */
+    resolutionHistory?: TeamMessageResolution[];
     /** A Harper request settled unstarted in favour of this follow-up's current hand-off; it never ran. */
     supersededByHandoffId?: string;
     contextProject?: string;

@@ -1970,7 +1970,9 @@ holds the fix, and returns `deployed` to `shipped` with `fix-withdrawn` when the
 fix or can no longer be verified (see Deployed fixes). A dismissal that no longer holds returns
 its incident to `observed` (see Dismissal). The Office moves `deployed` to `verified` or `recurred`,
 and `verified` to `recurred`, from what became of the fix's resumes and from the cause stopping
-work again (see Resume after a fix). `triaged`, `housekept`, `needs-joe` and `abandoned` have no
+work again (see Resume after a fix). `housekept` is written only by stale-state settlement and
+returns to `observed` when that settlement lapses (see Stale-state settlement); both ship behind a
+closed gate, so nothing reaches it in this release. `triaged`, `needs-joe` and `abandoned` have no
 writer yet.
 
 `GET /api/incidents` lists the ledger (`open=1`; `research=1`, which leaves out dismissed
@@ -2555,6 +2557,69 @@ change to a file the verdict did not cite, do not lapse it. The check reads and 
 ledger. Research eligibility is still computed from the stops alone; a dismissed incident is left
 out of the research listing rather than made ineligible. Nothing produces a verdict yet.
 
+**Stale-state settlement.** It ships disabled. `GET` and `POST
+/api/incidents/<id>/settlement` answer 403 before they read anything. The gate
+(`server/incidents/settlement/gate.ts`) is closed by its type, and no request, environment variable
+or configuration opens it. No runner pass calls the proposal stage, and no live timer runs the
+lapse. Opening it is a separate go-ahead from Joe. The contract, tested on synthetic records only:
+
+- *Authority.* The repair runner proposes a settlement only after two agreeing `stale-state`
+  opinions; the Office decides it from its own records. It performs one of three existing local
+  operations per open subject and nothing else:
+  - `supersede-slack-delivery`, for a standalone uncertain Slack delivery whose one confirmed
+    replacement, created strictly after it, has a human request that names it in
+    `slackReplacement.originalDeliveryId`;
+  - `reconcile-conversation`, for a failed human message with one later answered retry and its one
+    certain reply;
+  - `retire-incomplete-history`, for an exact record `server/operations/retire-history.ts`
+    accepts.
+
+  Nothing is sent, deleted, retried or resumed, and no scheduler claim is taken.
+- *Office writes.* The named local disposition with an incident-bound receipt
+  (`actor: { kind: 'overseer', incident, event, settlement }`), the source-bound Slack investigation
+  resolutions of that exact delivery, the outbox derived from the changed sources, the project's
+  audit event, and the ledger. Unrelated investigation candidates are not admitted and nothing is
+  learned. A retirement's reason and event name the Overseer and the incident; Joe's own retirements
+  keep his request ID and wording.
+- *Admission.* The Office observes every project afresh without recording, and refuses an incident
+  that observation would change, or whose sources it could not read. A first send needs all of these:
+  - the incident revision and packet digest it was formed on, and the verified release;
+  - research eligibility and a state that may be housekept;
+  - exactly the open subjects, each as it stands, with exactly the records the Office would settle
+    now.
+
+  Holds, decisions, questions, prerequisites, pauses, authentication waits, planned retries, provider
+  waits, claims, unsettled writes, carried evidence, unsupported kinds and already settled records
+  are refused. The one exception is the uncertain delivery that its Slack replacement settles. All of
+  it is checked before the first write.
+- *Commit order.* Project stores first, one transaction per project in project order.
+  - *Before the write.* Each transaction reads that project's whole admission again: the incident as
+    the ledger holds it now, which refuses a stop of the cause recorded after an earlier commit; a
+    fresh observation; the project's state; and the mapping's guards.
+  - *The write.* It writes, reads back, and keeps existing outbox rows: they resolve, they are not
+    removed.
+  - *After the last commit.* The Office reads every mapping back and observes every project again with
+    the same completeness checks as admission. An unread or missing project or a frozen source makes
+    the result partial.
+
+  Only then does it record `stale-state-settled` with the `housekept` projection, at the revision
+  current then. The proposal's own revision is kept in the request `replayed` compares.
+- *Partial completion.* Receipts in every project's store show what an unfinished settlement
+  committed; another event for the incident is refused meanwhile. The identical proposal finishes it:
+  committed proofs are read back, remaining records are checked before any is written, and drift is
+  accepted only where observation cleared the committed subjects. A changed proof, a changed remaining
+  record, an operator's different choice or a new stop returns `partial` with the committed and
+  refused subjects, and nothing more is written.
+- *Lapse* (`server/incidents/housekeeping-validity.ts`). Under the open gate, after an observation is
+  recorded, a housekept incident returns to `observed` with `housekeeping-lapsed` on any of these:
+  - a new stop of the cause;
+  - a changed covered episode;
+  - a fresh readable sighting of a covered alert;
+  - the failed reply of an Overseer conversation resolution.
+
+  The settlement is kept, marked lapsed. Housekept means the alert source was settled under that
+  contract, not that a harness defect was repaired.
+
 **Repair wait.** While an incident's repair is in progress (`fixing`, `shipped` or `deployed`), the
 Office marks the exact stops that repair covers, in each project's own store, where the scheduler
 and the recovery paths read (`server/incidents/repair/`). After each observation, and so never
@@ -2707,8 +2772,10 @@ observes and reports:
 - Each report goes through the runner's own Effects. A send its preflight refuses (Office down,
   fence held) is tried again by a later pass. A send already dispatched is only ever read back,
   never sent again, including when a deployment took the fence after the preflight.
-- These routes are the only outside writes besides the incident event route and the operator's
-  resume switch. They sit behind the origin check and the deployment fence.
+- These routes are the only outside writes besides the incident event route, the operator's
+  resume switch and the stale-state settlement route, which refuses everything while its gate is
+  closed. They sit behind the origin check and the deployment fence. No pass reads or sends a
+  settlement.
 - The Office serves two notices in every project's outbox, never saved in one: the runner's open
   outage, and a stopped runner.
 
@@ -2748,6 +2815,7 @@ or stops it. See [Overseer, Launcher](overseer.md#launcher).
 | Incident observation and cause identity | `server/incidents/` |
 | Release identity and recognition of a deployed fix | `server/office/release-identity.ts`, `server/incidents/deployed-fixes.ts` |
 | Evidence packets, dismissals and their lapse | `server/incidents/evidence-packet.ts`, `server/incidents/dismissal.ts`, `server/incidents/dismissal-validity.ts` |
+| Stale-state settlement: gate, route, reading, mappings, receipts, commit order and lapse | `server/incidents/settle-stale-state.ts`, `server/incidents/settlement/`, `server/incidents/housekeeping-validity.ts`, `server/overseer/stages/stale-state.ts` |
 | Repair waits: marker, admission, expiry, effective cause | `server/incidents/repair/` |
 | Overseer runner: pass, root, lock, STOP and pause, outage journal, selection, budget admission and ledger, private Store, runner pin, failure forwarding and halt reports | `server/overseer.ts`, `server/overseer/` |
 | Runner reports in the Office: the runner failure write path, its routes, the halt slot and the outbox notices | `server/incidents/runner-report.ts`, `server/incidents/record-runner-failure.ts`, `server/incidents/runner-routes.ts`, `server/incidents/runner-reports.ts`, `server/incidents/incident-notices.ts`, `server/conversations/served-outbox.ts` |

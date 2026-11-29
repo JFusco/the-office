@@ -8,7 +8,7 @@ import { outboxItems } from '../../../server/incidents/sources/outbox-items';
 import { stoppedWork } from '../../../server/incidents/sources/stopped-work';
 import { workerFailures } from '../../../server/incidents/sources/worker-failures';
 import { repairSubject } from '../../../server/incidents/subject-digest';
-import { syncIncidents } from '../../../server/incidents/sync-incidents';
+import { prepareObservation, syncIncidents } from '../../../server/incidents/sync-incidents';
 import type { Store } from '../../../server/store/store';
 import { AT, candidate, item, later, observe, office, projectStore } from './incident-fixture';
 import { savedFingerprint } from '../store/saved-fingerprint-fixture';
@@ -505,4 +505,22 @@ test('filling historical fallback bindings lapses a matching dismissal without o
     expect(invalidateDismissals(l.ledger, versions, later(2))).toEqual([l.id]);
     expect(l.ledger.get(l.id)).toMatchObject({ state: 'observed', dismissals: [{ lapsed: { reason: expect.stringContaining('stands differently') } }] });
     expect(syncIncidents(l.ledger, office(observe(s, [], later(3))), later(3), undefined, loud)).toEqual({ events: [], incidents: [] });
+});
+
+test('preparing an observation records nothing, and a sync records exactly what it prepared, also when nothing changes', () => {
+    const dbs: DatabaseSync[] = [];
+    try {
+        const prepared = new IncidentLedger((() => { const db = new DatabaseSync(':memory:'); dbs.push(db); return db; })());
+        const synced = new IncidentLedger((() => { const db = new DatabaseSync(':memory:'); dbs.push(db); return db; })());
+        const store = projectStore(); stores.push(store);
+        const seen = office(observe(store, [item('delivery', 'job-1', 'review', 'blocked', 'Worktree is missing', 'unclassified')]));
+        const plan = prepareObservation(prepared, seen, AT, [stoppedWork], () => {});
+        expect(prepared.list()).toEqual([]);
+        expect(plan.sighted).toEqual(new Set(['cms-field-vocabulary/delivery/job-1']));
+        expect(syncIncidents(synced, seen, AT, [stoppedWork], () => {})).toEqual(plan.change);
+        expect(syncIncidents(synced, seen, later(1), [stoppedWork], () => {})).toEqual({ events: [], incidents: [] });
+        const repeat = prepareObservation(synced, seen, later(1), [stoppedWork], () => {});
+        expect(repeat.change).toEqual({ events: [], incidents: [] });
+        expect(repeat.sighted).toEqual(plan.sighted);
+    } finally { dbs.forEach(db => db.close()); }
 });
