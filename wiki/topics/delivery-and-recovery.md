@@ -14,6 +14,8 @@ A delivery job stopped by a transient GitHub failure is [retried by the harness]
 
 An opted-in project (CMS by default) [refuses to push a `[skip release]` commit that changes the npm package](../journal/2026-11-27-release-marker-check.md). Unmarked pushes stay free of npm and extra provider reads, undecidable coverage stops for a person, and an ordinary unpublished writer gets at most two messages-only corrections that the harness applies. The CI commit-message repair push remains outside the check.
 
+A stopped delivery records the original issue-card lane before moving it to Block. Its recovery restores that lane after checking for human moves. [Stopped delivery cards](../journal/2026-11-29-stopped-delivery-cards.md)
+
 ## Evidence
 
 - [Office process](../../docs/office-process.md)

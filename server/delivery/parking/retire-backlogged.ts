@@ -51,6 +51,10 @@ export async function retireBacklogged(store: Store, execute: typeof command, jo
             continue; // The job stays visible, with the pending cleanup in the outbox.
         const prior = job.detail;
         job.status = 'cancelled';
+        if (job.stoppedCard) {
+            job.stoppedCard.humanMoved = true;
+            job.stoppedCard.phase = 'released';
+        }
         job.detail = `Card moved to Backlog; retired at ${job.stage} with no PR. ${job.candidateCleanup!.detail} Moving it to the pickup lane starts fresh. Earlier: ${prior}`;
         store.emit('delivery-retired', `${job.key}: ${job.detail}`, 'pm', job.key);
         retired.push(job.key);

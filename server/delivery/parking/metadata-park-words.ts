@@ -15,7 +15,7 @@ const field = (fields: readonly MetadataField[]) => fields.join(' and ');
  * redacted and mentions broken so they notify nobody. Only then do the `plainWords` sentence and length budgets
  * apply, so hidden text spends none of them.
  */
-function shown(text: string, sentences: number, max: number): string {
+export function shown(text: string, sentences: number, max: number): string {
     const visible = String(text || '').normalize('NFKC')
         .replace(/<!--[\s\S]*?-->/g, ' ').replace(/<!--[\s\S]*$/, ' ')
         .replace(/<\/?[a-z][^<>]*>/gi, ' ').replace(/<(?=[a-z/!?])/gi, '')

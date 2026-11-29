@@ -23,7 +23,7 @@ export function resolveDeliveryWork(store: Store, work: WorkRef): DeliverySubjec
         const request = registered[0];
         if (accounting.has(request.action) || nonDelivery.has(request.action)) return { kind: 'unrelated' };
         // Non-delivery request kinds keep their own scheduling and permission contracts.
-        if (!['reconcile-pr-metadata', 'reconcile-base-update', 'adopt-candidate', ...originalReads].includes(request.action))
+        if (!['reconcile-stopped-card', 'reconcile-pr-metadata', 'reconcile-base-update', 'adopt-candidate', ...originalReads].includes(request.action))
             return jobs.some(j => j.key === request.key && j.status !== 'cancelled')
                 ? { kind: 'unresolved', reason: 'Legacy or unknown same-ticket operation retains its own recovery gate' } : { kind: 'unrelated' };
         if (work.kind !== 'reconciliation') return { kind: 'unresolved', reason: 'Delivery request claimed under another work kind' };
@@ -31,7 +31,8 @@ export function resolveDeliveryWork(store: Store, work: WorkRef): DeliverySubjec
         if (matches.length !== 1) return { kind: 'unresolved', reason: 'Recovery request has no unique original job' };
         const job = matches[0], original = store.state.workLog?.filter(w => w.id === request.head && w.requestId === job.id && w.ticket === job.key) || [];
         let bound = false;
-        if (request.action === 'reconcile-pr-metadata') {
+        if (request.action === 'reconcile-stopped-card') bound = !!job.stoppedCard && request.head === job.stoppedCard.id;
+        else if (request.action === 'reconcile-pr-metadata') {
             const p = request.prMetadataRecovery, r = job.prMetadataRepair?.original;
             bound = !!p && p.jobId === job.id && p.head === job.head && request.head === job.head &&
                 !!store.state.workLog?.some(w => w.id === p.workerId && w.requestId === job.id && w.ticket === job.key) &&

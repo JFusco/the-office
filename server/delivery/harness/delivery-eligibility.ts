@@ -8,7 +8,7 @@ export function gateRegisteredDelivery(store: Store, items: ScheduledWork[]): Sc
     if (!handsOff(store)) return items;
     return items.map(item => {
         const subject = resolveDeliveryWork(store, item.work);
-        if (subject.kind !== 'job' || !harnessDelivers(store, subject.job) || subject.request && subject.request.action !== 'reconcile-pr-metadata') return item;
+        if (subject.kind !== 'job' || !harnessDelivers(store, subject.job) || subject.request && !['reconcile-stopped-card', 'reconcile-pr-metadata'].includes(subject.request.action)) return item;
         const prior = item.claimEligible;
         const assess = () => assessDeliveryEligibility(store, subject.job, { request: subject.request });
         const assessment = assess();
