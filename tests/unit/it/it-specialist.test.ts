@@ -1,3 +1,4 @@
+import type { HealthReport } from '../../../src/shared';
 import { partialLocalCleanupKey } from '../../../server/delivery/recovery/closeout/local-worktree-removal';
 import { markAwaitingRepair, unmark } from '../incidents/repair/mark-fixture';
 import { REPAIR_WAIT_MS } from '../../../server/incidents/repair/repair-wait';
@@ -21,7 +22,7 @@ function setup() {
     const store = { state, project: state.project, clock: { now: () => new Date() }, activeClaims: () => [], save: vi.fn(), emit: vi.fn(), db, transaction: <T>(operation: () => T) => operation() };
     const coordinator = { poll: vi.fn(async () => { }), retryCheckpoint: vi.fn() }, engine = { observe: vi.fn(async () => { }) };
     const offices = { entries: new Map([['brain', { store, engine, coordinator }]]) };
-    const health = { report: vi.fn(async () => ({ checkedAt: '', context: '', services: [{ id: 'github', name: 'GitHub', status: 'connected', detail: 'Verified', checkedAt: '' }] })) };
+    const health = { report: vi.fn(async (): Promise<HealthReport> => ({ checkedAt: '', context: '', services: [{ id: 'github', name: 'GitHub', status: 'connected', detail: 'Verified', checkedAt: '' }] })) };
     return { state, store, coordinator, engine, health, it: new ITSpecialist(offices as any, health as any) };
 }
 test('IT enqueues durable read recovery and does not execute it outside the scheduler', async () => {
@@ -454,8 +455,8 @@ import { ServiceHealthChecks } from '../../../server/office/service-health';
 import { workerFailure, type command } from '../../../server/workers/process';
 import { AZURE_SIGNED_OUT, CLAUDE_SIGNED_OUT, GITHUB_BAD_TOKEN, GITHUB_NO_ACCOUNT, READ_TIMED_OUT, type RecordedRun } from '../office/signed-out-fixture';
 
-/** The real sign-in checks with every command healthy, as in service-health.test.ts, except `target`, which replays `run`. */
-function checksReplaying(target: string, run: RecordedRun | Error): ServiceHealthChecks {
+/** The real health checks with healthy defaults for every command except the replay target. */
+function checksReplaying(target: string, replay: RecordedRun | Error | ((args: string[]) => RecordedRun)): ServiceHealthChecks {
     const healthy: Record<string, string> = {
         curl: JSON.stringify({ status: { indicator: 'none', description: 'All Systems Operational' }, components: [], incidents: [] }),
         claude: JSON.stringify({ loggedIn: true, email: 'fixture@example.test' }),
@@ -463,8 +464,9 @@ function checksReplaying(target: string, run: RecordedRun | Error): ServiceHealt
         gh: JSON.stringify({ hosts: { 'github.com': [{ active: true, state: 'success', login: 'fixture' }] } }),
         twg: JSON.stringify({ data: { accountId: 'fixture', name: 'Fixture User' } }),
     };
-    const execute: typeof command = async (program, _args, options) => {
+    const execute: typeof command = async (program, args, options) => {
         if (program !== target) return healthy[program] ?? '"project-id"';
+        const run = typeof replay === 'function' ? replay(args) : replay;
         if (run instanceof Error) throw run;
         if (run.stdout) options?.onOutput?.('stdout', run.stdout);
         if (run.stderr) options?.onOutput?.('stderr', run.stderr);
@@ -474,9 +476,49 @@ function checksReplaying(target: string, run: RecordedRun | Error): ServiceHealt
     return new ServiceHealthChecks(execute);
 }
 
+test('Ellis reports an Actions disruption and recovery independently of GitHub sign-in', async () => {
+    const a = setup();
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    let disrupted = true;
+    const checks = checksReplaying('curl', args => {
+        const actionsAffected = disrupted && args.at(-1) === 'https://www.githubstatus.com/api/v2/summary.json';
+        return {
+            code: 0, stderr: '', stdout: JSON.stringify({
+                status: { indicator: actionsAffected ? 'minor' : 'none', description: actionsAffected ? 'Partially Degraded Service' : 'All Systems Operational' },
+                components: [{ name: 'Actions', status: actionsAffected ? 'degraded_performance' : 'operational' }],
+                incidents: actionsAffected ? [{ name: 'Incident with Actions', status: 'investigating' }] : [],
+            }),
+        };
+    });
+    a.health.report.mockImplementation(() => checks.report([a.state]));
+
+    try {
+        await a.it.tick(new Date(now), true);
+        syncOutbox(a.state);
+        expect(a.state.it!.services.find(service => service.id === 'github')).toMatchObject({ kind: 'login', status: 'connected', identity: 'fixture' });
+        const provider = a.state.it!.services.find(service => service.id === 'provider:github');
+        expect(provider).toMatchObject({ kind: 'provider', status: 'warning', statusLabel: 'Service disruption', sourceUrl: 'https://www.githubstatus.com/' });
+        expect(provider?.detail).toContain('Actions: degraded performance');
+        expect(provider?.detail).toContain('Incident with Actions');
+        expect(a.state.it!.reports.at(-1)!.followUps).toEqual([]);
+        expect(a.state.it!.recoveries).toEqual({});
+        expect(a.state.coordination!.requests ?? []).toEqual([]);
+        expect(a.state.outbox.filter(item => item.status === 'open')).toEqual([]);
+
+        disrupted = false;
+        clock.mockReturnValue(now + 60000);
+        await a.it.tick(new Date(now + 60000), true);
+        expect(a.state.it!.services.find(service => service.id === 'provider:github')).toMatchObject({ status: 'connected', statusLabel: 'Operational' });
+        expect(a.state.it!.services.find(service => service.id === 'github')?.status).toBe('connected');
+    } finally {
+        clock.mockRestore();
+    }
+});
+
 async function checkedBy(target: string, run: RecordedRun | Error) {
     const a = setup(), checks = checksReplaying(target, run);
-    a.health.report.mockImplementation((() => checks.report([a.state])) as any);
+    a.health.report.mockImplementation(() => checks.report([a.state]));
     await a.it.tick(new Date(1793222000000), true);
     syncOutbox(a.state);
     return { a, ownerItems: a.state.outbox.filter(o => o.status === 'open' && o.id.startsWith('only-you:')) };
