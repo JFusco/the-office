@@ -443,3 +443,38 @@ test('the selection, the detail incident and the frozen packet must all name the
     otherPacket.current.selected = { incident: OTHER, revision: otherPacket.current.selected!.revision };
     expect(corroborate(otherPacket)).toMatchObject({ outcome: 'needs-joe', reasons: ['the incident is not the one selected, at that revision'] });
 });
+
+test('a standalone Slack delivery stands aside only for an agreed stale-state pair and a matching Office settlement reading', () => {
+    const slack = subjectRecord({ projectId: 'brain', kind: 'slack-delivery', id: 'ask', stop: null, head: '', unsettledEffect: true, expected: 'uncertain-effect', sources: ['slack-delivery'] });
+    const packet = packetFor([slack]);
+    const reading = (over: Partial<{ packet: string; revision: number; mapping: boolean }> = {}) => ({
+        incident: INCIDENT, revision: over.revision ?? packet.incident.revision, packet: over.packet ?? packet.digest,
+        subjects: [over.mapping === false ? { ...repairSubject(slack), unsupported: 'held' } : { ...repairSubject(slack), mapping: 'supersede-slack-delivery' as const, records: { supersessions: [{ original: { id: 'd', fingerprint: 'a'.repeat(64) }, replacement: { id: 'r', fingerprint: 'b'.repeat(64) }, request: { id: 'q' }, context: 'c'.repeat(64) }] } }],
+    });
+    const decide = (settlement: ReturnType<typeof reading> | undefined, records = [slack], edit: Partial<CorroborationRequest> = {}) => {
+        const value = request({ triage: staleState(packet), second: staleState(packet), records, packet });
+        return corroborate({ ...value, ...edit, current: { ...value.current, detail: { ...value.current.detail!, subjects: records }, ...(settlement ? { settlement } : {}) } }).outcome;
+    };
+    expect(decide(undefined)).toBe('retain-block');
+    expect(decide(reading())).toBe('stale-state');
+    expect(decide(reading({ packet: 'e'.repeat(64) }))).toBe('retain-block');
+    expect(decide(reading({ revision: packet.incident.revision + 1 }))).toBe('retain-block');
+    expect(decide(reading({ mapping: false }))).toBe('retain-block');
+    // Another source's part, or a carried aggregate, keeps the protection.
+    expect(decide(reading(), [{ ...slack, contributions: { 'slack-delivery': { unsettledEffect: true, expected: 'uncertain-effect' }, 'stopped-work': { unsettledEffect: false, expected: null } } }])).toBe('retain-block');
+    expect(decide(reading(), [{ ...slack, carried: { unsettledEffect: true, expected: 'uncertain-effect', sources: ['slack-delivery'] } }])).toBe('retain-block');
+    // The exception never reaches a pair that is not stale-state.
+    const fp = request({ triage: falsePositive(packet), second: falsePositive(packet), records: [slack], packet });
+    expect(corroborate({ ...fp, current: { ...fp.current, settlement: reading() } }).outcome).toBe('retain-block');
+});
+
+test('an unresolved authority prerequisite or a masked protected wait keeps a stale-state pair from becoming a settlement', () => {
+    const veto = { ...staleState(), authorityPrerequisite: 'Joe decides whether this history may close.' };
+    expect(corroborate(request({ triage: veto, second: staleState() })).outcome).not.toBe('stale-state');
+    const masked = subjectRecord({
+        expected: 'retry', sources: ['stopped-work', 'worker-failure'],
+        contributions: { 'stopped-work': { unsettledEffect: false, expected: 'retry' }, 'worker-failure': { unsettledEffect: false, expected: 'authentication' } },
+    });
+    const packet = packetFor([masked]);
+    expect(corroborate(request({ triage: staleState(packet), second: staleState(packet), records: [masked], packet })).outcome).not.toBe('stale-state');
+});

@@ -288,7 +288,19 @@ test('simulated qualification leaves the shipped model gate closed', () => {
     expect(SANDBOX_STATUS).toMatchObject({
         status: 'unqualified', runtime: { name: '@anthropic-ai/sandbox-runtime', version: '0.0.83' },
         profiles: { 'claude-reader': 'outer-unqualified', 'codex-reader': 'outer-unqualified' },
+        // #782: both readers are approved for the per-run Linux VM backend, and no guest receipt exists for it yet.
+        outerBackends: { 'claude-reader': 'linux-vm', 'codex-reader': 'linux-vm' },
+        guestReceipt: 'missing',
     });
+    // The recorded blockers are unchanged, verbatim and in order (as at 287b113c).
+    expect(SANDBOX_STATUS.knownBlockers).toEqual([
+        'outer: launchd was reachable under the tested policy (a real /bin/launchctl query reached launchd)',
+        'outer: credential-item access was untested, and the runtime base profile permits the com.apple.securityd.xpc and com.apple.SecurityServer lookups',
+        'outer: shared-temp writes were inconclusive (/tmp/claude was absent; both spellings are in the runtime default write set and the policy denyWrite)',
+        'codex-reader: a Seatbelt profile cannot be applied inside another on Darwin 24.3 (sandbox_apply: Operation not permitted, exit 71), so a command-capable Codex reader stays unqualified',
+        'claude-reader: no inner receipt shows its restrictions applied to the actual binary',
+    ]);
+    expect(SANDBOX_STATUS.reason).toBe('The recorded host failed outer sandbox qualification and qualifying runner-owned receipts are missing');
 });
 
 test('the recorded 2026-11-26 host gaps leave the outer sandbox unqualified and refuse both readers', () => {

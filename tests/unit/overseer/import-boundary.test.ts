@@ -64,6 +64,32 @@ test('the worker sandbox reaches nothing of the Office, and no pass reaches the 
     expect(runtimeClosure(['server/index.ts']).packages, 'Office service').not.toContain(SANDBOX_RUNTIME.name);
 });
 
+const GUEST_CLOSURES: Record<string, { files: string[]; builtins: string[] }> = {
+    'outer-backend.ts': { files: ['outer-backend.ts'], builtins: [] },
+    'guest-devices.ts': { files: ['guest-devices.ts'], builtins: [] },
+    'guest-identity.ts': { files: ['guest-devices.ts', 'guest-identity.ts'], builtins: ['node:path'] },
+    'guest-receipt.ts': { files: ['guest-devices.ts', 'guest-identity.ts', 'guest-receipt.ts'], builtins: ['node:util'] },
+};
+const GUEST = Object.keys(GUEST_CLOSURES).map(file => `server/overseer/guest/${file}`);
+
+test('the guest identity modules reach exactly their own files and built-ins, and neither a pass nor the Office reaches them', () => {
+    for (const [file, expected] of Object.entries(GUEST_CLOSURES)) {
+        const entry = `server/overseer/guest/${file}`;
+        expect(runtimeClosure([entry]), entry).toEqual({ files: expected.files.map(name => `server/overseer/guest/${name}`), packages: [] });
+        const builtins = runtimeSpecifiers(join(process.cwd(), entry)).filter(specifier => specifier.startsWith('node:') || isBuiltin(specifier));
+        expect(builtins, entry).toEqual(expected.builtins);
+    }
+    // Qualification reaches only the selector from the guest domain.
+    expect(runtimeClosure(['server/overseer/sandbox-qualification.ts'])).toEqual({
+        files: ['budget-policy.ts', 'config.ts', 'guest/outer-backend.ts', 'run-directories.ts', 'runner-root.ts', 'sandbox-qualification.ts', 'worker-environment.ts',
+            'worker-sandbox-policy.ts', 'worker-sandbox-run.ts', 'worker-sandbox-runtime.ts'].map(name => `server/overseer/${name}`),
+        packages: [],
+    });
+    expect(runtimeClosure(['server/overseer.ts']).files.filter(file => file.startsWith('server/overseer/guest/'))).toEqual([]);
+    expect(runtimeClosure(['server/index.ts']).files.filter(file => file.startsWith('server/overseer/guest/'))).toEqual([]);
+    expect(GUEST).toHaveLength(4);
+});
+
 test('the operator commands reach no Office module that reads configuration or opens a store', () => {
     const { files } = runtimeClosure(['server/overseer/commands.ts']);
     expect(files.filter(file => FORBIDDEN.includes(file) || file === 'server/office/config.ts' || file === 'server/store/store.ts')).toEqual([]);
@@ -187,4 +213,15 @@ test('no pass reaches the reader and sign-in modules, and they reach no Office s
     // The stages stay free of I/O: hashing is their only built-in.
     for (const stage of ['server/overseer/stages/triage.ts', 'server/overseer/stages/second-opinion.ts'])
         expect(runtimeSpecifiers(join(process.cwd(), stage)).filter(specifier => specifier.startsWith('node:') || isBuiltin(specifier)), stage).toEqual(stage.endsWith('triage.ts') ? ['node:crypto'] : []);
+});
+
+test('the stale-state stage reaches only its contract, the corroborator and triage; no live runner entry reaches it, the Office settlement writer or a reader launch', () => {
+    const stage = runtimeClosure(['server/overseer/stages/stale-state.ts']);
+    expect(stage.files).toEqual([...new Set([...runtimeClosure(['server/overseer/corroborate.ts']).files, 'server/overseer/stages/stale-state.ts', 'src/contracts/stale-state.ts'])].sort());
+    expect(stage.packages).toEqual(['zod']);
+    for (const entry of ['server/overseer.ts', 'server/overseer/pass.ts', 'server/overseer/machine.ts']) {
+        const { files } = runtimeClosure([entry]);
+        expect(files.filter(file => file === 'server/overseer/stages/stale-state.ts' || file === 'server/incidents/settle-stale-state.ts' || file.startsWith('server/incidents/settlement/') || file === 'server/overseer/run-model.ts'), entry).toEqual([]);
+    }
+    for (const file of ['server/overseer/office-writer.ts', 'server/overseer/office-client.ts']) expect(readFileSync(file, 'utf8'), file).not.toMatch(/settlement/i);
 });

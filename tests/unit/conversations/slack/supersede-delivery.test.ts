@@ -75,3 +75,36 @@ test('closing out a Slack delivery saves the outbox as it reads now: a stop a ha
         expect(open()).not.toContain('ticket-job:job');
     } finally { f.close(); }
 });
+
+test('the Overseer branch needs the explicit binding, resolves only the bound delivery investigation and admits nothing else', () => {
+    const f = supersessionFixture(); try {
+        syncInvestigations(f.store);
+        const entry = f.store.state.it!.investigations!.find(candidate => candidate.source.kind === 'slack')!, count = f.store.state.it!.investigations!.length;
+        // A failure ordinary sync would admit as a new case.
+        f.store.state.workLog!.push({ ...f.worker, id: 'unrelated', requestId: 'other', failure: { category: 'other', dispatched: true, detail: 'x' } });
+        const actor = { kind: 'overseer' as const, incident: 'inc-0000000000000001', event: 'inc-settlement:00000000-0000-4000-8000-000000000001', settlement: 'a'.repeat(64) };
+        const before = JSON.stringify(f.store.state.slackDeliveries);
+        expect(() => supersedeSlackDelivery(f.store, f.input, actor)).toThrow('does not name this original');
+        expect(JSON.stringify(f.store.state.slackDeliveries)).toBe(before);
+        f.human.slackReplacement = { originalDeliveryId: 'delivery', reason: 'bound' };
+        expect(supersedeSlackDelivery(f.store, f.input, actor)).toMatchObject({ replacementDeliveryId: 'replacement', actor });
+        expect(entry).toMatchObject({ status: 'resolved', resolution: { kind: 'superseded', sourceId: 'replacement' } });
+        expect(f.store.state.it!.investigations).toHaveLength(count);
+        expect(f.store.replay(0).at(-1)?.message).toContain('the Overseer recorded for incident inc-0000000000000001');
+        // A proof that still holds is never replaced by the Overseer, not even by the same replacement.
+        expect(() => supersedeSlackDelivery(f.store, f.input, { ...actor, event: 'inc-settlement:00000000-0000-4000-8000-000000000002' })).toThrow('still holds');
+    } finally { f.close(); }
+});
+
+test("the operator may take a replacement created at the original's own instant; the Overseer takes only a strictly newer one", () => {
+    const f = supersessionFixture(); try {
+        f.replacement.createdAt = f.delivery.createdAt;
+        f.human.slackReplacement = { originalDeliveryId: 'delivery', reason: 'bound' };
+        const actor = { kind: 'overseer' as const, incident: 'inc-0000000000000001', event: 'inc-settlement:00000000-0000-4000-8000-000000000001', settlement: 'a'.repeat(64) };
+        const before = JSON.stringify(f.store.state.slackDeliveries);
+        expect(() => supersedeSlackDelivery(f.store, f.input, actor)).toThrow('not strictly newer');
+        expect(JSON.stringify(f.store.state.slackDeliveries)).toBe(before);
+        expect(supersedeSlackDelivery(f.store, f.input)).toMatchObject({ replacementDeliveryId: 'replacement' });
+        expect(f.delivery.supersededBy).not.toHaveProperty('actor');
+    } finally { f.close(); }
+});

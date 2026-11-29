@@ -1,5 +1,6 @@
 import { jiraQueueProgress } from '../cec/queue-progress';
 import { currentOutbox } from '../conversations/current-outbox';
+import { reconcileConversation } from '../conversations/reconcile-conversation';
 import { maintainAssessmentWork } from '../features/handoff/maintenance';
 import { reconcileStoppingClaims } from './stopping-claims';
 import { offerOrdinaryRelease } from '../features/questions/release-ordinary';
@@ -145,14 +146,7 @@ export class Offices {
         mirrorOfficeKnowledge(this.control, this.stores().values());
     }
     reconcileConversation(project: string, id: string, replacementProject: string, replacementId: string) {
-        const source = this.get(project).store, target = this.get(replacementProject).store;
-        const original = source.state.messages.find(m => m.id === id && m.from === 'human' && ['failed', 'interrupted'].includes(m.status));
-        const retry = target.state.messages.find(m => m.id === replacementId && m.from === 'human' && m.status === 'answered');
-        const reply = retry && target.state.messages.find(m => m.requestId === retry.requestId && m.from === retry.to && m.status === 'answered');
-        if (!original || !retry || !reply || !retry.body.includes(original.body) || reply.receipts.some(r => r.uncertain || !r.verified))
-            throw new Error('A matching completed retry and certain reply are required');
-        original.resolvedBy = { messageId: retry.id, project: replacementProject, verifiedAt: new Date().toISOString() };
-        source.emit('conversation-reconciled', 'Earlier failed conversation has a verified completed retry. Original failure retained in history.', 'pm', original.ticket);
+        reconcileConversation(this.get(project).store, this.get(replacementProject).store, { id, replacementProject, replacementId }, new Date());
     }
     get(id = PROJECTS[0].id) { projectById(id); return this.entries.get(id)!; }
     /** The Overseer runner's notices as the control database reads now, for every project's served outbox (see server/incidents/incident-notices.ts). */

@@ -6,6 +6,8 @@ import type { FixIdentity } from './fix-identity';
 import type { IncidentLedger } from './incident-ledger';
 import { routeFault } from './repair/resume-routes';
 import { FAILURE_ID } from './runner-report';
+import type { SettlementRequest } from './settlement/request';
+import { SETTLEMENT_EVENT_ID } from '../../src/contracts/stale-state';
 import { repairSubject } from './subject-digest';
 import { nextState } from './transitions';
 
@@ -49,7 +51,8 @@ export const EVENT_ID = /^(?!inc-)[A-Za-z0-9][A-Za-z0-9._:-]{7,99}$/;
 export type WriteRequest =
     | { kind: 'repair-started'; issue: number }
     | { kind: 'fix-bound'; reference: string; bindings: SubjectFix[] }
-    | ({ kind: 'dismissed' } & DismissalRequest);
+    | ({ kind: 'dismissed' } & DismissalRequest)
+    | ({ kind: 'stale-state-settled' } & SettlementRequest);
 /** A write with what GitHub reported for it, or, for a dismissal, what the Office established about its own code and evidence. */
 export type ResolvedWrite =
     | { kind: 'repair-started'; request: Extract<WriteRequest, { kind: 'repair-started' }>; issue: IncidentRepair['issue'] }
@@ -70,7 +73,9 @@ export interface Recorded { event: IncidentEvent; revision: number; incident: In
  * turned into a different event by what GitHub says now.
  */
 export function replayed(ledger: IncidentLedger, incident: string, eventId: string, expectedRevision: number, request: WriteRequest): Recorded | null {
-    if (!EVENT_ID.test(eventId)) throw new Error('An event ID is 8 to 100 letters, digits, dots, colons, dashes or underscores, and does not start with inc-');
+    // A stale-state settlement names its event `inc-settlement:<uuid>`, which no other write may use (settle-stale-state.ts).
+    if (request.kind === 'stale-state-settled' ? !SETTLEMENT_EVENT_ID.test(eventId) : !EVENT_ID.test(eventId))
+        throw new Error(request.kind === 'stale-state-settled' ? 'A settlement event ID is inc-settlement:<uuid>' : 'An event ID is 8 to 100 letters, digits, dots, colons, dashes or underscores, and does not start with inc-');
     const saved = ledger.event(eventId);
     // A runner failure's ID is the runner's own: only its report route records one (record-runner-failure.ts).
     if (!saved && FAILURE_ID.test(eventId)) throw new Error(`Incident event ${eventId} is reserved for the repair runner's failure reports`);

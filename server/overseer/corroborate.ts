@@ -1,5 +1,6 @@
 import type { EvidencePacket, ExpectedWait, Incident, IncidentState } from '../../src/contracts/incidents';
 import type { CorrectionCase, FileReference, HarnessDefectResult, SourceRange, SubjectReference, TriageResult } from '../../src/contracts/overseer';
+import type { SettlementCandidates } from '../../src/contracts/stale-state';
 import { citationFault, resolveRange, type SourceVersions } from '../incidents/cited-sources';
 import { repairSubject } from '../incidents/subject-digest';
 import { agreement, anchor, factsKey } from './agreement';
@@ -33,6 +34,12 @@ export interface CurrentFacts {
     detail?: Pick<Incident, 'id' | 'revision' | 'subjects'>;
     /** What `selectIncident` keeps in flight. */
     selected: { incident: string; revision: number } | null;
+    /**
+     * The Office's settlement reading of the incident (`GET /api/incidents/<id>/settlement`), when
+     * the stale-state stage asks for one. It lets a standalone Slack delivery's own uncertainty
+     * stand aside for an agreed stale-state pair, and nothing else (see `settledSlack`).
+     */
+    settlement?: SettlementCandidates;
 }
 /** What the harness launched for a slot: never taken from the opinion itself. */
 export interface LaunchFacts { reservation: string; provider: Provider; session: string; round: number }
@@ -134,6 +141,23 @@ function coverageFault(covered: readonly SubjectReference[], packet: EvidencePac
     return want.size === have.size && [...want].every(id => have.has(id)) ? null : 'the proposal does not cover exactly the open subjects';
 }
 
+/**
+ * Whether an open subject's protection is only a standalone Slack delivery's own uncertainty that
+ * the Office would settle: a `slack-delivery` subject only the delivery source reports, its
+ * per-source detail bound to the selected incident at the packet's revision and not carried, and a
+ * supported `supersede-slack-delivery` candidate for exactly that stop in the Office's settlement
+ * reading of this packet. Missing detail or a missing candidate keeps the protection.
+ */
+function settledSlack(entry: Included, current: CurrentFacts, packet: EvidencePacket): boolean {
+    const { settlement, detail } = current;
+    if (entry.kind !== 'slack-delivery' || entry.sources.length !== 1 || entry.sources[0] !== 'slack-delivery' || (entry.expected !== null && entry.expected !== 'uncertain-effect')) return false;
+    if (!settlement || settlement.incident !== packet.incident.id || settlement.revision !== packet.incident.revision || settlement.packet !== packet.digest) return false;
+    if (!detail || detail.id !== packet.incident.id || detail.revision !== packet.incident.revision) return false;
+    const record = detail.subjects.find(candidate => { const { subject, digest } = repairSubject(candidate); return subject === entry.subject && digest === entry.digest; });
+    if (!record || record.carried || Object.keys(record.contributions ?? { 'slack-delivery': true }).some(source => source !== 'slack-delivery')) return false;
+    return settlement.subjects.some(candidate => candidate.subject === entry.subject && candidate.digest === entry.digest && 'mapping' in candidate && candidate.mapping === 'supersede-slack-delivery');
+}
+
 /** Why a multi-source open subject showing only a retry may hide a protected wait, or null once its sources clear it. */
 function maskedWait(entry: Included, detail: CurrentFacts['detail'], packet: EvidencePacket): string | null {
     if (entry.status !== 'open' || entry.sources.length < 2 || !entry.expected || !MASKING.includes(entry.expected)) return null;
@@ -208,18 +232,24 @@ export function corroborate({ input: frozen, current, triage, secondOpinion, slo
         blind = null;
     }
     const valid = [first, blind].filter((result): result is TriageResult => result !== null);
-    // 3. Protected work stays protected; a block either provider affirms is kept.
-    const guarded = input.packet.subjects.included.find(entry => entry.status === 'open' && (entry.unsettledEffect || (entry.expected && PROTECTED.includes(entry.expected))));
+    const pair = first && blind ? agreement(first, blind) : null;
+    // 3. Protected work stays protected; a block either provider affirms is kept. The one exception is a
+    //    standalone Slack delivery's own uncertainty, for an agreed stale-state pair the Office can settle.
+    const staleSlack = first?.verdict === 'stale-state' && blind?.verdict === 'stale-state' && !!pair?.agree;
+    const guarded = input.packet.subjects.included.find(entry => entry.status === 'open' && (entry.unsettledEffect || (entry.expected && PROTECTED.includes(entry.expected)))
+        && !(staleSlack && settledSlack(entry, current, input.packet)));
     if (guarded) return { outcome: 'retain-block', reasons: [...reasons, `${guarded.subject} is ${guarded.unsettledEffect ? 'waiting on an unsettled effect' : `in a ${guarded.expected} wait`}`] };
     if (valid.some(result => result.verdict === 'real-block')) return { outcome: 'retain-block', reasons: [...reasons, 'a valid opinion affirms the refusal'] };
-    const pair = first && blind ? agreement(first, blind) : null;
     // 4. Authority first, then the proposals two agreeing opinions can make.
     const veto = valid.find(result => result.authorityPrerequisite !== null);
     if (veto) reasons.push(`an unresolved authority prerequisite: ${veto.authorityPrerequisite}`);
     if (first && blind && first.verdict === 'needs-joe' && blind.verdict === 'needs-joe') return { outcome: 'needs-joe', reasons: [...reasons, 'both opinions ask for Joe'] };
     if (first && blind && pair?.agree && (first.verdict === 'stale-state' || first.verdict === 'false-positive')) {
         const covered = first.verdict === 'false-positive' ? first.stops : first.change.filter((reference): reference is SubjectReference => reference.kind === 'subject');
-        const fault = coverageFault(covered, input.packet);
+        // A settlement is a local write: no unresolved authority and no protected wait behind a displayed one may stand in its way.
+        const unsafe = first.verdict !== 'stale-state' ? null : veto ? 'an unresolved authority prerequisite blocks settlement'
+            : input.packet.subjects.included.map(entry => maskedWait(entry, current.detail, input.packet)).find(fault => fault !== null) ?? null;
+        const fault = coverageFault(covered, input.packet) ?? unsafe;
         if (!fault) return { outcome: first.verdict, reasons: [...reasons, 'both opinions agree on that proposal and its basis'] };
         reasons.push(fault);
     }
