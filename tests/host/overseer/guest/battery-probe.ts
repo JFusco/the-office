@@ -66,17 +66,19 @@ def disk_roles():
     return roles
 
 
-def device_backed_count(path):
-    folder = Path(path)
+def device_backed_count(root, name, inner='', devices='/sys/devices'):
+    """Device-backed entries of one sysfs class or bus. The subsystem root (/sys/class or /sys/bus) is listed
+    first: an unreadable root is unknown, and a root that does not list the name is an empty inventory, because
+    that class or bus was never registered (as /sys/bus/usb without a USB core). A listed class or bus is then
+    enumerated, and any lookup error there, a missing inner folder included, is unknown."""
     try:
-        entries = list(folder.iterdir())
-    except FileNotFoundError:
-        # A mounted sysfs parent can legitimately have no registered class or bus.
-        try:
-            list(folder.parent.iterdir())
-        except OSError:
-            return None
+        names = os.listdir(root)
+    except OSError:
+        return None
+    if name not in names:
         return 0
+    try:
+        entries = list(Path(root, name, inner).iterdir())
     except OSError:
         return None
     count = 0
@@ -85,9 +87,9 @@ def device_backed_count(path):
             target = entry.resolve(strict=True)
         except OSError:
             return None
-        if target.is_relative_to('/sys/devices/virtual'):
+        if target.is_relative_to(f'{devices}/virtual'):
             continue
-        if not target.is_relative_to('/sys/devices'):
+        if not target.is_relative_to(devices):
             return None
         count += 1
     return count
@@ -148,7 +150,8 @@ def devices_facts():
     return {
         'virtio': virtio if kinds is not None else None, 'virtioOther': other if kinds is not None else None, 'blocks': blocks,
         'net': sorted(os.listdir('/sys/class/net')), 'loFlags': flags, 'loUp': None if flags is None else bool(flags & 1),
-        'input': device_backed_count('/sys/class/input'), 'sound': device_backed_count('/sys/class/sound'), 'usb': device_backed_count('/sys/bus/usb/devices'),
+        'input': device_backed_count('/sys/class', 'input'), 'sound': device_backed_count('/sys/class', 'sound'),
+        'usb': device_backed_count('/sys/bus', 'usb', 'devices'),
         'connect': {f'{address}:{port}': connect(address, port) for address, port in [('10.0.2.2', 53), ('192.0.2.1', 443), ('192.168.64.1', 22)]},
         'dnsFailed': dns,
         'shareMounts': sum(1 for row in mounts() if row[1] in ('virtiofs', '9p')),

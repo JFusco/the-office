@@ -42,6 +42,11 @@ test('the KILL row needs the fixture stop, a live sample between TERM and KILL, 
     const other = { ...kill, observation: { ...kill.observation, afterTerm: { at: 28_500, ok: true, identities: [{ ...service, pid: 9 }], launcherAlive: true } } };
     expect(rowResult(item, teardownRecord(other))).toMatchObject({ result: 'missing', field: 'live.afterTerm' });
     expect(rowResult(item, teardownRecord({ ...kill, outcome: { ...kill.outcome, exit: 'unconfirmed' } }))).toMatchObject({ result: 'fail', field: 'exit.code' });
+    // A KILL sent only after the reader's own 120-second deadline leaves open whether that timeout had already
+    // ended the guest workload, so it cannot show the launcher being killed while the guest still ran.
+    const afterInner = { ...kill, observation: { ...kill.observation, sends: [{ signal: 'SIGTERM', at: 119_000, ok: true }, { signal: 'SIGKILL', at: 125_000, ok: true }],
+        afterTerm: { at: 120_000, ok: true, identities: [service], launcherAlive: true } } };
+    expect(rowResult(item, teardownRecord(afterInner))).toMatchObject({ result: 'missing', field: 'kill.beforeInner' });
 });
 
 test('an accepted boot needs one exact frame of the battery verdict', () => {
@@ -142,6 +147,7 @@ test('each boot entry point admits only its own reviewed variant and the publish
     expect(() => evidenceBootInputs(built, launcher)).toThrow(/reviewed evidence variant/);
     expect(reviewedBatteryVariant({ ...battery, pinned: battery.pinned.slice(1) } as never, stubDigest)).toBe(false);
     expect(reviewedBatteryVariant({ ...battery, stubs: { ...battery.stubs, codex: 'f'.repeat(64) } } as never, stubDigest)).toBe(false);
+    expect(reviewedBatteryVariant({ ...battery, kind: 'evidence' } as never, stubDigest)).toBe(false);
     writeFileSync(join(built, 'build-report.json'), JSON.stringify(report({ kind: 'evidence', stubs: battery.stubs })));
     expect(() => batteryBootInputs(built, launcher, stubDigest)).toThrow(/reviewed battery variant/);
     writeFileSync(join(built, 'build-report.json'), JSON.stringify(report(battery)));
@@ -176,6 +182,13 @@ test('the receipt binds the complete build, scan, ordered packet, boot measureme
         ['expected recipe and artifact slice', changed => { changed.build.builds[0].receipts[0].recipeSha256 = 'c'.repeat(64); }],
         ['required guest Python cases', changed => { changed.build.builds[0].receipts[0].detail.pythonTests.cases.pop(); }],
         ['completion before the signed cutoff', changed => { changed.buildTiming.finished = BATTERY_CUTOFF; }],
+        ['not the reviewed battery variant', changed => { changed.build.variant.stubs.claude = 'e'.repeat(64); }],
+        ['more boots than the plan', changed => { changed.boots.push(...Array.from({ length: 10 }, () => structuredClone(changed.boots[0]))); }],
+        ['no distinct run ID', changed => { changed.boots[1].run = changed.boots[0].run; }],
+        ['published battery identity', changed => { changed.boots[2].identity.kernel.sha256 = 'f'.repeat(64); }],
+        ['retirement without safe settlement', changed => { changed.boots[0].retire = { listing: 'ok', controlSeesBoth: true, others: 0, identities: true, removalDone: true, absent: true, detail: null }; }],
+        ['stale', changed => { changed.sources[Object.keys(changed.sources)[0]] = '0'.repeat(64); }],
+        ['does not bind the recorded #803 receipt', changed => { changed.historical.sha256 = '0'.repeat(64); }],
         ['scan does not bind', changed => { changed.scan.recipeSha256 = 'a'.repeat(64); }],
         ['scan does not bind', changed => { changed.scan.artifacts['root.squashfs'].sha256 = 'b'.repeat(64); }],
         ['scan does not bind', changed => {

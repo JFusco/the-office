@@ -48,7 +48,16 @@ Phase 7k ([issue #808](https://github.com/JFusco/the-office/issues/808), part of
   - **Retirement:** all five, with no other holder.
 - **Codex's sandbox diagnostic** stopped with "error building bubblewrap command: Read-only file system (os error 30)", before running its command. That is what was observed. The tagged source creates a synthetic mount registry under the process temp directory. The inferred cause, not measured, is that this resolves to the read-only root. `RDR-CODEX-SANDBOX` is a stated gap (decision A), followed up in [issue #811](https://github.com/JFusco/the-office/issues/811).
 
+**The once-only battery receipt** (`2026-11-29T18:34:21.796Z`, SHA-256 `44fee75b…`, 18 boots, bound to commit `56477e39`):
+
+- **Results:** 25 of 28 rows passed. 13 requirements met, 0 not met and 11 gaps.
+- **Device inventory and sharing** are explicit gaps for this receipt. The receipt records the guest's USB count as unknown. The probe it binds could return unknown whenever `/sys/bus/usb` was absent, and which lookup failed on that boot was not recorded. The probe was corrected afterwards, and the receipt keeps its scores.
+  - Confirmation is tracked on [#690](https://github.com/JFusco/the-office/issues/690).
+  - In the same run, the launcher's read-back required every USB and sharing device list to be empty before Running.
+
 **Carried forward:**
+
+- Confirm the guest's device-inventory and sharing observations in the next authorized offline qualification window ([#690](https://github.com/JFusco/the-office/issues/690)).
 
 - [#811](https://github.com/JFusco/the-office/issues/811): establish the cause of Codex's read-only error in the guest, resolve it without widening host privileges or inner restrictions, and verify the pinned Codex's restrictions independently before qualification or activation.
 - Production startup, effective authentication and model-command enforcement, which all need a model turn.

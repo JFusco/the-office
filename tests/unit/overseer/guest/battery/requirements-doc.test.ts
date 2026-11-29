@@ -11,5 +11,6 @@ test('the guide’s qualification table names every requirement and nothing else
     const named = [...table.matchAll(/`((?:BND|TDN|RDR)-[A-Z-]+(?::(?:claude|codex))?)`/g)].map(match => match[1]);
     expect(named.sort()).toEqual(REQUIREMENTS.map(requirementKey).sort());
     expect(table).toContain('| Development result |');
+    expect(table).toContain('| Receipt result |');
     expect(table).toMatch(/RDR-CODEX-SANDBOX:codex.*#811/);
 });

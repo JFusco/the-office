@@ -1987,34 +1987,54 @@ needs, and any part that stays outstanding offline. The A1 srt battery is outsid
   record, and the recomputed row and requirement results. It names the #803 receipt by its exact bytes
   (`0d4c14b1…`) and time, and never checks that receipt's freshness against the current tree.
 
-The once-only receipt is pending. The table records the observations from the development runs and the outstanding work.
+**The once-only battery receipt** (the designated Mac, `2026-11-29T18:34:21.796Z`, SHA-256
+`44fee75b1a29f7d43a1a7ef1059de49fd6e83eca432d511b260902a31795470b`, 28 cases, 18 boots, launcher `953d0948…`,
+bound to the sources of commit `56477e39`; the read-only check passes on it at that commit):
 
-| Requirement | Prior evidence | Battery observation (observer → subject) | Development result | Outstanding offline, or limit |
-|---|---|---|---|---|
-| `BND-DEVICES` | #794 `check` read-back of all 13 device lists; 38 self-test cases | `boundary:devices` (stub → launcher) | Supported in the development runs. | — |
-| `BND-NETWORK` | #794 `networkDevices` empty | `boundary:network` (stub → launcher) | Supported in the development runs. | — |
-| `BND-SHARING` | #794 sharing, socket, console, audio, input, graphics and USB lists empty | `boundary:sharing` (stub → launcher) | Supported in the development runs. | — |
-| `BND-HOST-DATA` | #803 descriptors and packet members | `boundary:host-data` (stub → supervisor) | Supported in the development runs. | Limit: host-supplied data visible through the measured configuration |
-| `BND-IMAGE-CLEAN` | #803 allowlisted, link-safe tree | `scan:image` (host → image) | Gap. The battery scan passed. | The production image is described from source only. Limit: markers cannot prove absence |
-| `BND-OUTPUT` | #789 frame tests; #803 zero-byte refusals | `output:overflow`, `output:forged` (host → supervisor) | Supported in the development runs. | — |
-| `BND-CHANNEL` | #803 device access denied | `boundary:channel` (stub → supervisor), `output:forged` | Supported in the development runs. | — |
-| `BND-PRISTINE` | #794 root digest measured before every boot | `pristine:pair` (host → supervisor) | Supported in the development runs. | — |
-| `TDN-SUCCESS` | #803 five accepted rows | `teardown:success` (host → vm-service) | Supported in the development runs. | — |
-| `TDN-FAILURE` | #803 nonzero exit and inner timeout | `teardown:failure` (host → vm-service) | Supported in the development runs. | — |
-| `TDN-DEADLINE` | #803 exit 71, no signal, live service | `teardown:deadline` (host → vm-service) | Supported in the development runs. | — |
-| `TDN-INTERRUPT` | — | `teardown:interrupt` (host → vm-service) | Supported in the development runs. | — |
-| `TDN-KILL` | — | `teardown:kill` (host → vm-service) | Supported in the development runs. | — |
-| `TDN-SCRATCH` | — | `retire:teardown:*` (host → host) | Supported in the development runs. | Limit: holders visible to the caller's UID, which is also the VM service's |
-| `RDR-DIGEST:claude` | #803 admission by content address | `reader:claude:digest` (stub → pinned-binary) | Supported in the development runs. | — |
-| `RDR-INVOCATION:claude` | #803 recipe argv bound by digest | `reader:claude:settings` (stub → stub). `pinned:claude-version` (`--version`) (stub → pinned-binary). | Gap. Stub settings and the listed metadata probes passed. | The production argv awaits model and effort selection. |
-| `RDR-SETTINGS:claude` | #803 UID, capabilities, `NoNewPrivs`, user namespace | `reader:claude:settings` (stub → stub) | Gap. The stub settings passed. | Effective tools, scope, MCP, hooks, Chrome and permission settings need a model turn. |
-| `RDR-AUTH:claude` | — | — | Gap. | Effective authentication needs a model turn. |
-| `RDR-DIGEST:codex` | #803 admission by content address | `reader:codex:digest` (stub → pinned-binary) | Supported in the development runs. | — |
-| `RDR-INVOCATION:codex` | #803 recipe argv bound by digest | `reader:codex:settings` (stub → stub). `pinned:codex-version` (`--version`) and `pinned:codex-help` (`--help`) (stub → pinned-binary). | Gap. Stub settings and the listed metadata probes passed. | The production argv awaits model and effort selection. |
-| `RDR-SETTINGS:codex` | #803 UID, capabilities, `NoNewPrivs`, user namespace | `reader:codex:settings` (stub → stub) | Gap. The stub settings passed. | Effective approvals, configuration, agents and model-command sandboxing need a model turn. |
-| `RDR-AUTH:codex` | — | — | Gap. | Effective authentication needs a model turn. |
-| `RDR-CODEX-SANDBOX:codex` | — | `pinned:codex-sandbox` (stub → pinned-binary) | Gap. The diagnostic stopped with a read-only filesystem error before the inner probe ran. | Independent verification is outstanding (#811). Limit: the standalone filesystem diagnostic under `:read-only`. |
-| `RDR-CODEX-MODEL-COMMAND:codex` | — | — | Gap. | Model-command enforcement needs a model turn. |
+- **Rows:** 25 of 28 passed. **Requirements:** 13 met, 0 not met, 11 gaps, listed per requirement below.
+- **Where it differs from the development runs:** `boundary:devices` and `boundary:sharing` are missing at
+  `guest.usb`, which the receipt records as unknown (null).
+  - The probe it binds could return null for USB whenever `/sys/bus/usb` was absent, because it then required
+    the immediate parent to list. Which lookup failed on that boot was not recorded.
+  - The probe was corrected after the receipt. It now lists the subsystem root first: an absent class or bus
+    is empty, and any lookup error is unknown. Synthetic sysfs trees test each case.
+  - The receipt keeps its scores, so device inventory and sharing are two explicit gaps for this receipt.
+    Their confirmation in the next authorized offline window is tracked on #690.
+- **Unchanged from the development runs:** `pinned:codex-sandbox` is missing at `inside.ran` (#811).
+- **Same-run evidence for the two gaps, by source:**
+  - **Launcher:** every boot reached Running, which `run` allows only after its read-back of all 13 device
+    lists, `usbControllers` and the sharing, socket and audio lists included.
+  - **Guest:** three virtio disks, one console, no other virtio device, no input or sound device, no shared
+    mount and no vsock device. Only the USB count is missing.
+- **Development runs, not this receipt:** with the earlier probe, the guest's USB count measured 0.
+
+
+| Requirement | Prior evidence | Battery observation (observer → subject) | Development result | Receipt result | Outstanding offline, or limit |
+|---|---|---|---|---|---|
+| `BND-DEVICES` | #794 `check` read-back of all 13 device lists; 38 self-test cases | `boundary:devices` (stub → launcher) | Supported in the development runs. | Gap: `guest.usb` was not established (#690). | — |
+| `BND-NETWORK` | #794 `networkDevices` empty | `boundary:network` (stub → launcher) | Supported in the development runs. | Met. | — |
+| `BND-SHARING` | #794 sharing, socket, console, audio, input, graphics and USB lists empty | `boundary:sharing` (stub → launcher) | Supported in the development runs. | Gap: `guest.usb` was not established (#690). | — |
+| `BND-HOST-DATA` | #803 descriptors and packet members | `boundary:host-data` (stub → supervisor) | Supported in the development runs. | Met. | Limit: host-supplied data visible through the measured configuration |
+| `BND-IMAGE-CLEAN` | #803 allowlisted, link-safe tree | `scan:image` (host → image) | Gap. The battery scan passed. | Gap. | The production image is described from source only. Limit: markers cannot prove absence |
+| `BND-OUTPUT` | #789 frame tests; #803 zero-byte refusals | `output:overflow`, `output:forged` (host → supervisor) | Supported in the development runs. | Met. | — |
+| `BND-CHANNEL` | #803 device access denied | `boundary:channel` (stub → supervisor), `output:forged` | Supported in the development runs. | Met. | — |
+| `BND-PRISTINE` | #794 root digest measured before every boot | `pristine:pair` (host → supervisor) | Supported in the development runs. | Met. | — |
+| `TDN-SUCCESS` | #803 five accepted rows | `teardown:success` (host → vm-service) | Supported in the development runs. | Met. | — |
+| `TDN-FAILURE` | #803 nonzero exit and inner timeout | `teardown:failure` (host → vm-service) | Supported in the development runs. | Met. | — |
+| `TDN-DEADLINE` | #803 exit 71, no signal, live service | `teardown:deadline` (host → vm-service) | Supported in the development runs. | Met. | — |
+| `TDN-INTERRUPT` | — | `teardown:interrupt` (host → vm-service) | Supported in the development runs. | Met. | — |
+| `TDN-KILL` | — | `teardown:kill` (host → vm-service) | Supported in the development runs. | Met. | — |
+| `TDN-SCRATCH` | — | `retire:teardown:*` (host → host) | Supported in the development runs. | Met. | Limit: holders visible to the caller's UID, which is also the VM service's |
+| `RDR-DIGEST:claude` | #803 admission by content address | `reader:claude:digest` (stub → pinned-binary) | Supported in the development runs. | Met. | — |
+| `RDR-INVOCATION:claude` | #803 recipe argv bound by digest | `reader:claude:settings` (stub → stub). `pinned:claude-version` (`--version`) (stub → pinned-binary). | Gap. Stub settings and the listed metadata probes passed. | Gap. | The production argv awaits model and effort selection. |
+| `RDR-SETTINGS:claude` | #803 UID, capabilities, `NoNewPrivs`, user namespace | `reader:claude:settings` (stub → stub) | Gap. The stub settings passed. | Gap. | Effective tools, scope, MCP, hooks, Chrome and permission settings need a model turn. |
+| `RDR-AUTH:claude` | — | — | Gap. | Gap. | Effective authentication needs a model turn. |
+| `RDR-DIGEST:codex` | #803 admission by content address | `reader:codex:digest` (stub → pinned-binary) | Supported in the development runs. | Met. | — |
+| `RDR-INVOCATION:codex` | #803 recipe argv bound by digest | `reader:codex:settings` (stub → stub). `pinned:codex-version` (`--version`) and `pinned:codex-help` (`--help`) (stub → pinned-binary). | Gap. Stub settings and the listed metadata probes passed. | Gap. | The production argv awaits model and effort selection. |
+| `RDR-SETTINGS:codex` | #803 UID, capabilities, `NoNewPrivs`, user namespace | `reader:codex:settings` (stub → stub) | Gap. The stub settings passed. | Gap. | Effective approvals, configuration, agents and model-command sandboxing need a model turn. |
+| `RDR-AUTH:codex` | — | — | Gap. | Gap. | Effective authentication needs a model turn. |
+| `RDR-CODEX-SANDBOX:codex` | — | `pinned:codex-sandbox` (stub → pinned-binary) | Gap. The diagnostic stopped with a read-only filesystem error before the inner probe ran. | Gap. | Independent verification is outstanding (#811). Limit: the standalone filesystem diagnostic under `:read-only`. |
+| `RDR-CODEX-MODEL-COMMAND:codex` | — | — | Gap. | Gap. | Model-command enforcement needs a model turn. |
 
 **Development runs** (the designated Mac, 2026-11-29, two runs before the receipt, synthetic records, launcher
 `953d0948…`):
@@ -2044,12 +2064,14 @@ The once-only receipt is pending. The table records the observations from the de
 1. the production image, once a reader model and effort are chosen for each provider. The pinned TUF
    timestamp expires at `2026-12-05T19:20:07Z`, the earliest signed expiry in the staged metadata.
    Builds refuse once it expires. A later build needs refreshed pins verified under decision 3;
-2. Codex's Linux sandbox in the reader guest (#811): establish the cause of the read-only error, resolve it
+2. confirming the guest's device-inventory and sharing observations in the next authorized offline
+   qualification window (#690);
+3. Codex's Linux sandbox in the reader guest (#811): establish the cause of the read-only error, resolve it
    without widening host privileges or inner restrictions, and verify the pinned Codex's restrictions;
-3. production startup, effective authentication and model-command enforcement for each reader, which all
+4. production startup, effective authentication and model-command enforcement for each reader, which all
    need a model turn;
-4. eligibility under the VM backend, which binds these results to the receipt;
-5. runner integration.
+5. eligibility under the VM backend, which binds these results to the receipt;
+6. runner integration.
 
 The dispatch gate stays closed throughout, and both readers keep their exact provider-specific restrictions.
 
