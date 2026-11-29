@@ -1632,15 +1632,194 @@ hexadecimal characters. The verdict port carries only the frame and excludes con
   `TriageResultSchema` and its cross-field rules.
 - **Not yet:** provider session and accounting evidence belong to later qualification.
 
+**The guest launcher** (#794, `server/overseer/guest/launcher/`). "Launcher" alone still means the runner's
+launchd launcher, so this one is always the *guest launcher*. It is a Swift binary on Apple's Virtualization
+framework, built for `arm64-apple-macos15.0` with the macOS 15.5 SDK, and it starts one networkless guest.
+
+- **Invocation:** `guest-launcher check` or `guest-launcher run`, and argv carries nothing else.
+  - The launch description arrives on stdin as one UTF-8 JSON document of at most 65,536 bytes.
+  - In `run`, stdout carries only the guest's serial bytes. Every diagnostic and lifecycle event goes to
+    stderr, as one sorted-key JSON line each.
+- **The description** (`launch-description.ts`), version 1, exactly these members:
+  - `version`, and `run`, the allocation's lowercase UUID;
+  - `kernel {path, sha256, commandLine}`, `initrd null | {path, sha256}` and `root {path, sha256, readOnly}`;
+  - `packet {path, sha256, size}`, `scratch {path, size}` and `resources {cpus, memoryMiB}`;
+  - `deadlineSeconds`.
+
+  Both ends enforce the same limits:
+  - paths are absolute, normalized and NUL-free;
+  - digests are lowercase SHA-256;
+  - the command line is 1–2047 printable ASCII bytes, kept exactly;
+  - CPUs are 1–64, memory is 256–65,536 MiB and the deadline is 1–3600 seconds;
+  - the packet is a multiple of 512 from 2,560 to 67,108,864 bytes, and the scratch disk is exactly 256 MiB.
+
+  The command line may not name `earlycon`, or a `console=` on `hvc*`, `ttyS*` or `ttyAMA*`, because the
+  verdict port is the only serial port. `console=ttynull` is allowed. Console silence itself needs boot
+  evidence.
+- **Supported root:** read-only only. A writable root needs the provenance of a per-run clone, which a later
+  slice establishes.
+- **Before configuring,** both verbs check that the working directory is physically the run's allocation and
+  that the packet and scratch paths are its fixed `packet.img` and `scratch.img`. Then they measure:
+  - every input is opened without following a final link or blocking, and must be a regular file at its
+    physical path;
+  - root, packet and scratch, and the kernel and initrd against the two allocation files, must be distinct
+    files by device and inode. This runs before any role check, so a hard link is reported as an alias;
+  - packet and scratch must be the runner's, with one link and modes `0400` and `0600`;
+  - the packet's and scratch's lengths, and the SHA-256 of the kernel, initrd, root and packet through the
+    held descriptors.
+
+  The framework later opens these files by URL. From that measurement to its open, and from the host's
+  measurement of the guest launcher to its spawn by path, the host's files and folders must stay as they
+  are, as the run folders already must.
+- **The configuration:**
+  - a generic platform with nested virtualization off;
+  - a Linux boot loader, with the kernel, the exact command line and the initrd or none;
+  - the CPUs and memory, within the SDK's own limits;
+  - three virtio block devices in the order root, packet, scratch, with those block identifiers. Each uses
+    automatic caching and full synchronization, and they are read-only, read-only and writable;
+  - one virtio console serial port, with no reading handle and stdout as its writing handle.
+
+  Every other device list keeps its documented default, "Empty by default".
+- **The read-back,** before `validate()`. The effective configuration is compared with the description:
+  - the platform and its nested flag;
+  - the boot loader's class and its three boot properties;
+  - the CPUs and memory bytes;
+  - each disk's class, attachment, URL, identifier, access and both modes;
+  - the serial port's classes, its nil reading handle, and stdout as its writing descriptor;
+  - and `audioDevices`, `consoleDevices`, `directorySharingDevices`, `entropyDevices`, `memoryBalloonDevices`,
+    `networkDevices`, `socketDevices`, `keyboards`, `pointingDevices`, `graphicsDevices` and `usbControllers`,
+    each empty.
+
+  `check` prints this observed inventory, all thirteen device lists, as one sorted-key JSON document, and
+  exits before any VM exists. A native self-test (`tests/host/overseer/guest/DeviceInventorySelfTest.swift`,
+  `node scripts/build-guest-launcher.mjs --self-test`) gives the same comparison one deliberately wrong
+  configuration per list and field.
+- **`run`:**
+  - the host's single-use hand-off, `run.root/guest-launch` at `0400`, is consumed by an atomic unlink before
+    any VM exists. A missing or consumed one refuses;
+  - TERM, INT and HUP are handled, and the deadline is armed before the asynchronous start;
+  - the first deadline or interruption is latched, even while starting, and becomes one destructive stop.
+
+  There is no polite stop request: the host owns the outer kill.
+- **Exit codes:**
+
+  | Code | Meaning |
+  |---|---|
+  | `0` | The guest stopped itself, with nothing pending; or `check` passed |
+  | `64` | Bad argv |
+  | `65` | Invalid input: a bad description, an unsafe, missing or aliased file, or a missing hand-off |
+  | `66` | A measured length or digest differs |
+  | `67` | The effective configuration differs from the description |
+  | `68` | The framework could not build or validate the configuration |
+  | `70` | A VM or stop error |
+  | `71` | A completed deadline stop |
+  | `72` | A completed signal stop |
+  | `73` | The VM did not start |
+
+- **Signing:** `pnpm build:guest-launcher -- --out <absolute path>` compiles the sources in a fixed order and
+  ad-hoc signs with the hardened runtime and exactly `com.apple.security.virtualization`. It verifies both
+  with `codesign --verify --strict` and a strict read-back of the entitlements.
+  - The binary is published by an exclusive hard link outside the repository, never replacing a file. It is
+    then verified and hashed again.
+  - That SHA-256 is what `GuestIdentity.launcher.sha256` records. The binary is never committed.
+
+**The scratch disk** (`scratch-disk.ts`): `run.root/scratch.img`, a sparse raw file of exactly 256 MiB at `0600`,
+created exclusively for the run. Creating it spends the allocation. Its receipt holds the device and inode,
+which are rechecked at hand-off, so a same-size substitute is refused. 256 MiB is provisional until slice 4
+measures usable capacity with the selected image.
+
+**One attempt** (`launcher-run.ts`). `runGuestLauncher` runs one attempt under an absolute deadline taken at
+entry:
+
+1. it allocates the scratch disk, which spends the run;
+2. it builds the description;
+3. it takes the VM service baseline;
+4. it rechecks the hand-off and creates the marker;
+5. it hashes the guest launcher's bytes against the identity, and reads the deadline again;
+6. it spawns once, with argv `run`, `cwd` the run folder, an empty environment and three pipes.
+
+The attempt settles once, on the join of three things: the child's confirmed exit, an orderly end of its
+stdout, and the service observation.
+
+- **Bounds:**
+  - stdout drains for ten seconds after exit;
+  - at the deadline the guest launcher has 15 seconds to stop its guest, then gets TERM, then KILL five
+    seconds later;
+  - five seconds after KILL with no exit, the attempt settles as `launcher-exit-unconfirmed`;
+  - stderr is kept as a 64 KiB tail.
+- **Acceptance:** the outcome is `not-started`, `refused` or `accepted`, and only `accepted` carries a payload.
+  It requires:
+  - a timely exit 0, with no interruption, I/O failure or signal sent;
+  - an orderly end of file, and a successful frame;
+  - a clean service observation.
+
+**The VM service** (`vm-service.ts`). The framework's VM runs in an XPC service that launchd starts. Its
+executable is `com.apple.Virtualization.VirtualMachine.xpc`, with `ServiceType Application` and
+`_MultipleInstances`. No public API ties it to our launcher, so it is observed, never signalled.
+
+- **The listing:** `LC_ALL=C /bin/ps -axww -o pid=,uid=,lstart=,comm=`, bounded to 1 MiB and five seconds. A
+  service is the caller's UID with exactly that executable path. It is identified by PID, start time, UID
+  and path, so a reused PID counts as new.
+- **The control:** where `ps` can read a process's arguments, `comm` is its argv[0]. On this Mac, a child
+  started as `node` lists as `node`, while launchd-started XPC services list their full paths. So each phase
+  spawns its own `/bin/sleep 60` by absolute path, which must appear as exactly one row with `comm` exactly
+  `/bin/sleep`. It is then ended through its own handle.
+- **Unknown, never clean:**
+  - a same-UID row that names the service other than by its exact path;
+  - a parenthesized accounting name such as `(com.apple.Virtua)`, which `ps` shows when it cannot read a
+    process's arguments.
+- **Phases:** a baseline before dispatch, then polling from the confirmed exit for nine seconds, with the
+  control's exit confirmed by ten. The result is `clean`, `survivors` or `unknown`. Only `clean` is
+  acceptable, and survivors and unknown observations are carried forward as eligibility blockers.
+
+**Measured on the designated Mac** (macOS 15.3.1 arm64, 2026-11-29; synthetic inputs only, the approved host step):
+
+- **Scratch allocation:** a private allocation on the runner's APFS volume
+  (`/System/Volumes/Data`) had a logical length of 268,435,456 bytes and initially used zero
+  allocated 512-byte blocks (`st_blocks = 0`). Both paths had the same `st_dev`. The disposable
+  allocation was removed after measurement. A second measurement outside the review's sandbox
+  (`/dev/disk3s5`, `st_dev` 16777233 for both the runner root and the new private folder) found the
+  same values, a preferred I/O size (`st_blksize`) of 4,096, mode `0600`, one link and the receipt's inode. Its folder was
+  removed, and the runner root was only read with `stat`.
+- **Fixture interruption:** the host fixture's `--measure` path was run against a stub launcher. Both its
+  verbs drain stdin; `check` then prints `{}` and exits, and `run` execs `/bin/sleep 600`. There is no VM and
+  no framework. SIGTERM went only to the fixture's own process,
+  2.3 seconds in.
+  - The report gave `interruptedBy: SIGTERM`, and an `interrupted` attempt whose launcher was sent
+    SIGTERM and exited with it.
+  - No later case ran, no stub child was left, and the fixture's own folder was removed.
+- **Build:** Apple Swift 6.1.2, macOS 15.5 SDK, target `arm64-apple-macos15.0`. Two builds were each signed
+  `adhoc,runtime`, passed `codesign --verify --strict`, and read back exactly `com.apple.security.virtualization`.
+  - They are not byte-identical: `953d0948…` and `81730d1d…`. Their Mach-O UUIDs differ, along with 56,849
+    other bytes.
+  - So the identity binds the measured digest of the published executable, never a rebuild.
+- **Self-test:** 38 cases gave their named first fault, and none failed. One was skipped: this host does not
+  support nested virtualization, so the flag cannot be set.
+- **`check`, against the real producers:**
+  - exit 0 and exactly the expected inventory for a representative 40,960-byte reader packet, the
+    2,560-byte minimum, an exact 67,108,864-byte packet, and no initrd;
+  - exit 65 for an extra key, a bad type, oversized stdin, a writable root, a wrong scratch capacity and a
+    missing path;
+  - exit 66 for a changed digest and a changed packet length;
+  - all seven alias cases, including a root hard-linked to `scratch.img` from outside the run, gave exit 65,
+    empty stdout, and the exact diagnostic, such as `root.path aliases scratch.path`.
+- **Synthetic start attempts:** with a non-bootable kernel, the framework refused to start within about 0.3
+  seconds: exit 73, "Internal Virtualization error. The virtual machine failed to start."
+  - No VM reached Running, so the deadline, TERM and KILL teardown paths were not exercised. **Running-state
+    teardown is unmeasured** and is carried to slices 4 and 6.
+  - Every baseline and post-exit observation was clean, with the raw control rows kept. No VM service process
+    was visible in any listing, so that service's own argv[0] is still unmeasured.
+  - Replaying a consumed hand-off was refused: exit 65, `handoff`.
+
 **What remains**, in this order:
 
-1. the launcher and the scratch disk;
-2. the guest image and its init;
-3. the guest battery and the boundary battery;
-4. eligibility under the VM backend;
-5. runner integration.
+1. the guest image and its init, including a writable-clone root if one is chosen;
+2. the guest battery and the boundary battery, including the teardown rows the host checks above leave
+   unmeasured;
+3. eligibility under the VM backend;
+4. runner integration.
 
-The dispatch gate stays closed throughout.
+The dispatch gate stays closed throughout, and both readers keep their exact provider-specific restrictions.
 
 ### Triage and corroboration
 

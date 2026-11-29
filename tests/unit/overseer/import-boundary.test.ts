@@ -65,6 +65,7 @@ test('the worker sandbox reaches nothing of the Office, and no pass reaches the 
 });
 
 /** Every guest module: its exact transitive files, packages and its own direct built-ins. */
+const GUEST_RUN_FOLDERS = ['server/overseer/run-directories.ts', 'server/overseer/runner-root.ts', 'server/overseer/config.ts'];
 const GUEST_TRIAGE = ['server/incidents/canonical-json.ts', 'server/incidents/cited-sources.ts', 'server/overseer/budget-policy.ts', 'server/overseer/stages/triage.ts', 'src/contracts/overseer.ts'];
 const guest = (name: string) => `server/overseer/guest/${name}`;
 const GUEST_CLOSURES: Record<string, { files: string[]; packages: string[]; builtins: string[] }> = {
@@ -80,6 +81,18 @@ const GUEST_CLOSURES: Record<string, { files: string[]; packages: string[]; buil
         packages: [], builtins: ['node:crypto', 'node:fs', 'node:path'],
     },
     [guest('guest-verdict.ts')]: { files: [guest('guest-verdict.ts'), 'src/contracts/overseer.ts'], packages: ['zod'], builtins: [] },
+    [guest('scratch-disk.ts')]: { files: [guest('scratch-disk.ts'), ...GUEST_RUN_FOLDERS], packages: [], builtins: ['node:fs', 'node:path'] },
+    [guest('launch-description.ts')]: {
+        files: [guest('launch-description.ts'), guest('guest-devices.ts'), guest('guest-identity.ts'), guest('packet-file.ts'), guest('packet-image.ts'), guest('scratch-disk.ts'),
+            'server/overseer/provider-auth/sign-in-paths.ts', ...GUEST_RUN_FOLDERS],
+        packages: [], builtins: ['node:path'],
+    },
+    [guest('vm-service.ts')]: { files: [guest('vm-service.ts')], packages: [], builtins: ['node:child_process'] },
+    [guest('launcher-run.ts')]: {
+        files: [guest('launcher-run.ts'), guest('launch-description.ts'), guest('guest-devices.ts'), guest('guest-identity.ts'), guest('packet-file.ts'), guest('packet-image.ts'),
+            guest('scratch-disk.ts'), guest('verdict-frame.ts'), guest('vm-service.ts'), 'server/overseer/provider-auth/sign-in-paths.ts', ...GUEST_RUN_FOLDERS],
+        packages: [], builtins: ['node:child_process', 'node:crypto', 'node:fs', 'node:path'],
+    },
 };
 const GUEST = Object.keys(GUEST_CLOSURES);
 
@@ -97,7 +110,7 @@ test('the guest modules reach exactly their own files, packages and built-ins, a
     });
     expect(runtimeClosure(['server/overseer.ts']).files.filter(file => file.startsWith('server/overseer/guest/'))).toEqual([]);
     expect(runtimeClosure(['server/index.ts']).files.filter(file => file.startsWith('server/overseer/guest/'))).toEqual([]);
-    expect(GUEST).toHaveLength(9);
+    expect(GUEST).toHaveLength(13);
 });
 
 test('the operator commands reach no Office module that reads configuration or opens a store', () => {
