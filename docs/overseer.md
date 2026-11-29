@@ -1359,6 +1359,80 @@ and [Phase 7 exit](#phase-7-exit).
 Qualifying runner-owned receipts for the exact host, installation, policy and provider profiles are
 outstanding.
 
+#### Guest backend (in progress)
+
+On 2026-11-28, Codex, coordinating for Joe, relayed Joe's reply "Approved!!" "to the decision to use a
+fresh local Linux VM per reader invocation as the whole-process boundary for BOTH Phase 7 readers and to
+start offline work under the uniform A2 design in draft 5." Codex added: "Both exact provider-specific inner
+restrictions are required." The approval covers offline engineering and synthetic guest testing. It does
+not cover live sign-ins, live inference, deployment, runner pin changes, the live pilot or general reader
+activation.
+
+So both readers are now to be qualified under a `linux-vm` outer backend instead of srt's Seatbelt
+profile (`server/overseer/guest/outer-backend.ts`). srt's code and its 0.0.83 pin stay as they are; no
+profile selects it.
+
+The first slice (#782) defines what a guest receipt is bound to, and nothing more. No launcher, guest
+image, battery or guest receipt exists yet, and `SANDBOX_STATUS.guestReceipt` says `missing`.
+
+**The guest identity** (`server/overseer/guest/guest-identity.ts`):
+
+| Field | Binds |
+|---|---|
+| `host.os` | The measured macOS build, and `arm64`: the guest is native-architecture only |
+| `launcher` | The physical path and SHA-256 of the launcher the host runs |
+| `kernel` | The booted kernel's SHA-256 and its complete command line (at most 2047 printable ASCII bytes) |
+| `initrd` | `null`, or the SHA-256 of the initrd it loads |
+| `root` | The SHA-256 of the immutable root image and whether it is attached read-only or as a fresh per-run clone of that image |
+| `resources` | CPUs (1–64) and memory in MiB (256–65536) |
+| `devices` | The closed device inventory, below |
+
+**The device inventory** (`server/overseer/guest/guest-devices.ts`) is exactly three devices:
+
+- a read-only evidence packet disk;
+- a writable scratch disk;
+- a guest-to-host verdict serial port.
+
+No other role exists, so an identity that would expose a network, share, vsock, audio, console,
+clipboard, USB or entropy device cannot be built. The launcher must check its whole effective
+attachment inventory before reducing it to this list.
+
+**Each reader's provider identity** binds:
+
+- the measured guest executable: its path, version, `linux-arm64` and SHA-256;
+- the argv and tools its reviewed builder produced (`claudeReader`, `codexReader`), every element in
+  order.
+
+Codex's also binds the path and SHA-256 of the `bwrap` its pinned invocation actually selects. Claude's
+cannot carry one.
+
+**Where policy is bound.** Delegated engineering decision, #782:
+
+- the outer policy is this effective VM configuration;
+- the guest-internal policy is the content of the pinned root image and initrd;
+- each reader's restrictions are its provider identity and invocation.
+
+There is no separate policy document. The guest image slice must make the guest use only these bound
+inputs. Any policy that can vary independently must have its bytes bound before use, under a new receipt
+shape that older evidence cannot match.
+
+**Comparison** (`server/overseer/guest/guest-receipt.ts`):
+
+- revalidates both sides strictly, recorded first;
+- reports the first fault, or the first differing field in a fixed order;
+- never throws.
+
+**What remains**, in the order of the isolation assessment:
+
+1. the packet disk and the bounded verdict reader;
+2. the launcher;
+3. the guest image and its supply chain;
+4. the guest battery and the boundary battery;
+5. eligibility under the VM backend;
+6. runner integration.
+
+The dispatch gate stays closed throughout.
+
 ### Triage and corroboration
 
 No model runs yet, and nothing acts on what follows. This is the contract, tested against fixtures
@@ -1613,6 +1687,8 @@ The admitted call rechecks all of them immediately before dispatch.
 
 **Status of each reader.** `claude-reader` and `codex-reader` are both unqualified, and both are
 refused with `outer-unqualified`: the recorded host failed outer qualification ([Phase 7 exit](#phase-7-exit)).
+Both are approved to be qualified under the per-run Linux VM backend instead, which has no receipt yet
+([Guest backend](#guest-backend-in-progress)).
 Beyond a qualifying outer receipt, each still needs host evidence that its provider restrictions and
 authentication are in effect:
 
