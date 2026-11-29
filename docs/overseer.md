@@ -1777,7 +1777,17 @@ executable is `com.apple.Virtualization.VirtualMachine.xpc`, with `ServiceType A
 - **Scratch allocation:** a private allocation on the runner's APFS volume
   (`/System/Volumes/Data`) had a logical length of 268,435,456 bytes and initially used zero
   allocated 512-byte blocks (`st_blocks = 0`). Both paths had the same `st_dev`. The disposable
-  allocation was removed after measurement.
+  allocation was removed after measurement. A second measurement outside the review's sandbox
+  (`/dev/disk3s5`, `st_dev` 16777233 for both the runner root and the new private folder) found the
+  same values, a preferred I/O size (`st_blksize`) of 4,096, mode `0600`, one link and the receipt's inode. Its folder was
+  removed, and the runner root was only read with `stat`.
+- **Fixture interruption:** the host fixture's `--measure` path was run against a stub launcher. Both its
+  verbs drain stdin; `check` then prints `{}` and exits, and `run` execs `/bin/sleep 600`. There is no VM and
+  no framework. SIGTERM went only to the fixture's own process,
+  2.3 seconds in.
+  - The report gave `interruptedBy: SIGTERM`, and an `interrupted` attempt whose launcher was sent
+    SIGTERM and exited with it.
+  - No later case ran, no stub child was left, and the fixture's own folder was removed.
 - **Build:** Apple Swift 6.1.2, macOS 15.5 SDK, target `arm64-apple-macos15.0`. Two builds were each signed
   `adhoc,runtime`, passed `codesign --verify --strict`, and read back exactly `com.apple.security.virtualization`.
   - They are not byte-identical: `953d0948…` and `81730d1d…`. Their Mach-O UUIDs differ, along with 56,849

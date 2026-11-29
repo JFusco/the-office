@@ -37,6 +37,14 @@ What it adds:
 - **Scratch allocation:** 268,435,456 logical bytes and zero initially allocated 512-byte blocks
   (`st_blocks = 0`) on APFS (`/System/Volumes/Data`). The disposable allocation and designated
   runner root shared `st_dev = 16777233`. The disposable directory was removed after measurement.
+  A second measurement outside the review's sandbox, in a new private folder on `/dev/disk3s5`,
+  found the same values with a preferred I/O size (`st_blksize`) of 4,096, and removed its folder. The live runner root
+  was only read with `stat`.
+- **Fixture interruption (FIND-001):** the `--measure` path was run against a stub launcher. Both its
+  verbs drain stdin; `check` then prints `{}` and exits, and `run` execs `/bin/sleep 600`. There is no VM. SIGTERM went only to the fixture's own process.
+  - It reported `interruptedBy: SIGTERM`, and an `interrupted` attempt whose launcher was sent
+    SIGTERM and exited with it.
+  - No stub child was left, and the fixture removed its folder.
 - **Builds:** two builds were both `adhoc,runtime` and verified strictly, with exactly the one entitlement. They are not byte-identical (`953d0948…` and `81730d1d…`), so the identity binds to the published digest.
 - **Self-test:** 38 cases each gave their named first fault. Nested virtualization was skipped, because it is unsupported here.
 - **`check`:** it passed against the real producers at both packet bounds. Every refusal and all seven alias diagnostics were exact.
@@ -51,6 +59,12 @@ What it adds:
 - why two builds from the same sources differ.
 
 The plan review (run `76f0bf3c`) accepted 18 findings, and all 18 passed recheck. Its two-refinement limit then stopped it with one finding open, FIND-019: the listing control had relied on the observing process's `comm`. Joe's Codex coordinator authorized one focused follow-up (run `8ebf0d33`). It resolved FIND-019 with the `/bin/sleep` control, measured on this Mac, and its five follow-on findings all passed.
+
+The implementation review (run `79701828`) accepted 15 findings. FIND-004 was the one blocker: an exit 0 first seen after the deadline could release a payload.
+
+- Two findings needed process-level host evidence, so Joe's Codex coordinator authorized two synthetic host checks on one shared slot: FIND-001, the fixture's interruption path, and FIND-003, the scratch disk's blocks on the runner volume.
+- The Codex implementer repaired all 15. The independent recheck passed 14, with 183/183 tests, and raised nothing new.
+- FIND-001 was blocked only because its process-level receipt was not in the review's packet. A separate host run supplied the fixture-interruption receipt above for this report-only check against the reviewed commit.
 
 **Mutation check.** 150 explicit mutants across the four modules and the build script, run one at a time in a disposable copy of the worktree. Each was run against its mirrored suite and counted as killed only when an assertion failed, and the suites were green before and after. 141 are killed.
 
