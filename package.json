@@ -9,6 +9,7 @@
     "build": "tsc --noEmit && vite build",
     "build:overseer-launcher": "node scripts/build-overseer-launcher.mjs",
     "build:guest-launcher": "node scripts/build-guest-launcher.mjs",
+    "build:guest-image": "node --import tsx scripts/build-guest-image.mjs",
     "test": "vitest run",
     "verify:ci": "pnpm build && pnpm test",
     "lint:pr": "node scripts/validate_pr_body.cjs",
