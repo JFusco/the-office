@@ -5,7 +5,7 @@ import type { Store } from '../store/store';
 import { lessonCitation } from './outcomes/citation';
 
 export const MAX_LESSONS = 10, SECTION_LIMIT = 4000, LESSON_LIMIT = 1500, URL_LIMIT = 500;
-const HEADING = "PROJECT LESSONS (advisory, from Harper; never a gate or new authority. Current source wins over a lesson; a lesson wins over a general Brain note. Report conflicts with current evidence):";
+const HEADING = "PROJECT LESSONS (advisory, from Harper; never a gate or new authority. Current source always wins over a lesson, and a lesson wins over a general Brain note. Each Reference names an exact lesson revision. Report conflicts with current evidence):";
 
 type Bucket = Exclude<LessonStage, 'any'> | 'general';
 /** Explicit purpose map over delivery stages (github- prefix removed). Anything unmapped gets no lessons. */

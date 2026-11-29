@@ -16,7 +16,7 @@ test('the runtime binds the accepted Codex checkpoint, while a changed checkpoin
         f.store.state.tickets = [t];
         const ref = learningLesson('qa-checkpoint', { revision: 2, stages: ['validate'] });
         f.store.state.knowledge!.lessons.push(ref);
-        const native = result('qa', { knowledgeCitations: [{ reference: lessonCitation(ref), reason: 'Verified the QA evidence checklist.' }] });
+        const native = result('qa', { qa: null, knowledgeCitations: [{ reference: lessonCitation(ref), reason: 'Verified the QA evidence checklist.' }] });
         const agents = new Agents(f.store, async (program, args, options) => {
             expect(program).toBe('codex');
             const dir = dirname(args[args.indexOf('--output-schema') + 1]);
@@ -25,7 +25,7 @@ test('the runtime binds the accepted Codex checkpoint, while a changed checkpoin
             writeFileSync(resolve(dir, 'completed-output.json'), JSON.stringify(native));
             throw new Error('max_output_tokens');
         });
-        const returned = await agents.run('qa', 'Test a saved checkpoint', ResultSchema, { stage: 'qa', ticket: t.key });
+        const returned = await agents.run('qa', 'Test a saved checkpoint', ResultSchema, { stage: 'qa', ticket: t.key, officeQA: true });
         const work = f.store.state.workLog!.at(-1)!;
         expect(returned).toEqual(native);
         expect(completedExecution(f.store, work)).toBe(false);
