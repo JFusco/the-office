@@ -696,6 +696,11 @@ export interface MaintenanceEditorHookObservation { hook: string; payloadSha256:
  */
 export interface MaintenanceEditorSettlement {
     outcome: 'completed' | 'not-observed' | 'inconclusive' | 'timed-out'; settled: boolean; window: 'whole' | 'partial';
+    /**
+     * `complete` only when the watch could see everything that ran in the clone: a whole window, every committed hook
+     * read, every scan read, every link checkpointed, and no holder after the return that it could not follow.
+     */
+    coverage: 'complete' | 'incomplete';
     payloads: { hook: string; sha256: string; unreadable?: string }[]; observations: MaintenanceEditorHookObservation[];
     scans: number; failedScans: number; unrecognizedHolders: number; holdersAtEnd: number;
     startedAt: string; returnedAt: string; endedAt: string; reasons: string[];

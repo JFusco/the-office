@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'vitest';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { CandidateGroup } from '../../../../server/maintenance/publication/candidate-group';
@@ -54,4 +54,23 @@ test('an unstarted proposal position with an earlier spawned editor or decision 
     (decision.g.ctx as any).at = () => 0;
     await expect(decision.g.proposalPosition({} as any, () => false)).rejects.toThrow(/earlier proposal-issue worker ran without a saved result/);
     expect(decision.run.publication.candidates).toEqual([]);
+});
+
+test('an imported clone whose root was absent when the group settled is kept by the replay, even if a root reappears there', async () => {
+    const { g, built, run, worktree } = group(true);
+    const base = realpathSync(mkdtempSync(resolve(tmpdir(), 'office-group-clone-'))); roots.push(base);
+    const root = resolve(base, 'editor-x'), repo = resolve(root, 'repo');
+    run.publication.candidates[0].editor = { root, identity: 'id-x', worktree: repo, gitDir: resolve(repo, '.git'), branch: 'codex/5-x', base: 'b'.repeat(40),
+        source: { gitCommonDir: '/g', worktree }, configSha256: '', hooksSha256: '', verified: true, watchVersion: 1, imported: HEAD, at: '',
+        settlements: [{ outcome: 'not-observed', settled: true, window: 'whole', coverage: 'complete', payloads: [], observations: [], scans: 2, failedScans: 0, unrecognizedHolders: 0, holdersAtEnd: 0, startedAt: '', returnedAt: '', endedAt: '', reasons: [] }] };
+    built.candidates[0].worktree = repo;
+    (g.ctx as any).store = { state: { paused: false }, project: { repo: '/repo' }, clock: { now: () => new Date() } };
+    (g.ctx as any).execute = async (_program: string, args: string[]) => { if (args.includes('rev-parse')) return HEAD; throw new Error(`unexpected ${args.join(' ')}`); };
+    // The root is absent when the group settles: no quiet scan runs, so nothing may be removed in this pass.
+    await g.settleEditor();
+    // A root that removal would accept appears there before the replay.
+    mkdirSync(resolve(repo, '.git'), { recursive: true });
+    writeFileSync(resolve(root, 'office-editor-clone'), 'id-x');
+    await g.importEditor(g.bind(built));
+    expect(existsSync(root)).toBe(true);
 });

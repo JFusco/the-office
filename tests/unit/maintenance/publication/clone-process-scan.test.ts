@@ -63,30 +63,33 @@ test.runIf(existsSync('/usr/bin/perl'))('the helper compares inside itself, so n
         const argc = Buffer.alloc(4); argc.writeInt32LE(argv.length);
         return Buffer.concat([argc, Buffer.from(`${executable}\0\0\0`), ...argv.map(arg => Buffer.from(`${arg}\0`)), Buffer.from(`${sentinel}\0`)]).toString('hex');
     };
-    const ask = (record: string, programs: string[]) => execFileSync('/usr/bin/perl', ['-e', `my ($hex, @programs) = @ARGV; @programs = map { pack("H*", $_) } @programs; my $buf = pack("H*", $hex); ${PROC_ARGS_MATCH}`,
-        record, ...programs.map(text => Buffer.from(text).toString('hex'))], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin' } });
+    // `shown` stands for how `ps` renders the real argument vector: joined with spaces, newlines as \\012.
+    const render = (argv: string[]) => argv.join(' ').replace(/\n/g, '\\012');
+    const ask = (record: string, programs: string[], real: string[]) => execFileSync('/usr/bin/perl', ['-e',
+        `my ($hex, $shown, @programs) = @ARGV; @programs = map { pack("H*", $_) } @programs; $shown = pack("H*", $shown); my $buf = pack("H*", $hex); sub shown { return $shown; } ${PROC_ARGS_MATCH}`,
+        record, Buffer.from(render(real)).toString('hex'), ...programs.map(text => Buffer.from(text).toString('hex'))], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin' } });
     // The environment of an all-empty-argument record, shaped to look like a match once the arguments shift.
     const allEmpty = (() => {
         const argc = Buffer.alloc(4); argc.writeInt32LE(3);
         return Buffer.concat([argc, Buffer.from('/usr/bin/python3\0\0\0'), Buffer.from('\0\0\0'), Buffer.from(`OFFICE_SYNTHETIC_SENTINEL/python3\0-c\0${program}\0`)]).toString('hex');
     })();
     const outputs = [
-        ask(kernel(['/usr/bin/python3', '-c', program]), ['other', program]),
-        ask(kernel(['/usr/bin/python3', '-c', 'not committed']), [program]),
+        ask(kernel(['/usr/bin/python3', '-c', program]), ['other', program], ['/usr/bin/python3', '-c', program]),
+        ask(kernel(['/usr/bin/python3', '-c', 'not committed']), [program], ['/usr/bin/python3', '-c', 'not committed']),
         // An empty argv[0] reads as padding: the arguments shift, and an environment string is at most compared.
-        ask(kernel(['', '-c', program]), [program]),
-        ask(kernel(['', '/usr/bin/python3', '-c']), [program, sentinel]),
-        ask(kernel(['/usr/bin/python3', '-c', program, 'more']), [program]),
-        ask(kernel(['/bin/sh', '-c', program], '/bin/sh'), [program]),
-        ask(allEmpty, [program]),
+        ask(kernel(['', '-c', program]), [program], ['', '-c', program]),
+        ask(kernel(['', '/usr/bin/python3', '-c']), [program, sentinel], ['', '/usr/bin/python3', '-c']),
+        ask(kernel(['/usr/bin/python3', '-c', program, 'more']), [program], ['/usr/bin/python3', '-c', program, 'more']),
+        ask(kernel(['/bin/sh', '-c', program], '/bin/sh'), [program], ['/bin/sh', '-c', program]),
+        ask(allEmpty, [program], ['', '', '']),
         // A name ending in a newline is not a Python name, and an argv[0] that is not the executable never matches.
-        ask(kernel(['/usr/bin/python3\n', '-c', program], '/usr/bin/python3\n'), [program]),
-        ask(kernel(['python3', '-c', program]), [program]),
+        ask(kernel(['/usr/bin/python3\n', '-c', program], '/usr/bin/python3\n'), [program], ['/usr/bin/python3\n', '-c', program]),
+        ask(kernel(['python3', '-c', program]), [program], ['python3', '-c', program]),
     ];
     expect(parseProgramMatch(outputs[0])).toEqual({ index: 1 });
-    expect(outputs.slice(1, 3).concat(outputs.slice(4)).map(output => parseProgramMatch(output))).toEqual(Array(7).fill(undefined));
-    // A crafted environment string equal to a program asked about can make a match, but only its index comes out.
-    expect(parseProgramMatch(outputs[3])).toEqual({ index: 1 });
+    // Every other record is refused. The shifted record whose environment string equals a program asked about would
+    // otherwise match: `ps` shows its real, empty-led arguments, so it is refused rather than credited.
+    expect(outputs.slice(1).map(output => parseProgramMatch(output))).toEqual(Array(8).fill(undefined));
     for (const output of outputs) {
         expect(output).not.toContain('SENTINEL');
         expect(output).not.toContain(Buffer.from('SENTINEL').toString('hex'));

@@ -85,14 +85,18 @@ export function parseProgramMatch(output: string): { index: number } | undefined
  */
 export const PROC_ARGS_READ = 'my ($pid, @programs) = @ARGV; exit 2 unless defined $pid && $pid =~ /^[0-9]+$/ && @programs; @programs = map { pack("H*", $_) } @programs; '
     + 'my $mib = pack("i3", 1, 49, $pid); my $buf = "\\0" x 1048576; my $len = pack("Q", length $buf); syscall(202, $mib, 3, $buf, $len, 0, 0) == 0 or exit 3; '
-    + '$buf = substr($buf, 0, unpack("Q", $len)); ';
+    + '$buf = substr($buf, 0, unpack("Q", $len)); '
+    // How `ps` shows the process's real argument vector, joined with spaces: empty leading arguments show, the
+    // environment does not. Read here, so it never leaves the helper.
+    + 'sub shown { open(my $ps, "-|", "/bin/ps", "-ww", "-o", "args=", "-p", $pid) or exit 5; local $/; my $text = <$ps>; close($ps); exit 5 unless defined $text; $text =~ s/\\n\\z//; return $text; } ';
 /**
  * From the kernel record in `$buf` (argc, the executable path, padding, the arguments, then the environment): whether
  * the arguments are exactly a Python interpreter, `-c` and one of `@programs`. The comparison happens here, so only
  * `none` or `match <index>` is printed: never a string of the record. The record cannot tell empty leading arguments
  * from the padding before them, so a read can shift environment strings into the compared slots. It therefore
- * matches only when the argv[0] read is the executable path itself, as a launcher's `sys.executable` is, and the
- * interpreter's name ends exactly (`\z`) in a Python name; any other record is `none`.
+ * matches only when the argv[0] read is the executable path itself, as a launcher's `sys.executable` is, the
+ * interpreter's name ends exactly (`\z`) in a Python name, and the arguments read, rendered as `ps` renders them, are
+ * exactly what `ps` shows for the process (`shown`, read inside the helper): any other record is `none`.
  */
 export const PROC_ARGS_MATCH = 'my $argc = unpack("l<", $buf); exit 4 unless defined $argc && $argc >= 1 && $argc <= 4096; if ($argc != 3) { print "none"; exit 0; } '
     + 'my $at = 4; my $end = index($buf, "\\0", $at); exit 4 if $end < 0; my $exec = substr($buf, $at, $end - $at); $at = $end; '
@@ -100,6 +104,9 @@ export const PROC_ARGS_MATCH = 'my $argc = unpack("l<", $buf); exit 4 unless def
     + 'for (1 .. 3) { $end = index($buf, "\\0", $at); exit 4 if $end < 0; push @argv, substr($buf, $at, $end - $at); $at = $end + 1; } '
     + 'my $python = qr/\\Apython(?:\\d+(?:\\.\\d+)*)?\\z/i; my ($interpreter) = $exec =~ m{([^/]*)\\z}; '
     + 'if ($argv[0] ne $exec || $argv[1] ne "-c" || !defined $interpreter || $interpreter !~ $python) { print "none"; exit 0; } '
+    // The arguments read from the record, rendered as `ps` renders them, must be exactly what `ps` shows: a read that
+    // empty leading arguments shifted shows otherwise, and is refused rather than credited.
+    + 'my $render = join(" ", @argv); $render =~ s/\\n/\\\\012/g; $render =~ s/\\t/\\\\011/g; if (shown() ne $render) { print "none"; exit 0; } '
     + 'for my $index (0 .. $#programs) { if ($argv[2] eq $programs[$index]) { print "match $index"; exit 0; } } '
     + 'print "none";';
 const PROC_ARGS = PROC_ARGS_READ + PROC_ARGS_MATCH;

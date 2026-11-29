@@ -86,10 +86,10 @@ export class CandidateGroup {
         const progress = versionedAt(this.ctx, this.ctx.at() - 1) ? candidateProgress(run, this.index) : undefined, editor = progress?.editor;
         this.settled = true;
         if (!progress || !editor?.verified) return;
-        // An imported clone whose root is absent, or no longer this clone's, is never removed: nothing is left to settle.
+        // An imported clone whose root is absent, or no longer this clone's, gets no quiet scan here, so this pass removes
+        // nothing: the replay reads the owned branch back and keeps whatever is at the root for a later quiet scan.
         if (editor.imported) {
-            if (!lstatSync(editor.root, { throwIfNoEntry: false })) return;
-            if (!isRecordedRoot(editor)) { this.keepClone = true; return; }
+            if (!lstatSync(editor.root, { throwIfNoEntry: false }) || !isRecordedRoot(editor)) { this.keepClone = true; return; }
             await assertQuietForRemoval(store, execute, editor);
             return;
         }

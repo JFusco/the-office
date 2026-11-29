@@ -79,8 +79,10 @@ export class EditorHookWatch {
     /** Links and ends seen but not yet checkpointed. */
     private pending: string[] = [];
     private checkpointFailed = false;
-    /** A failed append whose cut-back also failed: the size to restore before anything more is appended. */
-    private cutBackTo?: number;
+    /** A failed append whose cut-back also failed: that file (by device and inode) and the size to restore it to. */
+    private cutBack?: { size: number; dev: number; ino: number };
+    /** The committed hooks were read when the watch started. */
+    private payloadsRead = false;
     private readonly timing: WatchTiming;
 
     /**
@@ -108,7 +110,7 @@ export class EditorHookWatch {
         this.startedAt = this.timing.now().toISOString();
         // One loop from here on, even if a settlement is asked for before the programs are read.
         const prepared = committedPayloads(this.execute, this.editor.worktree, this.editor.base).then(
-            payloads => { this.payloads = payloads; for (const payload of payloads) if (payload.unreadable) this.reasons.push(`${payload.hook}: ${payload.unreadable}`); },
+            payloads => { this.payloads = payloads; this.payloadsRead = true; for (const payload of payloads) if (payload.unreadable) this.reasons.push(`${payload.hook}: ${payload.unreadable}`); },
             error => { this.reasons.push(`the committed hooks could not be read (${String(error).slice(0, 160)})`); });
         this.loop = prepared.then(() => this.run());
         await prepared;
@@ -191,7 +193,8 @@ export class EditorHookWatch {
     private async scan(after: boolean, budgeted: boolean): Promise<boolean> {
         const at = this.timing.now().toISOString();
         this.scans++;
-        const fail = () => { this.failedScans++; return false; };
+        // A scan the deadline cut short is not a failed read: every scan that ran was read, and none starts after it.
+        const fail = () => { if (!this.expired) this.failedScans++; return false; };
         // Links and ends already seen are written first: that needs no host read.
         this.flush();
         // The time the next read may take; once the deadline has passed, no read starts and the scan stops.
@@ -274,7 +277,7 @@ export class EditorHookWatch {
         }
         // A link or end not yet checkpointed is retried at the start of each scan; until it is written, no scan settles.
         this.flush();
-        if (failed || this.pending.length || this.cutBackTo !== undefined) return fail();
+        if (failed || this.pending.length || this.cutBack !== undefined) return fail();
         if (!after) return false;
         return !holders.size && !this.live.size;
     }
@@ -284,7 +287,7 @@ export class EditorHookWatch {
      * clone's (its physical directory and marker) and the checkpoint is a private regular file.
      */
     private flush(): boolean {
-        if (!this.pending.length && this.cutBackTo === undefined) return true;
+        if (!this.pending.length && this.cutBack === undefined) return true;
         const path = resolve(this.editor.root, CHECKPOINT);
         let fd: number | undefined;
         try {
@@ -293,16 +296,20 @@ export class EditorHookWatch {
             fd = openSync(path, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW, 0o600);
             const stat = fstatSync(fd);
             if (!stat.isFile() || stat.nlink !== 1) throw new Error('the checkpoint is not a private regular file');
-            // A cut-back that failed before is finished first; until then nothing more is appended.
-            if (this.cutBackTo !== undefined) { checkpointWrites.truncate(fd, this.cutBackTo); this.cutBackTo = undefined; }
-            const size = this.cutBackTo ?? fstatSync(fd).size, batch = Buffer.from(this.pending.map(line => `${line}\n`).join(''));
+            // A cut-back that failed before is finished first, on that same file only; until then nothing more is appended.
+            if (this.cutBack) {
+                if (stat.dev !== this.cutBack.dev || stat.ino !== this.cutBack.ino) throw new Error('the checkpoint is no longer the file a cut-back is owed to');
+                checkpointWrites.truncate(fd, this.cutBack.size);
+                this.cutBack = undefined;
+            }
+            const size = fstatSync(fd).size, batch = Buffer.from(this.pending.map(line => `${line}\n`).join(''));
             if (!batch.length) return true;
             // A batch that would make the checkpoint unreadable is not appended: the clone then stops with its record saved.
             if (size + batch.length > CHECKPOINT_LIMIT) throw new Error('the checkpoint is full');
             try { checkpointWrites.write(fd, batch); }
             catch (error) {
                 // A partial append is cut back, so the file only ever holds whole lines; a failed cut-back is retried first.
-                try { checkpointWrites.truncate(fd, size); } catch { this.cutBackTo = size; }
+                try { checkpointWrites.truncate(fd, size); } catch { this.cutBack = { size, dev: stat.dev, ino: stat.ino }; }
                 throw error;
             }
             this.pending = [];
@@ -326,8 +333,11 @@ export class EditorHookWatch {
         if (unrecognized) reasons.push(`${unrecognized} process(es) no committed hook program explains worked in the clone after the editor returned`);
         if (!settled) reasons.push(`not settled within ${Math.round(this.timing.deadline / 1000)} seconds of the editor's return: ${this.holdersAtEnd} process(es) worked in the clone and ${this.live.size} hook program(s) still ran`);
         const outcome = !settled ? 'timed-out' : reasons.length ? 'inconclusive' : this.observations.length ? 'completed' : 'not-observed';
+        // What the watch could see: anything less leaves a program it never linked possibly running outside the clone.
+        const coverage = this.window === 'whole' && this.payloadsRead && !this.payloads.some(payload => payload.unreadable) && !this.failedScans && !this.checkpointFailed
+            && !unrecognized ? 'complete' : 'incomplete';
         return {
-            outcome, settled, window: this.window,
+            outcome, settled, window: this.window, coverage,
             payloads: this.payloads.map(({ hook, sha256, unreadable }) => ({ hook, sha256, ...(unreadable ? { unreadable } : {}) })),
             observations: this.observations.map(seen => ({ ...seen })),
             scans: this.scans, failedScans: this.failedScans, unrecognizedHolders: unrecognized, holdersAtEnd: this.holdersAtEnd,
@@ -427,12 +437,13 @@ export async function settleEditorClone(store: Store, progress: MaintenancePubli
 
 /**
  * Whether durable records account for everything the clone's own watch could have seen: a saved settlement of a
- * whole-window watch, made at the handback's intent or by its stop. A restart leaves the watch's memory, and so any
- * link it saw but could not checkpoint, unknown; no later scan or older record can show otherwise. A clone made before
- * the watch existed keeps its historical handling.
+ * whole-window watch with complete coverage, made at the handback's intent or by its stop. A restart leaves the
+ * watch's memory, and so any link it saw but could not checkpoint, unknown; a record whose coverage was incomplete
+ * cannot show that nothing it missed still runs, and no later scan can either. The programs a complete record lists
+ * are followed until they clear. A clone made before the watch existed keeps its historical handling.
  */
 export function watchAccounted(editor: Pick<MaintenanceEditorClone, 'watchVersion' | 'settlements'>): boolean {
-    return editor.watchVersion === undefined || (editor.settlements || []).some(settlement => settlement.window === 'whole');
+    return editor.watchVersion === undefined || (editor.settlements || []).some(settlement => settlement.window === 'whole' && settlement.coverage === 'complete');
 }
 /** An `authority` stop that holds the clone for reconciliation when its watch is not accounted for. */
 export function assertAccounted(editor: MaintenanceEditorClone): void {

@@ -71,7 +71,7 @@ const HOLDING = `refs/office/editor/${BRANCH}`, OWNED = `refs/heads/${BRANCH}`;
  * settled whole-window settlement. Recovery tests about other gates start from it.
  */
 const account = (editor: NonNullable<MaintenancePublicationCandidate['editor']>) => {
-    editor.settlements = [...(editor.settlements || []), { outcome: 'not-observed', settled: true, window: 'whole', payloads: [], observations: [], scans: 2, failedScans: 0,
+    editor.settlements = [...(editor.settlements || []), { outcome: 'not-observed', settled: true, window: 'whole', coverage: 'complete', payloads: [], observations: [], scans: 2, failedScans: 0,
         unrecognizedHolders: 0, holdersAtEnd: 0, startedAt: '', returnedAt: '', endedAt: '', reasons: [] }];
 };
 /** A benign commit by the editor in its clone: one file, on the owned branch. */
@@ -716,7 +716,7 @@ const tracking = (alive: () => boolean, inner: typeof command = command) => ((pr
     return inner(program, args, options);
 }) as typeof command;
 const unresolved = (editor: NonNullable<MaintenancePublicationCandidate['editor']>) => {
-    editor.settlements = [{ outcome: 'timed-out', settled: false, window: 'whole', payloads: [], observations: [{ hook: 'post-commit', payloadSha256: 'p', pid: 4242, pgid: 4242,
+    editor.settlements = [{ outcome: 'timed-out', settled: false, window: 'whole', coverage: 'complete', payloads: [], observations: [{ hook: 'post-commit', payloadSha256: 'p', pid: 4242, pgid: 4242,
         processStart: 'Sun Nov 29 08:00:07 2026', argsSha256: 'a', firstSeen: '', lastSeen: '' }], scans: 9, failedScans: 0, unrecognizedHolders: 0, holdersAtEnd: 0,
         startedAt: '', returnedAt: '', endedAt: '', reasons: ['not settled'] }];
 };
@@ -810,7 +810,7 @@ test('a program the launch watch linked holds the clone after a restart until it
 });
 
 test('a failed first handback save leaves no position, settlement or intent; a failed resumed save keeps its earlier intent resumable', async () => {
-    const settlement: MaintenanceEditorSettlement = { outcome: 'not-observed', settled: true, window: 'whole', payloads: [], observations: [], scans: 2, failedScans: 0, unrecognizedHolders: 0, holdersAtEnd: 0,
+    const settlement: MaintenanceEditorSettlement = { outcome: 'not-observed', settled: true, window: 'whole', coverage: 'complete', payloads: [], observations: [], scans: 2, failedScans: 0, unrecognizedHolders: 0, holdersAtEnd: 0,
         startedAt: '', returnedAt: '', endedAt: '', reasons: [] };
     const failingOnce = (store: Store) => { const save = store.save.bind(store); let fail = true; store.save = () => { if (fail) { fail = false; throw new Error('disk full'); } save(); }; };
     // The base path: its first save is the intent.
@@ -878,8 +878,12 @@ test('after a restart, a clone its own watch never accounted for is held: no han
     expect(existsSync(f.progress.editor!.root)).toBe(true);
     expect(f.progress.editor!.settlements).toBeUndefined();
     expect(writes).toEqual([]);
+    // A whole-window record whose coverage was incomplete is no account either: what it missed may still run.
+    f.progress.editor!.settlements = [{ outcome: 'timed-out', settled: false, window: 'whole', coverage: 'incomplete', payloads: [], observations: [], scans: 9, failedScans: 2, unrecognizedHolders: 0,
+        holdersAtEnd: 0, startedAt: '', returnedAt: '', endedAt: '', reasons: ['2 of 9 scans could not be read'] }];
+    expect(await settleEditorHandbacks(f.store, run, watching, current)).toEqual([expect.stringMatching(/held for reconciliation/)]);
     // A partial recovery record is no account of the watch: still held.
-    f.progress.editor!.settlements = [{ outcome: 'inconclusive', settled: true, window: 'partial', payloads: [], observations: [], scans: 1, failedScans: 0, unrecognizedHolders: 0,
+    f.progress.editor!.settlements = [{ outcome: 'inconclusive', settled: true, window: 'partial', coverage: 'incomplete', payloads: [], observations: [], scans: 1, failedScans: 0, unrecognizedHolders: 0,
         holdersAtEnd: 0, startedAt: '', returnedAt: '', endedAt: '', reasons: [] }];
     expect(await settleEditorHandbacks(f.store, run, watching, current)).toEqual([expect.stringMatching(/held for reconciliation/)]);
     // Pending removal after the import, unaccounted: the clone is kept.

@@ -555,7 +555,10 @@ with read-back, and records what it published and for which head (`server/mainte
   immediately before starting Git. Maintenance has no resend exception.
 - **Recovery.** `GitHubMaintenance.reconcile` first reads back every attempted publication write of the
   run under its saved writer (`reconcile-publication.ts`); an unknown operation or an incomplete read
-  keeps the run stopped. A stop the harness made with no worker execution in doubt is then settled from
+  keeps the run stopped. After a restart, an isolated editor's private clone is handed back or removed
+  automatically only when its own watch's saved whole-window settlement has complete coverage
+  (`editor-settlement.ts`). Otherwise the clone, the real branch and any holding ref are held for
+  reconciliation. A clone made before the watch keeps its historical handling. A stop the harness made with no worker execution in doubt is then settled from
   those Effects. A spawned worker without a saved step or issue decision requires read-back of its native session,
   even if the provider completed. For a versioned worker that read-back binds the retained launch record to the
   worker, stage, policy and process directory. Checks runners use their recorded scratch as the process directory

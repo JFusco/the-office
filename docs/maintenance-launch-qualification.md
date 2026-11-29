@@ -104,9 +104,13 @@ These rules take precedence over every step below.
       committed program. A helper decides this from the kernel's argument record (`KERN_PROCARGS2`) and prints only
       `none` or `match <index>`: no string of the record, neither argument nor environment, ever leaves it. The
       record cannot tell empty leading arguments from the padding before them, so a read can shift environment
-      strings into the compared slots. The helper therefore matches only when the argv[0] it reads is the executable
-      path itself, as `sys.executable` is, and the interpreter's name is exactly a Python name. Anything else is
-      `none`;
+      strings into the compared slots. The helper therefore matches only when all three hold:
+      - the argv[0] it reads is the executable path itself, as `sys.executable` is;
+      - the interpreter's name is exactly a Python name;
+      - the arguments it read, rendered as `ps` renders them, are exactly what `ps` shows for the process. It reads
+        that inside the helper; a shifted read shows otherwise.
+
+      Anything else is `none`;
     - the table again, so the directory and arguments belong to the one process instance (pid and start time)
       both reads show.
 
@@ -207,8 +211,15 @@ These rules take precedence over every step below.
 
     For a clone made by a build that watches it (`watchVersion: 1`), a restart loses what the watch held in memory,
     including any link it saw but could not checkpoint. No later scan or older record can show otherwise. After a
-    restart, such a clone is handed back or removed automatically only when a saved whole-window settlement accounts
-    for its watch, saved with the handback's intent or by its stop. This applies both to recovery and to the next
+    restart, such a clone is handed back or removed automatically only when a saved whole-window settlement with
+    complete coverage accounts for its watch, saved with the handback's intent or by its stop. Complete coverage
+    means:
+    - every committed hook was read;
+    - every scan was read;
+    - every link was checkpointed;
+    - no holder the watch could not follow was seen after the return.
+
+    The programs such a record lists are followed until they clear. This applies both to recovery and to the next
     claim's handback. Otherwise it is an `authority` stop that holds the clone, the real branch and any holding ref
     for reconciliation, with no automatic settlement or deletion. Clones made before the watch keep their historical
     handling.

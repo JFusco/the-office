@@ -572,3 +572,36 @@ test('a cut-back after a failed append changes only the file it appended to, nev
         expect(readFileSync(moved, 'utf8')).toBe('');
     } finally { checkpointWrites.write = write; }
 });
+
+test('a cut-back owed to one file is never applied to another that took its name: the replacement is left whole and the clone unsettled', async () => {
+    const editor = clone(), path = resolve(editor.root, LOG), moved = resolve(editor.root, 'moved.log');
+    const write = checkpointWrites.write, truncate = checkpointWrites.truncate;
+    let writes = 0, cuts = 0;
+    checkpointWrites.write = (fd, data) => { if (writes++ === 0) { writeSync(fd, data, 0, 5); throw new Error('no space left'); } write(fd, data); };
+    // The first cut-back fails; before it is retried, the checkpoint's name is given to another file.
+    checkpointWrites.truncate = (fd, size) => { if (cuts++ === 0) { renameSync(path, moved); writeFileSync(path, 'REPLACEMENT\n'); throw new Error('cut-back failed'); } truncate(fd, size); };
+    try {
+        const h = host(HOOKS, { 1: t => t.set(500, detached(editor.worktree)), 3: t => t.delete(500) });
+        const settlement = await whole(new EditorHookWatch(h.execute, editor, { ...FAST, deadline: 40 }));
+        expect(settlement).toMatchObject({ settled: false, coverage: 'incomplete' });
+        expect(readFileSync(path, 'utf8')).toBe('REPLACEMENT\n');
+        expect(cuts).toBe(1);
+    } finally { checkpointWrites.write = write; checkpointWrites.truncate = truncate; }
+});
+
+test('coverage is complete only for a whole window with every hook and scan read, every link checkpointed and no unfollowed holder', async () => {
+    const editor = clone();
+    const clean = host(HOOKS, { 1: t => t.set(500, detached(editor.worktree)), 3: t => t.delete(500) });
+    expect(await whole(new EditorHookWatch(clean.execute, editor, FAST))).toMatchObject({ settled: true, coverage: 'complete' });
+    // A stop record of a clean whole window, with a program still running, is complete too: recovery follows it.
+    const stopped = host(HOOKS, { 1: t => t.set(500, detached(editor.worktree)) });
+    expect(await whole(new EditorHookWatch(stopped.execute, editor, { ...FAST, deadline: 30 }))).toMatchObject({ settled: false, coverage: 'complete' });
+    const partial = host(HOOKS, {});
+    expect(await new EditorHookWatch(partial.execute, editor, FAST).settle()).toMatchObject({ window: 'partial', coverage: 'incomplete' });
+    const failed = host(HOOKS, {}, { failScan: [1] });
+    expect(await whole(new EditorHookWatch(failed.execute, editor, FAST))).toMatchObject({ coverage: 'incomplete' });
+    const stranger = host(HOOKS, { 2: t => t.set(700, { pgid: 700, state: 'S', start: T(3), cwd: editor.worktree, executable: '/bin/sleep', argv: ['/bin/sleep', '30'] }), 3: t => t.delete(700) });
+    expect(await whole(new EditorHookWatch(stranger.execute, editor, FAST))).toMatchObject({ coverage: 'incomplete', unrecognizedHolders: 1 });
+    const unreadable = host({ 'post-commit': detachedHook('\nprint("x")\n') }, {});
+    expect(await whole(new EditorHookWatch(unreadable.execute, editor, FAST))).toMatchObject({ coverage: 'incomplete' });
+});
