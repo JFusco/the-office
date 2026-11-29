@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { featureRoute } from '../../../server/features/routes';
 import { document } from '../../../server/features/documents';
 import { fixture } from './test-store';
@@ -10,4 +10,19 @@ test('artifact reads require registered identity in the owning project and rejec
   expect((await route('/api/features/foreign/artifacts/'+doc.id))!.status).toBe(409);
   expect((await route('/api/features/'+f.feature.id+'/artifacts/unregistered'))!.status).toBe(409);
  }finally{f.close();}
+});
+
+test.each(['/api/features', '/api/features/assess'])('POST %s cannot start new feature intake', async path => {
+ const f = fixture();
+ try {
+  const workflow = { change: vi.fn() } as unknown as Parameters<typeof featureRoute>[3];
+  const url = new URL(path, 'http://local');
+  const response = await featureRoute(new Request(url, {
+   method: 'POST',
+   body: JSON.stringify({ action: 'create', key: 'GH-1', requestId: 'request', title: 'New feature', intent: 'Manual intake' }),
+  }), url, f.store, workflow);
+  expect(response?.status).toBe(405);
+  expect(workflow.change).not.toHaveBeenCalled();
+  expect(f.store.state.features?.map(feature => feature.id)).toEqual([f.feature.id]);
+ } finally { f.close(); }
 });

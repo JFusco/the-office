@@ -4,7 +4,7 @@ import type { Feature } from '../../src/contracts/features';
 import type { Store } from '../store/store';
 import type { WorkerRuntime } from '../workers/worker-runtime';
 import { command } from '../workers/process';
-import { createFeature, commandFeature, featureById } from './commands';
+import { commandFeature, featureById } from './commands';
 import { prepareBaseline } from './planning-baseline';
 import { beginReader, acceptReader } from './reader-attempts';
 import { FreshDiscoverySchema, FreshPlanSchema } from './feature-schema';
@@ -30,7 +30,6 @@ export class FeatureWorkflow {
         this.review = new FeatureReviewRunner(store, execute);
     }
     ownership: (key: string) => Promise<import('./questions/release-ordinary').QuestionOwnership> = async () => ({status:'unknown',reason:'Current ownership is unavailable'});
-    create(raw: unknown) { return createFeature(this.store, raw); }
     async change(id: string, raw: unknown, authorize: () => void = () => {}) {
         const feature = featureById(this.store, id);
         const action = (raw as { action?: string })?.action;

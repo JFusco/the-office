@@ -1,26 +1,66 @@
-import { useId, useState } from 'react';
+import { lazy, Suspense, type ReactNode } from 'react';
 import type { Feature } from '../contracts/features';
+import { DrawerTopic } from '../office/drawer/DrawerTopic';
+import { officeUrl, type OfficeSnapshot } from '../shared';
+import { Button, mutedCopy, SectionTitle, Tag, TextLink } from '../ui';
+import { LoadingState } from '../ui/LoadingState';
 import { FeatureDelivery } from './FeatureDelivery';
-import type { OfficeSnapshot } from '../shared';
-import { interactive } from '../ui';
-import { officeUrl } from '../shared';
-const views = ['Brief', 'Plan', 'Review', 'Delivery'] as const;
-export function FeatureDocuments({ feature, snapshot }: { feature: Feature; snapshot?: OfficeSnapshot }) {
-    const [view, setView] = useState<typeof views[number]>('Brief'), id = useId();
-    const doc = view === 'Brief' ? feature.briefs.at(-1) : view === 'Plan' ? feature.plans.at(-1) : view === 'Review' ? feature.reviewDocuments?.at(-1) : undefined;
-    const approval = feature.approvals.find(a => a.featureRevision === feature.revision && (view === 'Brief' ? a.briefDigest : a.planDigest) === doc?.digest);
-    const state = approval ? 'Accepted · ' + (approval.authority?.kind === 'policy' || approval.approver === 'policy' ? 'Project policy' : 'Joe') : view === 'Plan' && feature.review?.status === 'complete' && feature.review.acceptedDigest === doc?.digest ? 'Reviewed' : 'Draft';
-    return <section aria-label="Living feature document" className="min-w-0">
-        <div className="mb-4 flex gap-1" role="tablist" aria-label="Feature document views">{views.map((tab, index) => <button className={interactive + " rounded-6 border border-drawer-line px-3 py-2 aria-selected:bg-roster-hover"} key={tab} id={id + tab} role="tab" type="button" aria-selected={view === tab} aria-controls={id + 'panel'} tabIndex={view === tab ? 0 : -1} onClick={() => setView(tab)} onKeyDown={event => {
-            if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-            event.preventDefault();
-            const next = event.key === 'Home' ? 0 : event.key === 'End' ? 3 : (index + (event.key === 'ArrowRight' ? 1 : 3)) % 4;
-            document.getElementById(id + views[next])?.focus();
-        }}>{tab}</button>)}</div>
-        <div role="tabpanel" id={id + 'panel'} aria-labelledby={id + view} tabIndex={0}>
-            {doc ? <><p className="mb-2 text-12 font-bold">{state}</p><a className={interactive + " text-link underline"} href={officeUrl('/api/features/' + feature.id + '/artifacts/' + doc.id, feature.projectId)} target="_blank" rel="noreferrer">Open complete {view.toLowerCase()}</a><article className="mt-4 whitespace-pre-wrap break-words">{doc.markdown}</article></> : view === 'Brief' || view === 'Plan' ? <p>{view} will appear after the team finishes this phase.</p> : null}
-            {view === 'Review' && <><h3>Independent plan review</h3><p>{feature.review ? feature.review.status + ' · ' + feature.review.stage : 'Alex’s plan will enter the installed review workflow.'}</p><p>{feature.detail}</p>{feature.review?.researchDigest && <p>Research accepted. Review revision {feature.review.revision}.</p>}</>}
-            {view === 'Delivery' && <FeatureDelivery feature={feature} snapshot={snapshot} />}
-        </div>
-    </section>;
+import type { SendFeatureAction } from './FeatureWorkspace';
+
+const views = ['Brief', 'Plan', 'Review'] as const;
+const MarkdownBody = lazy(async () => ({ default: (await import('../knowledge/content/MarkdownBody')).MarkdownBody }));
+
+export function FeatureDocuments({ feature, snapshot, roundPending, disabled, send, feedback }: {
+    feature: Feature;
+    snapshot: OfficeSnapshot;
+    roundPending: boolean;
+    disabled: boolean;
+    send: SendFeatureAction;
+    feedback: ReactNode;
+}) {
+    const brief = feature.briefs.at(-1);
+    const plan = feature.plans.at(-1);
+    const { review } = feature;
+    const documents = { Brief: brief, Plan: plan, Review: feature.reviewDocuments?.at(-1) };
+    return <>
+        {views.map(view => {
+            const doc = documents[view];
+            const approval = doc && feature.approvals.find(item => item.featureRevision === feature.revision &&
+                (view === 'Brief' ? item.briefDigest : item.planDigest) === doc.digest);
+            const state = approval
+                ? 'Accepted · ' + (approval.authority?.kind === 'policy' || approval.approver === 'policy' ? 'Project policy' : 'Joe')
+                : view === 'Plan' && review?.status === 'complete' && review.acceptedDigest === doc?.digest ? 'Reviewed' : 'Draft';
+            return <DrawerTopic key={view} title={view}>
+                <div className="space-y-section-gap text-13 leading-body">
+                    {view === 'Review' && <section className="space-y-2">
+                        <SectionTitle>Independent plan review</SectionTitle>
+                        <p className={mutedCopy}>{review ? review.status + ' · ' + review.stage : 'Alex’s plan will enter independent review when it is ready.'}</p>
+                        {review?.researchDigest && <p className={mutedCopy}>Research accepted. Review revision {review.revision}.</p>}
+                    </section>}
+                    {doc ? <section className="space-y-3" aria-label={view + ' document'}>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <Tag>{state}</Tag>
+                            <TextLink href={officeUrl('/api/features/' + encodeURIComponent(feature.id) + '/artifacts/' + encodeURIComponent(doc.id), feature.projectId)}
+                                target="_blank" rel="noreferrer">Open complete {view.toLowerCase()}</TextLink>
+                        </div>
+                        <article className="min-w-0 [&>div>:first-child]:mt-0 [&>div>:last-child]:mb-0">
+                            <Suspense fallback={<LoadingState>Loading document…</LoadingState>}>
+                                <MarkdownBody text={doc.markdown} sourceHtml="text"/>
+                            </Suspense>
+                        </article>
+                    </section> : view !== 'Review' && <p className={mutedCopy}>{view} will appear after the team finishes this phase.</p>}
+                    {view === 'Brief' && brief && feature.status === 'waiting' && feature.phase === 'discovery' && !roundPending &&
+                        <Button variant="primary" disabled={disabled || feature.paused}
+                            onClick={() => void send('create-plan', { briefDigest: brief.digest })}>Confirm brief &amp; create plan</Button>}
+                    {feedback}
+                </div>
+            </DrawerTopic>;
+        })}
+        <DrawerTopic title="Delivery">
+            <div className="space-y-section-gap text-13 leading-body">
+                <FeatureDelivery feature={feature} snapshot={snapshot} disabled={disabled} send={send}/>
+                {feedback}
+            </div>
+        </DrawerTopic>
+    </>;
 }

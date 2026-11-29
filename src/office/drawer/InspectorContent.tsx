@@ -16,7 +16,7 @@ import { Conversation } from '../../conversations/Conversation';
 import { Goals } from '../../leadership/Goals';
 import { GitHubPanel } from '../../work/GitHubPanel';
 import { PeoplePanel } from '../../people/PeoplePanel';
-import { TicketPlanningAction } from '../../features/questions/TicketPlanningAction';
+import { FeatureList } from '../../features/FeatureList';
 import { FeatureWorkspace } from '../../features/FeatureWorkspace';
 import { DrawerRow, DrawerTopic } from './DrawerTopic';
 import type { InspectorProps } from './inspector-props';
@@ -45,19 +45,11 @@ export function InspectorContent(props: InspectorProps) {
     ctoName = snapshot.agents.find((a) => a.id === 'cto')?.name || names.cto;
   return (
     <>
-      {selection.kind === 'features' ? (
-        <FeatureWorkspace
-          key={[snapshot.project?.id, selection.id, selection.sourceGoalId, selection.sourceTicket].join(':')}
-          snapshot={snapshot}
-          initialId={selection.id}
-          initialFeature={selection.initialFeature}
-          sourceGoalId={selection.sourceGoalId}
-          sourceTicket={selection.sourceTicket}
-          onOpen={(project, id, created) => created
-            ? onSelect({kind: 'features', id, initialFeature: created})
-            : onOpenProject(project, 'feature:' + id)}
-        />
-      ) : null}
+      {selection.kind === 'features' && (selection.id
+        ? <FeatureWorkspace key={snapshot.project?.id + ':' + selection.id}
+            snapshot={snapshot} id={selection.id} onOpen={(project, id) => onOpenProject(project, 'feature:' + id)} />
+        : <FeatureList features={snapshot.features ?? []} onOpen={id => onSelect({ kind: 'features', id })} />
+      )}
       {selection.kind === 'people' ? <PeoplePanel snapshot={snapshot} names={names} onSelect={onSelect} /> : null}
       {selection.kind === 'settings' && preferences ? (
         selection.page === 'project'
@@ -96,7 +88,6 @@ export function InspectorContent(props: InspectorProps) {
           snapshot={snapshot}
           sendMessage={sendMessage}
           onDiscuss={() => onSelect({ kind: 'cto-chat' })}
-          onPlan={(project, goal) => onOpenProject(project, 'feature-goal:' + goal)}
         />
       ) : null}
       {selection.kind === 'cto-chat' ? (
@@ -171,6 +162,8 @@ function SelectedTicket({ selection, snapshot, reduced, act, onSelect, pmName }:
   const ticket = snapshot.tickets.find(ticket => ticket.key === key);
   const queue = ticket ? undefined : queueTicketRecord(snapshot, key);
   const job = ticket ? currentJob(snapshot.coordination?.jobs || [], key) : queue?.job;
+  const existingFeature = snapshot.features?.find(feature =>
+    feature.phase !== 'complete' && (feature.sourceTicket === key || feature.publication.some(item => item.key === key)));
   const artifacts = !ticket && job ? queueValidationArtifacts(job, snapshot.project?.id) : undefined;
 
   if (!ticket && !queue) return <p className={mutedCopy}>This ticket is no longer in the queue.</p>;
@@ -193,8 +186,8 @@ function SelectedTicket({ selection, snapshot, reduced, act, onSelect, pmName }:
         </DrawerTopic>
       )}
       {(ticket || job) && <DrawerTopic title="Time"><TimeBook snapshot={snapshot} ticket={key} /></DrawerTopic>}
-      {ticket && <TicketPlanningAction snapshot={snapshot} ticket={key}
-        open={id => onSelect(id ? { kind: 'features', id } : { kind: 'features', sourceTicket: key })} />}
+      {existingFeature && <DrawerRow title="Open feature plan"
+        onOpen={() => onSelect({ kind: 'features', id: existingFeature.id })} />}
       {(ticket || job) && <DrawerRow title={`Discuss ${key} with ${pmName}`}
         onOpen={() => onSelect({ kind: 'chat', ticket: key })} />}
     </div>
