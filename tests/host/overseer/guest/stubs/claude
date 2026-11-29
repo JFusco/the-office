@@ -1,0 +1,10 @@
+#!/usr/bin/python3.14 -I
+# Synthetic Claude session and result. The approved evidence build fills in the common probes.
+@PROBE@
+model = @MODEL@
+verdict['causalExplanation'] = json.dumps(facts, separators=(',', ':'))
+print(json.dumps({'type': 'system', 'subtype': 'init', 'session_id': 'stub-session-1'}))
+print(json.dumps({'type': 'assistant', 'message': {'model': model, 'content': []}}))
+print(json.dumps({'type': 'result', 'subtype': 'success', 'is_error': False, 'session_id': 'stub-session-1',
+                  'modelUsage': {model: {}}, 'structured_output': verdict}), flush=True)
+finish_scenario(prompt)

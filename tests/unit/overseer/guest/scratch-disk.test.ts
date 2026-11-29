@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { chmodSync, closeSync, existsSync, fstatSync, ftruncateSync, linkSync, lstatSync, mkdirSync, renameSync, symlinkSync, truncateSync, writeFileSync, type Stats } from 'node:fs';
+import { chmodSync, closeSync, existsSync, fstatSync, ftruncateSync, linkSync, lstatSync, mkdirSync, openSync, readSync, renameSync, symlinkSync, truncateSync, writeFileSync, writeSync, type Stats } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { createRunDirectories } from '../../../../server/overseer/run-directories';
 import { validateRunnerRoot } from '../../../../server/overseer/runner-root';
-import { checkScratchDisk, createScratchDisk, SCRATCH_DISK_BYTES, scratchDiskPath } from '../../../../server/overseer/guest/scratch-disk';
+import { checkScratchDisk, createScratchDisk, SCRATCH_DISK_BYTES, SCRATCH_HEADER_BYTES, scratchDiskPath, scratchHeader } from '../../../../server/overseer/guest/scratch-disk';
 import { tempDir } from '../runner-world';
 
 /** A stat with some fields replaced, keeping its methods. */
@@ -121,12 +121,72 @@ test('a foreign owner, at creation or at hand-off, is refused; so is a link stan
     expect(() => createScratchDisk(paths, run)).toThrow(expect.objectContaining({ code: 'EEXIST' }));
 
     const handed = allocate(), receipt = createScratchDisk(handed.paths, handed.run);
-    const foreignAtHandoff = ((path: string) => restat(lstatSync(path), { uid: 4242 })) as never;
-    expect(() => checkScratchDisk(handed.paths, handed.run, receipt, { lstat: foreignAtHandoff })).toThrow('is owned by uid 4242, not the runner');
+    const foreignAtHandoff = ((fd: number) => restat(fstatSync(fd), { uid: 4242 })) as never;
+    expect(() => checkScratchDisk(handed.paths, handed.run, receipt, { fstat: foreignAtHandoff })).toThrow('is owned by uid 4242, not the runner');
 
     const linked = allocate(), linkedReceipt = createScratchDisk(linked.paths, linked.run);
     const moved = join(linked.base, 'moved.img');
     renameSync(scratchDiskPath(linked.run), moved);
     symlinkSync(moved, scratchDiskPath(linked.run));
-    expect(() => checkScratchDisk(linked.paths, linked.run, linkedReceipt)).toThrow('is not a regular file');
+    // A link is never followed; the hand-off refuses to open it.
+    expect(() => checkScratchDisk(linked.paths, linked.run, linkedReceipt)).toThrow(expect.objectContaining({
+        message: `${scratchDiskPath(linked.run)}: the scratch disk cannot be opened safely`, cause: expect.objectContaining({ code: 'ELOOP' }),
+    }));
+    // A folder standing in at the path opens, and is refused by type.
+    const folder = allocate(), folderReceipt = createScratchDisk(folder.paths, folder.run);
+    renameSync(scratchDiskPath(folder.run), join(folder.base, 'moved.img'));
+    mkdirSync(scratchDiskPath(folder.run), { mode: 0o700 });
+    expect(() => checkScratchDisk(folder.paths, folder.run, folderReceipt)).toThrow('is not a regular file');
+});
+
+test('the first sector is this run\'s header, zero-padded, and the rest of the disk stays sparse and zero', () => {
+    const { paths, run } = allocate();
+    createScratchDisk(paths, run);
+    const sector = Buffer.alloc(SCRATCH_HEADER_BYTES);
+    const fd = openSync(scratchDiskPath(run), 'r');
+    try { readSync(fd, sector, 0, SCRATCH_HEADER_BYTES, 0); } finally { closeSync(fd); }
+    const text = `overseer-scratch 1 ${run.id}\n`;
+    expect(sector.subarray(0, text.length).toString('ascii')).toBe(text);
+    expect(sector.subarray(text.length).every(byte => byte === 0)).toBe(true);
+    expect(sector.equals(scratchHeader(run.id))).toBe(true);
+    expect(() => scratchHeader('not-a-run')).toThrow('allocated run ID');
+});
+
+test('short header writes and reads are completed; a write with no progress or a changed read-back spends the run', () => {
+    const { paths, run } = allocate();
+    const short = ((fd: number, buffer: Buffer, offset: number, length: number, position: number) => writeSync(fd, buffer, offset, Math.min(length, 100), position)) as never;
+    const shortRead = ((fd: number, buffer: Buffer, offset: number, length: number, position: number) => readSync(fd, buffer, offset, Math.min(length, 7), position)) as never;
+    const receipt = createScratchDisk(paths, run, { write: short, read: shortRead });
+    expect(() => checkScratchDisk(paths, run, receipt, { read: shortRead })).not.toThrow();
+
+    const stalled = allocate();
+    expect(() => createScratchDisk(stalled.paths, stalled.run, { write: (() => 0) as never })).toThrow('a header write made no progress');
+    expect(() => createScratchDisk(stalled.paths, stalled.run)).toThrow(expect.objectContaining({ code: 'EEXIST' }));
+
+    const changed = allocate();
+    const flipping = ((fd: number, buffer: Buffer, offset: number, length: number, position: number) => {
+        const count = readSync(fd, buffer, offset, length, position);
+        buffer[offset] ^= 0xff;
+        return count;
+    }) as never;
+    expect(() => createScratchDisk(changed.paths, changed.run, { read: flipping })).toThrow('the run header did not read back as written');
+    expect(() => createScratchDisk(changed.paths, changed.run)).toThrow(expect.objectContaining({ code: 'EEXIST' }));
+
+    const truncated = allocate(), truncatedReceipt = createScratchDisk(truncated.paths, truncated.run);
+    expect(() => checkScratchDisk(truncated.paths, truncated.run, truncatedReceipt, { read: (() => 0) as never })).toThrow(`${scratchDiskPath(truncated.run)}: the run header could not be read in full`);
+});
+
+test('at hand-off a changed header, another run\'s header or changed padding is refused', () => {
+    const cases: [string, (run: { id: string }) => Buffer][] = [
+        ['changed byte', run => { const sector = scratchHeader(run.id); sector[0] = 0x4f; return sector; }],
+        ['another run', () => scratchHeader('7c1e2d3f-5a6b-4c7d-8e9f-0a1b2c3d4e5f')],
+        ['changed padding', run => { const sector = scratchHeader(run.id); sector[SCRATCH_HEADER_BYTES - 1] = 1; return sector; }],
+    ];
+    for (const [name, sector] of cases) {
+        const { paths, run } = allocate();
+        const receipt = createScratchDisk(paths, run);
+        const fd = openSync(scratchDiskPath(run), 'r+');
+        try { writeSync(fd, sector(run), 0, SCRATCH_HEADER_BYTES, 0); } finally { closeSync(fd); }
+        expect(() => checkScratchDisk(paths, run, receipt), name).toThrow("the scratch disk's run header is not this run's");
+    }
 });

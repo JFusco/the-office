@@ -1,0 +1,55 @@
+#!/bin/busybox ash
+# Early init of the Overseer reader guest (#803), PID 1 inside the initramfs.
+#
+# It mounts the pseudo-filesystems, loads the early modules in dependency order, finds exactly one
+# read-only disk whose virtio serial is "root", mounts it as Squashfs read-only and hands PID 1 to the
+# supervisor with switch_root. The standard streams never reach the verdict port. Any failure powers
+# the guest off directly; the host then sees no frame.
+
+PATH=/bin
+export PATH
+bb=/bin/busybox
+
+fail() {
+    $bb sync
+    $bb poweroff -f
+    while :; do $bb sleep 1; done
+}
+
+$bb mount -t devtmpfs -o nosuid,noexec,mode=0755 devtmpfs /dev || fail
+exec 0</dev/null 1>/dev/null 2>/dev/null
+$bb mount -t proc -o nosuid,nodev,noexec proc /proc || fail
+$bb mount -t sysfs -o nosuid,nodev,noexec sysfs /sys || fail
+
+# One module path per line, relative to /lib/modules, already ordered from modules.dep at build time.
+while IFS= read -r module; do
+    [ -n "$module" ] || fail
+    $bb insmod "/lib/modules/$module" || fail
+done </etc/overseer/modules.order
+
+# The three virtio disks can appear a little after their driver loads.
+tries=0
+while :; do
+    count=0
+    for disk in /sys/block/vd*; do [ -e "$disk/serial" ] && count=$((count + 1)); done
+    [ "$count" -ge 3 ] && break
+    tries=$((tries + 1))
+    [ "$tries" -le 20 ] || fail
+    $bb sleep 1
+done
+
+root=
+for disk in /sys/block/vd*; do
+    [ "$($bb cat "$disk/serial")" = root ] || continue
+    [ -z "$root" ] || fail
+    [ "$($bb cat "$disk/ro")" = 1 ] || fail
+    root=${disk##*/}
+done
+[ -n "$root" ] || fail
+
+$bb mount -t squashfs -o ro,nodev,nosuid "/dev/$root" /newroot || fail
+for point in dev proc sys; do
+    $bb mount --move "/$point" "/newroot/$point" || fail
+done
+exec $bb switch_root /newroot /usr/bin/python3.14 -I -B -m reader_init
+fail

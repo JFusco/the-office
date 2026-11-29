@@ -93,6 +93,67 @@ const GUEST_CLOSURES: Record<string, { files: string[]; packages: string[]; buil
             guest('scratch-disk.ts'), guest('verdict-frame.ts'), guest('vm-service.ts'), 'server/overseer/provider-auth/sign-in-paths.ts', ...GUEST_RUN_FOLDERS],
         packages: [], builtins: ['node:child_process', 'node:crypto', 'node:fs', 'node:path'],
     },
+    [guest('image/gzip-members.ts')]: { files: [guest('image/gzip-members.ts')], packages: [], builtins: ['node:zlib'] },
+    [guest('image/tar-entries.ts')]: { files: [guest('image/tar-entries.ts')], packages: [], builtins: [] },
+    [guest('image/apk-signature.ts')]: { files: [guest('image/apk-signature.ts'), guest('image/tar-entries.ts')], packages: [], builtins: ['node:crypto'] },
+    [guest('image/apk-index.ts')]: {
+        files: [guest('image/apk-index.ts'), guest('image/apk-signature.ts'), guest('image/gzip-members.ts'), guest('image/tar-entries.ts')], packages: [], builtins: ['node:crypto'],
+    },
+    [guest('image/apk-package.ts')]: {
+        files: [guest('image/apk-package.ts'), guest('image/apk-signature.ts'), guest('image/gzip-members.ts'), guest('image/tar-entries.ts')], packages: [], builtins: ['node:crypto'],
+    },
+    [guest('image/cpio-newc.ts')]: { files: [guest('image/cpio-newc.ts')], packages: [], builtins: ['node:crypto'] },
+    [guest('image/kernel-image.ts')]: { files: [guest('image/kernel-image.ts')], packages: [], builtins: ['node:crypto', 'node:zlib'] },
+    [guest('image/image-tree.ts')]: { files: [guest('image/image-tree.ts')], packages: [], builtins: [] },
+    [guest('image/image-inputs.ts')]: { files: [guest('image/image-inputs.ts')], packages: [], builtins: [] },
+    [guest('image/admit-inputs.ts')]: {
+        files: [guest('image/admit-inputs.ts')],
+        packages: [], builtins: ['node:crypto', 'node:fs', 'node:path'],
+    },
+    [guest('image/alpine-set.ts')]: {
+        files: [guest('image/admit-inputs.ts'), guest('image/alpine-set.ts'), guest('image/apk-index.ts'), guest('image/apk-package.ts'), guest('image/apk-signature.ts'), guest('image/gzip-members.ts'), guest('image/image-inputs.ts'), guest('image/tar-entries.ts')],
+        packages: [], builtins: ['node:crypto'],
+    },
+    [guest('image/package-files.ts')]: {
+        files: [guest('image/package-files.ts')],
+        packages: [], builtins: ['node:crypto', 'node:zlib'],
+    },
+    [guest('image/builder-layout.ts')]: {
+        files: [guest('image/builder-layout.ts'), guest('image/cpio-newc.ts'), guest('image/image-tree.ts'), guest('image/package-files.ts')],
+        packages: [], builtins: [],
+    },
+    [guest('image/reader-layout.ts')]: {
+        files: [guest('image/cpio-newc.ts'), guest('image/image-tree.ts'), guest('image/package-files.ts'), guest('image/reader-layout.ts')],
+        packages: [], builtins: [],
+    },
+    [guest('image/builder-recipe.ts')]: {
+        files: [guest('image/admit-inputs.ts'), guest('image/build-receipt.ts'), guest('image/builder-recipe.ts'), guest('image/cpio-newc.ts'), guest('image/image-inputs.ts'), guest('image/openpgp-armor.ts'), guest('image/package-files.ts')],
+        packages: [], builtins: [],
+    },
+    [guest('image/openpgp-armor.ts')]: {
+        files: [guest('image/openpgp-armor.ts')],
+        packages: [], builtins: [],
+    },
+    [guest('image/codex-archive.ts')]: {
+        files: [guest('image/codex-archive.ts'), guest('image/gzip-members.ts'), guest('image/package-files.ts'), guest('image/tar-entries.ts')],
+        packages: [], builtins: [],
+    },
+    [guest('image/build-receipt.ts')]: {
+        files: [guest('image/build-receipt.ts')],
+        packages: [], builtins: ['node:crypto'],
+    },
+    [guest('image/build-image.ts')]: {
+        files: ['server/overseer/config.ts', guest('guest-devices.ts'), guest('guest-identity.ts'), guest('image/admit-inputs.ts'), guest('image/alpine-set.ts'), guest('image/apk-index.ts'), guest('image/apk-package.ts'), guest('image/apk-signature.ts'), guest('image/build-image.ts'), guest('image/build-receipt.ts'), guest('image/builder-layout.ts'), guest('image/builder-recipe.ts'), guest('image/codex-archive.ts'), guest('image/cpio-newc.ts'), guest('image/gzip-members.ts'), guest('image/image-inputs.ts'), guest('image/image-tree.ts'), guest('image/kernel-image.ts'), guest('image/openpgp-armor.ts'), guest('image/package-files.ts'), guest('image/reader-layout.ts'), guest('image/tar-entries.ts'), guest('launch-description.ts'), guest('launcher-run.ts'), guest('packet-file.ts'), guest('packet-image.ts'), guest('scratch-disk.ts'), guest('verdict-frame.ts'), guest('vm-service.ts'), 'server/overseer/provider-auth/sign-in-paths.ts', 'server/overseer/run-directories.ts', 'server/overseer/runner-root.ts'],
+        packages: [], builtins: ['node:child_process', 'node:crypto', 'node:fs', 'node:path'],
+    },
+    [guest('image/reader-recipes.ts')]: {
+        files: ['server/incidents/canonical-json.ts', 'server/incidents/cited-sources.ts', 'server/overseer/budget-policy.ts', 'server/overseer/config.ts', guest('image/image-inputs.ts'), guest('image/reader-recipes.ts'), guest('outer-backend.ts'), 'server/overseer/reader-input.ts', 'server/overseer/reader-profiles.ts', 'server/overseer/run-directories.ts', 'server/overseer/runner-root.ts', 'server/overseer/sandbox-qualification.ts', 'server/overseer/stages/triage.ts', 'server/overseer/worker-environment.ts', 'server/overseer/worker-sandbox-policy.ts', 'server/overseer/worker-sandbox-run.ts', 'server/overseer/worker-sandbox-runtime.ts', 'src/contracts/overseer.ts'],
+        packages: ['zod'], builtins: ['node:crypto'],
+    },
+    [guest('image/repository-files.ts')]: {
+        files: [guest('image/repository-files.ts')],
+        packages: [], builtins: ['node:fs', 'node:path'],
+    },
 };
 const GUEST = Object.keys(GUEST_CLOSURES);
 
@@ -110,7 +171,7 @@ test('the guest modules reach exactly their own files, packages and built-ins, a
     });
     expect(runtimeClosure(['server/overseer.ts']).files.filter(file => file.startsWith('server/overseer/guest/'))).toEqual([]);
     expect(runtimeClosure(['server/index.ts']).files.filter(file => file.startsWith('server/overseer/guest/'))).toEqual([]);
-    expect(GUEST).toHaveLength(13);
+    expect(GUEST).toHaveLength(34);
 });
 
 test('the operator commands reach no Office module that reads configuration or opens a store', () => {
