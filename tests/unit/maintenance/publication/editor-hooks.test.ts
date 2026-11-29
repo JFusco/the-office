@@ -12,24 +12,28 @@ const scratch = () => { const dir = realpathSync(mkdtempSync(resolve(tmpdir(), '
 const ENV = { PATH: process.env.PATH!, HOME: '/nonexistent', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_TERMINAL_PROMPT: '0' };
 const sha = (text: string | Buffer) => createHash('sha256').update(text).digest('hex');
 const HUSKY = resolve('node_modules/husky');
-/** Each file in `.husky/_`: its bytes and whether it is executable. */
-const listing = (worktree: string) => readdirSync(resolve(worktree, HUSKY_HOOKS_PATH)).sort().map(name => {
-    const path = resolve(worktree, HUSKY_HOOKS_PATH, name);
-    return { name, sha256: sha(readFileSync(path)), executable: (lstatSync(path).mode & 0o111) !== 0 };
-});
+/** `.husky/_` and each file in it: its bytes and its complete permission bits. */
+const listing = (worktree: string) => [{ name: '.', sha256: '', mode: lstatSync(resolve(worktree, HUSKY_HOOKS_PATH)).mode & 0o7777 },
+    ...readdirSync(resolve(worktree, HUSKY_HOOKS_PATH)).sort().map(name => {
+        const path = resolve(worktree, HUSKY_HOOKS_PATH, name);
+        return { name, sha256: sha(readFileSync(path)), mode: lstatSync(path).mode & 0o7777 };
+    })];
 
-test('the dispatchers are exactly what Husky 9.1.7\'s own installer writes where it can configure Git', () => {
+test.each([0o022, 0o077])('the dispatchers are exactly what Husky 9.1.7\'s own installer writes where it can configure Git (umask %o)', mask => {
     expect(JSON.parse(readFileSync(resolve(HUSKY, 'package.json'), 'utf8')).version).toBe('9.1.7');
-    // Husky's installer, run in a repository whose configuration it may write.
-    const reference = scratch();
-    execFileSync('git', ['init', '-q', '--template='], { cwd: reference, env: ENV });
-    const result = execFileSync(process.execPath, ['--input-type=module', '-e', `const { default: install } = await import(${JSON.stringify(resolve(HUSKY, 'index.js'))}); process.stdout.write(String(install()))`],
-        { cwd: reference, env: { ...ENV, HUSKY: '' }, encoding: 'utf8' });
-    expect(result).toBe('');
-    const clone = scratch();
-    provisionHuskyDispatchers(clone);
-    expect(listing(clone)).toEqual(listing(reference));
-    expect(readdirSync(resolve(clone, HUSKY_HOOKS_PATH)).sort()).toEqual([...HUSKY_HOOKS, '.gitignore', 'h', 'husky.sh'].sort());
+    const previous = process.umask(mask);
+    try {
+        // Husky's installer, run in a repository whose configuration it may write, under the same umask.
+        const reference = scratch();
+        execFileSync('git', ['init', '-q', '--template='], { cwd: reference, env: ENV });
+        const result = execFileSync(process.execPath, ['--input-type=module', '-e', `const { default: install } = await import(${JSON.stringify(resolve(HUSKY, 'index.js'))}); process.stdout.write(String(install()))`],
+            { cwd: reference, env: ENV, encoding: 'utf8' });
+        expect(result).toBe('');
+        const clone = scratch();
+        provisionHuskyDispatchers(clone);
+        expect(listing(clone)).toEqual(listing(reference));
+        expect(readdirSync(resolve(clone, HUSKY_HOOKS_PATH)).sort()).toEqual([...HUSKY_HOOKS, '.gitignore', 'h', 'husky.sh'].sort());
+    } finally { process.umask(previous); }
 });
 
 test('the runner is the pinned Husky 9.1.7 runner the push destination checks', () => {
@@ -78,4 +82,7 @@ test('a Husky init.sh in the home, or no known home, is reported by name without
     writeFileSync(resolve(home, '.config', 'husky', 'init.sh'), 'export HUSKY=0\n', { mode: 0o000 });
     expect(huskyInitPresent(home)).toBe(true);
     expect(huskyInitPresent(undefined)).toBe(true);
+    // A relative home names no one file: the runner would resolve it from the hook's own directory.
+    expect(huskyInitPresent('relative/home')).toBe(true);
+    expect(huskyInitPresent('')).toBe(true);
 });

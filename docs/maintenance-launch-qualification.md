@@ -79,27 +79,58 @@ These rules take precedence over every step below.
     The candidate's committed hooks (`.husky/<hook>`) are candidate content and are not bound, because harness Git
     commands always run with hooks off.
   - **Husky's dispatchers** (`editor-hooks.ts`). Husky's installer first sets `core.hooksPath` and stops when it
-    cannot, before writing a file. The clone's `config` is denied, so in the clone it writes nothing and no
-    committed hook would run. When the candidate selects `.husky/_`, the harness writes exactly what Husky 9.1.7's
-    installer writes there (`.gitignore`, the runner `h` pinned at `70200b20…`, one stub per hook, `husky.sh`), with
-    its modes, as it makes the clone. Their digest is bound in the clone record and checked with the rest. The
-    runner sources `$HOME/.config/husky/init.sh` before every hook, so that file's presence, read by name only, stops
-    the clone. The editor still controls its own commit, so a dispatched hook is default behavior, not attestation.
-  - **Settlement** (`editor-settlement.ts`). A committed hook's detached program (the CMS Graphify `post-commit` and
-    `post-checkout` start `python -c _src` in a new session) escapes the worker's process-group check and can
-    outlive the editor. From right before the editor launches, the harness scans the host's processes (`ps`, and
-    `lsof` for working directories). A process is linked to a hook only when:
-    - its arguments end with exactly the `_src` program of a hook committed at the base, read from the clone's
-      objects;
-    - it leads its own session;
+    cannot, before writing a file. The clone's `config` is denied, so in the clone it writes nothing and no committed
+    hook would run.
+    - When the candidate selects `.husky/_`, the harness writes exactly what Husky 9.1.7's installer writes there as
+      it makes the clone: `.gitignore`, the runner `h` pinned at `70200b20…`, one stub per hook, and `husky.sh`. The
+      modes are the installer's own: created under the process umask, with the runner copied as `0644`.
+    - Their digest is bound in the clone record and checked with the rest. A verified clone from an earlier build
+      that selects `.husky/_` without that binding cannot launch an editor.
+    - The runner sources `$HOME/.config/husky/init.sh` before every hook. That file's presence (read by name only),
+      a missing home or a relative home stops the clone.
+
+    The editor still controls its own commit, so a dispatched hook is default behavior, not attestation.
+  - **Settlement** (`editor-settlement.ts`, `clone-process-scan.ts`). A committed hook's detached program escapes
+    the worker's process-group check and can outlive the editor: the CMS Graphify `post-commit` and `post-checkout`
+    start `python -c _src` in a new session.
+
+    From right before the editor launches, on the clone just verified, the harness's watch reads the committed
+    programs from the clone's objects. Only a hook that starts its `_src` block through the Graphify launcher's own
+    lines yields one. The watch then scans every two seconds. Each scan reads:
+    - the process table (group, state and start time, never arguments);
+    - this user's working-directory inventory (`lsof`), which must name an absolute directory for every process,
+      or the scan fails;
+    - for a process working in the clone that leads its own session and group, its exact arguments, from the
+      kernel's argument record (`KERN_PROCARGS2`);
+    - the table again, so the directory and arguments belong to the one process instance (pid and start time)
+      both reads show.
+
+    A process is linked to a hook only when all of these hold:
+    - its arguments are exactly a Python interpreter, `-c` and that program;
+    - it leads its own session (`s` in its state) and its own group;
     - it works in the clone.
 
-    Before the handback, a scan after the editor returned must find no process working in the clone and every linked
-    program gone. Otherwise, at 11 minutes, the clone is kept with an `authority` stop. Each settlement is saved in
-    the clone record. A clear scan settles the clone and credits nothing. `completed` needs a linked program seen
-    running and then gone, through a window that began before the editor launched, with every scan read.
-    `not-observed`, `inconclusive` (partial window, unread scan, unreadable program, or a holder no hook explains)
-    and `timed-out` credit nothing. A file or report the editor wrote never counts. Recovery settles with one scan.
+    A linked program ends only when its instance is gone; changed displayed arguments do not end it. The watch belongs
+    to the service, held per clone identity, so the handback after the scheduler's yield settles on the watch that
+    saw the whole run.
+
+    The clone settles before the group binds the editor's result, so no proposal position exists yet. A scan finished
+    within 11 minutes of the editor's return must find no process working in the clone and every linked program gone.
+    Otherwise the record is saved and an `authority` stop keeps the clone. A settled record is saved only with the
+    handback's own first record (`importing`); a refusal before that saves neither the record nor the position.
+
+    A clear scan settles the clone and credits nothing. `completed` needs a linked program, of one known hook, seen
+    running and then gone, through a window that began before the editor launched, with every scan read. It means
+    the program ran and ended, not that it succeeded: its exit status is not observable. These outcomes credit
+    nothing:
+    - `not-observed`;
+    - `inconclusive`: a partial window, an unread scan, an unreadable program, a program committed in two hooks, or a
+      holder no hook explains;
+    - `timed-out`.
+
+    A file or report the editor wrote never counts. A watch that began after the editor launched reads nothing from
+    the clone's Git. Recovery settles with one scan, before a handback or a clone removal. It follows every program
+    an earlier settlement saw running and never saw end, wherever that program now works.
   - **The handback.**
     - It needs the editor's reported head to be complete on the clone's objects and to descend from the base, read
       as committed.

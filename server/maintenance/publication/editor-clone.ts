@@ -7,11 +7,11 @@ import { assertCandidateGitDirectories } from './worker-interval';
 import { acceptedEditorResult } from './editor-acceptance';
 import { gitEnvironment } from './clone-git-environment';
 import { HUSKY_HOOKS_PATH, huskyDispatchersDigest, huskyInitPresent, provisionHuskyDispatchers } from './editor-hooks';
-import { EditorHookWatch, settleEditorClone } from './editor-settlement';
+import { assertQuietForRemoval, EditorHookWatch, settleEditorClone, unresolvedObservations } from './editor-settlement';
 import type { command } from '../../workers/process';
 import type { Store } from '../../store/store';
 import { CLONE_REDIRECTS, type MaintenanceCandidateBinding } from '../../workers/maintenance-launch';
-import type { MaintenanceEditorClone, MaintenancePublicationCandidate, MaintenanceRun } from '../../../src/shared';
+import type { MaintenanceEditorClone, MaintenanceEditorSettlement, MaintenancePublicationCandidate, MaintenanceRun } from '../../../src/shared';
 
 type Execute = typeof command;
 type Candidate = NonNullable<MaintenancePublicationCandidate['candidate']>;
@@ -181,6 +181,9 @@ export async function verifyEditorClone(execute: Execute, editor: MaintenanceEdi
         if (editor.huskySha256 !== undefined) {
             if (huskyDispatchersDigest(editor.worktree) !== editor.huskySha256) stop('Husky dispatchers changed');
             if (huskyInitPresent('home' in options ? options.home : process.env.HOME)) stop('would run every hook after a Husky init.sh in the service\'s home');
+        } else if (options.atBase && await git(execute, editor.worktree, ['config', '--file', config, '--get', '--default=', 'core.hookspath']) === HUSKY_HOOKS_PATH) {
+            // Made before the harness wrote Husky's dispatchers: an editor launched in it would run no committed hook.
+            stop('selects Husky\'s hooks path but was made before its dispatchers were bound; reconcile it before an editor launches');
         }
         const keys = (await git(execute, editor.worktree, ['config', '--file', config, '--name-only', '--list'])).split('\n').filter(Boolean).map(key => key.toLowerCase());
         if (keys.some(key => !CLONE_CONFIG_KEYS.includes(key))) stop('configuration carries a key the harness does not write');
@@ -224,7 +227,8 @@ function removeClone(editor: MaintenanceEditorClone, candidate: Pick<Candidate, 
  * removes only this attempt's holding ref (fetched objects are content-addressed and stay unreferenced). `imported` is
  * saved before the clone is removed.
  */
-export async function importEditorHead(store: Store, execute: Execute, progress: MaintenancePublicationCandidate, expected: string, assertCurrent: () => void): Promise<string> {
+export async function importEditorHead(store: Store, execute: Execute, progress: MaintenancePublicationCandidate, expected: string, assertCurrent: () => void,
+    settlement?: MaintenanceEditorSettlement): Promise<string> {
     const editor = progress.editor, candidate = progress.candidate;
     if (!editor?.verified || !candidate) throw new MaintenanceStop('authority', 'The editor result has no verified private clone to hand back; reconcile it');
     const stop = (detail: string): never => { throw new MaintenanceStop('authority', `The editor handback ${detail}; preserve both repositories for reconciliation`); };
@@ -253,9 +257,12 @@ export async function importEditorHead(store: Store, execute: Execute, progress:
     const current = await directRef(execute, candidate.worktree, ownedRef);
     if (!current) stop('found the owned branch missing or symbolic');
     if (current !== editor.base && !(editor.importing === head && current === head)) stop(`found the owned branch at ${current}, not the base`);
+    // The clone's settlement is recorded with the handback's first saved record, and only then.
+    let unrecorded = settlement;
     if (current === editor.base) {
         if (await real(['status', '--porcelain=v1', '--untracked-files=all'])) stop('found the real candidate not clean');
         assertCurrent();
+        if (unrecorded) { editor.settlements = [...(editor.settlements || []), unrecorded]; unrecorded = undefined; }
         editor.importing = head;
         store.save();
         const held = await refValue(holding);
@@ -301,6 +308,7 @@ export async function importEditorHead(store: Store, execute: Execute, progress:
     if (await refValue(holding)) { assertCurrent(); await real(['update-ref', '-d', '--no-deref', holding, head]); }
     const before = { ...editor };
     assertCurrent();
+    if (unrecorded) editor.settlements = [...(editor.settlements || []), unrecorded];
     editor.imported = head;
     delete editor.importing;
     try { store.save(); }
@@ -343,16 +351,19 @@ export async function settleEditorHandbacks(store: Store, run: MaintenanceRun, e
         const editor = progress.editor;
         if (!editor?.verified) continue;
         try {
+            // One scan under recovery, following the programs earlier settlements saw running wherever they now work: a
+            // clone still in use is left for a later recovery, never handed back or removed.
             // Imported: only the cleanup can be left, through the completed-import replay, which reads the owned branch back first.
             if (editor.imported) {
-                if (lstatSync(editor.root, { throwIfNoEntry: false })) await importEditorHead(store, execute, progress, editor.imported, assertAuthority);
+                if (!lstatSync(editor.root, { throwIfNoEntry: false })) continue;
+                await assertQuietForRemoval(store, execute, editor);
+                await importEditorHead(store, execute, progress, editor.imported, assertAuthority);
                 continue;
             }
             const expected = recoverableHead(run, progress, editor);
             if (!expected) continue;
-            // One scan under recovery: a clone still in use is left for a later recovery, never handed back or removed.
-            await settleEditorClone(store, progress, new EditorHookWatch(execute, editor, { deadline: 0, now: () => store.clock.now() }));
-            await importEditorHead(store, execute, progress, expected, assertAuthority);
+            const settlement = await settleEditorClone(store, progress, new EditorHookWatch(execute, editor, { deadline: 0, now: () => store.clock.now() }, unresolvedObservations(editor)));
+            await importEditorHead(store, execute, progress, expected, assertAuthority, settlement);
         } catch (error) { remaining.push(`${progress.key}: ${String(error).slice(0, 300)}`); }
     }
     return remaining;

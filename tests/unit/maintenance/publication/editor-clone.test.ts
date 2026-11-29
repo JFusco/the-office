@@ -672,3 +672,66 @@ test('a candidate on any other hooks path gets no dispatchers and no binding', a
     expect(f.progress.editor!.huskySha256).toBeUndefined();
     expect(existsSync(resolve(f.progress.editor!.worktree, '.husky'))).toBe(false);
 });
+
+test('a verified clone made before Husky\'s dispatchers were bound cannot launch an editor; a clone on another hooks path still can', async () => {
+    const f = fixture();
+    await prepareEditorClone(f.store, command, f.progress, current, f.parent, HOME);
+    // A record saved by the previous build: its clone selects .husky/_ but holds no dispatcher binding.
+    delete f.progress.editor!.huskySha256;
+    await expect(prepareEditorClone(f.store, command, f.progress, current, f.parent, HOME)).rejects.toThrow(/made before its dispatchers were bound/);
+    const g = fixture();
+    git(g.repo, 'config', 'core.hooksPath', '.githooks');
+    await prepareEditorClone(g.store, command, g.progress, current, g.parent, HOME);
+    await expect(prepareEditorClone(g.store, command, g.progress, current, g.parent, HOME)).resolves.toMatchObject({ worktree: g.progress.editor!.worktree });
+});
+
+/**
+ * The real command, with this host's process reads replaced: a process an earlier settlement saw running (`tracked`)
+ * is still alive while `alive()`, but works outside the clone, so the working-directory inventory shows nothing there.
+ */
+const tracking = (alive: () => boolean, inner: typeof command = command) => ((program: string, args: string[], options?: any) => {
+    if (program === 'ps') return Promise.resolve(`    1     1 Ss   Sun Nov 29 08:00:00 2026\n${alive() ? ' 4242  4242 Ss   Sun Nov 29 08:00:07 2026\n' : ''}`);
+    if (program === 'lsof') return Promise.resolve(`p1\nfcwd\nn/\n${alive() ? 'p4242\nfcwd\nn/elsewhere\n' : ''}`);
+    return inner(program, args, options);
+}) as typeof command;
+const unresolved = (editor: NonNullable<MaintenancePublicationCandidate['editor']>) => {
+    editor.settlements = [{ outcome: 'timed-out', settled: false, window: 'whole', payloads: [], observations: [{ hook: 'post-commit', payloadSha256: 'p', pid: 4242, pgid: 4242,
+        processStart: 'Sun Nov 29 08:00:07 2026', argsSha256: 'a', firstSeen: '', lastSeen: '' }], scans: 9, failedScans: 0, unrecognizedHolders: 0, holdersAtEnd: 0,
+        startedAt: '', returnedAt: '', endedAt: '', reasons: ['not settled'] }];
+};
+
+test('recovery keeps a clone while a program an earlier settlement saw running is still alive elsewhere, both before the import and before cleanup', async () => {
+    // A pending handback: the owned branch and the clone are left alone until the tracked program is gone.
+    const f = fixture();
+    await prepareEditorClone(f.store, command, f.progress, current, f.parent, HOME);
+    const head = editorCommit(f.progress.editor!.worktree);
+    unresolved(f.progress.editor!);
+    f.progress.proposalStep = 0;
+    const run = { id: 'run-1', steps: [{ role: 'developer', stage: 'proposal', at: '', publicationVersion: 1, result: { candidates: [{ head }] } }], publication: { version: 1, candidates: [f.progress], evidence: [] } } as any;
+    let alive = true;
+    expect(await settleEditorHandbacks(f.store, run, tracking(() => alive), current)).toEqual([expect.stringMatching(/still in use after the editor returned/)]);
+    expect(git(f.worktree, 'rev-parse', OWNED)).toBe(f.base);
+    expect(existsSync(f.progress.editor!.root)).toBe(true);
+    expect(f.progress.editor!.importing).toBeUndefined();
+    alive = false;
+    expect(await settleEditorHandbacks(f.store, run, tracking(() => alive), current)).toEqual([]);
+    expect(f.progress.editor).toMatchObject({ imported: head });
+    // Recovery's evidence stays partial: it credits nothing.
+    expect(f.progress.editor!.settlements!.at(-1)).toMatchObject({ window: 'partial', settled: true, outcome: 'inconclusive', observations: [expect.objectContaining({ pid: 4242, goneBy: expect.any(String) })] });
+    // A pending cleanup after the import: the clone is kept until the tracked program is gone, and the import is not repeated.
+    const g = fixture();
+    await prepareEditorClone(g.store, command, g.progress, current, g.parent, HOME);
+    const tip = editorCommit(g.progress.editor!.worktree);
+    await expect(importEditorHead(g.store, command, g.progress, tip, lostAt(8))).rejects.toThrow(/authority changed/);
+    unresolved(g.progress.editor!);
+    const cleanupRun = { id: 'run-2', steps: [], publication: { version: 1, candidates: [g.progress], evidence: [] } } as any;
+    let running = true;
+    const writes: string[] = [];
+    const watched = intercepting(g.worktree, (args, next) => { if (['fetch', 'update-ref', 'read-tree'].some(op => args.includes(op))) writes.push(args.join(' ')); return next(); });
+    expect(await settleEditorHandbacks(g.store, cleanupRun, tracking(() => running, watched), current)).toEqual([expect.stringMatching(/still in use.*removal waits for a later recovery/)]);
+    expect(existsSync(g.progress.editor!.root)).toBe(true);
+    running = false;
+    expect(await settleEditorHandbacks(g.store, cleanupRun, tracking(() => running, watched), current)).toEqual([]);
+    expect(existsSync(g.progress.editor!.root)).toBe(false);
+    expect(writes).toEqual([]);
+});

@@ -95,7 +95,7 @@ export function weeklyFixture(options: { qualified?: boolean; approach?: Record<
         writeFileSync(file, [...sections].map(([section, lines]) => `[${section}]\n${lines.join('\n')}\n`).join(''));
     };
     // The real candidate's handback state: whether the clone's objects arrived and the holding ref.
-    let fetched = false, holding = '';
+    let fetched = false, holding = '', hookListings = 0;
     const clean = () => owned === BASE && index === 'tree-base' || owned === HEAD && index === 'tree-head';
     /** The harness's editor-clone Git commands (`editor-clone.ts`), each run with hooks off in a replacement environment. */
     const editorGit = (args: string[], cwd: string): string | undefined => {
@@ -111,6 +111,8 @@ export function weeklyFixture(options: { qualified?: boolean; approach?: Record<
             const file = args[2];
             if (args.includes('--name-only')) return (configs.get(file) || []).map(([key]) => key).join('\n');
             if (args[3] === '--list') return (configs.get(file) || []).map(([key, value]) => `${key}=${value}`).join('\n');
+            // A read, as Git answers it: the last value for the key, or the given default.
+            if (args[3] === '--get') { const key = args.at(-1)!.toLowerCase(); return (configs.get(file) || []).filter(([name]) => name.toLowerCase() === key).at(-1)?.[1] ?? ''; }
             if (!configs.has(file) || !existsSync(file)) configs.set(file, []);
             configs.get(file)!.push([args[3], args[4]]); writeConfig(file);
             return '';
@@ -121,8 +123,8 @@ export function weeklyFixture(options: { qualified?: boolean; approach?: Record<
             if (line === `for-each-ref --format=%(refname) %(objectname) %(symref) refs/heads/${branch}`) return `refs/heads/${branch} ${committed ? HEAD : BASE} `;
             if (line === 'for-each-ref --format=%(refname) refs/replace') return '';
             if (args[0] === 'fsck' || args[0] === 'merge-base') return '';
-            // The committed hooks the settlement watch reads: none with a detached program.
-            if (args[0] === 'ls-tree') return '';
+            // The committed hooks the settlement watch reads at its start: none with a detached program.
+            if (args[0] === 'ls-tree') { hookListings++; return ''; }
         }
         if (cwd !== worktree) return undefined;
         if (line === 'symbolic-ref --no-recurse HEAD') return `refs/heads/${branch}`;
@@ -153,8 +155,8 @@ export function weeklyFixture(options: { qualified?: boolean; approach?: Record<
         const line = args.join(' ');
         if (program === 'pnpm') { lintSpawns.push(`${opts.executablePath || program} ${line}`); return ''; }
         // The settlement watch's process scans (`editor-settlement.ts`): nothing works in the clone.
-        if (program === 'ps') return '    1     1 /sbin/launchd\n';
-        if (program === 'lsof') return 'p1\nn/\n';
+        if (program === 'ps') return '    1     1 Ss   Sun Nov 29 08:00:00 2026\n';
+        if (program === 'lsof') return 'p1\nfcwd\nn/\n';
         if (program === 'gh' && args[0] === 'run' && args[1] === 'list') return '[]';
         if (program === 'gh' && args[0] === 'issue' && args[1] === 'view') { const issue = f.state.issues.find(i => i.number === Number(args[2])); return JSON.stringify({ number: issue?.number, state: issue?.state === 'open' ? 'OPEN' : 'CLOSED', url: issue?.html_url }); }
         if (program === 'gh') return f.execute(program, args, opts);
@@ -193,5 +195,7 @@ export function weeklyFixture(options: { qualified?: boolean; approach?: Record<
     /** What the read-only issue decision returns from now on (for example, adopting an existing issue), or a choice by its assignment. */
     const decide = (next: Record<string, unknown> | ((task: string) => Record<string, unknown>)) => { decision = next; };
     return { f, agents, execute, qualify, candidate, decide, runOf, drive, reconcile, restart, restartAfterCrash, expected, prompts, roles, lintSpawns, setLint: (next: LintIsolation) => { lint = next; },
-        get maintenance() { return maintenance; }, branchOf: () => branch, worktreeOf: () => worktree };
+        get maintenance() { return maintenance; }, branchOf: () => branch, worktreeOf: () => worktree, cloneOf: () => clone,
+        /** How many times a settlement watch read the clone's committed hooks: once per watch started before an editor. */
+        hookListings: () => hookListings };
 }

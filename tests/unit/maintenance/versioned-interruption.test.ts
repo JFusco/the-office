@@ -1,5 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { Store } from '../../../server/store/store';
 import { cleanupFakes, HEAD } from './publication/support/fake-maintenance-github';
 import { OPEN_LINT, weeklyFixture, RESTORE_REFUSED } from './support/weekly-fixture';
 afterEach(cleanupFakes);
@@ -106,8 +108,13 @@ test('a crash after the editor returned but before its handback is recorded is h
         // The deliberate read-back finds the one saved editor result for this clone and hands back exactly its head.
         expect((await w.reconcile()).status).toBe('reconciled');
         expect(progress().editor).toMatchObject({ imported: HEAD });
-        // The settlement the crash lost was never saved; recovery's own, a partial window, credits nothing.
-        expect(progress().editor!.settlements).toEqual([expect.objectContaining({ window: 'partial', settled: true, outcome: 'inconclusive', observations: [] })]);
+        // The settlement the crash lost was never saved; recovery's own, a partial window, credits nothing. Read back from disk.
+        const saved = fromDisk(w);
+        try {
+            const editor = saved.state.maintenance!.runs.find(run => run.id === w.runOf().id)!.publication!.candidates[0].editor!;
+            expect(editor).toMatchObject({ imported: HEAD });
+            expect(editor.settlements).toEqual([expect.objectContaining({ window: 'partial', settled: true, outcome: 'inconclusive', observations: [] })]);
+        } finally { saved.close(); }
         expect(await w.execute('git', ['-c', 'core.hooksPath=/dev/null', 'rev-parse', '--verify', `refs/heads/${w.branchOf()}^{commit}`], { cwd: w.worktreeOf() })).toBe(HEAD);
         expect(existsSync(editor.root)).toBe(false);
         expect(w.f.state.writes).toEqual(writes);
@@ -145,4 +152,64 @@ test.each([
         expect(existsSync(editor.root)).toBe(true);
         expect(w.f.state.writes).toEqual(writes);
     } finally { rmSync(editor.root, { recursive: true, force: true }); }
+});
+
+/** One ordinary scheduler claim of the weekly run, on whatever service the fixture holds now. */
+const claim = (w: ReturnType<typeof weeklyFixture>) => w.f.claimed(w.runOf(), 'maintenance', () => w.maintenance.pump('weekly'));
+/** A connection opened on the store file as it is, with no save from the running service first. */
+const fromDisk = (w: ReturnType<typeof weeklyFixture>) => { const store = new Store(resolve(w.f.root, 'office.sqlite'), w.f.project, resolve(w.f.root, 'data')); return store; };
+
+test('the handback in the claim after the editor\'s yield settles on the watch that saw the whole run; a restart between the claims settles partially', async () => {
+    const w = weeklyFixture({ onDisk: true, project: 'fixture', lint: OPEN_LINT, unenforceable: RESTORE_REFUSED });
+    // Three claims: the vendor review, the issue decision, then the issue, the candidate and the editor, which yields.
+    for (let n = 0; n < 3; n++) await claim(w);
+    const progress = () => w.runOf().publication!.candidates[0];
+    expect(w.runOf().steps.filter(step => step.stage === 'proposal')).toHaveLength(1);
+    expect(progress().editor).toMatchObject({ verified: true });
+    expect(progress().editor!.imported).toBeUndefined();
+    const yielded = Date.now();
+    await claim(w);
+    const [settlement] = progress().editor!.settlements!;
+    expect(progress().editor!.settlements).toHaveLength(1);
+    expect(progress().editor).toMatchObject({ imported: HEAD });
+    // The watch started once, before the editor, on exactly this clone, and its return deadline ran from the editor's return.
+    expect(settlement).toMatchObject({ window: 'whole', settled: true, outcome: 'not-observed', failedScans: 0, reasons: [] });
+    expect(w.hookListings()).toBe(1);
+    expect(progress().editor!.worktree).toBe(w.cloneOf());
+    expect(Date.parse(settlement.returnedAt)).toBeLessThanOrEqual(yielded);
+    // The same yield across a service restart: the new service has no watch, so it settles partially and credits nothing.
+    const r = weeklyFixture({ onDisk: true, project: 'fixture', lint: OPEN_LINT, unenforceable: RESTORE_REFUSED });
+    for (let n = 0; n < 3; n++) await claim(r);
+    r.restart();
+    await claim(r);
+    const restarted = r.runOf().publication!.candidates[0].editor!;
+    expect(restarted).toMatchObject({ imported: HEAD });
+    expect(restarted.settlements).toEqual([expect.objectContaining({ window: 'partial', settled: true, outcome: 'inconclusive', observations: [] })]);
+    expect(r.hookListings()).toBe(1);
+});
+
+test('a handback refused at verification after a clear settlement saves no settlement, no import intent and no accepted proposal position', async () => {
+    const w = weeklyFixture({ onDisk: true, project: 'fixture', lint: OPEN_LINT, unenforceable: RESTORE_REFUSED });
+    const runWorker = w.agents.run;
+    // The editor leaves a hooks folder in its clone's .git, which the clone's binding does not hold.
+    w.agents.run = async (role: string, task: string, schema: unknown, options: any) => {
+        const result = await runWorker(role, task, schema, options);
+        if (options.stage === 'proposal') mkdirSync(resolve(w.cloneOf(), '.git', 'hooks'));
+        return result;
+    };
+    await w.drive();
+    expect(w.runOf()).toMatchObject({ status: 'blocked', stop: { kind: 'authority' } });
+    expect(w.runOf().error).toMatch(/hooks changed/);
+    const saved = fromDisk(w);
+    try {
+        const progress = saved.state.maintenance!.runs.find(run => run.id === 'weekly')!.publication!.candidates[0];
+        expect(progress.proposalStep).toBeUndefined();
+        expect(progress.editor).toMatchObject({ verified: true });
+        expect(progress.editor!.importing).toBeUndefined();
+        expect(progress.editor!.imported).toBeUndefined();
+        expect(progress.editor!.settlements).toBeUndefined();
+        expect(existsSync(progress.editor!.root)).toBe(true);
+    } finally { saved.close(); }
+    expect(await w.execute('git', ['-c', 'core.hooksPath=/dev/null', 'rev-parse', '--verify', `refs/heads/${w.branchOf()}^{commit}`], { cwd: w.worktreeOf() })).toBe('b'.repeat(40));
+    rmSync(w.runOf().publication!.candidates[0].editor!.root, { recursive: true, force: true });
 });

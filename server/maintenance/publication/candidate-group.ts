@@ -1,10 +1,11 @@
-import { realpathSync } from 'node:fs';
+import { lstatSync, realpathSync } from 'node:fs';
 import { maintenancePolicyEvidence } from '../../github/github-context';
 import { chainQualified } from '../../workers/qualification/chain-qualification';
 import { chainNeeds, type MaintenanceCandidateBinding } from '../../workers/maintenance-launch';
 import { assertNoAmbiguousAttempt } from './versioned-stage';
 import { importEditorHead, prepareEditorClone } from './editor-clone';
-import { EditorHookWatch, settleEditorClone } from './editor-settlement';
+import { assertQuietForRemoval, EditorHookWatch, launchWatch, settleEditorClone, takeWatch, unresolvedObservations } from './editor-settlement';
+import { MaintenanceStop } from './maintenance-stop';
 import { prepareProposal } from './prepare-proposal';
 import { candidateProgress, ensureCandidateProgress } from './publication-state';
 import { retainCheckEvidence } from './retain-evidence';
@@ -12,7 +13,7 @@ import { stageLaunch } from './versioned-launch';
 import { editorInstructions, legacyBinding } from './versioned-instructions';
 import { cmsOwner, versionedAt, type WeeklyContext } from './weekly-context';
 import type { VersionedSpec } from './versioned-stage';
-import type { MaintenancePublicationCandidate, MaintenanceResult, WorkApproach } from '../../../src/shared';
+import type { MaintenanceEditorSettlement, MaintenancePublicationCandidate, MaintenanceResult, WorkApproach } from '../../../src/shared';
 
 type Candidate = MaintenanceResult['candidates'][number];
 export type ProposalPosition = { skipped: true } | { skipped: false; instructions: string; spec?: VersionedSpec };
@@ -27,8 +28,11 @@ export class CandidateGroup {
     progress?: MaintenancePublicationCandidate;
     proposalStep = -1;
     versioned = false;
-    /** The process watch of this group's editor clone, when its editor launched in this service. */
-    private watch?: EditorHookWatch;
+    /** The proposal position the saved state held before `bind` assigned it, restored when the handback stops first. */
+    private savedProposalStep?: number;
+    /** The clone's settlement, held unsaved from `settleEditor` until the handback records its intent. */
+    private settlement?: MaintenanceEditorSettlement;
+    private settled = false;
     /** `evidence`: the vendor review's saved result, which a proposed issue identity must be grounded in. */
     constructor(readonly ctx: WeeklyContext, readonly index: number, readonly surface: Candidate, private evidence: string) {}
 
@@ -62,13 +66,27 @@ export class CandidateGroup {
         this.binding = ready;
         // The editor works only in its standalone private clone; the real candidate stays the observed target.
         const owned = candidateProgress(run, index)!, clone = await prepareEditorClone(store, execute, owned, assertCurrent);
-        this.watch = new EditorHookWatch(execute, owned.editor!, { now: () => store.clock.now() });
+        const watch = launchWatch(store, execute, owned.editor!, { now: () => store.clock.now() });
         return { skipped: false, instructions: editorInstructions(clone, issue, approach, this.surface), spec: {
-            watch: this.watch,
+            watch,
             launch: () => stageLaunch('proposal', store.project.repo, clone, false, undefined, owned.editor!.source),
             observe: { targets: { ...ready, issue: issue.number }, progress: candidateProgress(run, index)! },
             retain: (result, position, workerId, scratch) => retainCheckEvidence(store, run, { step: position, stage: 'proposal', workerId, issue: issue.number, branch: ready.branch, head: result.candidates[0]?.head || '', scratch, checks: result.checks || [] }),
         } };
+    }
+
+    /**
+     * Before the group binds the editor's result: its private clone settles (`editor-settlement.ts`), on the watch this
+     * service started for the editor when it has one, before any proposal position exists to publish. An imported
+     * clone whose removal is still left is checked quiet instead. The settled record waits, unsaved, for the handback.
+     */
+    async settleEditor(): Promise<void> {
+        const { store, execute, run } = this.ctx;
+        const progress = versionedAt(this.ctx, this.ctx.at() - 1) ? candidateProgress(run, this.index) : undefined, editor = progress?.editor;
+        this.settled = true;
+        if (!progress || !editor?.verified) return;
+        if (editor.imported) { if (lstatSync(editor.root, { throwIfNoEntry: false })) await assertQuietForRemoval(store, execute, editor); return; }
+        this.settlement = await settleEditorClone(store, progress, takeWatch(store, editor) ?? new EditorHookWatch(execute, editor, { now: () => store.clock.now() }, unresolvedObservations(editor)));
     }
 
     /** An editor reroute after the harness filed the issue or prepared the branch is a changed decision for a person. */
@@ -97,6 +115,7 @@ export class CandidateGroup {
         // Every later stage works on the real candidate the clone hands back to.
         proposal.worktree = progress.candidate.worktree;
         if (progress.proposalStep !== undefined && progress.proposalStep !== this.proposalStep) throw new Error('The saved proposal position changed; reconcile the original run');
+        this.savedProposalStep = progress.proposalStep;
         progress.proposalStep = this.proposalStep;
         this.progress = progress;
         this.binding = { worktree: progress.candidate.worktree, branch: progress.candidate.branch, gitDir: progress.candidate.gitDir, gitCommonDir: progress.candidate.gitCommonDir };
@@ -105,16 +124,22 @@ export class CandidateGroup {
 
     /**
      * Hands an isolated editor's work back to the real candidate before anything reads it: exactly the owned branch's
-     * head the editor reported, from its verified private clone (`editor-clone.ts`), once nothing works in the clone
-     * any more (`editor-settlement.ts`). A group without a clone (historical, or saved before the private clone) has
-     * nothing to hand back.
+     * head the editor reported, from its verified private clone (`editor-clone.ts`), once `settleEditor` found
+     * nothing working in the clone. A group without a clone (historical, or saved before the private clone) has nothing
+     * to hand back. A stop before the handback records its intent publishes no proposal position: recovery then gates
+     * the saved result as accepted only through `editor-acceptance.ts`.
      */
     async importEditor(proposal: Candidate): Promise<void> {
         const progress = this.versioned ? this.progress : undefined;
         if (!progress?.editor) return;
-        const { store, run } = this.ctx;
-        await settleEditorClone(store, progress, this.watch ?? new EditorHookWatch(this.ctx.execute, progress.editor, { now: () => store.clock.now() }));
-        await importEditorHead(store, this.ctx.execute, progress, proposal.head, () => { if (store.state.paused || run.status !== 'working') throw new Error('Maintenance authority changed before the editor handback'); });
+        const { store, run } = this.ctx, editor = progress.editor;
+        if (!this.settled) throw new MaintenanceStop('authority', `The editor clone ${editor.root} was not settled before its handback; preserve it for reconciliation`);
+        try {
+            await importEditorHead(store, this.ctx.execute, progress, proposal.head, () => { if (store.state.paused || run.status !== 'working') throw new Error('Maintenance authority changed before the editor handback'); }, this.settlement);
+        } catch (error) {
+            if (editor.importing === undefined && !editor.imported) progress.proposalStep = this.savedProposalStep;
+            throw error;
+        }
     }
 
     /** A historical group's verified candidate, carried forward into its remaining versioned readers and checks. */

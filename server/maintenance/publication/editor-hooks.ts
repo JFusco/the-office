@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { isAbsolute, resolve } from 'node:path';
 
 /**
  * Husky 9.1.7's hook dispatchers for the candidate's authored hooks in the editor's private clone (#612). Husky's own
@@ -23,18 +23,26 @@ const DEPRECATED = "echo \"husky - DEPRECATED\n\nPlease remove the following two
 const digest = (text: string | Buffer) => createHash('sha256').update(text).digest('hex');
 const plainDirectory = (path: string) => { const stat = lstatSync(path, { throwIfNoEntry: false }); return !!stat?.isDirectory() && !stat.isSymbolicLink(); };
 
-/** Writes Husky 9.1.7's dispatchers into the clone's `.husky/_` as its installer does, in its order, with exact modes. */
+/** The pinned package's runner file mode, which the installer's copy keeps whatever the umask. */
+const RUNNER_MODE = 0o644;
+
+/**
+ * Writes Husky 9.1.7's dispatchers into the clone's `.husky/_` as its installer does, in its order and with its
+ * modes: the directory and the text files as created under the process umask, the stubs created as `0755` under it,
+ * and the runner copied with the package file's own `0644`.
+ */
 export function provisionHuskyDispatchers(worktree: string): void {
     const husky = resolve(worktree, '.husky'), dir = resolve(worktree, HUSKY_HOOKS_PATH);
     // `.husky` is the candidate's committed directory (or absent); a link there would lead outside the clone.
     if (lstatSync(husky, { throwIfNoEntry: false }) && !plainDirectory(husky)) throw new Error('The candidate\'s .husky is not a plain directory');
     if (lstatSync(dir, { throwIfNoEntry: false })) throw new Error(`The clone already has ${HUSKY_HOOKS_PATH}`);
-    mkdirSync(dir, { recursive: true, mode: 0o755 });
-    const write = (name: string, contents: string, mode: number) => { const path = resolve(dir, name); writeFileSync(path, contents, { flag: 'wx', mode }); chmodSync(path, mode); };
-    write('.gitignore', '*', 0o644);
-    write('h', HUSKY_RUNNER, 0o644);
+    mkdirSync(dir, { recursive: true });
+    const write = (name: string, contents: string, mode?: number) => writeFileSync(resolve(dir, name), contents, { flag: 'wx', ...(mode === undefined ? {} : { mode }) });
+    write('.gitignore', '*');
+    write('h', HUSKY_RUNNER);
+    chmodSync(resolve(dir, 'h'), RUNNER_MODE);
     for (const hook of HUSKY_HOOKS) write(hook, STUB, 0o755);
-    write('husky.sh', DEPRECATED, 0o644);
+    write('husky.sh', DEPRECATED);
 }
 
 /** The dispatchers' names, modes and bytes, which the clone's record binds; any other state digests as itself. */
@@ -50,8 +58,9 @@ export function huskyDispatchersDigest(worktree: string): string {
 /**
  * The runner sources `${XDG_CONFIG_HOME:-$HOME/.config}/husky/init.sh` before every hook, and the editor keeps the
  * service's `HOME` and no `XDG_CONFIG_HOME`. A file there could change or skip every authored hook, so its presence
- * stops the clone; it is checked by name only, never opened.
+ * stops the clone; it is checked by name only, never opened. A missing or relative home is unknown: the runner would
+ * resolve it from the hook's own directory, so it counts as present.
  */
 export function huskyInitPresent(home: string | undefined): boolean {
-    return !home || !!lstatSync(resolve(home, '.config', 'husky', 'init.sh'), { throwIfNoEntry: false });
+    return !home || !isAbsolute(home) || !!lstatSync(resolve(home, '.config', 'husky', 'init.sh'), { throwIfNoEntry: false });
 }
