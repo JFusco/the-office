@@ -10,6 +10,7 @@ const summary = z.object({
 const providers = [
     { id: 'provider:openai', name: 'OpenAI · public service status', url: 'https://status.openai.com/' },
     { id: 'provider:anthropic', name: 'Claude · public service status', url: 'https://status.claude.com/' },
+    { id: 'provider:github', name: 'GitHub · public service status', url: 'https://www.githubstatus.com/' },
 ];
 
 /** Public availability is independent of local login and never gates dispatch. */
