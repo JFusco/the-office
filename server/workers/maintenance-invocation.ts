@@ -1,5 +1,5 @@
 import { lstatSync, readdirSync, realpathSync } from 'node:fs';
-import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { claudeEditorTemplate, claudeIsolatedEditorTemplate, claudeReaderTemplate, type ProtectedRoots } from './claude-maintenance-arguments';
 import { codexChecksTemplate, codexReaderTemplate } from './codex-maintenance-arguments';
 import { assertQualifiedLaunch, currentPin, HOST_ENVIRONMENT, substitute, substituteDeep, type HarnessBindings, type LaunchBindings, type MaintenanceProvider, type QualificationEnvironment, type QualifiedLaunch } from './launch-qualification';
@@ -56,7 +56,18 @@ function isolatedShape(input: InvocationInput, candidate: NonNullable<Maintenanc
         throw new Error('The isolated editor needs its own standalone .git directory');
     for (const name of CLONE_REDIRECTS)
         if (lstatSync(resolve(gitDir, name), { throwIfNoEntry: false })) throw new Error(`The isolated editor clone must have no alternates or redirection (${name})`);
-    const physical = (path: string) => { try { return realpathSync(path); } catch { return resolve(path); } };
+    // Physical paths only. An existing path that cannot be resolved refuses the launch. A path that does not exist yet
+    // (a protected root not created) is placed under its nearest existing ancestor's physical path, never compared as text.
+    const physical = (path: string) => {
+        let probe = resolve(path), rest = '';
+        while (!lstatSync(probe, { throwIfNoEntry: false })) {
+            const up = dirname(probe);
+            if (up === probe) break;
+            rest = rest ? join(basename(probe), rest) : basename(probe); probe = up;
+        }
+        try { return resolve(realpathSync(probe), rest); }
+        catch { throw new Error(`The isolated editor cannot resolve ${path} to a physical path`); }
+    };
     const protectedRoots = [source.gitCommonDir, source.worktree, input.dataRoot, input.roots.officeData].filter(Boolean).map(physical);
     for (const [path, what] of [[candidate.worktree, 'clone'], [input.scratch, 'scratch']] as const) {
         if (!path) continue;

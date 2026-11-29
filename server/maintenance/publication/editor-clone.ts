@@ -5,6 +5,7 @@ import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { AS_COMMITTED } from '../../release/release-floor';
 import { MaintenanceStop } from './maintenance-stop';
 import { assertCandidateGitDirectories } from './worker-interval';
+import { acceptedEditorResult } from './editor-acceptance';
 import { GIT_HARDENING, KEPT_VARIABLES } from '../../workers/maintenance-environment';
 import type { command } from '../../workers/process';
 import type { Store } from '../../store/store';
@@ -132,7 +133,10 @@ export async function prepareEditorClone(store: Store, execute: Execute, progres
     // Rewritten through Git's own writer, which quotes every value; only the allowed keys.
     rmSync(resolve(gitDir, 'config'));
     for (const key of CLONE_CONFIG_KEYS) if (facts[key] !== undefined) await git(execute, worktree, ['config', '--file', resolve(gitDir, 'config'), key, facts[key]]);
-    const next: MaintenanceEditorClone = { ...progress.editor, configSha256: digest(readFileSync(resolve(gitDir, 'config'))), hooksSha256: hooksDigest(gitDir) };
+    // The baseline is read only from a regular, singly linked file, as verification requires.
+    const config = resolve(gitDir, 'config'), written = lstatSync(config, { throwIfNoEntry: false });
+    if (!written?.isFile() || written.nlink !== 1) throw new MaintenanceStop('authority', `The editor clone ${root} has no private configuration file; preserve it for reconciliation`);
+    const next: MaintenanceEditorClone = { ...progress.editor, configSha256: digest(readFileSync(config)), hooksSha256: hooksDigest(gitDir) };
     const binding = await verifyEditorClone(execute, next, candidate, { atBase: true });
     assertCurrent();
     progress.editor = { ...next, verified: true };
@@ -169,7 +173,7 @@ export async function verifyEditorClone(execute: Execute, editor: MaintenanceEdi
         const keys = (await git(execute, editor.worktree, ['config', '--file', config, '--name-only', '--list'])).split('\n').filter(Boolean).map(key => key.toLowerCase());
         if (keys.some(key => !CLONE_CONFIG_KEYS.includes(key))) stop('configuration carries a key the harness does not write');
         if (await git(execute, editor.worktree, ['for-each-ref', '--format=%(refname)', 'refs/replace'])) stop('has replacement refs');
-        if (await git(execute, editor.worktree, ['symbolic-ref', 'HEAD']) !== `refs/heads/${editor.branch}`) stop('is not on the owned branch');
+        if (await git(execute, editor.worktree, ['symbolic-ref', '--no-recurse', 'HEAD']) !== `refs/heads/${editor.branch}`) stop('is not on the owned branch');
         if (options.atBase && await git(execute, editor.worktree, ['rev-parse', '--verify', `refs/heads/${editor.branch}^{commit}`]) !== editor.base) stop('owned branch is not at the candidate base');
     } catch (error) {
         if (error instanceof MaintenanceStop) throw error;
@@ -179,17 +183,21 @@ export async function verifyEditorClone(execute: Execute, editor: MaintenanceEdi
 }
 
 /**
- * Removes the recorded clone only when the path is still that clone for this candidate: a plain directory at its own
- * physical path, holding its `repo/.git` and its identity marker, recorded for the candidate's current branch and real
- * repository. A replaced or mismatched directory is preserved.
+ * Removes the recorded clone only when the path is still that clone for this candidate. It must be recorded for the
+ * candidate's current branch and real repository and laid out as recorded. The root, its `repo` and that `repo/.git`
+ * must each be a plain directory at its own physical path, and the root must hold its identity marker. A replaced or
+ * mismatched directory, at any of those levels, is preserved.
  */
 function removeClone(editor: MaintenanceEditorClone, candidate: Pick<Candidate, 'branch' | 'gitCommonDir' | 'worktree'>): void {
-    const root = lstatSync(editor.root, { throwIfNoEntry: false });
-    if (!root) return;
+    if (!lstatSync(editor.root, { throwIfNoEntry: false })) return;
     if (editor.branch !== candidate.branch || editor.source.gitCommonDir !== candidate.gitCommonDir || editor.source.worktree !== candidate.worktree) return;
-    let real = ''; try { real = realpathSync(editor.root); } catch { /* not resolvable: left alone */ }
-    const repo = lstatSync(editor.gitDir, { throwIfNoEntry: false });
-    if (!root.isDirectory() || root.isSymbolicLink() || real !== editor.root || !repo?.isDirectory() || repo.isSymbolicLink() || !ownsRoot(editor)) return;
+    if (editor.worktree !== resolve(editor.root, 'repo') || editor.gitDir !== resolve(editor.worktree, '.git')) return;
+    for (const path of [editor.root, editor.worktree, editor.gitDir]) {
+        const stat = lstatSync(path, { throwIfNoEntry: false });
+        let real = ''; try { real = realpathSync(path); } catch { return; }
+        if (!stat?.isDirectory() || stat.isSymbolicLink() || real !== path) return;
+    }
+    if (!ownsRoot(editor)) return;
     rmSync(editor.root, { recursive: true, force: true });
 }
 
@@ -209,6 +217,8 @@ export async function importEditorHead(store: Store, execute: Execute, progress:
     const ownedRef = `refs/heads/${candidate.branch}`, holding = `refs/office/editor/${candidate.branch}`;
     const real = (args: string[], protocol?: 'file') => git(execute, candidate.worktree, args, protocol);
     const refValue = async (ref: string) => (await real(['for-each-ref', '--format=%(objectname) %(symref)', ref])).trim();
+    // The worktree's HEAD names the owned branch itself, not through another symbolic ref.
+    const attached = async () => await real(['symbolic-ref', '--no-recurse', 'HEAD']).catch(() => '') === ownedRef;
     if (editor.imported) {
         if (editor.imported !== expected) stop(`was recorded at ${editor.imported}, not the editor's reported head ${expected}`);
         if (await real(['rev-parse', '--verify', `${ownedRef}^{commit}`]) !== editor.imported) stop(`was recorded at ${editor.imported} but the owned branch moved`);
@@ -225,7 +235,7 @@ export async function importEditorHead(store: Store, execute: Execute, progress:
     await git(execute, editor.worktree, ['merge-base', '--is-ancestor', editor.base, head]).catch(() => stop(`found ${head} not descending from the base ${editor.base}`));
     await assertCandidateGitDirectories(hardened(execute), { worktree: candidate.worktree, gitDir: candidate.gitDir, gitCommonDir: candidate.gitCommonDir });
     // The bound worktree is on the owned branch itself, and that branch is a direct ref.
-    if (await real(['symbolic-ref', 'HEAD']).catch(() => '') !== ownedRef) stop('found the real candidate not on the owned branch');
+    if (!await attached()) stop('found the real candidate not on the owned branch');
     const owned = await refValue(ownedRef);
     if (!owned || owned.includes(' refs/')) stop('found the owned branch missing or symbolic');
     const current = owned.split(' ')[0];
@@ -237,30 +247,37 @@ export async function importEditorHead(store: Store, execute: Execute, progress:
         store.save();
         const held = await refValue(holding);
         if (held && held !== head) stop(`found ${holding} already at ${held}`);
+        // A handback refused once its holding ref exists removes that ref at its value under current authority, or says why not.
+        const release = async (reason: string): Promise<never> => {
+            try { assertCurrent(); } catch (error) { return stop(`${reason}; ${holding} is kept (${String(error).slice(0, 200)})`); }
+            const left = await real(['update-ref', '-d', '--no-deref', holding, head]).then(() => '', error => `; ${holding} could not be removed (${String(error).slice(0, 200)})`);
+            return stop(`${reason}${left}`);
+        };
         if (!held) {
             assertCurrent();
-            // Objects only: no tags, submodules, FETCH_HEAD, commit-graph or automatic maintenance in the real repository.
-            await real(['fetch', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--no-auto-maintenance', '--no-write-commit-graph', `file://${editor.gitDir}`, ownedRef], 'file');
-            if (await real(['cat-file', '-t', head]) !== 'commit') stop('could not fetch the clone\'s head');
+            // Exactly the validated head's objects, by ID: no tags, submodules, FETCH_HEAD, commit-graph or automatic maintenance.
+            await real(['fetch', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--no-auto-maintenance', '--no-write-commit-graph', `file://${editor.gitDir}`, head], 'file');
+            if (await real(['cat-file', '-t', head]).catch(() => '') !== 'commit') stop('could not fetch the clone\'s head');
+            assertCurrent();
             await real(['update-ref', '--no-deref', holding, head, ZERO]);
         }
         // Checked again in the real repository, which holds no editor-written replacement or graft.
-        await real(['merge-base', '--is-ancestor', editor.base, holding]).catch(() => stop(`found ${head} not descending from the base in the real repository`));
+        if (!await real(['merge-base', '--is-ancestor', editor.base, holding]).then(() => true, () => false)) await release(`found ${head} not descending from the base in the real repository`);
+        if (!await attached()) await release('found the real candidate no longer on the owned branch');
         assertCurrent();
-        try { await real(['update-ref', '--no-deref', '-m', 'maintenance editor handback', ownedRef, head, editor.base]); }
-        catch (error) {
-            await real(['update-ref', '-d', '--no-deref', holding, head]).catch(() => undefined);
-            stop(`could not move the owned branch from the base (${String(error).slice(0, 200)})`);
-        }
+        const refused = await real(['update-ref', '--no-deref', '-m', 'maintenance editor handback', ownedRef, head, editor.base]).then(() => '', error => String(error).slice(0, 200));
+        if (refused) await release(`could not move the owned branch from the base (${refused})`);
     }
     // The working tree follows the branch: from the base tree when it is still there, already done after an interruption.
-    assertCurrent();
-    if (await real(['write-tree']) === await real(['rev-parse', `${editor.base}^{tree}`])) await real(['read-tree', '-u', '-m', editor.base, head]);
+    if (await real(['write-tree']) === await real(['rev-parse', `${editor.base}^{tree}`])) {
+        if (!await attached()) stop('found the real candidate no longer on the owned branch');
+        assertCurrent();
+        await real(['read-tree', '-u', '-m', editor.base, head]);
+    }
     if (await real(['rev-parse', 'HEAD']) !== head || await real(['status', '--porcelain=v1', '--untracked-files=all'])) stop('left the real candidate other than clean at the handed-back head');
-    const held = await refValue(holding);
-    assertCurrent();
-    if (held) await real(['update-ref', '-d', '--no-deref', holding, head]);
+    if (await refValue(holding)) { assertCurrent(); await real(['update-ref', '-d', '--no-deref', holding, head]); }
     const before = { ...editor };
+    assertCurrent();
     editor.imported = head;
     delete editor.importing;
     try { store.save(); }
@@ -271,24 +288,41 @@ export async function importEditorHead(store: Store, execute: Execute, progress:
 }
 
 /**
- * Deliberate recovery of a run whose editor returned but whose handback did not finish: under the run's own recovery
- * authority, the handback runs to completion for the head the saved editor step reported (or the recorded `importing`
- * head). A clone without a saved editor result is left for the worker read-back. Returns what still holds it, if anything.
+ * The head a deliberate recovery may hand back for this clone. An `importing` head or a recorded proposal position
+ * means the group already accepted the result. Otherwise an interruption came before the group recorded it: the one
+ * saved versioned result naming this clone qualifies only if it passes the normal path's gates
+ * (`editor-acceptance.ts`). A refused or incomplete result hands back nothing, and the real branch stays at the base.
+ */
+function recoverableHead(run: MaintenanceRun, progress: MaintenancePublicationCandidate, editor: MaintenanceEditorClone): string | undefined {
+    if (editor.importing) return editor.importing;
+    if (progress.proposalStep !== undefined) return run.steps[progress.proposalStep]?.result.candidates[0]?.head || undefined;
+    // Every saved result naming the clone counts before any gate, so two of them are ambiguous rather than filtered.
+    const matching = run.steps.filter(step => step.stage === 'proposal' && step.publicationVersion === 1 && step.result.candidates.some(built => built.worktree === editor.worktree));
+    if (matching.length > 1) throw new Error('more than one saved editor result names its clone');
+    if (!matching.length) return undefined;
+    const accepted = acceptedEditorResult(progress, matching[0]);
+    return 'head' in accepted ? accepted.head : undefined;
+}
+
+/**
+ * Deliberate recovery of a run whose editor returned but whose handback or its cleanup did not finish, under the
+ * run's own recovery authority. The handback runs to completion for a head the group accepted (`recoverableHead`). A clone
+ * already imported is removed only while it is provably still the recorded clone. A clone without such a result is
+ * left for the worker read-back. Returns what still holds it, if anything.
  */
 export async function settleEditorHandbacks(store: Store, run: MaintenanceRun, execute: Execute, assertAuthority: () => void): Promise<string[]> {
     const remaining: string[] = [];
     for (const progress of run.publication?.candidates || []) {
         const editor = progress.editor;
-        if (!editor?.verified || editor.imported) continue;
-        // The saved editor result: by its recorded position, or, when an interruption came before the group recorded it,
-        // the one saved versioned proposal whose candidate is exactly this clone (its path is unique to the clone).
-        const matching = run.steps.filter(step => step.stage === 'proposal' && step.publicationVersion === 1 && step.result.candidates[0]?.worktree === editor.worktree);
-        if (progress.proposalStep === undefined && matching.length > 1) { remaining.push(`${progress.key}: more than one saved editor result names its clone`); continue; }
-        const saved = progress.proposalStep !== undefined ? run.steps[progress.proposalStep]?.result.candidates[0]?.head : matching[0]?.result.candidates[0]?.head;
-        const expected = editor.importing ?? saved;
-        if (!expected) continue;
-        try { await importEditorHead(store, execute, progress, expected, assertAuthority); }
-        catch (error) { remaining.push(`${progress.key}: ${String(error).slice(0, 300)}`); }
+        if (!editor?.verified) continue;
+        try {
+            if (editor.imported) {
+                if (progress.candidate && lstatSync(editor.root, { throwIfNoEntry: false })) { assertAuthority(); removeClone(editor, progress.candidate); }
+                continue;
+            }
+            const expected = recoverableHead(run, progress, editor);
+            if (expected) await importEditorHead(store, execute, progress, expected, assertAuthority);
+        } catch (error) { remaining.push(`${progress.key}: ${String(error).slice(0, 300)}`); }
     }
     return remaining;
 }

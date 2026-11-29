@@ -38,7 +38,8 @@ export function versionedWorkerDirectories(store: Pick<Store, 'project'>, run: P
         if (!own) throw new Error('The versioned maintenance worker ran outside its harness-bound cwd');
     } else {
         const recorded = [...(run.publication?.candidates || []).flatMap(candidate => candidate.candidate ? [candidate.candidate.worktree] : []),
-            ...run.steps.filter(step => step.stage === 'proposal').flatMap(step => step.result.candidates.map(candidate => candidate.worktree ? real(candidate.worktree) : ''))]
+            ...run.steps.filter(step => step.stage === 'proposal' && step.publicationVersion === undefined)
+                .flatMap(step => step.result.candidates.map(candidate => candidate.worktree ? real(candidate.worktree) : ''))]
             .filter(path => path && !clones.includes(path));
         if (cwd !== store.project.repo && !recorded.includes(cwd)) throw new Error('The versioned maintenance worker ran outside its harness-bound cwd');
     }

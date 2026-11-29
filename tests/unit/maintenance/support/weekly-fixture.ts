@@ -116,13 +116,13 @@ export function weeklyFixture(options: { qualified?: boolean; approach?: Record<
             return '';
         }
         if (cwd === clone) {
-            if (line === 'symbolic-ref HEAD') return `refs/heads/${branch}`;
+            if (line === 'symbolic-ref --no-recurse HEAD') return `refs/heads/${branch}`;
             if (line === `rev-parse --verify refs/heads/${branch}^{commit}`) return committed ? HEAD : BASE;
             if (line === 'for-each-ref --format=%(refname) refs/replace') return '';
             if (args[0] === 'fsck' || args[0] === 'merge-base') return '';
         }
         if (cwd !== worktree) return undefined;
-        if (line === 'symbolic-ref HEAD') return `refs/heads/${branch}`;
+        if (line === 'symbolic-ref --no-recurse HEAD') return `refs/heads/${branch}`;
         if (line === `for-each-ref --format=%(objectname) %(symref) refs/heads/${branch}`) return `${owned} `;
         if (line === `for-each-ref --format=%(objectname) %(symref) refs/office/editor/${branch}`) return holding ? `${holding} ` : '';
         if (line === `rev-parse --verify refs/heads/${branch}^{commit}` || line === 'rev-parse HEAD') return owned;
@@ -131,7 +131,12 @@ export function weeklyFixture(options: { qualified?: boolean; approach?: Record<
         if (args[0] === 'cat-file') { if (!fetched) throw new Error('fatal: not a valid object'); return 'commit'; }
         if (args[0] === 'merge-base') { if (!holding) throw new Error('merge-base: no holding ref'); return ''; }
         if (args[0] === 'update-ref' && args.includes('-d')) { if (holding !== args[args.length - 1]) throw new Error('update-ref -d: holding ref changed'); holding = ''; return ''; }
-        if (args[0] === 'update-ref' && args[2] === `refs/office/editor/${branch}`) { if (holding) throw new Error('update-ref: holding ref exists'); holding = args[3]; return ''; }
+        // Create-only, as Git enforces it: only with the all-zero expected value, and only while the holding ref is absent.
+        if (args[0] === 'update-ref' && args[2] === `refs/office/editor/${branch}`) {
+            if (args[4] !== '0'.repeat(40)) throw new Error('update-ref: the holding ref must be created with the all-zero expected value');
+            if (holding) throw new Error('update-ref: holding ref exists');
+            holding = args[3]; return '';
+        }
         if (args[0] === 'update-ref') { if (args[args.length - 1] !== owned || !holding) throw new Error('update-ref compare failed'); owned = args[args.length - 2]; return ''; }
         if (line === 'write-tree') return index;
         if (line === `rev-parse ${BASE}^{tree}`) return 'tree-base';

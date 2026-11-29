@@ -1,6 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { appendFileSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { Store } from '../../../../server/store/store';
@@ -47,6 +48,18 @@ function fixture() {
     return { root, repo, parent, worktree: realpathSync(worktree), base, common, store, progress, refs };
 }
 const current = () => undefined;
+/**
+ * Authority lost at the nth check of a base handback. The checks come, in order, before: the intent (1), the fetch (2),
+ * the holding ref (3), the compare-and-swap (4), the working tree update (5), the holding-ref deletion (6), the
+ * `imported` record (7) and the clone removal (8).
+ */
+const lostAt = (n: number) => { let calls = 0; return () => { if (++calls === n) throw new Error('Maintenance authority changed before the editor handback'); }; };
+/** The handback's error, which must be a typed stop. */
+const stopOf = async (pending: Promise<unknown>) => { try { await pending; } catch (error) { return error as Error; } throw new Error('the handback was not refused'); };
+/** The real command, with one interception on the real candidate's own Git commands. */
+const intercepting = (worktree: string, around: (args: string[], run: () => Promise<string>) => Promise<string>) =>
+    ((program: string, args: string[], options?: any) => program === 'git' && options?.cwd === worktree ? around(args, () => command(program, args, options)) : command(program, args, options)) as typeof command;
+const HOLDING = `refs/office/editor/${BRANCH}`, OWNED = `refs/heads/${BRANCH}`;
 /** A benign commit by the editor in its clone: one file, on the owned branch. */
 const editorCommit = (clone: string, text = 'restored x\n') => {
     writeFileSync(resolve(clone, 'x.md'), text);
@@ -267,10 +280,7 @@ test('cleanup rechecks authority: a refusal at the last step keeps the clone wit
     const f = fixture();
     await prepareEditorClone(f.store, command, f.progress, current, f.parent);
     const editor = f.progress.editor!, head = editorCommit(editor.worktree);
-    // Authority is checked before the intent, the fetch, the swap, the tree update, the holding-ref deletion and the removal.
-    let calls = 0;
-    const lost = () => { if (++calls === 6) throw new Error('Maintenance authority changed before the editor handback'); };
-    await expect(importEditorHead(f.store, command, f.progress, head, lost)).rejects.toThrow(/authority changed/);
+    await expect(importEditorHead(f.store, command, f.progress, head, lostAt(8))).rejects.toThrow(/authority changed/);
     expect(f.progress.editor).toMatchObject({ imported: head });
     expect(existsSync(editor.root)).toBe(true);
     // A replay under lost authority removes nothing either.
@@ -294,16 +304,160 @@ test('a clone whose identity marker is missing or replaced is refused before the
     expect(f.refs()).toBe(before);
 });
 
+/** Writes `count` loose blobs whose IDs begin with `prefix` into the repository, as an automatic gc counts them. */
+const seedLoose = (repo: string, prefix: string, count: number) => {
+    const ids: string[] = [];
+    for (let n = 0; ids.length < count; n++) {
+        const text = `seed ${n}\n`;
+        if (!createHash('sha1').update(`blob ${Buffer.byteLength(text)}\0${text}`).digest('hex').startsWith(prefix)) continue;
+        ids.push(execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: repo, env: ENV, input: text, encoding: 'utf8' }).trim());
+    }
+    return ids;
+};
+
 test('the handback fetch writes no commit-graph and runs no automatic maintenance in the real repository', async () => {
     const f = fixture();
-    git(f.repo, 'config', 'fetch.writeCommitGraph', 'true'); git(f.repo, 'config', 'gc.auto', '1'); git(f.repo, 'config', 'maintenance.auto', 'true');
+    // Both triggers are armed and observable at once: a commit-graph after any fetch, and an automatic gc in the
+    // foreground. With gc.auto=1, gc needs more than one loose object in objects/17, which are seeded. That gc would
+    // repack the repository's loose base objects into a new pack.
+    for (const [key, value] of [['fetch.writeCommitGraph', 'true'], ['gc.auto', '1'], ['gc.autoDetach', 'false'], ['maintenance.auto', 'true'], ['maintenance.autoDetach', 'false']])
+        git(f.repo, 'config', key, value);
+    seedLoose(f.repo, '17', 2);
     await prepareEditorClone(f.store, command, f.progress, current, f.parent);
     for (let n = 0; n < 3; n++) editorCommit(f.progress.editor!.worktree, `restored x ${n}\n`);
     const head = git(f.progress.editor!.worktree, 'rev-parse', 'HEAD');
     const packs = () => readdirSync(resolve(f.common, 'objects', 'pack')).sort().join(',');
-    const before = packs();
+    const before = packs(), looseBase = resolve(f.common, 'objects', f.base.slice(0, 2), f.base.slice(2));
+    expect(existsSync(looseBase)).toBe(true);
     await expect(importEditorHead(f.store, command, f.progress, head, current)).resolves.toBe(head);
     expect(existsSync(resolve(f.common, 'objects', 'info', 'commit-graph'))).toBe(false);
     expect(existsSync(resolve(f.common, 'objects', 'info', 'commit-graphs'))).toBe(false);
     expect(packs()).toBe(before);
+    expect(existsSync(looseBase)).toBe(true);
+});
+
+test('a fetch that leaves the head missing is an authority stop, with no holding ref and the owned branch at the base', async () => {
+    const f = fixture();
+    await prepareEditorClone(f.store, command, f.progress, current, f.parent);
+    const head = editorCommit(f.progress.editor!.worktree);
+    const unfetched = intercepting(f.worktree, (args, run) => args.includes('fetch') ? Promise.resolve('') : run());
+    const stop = await stopOf(importEditorHead(f.store, unfetched, f.progress, head, current));
+    expect(stop).toBeInstanceOf(MaintenanceStop);
+    expect(stop.message).toMatch(/could not fetch the clone's head/);
+    expect(git(f.repo, 'for-each-ref', '--format=%(refname)', 'refs/office')).toBe('');
+    expect(git(f.worktree, 'rev-parse', OWNED)).toBe(f.base);
+});
+
+test.each([
+    ['the real ancestry check', (args: string[]) => args.includes('merge-base') && args.includes(HOLDING), 4],
+    ['the compare-and-swap', (args: string[]) => args.includes('update-ref') && args.includes(OWNED) && !args.includes('-d'), 5],
+] as const)('a handback refused at %s after its holding ref exists removes that ref under current authority, or keeps it and says so', async (_name, refused, release) => {
+    const f = fixture();
+    await prepareEditorClone(f.store, command, f.progress, current, f.parent);
+    const head = editorCommit(f.progress.editor!.worktree);
+    const failing = intercepting(f.worktree, (args, run) => refused(args) ? Promise.reject(new Error('refused by the repository')) : run());
+    const stop = await stopOf(importEditorHead(f.store, failing, f.progress, head, current));
+    expect(stop).toBeInstanceOf(MaintenanceStop);
+    expect(git(f.repo, 'for-each-ref', '--format=%(refname)', 'refs/office')).toBe('');
+    expect(git(f.worktree, 'rev-parse', OWNED)).toBe(f.base);
+    // Authority lost at that point: the holding ref is not touched, and the stop names it.
+    const g = fixture();
+    await prepareEditorClone(g.store, command, g.progress, current, g.parent);
+    const tip = editorCommit(g.progress.editor!.worktree);
+    const kept = await stopOf(importEditorHead(g.store, intercepting(g.worktree, (args, run) => refused(args) ? Promise.reject(new Error('refused by the repository')) : run()), g.progress, tip, lostAt(release)));
+    expect(kept).toBeInstanceOf(MaintenanceStop);
+    expect(kept.message).toMatch(/is kept/);
+    expect(git(g.repo, 'rev-parse', HOLDING)).toBe(tip);
+    expect(git(g.worktree, 'rev-parse', OWNED)).toBe(g.base);
+});
+
+test.each([2, 3, 4, 5, 6, 7])('authority lost at check %i stops before that write, and a retry under authority completes the handback once', async at => {
+    const f = fixture();
+    await prepareEditorClone(f.store, command, f.progress, current, f.parent);
+    const editor = f.progress.editor!, head = editorCommit(editor.worktree);
+    await expect(importEditorHead(f.store, command, f.progress, head, lostAt(at))).rejects.toThrow(/authority changed/);
+    const has = (id: string) => { try { git(f.repo, 'cat-file', '-e', id); return true; } catch { return false; } };
+    const holding = () => git(f.repo, 'for-each-ref', '--format=%(objectname)', HOLDING);
+    // Exactly the writes before that check landed.
+    expect([at, has(head), holding(), git(f.worktree, 'rev-parse', OWNED)]).toEqual([at, at > 2, at > 3 && at < 7 ? head : '', at > 4 ? head : f.base]);
+    expect(git(f.worktree, 'write-tree')).toBe(git(f.repo, 'rev-parse', `${at > 5 ? head : f.base}^{tree}`));
+    expect(f.progress.editor!.imported).toBeUndefined();
+    await expect(importEditorHead(f.store, command, f.progress, head, current)).resolves.toBe(head);
+    expect([holding(), git(f.worktree, 'rev-parse', 'HEAD'), git(f.worktree, 'status', '--porcelain=v1', '--untracked-files=all')]).toEqual(['', head, '']);
+    expect(f.progress.editor).toMatchObject({ imported: head });
+    expect(existsSync(editor.root)).toBe(false);
+});
+
+test('a HEAD that names the owned branch through an alias, or a worktree moved to another branch after the swap, never gets the editor tree', async () => {
+    const alias = fixture();
+    await prepareEditorClone(alias.store, command, alias.progress, current, alias.parent);
+    const head = editorCommit(alias.progress.editor!.worktree);
+    git(alias.worktree, 'symbolic-ref', 'refs/heads/alias', OWNED);
+    git(alias.worktree, 'symbolic-ref', 'HEAD', 'refs/heads/alias');
+    const before = alias.refs();
+    await expect(importEditorHead(alias.store, command, alias.progress, head, current)).rejects.toThrow(/not on the owned branch/);
+    expect(alias.refs()).toBe(before);
+    const moved = fixture();
+    await prepareEditorClone(moved.store, command, moved.progress, current, moved.parent);
+    const tip = editorCommit(moved.progress.editor!.worktree);
+    // Another actor attaches the worktree to another branch right after the swap.
+    const switching = intercepting(moved.worktree, async (args, run) => {
+        const out = await run();
+        if (args.includes('update-ref') && args.includes(OWNED) && !args.includes('-d')) git(moved.worktree, 'symbolic-ref', 'HEAD', 'refs/heads/other');
+        return out;
+    });
+    await expect(importEditorHead(moved.store, switching, moved.progress, tip, current)).rejects.toThrow(/no longer on the owned branch/);
+    expect(git(moved.repo, 'rev-parse', 'refs/heads/other')).toBe(moved.base);
+    expect(git(moved.worktree, 'write-tree')).toBe(git(moved.repo, 'rev-parse', `${moved.base}^{tree}`));
+    expect(existsSync(resolve(moved.worktree, 'x.md'))).toBe(false);
+});
+
+test('the handback fetches exactly the validated head: a later commit on the clone\'s branch never reaches the real repository', async () => {
+    const f = fixture();
+    await prepareEditorClone(f.store, command, f.progress, current, f.parent);
+    const editor = f.progress.editor!, head = editorCommit(editor.worktree);
+    let later = '';
+    const advancing = intercepting(f.worktree, (args, run) => { if (args.includes('fetch') && !later) later = editorCommit(editor.worktree, 'later\n'); return run(); });
+    await expect(importEditorHead(f.store, advancing, f.progress, head, current)).resolves.toBe(head);
+    expect(later).toMatch(/^[0-9a-f]{40}$/);
+    expect(git(f.worktree, 'rev-parse', OWNED)).toBe(head);
+    expect(() => git(f.repo, 'cat-file', '-e', later)).toThrow();
+});
+
+test('the configuration baseline is read only from a regular private file', async () => {
+    const f = fixture();
+    const elsewhere = resolve(f.root, 'elsewhere'); mkdirSync(elsewhere);
+    // The last configuration write is replaced by a link to a directory before the baseline is read.
+    const linking = ((program: string, args: string[], options?: any) => command(program, args, options).then(out => {
+        if (args.includes('--file') && args.includes('user.email') && !args.includes('--list')) { const file = args[args.indexOf('--file') + 1]; rmSync(file); symlinkSync(elsewhere, file); }
+        return out;
+    })) as typeof command;
+    const stop = await stopOf(prepareEditorClone(f.store, linking, f.progress, current, f.parent));
+    expect(stop).toBeInstanceOf(MaintenanceStop);
+    expect(stop.message).toMatch(/no private configuration file/);
+    expect(f.progress.editor!.verified).toBe(false);
+});
+
+test('recovery finishes a cleanup left after the import, only under authority, and preserves a root whose repo or .git was replaced', async () => {
+    const left = async () => {
+        const f = fixture();
+        await prepareEditorClone(f.store, command, f.progress, current, f.parent);
+        const head = editorCommit(f.progress.editor!.worktree);
+        await expect(importEditorHead(f.store, command, f.progress, head, lostAt(8))).rejects.toThrow(/authority changed/);
+        expect(f.progress.editor).toMatchObject({ imported: head });
+        const run = { id: 'run-1', steps: [], publication: { version: 1, candidates: [f.progress], evidence: [] } } as any;
+        return { f, editor: f.progress.editor!, run };
+    };
+    const done = await left();
+    await expect(settleEditorHandbacks(done.f.store, done.run, command, () => { throw new Error('paused'); })).resolves.toEqual([expect.stringMatching(/paused/)]);
+    expect(existsSync(done.editor.root)).toBe(true);
+    await expect(settleEditorHandbacks(done.f.store, done.run, command, current)).resolves.toEqual([]);
+    expect(existsSync(done.editor.root)).toBe(false);
+    for (const replaced of ['worktree', 'gitDir'] as const) {
+        const { f, editor, run } = await left();
+        const elsewhere = resolve(f.root, `elsewhere-${replaced}`);
+        renameSync(editor[replaced], elsewhere); symlinkSync(elsewhere, editor[replaced]);
+        await expect(settleEditorHandbacks(f.store, run, command, current)).resolves.toEqual([]);
+        expect([replaced, existsSync(editor.root), existsSync(elsewhere)]).toEqual([replaced, true, true]);
+    }
 });

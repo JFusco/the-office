@@ -111,3 +111,35 @@ test('a crash after the editor returned but before its handback is recorded is h
         expect(w.f.state.writes).toEqual(writes);
     } finally { rmSync(editor.root, { recursive: true, force: true }); }
 });
+
+test.each([
+    ['a blocked outcome', (result: any) => ({ ...result, outcome: 'blocked', blocker: 'checks failed' })],
+    ['an uncertain receipt', (result: any) => ({ ...result, receipts: [{ id: 'r', action: 'note', target: '', verified: true, uncertain: true, detail: '' }] })],
+    ['another issue', (result: any) => ({ ...result, candidates: result.candidates.map((built: any) => ({ ...built, issue: built.issue + 1 })) })],
+    ['two candidates', (result: any) => ({ ...result, candidates: [...result.candidates, ...result.candidates] })],
+] as const)('an editor result refused with %s, saved but never accepted by its group, is not handed back by the deliberate read-back', async (_name, refuse) => {
+    const w = weeklyFixture({ onDisk: true, project: 'fixture', lint: OPEN_LINT, unenforceable: RESTORE_REFUSED });
+    const runWorker = w.agents.run;
+    w.agents.run = async (role: string, task: string, schema: unknown, options: any) => {
+        const result = await runWorker(role, task, schema, options);
+        return options.stage === 'proposal' ? refuse(result) : result;
+    };
+    await w.drive();
+    const progress = () => w.runOf().publication!.candidates[0];
+    const editor = progress().editor!, writes = [...w.f.state.writes];
+    try {
+        // The normal path refused it: the run stopped with the result saved, no recorded position and nothing handed back.
+        expect(w.runOf().status).not.toBe('completed');
+        expect(w.runOf().steps.filter(step => step.stage === 'proposal')).toHaveLength(1);
+        expect(progress().proposalStep).toBeUndefined();
+        w.restart();
+        // Recovery applies the same gates and settles the run without a handback.
+        expect((await w.reconcile()).status).toBe('reconciled');
+        // As the normal path would: the real branch stays at the base, the clone is kept, nothing is written.
+        expect(progress().editor!.imported).toBeUndefined();
+        expect(progress().editor!.importing).toBeUndefined();
+        expect(await w.execute('git', ['-c', 'core.hooksPath=/dev/null', 'rev-parse', '--verify', `refs/heads/${w.branchOf()}^{commit}`], { cwd: w.worktreeOf() })).toBe('b'.repeat(40));
+        expect(existsSync(editor.root)).toBe(true);
+        expect(w.f.state.writes).toEqual(writes);
+    } finally { rmSync(editor.root, { recursive: true, force: true }); }
+});

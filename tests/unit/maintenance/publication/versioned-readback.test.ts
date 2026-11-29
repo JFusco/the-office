@@ -1,4 +1,6 @@
+import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
+import type { MaintenanceRun } from '../../../../src/shared';
 import { cleanupFakes, fakeMaintenanceGitHub } from './support/fake-maintenance-github';
 import { versionedWorkerDirectories } from '../../../../server/maintenance/publication/versioned-readback';
 afterEach(cleanupFakes);
@@ -62,4 +64,24 @@ test('an isolated editor is bound to the clone recorded for its own candidate, a
     // A reader or checks worker never runs in a clone.
     const reader = { version: 1 as const, kind: 'reader' as const, id: 'codex-reader', cwd: '/c/a/repo' };
     expect(() => versionedWorkerDirectories(f.store, run, { id: 'r', stage: 'proposal-review', role: 'lead', maintenancePolicy: reader }, undefined, false)).toThrow(/outside its harness-bound cwd/);
+});
+
+test('a reader accepts a legacy proposal worktree and requires harness records for versioned proposals', () => {
+    const f = fakeMaintenanceGitHub();
+    const cwd = join(f.store.project.repo, 'proposal-worktree');
+    const proposal: MaintenanceRun['steps'][number] = {
+        role: 'developer', stage: 'proposal', at: '2026-11-28T00:00:00Z',
+        result: {
+            outcome: 'passed', summary: '', ledger: '', receipts: [], blocker: '',
+            candidates: [{ issue: 12, worktree: cwd, branch: 'codex/12-proposal', head: 'a'.repeat(40), summary: '' }],
+        },
+    };
+    const assignment = {
+        id: 'reader', stage: 'proposal-review', role: 'lead' as const,
+        maintenancePolicy: { version: 1 as const, kind: 'reader' as const, id: 'codex-reader', cwd },
+    };
+    const directories = (step: MaintenanceRun['steps'][number]) =>
+        versionedWorkerDirectories(f.store, { steps: [step] }, assignment, undefined, false);
+    expect(directories(proposal)).toEqual({ worktree: cwd, process: cwd });
+    expect(() => directories({ ...proposal, publicationVersion: 1 })).toThrow(/outside its harness-bound cwd/);
 });
