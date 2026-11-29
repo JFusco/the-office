@@ -296,3 +296,32 @@ test('a stop of the cause an observation records between two project commits ref
     expect(brain.replay(0)).toHaveLength(writes);
     expect(w.settlementEvents()).toHaveLength(1);
 });
+
+test('a new episode under an already committed subject, recorded between project commits, refuses the later project before its first write', async () => {
+    const { w, id, scenarios: [brainScenario] } = slackWorld(['brain', 'cms-field-vocabulary']), proposal = await w.propose(id);
+    const brain = w.stores.get('brain')!, cms = w.stores.get('cms-field-vocabulary')!;
+    let recorded = false;
+    // After brain commits: a later uncertain delivery for brain's same request (a new episode of that subject), recorded by an ordinary sync.
+    const record = (event: { kind: string }) => {
+        if (event.kind !== 'slack-delivery-superseded' || recorded) return;
+        recorded = true;
+        // A new delivery: the original's fields without the proof the commit just wrote on it.
+        const { supersededBy: _proof, supersessionHistory: _history, ...fields } = brainScenario.original;
+        brain.state.slackDeliveries!.push({ ...fields, id: 'delivery-later', createdAt: '2026-11-21T09:00:00.000Z', updatedAt: '2026-11-21T09:01:00.000Z' });
+        w.sync();
+    };
+    brain.listeners.add(record);
+    const before = JSON.stringify(cms.state.slackDeliveries), answer = await w.settle(id, proposal);
+    brain.listeners.delete(record);
+    const subject = w.ledger.get(id)!.subjects.find(candidate => candidate.projectId === 'brain' && candidate.id === 'ask')!;
+    expect(subject).toMatchObject({ status: 'open', episodeCount: 2 });
+    expect(answer.status).toBe(409);
+    expect(answer.body.partial).toEqual({ event: proposal.eventId, committed: [{ subject: 'brain/slack-delivery/ask', mapping: 'supersede-slack-delivery' }], refused: [{ subject: 'cms-field-vocabulary/slack-delivery/ask', reason: expect.stringContaining('brain/slack-delivery/ask is open and not covered') }] });
+    expect(JSON.stringify(cms.state.slackDeliveries)).toBe(before);
+    expect(w.settlementEvents()).toHaveLength(0);
+    // The new episode is evidence the receipt does not cover: the same proposal stays partial and still writes nothing more.
+    const writes = [brain.replay(0).length, cms.replay(0).length];
+    expect((await w.settle(id, proposal)).body.partial).toMatchObject({ committed: [{ subject: 'brain/slack-delivery/ask' }] });
+    expect([brain.replay(0).length, cms.replay(0).length]).toEqual(writes);
+    expect(w.settlementEvents()).toHaveLength(0);
+});

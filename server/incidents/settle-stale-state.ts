@@ -119,8 +119,10 @@ export function settleStaleState(world: SettlementWorld, incidentId: string, pro
                 // other change of this project since the preflight refuses it here, before its first write. The incident is
                 // read again too: an observation recorded since then (a listener of an earlier commit can record one) may
                 // hold a stop of the cause the proposal does not cover, and the fresh observation would agree with it.
+                // Every open subject must still stand as proposed, a committed one included: until observation clears it,
+                // it keeps the proposed digest, and a new episode under its key is a stop its receipt does not cover.
                 const committed = new Set(plan.filter(step => step.applied).map(step => step.entry.subject)), standing = ledger.get(incidentId)!;
-                const stray = standing.subjects.filter(subject => subject.status === 'open').map(repairSubject).find(subject => !committed.has(subject.subject) && digests.get(subject.subject) !== subject.digest);
+                const stray = standing.subjects.filter(subject => subject.status === 'open').map(repairSubject).find(subject => digests.get(subject.subject) !== subject.digest);
                 if (stray) throw new Error(`${stray.subject} is open and not covered as it stands`);
                 const admitted = readSettlement(world, standing, packet.digest, committed);
                 if (admitted.fault) throw new Error(admitted.fault);
