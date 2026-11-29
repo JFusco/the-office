@@ -128,6 +128,9 @@ test('a gitfile, object alternates or a clone inside the real candidate is refus
     const alternates = isolatedLaunch();
     mkdirSync(resolve(alternates.clone, '.git', 'objects', 'info')); writeFileSync(resolve(alternates.clone, '.git', 'objects', 'info', 'alternates'), '/elsewhere\n');
     expect(() => maintenanceInvocation(alternates.input)).toThrow(/no alternates/);
+    const shallow = isolatedLaunch();
+    writeFileSync(resolve(shallow.clone, '.git', 'shallow'), 'a'.repeat(40) + '\n');
+    expect(() => maintenanceInvocation(shallow.input)).toThrow(/redirection \(shallow\)/);
     const nested = isolatedLaunch();
     expect(() => maintenanceInvocation({ ...nested.input, policy: isolatedEditorPolicy(nested.binding, { gitCommonDir: nested.source.gitCommonDir, worktree: resolve(nested.clone, '..') }) }))
         .toThrow(/outside the real candidate/);

@@ -68,7 +68,8 @@ These rules take precedence over every step below.
     reading and writing. It reads no global Git configuration.
   - **What is checked.** Before launch and at the handback, the harness checks the clone:
     - a plain object store of regular, singly linked files;
-    - no common-directory, worktree or alternates pointer, no graft file and no replacement refs;
+    - no common-directory, worktree or alternates pointer, no graft or shallow file and no replacement refs;
+    - its identity marker, a random value the harness writes in the clone root, outside the editor's writable roots;
     - its configuration digest and keys;
     - its `.git/hooks` digest, covering names, modes and bytes.
 
@@ -78,14 +79,18 @@ These rules take precedence over every step below.
     - It needs the editor's reported head to be complete on the clone's objects and to descend from the base, read
       as committed.
     - The real worktree must be on the owned branch directly, at the base, and clean.
-    - It fetches that head alone, with no protocol but `file`, into a create-only `refs/office/editor/<branch>`, and
+    - It fetches that head alone, with no protocol but `file` and no commit-graph or automatic maintenance, into a
+      create-only `refs/office/editor/<branch>`, and
       checks the ancestry again in the real repository.
     - It moves the owned branch from the base by a compare-and-swap that follows no symbolic ref, then updates the
-      working tree, deletes the holding ref at its value, saves `imported`, and only then removes the clone.
+      working tree, deletes the holding ref at its value, saves `imported`, and only then removes the clone. It
+      rechecks authority before each of these writes. It removes the clone only while the clone is still recorded
+      for this candidate and its root carries the identity marker; otherwise the directory is preserved.
     - A refused swap removes only its holding ref. Fetched objects are content-addressed and stay unreferenced.
   - **Recovery.** Each step is recorded first, so an interrupted handback resumes once, including through
-    deliberate recovery under the run's own claim. Anything unexpected is an `authority` stop that preserves both
-    repositories.
+    deliberate recovery under the run's own claim. That recovery takes the head from the saved editor result for
+    that clone, even when the interruption came before the group recorded the result's position. Anything
+    unexpected is an `authority` stop that preserves both repositories.
 - **The shared-Git `claude-editor` and `codex-checks-browser` are refused as unenforceable**
   (`server/workers/qualification/unenforceable-policies.ts`), whatever record is installed. Each
   is refused with a typed `authority` stop whose mismatch begins `unenforceable:`. The refusal is

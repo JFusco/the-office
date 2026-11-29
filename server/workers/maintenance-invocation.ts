@@ -3,7 +3,7 @@ import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { claudeEditorTemplate, claudeIsolatedEditorTemplate, claudeReaderTemplate, type ProtectedRoots } from './claude-maintenance-arguments';
 import { codexChecksTemplate, codexReaderTemplate } from './codex-maintenance-arguments';
 import { assertQualifiedLaunch, currentPin, HOST_ENVIRONMENT, substitute, substituteDeep, type HarnessBindings, type LaunchBindings, type MaintenanceProvider, type QualificationEnvironment, type QualifiedLaunch } from './launch-qualification';
-import { policyId, type MaintenanceLaunchPolicy } from './maintenance-launch';
+import { CLONE_REDIRECTS, policyId, type MaintenanceLaunchPolicy } from './maintenance-launch';
 import type { LaunchTemplate } from './maintenance-template';
 
 /** The template a provider and policy launch with. A Claude checks or Codex editor launch does not exist. */
@@ -54,7 +54,7 @@ function isolatedShape(input: InvocationInput, candidate: NonNullable<Maintenanc
     const gitDir = resolve(candidate.worktree, '.git'), stat = lstatSync(gitDir, { throwIfNoEntry: false });
     if (candidate.gitDir !== gitDir || candidate.gitCommonDir !== gitDir || !stat?.isDirectory() || stat.isSymbolicLink())
         throw new Error('The isolated editor needs its own standalone .git directory');
-    for (const name of ['commondir', 'gitdir', 'config.worktree', 'objects/info/alternates', 'objects/info/http-alternates', 'info/grafts'])
+    for (const name of CLONE_REDIRECTS)
         if (lstatSync(resolve(gitDir, name), { throwIfNoEntry: false })) throw new Error(`The isolated editor clone must have no alternates or redirection (${name})`);
     const physical = (path: string) => { try { return realpathSync(path); } catch { return resolve(path); } };
     const protectedRoots = [source.gitCommonDir, source.worktree, input.dataRoot, input.roots.officeData].filter(Boolean).map(physical);

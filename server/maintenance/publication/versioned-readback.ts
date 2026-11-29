@@ -12,7 +12,7 @@ const LaunchRecord = z.object({
     executable: QualificationRecord.shape.executable, recordSha256: z.string().regex(/^[a-f0-9]{64}$/),
     args: z.array(z.string()).min(1), cwd: z.string().min(1), at: z.iso.datetime(),
 }).strict();
-type RecordedPolicy = Pick<MaintenanceLaunchPolicy, 'version' | 'kind' | 'browser' | 'cwd' | 'isolation'> & { id: string; scratch?: string | null };
+type RecordedPolicy = Pick<MaintenanceLaunchPolicy, 'version' | 'kind' | 'browser' | 'cwd' | 'isolation' | 'source' | 'candidate'> & { id: string; scratch?: string | null };
 
 /**
  * The two directories a versioned (#612) maintenance worker's records must show for its read-back, validated
@@ -31,7 +31,11 @@ export function versionedWorkerDirectories(store: Pick<Store, 'project'>, run: P
     // ran in the primary checkout or a real candidate, never in a clone.
     const clones = (run.publication?.candidates || []).flatMap(candidate => candidate.editor ? [candidate.editor.worktree] : []);
     if (policy.kind === 'editor' && policy.isolation === 'private') {
-        if (!clones.includes(cwd)) throw new Error('The versioned maintenance worker ran outside its harness-bound cwd');
+        const binding = policy.candidate, source = policy.source;
+        const own = binding && source && binding.worktree === cwd && (run.publication?.candidates || []).some(({ editor }) =>
+            editor?.worktree === cwd && editor.branch === binding.branch && editor.gitDir === binding.gitDir && editor.gitDir === binding.gitCommonDir
+            && editor.source.worktree === source.worktree && editor.source.gitCommonDir === source.gitCommonDir);
+        if (!own) throw new Error('The versioned maintenance worker ran outside its harness-bound cwd');
     } else {
         const recorded = [...(run.publication?.candidates || []).flatMap(candidate => candidate.candidate ? [candidate.candidate.worktree] : []),
             ...run.steps.filter(step => step.stage === 'proposal').flatMap(step => step.result.candidates.map(candidate => candidate.worktree ? real(candidate.worktree) : ''))]

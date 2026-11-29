@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -11,16 +11,20 @@ import { MaintenanceStop } from '../../../../server/maintenance/publication/main
 import type { MaintenancePublicationCandidate } from '../../../../src/shared';
 
 const cleanup: (() => void)[] = [];
-afterEach(() => cleanup.splice(0).forEach(fn => fn()));
+afterEach(() => { cleanup.splice(0).forEach(fn => fn()); vi.unstubAllEnvs(); });
 
 // Synthetic repositories only, in an environment built from scratch: no inherited repository selector, and no system
 // or global configuration, so nothing of the operator's is read.
-const ENV = { PATH: process.env.PATH!, HOME: process.env.HOME!, TMPDIR: process.env.TMPDIR || '/tmp', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_TERMINAL_PROMPT: '0' };
+// HOME is the fixture's own empty home, for these calls and (stubbed) for the module's one read of the candidate's
+// configuration, so no real user or global Git configuration is ever read.
+const HOME = realpathSync(mkdtempSync(resolve(tmpdir(), 'office-editor-home-')));
+const ENV = { PATH: process.env.PATH!, HOME, TMPDIR: process.env.TMPDIR || '/tmp', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_TERMINAL_PROMPT: '0' };
 const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, env: ENV, encoding: 'utf8' }).trim();
 const BRANCH = 'codex/1-restore-x';
 
 /** A synthetic real repository with a linked candidate worktree on its owned branch at the base, and a private parent for clones. */
 function fixture() {
+    vi.stubEnv('HOME', HOME);
     const root = realpathSync(mkdtempSync(resolve(tmpdir(), 'office-editor-clone-')));
     cleanup.push(() => rmSync(root, { recursive: true, force: true }));
     const repo = resolve(root, 'repo'), parent = resolve(root, 'clones');
@@ -257,4 +261,49 @@ test('deliberate recovery completes an unfinished handback for the saved editor 
     const stopped = { id: 'run-2', steps: [{ role: 'developer', stage: 'proposal', at: '', publicationVersion: 1, result: { candidates: [{ head: tip }] } }], publication: { version: 1, candidates: [blocked.progress], evidence: [] } } as any;
     expect(await settleEditorHandbacks(blocked.store, stopped, command, current)).toEqual([expect.stringMatching(/configuration changed/)]);
     expect(git(blocked.worktree, 'rev-parse', `refs/heads/${BRANCH}`)).toBe(blocked.base);
+});
+
+test('cleanup rechecks authority: a refusal at the last step keeps the clone with imported saved, and a retry removes only that clone', async () => {
+    const f = fixture();
+    await prepareEditorClone(f.store, command, f.progress, current, f.parent);
+    const editor = f.progress.editor!, head = editorCommit(editor.worktree);
+    // Authority is checked before the intent, the fetch, the swap, the tree update, the holding-ref deletion and the removal.
+    let calls = 0;
+    const lost = () => { if (++calls === 6) throw new Error('Maintenance authority changed before the editor handback'); };
+    await expect(importEditorHead(f.store, command, f.progress, head, lost)).rejects.toThrow(/authority changed/);
+    expect(f.progress.editor).toMatchObject({ imported: head });
+    expect(existsSync(editor.root)).toBe(true);
+    // A replay under lost authority removes nothing either.
+    await expect(importEditorHead(f.store, command, f.progress, head, () => { throw new Error('paused'); })).rejects.toThrow(/paused/);
+    expect(existsSync(editor.root)).toBe(true);
+    // A replaced identity marker means the directory is no longer this clone: it is preserved.
+    writeFileSync(resolve(editor.root, 'office-editor-clone'), 'someone else');
+    await expect(importEditorHead(f.store, command, f.progress, head, current)).resolves.toBe(head);
+    expect(existsSync(editor.root)).toBe(true);
+    writeFileSync(resolve(editor.root, 'office-editor-clone'), editor.identity);
+    await expect(importEditorHead(f.store, command, f.progress, head, current)).resolves.toBe(head);
+    expect(existsSync(editor.root)).toBe(false);
+});
+
+test('a clone whose identity marker is missing or replaced is refused before the handback writes anything', async () => {
+    const f = fixture();
+    await prepareEditorClone(f.store, command, f.progress, current, f.parent);
+    const editor = f.progress.editor!, head = editorCommit(editor.worktree), before = f.refs();
+    rmSync(resolve(editor.root, 'office-editor-clone'));
+    await expect(importEditorHead(f.store, command, f.progress, head, current)).rejects.toThrow(/recorded identity/);
+    expect(f.refs()).toBe(before);
+});
+
+test('the handback fetch writes no commit-graph and runs no automatic maintenance in the real repository', async () => {
+    const f = fixture();
+    git(f.repo, 'config', 'fetch.writeCommitGraph', 'true'); git(f.repo, 'config', 'gc.auto', '1'); git(f.repo, 'config', 'maintenance.auto', 'true');
+    await prepareEditorClone(f.store, command, f.progress, current, f.parent);
+    for (let n = 0; n < 3; n++) editorCommit(f.progress.editor!.worktree, `restored x ${n}\n`);
+    const head = git(f.progress.editor!.worktree, 'rev-parse', 'HEAD');
+    const packs = () => readdirSync(resolve(f.common, 'objects', 'pack')).sort().join(',');
+    const before = packs();
+    await expect(importEditorHead(f.store, command, f.progress, head, current)).resolves.toBe(head);
+    expect(existsSync(resolve(f.common, 'objects', 'info', 'commit-graph'))).toBe(false);
+    expect(existsSync(resolve(f.common, 'objects', 'info', 'commit-graphs'))).toBe(false);
+    expect(packs()).toBe(before);
 });

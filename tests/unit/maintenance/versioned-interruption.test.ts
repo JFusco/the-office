@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { cleanupFakes } from './publication/support/fake-maintenance-github';
+import { existsSync, rmSync } from 'node:fs';
+import { cleanupFakes, HEAD } from './publication/support/fake-maintenance-github';
 import { OPEN_LINT, weeklyFixture, RESTORE_REFUSED } from './support/weekly-fixture';
 afterEach(cleanupFakes);
 vi.mock('../../../server/delivery/publication/release-marker-check', async importOriginal => ({ ...await importOriginal<object>(), releaseMarkerApplies: () => false }));
@@ -73,4 +74,40 @@ test.each([
         expect(attempt()).toMatchObject({ status: 'uncertain' });
         expect(run).toMatchObject({ status: 'interrupted', error: expect.stringMatching(new RegExp(`Publication read-back is incomplete: ${OPERATIONS[op]}`)) });
     }
+});
+
+test('a crash after the editor returned but before its handback is recorded is handed back from the persisted state by the deliberate read-back', async () => {
+    const w = weeklyFixture({ onDisk: true, project: 'fixture', lint: OPEN_LINT, unenforceable: RESTORE_REFUSED });
+    // The process dies at the handback's first check in the clone: the editor step is saved, the group's record of it is not.
+    let crashed = false;
+    w.maintenance.execute = (async (program: string, args: string[], options?: any) => {
+        if (!crashed && program === 'git' && args[2] === 'fsck') { crashed = true; w.f.state.crashed = true; w.f.store.close(); throw new Error('simulated crash at the handback'); }
+        return w.execute(program, args, options);
+    }) as any;
+    await expect(w.drive()).rejects.toThrow();
+    expect(crashed).toBe(true);
+    const writes = [...w.f.state.writes];
+    w.restartAfterCrash();
+    const progress = () => w.runOf().publication!.candidates[0];
+    const editor = progress().editor!;
+    try {
+        // The file as the crash left it: the proposal step saved for the clone, no recorded position, nothing handed back.
+        expect(w.runOf().steps.filter(step => step.stage === 'proposal').map(step => step.result.candidates[0]?.worktree)).toEqual([editor.worktree]);
+        expect(progress().proposalStep).toBeUndefined();
+        expect(editor).toMatchObject({ verified: true });
+        expect(editor.importing).toBeUndefined();
+        expect(editor.imported).toBeUndefined();
+        expect(await w.execute('git', ['-c', 'core.hooksPath=/dev/null', 'rev-parse', '--verify', `refs/heads/${w.branchOf()}^{commit}`], { cwd: w.worktreeOf() })).toBe('b'.repeat(40));
+        w.f.store.recover();
+        expect(w.runOf().status).toBe('interrupted');
+        // Startup and the next claim hand nothing back.
+        await w.f.claimed(w.runOf(), 'maintenance', () => w.maintenance.pump('weekly'));
+        expect(progress().editor!.imported).toBeUndefined();
+        // The deliberate read-back finds the one saved editor result for this clone and hands back exactly its head.
+        expect((await w.reconcile()).status).toBe('reconciled');
+        expect(progress().editor).toMatchObject({ imported: HEAD });
+        expect(await w.execute('git', ['-c', 'core.hooksPath=/dev/null', 'rev-parse', '--verify', `refs/heads/${w.branchOf()}^{commit}`], { cwd: w.worktreeOf() })).toBe(HEAD);
+        expect(existsSync(editor.root)).toBe(false);
+        expect(w.f.state.writes).toEqual(writes);
+    } finally { rmSync(editor.root, { recursive: true, force: true }); }
 });

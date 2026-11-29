@@ -34,3 +34,32 @@ test('a checks worker is bound to its candidate and ran in its recorded scratch;
     expect(() => directories({ cwd: '/elsewhere' })).toThrow(/outside its harness-bound cwd/);
     expect(() => directories({ scratch: null })).toThrow(/no harness-bound scratch/);
 });
+
+test('an isolated editor is bound to the clone recorded for its own candidate, and later workers never to a clone', () => {
+    const f = fakeMaintenanceGitHub();
+    const editor = (key: string, branch: string) => ({ root: `/c/${key}`, identity: key, worktree: `/c/${key}/repo`, gitDir: `/c/${key}/repo/.git`, branch, base: 'b'.repeat(40),
+        source: { gitCommonDir: `/r/.git`, worktree: `/w/${key}` }, configSha256: '', hooksSha256: '', verified: true, at: '' });
+    const run: any = { steps: [], publication: { version: 1, evidence: [], candidates: [
+        { index: 0, key: 'a', candidate: { worktree: '/w/a', branch: 'codex/1-a' }, editor: editor('a', 'codex/1-a') },
+        { index: 1, key: 'b', candidate: { worktree: '/w/b', branch: 'codex/2-b' }, editor: editor('b', 'codex/2-b') }] } };
+    const policy = (cwd: string, branch: string, source: string) => ({ version: 1 as const, kind: 'editor' as const, isolation: 'private' as const, id: 'claude-editor-isolated', cwd,
+        candidate: { worktree: cwd, branch, gitDir: `${cwd}/.git`, gitCommonDir: `${cwd}/.git` }, source: { gitCommonDir: '/r/.git', worktree: source }, scratch: '/scratch/e' });
+    const directories = (maintenancePolicy: ReturnType<typeof policy>, launch?: ReturnType<typeof launchRecord>) =>
+        versionedWorkerDirectories(f.store, run, { id: 'e', stage: 'proposal', role: 'developer', maintenancePolicy }, launch, !!launch);
+    expect(directories(policy('/c/a/repo', 'codex/1-a', '/w/a'))).toEqual({ worktree: '/c/a/repo', process: '/c/a/repo' });
+    // Candidate b's clone under candidate a's branch or source, and a real candidate as an isolated editor's cwd, are refused.
+    expect(() => directories(policy('/c/b/repo', 'codex/1-a', '/w/a'))).toThrow(/outside its harness-bound cwd/);
+    expect(() => directories(policy('/c/b/repo', 'codex/2-b', '/w/a'))).toThrow(/outside its harness-bound cwd/);
+    expect(() => directories(policy('/w/a', 'codex/1-a', '/w/a'))).toThrow(/outside its harness-bound cwd/);
+    const own = policy('/c/a/repo', 'codex/1-a', '/w/a'), other = policy('/c/b/repo', 'codex/2-b', '/w/b');
+    const launch = launchRecord('e', 'proposal', own.id, own.cwd);
+    expect(directories(own, launch)).toEqual({ worktree: own.cwd, process: own.cwd });
+    for (const field of ['worktree', 'gitDir', 'gitCommonDir'] as const) {
+        const candidate = { ...own.candidate, [field]: other.candidate[field] };
+        expect(() => directories({ ...own, candidate }, launch)).toThrow(/outside its harness-bound cwd/);
+    }
+    expect(() => directories(other, launch)).toThrow(/another cwd/);
+    // A reader or checks worker never runs in a clone.
+    const reader = { version: 1 as const, kind: 'reader' as const, id: 'codex-reader', cwd: '/c/a/repo' };
+    expect(() => versionedWorkerDirectories(f.store, run, { id: 'r', stage: 'proposal-review', role: 'lead', maintenancePolicy: reader }, undefined, false)).toThrow(/outside its harness-bound cwd/);
+});

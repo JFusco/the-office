@@ -47,6 +47,12 @@ export function policyId(provider: MaintenanceProvider, policy: Pick<Maintenance
     return `${provider}-${policy.kind}${policy.kind === 'checks' && policy.browser ? '-browser' : ''}${policy.kind === 'editor' && policy.isolation === 'private' ? '-isolated' : ''}`;
 }
 
+/**
+ * Files in a private clone's `.git` that would point Git at another directory, configuration, object store or history.
+ * None may exist, at launch admission (`maintenance-invocation.ts`) or in the clone's own verification (`editor-clone.ts`).
+ */
+export const CLONE_REDIRECTS: readonly string[] = Object.freeze(['commondir', 'gitdir', 'config.worktree', 'objects/info/alternates', 'objects/info/http-alternates', 'info/grafts', 'shallow']);
+
 /** The registry the editor's dependency setup and package checks read. */
 export const DEFAULT_REGISTRY = ['registry.npmjs.org:443'];
 

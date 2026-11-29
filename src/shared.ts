@@ -664,7 +664,8 @@ export interface MaintenanceGroupRecord {
  * the real candidate's owned branch, before and after the exact compare-and-swap.
  */
 export interface MaintenanceEditorClone {
-    root: string; worktree: string; gitDir: string; branch: string; base: string;
+    /** `identity`: a random marker the harness writes in the clone root, where the editor cannot write, and checks before any removal. */
+    root: string; identity: string; worktree: string; gitDir: string; branch: string; base: string;
     source: { gitCommonDir: string; worktree: string };
     configSha256: string; hooksSha256: string; verified: boolean; importing?: string; imported?: string; at: string;
 }
