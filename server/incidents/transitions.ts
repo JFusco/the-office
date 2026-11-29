@@ -10,6 +10,9 @@ import type { IncidentState } from '../../src/contracts/incidents';
  * `incident-recurred` only by the Office itself, from what became of the fix's resumes and from
  * the cause stopping work again (see repair/settle-incidents.ts). A verified incident accepts
  * nothing but that recurrence; a recurred one can be repaired again or dismissed.
+ * `stale-state-settled` is written only by the Office's stale-state settlement, and
+ * `housekeeping-lapsed` only by the Office when that settlement no longer holds; both are behind
+ * a gate that ships closed (see settlement/gate.ts).
  */
 const TRANSITIONS = {
     'repair-started': { from: ['observed', 'triaged', 'recurred'], to: () => 'fixing' },
@@ -20,6 +23,9 @@ const TRANSITIONS = {
     'incident-recurred': { from: ['deployed', 'verified'], to: () => 'recurred' },
     'dismissed': { from: ['observed', 'triaged', 'recurred'], to: () => 'dismissed' },
     'dismissal-invalidated': { from: ['dismissed'], to: () => 'observed' },
+    // A stale incident's alert sources settled under an existing local contract (settle-stale-state.ts), and the lapse of that settlement (housekeeping-validity.ts).
+    'stale-state-settled': { from: ['observed', 'triaged', 'recurred'], to: () => 'housekept' },
+    'housekeeping-lapsed': { from: ['housekept'], to: () => 'observed' },
 } as const satisfies Record<string, { from: readonly IncidentState[]; to: (onMain: boolean) => IncidentState }>;
 
 export type WrittenEvent = keyof typeof TRANSITIONS;

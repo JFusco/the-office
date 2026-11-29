@@ -77,6 +77,9 @@ server/
                    to verified or recurred from those outcomes
     sources/       one collector per signal: stopped work, worker failures, IT recoveries and
                    investigations, improvement proposals, provider errors, Slack deliveries, outbox
+    settlement/    stale-state settlement for the Overseer: the closed gate, the route, the Office's
+                   reading of what it would settle, the three local mappings (Slack supersession,
+                   conversation reconciliation, incomplete-history retirement), receipts and outcomes
   release/         release builds and identity: exact-commit build, release.json manifest,
                    the release launchd runs; deployment: controller pin and launcher, the
                    release floor a deploy does not go below, deploy lock and journal, fence
@@ -118,6 +121,19 @@ src/
   external mutations through the existing Effects. The exception gives ordinary
   Office employees and configured project delivery no other dispatch path; they keep
   the shared runtime and claims.
+- The Overseer may settle a stale alert source only through the validated Office
+  incident settlement route (`server/incidents/settle-stale-state.ts`). Its three
+  operations are `supersede-slack-delivery` for an explicitly bound replacement,
+  `reconcile-conversation` for a proven answered retry, and `retire-incomplete-history`
+  for an eligible exact record. The Office revalidates current evidence and records the
+  Overseer actor, incident and event. Writes are limited to the named local
+  dispositions, their source-bound investigation resolutions, derived outbox, local
+  audit and incident ledger. Sending, deleting, retrying, resuming and taking scheduler
+  claims are outside this grant. Holds, unresolved questions, unsupported work and
+  other uncertain effects stay protected. Housekept records settlement of the alert
+  source, not a repaired defect. Live settlement and readers ship disabled
+  (`staleStateSettlementGate`, `modelDispatchGate`); activation requires Joe's separate
+  go-ahead.
 
 - Models decide: research, implementation, review verdicts, repair content.
 - The deterministic harness acts: worktrees, pushes, PR creation and promotion, board

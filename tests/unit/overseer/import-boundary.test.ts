@@ -188,3 +188,14 @@ test('no pass reaches the reader and sign-in modules, and they reach no Office s
     for (const stage of ['server/overseer/stages/triage.ts', 'server/overseer/stages/second-opinion.ts'])
         expect(runtimeSpecifiers(join(process.cwd(), stage)).filter(specifier => specifier.startsWith('node:') || isBuiltin(specifier)), stage).toEqual(stage.endsWith('triage.ts') ? ['node:crypto'] : []);
 });
+
+test('the stale-state stage reaches only its contract, the corroborator and triage; no live runner entry reaches it, the Office settlement writer or a reader launch', () => {
+    const stage = runtimeClosure(['server/overseer/stages/stale-state.ts']);
+    expect(stage.files).toEqual([...new Set([...runtimeClosure(['server/overseer/corroborate.ts']).files, 'server/overseer/stages/stale-state.ts', 'src/contracts/stale-state.ts'])].sort());
+    expect(stage.packages).toEqual(['zod']);
+    for (const entry of ['server/overseer.ts', 'server/overseer/pass.ts', 'server/overseer/machine.ts']) {
+        const { files } = runtimeClosure([entry]);
+        expect(files.filter(file => file === 'server/overseer/stages/stale-state.ts' || file === 'server/incidents/settle-stale-state.ts' || file.startsWith('server/incidents/settlement/') || file === 'server/overseer/run-model.ts'), entry).toEqual([]);
+    }
+    for (const file of ['server/overseer/office-writer.ts', 'server/overseer/office-client.ts']) expect(readFileSync(file, 'utf8'), file).not.toMatch(/settlement/i);
+});
