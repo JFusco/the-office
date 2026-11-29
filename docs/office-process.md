@@ -785,6 +785,27 @@ keeps one metadata binding: a second stale description after a completed repair 
 Before rolling back past the stale own-description route, drain or hold its bound repairs so an older
 release cannot publish without the proof; dispatched writes are reconciled by read-back.
 
+On a configured GitHub board, a blocked delivery with a proven admission gets a
+`reconcile-stopped-card` request on the shared delivery scheduler. Its claimed handler
+reads the issue and saves the issue card, Status field and original lane before moving
+it from Ready, In progress or In review to Block. Once that move is verified, one issue
+comment names the reason and who acts next. A historical job needs the same positive
+admission evidence. A card already in a human lane stays there. Model and metadata
+parks keep their own decision comments and card-based resume. Watching checks, pauses
+and pending automatic read or writer retries produce no general stopped-card move.
+
+The job's normal recovery decides when work continues. The next stage waits for the
+saved card operation. If the Office still sees its card in Block, it returns it to
+the saved option. An observed human move out releases that return for the episode,
+including if the card later comes back to Block. The return also compares the field
+value ID and its last edit to the verified Block receipt to detect changes between polls. GitHub has no conditional Status
+update, so a person can still edit between the final read and the mutation. Each
+direction and the comment have separate Effect identities. A lost response is
+settled against its original target. An older uncertain move on the same field,
+a changed board binding or lost issue ownership holds a fresh write for reconciliation.
+Before rolling back to a release without this reader, settle outstanding stopped-card
+requests and restore or account for their cards.
+
 A hands-off job on an adopted pull request can also stop inside the harness after its conflict-only
 readiness assessment was accepted and recorded, before anything was written. Such a job is queued
 again at most once per running revision of the Office, because a refusal by the harness only ends

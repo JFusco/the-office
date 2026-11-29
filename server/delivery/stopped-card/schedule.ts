@@ -1,0 +1,44 @@
+import { priorMove } from './board-write';
+import { randomUUID } from 'node:crypto';
+import { assessDeliveryEligibility } from '../harness/delivery-authority';
+import { shown } from '../parking/metadata-park-words';
+import { recordAdmission } from '../../store/admission-journal';
+import { stoppedAt, stoppedCardEligible } from './eligible';
+import type { Store } from '../../store/store';
+import type { HarnessRequest, TicketJob } from '../../../src/shared';
+
+export const waitingForCard = (job: TicketJob) => job.status === 'queued' && !!job.stoppedCard && job.stoppedCard.phase !== 'released';
+
+export const CARD_ACTION = 'reconcile-stopped-card';
+
+/** The observer only admits local work. The delivery scheduler owns all provider writes. */
+export function scheduleStoppedCards(store: Store) {
+    const coordination = store.state.coordination;
+    if (!coordination || !store.project.githubProject || store.state.paused || store.state.draining) return;
+    const requests = coordination.requests ??= [];
+    for (const job of coordination.jobs || []) {
+        const previous = job.stoppedCard;
+        if ((!previous || previous.phase === 'released') && stoppedCardEligible(store, job)) {
+            if (store.activeClaims().some(claim => claim.work.kind === 'delivery' && claim.work.id === job.id) ||
+                store.state.coordination?.requests?.some(r => r.key === job.key && ['queued', 'working'].includes(r.status)) ||
+                assessDeliveryEligibility(store, job).conflicts.length || previous?.stop === stoppedAt(job) || coordination.jobs!.some(other => other !== job && other.key === job.key && other.status !== 'cancelled')) continue;
+            job.stoppedCard = { id: randomUUID(), stage: job.stage, reason: shown(job.detail, 2, 480),
+                repository: store.project.repository, stop: stoppedAt(job), phase: 'pending' };
+        }
+        const card = job.stoppedCard;
+        if (!card || card.phase === 'released' || card.phase === 'commented' && ['blocked', 'interrupted'].includes(job.status) && !priorMove(store, job, card, true)?.dispatchedAt) continue;
+        const existing = requests.find(r => r.action === CARD_ACTION && r.key === job.key && r.head === card.id);
+        if (existing?.status === 'working' || existing?.status === 'queued') continue;
+        if (existing?.stop && store.clock.now().getTime() - Date.parse(existing.stop.at) < 60_000) continue;
+        store.transaction(() => {
+            if (existing) { existing.status = 'queued'; delete existing.stop; }
+            else {
+                const request: HarnessRequest = { id: randomUUID(), action: CARD_ACTION, key: job.key, head: card.id,
+                    requestedAt: store.clock.now().toISOString(), lane: 'delivery', status: 'queued', detail: 'Reconcile the stopped issue card.' };
+                requests.push(request);
+                recordAdmission(store.db, 'request', request.id, request.requestedAt);
+            }
+            store.save();
+        });
+    }
+}
