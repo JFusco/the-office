@@ -1724,9 +1724,12 @@ framework, built for `arm64-apple-macos15.0` with the macOS 15.5 SDK, and it sta
   - That SHA-256 is what `GuestIdentity.launcher.sha256` records. The binary is never committed.
 
 **The scratch disk** (`scratch-disk.ts`): `run.root/scratch.img`, a sparse raw file of exactly 256 MiB at `0600`,
-created exclusively for the run. Creating it spends the allocation. Its receipt holds the device and inode,
-which are rechecked at hand-off, so a same-size substitute is refused. 256 MiB is provisional until slice 4
-measures usable capacity with the selected image.
+created exclusively for the run. Creating it spends the allocation. Its first 512 bytes are the run header
+`overseer-scratch 1 <run>\n`, zero-padded, written and read back through the creating descriptor (#803). That
+header is how the guest learns its run. Its receipt holds the device and inode. The device, the inode and
+the exact header are rechecked at hand-off through a descriptor opened without following links, so a
+same-size substitute or another run's disk is refused. With the selected image, 256 MiB held the synthetic
+workload at the largest packet. Real providers' working sets are measured in their own qualification.
 
 **One attempt** (`launcher-run.ts`). `runGuestLauncher` runs one attempt under an absolute deadline taken at
 entry:
@@ -1811,11 +1814,127 @@ executable is `com.apple.Virtualization.VirtualMachine.xpc`, with `ServiceType A
     was visible in any listing, so that service's own argv[0] is still unmeasured.
   - Replaying a consumed hand-off was refused: exit 65, `handoff`.
 
+**The guest image** (#803, `server/overseer/guest/image/`). The reader guest boots three artifacts:
+`kernel.Image`, `initrd.cpio` and a read-only `root.squashfs`. A disposable, networkless builder guest
+produces them from authenticated inputs, booted through the same signed launcher (coordinator decisions 1–4,
+2026-11-29). Neither reader is enabled by it, and the dispatch gate stays closed.
+
+- **Inputs** (`image-inputs.ts`). Every external object is recorded with its role, official URL,
+  revision, architecture, exact length, SHA-256, verification and trust, and is admitted only as
+  `<inputs>/<sha256>` with that length and digest (`admit-inputs.ts`).
+  - **Alpine 3.24 aarch64:** the key `alpine-devel@lists.alpinelinux.org-616ae350.rsa.pub` was
+    established from byte-identical GitLab and GitHub copies at one `aports` commit, matching both
+    `alpine-keys/APKBUILD` SHA-512 pins. The main and community indexes are signed by it. The 10
+    agreed packages and their 39-package signed closure each verify on the host (`apk-index.ts`,
+    `apk-package.ts`, `alpine-set.ts`).
+    - Each package is checked three ways: its control stream's `Q1` checksum is bound to the index
+      record, its own RSA signature verifies with the pinned key, and its signed `.PKGINFO` data hash
+      matches its data stream.
+    - A name may appear at several versions in one index, but a repeated name and version is refused.
+      `noarch` is accepted where the index says `aarch64`, as `apk index --rewrite-arch` writes it.
+    - `linux-virt`'s virtual `initramfs-generator` dependency is not taken.
+  - **Claude Code 2.1.328 `linux-arm64-musl`:** the versioned manifest, its detached signature, and the
+    release key `31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE`. The binary is the manifest entry's exact
+    checksum and size. It needs only musl's loader.
+  - **Codex `rust-v0.167.0-alpha.4.1` musl:** the `codex` and `bwrap` archives and their legacy Sigstore
+    bundles, each holding exactly one executable (`codex-archive.ts`).
+  - **Sigstore TUF** (decision 3): the root chain and top-level metadata from `tuf-repo-cdn.sigstore.dev`,
+    cross-checked byte for byte against `sigstore/root-signing@7c3ca5d9`. The bootstrap is root 13, which
+    the verified cosign 3.0.6 embeds and GitHub holds identically. The `c9bda74a` candidate is excluded:
+    its staged `trusted_root.json` was not the target its own signed metadata named, and its newest root
+    had expired before the bundles were signed.
+- **The builder guest** (`builder-layout.ts`, `builder-recipe.ts`, `builder-init`, `builder_init.py`).
+  - **Its own boot:** the host lays out its initramfs from verified packages only. It boots with 1 CPU and
+    4 GiB, and its root disk is a sector-aligned newc data pack holding `recipe.json`, every input by digest,
+    and the repository's files by digest.
+  - **Verification** with the maintained tools, before anything is built:
+    - every package with `apk verify` and the admitted key;
+    - the Claude manifest with `gpgv` and a dedicated keyring, requiring VALIDSIG for the pinned primary
+      fingerprint, then the manifest entry;
+    - Sigstore's trusted root with cosign's TUF client, from root 13, over a loopback-only mirror inside
+      the guest, with the clock set from the host's measurement;
+    - each Codex bundle with cosign's offline legacy `verify-blob` over the extracted executable, using
+      the Fulcio roots and intermediates, the Rekor key and the CT key that were valid at its Rekor
+      integration time;
+    - the guest-side Python tests, under the image's own interpreter.
+  - **The three artifacts** (decision 4), each file re-derived from its verified source and checked against
+    the reviewed inventory's digest:
+    - `kernel.Image` with `kernel_image.py`;
+    - `initrd.cpio` with `cpio_newc.py`;
+    - `root.squashfs` with pinned `mksquashfs` 4.7.5 (`-tar -noappend -no-xattrs -all-root -repro-time 0
+      -processors 1 -comp zstd -b 131072`).
+
+    The two Python modules are ports of `kernel-image.ts` and `cpio-newc.ts`, with the same rules and
+    bounds. A fixture digest shared by both test suites keeps them from drifting.
+  - **Return:** the artifacts' fixed-order concatenation comes back through the scratch disk after its kept
+    512-byte run header, at most 268,434,944 bytes per boot. One small receipt frame names the recipe, every
+    artifact's length and digest, and the part's slice and digest. A failure leaves only a bounded
+    diagnostic after the header, never a frame.
+  - **On the host** (`build-image.ts`, `build-receipt.ts`): the scratch disk is held read-only from spawn,
+    and each receipt and part is checked. Then:
+    - two independent builds are compared byte for byte;
+    - `kernel.Image` and `initrd.cpio` are compared with the host's own TS output;
+    - every part must pass the full set of named guest Python cases;
+    - the host writes verified artifacts to a private staging directory and publishes them together
+      only after every comparison and write succeeds.
+- **The reader guest** (`reader-layout.ts`, `reader-recipes.ts`, `init`, `reader_init.py`,
+  `reader_result.py`).
+  - **Early init:** BusyBox mounts the pseudo-filesystems and loads `virtio_blk`, `squashfs`, `crc16`,
+    `mbcache`, `jbd2` and `ext4` from the release's own `modules.dep`. It finds the one read-only `root`
+    disk by its virtio serial, mounts it read-only, and switches to the Python supervisor as PID 1.
+  - **Setup:** the supervisor requires the exact command line and one disk per role. It checks the scratch
+    disk's run header, keeps the run ID and erases the header. It formats the disk as ext4 at `/run/r`,
+    with folders for UID 1000, and extracts the packet's three fixed members into a read-only snapshot. It
+    checks 10 MiB of free space by writing it as UID 1000.
+  - **The reader run:** `setpriv` runs the reader as UID/GID 1000, with no groups, every capability set
+    empty and `no_new_privs`. Its argv is the reviewed builder's, bound by digest in
+    `etc/overseer/<provider>.{argv,json}`. The prompt is on stdin and stdout goes to an 8 MiB spool, under
+    the recipe's deadline.
+  - **After the run:** every other process is killed and reaped, and none may remain. The verdict is
+    collected under the host's `claudeOutcome` rules or from Codex's last message. Only then is `hvc0`
+    opened, with no output translation, to write one frame, and the guest powers itself off.
+- **Build command:** `pnpm build:guest-image -- --inputs <dir> --out <new dir> --launcher <published path>
+  --launcher-sha256 <published digest> --claude-model … --claude-effort … --codex-model … --codex-effort …`.
+  Take the physical path and SHA-256 from the guest-launcher signing receipt. No reader model or effort is
+  configured yet. The host checks build the evidence variant, which has Claude- and Codex-shaped stubs at
+  the provider paths. The reader boot check verifies the stub and artifact digests before launching.
+- **Post-repair evidence:** on the designated Mac and shared check slot, run
+  `node --import tsx tests/host/overseer/guest/evidence-receipt.ts <inputs> <published path> <published digest> <new work dir> <receipt path>`.
+  The receipt binds the launcher, sources, two builds, eight synthetic boot rows and TUF expiries. The
+  read-only `evidence-receipt-check.ts <receipt path>` checks that evidence.
+
+**Baseline measurements for the guest image** (the same Mac, 2026-11-29, synthetic packets, the approved host steps):
+
+- **Kernel:** Alpine's `linux-virt` 6.18.65 is an EFI zboot (gzip), and VZ boots its unwrapped 36,306,944-byte
+  Image. Its config has no `CONFIG_NULL_TTY`. Even so, `console=ttynull` left no console: the kernel
+  logged "unable to open an initial console", and `/proc/consoles` was empty. Nothing reached `hvc0`
+  before the frame on any boot.
+- **Verdict port:** `hvc0` resets its terminal settings when it is last closed. Output translation must
+  be turned off on the descriptor that writes the frame.
+- **Builder:** two builds were each accepted in about 19.5 seconds, with byte-identical artifacts.
+  - `kernel.Image` `a81de310…` equals the host unwrap, and `initrd.cpio` `6b196409…` equals the host writer.
+  - cosign's TUF client walked roots 14 to 16 and the current metadata to `trusted_root.json`
+    `6494e21e…`, and both bundles printed "Verified OK".
+  - `signing_config.v0.2.json`, which verification does not need, was not retrieved and returned 404.
+  - The builder ran 40 guest tests under Python 3.14.10. All 40 passed.
+- **Post-repair local checks:** tests caught 26 targeted TypeScript mutations, including all three
+  publication regressions. The full guard inventory and the designated-Mac evidence remain pending.
+- **Reader rows** (1 CPU, 512 MiB):
+  - Claude- and Codex-shaped success was accepted, with frame `ok` and verdict `ok`, in about 1.8 seconds.
+  - The stubs saw UID and GID 1000 throughout, no groups, all five capability sets empty, `NoNewPrivs: 1`,
+    and a working `unshare -U`.
+  - A `setsid` descendant was killed and reaped, and the exact 64 MiB packet was accepted.
+  - A nonzero exit and the 20-second inner timeout gave no frame.
+  - On a hang, the host's 12-second deadline let the launcher stop its own guest (exit 71, no signal sent).
+  - Every service observation was clean.
+
 **What remains**, in this order:
 
-1. the guest image and its init, including a writable-clone root if one is chosen;
-2. the guest battery and the boundary battery, including the teardown rows the host checks above leave
-   unmeasured;
+1. the production image, once a reader model and effort are chosen for each provider. The pinned TUF
+   timestamp expires at `2026-12-05T19:20:07Z`, the earliest signed expiry in the staged metadata.
+   Builds refuse once it expires. A later build needs refreshed pins verified under decision 3;
+2. the guest battery and the boundary battery, including the teardown rows left unmeasured above: TERM and
+   KILL of a launcher that does not stop its guest;
 3. eligibility under the VM backend;
 4. runner integration.
 

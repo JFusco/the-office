@@ -1,0 +1,9 @@
+#!/usr/bin/python3.14 -I
+# Synthetic Codex events and last message. The approved evidence build fills in the common probes.
+@PROBE@
+facts['bwrapSha256'] = digest('/opt/codex/codex-resources/bwrap')
+verdict['causalExplanation'] = json.dumps(facts, separators=(',', ':'))
+print('{"type":"thread.started","thread_id":"stub-thread-1"}')
+Path('../tmp/last-message.json').write_text(json.dumps(verdict), encoding='utf-8')
+print('{"type":"turn.completed"}', flush=True)
+finish_scenario(prompt)
