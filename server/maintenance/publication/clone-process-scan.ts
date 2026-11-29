@@ -67,16 +67,16 @@ export function parseCwdHolders(raw: string, root: string): Set<number> {
 }
 
 /**
- * What the helper says about one process: `none`, or `match <index>` with the hex of its executable path and of its
- * argv[0]. Nothing else of its arguments, and nothing of its environment, ever leaves the helper. Anything else is a
- * failed read.
+ * What the helper says about one process: `none`, or `match <index>`, the index of the committed program it runs.
+ * No string of the process's record (executable, arguments or environment) ever leaves the helper. Anything else is
+ * a failed read.
  */
-export function parseProgramMatch(output: string): { index: number; executable: string; argv0: string } | undefined {
+export function parseProgramMatch(output: string): { index: number } | undefined {
     const text = output.trim();
     if (text === 'none') return undefined;
-    const match = /^match (\d{1,4}) ((?:[0-9a-f]{2})+) ((?:[0-9a-f]{2})+)$/.exec(text);
+    const match = /^match (\d{1,4})$/.exec(text);
     if (!match) throw new Error('The program match is malformed');
-    return { index: Number(match[1]), executable: Buffer.from(match[2], 'hex').toString('utf8'), argv0: Buffer.from(match[3], 'hex').toString('utf8') };
+    return { index: Number(match[1]) };
 }
 
 /**
@@ -89,17 +89,18 @@ export const PROC_ARGS_READ = 'my ($pid, @programs) = @ARGV; exit 2 unless defin
 /**
  * From the kernel record in `$buf` (argc, the executable path, padding, the arguments, then the environment): whether
  * the arguments are exactly a Python interpreter, `-c` and one of `@programs`. The comparison happens here, so only
- * `none`, or the match's index with the executable path and argv[0], is printed. The record cannot tell an empty
- * argv[0] from the padding before it; that ambiguity can only move the first environment string into the last
- * argument read, which is compared and never printed.
+ * `none` or `match <index>` is printed: never a string of the record. The record cannot tell empty leading arguments
+ * from the padding before them, so a read can shift environment strings into the compared slots. It therefore
+ * matches only when the argv[0] read is the executable path itself, as a launcher's `sys.executable` is, and the
+ * interpreter's name ends exactly (`\z`) in a Python name; any other record is `none`.
  */
 export const PROC_ARGS_MATCH = 'my $argc = unpack("l<", $buf); exit 4 unless defined $argc && $argc >= 1 && $argc <= 4096; if ($argc != 3) { print "none"; exit 0; } '
     + 'my $at = 4; my $end = index($buf, "\\0", $at); exit 4 if $end < 0; my $exec = substr($buf, $at, $end - $at); $at = $end; '
     + '$at++ while $at < length($buf) && substr($buf, $at, 1) eq "\\0"; my @argv; '
     + 'for (1 .. 3) { $end = index($buf, "\\0", $at); exit 4 if $end < 0; push @argv, substr($buf, $at, $end - $at); $at = $end + 1; } '
-    + 'my $python = qr/^python(?:\\d+(?:\\.\\d+)*)?$/i; my ($interpreter) = $exec =~ m{([^/]*)$}; my ($named) = $argv[0] =~ m{([^/]*)$}; '
-    + 'if ($argv[1] ne "-c" || $interpreter !~ $python || $named !~ $python) { print "none"; exit 0; } '
-    + 'for my $index (0 .. $#programs) { if ($argv[2] eq $programs[$index]) { print "match $index ", unpack("H*", $exec), " ", unpack("H*", $argv[0]); exit 0; } } '
+    + 'my $python = qr/\\Apython(?:\\d+(?:\\.\\d+)*)?\\z/i; my ($interpreter) = $exec =~ m{([^/]*)\\z}; '
+    + 'if ($argv[0] ne $exec || $argv[1] ne "-c" || !defined $interpreter || $interpreter !~ $python) { print "none"; exit 0; } '
+    + 'for my $index (0 .. $#programs) { if ($argv[2] eq $programs[$index]) { print "match $index"; exit 0; } } '
     + 'print "none";';
 const PROC_ARGS = PROC_ARGS_READ + PROC_ARGS_MATCH;
 

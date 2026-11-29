@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { appendFileSync, lstatSync, readFileSync, truncateSync } from 'node:fs';
+import { closeSync, constants, fstatSync, ftruncateSync, lstatSync, openSync, readFileSync, writeSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { MaintenanceStop } from './maintenance-stop';
 import { isRecordedRoot } from './clone-root';
@@ -34,22 +34,24 @@ const CHECKPOINT = 'office-editor-watch.log';
 /** The checkpoint's size limit: a batch that would cross it is not appended, and the clone stops instead. */
 const CHECKPOINT_LIMIT = 4 * 1024 * 1024;
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-/** A process start as `ps` prints it under `LC_ALL=C`, with every field in range. */
+/** A process start as `ps` prints it under `LC_ALL=C`: a real calendar date, its own weekday, every field in range. */
 const isStart = (value: unknown) => {
     const match = typeof value === 'string' ? /^([A-Z][a-z]{2}) ([A-Z][a-z]{2}) (\d{1,2}) (\d{2}):(\d{2}):(\d{2}) (\d{4})$/.exec(value) : null;
     if (!match || !DAYS.includes(match[1]) || !MONTHS.includes(match[2])) return false;
-    const [day, hour, minute, second] = [match[3], match[4], match[5], match[6]].map(Number);
-    return day >= 1 && day <= 31 && hour <= 23 && minute <= 59 && second <= 59;
+    const [day, hour, minute, second, year] = [match[3], match[4], match[5], match[6], match[7]].map(Number), month = MONTHS.indexOf(match[2]);
+    const date = new Date(Date.UTC(year, month, day));
+    return date.getUTCFullYear() === year && date.getUTCMonth() === month && date.getUTCDate() === day && date.getUTCDay() === DAYS.indexOf(match[1])
+        && hour <= 23 && minute <= 59 && second <= 59;
 };
 /** A time as the watch writes it: exactly an ISO string that reads back as itself (no 30 February). */
 const isTime = (value: unknown) => typeof value === 'string' && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString() === value;
 const isPid = (value: unknown) => Number.isSafeInteger(value) && (value as number) > 0;
 const isDigest = (value: unknown) => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
 const LINKED = ['event', 'hook', 'payloadSha256', 'pid', 'pgid', 'processStart', 'argsSha256', 'firstSeen', 'lastSeen'], ENDED = ['event', 'pid', 'processStart', 'goneBy'];
-/** The checkpoint's file writes, replaceable by an isolated test. */
+/** The checkpoint's descriptor writes, replaceable by an isolated test. */
 export const checkpointWrites = {
-    append: (path: string, data: string) => appendFileSync(path, data, { mode: 0o600 }),
-    truncate: (path: string, size: number) => truncateSync(path, size),
+    write: (fd: number, data: Buffer) => { let at = 0; while (at < data.length) at += writeSync(fd, data, at, data.length - at); },
+    truncate: (fd: number, size: number) => ftruncateSync(fd, size),
 };
 /** No host read takes longer than this, and none outlasts the settling deadline. */
 const READ_LIMIT = 10000;
@@ -77,6 +79,8 @@ export class EditorHookWatch {
     /** Links and ends seen but not yet checkpointed. */
     private pending: string[] = [];
     private checkpointFailed = false;
+    /** A failed append whose cut-back also failed: the size to restore before anything more is appended. */
+    private cutBackTo?: number;
     private readonly timing: WatchTiming;
 
     /**
@@ -252,7 +256,7 @@ export class EditorHookWatch {
             const matches = this.payloads.filter(payload => payload.text === program);
             const hooks = [...new Set(matches.map(payload => payload.hook))].sort();
             const seen: MaintenanceEditorHookObservation = { hook: hooks.join('|'), payloadSha256: matches[0].sha256, pid: meta.pid, pgid: meta.pgid, processStart: meta.start,
-                argsSha256: digest(JSON.stringify([match.argv0, '-c', program])), firstSeen: at, lastSeen: at, ...(hooks.length > 1 ? { ambiguous: true as const } : {}) };
+                argsSha256: digest(JSON.stringify(['-c', program])), firstSeen: at, lastSeen: at, ...(hooks.length > 1 ? { ambiguous: true as const } : {}) };
             if (hooks.length > 1) this.reasons.push(`process ${meta.pid} runs a program committed in ${hooks.join(' and ')}, so which hook ran is not known`);
             this.observations.push(seen);
             this.live.set(instanceOf(meta), seen);
@@ -270,7 +274,7 @@ export class EditorHookWatch {
         }
         // A link or end not yet checkpointed is retried at the start of each scan; until it is written, no scan settles.
         this.flush();
-        if (failed || this.pending.length) return fail();
+        if (failed || this.pending.length || this.cutBackTo !== undefined) return fail();
         if (!after) return false;
         return !holders.size && !this.live.size;
     }
@@ -280,19 +284,25 @@ export class EditorHookWatch {
      * clone's (its physical directory and marker) and the checkpoint is a private regular file.
      */
     private flush(): boolean {
-        if (!this.pending.length) return true;
+        if (!this.pending.length && this.cutBackTo === undefined) return true;
         const path = resolve(this.editor.root, CHECKPOINT);
+        let fd: number | undefined;
         try {
             if (!isRecordedRoot(this.editor)) throw new Error('the clone root is no longer the recorded clone');
-            const stat = lstatSync(path, { throwIfNoEntry: false });
-            if (stat && (!stat.isFile() || stat.nlink !== 1)) throw new Error('the checkpoint is not a private regular file');
-            const batch = this.pending.map(line => `${line}\n`).join(''), size = stat?.size ?? 0;
+            // One descriptor for the checks, the append and any cut-back: never a link, always the file it validated.
+            fd = openSync(path, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW, 0o600);
+            const stat = fstatSync(fd);
+            if (!stat.isFile() || stat.nlink !== 1) throw new Error('the checkpoint is not a private regular file');
+            // A cut-back that failed before is finished first; until then nothing more is appended.
+            if (this.cutBackTo !== undefined) { checkpointWrites.truncate(fd, this.cutBackTo); this.cutBackTo = undefined; }
+            const size = this.cutBackTo ?? fstatSync(fd).size, batch = Buffer.from(this.pending.map(line => `${line}\n`).join(''));
+            if (!batch.length) return true;
             // A batch that would make the checkpoint unreadable is not appended: the clone then stops with its record saved.
-            if (size + Buffer.byteLength(batch) > CHECKPOINT_LIMIT) throw new Error('the checkpoint is full');
-            try { checkpointWrites.append(path, batch); }
+            if (size + batch.length > CHECKPOINT_LIMIT) throw new Error('the checkpoint is full');
+            try { checkpointWrites.write(fd, batch); }
             catch (error) {
-                // A partial append is cut back, so the file only ever holds whole lines.
-                try { if (lstatSync(path, { throwIfNoEntry: false })) checkpointWrites.truncate(path, size); } catch { /* the read refuses what is left */ }
+                // A partial append is cut back, so the file only ever holds whole lines; a failed cut-back is retried first.
+                try { checkpointWrites.truncate(fd, size); } catch { this.cutBackTo = size; }
                 throw error;
             }
             this.pending = [];
@@ -302,6 +312,8 @@ export class EditorHookWatch {
             if (!this.checkpointFailed) this.reasons.push(`the linked programs could not be checkpointed (${String(error).slice(0, 120)})`);
             this.checkpointFailed = true;
             return false;
+        } finally {
+            if (fd !== undefined) try { closeSync(fd); } catch { /* the next flush opens it again */ }
         }
     }
 
@@ -414,10 +426,28 @@ export async function settleEditorClone(store: Store, progress: MaintenancePubli
 }
 
 /**
- * Before an imported clone is removed: one scan, following every program an earlier settlement saw running and never
- * saw end, wherever it now works. A clone still in use is an `authority` stop that keeps it for a later recovery.
+ * Whether durable records account for everything the clone's own watch could have seen: a saved settlement of a
+ * whole-window watch, made at the handback's intent or by its stop. A restart leaves the watch's memory, and so any
+ * link it saw but could not checkpoint, unknown; no later scan or older record can show otherwise. A clone made before
+ * the watch existed keeps its historical handling.
+ */
+export function watchAccounted(editor: Pick<MaintenanceEditorClone, 'watchVersion' | 'settlements'>): boolean {
+    return editor.watchVersion === undefined || (editor.settlements || []).some(settlement => settlement.window === 'whole');
+}
+/** An `authority` stop that holds the clone for reconciliation when its watch is not accounted for. */
+export function assertAccounted(editor: MaintenanceEditorClone): void {
+    if (!watchAccounted(editor))
+        // The outcome comes first, so it survives any shortened report of the stop.
+        throw new MaintenanceStop('authority', `The editor clone is held for reconciliation, neither handed back nor removed automatically: its own watch did not settle it before the service restarted, so whether a program it linked still runs cannot be shown (${editor.root})`);
+}
+
+/**
+ * Before an imported clone is removed: its watch accounted for, then one scan, following every program an earlier
+ * settlement saw running and never saw end, wherever it now works. A clone still in use is an `authority` stop that
+ * keeps it for a later recovery.
  */
 export async function assertQuietForRemoval(store: Store, execute: Execute, editor: MaintenanceEditorClone): Promise<void> {
+    assertAccounted(editor);
     const quiet = await new EditorHookWatch(execute, editor, { deadline: 0, now: () => store.clock.now() }, unresolvedObservations(editor)).settle();
     if (!quiet.settled) {
         // The import is already saved, so this record publishes no position; it says why the removal waits.

@@ -102,9 +102,11 @@ These rules take precedence over every step below.
       or the scan fails;
     - for a process working in the clone that leads its own session and group, whether its arguments are exactly a
       committed program. A helper decides this from the kernel's argument record (`KERN_PROCARGS2`) and prints only
-      `none`, or the match's index with the executable path and argv[0]. No other argument byte and no environment
-      byte leaves it. The record cannot tell an empty argv[0] from padding. That can only move the first environment
-      string into the last argument slot, which is compared and never printed;
+      `none` or `match <index>`: no string of the record, neither argument nor environment, ever leaves it. The
+      record cannot tell empty leading arguments from the padding before them, so a read can shift environment
+      strings into the compared slots. The helper therefore matches only when the argv[0] it reads is the executable
+      path itself, as `sys.executable` is, and the interpreter's name is exactly a Python name. Anything else is
+      `none`;
     - the table again, so the directory and arguments belong to the one process instance (pid and start time)
       both reads show.
 
@@ -202,6 +204,14 @@ These rules take precedence over every step below.
     A refused or incomplete result hands back nothing, and the real branch stays at the base. Recovery also finishes
     a clone removal left after `imported` was saved, through the same replay, which first reads the owned branch back
     at that head. Anything unexpected is an `authority` stop that preserves both repositories.
+
+    For a clone made by a build that watches it (`watchVersion: 1`), a restart loses what the watch held in memory,
+    including any link it saw but could not checkpoint. No later scan or older record can show otherwise. After a
+    restart, such a clone is handed back or removed automatically only when a saved whole-window settlement accounts
+    for its watch, saved with the handback's intent or by its stop. This applies both to recovery and to the next
+    claim's handback. Otherwise it is an `authority` stop that holds the clone, the real branch and any holding ref
+    for reconciliation, with no automatic settlement or deletion. Clones made before the watch keep their historical
+    handling.
 - **The shared-Git `claude-editor` and `codex-checks-browser` are refused as unenforceable**
   (`server/workers/qualification/unenforceable-policies.ts`), whatever record is installed. Each
   is refused with a typed `authority` stop whose mismatch begins `unenforceable:`. The refusal is

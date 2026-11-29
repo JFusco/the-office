@@ -50,8 +50,9 @@ test('a process table naming one id twice is malformed', () => {
 test('the helper answers none, or a match with its executable and argv[0], and nothing else', () => {
     const hex = (text: string) => Buffer.from(text).toString('hex');
     expect(parseProgramMatch('none\n')).toBeUndefined();
-    expect(parseProgramMatch(`match 1 ${hex('/usr/bin/python3')} ${hex('python3')}`)).toEqual({ index: 1, executable: '/usr/bin/python3', argv0: 'python3' });
-    for (const output of ['', 'match', 'match x 00 00', `match 0 ${hex('a')}`, 'none extra', `match 0 ${hex('a')} ${hex('b')} ${hex('c')}`]) expect(() => parseProgramMatch(output)).toThrow(/malformed/);
+    expect(parseProgramMatch('match 1')).toEqual({ index: 1 });
+    // No string of the record is accepted in the answer, so none can leave the helper unnoticed.
+    for (const output of ['', 'match', 'match x', `match 0 ${hex('/usr/bin/python3')}`, 'none extra', `match 0 ${hex('a')} ${hex('b')}`]) expect(() => parseProgramMatch(output)).toThrow(/malformed/);
 });
 
 test.runIf(existsSync('/usr/bin/perl'))('the helper compares inside itself, so no argument or environment byte of a synthetic kernel record leaves it', () => {
@@ -64,19 +65,28 @@ test.runIf(existsSync('/usr/bin/perl'))('the helper compares inside itself, so n
     };
     const ask = (record: string, programs: string[]) => execFileSync('/usr/bin/perl', ['-e', `my ($hex, @programs) = @ARGV; @programs = map { pack("H*", $_) } @programs; my $buf = pack("H*", $hex); ${PROC_ARGS_MATCH}`,
         record, ...programs.map(text => Buffer.from(text).toString('hex'))], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin' } });
+    // The environment of an all-empty-argument record, shaped to look like a match once the arguments shift.
+    const allEmpty = (() => {
+        const argc = Buffer.alloc(4); argc.writeInt32LE(3);
+        return Buffer.concat([argc, Buffer.from('/usr/bin/python3\0\0\0'), Buffer.from('\0\0\0'), Buffer.from(`OFFICE_SYNTHETIC_SENTINEL/python3\0-c\0${program}\0`)]).toString('hex');
+    })();
     const outputs = [
         ask(kernel(['/usr/bin/python3', '-c', program]), ['other', program]),
         ask(kernel(['/usr/bin/python3', '-c', 'not committed']), [program]),
-        // An empty argv[0] reads as padding: the arguments shift by one, the environment string is only compared.
+        // An empty argv[0] reads as padding: the arguments shift, and an environment string is at most compared.
         ask(kernel(['', '-c', program]), [program]),
         ask(kernel(['', '/usr/bin/python3', '-c']), [program, sentinel]),
         ask(kernel(['/usr/bin/python3', '-c', program, 'more']), [program]),
         ask(kernel(['/bin/sh', '-c', program], '/bin/sh'), [program]),
+        ask(allEmpty, [program]),
+        // A name ending in a newline is not a Python name, and an argv[0] that is not the executable never matches.
+        ask(kernel(['/usr/bin/python3\n', '-c', program], '/usr/bin/python3\n'), [program]),
+        ask(kernel(['python3', '-c', program]), [program]),
     ];
-    expect(parseProgramMatch(outputs[0])).toEqual({ index: 1, executable: '/usr/bin/python3', argv0: '/usr/bin/python3' });
-    expect(outputs.slice(1, 3).concat(outputs.slice(4)).map(output => parseProgramMatch(output))).toEqual([undefined, undefined, undefined, undefined]);
-    // Even when a crafted environment string equals a program it is asked about, only the index, the executable and argv[0] come out.
-    expect(parseProgramMatch(outputs[3])).toEqual({ index: 1, executable: '/usr/bin/python3', argv0: '/usr/bin/python3' });
+    expect(parseProgramMatch(outputs[0])).toEqual({ index: 1 });
+    expect(outputs.slice(1, 3).concat(outputs.slice(4)).map(output => parseProgramMatch(output))).toEqual(Array(7).fill(undefined));
+    // A crafted environment string equal to a program asked about can make a match, but only its index comes out.
+    expect(parseProgramMatch(outputs[3])).toEqual({ index: 1 });
     for (const output of outputs) {
         expect(output).not.toContain('SENTINEL');
         expect(output).not.toContain(Buffer.from('SENTINEL').toString('hex'));

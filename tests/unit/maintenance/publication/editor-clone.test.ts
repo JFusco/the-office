@@ -66,6 +66,14 @@ const stopOf = async (pending: Promise<unknown>) => { try { await pending; } cat
 const intercepting = (worktree: string, around: (args: string[], run: () => Promise<string>) => Promise<string>) =>
     ((program: string, args: string[], options?: any) => program === 'git' && options?.cwd === worktree ? around(args, () => command(program, args, options)) : command(program, args, options)) as typeof command;
 const HOLDING = `refs/office/editor/${BRANCH}`, OWNED = `refs/heads/${BRANCH}`;
+/**
+ * The clone's own watch accounted for, as the handback's intent save or a stop save leaves it in production: a
+ * settled whole-window settlement. Recovery tests about other gates start from it.
+ */
+const account = (editor: NonNullable<MaintenancePublicationCandidate['editor']>) => {
+    editor.settlements = [...(editor.settlements || []), { outcome: 'not-observed', settled: true, window: 'whole', payloads: [], observations: [], scans: 2, failedScans: 0,
+        unrecognizedHolders: 0, holdersAtEnd: 0, startedAt: '', returnedAt: '', endedAt: '', reasons: [] }];
+};
 /** A benign commit by the editor in its clone: one file, on the owned branch. */
 const editorCommit = (clone: string, text = 'restored x\n') => {
     writeFileSync(resolve(clone, 'x.md'), text);
@@ -269,6 +277,7 @@ test('deliberate recovery completes an unfinished handback for the saved editor 
     const head = editorCommit(f.progress.editor!.worktree);
     const run = { id: 'run-1', steps: [{ role: 'developer', stage: 'proposal', at: '', publicationVersion: 1, result: { candidates: [{ head }] } }], publication: { version: 1, candidates: [f.progress], evidence: [] } } as any;
     f.progress.proposalStep = 0;
+    account(f.progress.editor!);
     await expect(settleEditorHandbacks(f.store, run, command, current)).resolves.toEqual([]);
     expect(f.progress.editor).toMatchObject({ imported: head });
     expect(git(f.worktree, 'rev-parse', 'HEAD')).toBe(head);
@@ -277,6 +286,7 @@ test('deliberate recovery completes an unfinished handback for the saved editor 
     const tip = editorCommit(blocked.progress.editor!.worktree);
     appendFileSync(resolve(blocked.progress.editor!.gitDir, 'config'), '[include]\n\tpath = /x\n');
     blocked.progress.proposalStep = 0;
+    account(blocked.progress.editor!);
     const stopped = { id: 'run-2', steps: [{ role: 'developer', stage: 'proposal', at: '', publicationVersion: 1, result: { candidates: [{ head: tip }] } }], publication: { version: 1, candidates: [blocked.progress], evidence: [] } } as any;
     expect(await settleEditorHandbacks(blocked.store, stopped, command, current)).toEqual([expect.stringMatching(/configuration changed/)]);
     expect(git(blocked.worktree, 'rev-parse', `refs/heads/${BRANCH}`)).toBe(blocked.base);
@@ -454,6 +464,7 @@ test('recovery finishes a cleanup left after the import through the completed-im
         const head = editorCommit(f.progress.editor!.worktree);
         await expect(importEditorHead(f.store, command, f.progress, head, lostAt(8))).rejects.toThrow(/authority changed/);
         expect(f.progress.editor).toMatchObject({ imported: head });
+        account(f.progress.editor!);
         const run = { id: 'run-1', steps: [], publication: { version: 1, candidates: [f.progress], evidence: [] } } as any;
         return { f, head, editor: f.progress.editor!, run };
     };
@@ -483,6 +494,7 @@ test('recovery finishes a cleanup left after the import through the completed-im
 test('two saved editor results naming the clone, one only as its second candidate, are ambiguous: nothing is handed back', async () => {
     const f = fixture();
     await prepareEditorClone(f.store, command, f.progress, current, f.parent);
+    account(f.progress.editor!);
     const editor = f.progress.editor!, head = editorCommit(editor.worktree);
     f.progress.issue = { number: 1, url: '', nodeId: '', title: '', effectId: '', adopted: false, at: '' };
     const built = { issue: 1, worktree: editor.worktree, branch: BRANCH, head, summary: 's', approach: null };
@@ -542,6 +554,7 @@ test('a worktree detached at the handed-back head after the tree update is not d
 test('a refused swap whose holding ref cannot be removed reports the cleanup failure first, so recovery\'s shortened report keeps it', async () => {
     const f = fixture();
     await prepareEditorClone(f.store, command, f.progress, current, f.parent);
+    account(f.progress.editor!);
     const head = editorCommit(f.progress.editor!.worktree);
     f.progress.proposalStep = 0;
     const run = { id: 'run-1', steps: [{ role: 'developer', stage: 'proposal', at: '', publicationVersion: 1, result: { candidates: [{ head }] } }], publication: { version: 1, candidates: [f.progress], evidence: [] } } as any;
@@ -559,6 +572,7 @@ test('a refused swap whose holding ref cannot be removed reports the cleanup fai
 test('a malformed saved collection names nothing, and a malformed element does not hide a later candidate that names the clone', async () => {
     const f = fixture();
     await prepareEditorClone(f.store, command, f.progress, current, f.parent);
+    account(f.progress.editor!);
     const editor = f.progress.editor!, head = editorCommit(editor.worktree);
     f.progress.issue = { number: 1, url: '', nodeId: '', title: '', effectId: '', adopted: false, at: '' };
     const built = { issue: 1, worktree: editor.worktree, branch: BRANCH, head, summary: 's', approach: null };
@@ -604,6 +618,7 @@ test('a failed comparison of the real index with the base is a stop, not a diffe
 test('a refused compare-and-delete reports what the holding ref holds now, read back, and leaves the newer value in place', async () => {
     const f = fixture();
     await prepareEditorClone(f.store, command, f.progress, current, f.parent);
+    account(f.progress.editor!);
     const head = editorCommit(f.progress.editor!.worktree);
     f.progress.proposalStep = 0;
     const run = { id: 'run-1', steps: [{ role: 'developer', stage: 'proposal', at: '', publicationVersion: 1, result: { candidates: [{ head }] } }], publication: { version: 1, candidates: [f.progress], evidence: [] } } as any;
@@ -620,6 +635,7 @@ test('a refused compare-and-delete reports what the holding ref holds now, read 
     // The exact ref removed and only a ref below its name left: reported as removed, never under the other ref's value.
     const g = fixture();
     await prepareEditorClone(g.store, command, g.progress, current, g.parent);
+    account(g.progress.editor!);
     const tip = editorCommit(g.progress.editor!.worktree);
     g.progress.proposalStep = 0;
     const stopped = { id: 'run-2', steps: [{ role: 'developer', stage: 'proposal', at: '', publicationVersion: 1, result: { candidates: [{ head: tip }] } }], publication: { version: 1, candidates: [g.progress], evidence: [] } } as any;
@@ -747,7 +763,7 @@ test('recovery keeps a clone while a program an earlier settlement saw running i
 });
 
 
-test('a program the launch watch linked is followed by recovery from its checkpoint, before any settlement was saved', async () => {
+test('a program the launch watch linked holds the clone after a restart until its watch is accounted for, then is followed from its checkpoint', async () => {
     const f = fixture();
     mkdirSync(resolve(f.worktree, '.husky'));
     const program = sleeper(30);
@@ -761,7 +777,7 @@ test('a program the launch watch linked is followed by recovery from its checkpo
     const host = ((program_: string, args: string[], options?: any) => {
         if (program_ === 'ps') return Promise.resolve(`    1     1 Ss   Sun Nov 29 08:00:00 2026\n${where ? ' 4242  4242 Ss   Sun Nov 29 08:00:07 2026\n' : ''}`);
         if (program_ === 'lsof') return Promise.resolve(`p1\nfcwd\nn/\n${where ? `p4242\nfcwd\nn${where}\n` : ''}`);
-        if (program_ === '/usr/bin/perl') return Promise.resolve(Buffer.from(args[3], 'hex').toString('utf8') === program ? `match 0 ${Buffer.from('/usr/bin/python3').toString('hex')} ${Buffer.from('/usr/bin/python3').toString('hex')}` : 'none');
+        if (program_ === '/usr/bin/perl') return Promise.resolve(Buffer.from(args[3], 'hex').toString('utf8') === program ? 'match 0' : 'none');
         return command(program_, args, options);
     }) as typeof command;
     const watch = new EditorHookWatch(host, editor, { interval: 2, settleInterval: 2, deadline: 50 });
@@ -777,9 +793,16 @@ test('a program the launch watch linked is followed by recovery from its checkpo
     f.progress.proposalStep = 0;
     const run = { id: 'run-1', steps: [{ role: 'developer', stage: 'proposal', at: '', publicationVersion: 1, result: { candidates: [{ head }] } }], publication: { version: 1, candidates: [f.progress], evidence: [] } } as any;
     try {
-        expect(await settleEditorHandbacks(f.store, run, host, current)).toEqual([expect.stringMatching(/still in use after the editor returned/)]);
+        // Nothing saved accounts for the watch the restart lost: held, on every recovery, before any scan.
+        // (This test's launch watch keeps running, so the program stays alive here: its end would be checkpointed.)
+        expect(await settleEditorHandbacks(f.store, run, host, current)).toEqual([expect.stringMatching(/held for reconciliation/)]);
+        expect(await settleEditorHandbacks(f.store, run, host, current)).toEqual([expect.stringMatching(/held for reconciliation/)]);
         expect(git(f.worktree, 'rev-parse', OWNED)).toBe(f.progress.candidate!.base);
         expect(existsSync(editor.root)).toBe(true);
+        // Once the watch's stop record accounts for it, recovery follows the checkpointed program until it ends.
+        account(editor);
+        expect(await settleEditorHandbacks(f.store, run, host, current)).toEqual([expect.stringMatching(/still in use after the editor returned/)]);
+        expect(git(f.worktree, 'rev-parse', OWNED)).toBe(f.progress.candidate!.base);
         where = undefined;
         expect(await settleEditorHandbacks(f.store, run, host, current)).toEqual([]);
         expect(f.progress.editor).toMatchObject({ imported: head });
@@ -838,4 +861,54 @@ test('cleanup of an imported clone whose root is no longer the recorded clone ne
     expect(await settleEditorHandbacks(f.store, run, watching, current)).toEqual([]);
     expect(existsSync(f.progress.editor!.root)).toBe(true);
     expect(writes).toEqual([]);
+});
+
+test('after a restart, a clone its own watch never accounted for is held: no handback, no removal; a clone made before the watch keeps its handling', async () => {
+    // Pending handback, unaccounted: held, the owned branch at the base, the clone kept, nothing fetched or moved.
+    const f = fixture();
+    await prepareEditorClone(f.store, command, f.progress, current, f.parent);
+    expect(f.progress.editor!.watchVersion).toBe(1);
+    const head = editorCommit(f.progress.editor!.worktree);
+    f.progress.proposalStep = 0;
+    const run = { id: 'run-1', steps: [{ role: 'developer', stage: 'proposal', at: '', publicationVersion: 1, result: { candidates: [{ head }] } }], publication: { version: 1, candidates: [f.progress], evidence: [] } } as any;
+    const writes: string[] = [];
+    const watching = intercepting(f.worktree, (args, next) => { if (['fetch', 'update-ref', 'read-tree'].some(op => args.includes(op))) writes.push(args.join(' ')); return next(); });
+    expect(await settleEditorHandbacks(f.store, run, watching, current)).toEqual([expect.stringMatching(/held for reconciliation.*its own watch did not settle it/)]);
+    expect(git(f.worktree, 'rev-parse', OWNED)).toBe(f.base);
+    expect(existsSync(f.progress.editor!.root)).toBe(true);
+    expect(f.progress.editor!.settlements).toBeUndefined();
+    expect(writes).toEqual([]);
+    // A partial recovery record is no account of the watch: still held.
+    f.progress.editor!.settlements = [{ outcome: 'inconclusive', settled: true, window: 'partial', payloads: [], observations: [], scans: 1, failedScans: 0, unrecognizedHolders: 0,
+        holdersAtEnd: 0, startedAt: '', returnedAt: '', endedAt: '', reasons: [] }];
+    expect(await settleEditorHandbacks(f.store, run, watching, current)).toEqual([expect.stringMatching(/held for reconciliation/)]);
+    // Pending removal after the import, unaccounted: the clone is kept.
+    const g = fixture();
+    await prepareEditorClone(g.store, command, g.progress, current, g.parent);
+    const tip = editorCommit(g.progress.editor!.worktree);
+    await expect(importEditorHead(g.store, command, g.progress, tip, lostAt(8))).rejects.toThrow(/authority changed/);
+    const cleanup = { id: 'run-2', steps: [], publication: { version: 1, candidates: [g.progress], evidence: [] } } as any;
+    expect(await settleEditorHandbacks(g.store, cleanup, command, current)).toEqual([expect.stringMatching(/held for reconciliation/)]);
+    expect(existsSync(g.progress.editor!.root)).toBe(true);
+    // A clone made before the watch existed (no marker) keeps its historical, one-scan handling.
+    const h = fixture();
+    await prepareEditorClone(h.store, command, h.progress, current, h.parent);
+    delete h.progress.editor!.watchVersion;
+    const old = editorCommit(h.progress.editor!.worktree);
+    h.progress.proposalStep = 0;
+    const historical = { id: 'run-3', steps: [{ role: 'developer', stage: 'proposal', at: '', publicationVersion: 1, result: { candidates: [{ head: old }] } }], publication: { version: 1, candidates: [h.progress], evidence: [] } } as any;
+    expect(await settleEditorHandbacks(h.store, historical, command, current)).toEqual([]);
+    expect(h.progress.editor).toMatchObject({ imported: old });
+});
+
+test('an imported replay told to keep the clone reads the owned branch back and leaves the clone in place', async () => {
+    const f = fixture();
+    await prepareEditorClone(f.store, command, f.progress, current, f.parent);
+    const head = editorCommit(f.progress.editor!.worktree);
+    await expect(importEditorHead(f.store, command, f.progress, head, lostAt(8))).rejects.toThrow(/authority changed/);
+    await expect(importEditorHead(f.store, command, f.progress, head, current, { keepClone: true })).resolves.toBe(head);
+    expect(existsSync(f.progress.editor!.root)).toBe(true);
+    // The read-back still guards it: a moved owned branch is refused.
+    git(f.worktree, 'update-ref', OWNED, f.base, head);
+    await expect(importEditorHead(f.store, command, f.progress, head, current, { keepClone: true })).rejects.toThrow(/owned branch moved/);
 });

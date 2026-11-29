@@ -672,6 +672,12 @@ export interface MaintenanceEditorClone {
     huskySha256?: string;
     /** Each settlement of the clone before its handback, oldest first (`editor-settlement.ts`). */
     settlements?: MaintenanceEditorSettlement[];
+    /**
+     * Set when the clone is made by a build that watches it (`editor-settlement.ts`). After a restart such a clone is
+     * recovered or removed automatically only when a saved whole-window settlement accounts for its watch. Absent on
+     * clones made before, which keep their historical handling.
+     */
+    watchVersion?: 1;
 }
 /**
  * A process the harness saw running a committed hook's detached program in the clone. Its exact arguments are a Python

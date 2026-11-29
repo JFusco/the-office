@@ -4,7 +4,7 @@ import { chainQualified } from '../../workers/qualification/chain-qualification'
 import { chainNeeds, type MaintenanceCandidateBinding } from '../../workers/maintenance-launch';
 import { assertNoAmbiguousAttempt } from './versioned-stage';
 import { importEditorHead, prepareEditorClone } from './editor-clone';
-import { assertQuietForRemoval, EditorHookWatch, launchWatch, settleEditorClone, takeWatch, unresolvedObservations } from './editor-settlement';
+import { assertAccounted, assertQuietForRemoval, EditorHookWatch, launchWatch, settleEditorClone, takeWatch, unresolvedObservations } from './editor-settlement';
 import { MaintenanceStop } from './maintenance-stop';
 import { isRecordedRoot } from './clone-root';
 import { prepareProposal } from './prepare-proposal';
@@ -32,6 +32,8 @@ export class CandidateGroup {
     /** The clone's settlement, held unsaved from `settleEditor` until the handback records its intent. */
     private settlement?: MaintenanceEditorSettlement;
     private settled = false;
+    /** An imported clone whose root failed its identity check here: this pass reads it back and leaves it in place. */
+    private keepClone = false;
     /** `evidence`: the vendor review's saved result, which a proposed issue identity must be grounded in. */
     constructor(readonly ctx: WeeklyContext, readonly index: number, readonly surface: Candidate, private evidence: string) {}
 
@@ -85,9 +87,17 @@ export class CandidateGroup {
         this.settled = true;
         if (!progress || !editor?.verified) return;
         // An imported clone whose root is absent, or no longer this clone's, is never removed: nothing is left to settle.
-        if (editor.imported) { if (lstatSync(editor.root, { throwIfNoEntry: false }) && isRecordedRoot(editor)) await assertQuietForRemoval(store, execute, editor); return; }
-        // Without this service's launch watch (a restart since the editor ran), one scan, as recovery settles.
-        this.settlement = await settleEditorClone(store, progress, takeWatch(store, editor) ?? new EditorHookWatch(execute, editor, { deadline: 0, now: () => store.clock.now() }, unresolvedObservations(editor)));
+        if (editor.imported) {
+            if (!lstatSync(editor.root, { throwIfNoEntry: false })) return;
+            if (!isRecordedRoot(editor)) { this.keepClone = true; return; }
+            await assertQuietForRemoval(store, execute, editor);
+            return;
+        }
+        // Without this service's launch watch (a restart since the editor ran), what it saw is unknown unless a saved
+        // whole-window settlement accounts for it: held for reconciliation; otherwise one scan, as recovery settles.
+        const launched = takeWatch(store, editor);
+        if (!launched) assertAccounted(editor);
+        this.settlement = await settleEditorClone(store, progress, launched ?? new EditorHookWatch(execute, editor, { deadline: 0, now: () => store.clock.now() }, unresolvedObservations(editor)));
     }
 
     /** An editor reroute after the harness filed the issue or prepared the branch is a changed decision for a person. */
@@ -138,7 +148,7 @@ export class CandidateGroup {
         if (!this.settled) throw new MaintenanceStop('authority', `The editor clone ${editor.root} was not settled before its handback; preserve it for reconciliation`);
         const position = this.proposalStep;
         await importEditorHead(store, this.ctx.execute, progress, proposal.head, () => { if (store.state.paused || run.status !== 'working') throw new Error('Maintenance authority changed before the editor handback'); },
-            { settlement: this.settlement, accept: () => { progress.proposalStep = position; } });
+            { settlement: this.settlement, accept: () => { progress.proposalStep = position; }, keepClone: this.keepClone });
     }
 
     /** A historical group's verified candidate, carried forward into its remaining versioned readers and checks. */

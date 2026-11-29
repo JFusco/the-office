@@ -8,7 +8,7 @@ import { acceptedEditorResult } from './editor-acceptance';
 import { gitEnvironment } from './clone-git-environment';
 import { identityFile, isRecordedRoot, ownsRoot } from './clone-root';
 import { HUSKY_HOOKS_PATH, huskyDispatchersDigest, huskyInitPresent, provisionHuskyDispatchers } from './editor-hooks';
-import { assertQuietForRemoval, EditorHookWatch, settleEditorClone, unresolvedObservations } from './editor-settlement';
+import { assertAccounted, assertQuietForRemoval, EditorHookWatch, settleEditorClone, unresolvedObservations } from './editor-settlement';
 import type { command } from '../../workers/process';
 import type { Store } from '../../store/store';
 import { CLONE_REDIRECTS, type MaintenanceCandidateBinding } from '../../workers/maintenance-launch';
@@ -30,7 +30,7 @@ const SHA = /^[0-9a-f]{40}$/;
  * What the handback records with its own first save: the clone's settlement, and `accept`, which publishes the
  * group's proposal position. Recovery reads a saved position as an accepted result.
  */
-export interface HandbackRecord { settlement?: MaintenanceEditorSettlement; accept?: () => void }
+export interface HandbackRecord { settlement?: MaintenanceEditorSettlement; accept?: () => void; keepClone?: boolean }
 const ZERO = '0'.repeat(40);
 
 export { gitEnvironment };
@@ -110,7 +110,7 @@ export async function prepareEditorClone(store: Store, execute: Execute, progres
     // The root is named and recorded before it exists, then created exclusively.
     const root = resolve(realpathSync(parent), `editor-${randomUUID()}`), worktree = resolve(root, 'repo'), gitDir = resolve(worktree, '.git');
     progress.editor = { root, identity: randomUUID(), worktree, gitDir, branch: candidate.branch, base: candidate.base, source: { gitCommonDir: candidate.gitCommonDir, worktree: candidate.worktree },
-        configSha256: '', hooksSha256: '', verified: false, at: store.clock.now().toISOString() };
+        configSha256: '', hooksSha256: '', verified: false, watchVersion: 1, at: store.clock.now().toISOString() };
     assertCurrent();
     store.save();
     mkdirSync(root, { mode: 0o700 });
@@ -240,7 +240,8 @@ export async function importEditorHead(store: Store, execute: Execute, progress:
         if (editor.imported !== expected) stop(`was recorded at ${editor.imported}, not the editor's reported head ${expected}`);
         if (await real(['rev-parse', '--verify', `${ownedRef}^{commit}`]) !== editor.imported) stop(`was recorded at ${editor.imported} but the owned branch moved`);
         assertCurrent();
-        removeClone(editor, candidate);
+        // Left in place when the caller found its root no longer the clone's: a later quiet scan decides its removal.
+        if (!record.keepClone) removeClone(editor, candidate);
         return editor.imported;
     }
     await verifyEditorClone(execute, editor, candidate, { atBase: false });
@@ -380,6 +381,8 @@ export async function settleEditorHandbacks(store: Store, run: MaintenanceRun, e
             }
             const expected = recoverableHead(run, progress, editor);
             if (!expected) continue;
+            // Without a saved whole-window settlement, a restart leaves what its watch saw unknown: held for reconciliation.
+            assertAccounted(editor);
             const settlement = await settleEditorClone(store, progress, new EditorHookWatch(execute, editor, { deadline: 0, now: () => store.clock.now() }, unresolvedObservations(editor)));
             await importEditorHead(store, execute, progress, expected, assertAuthority, { settlement });
         } catch (error) { remaining.push(`${progress.key}: ${String(error).slice(0, 300)}`); }

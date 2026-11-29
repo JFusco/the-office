@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { Store } from '../../../../server/store/store';
@@ -24,11 +24,11 @@ const T = (second: number) => `Sun Nov 29 08:00:${String(second).padStart(2, '0'
 interface Host { pgid: number; state: string; start: string; cwd: string; executable: string; argv: string[] }
 const hex = (text: string) => Buffer.from(text, 'utf8').toString('hex');
 const PYTHON_NAME = /^python(\d+(\.\d+)*)?$/i;
-/** What the helper prints for a process, given the committed programs: `none`, or the match with its executable and argv[0]. */
+/** What the helper prints for a process, given the committed programs: `none`, or the index of the one it runs. */
 const helperAnswer = (row: Host, programs: string[]) => {
-    if (row.argv.length !== 3 || row.argv[1] !== '-c' || !PYTHON_NAME.test(row.executable.split('/').pop()!) || !PYTHON_NAME.test(row.argv[0].split('/').pop()!)) return 'none';
+    if (row.argv.length !== 3 || row.argv[0] !== row.executable || row.argv[1] !== '-c' || !PYTHON_NAME.test(row.executable.split('/').pop()!)) return 'none';
     const index = programs.indexOf(row.argv[2]);
-    return index < 0 ? 'none' : `match ${index} ${hex(row.executable)} ${hex(row.argv[0])}`;
+    return index < 0 ? 'none' : `match ${index}`;
 };
 /**
  * A scripted host behind the injected runner. Each scan reads the process table, the working-directory inventory, the
@@ -93,7 +93,7 @@ test('a committed program seen running in the clone and then gone, through the w
     const settlement = await whole(new EditorHookWatch(h.execute, editor, FAST));
     expect(settlement).toMatchObject({ outcome: 'completed', settled: true, window: 'whole', failedScans: 0, unrecognizedHolders: 0, holdersAtEnd: 0, reasons: [],
         payloads: [{ hook: 'post-commit', sha256: sha(PROGRAM) }] });
-    expect(settlement.observations).toEqual([{ hook: 'post-commit', payloadSha256: sha(PROGRAM), pid: 500, pgid: 500, processStart: T(1), argsSha256: sha(JSON.stringify([PY, '-c', PROGRAM])),
+    expect(settlement.observations).toEqual([{ hook: 'post-commit', payloadSha256: sha(PROGRAM), pid: 500, pgid: 500, processStart: T(1), argsSha256: sha(JSON.stringify(['-c', PROGRAM])),
         firstSeen: expect.any(String), lastSeen: expect.any(String), goneBy: expect.any(String) }]);
     expect(settlement).not.toHaveProperty('outputs');
 });
@@ -330,10 +330,13 @@ test('each link and end is checkpointed in the clone root, and recovery follows 
         [`${valid}{"event":"ended","pid":600,"processStart":"Sun Nov 29 25:00:00 2026","goneBy":"2026-11-29T13:00:00.000Z"}\n`, /malformed/],
         [`${valid.split('\n')[0].replace('"event":"linked"', '"event":"linked","extra":1')}\n`, /malformed/],
         [`${valid.split('\n')[0].replace(/"argsSha256":"[0-9a-f]{64}"/, '"argsSha256":"a"')}\n`, /malformed/],
+        // A start that is no calendar date, or names the wrong weekday.
+        [`${valid}{"event":"ended","pid":600,"processStart":"Sun Feb 31 08:00:00 2026","goneBy":"2026-11-29T13:00:00.000Z"}\n`, /malformed/],
+        [`${valid}{"event":"ended","pid":600,"processStart":"Mon Nov 29 08:00:01 2026","goneBy":"2026-11-29T13:00:00.000Z"}\n`, /malformed/],
     ] as const) { writeFileSync(path, text); expect(() => checkpointedObservations(editor)).toThrow(reason); }
-    // An end for an instance the store saved, with no link line, still loads.
-    writeFileSync(path, `{"event":"ended","pid":600,"processStart":"${T(2)}","goneBy":"2026-11-29T13:00:00.000Z"}\n`);
-    expect(checkpointedObservations(editor)).toEqual([expect.objectContaining({ pid: 600, goneBy: '2026-11-29T13:00:00.000Z' })]);
+    // An end for an instance the store saved, with no link line, still loads, as does a correctly dated leap day.
+    writeFileSync(path, `{"event":"ended","pid":600,"processStart":"${T(2)}","goneBy":"2026-11-29T13:00:00.000Z"}\n{"event":"ended","pid":601,"processStart":"Tue Feb 29 08:00:00 2028","goneBy":"2028-02-29T13:00:00.000Z"}\n`);
+    expect(checkpointedObservations(editor)).toEqual([expect.objectContaining({ pid: 600, goneBy: '2026-11-29T13:00:00.000Z' }), expect.objectContaining({ pid: 601 })]);
     rmSync(path); symlinkSync('/dev/null', path);
     expect(() => checkpointedObservations(editor)).toThrow(/not a private regular file/);
 });
@@ -509,9 +512,9 @@ test('a sighting survives a failed second table read, and a holder the two reads
 
 test('a partial checkpoint append is cut back, so the retried lines read whole', async () => {
     const editor = clone();
-    const original = checkpointWrites.append;
+    const original = checkpointWrites.write;
     let first = true;
-    checkpointWrites.append = (path, data) => { if (first) { first = false; appendFileSync(path, data.slice(0, Math.floor(data.length / 2))); throw new Error('no space left'); } original(path, data); };
+    checkpointWrites.write = (fd, data) => { if (first) { first = false; writeSync(fd, data, 0, Math.floor(data.length / 2)); throw new Error('no space left'); } original(fd, data); };
     try {
         const h = host(HOOKS, { 1: t => t.set(500, detached(editor.worktree)), 3: t => t.delete(500) });
         const settlement = await whole(new EditorHookWatch(h.execute, editor, FAST));
@@ -519,7 +522,7 @@ test('a partial checkpoint append is cut back, so the retried lines read whole',
         const lines = readFileSync(resolve(editor.root, LOG), 'utf8').trim().split('\n').map(line => JSON.parse(line));
         expect(lines.map(line => line.event)).toEqual(['linked', 'ended']);
         expect(checkpointedObservations(editor)).toEqual([expect.objectContaining({ pid: 500, goneBy: expect.any(String) })]);
-    } finally { checkpointWrites.append = original; }
+    } finally { checkpointWrites.write = original; }
 });
 
 test('a batch that would fill the checkpoint is not appended: the earlier log still reads, and the stop record carries the new link', async () => {
@@ -533,4 +536,39 @@ test('a batch that would fill the checkpoint is not appended: the earlier log st
     expect(settlement.reasons.filter(reason => /checkpoint is full/.test(reason))).toHaveLength(1);
     expect(checkpointedObservations(editor).length).toBeGreaterThan(1000);
     expect(unresolvedObservations({ ...editor, settlements: [settlement] })).toEqual([expect.objectContaining({ pid: 500, processStart: T(1) })]);
+});
+
+test('a failed cut-back blocks every later append and settlement until it is finished, then the retried lines read whole once', async () => {
+    const editor = clone();
+    const write = checkpointWrites.write, truncate = checkpointWrites.truncate;
+    let writes = 0, cuts = 0, cutFails = 1;
+    checkpointWrites.write = (fd, data) => { if (writes++ === 0) { writeSync(fd, data, 0, 7); throw new Error('no space left'); } write(fd, data); };
+    checkpointWrites.truncate = (fd, size) => { cuts++; if (cutFails-- > 0) throw new Error('cut-back failed'); truncate(fd, size); };
+    try {
+        const h = host(HOOKS, { 1: t => t.set(500, detached(editor.worktree)), 4: t => t.delete(500) });
+        const settlement = await whole(new EditorHookWatch(h.execute, editor, FAST));
+        expect(settlement).toMatchObject({ settled: true });
+        expect(cuts).toBeGreaterThanOrEqual(2);
+        const lines = readFileSync(resolve(editor.root, LOG), 'utf8').trim().split('\n').map(line => JSON.parse(line));
+        expect(lines.map(line => `${line.event}:${line.pid}`)).toEqual(['linked:500', 'ended:500']);
+        expect(checkpointedObservations(editor)).toEqual([expect.objectContaining({ pid: 500, goneBy: expect.any(String) })]);
+        // A cut-back that never succeeds keeps the clone unsettled.
+        cutFails = 1000; writes = 0;
+        const stuck = clone();
+        const g = host(HOOKS, { 1: t => t.set(500, detached(stuck.worktree)), 3: t => t.delete(500) });
+        expect(await whole(new EditorHookWatch(g.execute, stuck, { ...FAST, deadline: 40 }))).toMatchObject({ settled: false, outcome: 'timed-out' });
+    } finally { checkpointWrites.write = write; checkpointWrites.truncate = truncate; }
+});
+
+test('a cut-back after a failed append changes only the file it appended to, never a file that replaced it', async () => {
+    const editor = clone(), path = resolve(editor.root, LOG), moved = resolve(editor.root, 'moved.log');
+    const write = checkpointWrites.write;
+    // The append fails part-way, after the checkpoint's name was given to another file; later appends fail too.
+    checkpointWrites.write = (fd, data) => { writeSync(fd, data, 0, 5); renameSync(path, moved); writeFileSync(path, 'REPLACEMENT'); checkpointWrites.write = () => { throw new Error('no space left'); }; throw new Error('no space left'); };
+    try {
+        const h = host(HOOKS, { 1: t => t.set(500, detached(editor.worktree)) });
+        expect(await whole(new EditorHookWatch(h.execute, editor, { ...FAST, deadline: 30 }))).toMatchObject({ settled: false });
+        expect(readFileSync(path, 'utf8')).toBe('REPLACEMENT');
+        expect(readFileSync(moved, 'utf8')).toBe('');
+    } finally { checkpointWrites.write = write; }
 });

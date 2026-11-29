@@ -153,15 +153,18 @@ test('a candidate left to delivery after its saved issue decision neither stops 
     expect(run().steps.map(step => step.stage)).toEqual(['follow-up', 'vendor-review', 'proposal']);
     const saved = JSON.stringify(run().steps), writes = [...f.state.writes];
     expect(writes).toEqual(['issue-create']);
-    // Resume from disk after the second candidate saved its step: the first keeps its pre-editor skip, the second finishes its own group.
+    // Resume from disk after the second candidate saved its editor step: the first keeps its pre-editor skip. The second's
+    // clone was never accounted for by its own watch (the restart lost it), so it is held for reconciliation, not handed back.
     w.restart();
     await w.drive();
-    expect([run().status, run().error]).toEqual(['completed', '']);
-    expect(JSON.stringify(run().steps.slice(0, 3))).toBe(saved);
-    expect(run().steps.map(step => step.stage)).toEqual(['follow-up', 'vendor-review', 'proposal', 'draft-pr']);
-    expect(run().publication!.candidates[1].completed).toMatchObject({ issue: owned.number + 1, proposalStep: 2 });
+    expect(run().status).toBe('blocked');
+    expect(run().error).toMatch(/held for reconciliation/);
+    expect(JSON.stringify(run().steps)).toBe(saved);
+    expect(run().skippedCandidates).toEqual([expect.objectContaining({ index: 0, checkpoint: 'proposal', issue: owned.number })]);
     expect(run().publication!.candidates[0]).not.toHaveProperty('candidate');
-    expect(f.state.writes).toEqual([...writes, `push refs/heads/${w.branchOf()}`, `pr-create ${w.branchOf()}`, 'comment']);
+    expect(run().publication!.candidates[1].editor!.imported).toBeUndefined();
+    expect(f.state.writes).toEqual(writes);
     expect(w.roles.filter(role => role.includes(':proposal-issue:'))).toHaveLength(2);
     expect(w.roles.filter(role => role.includes(':proposal:'))).toHaveLength(1);
+    rmSync(run().publication!.candidates[1].editor!.root, { recursive: true, force: true });
 });

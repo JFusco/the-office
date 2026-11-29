@@ -36,8 +36,17 @@ test.each([
     await w.f.claimed(run, 'maintenance', () => w.maintenance.pump('weekly'));
     expect(JSON.stringify(w.runOf().steps)).toBe(steps);
     expect(w.f.state.writes).toEqual(writes);
-    // The deliberate read-back settles any attempted write from its saved payload and writer; nothing is resent.
-    expect((await w.reconcile()).status).toBe('reconciled');
+    // The deliberate read-back settles any attempted write from its saved payload and writer; nothing is resent. An editor
+    // clone its own watch never accounted for (the restart lost what it saw) is held for reconciliation, not handed back.
+    const reconciled = await w.reconcile(), held = _phase === 'after the issue, candidate and editor step';
+    if (held) {
+        expect(reconciled.status).not.toBe('reconciled');
+        expect(reconciled.error).toMatch(/held for reconciliation/);
+        expect(w.runOf().publication!.candidates[0].editor).toMatchObject({ verified: true });
+        expect(w.runOf().publication!.candidates[0].editor!.imported).toBeUndefined();
+        expect(existsSync(w.runOf().publication!.candidates[0].editor!.root)).toBe(true);
+        rmSync(w.runOf().publication!.candidates[0].editor!.root, { recursive: true, force: true });
+    } else expect(reconciled.status).toBe('reconciled');
     expect(w.f.state.writes).toEqual(writes);
     expect(effectRows(w).map(row => JSON.parse(row).status).filter(status => status !== 'verified')).toEqual([]);
 });
@@ -78,7 +87,7 @@ test.each([
     }
 });
 
-test('a crash after the editor returned but before its handback is recorded is handed back from the persisted state by the deliberate read-back', async () => {
+test('a crash after the editor returned but before its handback is recorded is held for reconciliation by the deliberate read-back: its watch never accounted for it', async () => {
     const w = weeklyFixture({ onDisk: true, project: 'fixture', lint: OPEN_LINT, unenforceable: RESTORE_REFUSED });
     // The process dies at the handback's first check in the clone: the editor step is saved, the group's record of it is not.
     let crashed = false;
@@ -105,18 +114,21 @@ test('a crash after the editor returned but before its handback is recorded is h
         // Startup and the next claim hand nothing back.
         await w.f.claimed(w.runOf(), 'maintenance', () => w.maintenance.pump('weekly'));
         expect(progress().editor!.imported).toBeUndefined();
-        // The deliberate read-back finds the one saved editor result for this clone and hands back exactly its head.
-        expect((await w.reconcile()).status).toBe('reconciled');
-        expect(progress().editor).toMatchObject({ imported: HEAD });
-        // The settlement the crash lost was never saved; recovery's own, a partial window, credits nothing. Read back from disk.
+        // The deliberate read-back finds the one saved editor result, but the restart lost what its watch saw: nothing
+        // shows whether a program it linked still runs outside the clone. It is held, neither handed back nor removed.
+        const reconciled = await w.reconcile();
+        expect(reconciled.status).not.toBe('reconciled');
+        expect(reconciled.error).toMatch(/held for reconciliation/);
+        expect(progress().editor!.imported).toBeUndefined();
+        expect(progress().editor!.importing).toBeUndefined();
+        expect(await w.execute('git', ['-c', 'core.hooksPath=/dev/null', 'rev-parse', '--verify', `refs/heads/${w.branchOf()}^{commit}`], { cwd: w.worktreeOf() })).toBe('b'.repeat(40));
+        expect(existsSync(editor.root)).toBe(true);
         const saved = fromDisk(w);
         try {
-            const editor = saved.state.maintenance!.runs.find(run => run.id === w.runOf().id)!.publication!.candidates[0].editor!;
-            expect(editor).toMatchObject({ imported: HEAD });
-            expect(editor.settlements).toEqual([expect.objectContaining({ window: 'partial', settled: true, outcome: 'inconclusive', observations: [] })]);
+            const stored = saved.state.maintenance!.runs.find(run => run.id === w.runOf().id)!;
+            expect(stored.error).toMatch(/held for reconciliation/);
+            expect(stored.publication!.candidates[0].editor!.settlements).toBeUndefined();
         } finally { saved.close(); }
-        expect(await w.execute('git', ['-c', 'core.hooksPath=/dev/null', 'rev-parse', '--verify', `refs/heads/${w.branchOf()}^{commit}`], { cwd: w.worktreeOf() })).toBe(HEAD);
-        expect(existsSync(editor.root)).toBe(false);
         expect(w.f.state.writes).toEqual(writes);
     } finally { rmSync(editor.root, { recursive: true, force: true }); }
 });
@@ -177,15 +189,20 @@ test('the handback in the claim after the editor\'s yield settles on the watch t
     expect(w.hookListings()).toBe(1);
     expect(progress().editor!.worktree).toBe(w.cloneOf());
     expect(Date.parse(settlement.returnedAt)).toBeLessThanOrEqual(yielded);
-    // The same yield across a service restart: the new service has no watch, so it settles partially and credits nothing.
+    // The same yield across a service restart: the new service has no watch, and nothing saved accounts for the one that
+    // saw the editor, so the clone is held for reconciliation, not handed back.
     const r = weeklyFixture({ onDisk: true, project: 'fixture', lint: OPEN_LINT, unenforceable: RESTORE_REFUSED });
     for (let n = 0; n < 3; n++) await claim(r);
     r.restart();
     await claim(r);
     const restarted = r.runOf().publication!.candidates[0].editor!;
-    expect(restarted).toMatchObject({ imported: HEAD });
-    expect(restarted.settlements).toEqual([expect.objectContaining({ window: 'partial', settled: true, outcome: 'inconclusive', observations: [] })]);
+    expect(r.runOf()).toMatchObject({ status: 'blocked', stop: { kind: 'authority' } });
+    expect(r.runOf().error).toMatch(/held for reconciliation/);
+    expect(restarted.imported).toBeUndefined();
+    expect(restarted.settlements).toBeUndefined();
+    expect(existsSync(restarted.root)).toBe(true);
     expect(r.hookListings()).toBe(1);
+    rmSync(restarted.root, { recursive: true, force: true });
 });
 
 test('a handback refused at verification after a clear settlement saves no settlement, no import intent and no accepted proposal position', async () => {
@@ -235,19 +252,21 @@ test('an ordinary save while the handback is under way publishes no proposal pos
     } finally { saved.close(); }
 });
 
-test('a handback after a restart between the claims settles with one scan: a clone in use is kept, the record saved, the branch at the base', async () => {
+test('a handback after a restart between the claims holds the clone before any scan: no settlement, the record kept, the branch at the base', async () => {
     const w = weeklyFixture({ onDisk: true, project: 'fixture', lint: OPEN_LINT, unenforceable: RESTORE_REFUSED });
     for (let n = 0; n < 3; n++) await claim(w);
     w.restart();
     w.holdClone(true);
     const read = w.inventories();
     await claim(w);
-    expect(w.inventories() - read).toBe(1);
+    // Held because nothing accounts for the watch that saw the editor: no scan could settle that, so none runs.
+    expect(w.inventories() - read).toBe(0);
     expect(w.runOf()).toMatchObject({ status: 'blocked', stop: { kind: 'authority' } });
+    expect(w.runOf().error).toMatch(/held for reconciliation/);
     const saved = fromDisk(w);
     try {
         const editor = saved.state.maintenance!.runs.find(run => run.id === 'weekly')!.publication!.candidates[0].editor!;
-        expect(editor.settlements).toEqual([expect.objectContaining({ window: 'partial', settled: false, outcome: 'timed-out', holdersAtEnd: 1, scans: 1 })]);
+        expect(editor.settlements).toBeUndefined();
         expect(editor.importing).toBeUndefined();
         expect(existsSync(editor.root)).toBe(true);
         rmSync(editor.root, { recursive: true, force: true });
