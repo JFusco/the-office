@@ -40,8 +40,6 @@ function unbound(delivery: GitHubDelivery, job: TicketJob, result: StageResult, 
     const { store } = delivery;
     if (!harnessDelivers(store, job)) return 'not a harness delivery';
     if (job.stage !== 'lead-pr') return 'not at the readiness review';
-    const prior = metadataAdmissionRefusal(store, job);
-    if (prior) return prior;
     if (job.parked) return 'the job is parked';
     if (result.resolution) return 'the review returned a resolution';
     if (!['blocked', 'failed'].includes(result.outcome)) return 'the review did not block';
@@ -77,6 +75,11 @@ export async function evaluatePRMetadata(delivery: GitHubDelivery, job: TicketJo
         if (effects.some(e => e.status !== 'verified' && !(e.status === 'rejected' && !e.dispatchedAt))) throw new Error('Original effects need readback before metadata admission');
     };
     settled();
+    const priorRefusal = metadataAdmissionRefusal(store, job);
+    if (priorRefusal) return ineligible(priorRefusal);
+    const metadataState = () => digest({ active: job.prMetadataRepair ?? null, history: job.prMetadataRepairHistory ?? [] });
+    const priorState = metadataState();
+    const sameReview = () => job.steps.length - 1 === step && digest(job.steps[step]?.result) === resultSha256 && digest(result) === resultSha256;
     const sole = open.length === 1, others = open.filter(f => f !== finding);
     const pr = await delivery.verifyPR(job, true);
     if (inputSha256 !== deliveryInputSha256(store, job.key)) return ineligible('human inputs changed since the review');
@@ -94,14 +97,17 @@ export async function evaluatePRMetadata(delivery: GitHubDelivery, job: TicketJo
     const last = stale?.stale ? await readDescriptionHistory(store, delivery.execute, job.pr) : undefined;
     assertMetadataBinding(delivery, job, record, 'admission');
     settled();
-    if (job.steps.length - 1 !== step || digest(job.steps[step]?.result) !== resultSha256 || digest(result) !== resultSha256)
-        return ineligible('the saved review changed while the pull request was read');
+    if (!sameReview()) return ineligible('the saved review changed while the pull request was read');
+    if (metadataState() !== priorState) return ineligible('the prior metadata repair changed while the pull request was read');
     const before = record.binding.before, repository = store.project.repository;
     const moved = current.head.sha !== record.binding.head || current.head.ref !== record.binding.branch || current.title !== before.title || current.body !== before.body;
     const closed = current.number !== job.pr || current.html_url !== job.prUrl || current.state !== 'open' || !!current.merged_at ||
         current.head?.repo?.full_name !== repository || current.base?.repo?.full_name !== repository || current.base?.ref !== store.project.target;
     const takeover = (bound: typeof record, detail: string): MetadataDecision => store.transaction(() => {
+        settled();
         assertMetadataBinding(delivery, job, bound, 'admission');
+        if (!sameReview() || metadataState() !== priorState)
+            return ineligible('the saved review or prior metadata repair changed before admission');
         if (job.prMetadataRepair) (job.prMetadataRepairHistory ??= []).push(job.prMetadataRepair);
         job.prMetadataRepair = bound;
         delete job.reviewContext; delete job.reviewInputSha256; delete job.lastPRFingerprint;
