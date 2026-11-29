@@ -2,7 +2,7 @@
 
 On projects with automatic planning enabled, Morgan reads assigned tickets before ordinary intake and decides whether they need a feature plan. Casey researches the captured requirements and repository, asks genuine product questions, and prepares the brief. Alex writes the implementation plan. The installed independent review workflow must accept the plan before the harness authorizes it under the recorded project policy and hands it to existing delivery.
 
-Existing saved features stay manual. Features with no saved progression field are also manual. Open **Features** on the delivery floor and choose **New feature** to describe an idea. Existing goals also have an explicit planning action. On projects without activation, ticket inspectors still offer **Plan a feature from this ticket**. Manual features keep **Confirm brief & create plan** and **Approve & start delivery**.
+Open **Features** on the delivery floor to browse saved work. Features enter discovery through ticket assessment on enabled projects. Saved features retain their progression policy, with manual progression as the default for legacy records. Existing manual features keep **Confirm brief & create plan** in Brief and **Approve & start delivery** in Delivery.
 
 ## Project activation
 
@@ -30,7 +30,7 @@ Capture reads descriptions, comments, direct children and attachment references 
 
 Active feature ownership, an explicit Start, existing delivery/adopted PR ownership and the Epic decomposition restriction precede label rules and Morgan's assessment. Explicit Start on an unenrolled ticket retains ordinary delivery. Ordinary delivery still follows its existing conditional planning, review and validation policies.
 
-Assessment episodes have durable terminal outcomes. Queue time and active assessment duration have no fixed cutoff. Morgan may continue while producing output. Forty-five minutes without stdout activity triggers worker recovery through the existing bounded retry path. Exhausted unavailable assessments fail open to ordinary delivery. Late model results cannot override Start, fail-open or an enrolled feature. Historical deadline outcomes are retained and an explicit assessment request can create a fresh episode after ownership checks.
+Assessment episodes have durable terminal outcomes. Queue time and active assessment duration have no fixed cutoff. Morgan may continue while producing output. Forty-five minutes without stdout activity triggers worker recovery through the existing bounded retry path. Exhausted unavailable assessments fail open to ordinary delivery. Late model results cannot override Start, fail-open or an enrolled feature. Historical deadline outcomes remain in the episode history.
 
 Deterministic capture uses the existing operations lane. Morgan uses the shared delivery runtime and runs exclusively, including when delivery concurrency is three. Recurring provider observations share FIFO priority with evidence capture so repeated refreshes cannot overtake an older capture. Worker capacity is preserved.
 
@@ -42,7 +42,7 @@ The native modal shows one question at a time with Back/Next, recommendations, t
 
 Recovery questions are authored by the harness. **Save note** records context without answering, resolving, revising or requeueing work. An explicit available action is still required. **Retry once** authorizes one attempt of the stored operation while retaining automatic counters; an uncertain write offers read-back only and is never resent. **Pause** preserves evidence and ownership. **Return to ordinary delivery** appears only when current ownership, process, publication and effect checks prove release safe; it retains the historical source ticket and stops this feature's progression.
 
-On enabled projects, ticket inspectors show **Open feature plan** for enrolled tickets and **Ask Morgan if this needs feature planning** for unenrolled tickets whose delivery has not reached implementation; once it has, the request is not offered. The assessment request is idempotent and cannot reopen terminal Start/fail-open episodes or bypass ownership. Document views derive Draft, Reviewed and Accepted labels, including policy or human authority, from the saved records without rewriting legacy approval digests.
+Ticket inspectors show **Open feature plan** for tickets with an active feature. Brief, Plan, Review and Delivery each open in their own drawer page. The document views derive Draft, Reviewed and Accepted labels, including policy or human authority, from saved records. Recovery decisions and diagnostics appear in Conversation.
 
 ## Revisions, recovery and release
 

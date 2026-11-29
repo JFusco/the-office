@@ -3,7 +3,7 @@ import remarkGfm from 'remark-gfm';
 
 const typography = [
     'text-13 leading-relaxed text-ink wrap-anywhere',
-    '[&_h3]:font-heading [&_h3]:font-emphasis [&_h3]:text-18 [&_h3]:mt-section-gap [&_h3]:mb-3',
+    '[&_h3]:font-heading [&_h3]:text-17 [&_h3]:mt-section-gap [&_h3]:mb-3',
     '[&_h4]:font-heading [&_h4]:font-emphasis [&_h4]:text-15 [&_h4]:mt-section-gap [&_h4]:mb-2',
     '[&_h5]:font-emphasis [&_h5]:mt-4 [&_h5]:mb-2 [&_h6]:font-emphasis',
     '[&_p]:my-3 [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-5 [&_ol]:pl-5 [&_li]:my-2',

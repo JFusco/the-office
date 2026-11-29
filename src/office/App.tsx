@@ -179,8 +179,8 @@ export default function App(){
   },[elevatorPhase,reduced,destination]);
   const mailbox=snapshot?mailboxWork(snapshot).queued:0;
   const [pendingTicket,setPendingTicket]=useState<{project:string;key:string;page?:"evidence"}|null>(null);
-  useEffect(()=>{if(pendingTicket&&projectReady&&live?.project?.id===pendingTicket.project){if(pendingTicket.key.startsWith('feature:')){if(floor!=='delivery'||travelling)return;setSelection({kind:'features',id:pendingTicket.key.slice(8)});}else if(pendingTicket.key.startsWith('feature-goal:')){if(floor!=='delivery'||travelling)return;setSelection({kind:'features',sourceGoalId:pendingTicket.key.slice(13)});}else setSelection({kind:'ticket',id:pendingTicket.key,page:pendingTicket.page});setPendingTicket(null);}},[pendingTicket,projectReady,live?.project?.id,floor,travelling]);
-  function openProjectTicket(target:string,key:string,page?:'evidence'){if(key.startsWith('feature-goal:')||key.startsWith('feature:'))goToFloor('delivery');setSelection(null);setPendingTicket({project:target,key,page});selectProject(target);}
+  useEffect(()=>{if(pendingTicket&&projectReady&&live?.project?.id===pendingTicket.project){if(pendingTicket.key.startsWith('feature:')){if(floor!=='delivery'||travelling)return;setSelection({kind:'features',id:pendingTicket.key.slice(8)});}else setSelection({kind:'ticket',id:pendingTicket.key,page:pendingTicket.page});setPendingTicket(null);}},[pendingTicket,projectReady,live?.project?.id,floor,travelling]);
+  function openProjectTicket(target:string,key:string,page?:'evidence'){if(key.startsWith('feature:'))goToFloor('delivery');setSelection(null);setPendingTicket({project:target,key,page});selectProject(target);}
   const pmRows=live?pmQueueItems(live):[],pmCount=pmRows.filter(r=>r.group==='active'||r.group==='queued').length,pmStopped=pmRows.filter(r=>r.group==='stopped').length;
   const pmWaiting=pmRows.filter(r=>r.group==='waiting');
   const pmWaitingLabel=pmWaiting.length&&!waitingOnlyOnPrerequisites(pmWaiting)?'waiting':'waiting on prerequisites';

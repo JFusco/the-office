@@ -1,3 +1,4 @@
+import { discoveryFeature } from './feature-fixture';
 import { test, expect, type APIRequestContext, type Page } from './fixture-test';
 import { setPreferences } from './support';
 
@@ -23,7 +24,7 @@ test(`saved plan follow-up survives ${blocker.startsWith('Error:') ? 'interrupte
 }
 
 test('product question opens from outbox with recommendation first, three choices and an editable free-text answer', async ({ page, request }, info) => {
-    const feature = await (await request.post('/api/features?project=cec', { data: { action: 'create', title: 'Preserve authored edits', intent: 'Synthetic product choice' } })).json();
+    const feature = discoveryFeature('cec', 'Preserve authored edits', 'Synthetic product choice');
     feature.rounds[0].questions = [{ id: 'q', question: 'How should revised prose be applied?', recommendation: 'Review proposed changes', options: [{ id: 'auto', label: 'Replace automatically', tradeoff: 'Fewer clicks' }, { id: 'review', label: 'Review proposed changes', tradeoff: 'Keep editorial control' }, { id: 'keep', label: 'Keep saved text', tradeoff: 'No prose update' }], choices: [], recommendedOptionId: 'review' }];
     await request.post('/__fixture/snapshot?project=cec', { data: { features: [feature], outbox: [], featurePlanning: { assessment: true, progression: 'automatic', policyDigest: 'fixture' } } });
     await page.goto('/'); const dialog = page.locator('dialog[data-office-question-dialog]'); await expect(dialog).toBeVisible(); await page.keyboard.press('Escape'); await expect(dialog).toBeHidden();
@@ -57,7 +58,7 @@ test('Avery input failure offers original-message recovery instead of a duplicat
 });
 
 test('a stale outbox answer refreshes its question without losing the typed draft or submitting again', async ({ page, request }) => {
-    const feature = await (await request.post('/api/features?project=cec', { data: { action: 'create', title: 'Changed intake', intent: 'Synthetic stale answer' } })).json();
+    const feature = discoveryFeature('cec', 'Changed intake', 'Synthetic stale answer');
     await request.post('/__fixture/snapshot?project=cec', { data: { features: [feature], outbox: [], featurePlanning: { assessment: true, progression: 'automatic', policyDigest: 'fixture' } } });
     await page.goto('/'); const dialog = page.locator('dialog[data-office-question-dialog]'); await expect(dialog).toBeVisible(); await page.keyboard.press('Escape');
     await page.getByRole('button', { name: /^Open your outbox,/ }).click(); await page.locator('[data-outbox-question]').click();

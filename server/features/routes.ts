@@ -1,4 +1,3 @@
-import { requestAssessment } from './questions/assess-command';
 import { FeatureError } from './progression/failure';
 import { linkFeature } from './linked-features';
 import type { Store } from '../store/store';
@@ -16,13 +15,12 @@ export async function featureRoute(req: Request, url: URL, store: Store, workflo
             if (artifact) return fileResponse(artifactPath(store, featureById(store, id), artifact), { 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' });
             return json(id ? featureById(store, id) : { features: store.state.features || [] });
         }
-        if (req.method !== 'POST' || artifact) return json({ error: 'POST required' }, 405);
+        if (req.method !== 'POST' || artifact || !id || id === 'assess') return json({ error: 'Method not allowed on this feature route' }, 405);
         const text = await req.text();
         if (text.length > 100000) return json({ error: 'Feature request is too large' }, 413);
         const body = JSON.parse(text);
-        if (id === 'assess') { if (typeof body.key !== 'string' || typeof body.requestId !== 'string' || !body.requestId.trim()) return json({error:'Ticket identity and request ID required'},400); return json(requestAssessment(store,body.key)); }
-        if (id) authorize(id);
-        if (id && body.action === 'link') return json(linkFeature(store, id, body, stores));
-        return json(id ? await workflow.change(id, body, () => authorize(id)) : workflow.create(body));
+        authorize(id);
+        if (body.action === 'link') return json(linkFeature(store, id, body, stores));
+        return json(await workflow.change(id, body, () => authorize(id)));
     } catch (error) { return json({ error: String(error), ...(error instanceof FeatureError ? {code:error.code} : {}) }, 409); }
 }

@@ -149,7 +149,7 @@ repository facts; CEC keeps its legacy values.
 
 ```mermaid
 flowchart LR
-    I["Provider issue / idea / explicit planning request"] --> G{"Current intake and ownership eligible?"}
+    I["Assigned provider issue"] --> G{"Current intake and ownership eligible?"}
     G -->|No| W["Wait or show the concrete restriction; preserve original ownership"]
     G -->|Yes| D{"Ordinary delivery or discovery?"}
     D -->|Ordinary / explicit Start| O["Existing delivery admission"]
@@ -163,6 +163,8 @@ flowchart LR
     A --> O
 ```
 
+The Features drawer browses saved work. Assigned-ticket assessment opens discovery on
+enabled projects, and existing features retain their saved progression policy.
 Questions use the existing Questions for you / outbox action. Joe sees the actual
 question, recommended choice, alternatives and custom answer. Saving a note is
 not an approval or retry. A resolved decision stays bound to its recorded scope;

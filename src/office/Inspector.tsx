@@ -110,11 +110,10 @@ export default function Inspector(props: InspectorProps) {
     return () => window.clearTimeout(timer);
   }, [path, reduced]);
   function openProject(project: string, key: string) {
-    const feature = key.startsWith('feature:') || key.startsWith('feature-goal:');
+    const feature = key.startsWith('feature:');
     if (project !== snapshot.project?.id || (feature && props.floor === 'cto'))
       return props.onOpenProject(project, key);
-    if (key.startsWith('feature-goal:')) open({ kind: 'features', sourceGoalId: key.slice(13) });
-    else if (key.startsWith('feature:')) open({ kind: 'features', id: key.slice(8) });
+    if (feature) open({ kind: 'features', id: key.slice(8) });
     else open({ kind: 'ticket', id: key });
   }
   return (
@@ -126,7 +125,7 @@ export default function Inspector(props: InspectorProps) {
       }}
       className={cx(
         'fixed top-topbar right-0 bottom-dock z-45 flex flex-col border-l border-drawer-line bg-drawer shadow-drawer backdrop-blur-drawer will-change-transform overscroll-contain max-compact:top-topbar-compact max-compact:bottom-dock-compact max-compact:w-full',
-        selection.kind === 'features' || selection.kind === 'people' || selection.kind === 'telemetry'
+        selection.kind === 'people' || selection.kind === 'telemetry'
           ? 'w-[min(1280px,100vw)]'
           : 'w-drawer wide:w-drawer-wide max-tablet:w-drawer-tablet max-compact:max-w-drawer',
         present ? 'pointer-events-auto' : 'pointer-events-none',
