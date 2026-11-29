@@ -51,7 +51,7 @@ test('one injected fake executor still runs every probe, the GitHub one included
     const fake = async (program: string) => { programs.push(program); return program === 'curl' ? JSON.stringify({ status: { indicator: 'none', description: 'ok' }, components: [] }) : program === 'gh' ? JSON.stringify({ hosts: { 'github.com': [{ active: true, state: 'success', login: 'fixture' }] } }) : program === 'claude' ? '{"loggedIn":true}' : program === 'twg' ? '{"data":{"accountId":"a"}}' : '"id"'; };
     const report = await new ServiceHealthChecks(fake as any).report([state]);
     expect(programs.filter(p => p === 'gh')).toHaveLength(1);
-    expect(programs.filter(p => p === 'curl')).toHaveLength(2);
+    expect(programs.filter(p => p === 'curl')).toHaveLength(3);
     expect(report.services.find(s => s.id === 'github')?.status).toBe('connected');
     expect(children).toHaveLength(leaf);
 });
