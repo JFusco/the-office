@@ -18,6 +18,7 @@ export async function moveStoppedCard(store: Store, execute: Execute, job: Ticke
     if (returning && ['blocked', 'interrupted'].includes(job.status)) throw new Error('The delivery stopped again before its lane return');
     if (!allowed()) return false;
     const config = store.project.githubProject;
+    if (!config) throw new Error('The stopped card needs its original configured project board');
     const field = await statusField(store, execute), block = resolveLane(field, 'Block');
     const cards = await projectCards(store, execute, field.projectId, [{ kind: 'Issue', number: Number(job.key.slice(3)) }]);
     if (cards.length !== 1) throw new Error('Stopped delivery needs one issue card on its configured board');

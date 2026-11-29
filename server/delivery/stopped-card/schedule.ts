@@ -14,9 +14,11 @@ export const CARD_ACTION = 'reconcile-stopped-card';
 /** The observer only admits local work. The delivery scheduler owns all provider writes. */
 export function scheduleStoppedCards(store: Store) {
     const coordination = store.state.coordination;
-    if (!coordination || !store.project.githubProject || store.state.paused || store.state.draining) return;
+    if (!coordination || store.state.paused || store.state.draining) return;
     const requests = coordination.requests ??= [];
     for (const job of coordination.jobs || []) {
+        // A retired delivery owns no fresh work on a ticket that may already have been picked up again.
+        if (job.status === 'cancelled') continue;
         const previous = job.stoppedCard;
         if ((!previous || previous.phase === 'released') && stoppedCardEligible(store, job)) {
             if (store.activeClaims().some(claim => claim.work.kind === 'delivery' && claim.work.id === job.id) ||

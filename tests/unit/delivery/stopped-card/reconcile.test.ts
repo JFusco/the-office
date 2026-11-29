@@ -1,3 +1,4 @@
+import { retireBacklogged } from '../../../../server/delivery/parking/retire-backlogged';
 import { afterEach, expect, test } from 'vitest';
 import { scheduleStoppedCards, waitingForCard } from '../../../../server/delivery/stopped-card/schedule';
 import { observeHumanMoves } from '../../../../server/delivery/stopped-card/observe-human-move';
@@ -212,4 +213,20 @@ test('a newer Status revision back in Block between polls belongs to the human m
     await run(f.store, f.delivery, f.request);
     expect(f.state.cards[0].status).toBe('block');
     expect(f.state.mutations.filter(m => m.method === 'GRAPHQL')).toHaveLength(1);
+});
+
+test('moving a stopped candidate to Backlog retires the episode across subsequent scheduler ticks', async () => {
+    const f = stopped();
+    await run(f.store, f.delivery, f.request);
+    f.state.cards[0].status = 'backlog';
+    const backlog = [{ ...f.store.state.tickets[0], pickupStatus: 'Backlog' }];
+    expect(await retireBacklogged(f.store, f.delivery.execute, f.delivery.jobs, backlog)).toEqual([f.job.key]);
+    expect(f.job.stoppedCard).toMatchObject({ humanMoved: true, phase: 'released' });
+    const count = f.state.mutations.length;
+    scheduleStoppedCards(f.store);
+    scheduleStoppedCards(f.store);
+    expect(f.request.status).toBe('completed');
+    expect(f.store.state.coordination!.requests).toHaveLength(1);
+    expect(f.state.mutations).toHaveLength(count);
+    expect(f.candidate().id).not.toBe(f.job.id);
 });
