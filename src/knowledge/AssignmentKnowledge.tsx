@@ -43,7 +43,15 @@ export function AssignmentKnowledge({ project, id, autoFocus = true }: { project
             {data.lookup && <Lookup {...data.lookup}/>}
             <h4 className="my-5 font-heading text-15">Accepted outcome citations</h4>
             {!data.outcomes.length && <p className="text-12">No accepted outcome citation is recorded. Application remains unknown.</p>}
-            {data.outcomes.map(record => <div key={record.id} className="mb-3 text-12"><p>{record.stage} · {record.lessons.length} lesson revisions and {record.evidence.length} evidence identities cited by an accepted outcome.</p></div>)}
+            {data.outcomes.map(record => <div key={record.id} className="mb-3 text-12">
+                <p>{record.stage} · {record.lessons.length} lesson revisions and {record.evidence.length} evidence identities cited by an accepted outcome.</p>
+                {record.citations?.length ? <ul className="mt-2 grid gap-2">
+                    {record.citations.map(citation => <li key={citation.reference} className="break-words">
+                        <p className="font-mono">{citation.reference}</p>
+                        <p>{citation.reason}</p>
+                    </li>)}
+                </ul> : null}
+            </div>)}
         </>}
     </section>;
 }

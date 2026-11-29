@@ -49,6 +49,8 @@ import { ApproachSchema, APPROACH_GUIDANCE, reviewInstructions } from '../delive
 import { contextPacket, PROJECTS, type OfficeCapacity } from '../office/projects';
 import { githubFollowupPrompt, canFileGithubIssue, GITHUB_ISSUE_SKILL } from '../github/github-context';
 import { workerActivity, toolActivity } from './activity';
+import { knowledgeCitationGuidance, KnowledgeCitationsSchema } from '../knowledge/outcomes/worker-citations';
+import { lessonPurpose } from '../knowledge/lesson-selection';
 import { ReleaseWaitSchema } from './release-wait-schema';
 import { knowledgeChatPrompt } from '../knowledge/chat-prompt';
 import { harperFolder } from '../knowledge/run-retrospective';
@@ -60,6 +62,9 @@ export const FreshResultSchema = LegacyResultSchema.extend({ resolution: Resolut
 /** Current worker output: a provider-wait may name the npm release it waits for. Older saved results still parse as Fresh or Legacy. */
 export const CurrentResultSchema = LegacyResultSchema.extend({ resolution: ResolutionSchema.extend({ release: ReleaseWaitSchema.nullable() }).strict().nullable() }).strict();
 export const OfficeQAResultSchema = CurrentResultSchema.extend({ qa: CurrentOfficeQAReportSchema.nullable() }).strict();
+const citationFields = { knowledgeCitations: KnowledgeCitationsSchema };
+export const KnowledgeResultSchema = CurrentResultSchema.extend(citationFields);
+export const KnowledgeQAResultSchema = OfficeQAResultSchema.extend(citationFields);
 /**
  * A read-only developer's messages-only correction of commits refused for a `[skip release]` package change (#617):
  * replacement full messages for authorized SHAs, which the harness applies. A passing correction names at least one;
@@ -69,16 +74,24 @@ export const ReleaseMarkerCorrectionResultSchema = CurrentResultSchema.extend({
     messages: z.array(z.object({ sha: z.string().regex(/^[a-f0-9]{40}$/), message: z.string().min(1) }).strict()).max(100),
 }).strict();
 export type ReleaseMarkerCorrectionResult = z.infer<typeof ReleaseMarkerCorrectionResultSchema>;
-// Historical provider bytes remain historical: parsing never inserts a resolution field.
-export const ResultSchema = z.union([CurrentResultSchema.extend({ qa: OfficeQAReportSchema.nullable() }).strict(), CurrentResultSchema, FreshResultSchema, LegacyResultSchema, ReleaseMarkerCorrectionResultSchema]);
+// Read historical artifacts without inserting fields that were absent at dispatch.
+const SavedQAResultSchema = CurrentResultSchema.extend({ qa: OfficeQAReportSchema.nullable() }).strict();
+export const ResultSchema = z.union([SavedQAResultSchema.extend(citationFields), KnowledgeResultSchema, SavedQAResultSchema, CurrentResultSchema, FreshResultSchema, LegacyResultSchema, ReleaseMarkerCorrectionResultSchema]);
 const IntakeSchema = z.object({ tickets: z.array(z.object({ key: z.string(), summary: z.string(), type: z.string(), status: z.string(), statusId: z.string(), assignee: z.string(), subtask: z.boolean(), boardMember: z.boolean(), url: z.string(), updated: z.string() }).strict()), summary: z.string(), complete: z.boolean(), blocker: z.string() }).strict();
 export class Agents extends WorkerRuntime {
     override async run<T>(role: Role, task: string, schema: z.ZodType<T>, opts: Parameters<WorkerRuntime['run']>[3] = {}): Promise<T> {
         bindGitHubQA(this.store, opts);
         // Native workers receive one strict object schema; legacy parsing is only for saved results.
-        return withCECPreflightPRs(this.store, opts.stage, opts.ticket, task, framed => super.run(role,
-            Object.is(schema, ResultSchema) ? `${framed}\n${handsOff(this.store) ? HANDS_OFF_RESOLUTION_GUIDANCE : RESOLUTION_GUIDANCE}` : framed,
-            Object.is(schema, ResultSchema) ? (opts.officeQA ? OfficeQAResultSchema : CurrentResultSchema) as unknown as z.ZodType<T> : schema, opts), args => az(azureBinding(this.store.project), args, true, 55000, this.execute));
+        return withCECPreflightPRs(this.store, opts.stage, opts.ticket, task, framed => {
+            if (!Object.is(schema, ResultSchema)) return super.run(role, framed, schema, opts);
+            const citations = lessonPurpose(opts.stage, this.store.project.provider);
+            const output = citations
+                ? (opts.officeQA ? KnowledgeQAResultSchema : KnowledgeResultSchema)
+                : (opts.officeQA ? OfficeQAResultSchema : CurrentResultSchema);
+            const resolution = handsOff(this.store) ? HANDS_OFF_RESOLUTION_GUIDANCE : RESOLUTION_GUIDANCE;
+            const guidance = citations ? `\n${knowledgeCitationGuidance}` : '';
+            return super.run(role, `${framed}\n${resolution}${guidance}`, output as unknown as z.ZodType<T>, opts);
+        }, args => az(azureBinding(this.store.project), args, true, 55000, this.execute));
     }
     ctoContext: () => unknown = () => ({ projects: [{ project: this.store.project, goals: this.store.state.goals, notes: this.store.state.projectNotes }] });
     async sendSlack(delivery: SlackDelivery, human: Pick<TeamMessage, 'body' | 'ticket' | 'requestId'>) {

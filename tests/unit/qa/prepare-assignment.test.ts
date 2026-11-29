@@ -2,7 +2,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { BROWSER_QA_LIMIT_MS } from '../../../server/qa/time-limit';
 import { Store } from '../../../server/store/store';
 import { coordination } from '../../../server/scheduling/coordination';
-import { Agents, OfficeQAResultSchema, ResultSchema } from '../../../server/workers/agents';
+import { Agents, KnowledgeQAResultSchema, ResultSchema } from '../../../server/workers/agents';
 import { WorkerRuntime } from '../../../server/workers/worker-runtime';
 import { resultGate } from '../../../server/cec/workflow';
 import type { Ticket } from '../../../src/shared';
@@ -14,7 +14,7 @@ test('actual GitHub QA dispatch binds the new protocol and strict report schema 
     const run=vi.spyOn(WorkerRuntime.prototype,'run').mockResolvedValue(result);
     await new Agents(store).run('qa','Synthetic assignment',ResultSchema,{officeQA:true,stage:'github-validate',requestId:'job',ticket:'GH-1'});
     expect(store.state.coordination.jobs![0].qaProtocol).toBe('office-v1');
-    expect(run.mock.calls[0][2]).toBe(OfficeQAResultSchema);expect(run.mock.calls[0][3]).toMatchObject({officeQA:true});
+    expect(run.mock.calls[0][2]).toBe(KnowledgeQAResultSchema);expect(run.mock.calls[0][3]).toMatchObject({officeQA:true});
 });
 test('actual CEC dispatch retains prior setup results and assigns a distinct report path for each supported invocation',async()=>{
     const store=makeStore(),run=vi.spyOn(WorkerRuntime.prototype,'run').mockResolvedValue(result);

@@ -1,5 +1,6 @@
 import { jiraBinding } from '../office/project-bindings';
 import { REFUSED_RECEIPT, refusedQA, refusedQABlocker } from './qa/refused-result';
+import { captureWorkerKnowledge } from '../knowledge/outcomes/worker-result';
 import { captureLearning } from '../knowledge/learning-events';
 import { unrecordedStageResult } from './unrecorded-result';
 import { GATE_REFUSED, gateRefusedPass } from './qa/gate-refused-pass';
@@ -136,6 +137,8 @@ export async function run(this: Engine, key: string) {
                 this.store.emit('stage-blocked', t.blocker, role, key);
                 break;
             }
+            const subject = { kind: 'ticket', id: t.runId } as const;
+            const workerKnowledge = captureWorkerKnowledge(this.store, subject, key, stage, role, beforeWorkers, result);
             // No later stage performed the replaced implementation run's action; a restated receipt must not gate that stage's result.
             result.receipts = ownReceipts(t, result.receipts);
             if (QA_STAGES.includes(stage) && result.outcome !== 'reroute') {
@@ -158,7 +161,7 @@ export async function run(this: Engine, key: string) {
                     result.receipts.push({ id: `qa-comment:${attemptId}`, action: 'jira-comment', target: t.key, verified: false, uncertain: this.store.getEffect(`qa-comment:${attemptId}`)?.status === 'uncertain', detail: result.blocker });
                 }
             }
-            const learn = (boundary = false) => captureLearning(this.store, { kind: 'ticket', id: t.runId }, key, stage, attemptId, result, result.summary, 'work', boundary);
+            const learn = (boundary = false, accepted = true) => captureLearning(this.store, subject, key, stage, attemptId, result, result.summary, 'work', boundary, accepted ? workerKnowledge : undefined);
             this.store.finish(attemptId, result);
             if (result.outcome === 'reroute') {
                 if ((t.routeChanges = (t.routeChanges || 0) + 1) > 3)
@@ -237,7 +240,7 @@ export async function run(this: Engine, key: string) {
                     t.blocker = '';
                     if (t.approachReturnStage && stage !== 'plan-review')
                         t.approachReturnStage = 'retest';
-                    learn();
+                    learn(false, false);
                     this.store.emit('fix-requested', `Focused fixes requested: ${unresolved.map(f => `${f.id} (${f.attempts}/2)`).join(', ')}`, role, key);
                     continue;
                 }

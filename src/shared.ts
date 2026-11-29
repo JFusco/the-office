@@ -692,6 +692,7 @@ export interface DeliveryRepairCycle {
     publishedHead?: string;
 }
 export interface StageResult {
+    knowledgeCitations?: import('./contracts/knowledge-outcomes').KnowledgeCitation[];
     qa?: import('./contracts/qa').OfficeQAReport | null;
     resolution?: DeliveryResolution | null;
     prerequisites?: Prerequisite[] | null;

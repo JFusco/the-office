@@ -1,14 +1,78 @@
-import { test,expect } from 'vitest';
-import { mkdirSync,writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { mkdirSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { knowledgeStore,result,learningLesson } from '../knowledge-fixture';
-import { prepareExposure,dispatchExposure } from '../../../../server/knowledge/lesson-exposure';
+import { resolve } from 'node:path';
+import { afterEach, expect, test } from 'vitest';
 import { captureLearning } from '../../../../server/knowledge/learning-events';
-import { lessonCitation,knowledgeCitation } from '../../../../server/knowledge/outcomes/citation';
-import type { WorkTime,Evidence } from '../../../../src/shared';
-function fixture(){const f=knowledgeStore('brain','2026-11-06T23:00:00Z'),id=randomUUID(),dir=resolve(f.store.dataRoot,'sessions',id);mkdirSync(dir,{recursive:true});const ref={scope:'project' as const,id:'lesson:with:colons',revision:2},note={id:`brain:${'a'.repeat(40)}:knowledge/schema.md`,kind:'brain' as const,snapshot:'a'.repeat(40),path:'knowledge/schema.md',contentSha256:'b'.repeat(64)};f.store.state.knowledge!.enabled=true;f.store.state.knowledge!.lessons.push(learningLesson(ref.id,{revision:2}));prepareExposure(f.store,dir,id,'github-implement',{text:'Supplied guidance',selected:[ref],eligible:[ref],omitted:[]},{kind:'job',id:'job:one'},{text:'Schema observation',selected:[{reference:note,excerptSha256:'c'.repeat(64)}],snapshot:'a'.repeat(40),technicalStatus:'available'});dispatchExposure(f.store,id);f.store.state.workLog!.push({id,status:'completed',executionStatus:'completed'} as WorkTime);const value=result('implement',{evidence:[{id:lessonCitation(ref),summary:'Accepted result cites this exact revision'},{id:knowledgeCitation(note),summary:'Accepted result cites this observed evidence'},{id:'brain:invented',summary:'Unsupported claim'}] as Evidence[]});const save=(v=value)=>writeFileSync(resolve(dir,'result.json'),JSON.stringify({result:v}));save();const accept=(v=value)=>captureLearning(f.store,{kind:'job',id:'job:one'},'GH-12','implement','one',v,v.summary,'work',true);return {...f,id,dir,ref,note,value,save,accept};}
-test('only accepted exact-result citations intersect supplied identities and revisions',()=>{const f=fixture();try{f.accept();const rows=f.store.state.knowledge!.outcomes!;expect(rows).toHaveLength(1);expect(rows[0].lessons).toEqual([f.ref]);expect(rows[0].evidence).toEqual([f.note]);expect(JSON.stringify(rows)).not.toContain('brain:invented');expect(rows[0].assignmentId).toBe(f.id);f.accept();expect(rows).toHaveLength(1);}finally{f.close();}});
-test('exposure, worker completion, prose and a changed lesson revision never prove use',()=>{const f=fixture();try{expect(f.store.state.knowledge!.outcomes).toBeUndefined();const v=result('implement',{summary:`I used ${lessonCitation(f.ref)}`,evidence:[{id:lessonCitation({...f.ref,revision:3}),summary:'Different revision'}] as Evidence[]});f.save(v);f.accept(v);expect(f.store.state.knowledge!.outcomes).toBeUndefined();}finally{f.close();}});
-test('rejected results and mismatched worker artifacts cannot create a task-use relationship',()=>{const f=fixture();try{f.accept({...f.value,outcome:'blocked'});expect(f.store.state.knowledge!.outcomes).toBeUndefined();f.save({...f.value,summary:'Different worker output'});f.accept();expect(f.store.state.knowledge!.outcomes).toBeUndefined();f.save();captureLearning(f.store,{kind:'job',id:'job:other'},'GH-12','implement','other',f.value,'Other subject');expect(f.store.state.knowledge!.outcomes).toBeUndefined();}finally{f.close();}});
-test('Harper-origin work never independently verifies application',()=>{const f=fixture();try{captureLearning(f.store,{kind:'job',id:'job:one'},'GH-12','implement','one',f.value,f.value.summary,'harper',true);expect(f.store.state.knowledge!.outcomes).toBeUndefined();}finally{f.close();}});
+import { dispatchExposure, prepareExposure } from '../../../../server/knowledge/lesson-exposure';
+import { lookupJournal } from '../../../../server/knowledge/lookup/receipts';
+import { lessonCitation } from '../../../../server/knowledge/outcomes/citation';
+import type { WorkerKnowledgeResult } from '../../../../server/knowledge/outcomes/worker-result';
+import { knowledgeStore, result } from '../knowledge-fixture';
+
+const closes: (() => void)[] = [];
+afterEach(() => closes.splice(0).forEach(close => close()));
+
+function fixture() {
+    const f = knowledgeStore(), assignmentId = randomUUID(), dir = resolve(f.store.dataRoot, 'sessions', assignmentId);
+    closes.push(f.close);
+    mkdirSync(dir, { recursive: true });
+    const subject = { kind: 'job', id: 'job:one' } as const;
+    const ref = { scope: 'project', id: 'supplied:lesson', revision: 2 } as const;
+    const lookup = { scope: 'project', id: 'looked-up:lesson', revision: 4 } as const;
+    prepareExposure(f.store, dir, assignmentId, 'github-implement', { text: 'Supplied guidance', selected: [ref], eligible: [ref], omitted: [] }, subject);
+    dispatchExposure(f.store, assignmentId);
+    const journal = lookupJournal(f.store, dir, assignmentId, 'github-implement', subject);
+    journal.append('lookup', { assignment: assignmentId, index: 1, at: f.store.clock.now().toISOString(), outcome: 'served',
+        text: 'Looked-up guidance', textSha256: 'b'.repeat(64), snapshot: null, technicalStatus: 'unavailable',
+        selected: [{ reference: { id: 'lesson:project:looked-up:lesson', kind: 'lesson', lesson: lookup, contentSha256: 'a'.repeat(64) }, excerptSha256: 'c'.repeat(64) }] });
+    journal.finish();
+    const reason = 'Checked the exact schema before accepting the change.';
+    const native: WorkerKnowledgeResult = { assignmentId, subject, stage: 'implement', resultSha256: 'f'.repeat(64),
+        citations: [{ reference: lessonCitation(ref), reason }, { reference: lessonCitation(lookup), reason }] };
+    const accept = (proof = native, identity = 'one', outcome: 'passed' | 'blocked' = 'passed') =>
+        captureLearning(f.store, subject, 'GH-12', 'implement', identity, result('implement', { outcome }), 'Work verdict', 'work', true, proof);
+    return { ...f, native, accept, subject, ref, lookup, reason };
+}
+
+test('counts the supplied and served lesson revisions once, even if acceptance is replayed', () => {
+    const f = fixture();
+    f.accept();
+    f.accept(f.native, 'another acceptance event');
+    const rows = f.store.state.knowledge!.outcomes!;
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ assignmentId: f.native.assignmentId, lessons: [f.ref, f.lookup], evidence: [],
+        citations: f.native.citations, resultSha256: f.native.resultSha256 });
+});
+
+test('ignores wrong revisions, raw lookup IDs, invented references and blank reasons', () => {
+    const f = fixture();
+    f.accept({ ...f.native, citations: [
+        { reference: lessonCitation({ ...f.ref, revision: 3 }), reason: f.reason },
+        { reference: 'lesson:project:looked-up:lesson', reason: f.reason },
+        { reference: 'brain:unknown', reason: f.reason },
+        { reference: lessonCitation(f.ref), reason: '  ' },
+    ] });
+    expect(f.store.state.knowledge!.outcomes).toBeUndefined();
+});
+
+test('rejects blocked, cross-assignment, undispatched, wrong-stage and Harper-origin results', () => {
+    const f = fixture();
+    f.accept(f.native, 'blocked', 'blocked');
+    f.accept({ ...f.native, assignmentId: randomUUID() });
+    f.accept({ ...f.native, stage: 'review' });
+    f.accept({ ...f.native, subject: { ...f.subject, id: 'job:other' } });
+    const exposure = f.store.state.knowledge!.exposures![0], dispatchedAt = exposure.dispatchedAt;
+    delete exposure.dispatchedAt;
+    f.accept();
+    exposure.dispatchedAt = dispatchedAt;
+    const accepted = result('implement');
+    captureLearning(f.store, f.subject, 'GH-12', 'implement', 'harper', accepted, accepted.summary, 'harper', true, f.native);
+    expect(f.store.state.knowledge!.outcomes).toBeUndefined();
+});
+
+test('a lookup response bound to a different assignment does not supply a citation', () => {
+    const f = fixture();
+    f.store.state.knowledge!.lookups![0].records[0].assignment = randomUUID();
+    f.accept({ ...f.native, citations: [f.native.citations[1]] });
+    expect(f.store.state.knowledge!.outcomes).toBeUndefined();
+});

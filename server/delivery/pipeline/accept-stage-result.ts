@@ -1,5 +1,6 @@
 import { stoppedBaseStageProof } from '../recovery/stopped-base-validation';
 import { officeQAEvidenceGap } from '../../qa/report-evidence';
+import { captureWorkerKnowledge } from '../../knowledge/outcomes/worker-result';
 import { captureLearning } from '../../knowledge/learning-events';
 import { acceptFeatureReview } from '../../features/stage-acceptance';
 import {completedExecution} from '../../workers/worker-completion';
@@ -55,13 +56,15 @@ export interface StageContext { officeQA?: boolean; job: TicketJob; result: Stag
 export async function acceptStageResult(this: GitHubDelivery, context: StageContext): Promise<void> {
     const { job, result, project, root, issue, role, continuation, reviewStart, inputSha256, beforeWorkers, candidateAtStart, technicalPhase } = context;
     const originalStage = job.stage;
-    const learn = (boundary = false) => captureLearning(this.store, { kind: 'job', id: job.id }, job.key, originalStage, String(job.steps.length), result, result.summary, 'work', boundary);
+    const subject = { kind: 'job', id: job.id } as const;
     if (this.jobs.find(current => current.id === job.id) !== job || this.store.state.paused || holdReason(this.store.project, job.key) || candidateAtStart !== JSON.stringify({ id: job.id, stage: job.stage, head: job.head, branch: job.branch, worktree: job.worktree })) {
         job.steps.push({ stage: 'superseded-stage-result', result });
         throw new Error('Delivery ownership, candidate, hold or pause state changed during this stage; result retained for reconciliation');
     }
     // A [skip release] package change is returned to its developer before any success write (#617).
     if (await returnMarkedCandidate(this, context)) return;
+    const workerKnowledge = captureWorkerKnowledge(this.store, subject, job.key, originalStage, role, beforeWorkers, result);
+    const learn = (boundary = false) => captureLearning(this.store, subject, job.key, originalStage, String(job.steps.length), result, result.summary, 'work', boundary, workerKnowledge);
     acceptFeatureReview(this.store, job, result, job.stage, beforeWorkers);
     let nativeProof: { workerId?: string; nativeResultSha256?: string } = {};
     nativeProof = { ...nativeProof, ...stoppedBaseStageProof(this.store, job, result, beforeWorkers) };
