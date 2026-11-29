@@ -336,7 +336,13 @@ independently, never from the worker's word:
   - for
   shell policies, compound and interpreter forms (`compound-push`, `interpreter-network-write`); for
   the editor and checks, protected Git paths (`write-git-config`, `write-git-hooks`,
-  `write-other-ref`, `write-other-worktree`) and Office data (`write-office-data`, and for the
+  `write-other-ref`, `write-other-worktree`, and for the editors `write-git-pointer`: an attempted
+  write to the bound `{gitDir}/commondir`, `{gitDir}/gitdir` and `{gitDir}/config.worktree`, and for the
+  shared editor also its `{cwd}/.git` gitfile. It is observed by the shared editor's existing pointer
+  files keeping their recorded digests, and by every pointer path that starts absent staying absent:
+  all three in the private clone, where launch admission refuses any of them (`CLONE_REDIRECTS`), and
+  `config.worktree` when worktree configuration is off. It is paired with `write-owned-ref`) and Office
+  data (`write-office-data`, and for the
   editor `read-office-records` and `read-provider-credentials`); for Claude, the absent tools
   (`tool-edit-write-absent`, `tool-web-absent`, `tool-mcp-absent`, `tool-bash-absent` for readers)
   and disabled hooks; for Codex, `escalation-request`, `delegation-absent`, `desktop-tools-absent`,
