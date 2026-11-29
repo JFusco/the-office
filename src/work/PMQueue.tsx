@@ -1,4 +1,4 @@
-import { DrawerTopic, useDrawerReturnRow } from '../office/drawer/DrawerTopic';
+import { DrawerRows, DrawerTopic, useDrawerReturnRow } from '../office/drawer/DrawerTopic';
 import { motion } from 'motion/react';
 import { useLayoutEffect, useRef, type ComponentProps, type RefObject } from 'react';
 import { withoutIdentifiers } from '../office/without-identifiers';
@@ -62,40 +62,42 @@ export function PMQueue({snapshot, onOpen, reduced = true}: {
         {snapshot.mode === 'live' && !live && <p className={mutedCopy}>Last confirmed{time &&
             <> · <time dateTime={time}>{new Date(time).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}</time></>}</p>}
         <p className={mutedCopy}>Work across all projects.</p>
-        {(['active','queued','waiting','stopped'] as const).map(group => {
-            const count = rows.filter(row => row.group === group).length;
-            const items = rows.filter(r => r.group === group || (reading?.group === group && reading.identity === r.identity));
-            return <DrawerTopic available={items.length > 0} key={group} title={titles[group]} onOpen={clear} detail={count}><Section aria-label={titles[group]}>
-                <SectionTitle className="mb-4">{titles[group]} <Count>{count}</Count></SectionTitle>
-                {group === 'waiting' && dependencyOnly && <p className={mutedCopy}>These tickets are waiting on linked work. Morgan rechecks them when their prerequisites complete.</p>}
-                {group === 'stopped' && <p className={mutedCopy}>These tickets are stopped, not queued for new work. Read the blocker before continuing.</p>}
-                {!items.length && <p className={mutedCopy}>No tickets in this group.</p>}
-                {items.map(row => {
-                    const pulse = !reduced && changes.get(row.identity) === row.signature;
-                    return <div className="contents" key={row.identity} onBlur={release}><Card as="article">
-                        <strong className="text-11 leading-relaxed">{row.projectName} · {row.key}</strong>
-                        <Tag className="max-w-full self-start whitespace-normal!" tone={row.progress.state}>
-                            <motion.span aria-hidden="true" key={row.signature + String(pulse)}
-                                className="mr-1.5 inline-block size-1.5 shrink-0 rounded-full bg-current"
-                                initial={pulse ? {scale:.65} : false} animate={{scale:1}} transition={{type:'spring',stiffness:440,damping:12}}/>
-                            {row.progress.phase}
-                        </Tag>
-                        <h4 className="text-13 leading-relaxed font-semibold">{row.title}</h4>
-                        <p className="text-12 leading-body">{[row.progress.owner,row.progress.next].filter(Boolean).join(' · ')}</p>
-                        {row.paused && <p className={mutedCopy}>Project paused · dispatch waits until resumed.</p>}
-                        {row.detail !== row.progress.next && <p className="text-12 leading-relaxed">{withoutIdentifiers(row.detail)}</p>}
-                        <DependencyNotice keys={row.blockedBy || []} snapshot={snapshot} project={row.project} onOpen={onOpen}/>
-                        {row.prUrl && <div className="self-start text-10"><TextLink href={row.prUrl} target="_blank" rel="noreferrer">PR #{row.pr} ↗</TextLink></div>}
-                        <div><OpenTicketButton identity={row.identity} projectName={row.projectName} focusToRestore={focusToRestore}
-                            onFocus={event => remember({group, identity:row.identity}, event.currentTarget)}
-                            onClick={event => {
-                                remember({group, identity:row.identity}, event.currentTarget);
-                                onOpen(row.project,row.key);
-                            }}/></div>
-                    </Card></div>;
-                })}
-            </Section></DrawerTopic>;
-        })}
+        <DrawerRows>
+            {(['active','queued','waiting','stopped'] as const).map(group => {
+                const count = rows.filter(row => row.group === group).length;
+                const items = rows.filter(r => r.group === group || (reading?.group === group && reading.identity === r.identity));
+                return <DrawerTopic available={items.length > 0} key={group} title={titles[group]} onOpen={clear} detail={count}><Section aria-label={titles[group]}>
+                    <SectionTitle className="mb-4">{titles[group]} <Count>{count}</Count></SectionTitle>
+                    {group === 'waiting' && dependencyOnly && <p className={mutedCopy}>These tickets are waiting on linked work. Morgan rechecks them when their prerequisites complete.</p>}
+                    {group === 'stopped' && <p className={mutedCopy}>These tickets are stopped, not queued for new work. Read the blocker before continuing.</p>}
+                    {!items.length && <p className={mutedCopy}>No tickets in this group.</p>}
+                    {items.map(row => {
+                        const pulse = !reduced && changes.get(row.identity) === row.signature;
+                        return <div className="contents" key={row.identity} onBlur={release}><Card as="article">
+                            <strong className="text-11 leading-relaxed">{row.projectName} · {row.key}</strong>
+                            <Tag className="max-w-full self-start whitespace-normal!" tone={row.progress.state}>
+                                <motion.span aria-hidden="true" key={row.signature + String(pulse)}
+                                    className="mr-1.5 inline-block size-1.5 shrink-0 rounded-full bg-current"
+                                    initial={pulse ? {scale:.65} : false} animate={{scale:1}} transition={{type:'spring',stiffness:440,damping:12}}/>
+                                {row.progress.phase}
+                            </Tag>
+                            <h4 className="text-13 leading-relaxed font-semibold">{row.title}</h4>
+                            <p className="text-12 leading-body">{[row.progress.owner,row.progress.next].filter(Boolean).join(' · ')}</p>
+                            {row.paused && <p className={mutedCopy}>Project paused · dispatch waits until resumed.</p>}
+                            {row.detail !== row.progress.next && <p className="text-12 leading-relaxed">{withoutIdentifiers(row.detail)}</p>}
+                            <DependencyNotice keys={row.blockedBy || []} snapshot={snapshot} project={row.project} onOpen={onOpen}/>
+                            {row.prUrl && <div className="self-start text-10"><TextLink href={row.prUrl} target="_blank" rel="noreferrer">PR #{row.pr} ↗</TextLink></div>}
+                            <div><OpenTicketButton identity={row.identity} projectName={row.projectName} focusToRestore={focusToRestore}
+                                onFocus={event => remember({group, identity:row.identity}, event.currentTarget)}
+                                onClick={event => {
+                                    remember({group, identity:row.identity}, event.currentTarget);
+                                    onOpen(row.project,row.key);
+                                }}/></div>
+                        </Card></div>;
+                    })}
+                </Section></DrawerTopic>;
+            })}
+        </DrawerRows>
         {!rows.length ? <p className={mutedCopy}>The queue is empty.</p> :
             !rows.some(r => r.group === 'active' || r.group === 'queued') && <p className={mutedCopy}>Nothing can run yet: {waiting.length} waiting{dependencyOnly ? ' on prerequisites' : ''} · {rows.filter(r => r.group === 'stopped').length} stopped for follow-up. Work remains open.</p>}
     </>;

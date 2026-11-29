@@ -17,3 +17,16 @@ export const knowledgeTapSlop = 8;
 export function drawerPageMotion(reduced: boolean) {
     return { duration: reduced ? 0 : .28, ease: [.22, 1, .36, 1] as const };
 }
+
+export function drawerSlide({ depth, current, behind, reduced }: {
+    depth: number;
+    current: boolean;
+    behind: boolean;
+    reduced: boolean;
+}) {
+    return {
+        initial: depth > 0 && !reduced ? { x: '100%' } : false as const,
+        animate: { x: current || reduced ? '0%' : behind ? '-20%' : '100%' },
+        transition: drawerPageMotion(reduced),
+    };
+}
