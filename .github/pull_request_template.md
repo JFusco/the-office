@@ -26,3 +26,5 @@
 - [ ] `docs/office-process.md` is updated when stage order, ownership, recovery or publication boundaries change.
 - [ ] No secrets, generated local artifacts, or unrelated changes are included.
 - [ ] `pnpm run verify:ci` passes.
+
+<!-- If the PR will supply the full check, append " Pending hosted PR Quality." to the unchecked CI item. Update it after Quality passes. -->
