@@ -22,6 +22,8 @@ A PR base can lag behind the live target. Existing-PR publication can reconcile 
 
 An older pre-dispatch marker stop can be resumed with an exact operator packet after the original card and candidate pass their current checks. [Unsent draft recovery](../journal/2026-11-30-unsent-draft-recovery.md)
 
+An interrupted draft recovery can finish using the exact revision in its own verified In review mutation receipt, after a fresh read of the admitted issue card. A later edit or a receipt without that revision holds the original job. [Final issue-card move recovery](../journal/2026-11-30-recover-final-issue-card-move.md)
+
 ## Evidence
 
 - [Office process](../../docs/office-process.md)

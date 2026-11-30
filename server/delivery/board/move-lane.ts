@@ -22,12 +22,23 @@ export function resolveLane(field: StatusField, lane: Lane): { id: string; name:
  * With `operation`, each actual card move is a harness Effect under that stable identity (`lane-effect.ts`).
  */
 export async function moveLane(store: Store, execute: Execute, job: TicketJob, lane: Lane, guard: () => void, prNumber = job.pr, operation?: LaneOperation): Promise<string> {
-    if (!store.project.githubProject)
+    const bound = operation?.boundIssue;
+    if (!store.project.githubProject) {
+        if (bound) throw new Error('The approved issue card has no configured project board');
         return '';
-    await new ProjectProgress(store, execute).reconcile(job);
+    }
+    const progress = new ProjectProgress(store, execute);
+    if (!bound) await progress.reconcile(job);
     const field = await statusField(store, execute), option = resolveLane(field, lane);
     const issueNumber = Number(job.key.slice(3));
     const cards = await projectCards(store, execute, field.projectId, [{ kind: 'Issue', number: issueNumber }, ...(prNumber ? [{ kind: 'PullRequest' as const, number: prNumber }] : [])]);
+    if (bound) {
+        const issues = cards.filter(card => card.kind === 'Issue');
+        if (bound.project !== field.projectId || bound.field !== field.fieldId || bound.option !== option.id ||
+            issues.length !== 1 || issues[0].id !== bound.item)
+            throw new Error('The approved issue card, Status field or In review option changed');
+        await progress.reconcile(job);
+    }
     if (!cards.some(card => card.kind === 'Issue'))
         throw new Error('Issue has no existing card on its configured board; no card was created');
     for (const card of cards) {

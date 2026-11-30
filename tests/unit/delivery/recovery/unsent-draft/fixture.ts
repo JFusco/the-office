@@ -10,8 +10,8 @@ import { resumeUnsentDraft } from '../../../../../server/delivery/recovery/unsen
 import * as identity from '../../../../../server/office/release-identity';
 import type { StageResult, WorkTime } from '../../../../../src/shared';
 
-export async function stoppedDraft(sourceLane = 'review') {
-    const f = markedPublication(), { job, store } = f;
+export async function stoppedDraft(sourceLane = 'review', options: { onDisk?: boolean } = {}) {
+    const f = markedPublication(options), { job, store } = f;
     const published = f.commit({ 'README.md': 'already on branch\n' }, 'docs: shipped [skip release]');
     f.git(['checkout', '-q', 'main']);
     const target = f.commit({ 'wiki/main.md': 'target\n' }, 'docs: target [skip release]');
@@ -49,6 +49,6 @@ export async function stoppedDraft(sourceLane = 'review') {
     const release = { status: 'verified', commit: '9'.repeat(40), hash: 'a'.repeat(64), operation: 'test', manifestDigest: 'd'.repeat(64), activatedAt: at } as const;
     vi.spyOn(identity, 'releaseIdentity').mockReturnValue(release);
     const input = { job: job.id, stop: job.stoppedCard!.id, at, worker, head: job.head, pr: 192, published, target, snapshot: f.base, release: release.commit };
-    const admit = () => resumeUnsentDraft(store, job.key, input, f.execute, () => release);
+    const admit = (current = store) => resumeUnsentDraft(current, job.key, input, f.execute, () => release);
     return { ...f, input, admit, reconcileCard };
 }
