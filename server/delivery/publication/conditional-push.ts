@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { readArtifact, digest } from '../../store/readback-evidence';
+import { artifact, readArtifact, digest } from '../../store/readback-evidence';
 import type { Store } from '../../store/store';
 
 export function pushArguments(head: string, branch: string, expectedOld?: string) {
@@ -36,6 +36,7 @@ export function hasForwardReceipt(store: Store, job: Pick<import('../../../src/s
             episode?.input.published !== expectedOld || intent.version !== 2 || intent.expectedOld !== expectedOld ||
             intent.effectId !== id || !isDeepStrictEqual(intent.command,['git',...pushArguments(head,job.branch,expectedOld)]) ||
             !isDeepStrictEqual(intent.candidate,{head,branch:job.branch,worktree:job.worktree})) return false;
+        if (!saved.nativeFiles.some(f => f.path === intent.trace) || saved.nativeFiles.some(f => f.digest !== digest(artifact(store,f.path)))) return false;
         const path = resolve(root,'completion.json');
         if (!existsSync(path)) return !proof;
         const done = readArtifact(store,path), result = JSON.parse(done.bytes.toString());

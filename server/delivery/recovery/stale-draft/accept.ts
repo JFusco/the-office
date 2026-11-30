@@ -28,7 +28,7 @@ export function refreshInstructions(job: TicketJob, root: string) {
         JSON.stringify(retained.filter(f=>f.status==='open').map(f=>f.id)) + '. ' : '') + 'Check the packaged README and operating runbook, explicit source-observation acceptance, release eligibility and the generated wiki graph and connections. Preserve each prior finding and its acceptance status.';
     return job.stage === 'update-base'
         ? `In the existing worktree ${job.worktree}, integrate exactly ${input.target} into ${input.head} with one forward merge. Published PR #${input.pr} must still be at ${input.published}. The first parent is the retained candidate and the second is the authorized target. Preserve history and the package release decision. You alone own source work. Run all required checks ${checks} on the integrated result. For every required check return a checks evidence record whose summary is the exact configured command, with a distinct full output file under ${root}, on the new SHA. ${scope} Leave all provider writes and board moves to the harness.`
-        : `Independently review integrated head ${integrated} against retained candidate ${input.head} and target ${input.target}. ${scope} Verify the actual exact-head check receipts for ${checks} and cite the files. State your focused verdict in the native result summary and cite Alex’s retained outputs. The harness records your read-only verdict. Preserve the later PR readiness gate. Leave the worktree and providers read-only.`;
+        : `Independently review integrated head ${integrated} against retained candidate ${input.head} and target ${input.target}. ${scope} Verify the actual exact-head check receipts for ${checks} and include a checks evidence record with the identical output path, configured command and SHA for each. State your focused verdict in the native result summary and cite Alex’s retained outputs. The harness records your read-only verdict. Preserve the later PR readiness gate. Leave the worktree and providers read-only.`;
 }
 
 export async function acceptRefreshStage(delivery: GitHubDelivery, job: TicketJob, result: StageResult, before: Set<string>, retired?: string) {
@@ -49,6 +49,14 @@ export async function acceptRefreshStage(delivery: GitHubDelivery, job: TicketJo
     if (previousReview?.result.findings.some(f=>f.status==='open' && !result.findings.some(v=>v.id===f.id && v.status==='open')))
         throw new Error('A pending finding from the published review lost its disposition');
     const commands = [...new Set(job.approach?.checks || [])];
+    if (episode && review) {
+        const writer = job.steps.at(-1)!.result;
+        const cited = (command: string) => {
+            const receipt = writer.evidence.find(e => e.kind === 'checks' && e.commit === result.commit && e.summary === command);
+            return receipt && result.evidence.some(e => e.kind === 'checks' && e.commit === result.commit && e.summary === command && e.path === receipt.path);
+        };
+        if (!commands.every(cited)) throw new Error('The focused review must cite each original exact-head check output');
+    }
     const files = review ? [] : commands.map(command => {
         const matches = result.evidence.filter(e => e.commit === result.commit && e.kind === 'checks' &&
             e.summary === command && containedFile(e.path, root));

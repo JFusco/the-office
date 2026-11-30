@@ -77,6 +77,7 @@ export async function recordedPush(store: Store, execute: typeof command, job: P
             if (grant.forwardResult || grant.forwardProof || grant.refusedPush) throw new Error('Conditional push evidence already exists');
             // Anchor the native return and intended file bytes in SQLite before writing the diagnostic copy.
             grant.forwardResult = {...identity,output:output.split(/\r?\n/).filter(line => line.startsWith(' \t')).join('\n'),
+                nativeFiles:[savedTrace,...(spawnProof ? [spawnProof] : []),...(lifecycleProof ? [lifecycleProof] : [])].map(file => ({path:file.path,digest:digest(file)})),
                 completionSha:sha(JSON.stringify(completion,null,2))};
             store.save();
         }

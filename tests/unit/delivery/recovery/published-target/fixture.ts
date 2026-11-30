@@ -28,10 +28,10 @@ export async function publishedFixture() {
         }
         const out = await f.execute(p,args,options);
         if (p==='gh' && args[0]==='api' && args[1]===`repos/${store.project.repository}/issues/${job.key.slice(3)}`) {
-            return JSON.stringify({...JSON.parse(out),assignees:[{login:owner}]});
+            return JSON.stringify({...JSON.parse(out),node_id:'fixture-issue-189',assignees:[{login:owner}]});
         }
         if (p==='gh' && args[1]?.endsWith('/pulls/192')) {
-            const pr=JSON.parse(out); return JSON.stringify({...pr,draft:false,base:{...pr.base,repo:{full_name:store.project.repository}}});
+            const pr=JSON.parse(out); return JSON.stringify({...pr,node_id:'fixture-pr-192',draft:false,base:{...pr.base,repo:{full_name:store.project.repository}}});
         }
         return out;
     };
@@ -51,6 +51,7 @@ export async function publishedFixture() {
             const head=f.git(['rev-parse','HEAD']).trim();
             const path=resolve(f.root,'published-target-'+job.publishedTargets!.at(-1)!.id,'check-'+currentAssignment()!.claim.id+'.txt');writeFileSync(path,'exact fixture output');
             const result=freshStageResult(job,head,path,review);
+            if (review) result.evidence.push(...job.steps.at(-1)!.result.evidence.filter(e => e.kind === 'checks'));
             saveWorker({...f,store,job},result); advanceDuring?.();
             return result as any;
         });

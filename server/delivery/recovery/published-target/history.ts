@@ -35,6 +35,7 @@ export function sealedHistory(store: Store, job: TicketJob) {
             digest([episode.previousRefresh, episode.previousDraft ?? null]) !== episode.previousDigest)
             throw new Error('A prior published-target disposition changed');
         sealedRefresh(store, job, episode.previousRefresh, episode.historyLength);
+        pushAnchor(store, job, episode.input.published, episode.input.push);
         previous = episode.id;
     }
 }
@@ -48,7 +49,8 @@ export function pushAnchor(store: Store, job: TicketJob, published: string, push
     const payload = episode ? { head:published,branch:job.branch,expectedOld:episode.input.published } : {head:published,branch:job.branch};
     retiredStageClaim(store,job,'draft',saved?.push?.claim);
     if (!saved || episode && !hasForwardReceipt(store,job,published,episode.input.published) ||
-        !effect || effect.id !== push || push !== `harness:${job.id}:push:${published}` || effect.status !== 'verified' || !effect.dispatchedAt ||
+        !effect || effect.id !== push || push !== `harness:${job.id}:push:${published}` || effect.status !== 'verified' || !effect.dispatchedAt || !effect.verifiedAt || effect.authorization !== 'office-harness' ||
+        !isDeepStrictEqual(effect.expectedState,{key:'push:'+published}) ||
         effect.work.projectId !== store.project.id || effect.work.kind !== 'delivery' || effect.work.id !== job.id || effect.operation !== 'git-push' ||
         effect.attemptId !== job.id || effect.target !== `${store.project.repository}:${job.branch}` || !isDeepStrictEqual(effect.payload,payload) ||
         !isDeepStrictEqual(effect.receipt,{head:published}))
