@@ -11,7 +11,7 @@ import { deferredPickup } from '../../src/work/pickup-state';
 import { assignmentDiagnostics } from '../it/assignment-diagnostics';
 import { shortSummary } from '../../src/work/work-summary';
 import { PICKUP_CHAT } from '../delivery/intake/pickup';
-import { assertStrictOutputSchema, completedOutput, TIMED_OUT_WRITER } from './structured-output';
+import { assertStrictOutputSchema, completedOutputWithProof, TIMED_OUT_WRITER } from './structured-output';
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import {createHash} from 'node:crypto';
 import { dirname, resolve } from 'node:path';
@@ -160,7 +160,7 @@ export class WorkerRuntime {
         this.timing.set(role, { id, started, timer: heartbeat });
         writeFileSync(resolve(dir, 'capabilities.json'), JSON.stringify(profile), { mode: 0o600 });
         let workStatus: 'completed' | 'failed' | 'blocked' | 'interrupted' = 'failed';
-        let final = '', actionsInFlight = 0;
+        let final = '', actionsInFlight = 0, checkpointSha256: string | undefined;
         let session = '';
         let lastActivity = 0;
         let lastSummary = '';
@@ -252,11 +252,12 @@ READ-ONLY EXECUTION: Keep filesystem writes prohibited. Native TWG reads may req
                     }
                     catch { }
                 } }).catch(error => {
-                const recovered = !claude && !opts.readOnly && !invocation && !(TIMED_OUT_WRITER.test(String(error)) && actionsInFlight > 0) ? completedOutput(dir, error, schema) : undefined;
+                const recovered = !claude && !opts.readOnly && !invocation && !(TIMED_OUT_WRITER.test(String(error)) && actionsInFlight > 0) ? completedOutputWithProof(dir, error, schema) : undefined;
                 if (recovered === undefined)
                     throw error;
                 writeFileSync(resolve(dir, 'output-error.json'), JSON.stringify({ error: sanitize(String(error)), recoveredFrom: 'completed-output.json', at: new Date().toISOString() }));
-                final = JSON.stringify(recovered);
+                checkpointSha256 = recovered.checkpointSha256;
+                final = JSON.stringify(recovered.result);
                 this.store.emit('worker-output-recovered', 'Saved completed result recovered after an output or time limit; no work replayed.', role, opts.ticket);
                 return '';
             });
@@ -303,7 +304,7 @@ READ-ONLY EXECUTION: Keep filesystem writes prohibited. Native TWG reads may req
             // Only reached after provider termination and successful schema parsing/persistence.
             // A negative task result is still negative; this records execution, never acceptance.
             if (measured) measured.executionStatus = 'completed';
-            writeFileSync(resolve(dir, 'execution-completion.json'), JSON.stringify({ workerId: id, session, provider: claude ? 'claude' : 'codex', resultSha256: createHash('sha256').update(readFileSync(resolve(dir, 'result.json'))).digest('hex') }), { mode: 0o600, flag: 'wx' });
+            writeFileSync(resolve(dir, 'execution-completion.json'), JSON.stringify({ workerId: id, session, provider: claude ? 'claude' : 'codex', resultSha256: createHash('sha256').update(readFileSync(resolve(dir, 'result.json'))).digest('hex'), checkpointSha256 }), { mode: 0o600, flag: 'wx' });
             const outcome = (result as any)?.outcome;
             workStatus = outcome === 'failed' ? 'failed' : outcome === 'blocked' ? 'blocked' : 'completed';
             const summary = shortSummary((result as any)?.summary || (result as any)?.reply || 'Assignment finished.');

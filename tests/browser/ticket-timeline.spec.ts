@@ -69,6 +69,8 @@ for (const mode of ['animated desktop','system reduced mobile','Office reduced d
         await expect(timeline.getByRole('status')).toContainText('Verifying the change');
         await expect(timeline.getByRole('status')).not.toContainText('Interrupted');
         await queue.click();
+        await expect(page.locator('[data-inspector]')).toHaveCount(0);
+        await queue.click();
         const queueDrawer = page.getByRole('complementary',{name:'PM queue',exact:true});
         await expect(queueDrawer.getByText(/^Last confirmed · /).locator('time')).toHaveAttribute('datetime',confirmedAt!);
         const mailbox = page.getByRole('button',{name:/^Open PM mailbox,/});
@@ -192,6 +194,8 @@ test('the PM queue opens the matching project and keeps the approval beside its 
     await expect(page.getByRole('status').filter({hasText:'Delivery complete'})).toHaveCount(1);
     await drawer.getByRole('button',{name:'Discuss ' + ticket.key + ' with Morgan'}).click();
     await expect(page.getByRole('log',{name:'Team conversation'})).toContainText(messages[0].body);
+    await queue.click();
+    await expect(page.locator('[data-inspector]')).toHaveCount(0);
     await queue.click();
     await expect(page.getByRole('heading',{name:'PM queue',exact:true})).toBeVisible();
     await page.getByRole('button',{name:/^Stopped/}).click();

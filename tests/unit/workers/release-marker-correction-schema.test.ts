@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { z } from 'zod';
-import { Agents, CurrentResultSchema, ReleaseMarkerCorrectionResultSchema, ResultSchema } from '../../../server/workers/agents';
+import { Agents, CurrentResultSchema, KnowledgeResultSchema, ReleaseMarkerCorrectionResultSchema, ResultSchema } from '../../../server/workers/agents';
 import { WorkerRuntime } from '../../../server/workers/worker-runtime';
 import { assertStrictOutputSchema } from '../../../server/workers/structured-output';
 import { cleanupFakes, fakeGitHub } from '../delivery/support/fake-github';
@@ -26,11 +26,11 @@ test('a saved correction still parses through the retained result union; an ordi
     expect(Object.hasOwn(ResultSchema.parse(base), 'messages')).toBe(false);
 });
 
-test('a correction is dispatched with its own schema; ordinary fresh workers keep the current one', async () => {
+test('a correction is dispatched with its own schema; ordinary workers get the delivery citation schema', async () => {
     const f = fakeGitHub(), run = vi.spyOn(WorkerRuntime.prototype, 'run').mockResolvedValue({} as any);
     await new Agents(f.store).run('developer', 'task', ReleaseMarkerCorrectionResultSchema, { readOnly: true, stage: 'github-implement' });
     await new Agents(f.store).run('developer', 'task', ResultSchema as any, { stage: 'github-implement' });
     expect(run.mock.calls[0][2]).toBe(ReleaseMarkerCorrectionResultSchema);
     expect(run.mock.calls[0][1]).toBe('task');
-    expect(run.mock.calls[1][2]).toBe(CurrentResultSchema);
+    expect(run.mock.calls[1][2]).toBe(KnowledgeResultSchema);
 });

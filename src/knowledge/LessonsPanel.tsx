@@ -17,6 +17,7 @@ const row = 'border-b border-row-rule py-2 text-11 leading-relaxed';
 /** Harper's lessons for the selected project. Lessons are advisory history; retiring removes one from future prompts. */
 export function LessonsPanel({ snapshot, refresh, titled = true }: { snapshot: OfficeSnapshot; refresh?: () => Promise<void>; titled?: boolean }) {
   const view = lessonsView(snapshot.knowledge, snapshot.officeKnowledge), github = snapshot.project?.provider === 'github', harper = snapshot.agents.find(agent => agent.id === 'knowledge')?.name || 'Harper';
+  const project = snapshot.project?.name || 'this project';
   // A draft only while editing, so a change saved elsewhere is never silently reverted.
   const [draft, setDraft] = useState<boolean | null>(null), enabled = draft ?? view.enabled, headingId = useId();
   const { save, pending, message, error, disabled } = useProjectSetting({ projectId: snapshot.project?.id || '', demo: snapshot.mode === 'demo' || !snapshot.knowledge, refresh, success: 'Saved.' });
@@ -39,25 +40,26 @@ export function LessonsPanel({ snapshot, refresh, titled = true }: { snapshot: O
     </form></DrawerTopic>
     <DrawerTopic title="Active lessons" detail={view.active.length}><Section>
       <SectionTitle id={headingId} tabIndex={-1} className="mb-2">Active lessons <Count>{view.active.length}</Count></SectionTitle>
-      <p className={cx(mutedCopy, 'mb-2')}>Retire a lesson when it no longer applies.</p>
+      <p className={cx(mutedCopy, 'mb-2')}>Active guidance for {project}. Retire a lesson when it no longer applies.</p>
       {view.active.length ? view.active.map(lesson => <LessonCard key={lesson.id} lesson={lesson} actions={<>
         <Button disabled={disabled} onClick={event => act(event.currentTarget, 'Active lessons', 'retire-lesson', lesson.id)} aria-label={`Retire lesson: ${lesson.statement}`}>Retire</Button></>} />) : <p className={mutedCopy}>No lessons yet. They appear after {harper}'s first retrospective.</p>}
     {feedback('Active lessons')}</Section></DrawerTopic>
-    <DrawerTopic available={view.hypotheses.length > 0} title="Observations"><Section data-lessons-hypotheses>
+    <DrawerTopic available={view.hypotheses.length > 0} title="Observations" detail={view.hypotheses.length}><Section data-lessons-hypotheses>
       <SectionTitle tabIndex={-1} className="mb-2">Observations to review <Count>{view.hypotheses.length}</Count></SectionTitle>
       <p className={mutedCopy}>These observations appear in reports. They are still awaiting confirmation.</p>
       {view.hypotheses.map(lesson => <LessonCard key={lesson.id} lesson={lesson} actions={<Button disabled={disabled} onClick={event => act(event.currentTarget, 'Observations', 'retire-lesson', lesson.id)} aria-label={`Retire lesson: ${lesson.statement}`}>Retire</Button>} />)}
     {feedback('Observations')}</Section></DrawerTopic>
-    <DrawerTopic available={view.agentsSuggestions.length > 0} title="Suggested changes"><Section data-lessons-agents>
-      <SectionTitle tabIndex={-1} className="mb-2">Durable improvement suggestions <Count>{view.agentsSuggestions.filter(lesson => lesson.repositoryInstruction?.status === 'proposed').length}</Count></SectionTitle>
-      <p className={cx(mutedCopy, 'mb-2')}>Review the appropriate destination: concise repository guidance, documentation, a regression test or an existing harness operation. Filing opens a normal GitHub issue, so the change goes through ordinary delivery and review.</p>
+    <DrawerTopic available={view.agentsSuggestions.length > 0} title="Suggested changes"
+      detail={view.projectSuggestionsToReview ? <Tag tone="waiting">{view.projectSuggestionsToReview} to review</Tag> : '0 to review'}><Section data-lessons-agents>
+      <SectionTitle tabIndex={-1} className="mb-2">Durable improvement suggestions <Count>{view.projectSuggestionsToReview}</Count></SectionTitle>
+      <p className={cx(mutedCopy, 'mb-2')}>Suggestions for {project}. Review the appropriate destination: concise repository guidance, documentation, a regression test or an existing harness operation. Filing opens a normal GitHub issue, so the change goes through ordinary delivery and review.</p>
       {view.agentsSuggestions.map(lesson => <LessonCard key={lesson.id} lesson={lesson}
         actions={lesson.repositoryInstruction?.status === 'proposed' ? <>{github ? <Button variant="primary" disabled={disabled} onClick={event => act(event.currentTarget, 'Suggested changes', 'file-lesson-issue', lesson.id)} aria-label={`File AGENTS.md issue: ${lesson.statement}`}>File issue</Button> : null}<Button disabled={disabled} onClick={event => act(event.currentTarget, 'Suggested changes', 'decline-lesson-issue', lesson.id)} aria-label={`Decline AGENTS.md suggestion: ${lesson.statement}`}>Decline</Button></> : undefined}
         footer={lesson.repositoryInstruction?.status === 'filed' && lesson.repositoryInstruction.issueUrl ? <TextLink href={lesson.repositoryInstruction.issueUrl} target="_blank" rel="noreferrer">Issue filed<ExternalLink size={11} /></TextLink> : !github ? 'Add it to the repository instructions yourself; issues are filed for GitHub projects only.' : undefined} />)}
     {feedback('Suggested changes')}</Section></DrawerTopic>
-    <DrawerTopic title="Shared lessons" detail={view.officeProposals.length ? view.officeProposals.length+" to review" : view.officeLessons.length}><Section data-lessons-office>
+    <DrawerTopic title="Shared lessons" detail={view.officeProposals.length ? <Tag tone="waiting">{view.officeProposals.length} to review for promotion</Tag> : view.officeLessons.length}><Section data-lessons-office>
       <SectionTitle tabIndex={-1} className="mb-2">Office-wide lessons <Count>{view.officeLessons.length}</Count></SectionTitle>
-      <p className={cx(mutedCopy, 'mb-2')}>Shared by every project. {harper} proposes one when a project learns a lesson another project already holds, or from the weekly roll-up; nothing becomes office-wide until you accept it.</p>
+      <p className={cx(mutedCopy, 'mb-2')}>Accepted lessons are shared by every project. Promotion proposals shown here come from {project}. {harper} proposes one when a project learns a lesson another project already holds, or from the weekly roll-up; nothing becomes office-wide until you accept it.</p>
       {view.officeProposals.map(proposal => <Card as="article" key={proposal.id}>
         <div className="flex flex-wrap items-center gap-1.5"><Tag>proposed</Tag><Tag>{proposal.kind}</Tag><span className={cx(eyebrow, 'text-9')}>from {proposal.projectId}</span></div>
         <LessonShape lesson={proposal} />

@@ -7,6 +7,7 @@ import { currentAssignment } from '../../workers/assignment-context';
 import { assertMetadataBinding, metadataAppliesToHead } from './metadata-context';
 import { metadataProvider, metadataOwnership } from './metadata-provider';
 import { savedMetadataAssessment } from './metadata-assessment';
+import { savedMetadataReview } from './metadata-review-proof';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
 import type { StageResult, TicketJob } from '../../../src/shared';
 
@@ -64,12 +65,11 @@ async function currentMetadata(delivery: GitHubDelivery, job: TicketJob): Promis
 export async function requireMetadataReview(delivery: GitHubDelivery, job: TicketJob): Promise<void> {
     if (!metadataAppliesToHead(delivery.store, job)) return;
     assertMetadataBinding(delivery, job);
-    const r = job.prMetadataRepair!, proof = r.review, index = r.reviewedAfterStep;
-    if (r.phase !== 'done' || !proof || index === undefined || r.publishedAfterStep === undefined || index < r.publishedAfterStep)
+    const r = job.prMetadataRepair!, proof = savedMetadataReview(job, r);
+    if (!proof)
         throw new Error('Fresh independent metadata readiness remains required');
-    const step = job.steps[index], worker = delivery.store.state.workLog?.find(w => w.id === proof.workerId);
-    if (step?.stage !== 'lead-pr' || step.workerId !== proof.workerId || step.nativeResultSha256 !== proof.resultSha256 ||
-        !worker || worker.role !== 'lead' || worker.stage !== 'github-lead-pr' || worker.requestId !== job.id || worker.claimId !== proof.claimId ||
+    const worker = delivery.store.state.workLog?.find(w => w.id === proof.workerId);
+    if (!worker || worker.role !== 'lead' || worker.stage !== 'github-lead-pr' || worker.requestId !== job.id || worker.claimId !== proof.claimId ||
         !completedExecution(delivery.store, worker) || proof.resultPath !== resolve(delivery.store.dataRoot, 'sessions', worker.id, 'result.json'))
         throw new Error('Original completed fresh metadata review is unavailable');
     const file = artifact(delivery.store, proof.resultPath), native = JSON.parse(readFileSync(file.path, 'utf8'));

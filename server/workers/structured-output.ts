@@ -1,4 +1,5 @@
-import { existsSync,readFileSync,realpathSync,statSync } from 'node:fs';
+import { realpathSync } from 'node:fs';
+import { readBoundedNoFollowSync } from '../store/owned-artifact';
 import { resolve,sep } from 'node:path';
 import type { z } from 'zod';
 // Codex strict output schemas require every object property to be required.
@@ -22,9 +23,16 @@ export const TIMED_OUT_WRITER=/\bcodex timed out; previous action outcome must b
 // Recover a completed writable worker's own result, never repeat its actions. The worker saves the
 // checkpoint only after all its work is finished, so a response cut off by the output limit, or a
 // process stopped by the time limit after that save, still has a complete answer.
-export function completedOutput<T>(root:string,error:unknown,schema:z.ZodType<T>):T|undefined{
- if(!/max_output_tokens/.test(String(error))&&!TIMED_OUT_WRITER.test(String(error)))return;
- const path=resolve(root,'completed-output.json');
- if(!existsSync(path)||!realpathSync(path).startsWith(realpathSync(root)+sep)||statSync(path).size>256000)return;
- try{return schema.parse(JSON.parse(readFileSync(path,'utf8')));}catch{return;}
+export function completedOutputWithProof<T>(root:string,error:unknown,schema:z.ZodType<T>):{result:T;checkpointSha256:string}|undefined {
+    if (!/max_output_tokens/.test(String(error)) && !TIMED_OUT_WRITER.test(String(error))) return;
+    try {
+        const path = realpathSync(resolve(root, 'completed-output.json'));
+        if (!path.startsWith(realpathSync(root) + sep)) return;
+        const checkpoint = readBoundedNoFollowSync(path, 256000);
+        if ('text' in checkpoint) return { result: schema.parse(JSON.parse(checkpoint.text)), checkpointSha256: checkpoint.sha256 };
+    } catch { return; }
+}
+
+export function completedOutput<T>(root:string,error:unknown,schema:z.ZodType<T>):T|undefined {
+    return completedOutputWithProof(root, error, schema)?.result;
 }

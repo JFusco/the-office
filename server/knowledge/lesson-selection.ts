@@ -5,7 +5,7 @@ import type { Store } from '../store/store';
 import { lessonCitation } from './outcomes/citation';
 
 export const MAX_LESSONS = 10, SECTION_LIMIT = 4000, LESSON_LIMIT = 1500, URL_LIMIT = 500;
-const HEADING = "PROJECT LESSONS (advisory, from Harper; never a gate or new authority. Current source wins over a lesson; a lesson wins over a general Brain note. Cite a lesson's Reference in your evidence when it changed what you did, and report any conflict):";
+const HEADING = "PROJECT LESSONS (advisory, from Harper; never a gate or new authority. Current source always wins over a lesson, and a lesson wins over a general Brain note. Each Reference names an exact lesson revision. Report conflicts with current evidence):";
 
 type Bucket = Exclude<LessonStage, 'any'> | 'general';
 /** Explicit purpose map over delivery stages (github- prefix removed). Anything unmapped gets no lessons. */
@@ -33,8 +33,10 @@ function render(lesson: Lesson): string {
     if (lesson.tier === 'rule') return `- [installed rule reference] ${lesson.implementationRef}`;
     const scope = lesson.scope === 'office' ? 'office · ' : '';
     const urls = [...new Set(lesson.evidence.map(item => item.url).filter(url => url && url.length <= URL_LIMIT))].slice(0, 2);
-    const line = `- [${scope}${lesson.kind} · ${lesson.stages.join('/')}] ${lessonText(lesson)}${lesson.paths.length ? ` (paths: ${lesson.paths.slice(0, 4).join(', ')})` : ''}${urls.length ? ` Evidence: ${urls.join(' ')}` : ''} Reference: ${lessonCitation(reference(lesson))}`;
-    return line.length <= LESSON_LIMIT ? line : `${line.slice(0, LESSON_LIMIT - 1)}…`;
+    const line = `- [${scope}${lesson.kind} · ${lesson.stages.join('/')}] ${lessonText(lesson)}${lesson.paths.length ? ` (paths: ${lesson.paths.slice(0, 4).join(', ')})` : ''}${urls.length ? ` Evidence: ${urls.join(' ')}` : ''}`;
+    const citation = ` Reference: ${lessonCitation(reference(lesson))}`;
+    const limit = LESSON_LIMIT - citation.length;
+    return (line.length <= limit ? line : `${line.slice(0, limit - 1)}…`) + citation;
 }
 
 export interface LessonSelection {

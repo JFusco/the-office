@@ -57,7 +57,11 @@ test('a slow response for an earlier scope never replaces the selected one', asy
   const panel = page.getByRole('complementary', { name: 'Telemetry', exact: true });
   await panel.getByLabel('Telemetry scope').selectOption('cec');
   await page.getByRole('button',{name:/^Sync status/}).click();
-  await expect(panel.getByText('Est. cost is tracked in the Office; Jira sync is not enabled yet.')).toBeVisible();
+  const status = panel.getByRole('region', { name: 'Publication status', exact: true });
+  await expect(status).toHaveCSS('margin-top', '0px');
+  await expect(status).toHaveCSS('border-top-width', '0px');
+  await expect(status).toHaveCSS('padding-top', '0px');
+  await expect(status.getByText('Est. cost is tracked in the Office; Jira sync is not enabled yet.')).toBeVisible();
   releaseOffice();
   await page.getByRole('button',{name:/^Back to /}).click();
   await page.waitForTimeout(300);

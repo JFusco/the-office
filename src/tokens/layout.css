@@ -43,9 +43,11 @@
 
   /* Drawer (inspector) */
   --spacing-drawer: 390px;
+  --spacing-drawer-expanded: min(1280px, 100vw);
   --spacing-drawer-tablet: 355px;
   --spacing-drawer-wide: 430px;
   --spacing-drawer-head: 58px;
+  --spacing-drawer-list-gap: 12px;
 
   /* Floating panels and overlays */
   --spacing-popover: 315px;

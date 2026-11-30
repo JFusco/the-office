@@ -1,7 +1,6 @@
 import { RoomCamera } from './RoomCamera';
 import type { CameraBookmark } from './camera-bookmark';
 import type { RefObject } from 'react';
-import type { Feature } from '../contracts/features';
 import {itAgent} from '../health/it-agent';
 import { avatarHome, SPOTS, sceneHandoff, sceneNow } from './scene-motion';
 import { useAvatarMotion } from './useAvatarMotion';
@@ -17,7 +16,7 @@ import * as THREE from 'three';
 import { STAGE_LABELS, STAGE_ROLE, STAGES, ROLE_NAMES, type Agent, type OfficeSnapshot, type Role } from '../shared';
 import { sceneColors } from '../tokens/scene-colors';
 import { StatusDot, cx, interactiveScene } from '../ui';
-export type Selection={kind:'features';id?:string;sourceGoalId?:string;sourceTicket?:string;initialFeature?:Feature}|{kind:'agent';id:Role}|{kind:'chat';ticket?:string;role?:Role}|{kind:'outbox';id?:string}|{kind:'mailbox'}|{kind:'health'}|{kind:'pm-queue'}|{kind:'azure'}|{kind:'ticket';id:string;page?:'evidence'}|{kind:'meeting'}|{kind:'goals'}|{kind:'cto-chat'}|{kind:'settings';page?:'project'}|{kind:'people'}|{kind:'telemetry'}|null;
+export type Selection={kind:'features';id?:string}|{kind:'agent';id:Role}|{kind:'chat';ticket?:string;role?:Role}|{kind:'outbox';id?:string}|{kind:'mailbox'}|{kind:'health'}|{kind:'pm-queue'}|{kind:'azure'}|{kind:'ticket';id:string;page?:'evidence'}|{kind:'meeting'}|{kind:'goals'}|{kind:'cto-chat'}|{kind:'settings';page?:'project'}|{kind:'people'}|{kind:'telemetry'}|null;
 const Party=createContext(false);
 type Vec=[number,number,number];
 type SceneAgent=Agent;
@@ -305,17 +304,18 @@ function ElevatorStage({floor,reduced,travelling,revealed,children}:{floor:Floor
 }
 function CTORoom({snapshot,onSelect,reduced,pmName}:{snapshot:OfficeSnapshot;onSelect:(s:Selection)=>void;reduced:boolean;pmName:string}) {
   const c=sceneColors(),goals=(snapshot.ctoGoals||snapshot.goals||[]).filter(g=>g.status!=='done').sort((a,b)=>a.priority-b.priority).slice(0,6),agent=snapshot.agents.find(a=>a.id==='cto');
+  const visit=()=>onSelect(agent?{kind:'agent',id:agent.id}:{kind:'cto-chat'});
   return <>
     <Box pos={[0,-.38,0]} size={[18.6,.65,13.8]} color={c.plinth}/><Box pos={[0,-.05,0]} size={[18.25,.16,13.5]} color={c.ctoFloor}/>
     {Array.from({length:25},(_,i)=><Box key={i} pos={[-8.7+i*.72,.035,0]} size={[.018,.007,13.15]} color={c.ctoFloorPlank}/>)}
     <Box pos={[0,1.22,-6.55]} size={[18.25,2.45,.18]} color={c.ctoWallBack}/><Box pos={[-9,1.22,0]} size={[.18,2.45,13.1]} color={c.ctoWallSide}/>
     <Box pos={[-4.4,.06,-1.6]} size={[6.4,.025,6]} color={c.ctoRug}/><Desk position={SPOTS.cto} active={agent?.activity==='working'} accent={c.teamCto} double/>
-    {agent?<Avatar agent={agent} snapshot={{...snapshot,lastHandoff:null}} reduced={reduced} onSelect={()=>onSelect({kind:'cto-chat'})}/>:null}
+    {agent?<Avatar agent={agent} snapshot={{...snapshot,lastHandoff:null}} reduced={reduced} onSelect={visit}/>:null}
     <group position={[4.5,0,-5.7]} onClick={e=>{e.stopPropagation();onSelect({kind:'goals'});}}><Box pos={[0,1.5,0]} size={[6,2.25,.2]} color={c.goalsFrame}/><Box pos={[0,1.5,.12]} size={[5.75,2,.02]} color={c.goalsBoard}/>{goals.map((g,i)=><group key={g.id} position={[-1.8+(i%3)*1.8,1.95-Math.floor(i/3)*.85,.17]}><Box size={[1.45,.65,.03]} color={['',c.goalFirst,c.goalNext,c.goalLater,c.goalSomeday][g.priority]}/></group>)}<Html center position={[0,3,0]} zIndexRange={[10,0]}><button type="button" data-scene-label="mail" className={cx(mailLabel,'border-mail-label-line')} onClick={()=>onSelect({kind:'goals'})}><span className="mb-0.5 block text-6 tracking-caps-lg">PROJECT GOALS</span>{' '}<strong className="text-9 font-heading">{goals.length?`${(snapshot.ctoGoals||snapshot.goals||[]).filter(g=>g.status!=='done').length} goals & ideas`:'Add your first idea'} <span aria-hidden>↗</span></strong></button></Html></group>
     <group position={[4.5,0,2.8]}><Box pos={[0,.5,0]} size={[4.2,.8,1.2]} color={c.ideasSofa}/><Box pos={[0,1,-.45]} size={[4.2,.8,.25]} color={c.ideasSofa}/>{[-2,2].map(x=><Box key={x} pos={[x,.8,0]} size={[.3,.55,1.2]} color={c.ideasSofa}/>)}<Box pos={[0,.55,1.8]} size={[2.4,.15,1.2]} color={c.ideasTable}/><Box pos={[-.3,.65,1.8]} size={[.55,.04,.4]} color={c.ideasPaper}/></group>
     <group position={[-7.9,0,-5.6]}><Box pos={[0,1,0]} size={[1.5,2,.5]} color={c.bookcase}/>{[0,1,2,3].map(i=><group key={i}><Box pos={[0,.35+i*.43,.25]} size={[1.4,.05,.5]} color={c.bookcaseShelf}/>{[0,1,2,3].map(j=><Box key={j} pos={[-.5+j*.3,.58+i*.43,.15]} size={[.15,.37,.3]} color={[c.ctoBookSage,c.ctoBookTan,c.ctoBookSky,c.ctoBookMauve][(j+i)%4]}/>)}</group>)}</group>
     <Pot position={[-8,0,4.9]} scale={1.5}/><Pot position={[8.2,0,-.5]} scale={1.5}/><Pot position={[.3,0,-5.5]} scale={1.1}/>
-    <RoomLabel position={[-4.5,.2,1.9]} name="CTO OFFICE" sub="Technology & direction" swatch="cto" onClick={()=>onSelect({kind:'cto-chat'})}/>
+    <RoomLabel position={[-4.5,.2,1.9]} name="CTO OFFICE" sub="Technology & direction" swatch="cto" onClick={visit}/>
     <RoomLabel position={[4.5,.2,5.5]} name="IDEAS & POSSIBILITIES" sub="Dream a little bigger" swatch="ideas" onClick={()=>onSelect({kind:'goals'})}/>
     <RoomLabel position={[-4.7,.2,4.7]} name="DELIVERY REPORTS" sub={`${(snapshot.leadershipReports||[]).length} reports from ${pmName}`} swatch="reports" onClick={()=>onSelect({kind:'goals'})}/>
   </>;
@@ -324,7 +324,9 @@ export default function OfficeScene({snapshot,names=ROLE_NAMES,onSelect,reduced,
   const moving=!reduced&&(party||snapshot.agents.some(a=>a.activity==='working'));
   const pmName=snapshot.agents.find(a=>a.id==='pm')?.name||names.pm;
   const c=sceneColors();
-  return <Party.Provider value={party}><Canvas frameloop={moving?'always':'demand'} orthographic camera={{position:[18,18,22],zoom:45,near:.1,far:150}} shadows={quality==='high'} dpr={quality==='high'?[1,1.3]:[1,1]} gl={{antialias:quality==='high',alpha:true,powerPreference:'high-performance'}} onPointerMissed={()=>onSelect(null)}>
+  // DOM controls overlay the canvas and handle their own clicks.
+  const dismissOnCanvas=(event:MouseEvent)=>{if(event.target instanceof HTMLCanvasElement)onSelect(null);};
+  return <Party.Provider value={party}><Canvas frameloop={moving?'always':'demand'} orthographic camera={{position:[18,18,22],zoom:45,near:.1,far:150}} shadows={quality==='high'} dpr={quality==='high'?[1,1.3]:[1,1]} gl={{antialias:quality==='high',alpha:true,powerPreference:'high-performance'}} onPointerMissed={dismissOnCanvas}>
     <color attach="background" args={[c.backdrop]}/><fog attach="fog" args={[c.backdrop,55,110]}/>
     <ambientLight intensity={1.15}/><hemisphereLight args={[c.hemisphereSky,c.hemisphereGround,1.7]}/>
     <directionalLight position={[-8,18,7]} intensity={2.8} castShadow={quality==='high'} shadow-mapSize={[1024,1024]} shadow-camera-left={-16} shadow-camera-right={16} shadow-camera-top={16} shadow-camera-bottom={-16} shadow-bias={-.001}/>

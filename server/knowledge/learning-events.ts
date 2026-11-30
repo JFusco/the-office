@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { LearningOpportunity, LearningSubject } from '../../src/contracts/knowledge';
 import type { Store } from '../store/store';
+import type { WorkerKnowledgeResult } from './outcomes/worker-result';
 import { recordAcceptedKnowledge } from './outcomes/accepted';
 
 export const learningDigest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -27,12 +28,12 @@ export function recordLearningOpportunity(store: Store, event: LearningOpportuni
 }
 /** Snapshot accepted content now; later source pruning cannot turn an unaccepted file into evidence.
  * Only real phase or terminal boundaries dispatch at once; other events wait for 30 quiet minutes. */
-export function captureLearning(store: Store, subject: LearningSubject, key: string, stage: string, identity: string, result: unknown, summary: string, origin: 'work' | 'harper' = 'work', phaseBoundary = false): void {
+export function captureLearning(store: Store, subject: LearningSubject, key: string, stage: string, identity: string, result: unknown, summary: string, origin: 'work' | 'harper' = 'work', phaseBoundary = false, workerKnowledge?: WorkerKnowledgeResult): void {
     const keyNumber = key.replace(/^GH-/, '');
     if (store.state.coordination?.jobs?.some(job => job.id === subject.id && job.improvementId) || store.state.tickets.some(ticket => ticket.runId === subject.id && ticket.improvementId)) origin = 'harper';
     if (store.state.knowledge?.improvements?.some(item => item.providerId && [key, keyNumber].includes(item.providerId))) origin = 'harper';
     const digest = learningDigest(result), id = `${subject.kind}:${subject.id}:${stage}:${identity}:${digest}`;
-    if(origin==='work')recordAcceptedKnowledge(store,subject,stage,id,result);
+    if(origin==='work')recordAcceptedKnowledge(store, subject, stage, id, result, workerKnowledge);
     const text = JSON.stringify(result);
     const evidence: LearningOpportunity['evidence'] = [{ kind: 'learning', ref: id, url: '', detail: text.length > 1500 ? text.slice(0, 1450) + '\n[Accepted result excerpt; remainder omitted]' : text }];
     recordLearningOpportunity(store, { id, subject, key, stage, digest, at: store.clock.now().toISOString(), disposition: 'accepted', origin, phaseBoundary, summary: summary.slice(0, 1500), evidence });

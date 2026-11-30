@@ -211,6 +211,7 @@ export interface TicketJob {
     featureFloor?: { review: 'focused' | 'full'; validation?: WorkApproach['validation']; checks?: string[] };
     ciRepairs?: import('./contracts/ci-repair').CIRepair[];
     prMetadataRepair?: import('./contracts/pr-metadata').PRMetadataRepair;
+    prMetadataRepairHistory?: import('./contracts/pr-metadata').PRMetadataRepair[];
     stoppedBaseUpdate?: import('./contracts/stopped-base-update').StoppedBaseUpdate;
     adoptedRepairCheckout?: import('./contracts/ci-repair').RepairCheckout;
     initialDraftConflict?: Readonly<{ originalWorkId: string; head: string; pr: number; proofPath: string; proofSha256: string }>;
@@ -331,7 +332,7 @@ export interface TicketJob {
     /** The last time a stop after an accepted conflict assessment was queued again, once per running revision (`server/delivery/recovery/undispatched-assessment.ts`). */
     assessmentRedispatch?: { revision: string; step: number; at: string; dispatchedAt?: string };
     /** Set when the QA gate refused a passing QA result: the step that holds it and the human inputs QA ran on. */
-    qaGateRefusal?: { step: number; inputSha256: string; at: string };
+    qaGateRefusal?: { step: number; inputSha256: string; at: string; workerKnowledge?: import('./contracts/knowledge-outcomes').WorkerKnowledgeLink };
     /** The last time a QA result the gate refused and now accepts was queued again, once per running revision (`server/delivery/recovery/refused-qa-result.ts`). */
     qaReaccept?: { revision: string; step: number; at: string; usedAt?: string; declined?: string };
     lastPRFingerprint?: string;
@@ -793,6 +794,7 @@ export interface DeliveryRepairCycle {
     publishedHead?: string;
 }
 export interface StageResult {
+    knowledgeCitations?: import('./contracts/knowledge-outcomes').KnowledgeCitation[];
     qa?: import('./contracts/qa').OfficeQAReport | null;
     resolution?: DeliveryResolution | null;
     prerequisites?: Prerequisite[] | null;

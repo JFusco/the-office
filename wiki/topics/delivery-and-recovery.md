@@ -18,6 +18,8 @@ An opted-in project (CMS by default) [refuses to push a `[skip release]` commit 
 
 A stopped delivery records the original issue-card lane before moving it to Block. Its recovery restores that lane after checking for human moves. [Stopped delivery cards](../journal/2026-11-29-stopped-delivery-cards.md)
 
+A completed and verified PR metadata repair can be followed by a new handoff on a later head. The old binding and its Effect stay available, and a repeated stale description whose edit history lacks attribution uses the existing operator decision path. [Repeated PR metadata repairs](../journal/2026-11-29-repeat-pr-metadata-repairs.md)
+
 ## Evidence
 
 - [Office process](../../docs/office-process.md)

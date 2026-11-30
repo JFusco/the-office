@@ -1,8 +1,9 @@
+import { discoveryFeature } from './feature-fixture';
 import {test,expect,type APIRequestContext} from './fixture-test';
 import {setPreferences} from './support';
 import AxeBuilder from '@axe-core/playwright';
 async function seed(request:APIRequestContext,project='brain',title='Cross-project search',harness=false,questions=2){
- const response=await request.post('/api/features?project='+project,{data:{action:'create',title,intent:'Synthetic question flow'}});const feature=await response.json();
+ const feature=discoveryFeature(project,title,'Synthetic question flow');
  feature.rounds[0].questions=Array.from({length:questions},(_,i)=>({id:'q'+i,question:'Question '+(i+1)+' for '+title+'?',recommendation:'Editors',choices:['Editors','Everyone']}));
  if(harness){feature.rounds[0].author='harness';feature.rounds[0].options=[{id:'retry',label:'Retry once',tradeoff:'Keep previous attempt history.',action:'retry',target:'stage:discovery',preconditionsDigest:'fixture'},{id:'pause',label:'Pause',tradeoff:'Keep evidence.',action:'pause',target:'stage:discovery',preconditionsDigest:'fixture'}];}
  await request.post('/__fixture/snapshot?project='+project,{data:{features:[feature],featurePlanning:{assessment:true,progression:'automatic',policyDigest:'fixture'}}});return feature;
@@ -67,10 +68,11 @@ for(const viewport of [{width:1440,height:1000},{width:390,height:844}])test(`th
  expect(await control.evaluate(el=>{const r=el.getBoundingClientRect();return [...document.querySelectorAll('[data-inspector] :is(a[href],button,input,select,textarea,summary)')].map(c=>c.getBoundingClientRect()).filter(o=>o.width>0&&o.height>0&&Math.min(r.right,o.right)-Math.max(r.left,o.left)>0.5&&Math.min(r.bottom,o.bottom)-Math.max(r.top,o.top)>0.5).length;})).toBe(0);
 });
 test('an inline round arriving in the Features drawer keeps typing focus; Next moves focus to the next question',async({page,request})=>{
- const feature=await(await request.post('/api/features?project=cec',{data:{action:'create',title:'Focus continuity',intent:'Synthetic inline round'}})).json();
+ const feature=discoveryFeature('cec','Focus continuity','Synthetic inline round');
  feature.rounds[0].answers={audience:'Editors'};await request.post('/__fixture/snapshot?project=cec',{data:{features:[feature]}});
  await page.goto('/');await page.getByRole('button',{name:'Features',exact:true}).click();
  const drawer=page.getByRole('complementary',{name:'Features',exact:true});await drawer.getByRole('button',{name:/Focus continuity/}).click();
+ await drawer.getByRole('button',{name:'Conversation',exact:true}).click();
  const revision=drawer.getByLabel('Correct or add a decision');await revision.fill('Still typing');await expect(revision).toBeFocused();
  feature.rounds.push({id:'second',revision:feature.revision,createdAt:new Date().toISOString(),answers:{},questions:[1,2].map(i=>({id:'q'+i,question:'Inline question '+i+'?',recommendation:'Editors',choices:['Editors','Everyone']}))});
  await request.post('/__fixture/snapshot?project=cec',{data:{features:[feature]}});

@@ -290,7 +290,8 @@ export class GitHubDelivery {
             const candidateAtStart = JSON.stringify({ id: job.id, stage: job.stage, head: job.head, branch: job.branch, worktree: job.worktree });
             const expectedHead = job.head;
             const writerCheckout = await observeWriterCheckout(this, job);
-            const harnessResult = await savedQAResult(this, job) ?? await runHarnessStage(this, job, root, readyChecks);
+            const reacceptedQA = await savedQAResult(this, job);
+            const harnessResult = reacceptedQA ?? await runHarnessStage(this, job, root, readyChecks);
             if (!harnessResult) { assertNoModelFallback(job); assertDeliveryMayMutate(this.store, this.jobs, job, expectedHead); }
             const correction = harnessResult ? undefined : await runMarkerCorrection(this, job, { store: this.store, root, inputSha256, beforeWorkers,
                 task: text => deliveryTask({ store: this.store, project, job, root, issue, instructions: text, policyInstruction, discoveryNote, technicalPhase, recoveredFindingIds }) });
@@ -303,7 +304,7 @@ export class GitHubDelivery {
                 throw new Error('Delivery authority changed after execution; result retained for reconciliation', { cause: error });
             }
             await acceptStageResult.call(this, { officeQA: job.stage === 'validate' && job.qaProtocol === 'office-v1' && !harnessResult, job, result, project, root, issue, role, continuation, reviewStart, inputSha256, beforeWorkers, candidateAtStart, technicalPhase,
-                writerCheckout, markerCorrection: correction?.acceptance });
+                writerCheckout, markerCorrection: correction?.acceptance, recoveredKnowledge: reacceptedQA ? job.qaGateRefusal?.workerKnowledge : undefined });
             retireRefusedQA(job);
         }
         catch (error) {

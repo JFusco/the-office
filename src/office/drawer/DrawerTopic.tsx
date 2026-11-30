@@ -2,10 +2,10 @@ import { createContext, useContext, useLayoutEffect, useRef, useId, useState, ty
 import { createPortal } from 'react-dom';
 import { motion } from 'motion/react';
 import { ChevronRight } from '../../ui/icons';
-import { interactive } from '../../ui';
-import { drawerPageMotion } from '../../tokens/motion';
+import { cx, interactive } from '../../ui';
+import { drawerSlide } from '../../tokens/motion';
 import type { createConversationDrafts } from '../../conversations/Conversation';
-import type { DrawerEntry, DrawerPath } from './navigation';
+import { drawerPageState, type DrawerEntry, type DrawerPath } from './navigation';
 
 export const DrawerNavigation = createContext<{
   drafts: ReturnType<typeof createConversationDrafts>;
@@ -79,9 +79,7 @@ export function DrawerPage({
   fill?: boolean;
 }) {
   const nav = useContext(DrawerNavigation)!;
-  const current = nav.path.entries.at(-1)!.id === id;
-  const behind = nav.path.entries.some((entry) => entry.id === id);
-  const visible = current || (!nav.reduced && nav.path.previous === id);
+  const { current, behind, visible, foreground } = drawerPageState(nav.path, id, nav.reduced);
   const scroll = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (current && !nav.path.returning && scroll.current) scroll.current.scrollTop = 0;
@@ -92,22 +90,24 @@ export function DrawerPage({
       ref={scroll}
       data-drawer-page={id}
       data-inspector-scroll={current || undefined}
-      initial={depth && !nav.reduced ? { x: '100%' } : false}
-      animate={{ x: current || nav.reduced ? '0%' : behind ? '-20%' : '100%' }}
-      transition={drawerPageMotion(nav.reduced)}
+      {...drawerSlide({depth, current, behind, reduced: nav.reduced})}
       inert={!current}
       aria-hidden={!current}
-      className={
-        'absolute inset-0 [&>section:first-child]:mt-0 [&>section:first-child]:border-t-0 [&>section:first-child]:pt-0 overflow-x-hidden overflow-y-auto overscroll-contain bg-paper p-panel-padding wrap-anywhere scrollbar-thin scrollbar-thumb-scrollbar max-compact:p-card-padding' +
-        (fill ? ' flex flex-col' : '') +
-        (visible ? ' visible' : ' invisible') +
-        ((current && !nav.path.returning) || (!current && nav.path.returning && visible) ? ' z-10' : ' z-0')
-      }
+      className={cx(
+        'absolute inset-0 overflow-x-hidden overflow-y-auto overscroll-contain bg-paper p-panel-padding wrap-anywhere scrollbar-thin scrollbar-thumb-scrollbar max-compact:p-card-padding',
+        fill && 'flex flex-col',
+        visible ? 'visible' : 'invisible',
+        foreground ? 'z-10' : 'z-0',
+      )}
     >
       {children}
     </motion.div>,
     nav.viewport,
   );
+}
+
+export function DrawerRows({ children }: { children: ReactNode }) {
+  return <div className="my-drawer-list-gap empty:hidden">{children}</div>;
 }
 
 export function DrawerRow({title, detail, onOpen, onBlur, disabled, ref}: {

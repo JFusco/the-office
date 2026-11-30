@@ -256,7 +256,13 @@ test('one CEC claim attributes its queue wait once across transition and stage w
     s.clock = clock;
     Object.assign(t, { stage: 'understand', pilot: true, runId: crypto.randomUUID() });
     const result: StageResult = { resolution: null, outcome: 'passed', summary: 'Synthetic understanding', prerequisites: null, approach: { plan: 'none', review: 'none', validation: 'developer-checks', checks: ['Fixture check'], reason: 'Synthetic bounded fixture' }, commit: '', evidence: [], findings: [], receipts: [], previewUrl: '', worktree: '', branch: '', prId: 0, qaRunDir: '', paidRuns: 0, blocker: '' };
-    engine.agents = new Agents(s, async () => JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: JSON.stringify({ ...result, receipts: s.state.workLog!.at(-1)!.stage === 'transition' ? [{ id: 'transition', action: 'jira-transition', target: t.key, verified: true, uncertain: false, detail: 'Synthetic transition read-back' }] : [] }) } }));
+    engine.agents = new Agents(s, async () => {
+        const transition = s.state.workLog!.at(-1)!.stage === 'transition';
+        const reply = transition
+            ? { ...result, receipts: [{ id: 'transition', action: 'jira-transition', target: t.key, verified: true, uncertain: false, detail: 'Synthetic transition read-back' }] }
+            : { ...result, knowledgeCitations: [] };
+        return JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: JSON.stringify(reply) } });
+    });
     const capacity = officeCapacity(), scheduler = new Scheduler(capacity, clock);
     const work = { store: s, work: { projectId: s.project.id, kind: 'delivery' as const, id: `ticket:${t.key}` }, stage: t.stage, rank: 3, enqueuedAt: '2026-10-29T13:00:00Z', eligibility: { state: 'runnable' as const, reason: 'Fixture', owner: 'Morgan', nextCheckAt: null }, identity: () => t.stage, execute: () => engine.run(t.key) };
     capacity.lane = 'occupied';

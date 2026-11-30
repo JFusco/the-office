@@ -10,6 +10,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, resolve, sep } from 'node:path';
 import { createFixtureState, type FixtureState } from './fixtures/office-data';
 import { telemetryReport } from '../../src/telemetry/report';
+import { sanitizeObject } from '../../server/office/security';
 
 const arg=(name:string,fallback:string)=>{const i=process.argv.indexOf(`--${name}`);return i>0?process.argv[i+1]:fallback;};
 const port=Number(arg('port',process.env.OFFICE_FIXTURE_PORT||'4460')),dist=resolve(arg('dist',process.env.OFFICE_FIXTURE_DIST||'dist'));
@@ -21,7 +22,7 @@ const streams=new Map<string,Set<ServerResponse>>();
 const types:Record<string,string>={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.json':'application/json'};
 const json=(res:ServerResponse,body:unknown,status=200)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(body));};
 let sequence=0;
-const snapshot=(project:string)=>{const s=state.snapshots[project];if(s){s.serverTime=new Date().toISOString();s.serviceInstanceId='fixture-service';s.snapshotSequence=++sequence;s.preferences={...state.preferences};s.featureQuestions=fixtureQuestions(Object.values(state.snapshots));}return s;};
+const snapshot=(project:string)=>{const s=state.snapshots[project];if(s){s.serverTime=new Date().toISOString();s.serviceInstanceId='fixture-service';s.snapshotSequence=++sequence;s.preferences={...state.preferences};s.featureQuestions=fixtureQuestions(Object.values(state.snapshots));}return s && {...s,features:s.features && sanitizeObject(s.features)};};
 const WRITABLE=['quality','reducedMotion','keyboardShortcuts','deliveryToasts','coffeeBreaks','soundVolume','hoverSound','settingSounds','floorSound'];
 // Merge writable preference fields; returns false for an unknown or empty patch, like the real route's 400.
 const mergePreferences=(patch:Record<string,unknown>)=>{const keys=Object.keys(patch||{});if(!keys.length||keys.some(k=>!WRITABLE.includes(k)))return false;state.preferences={...state.preferences,...patch,revision:state.preferences.revision+1};for(const project of streams.keys())push(project);return true;};
@@ -56,6 +57,9 @@ createServer(async(req,res)=>{
     if(req.method==='POST'){
       const data=await body(req) as Record<string,any>;writes.push({at:new Date().toISOString(),method:'POST',path:`${url.pathname}${url.search}`,body:data});
       const s=state.snapshots[project];if(!s)return json(res,{error:'Unknown project'},409);
+      if (url.pathname === '/api/features' || url.pathname === '/api/features/assess') {
+        return json(res, { error: 'Method not allowed on this feature route' }, 405);
+      }
       if(url.pathname.startsWith('/api/features')){try{const result=featureFixture(s,url.pathname,data);for(const selected of streams.keys())push(selected);return json(res,result);}catch(error){return json(res,{error:String(error),code:(error as {code?:string}).code},409);}}
       if(url.pathname==='/api/commands'){
         const c=s.coordination!;

@@ -113,7 +113,7 @@ test('cancelling a drawer swap with Escape returns focus to the original trigger
 
 async function sampleSlide(trigger: Locator) {
   const capture = await trigger.evaluateHandle(button => ({
-    samples: new Promise<{ incoming: number[]; outgoing: number[]; paired: boolean; stationary: boolean; inert: boolean }>(resolve => {
+    samples: new Promise<{ incoming: number[]; outgoing: number[]; paired: boolean; headingPaired: boolean; stationary: boolean; inert: boolean }>(resolve => {
       button.addEventListener('click', () => {
         const shell = button.closest('[data-inspector]')!;
         const leaving = shell.querySelector<HTMLElement>('[data-inspector-scroll]')!;
@@ -122,43 +122,62 @@ async function sampleSlide(trigger: Locator) {
           const { x, y, width, height } = element.getBoundingClientRect();
           return `${x} ${y} ${width} ${height}`;
         };
-        const frame = bounds(shell), scene = bounds(canvas);
+        const close = shell.querySelector('[aria-label="Close details"]')!;
+        const frame = bounds(shell), scene = bounds(canvas), closeFrame = bounds(close);
+        const closeBox = close.getBoundingClientRect();
+        const closeRailX = closeBox.left - 2, closeRailY = closeBox.top + closeBox.height / 2;
         const { x, width } = leaving.parentElement!.getBoundingClientRect();
         const start = performance.now();
         const incoming: number[] = [], outgoing: number[] = [];
-        let stationary = true, inert = true, paired = false;
+        let stationary = true, inert = true, paired = false, headingPaired = false;
+        const heading = (page: HTMLElement) => [...shell.querySelectorAll<HTMLElement>('[data-drawer-heading]')]
+          .find(element => element.dataset.drawerHeading === page.dataset.drawerPage);
         const slide = (element: Element) => element.getAnimations().find(animation =>
           (animation.effect as KeyframeEffect).getKeyframes().some(keyframe => 'transform' in keyframe));
         async function sample() {
           const entering = shell.querySelector<HTMLElement>('[data-inspector-scroll]');
           const from = slide(leaving), to = entering && slide(entering);
-          if (entering && entering !== leaving && from && to) {
-            // Motion uses native transforms. Seek the two real animations together
+          const oldHeading = heading(leaving), newHeading = entering && heading(entering);
+          const fromHeading = oldHeading && slide(oldHeading), toHeading = newHeading && slide(newHeading);
+          if (entering && entering !== leaving && from && to && oldHeading && newHeading && fromHeading && toHeading) {
+            // Motion uses native transforms. Seek the header and body animations together
             // before the outgoing page unmounts, even on a busy test machine.
-            await Promise.all([from.ready, to.ready]);
+            const animations = [from, to, fromHeading, toHeading];
+            await Promise.all(animations.map(animation => animation.ready));
             const fromStart = Number(from.startTime), toStart = Number(to.startTime);
             const firstStart = Math.min(fromStart, toStart);
             const sameTiming = Math.abs(fromStart - toStart) < 20 &&
               from.effect?.getTiming().duration === to.effect?.getTiming().duration;
-            from.pause(); to.pause();
+            const starts = animations.map(animation => Number(animation.startTime));
+            const sameHeadingTiming = starts.every(start => Math.abs(start - firstStart) < 24) &&
+              animations.every(animation => animation.effect?.getTiming().duration === from.effect?.getTiming().duration);
+            animations.forEach(animation => animation.pause());
             for (const elapsed of [0, 70, 140, 210, 280]) {
               from.currentTime = firstStart + elapsed - fromStart;
               to.currentTime = firstStart + elapsed - toStart;
+              fromHeading.currentTime = from.currentTime;
+              toHeading.currentTime = to.currentTime;
               await new Promise(requestAnimationFrame);
               const oldPage = (leaving.getBoundingClientRect().x - x) / width;
               const newPage = (entering.getBoundingClientRect().x - x) / width;
               outgoing.push(oldPage);
               incoming.push(newPage);
               paired ||= sameTiming && Math.abs(oldPage) > .01 && Math.abs(newPage) > .01;
-              stationary &&= bounds(shell) === frame && bounds(canvas) === scene;
-              inert &&= leaving.inert && !entering.inert;
+              const headingX = (element: HTMLElement) => element.getBoundingClientRect().x - element.parentElement!.getBoundingClientRect().x;
+              headingPaired ||= sameHeadingTiming && Math.abs(newPage) > .01 &&
+                Math.abs(headingX(oldHeading) / width - oldPage) < .015 &&
+                Math.abs(headingX(newHeading) / width - newPage) < .015;
+              const clearCloseRail = !document.elementsFromPoint(closeRailX, closeRailY)
+                .some(element => element.hasAttribute('data-drawer-heading'));
+              stationary &&= bounds(shell) === frame && bounds(canvas) === scene && bounds(close) === closeFrame && clearCloseRail;
+              inert &&= leaving.inert && !entering.inert && oldHeading.inert && !newHeading.inert;
             }
-            from.play(); to.play();
+            animations.forEach(animation => animation.play());
           } else if (performance.now() - start < 420) {
             requestAnimationFrame(sample);
             return;
           }
-          resolve({incoming, outgoing, paired, stationary, inert});
+          resolve({incoming, outgoing, paired, headingPaired, stationary, inert});
         }
         requestAnimationFrame(sample);
       }, {once:true});
@@ -187,7 +206,7 @@ for (const width of [390,1440]) {
     if (width === 390) await drawer.screenshot({path:screenshotPath('mailbox-navigation-phone.png')});
     // Tapping a button in Safari can leave focus on the previous control.
     const forward = await sampleSlide(first);
-    expect(forward).toMatchObject({stationary:true,inert:true,paired:true});
+    expect(forward).toMatchObject({stationary:true,inert:true,paired:true,headingPaired:true});
     expect(Math.min(...forward.outgoing)).toBeCloseTo(-.2, 1);
     expect(forward.incoming[0]).toBeGreaterThan(.2);
     expect(forward.incoming.at(-1)).toBeCloseTo(0, 1);
@@ -202,7 +221,7 @@ for (const width of [390,1440]) {
     expect(await active.evaluate(el=>el.scrollTop)).toBe(offset);
     await expect.poll(() => active.evaluate(el => el.getBoundingClientRect().x - el.parentElement!.getBoundingClientRect().x)).toBeCloseTo(0, 0);
     const reverse = await sampleSlide(drawer.getByRole('button',{name:'Back to PM mailbox'}));
-    expect(reverse).toMatchObject({stationary:true,inert:true,paired:true});
+    expect(reverse).toMatchObject({stationary:true,inert:true,paired:true,headingPaired:true});
     expect(Math.min(...reverse.incoming)).toBeCloseTo(-.2, 1);
     expect(reverse.incoming.at(-1)).toBeCloseTo(0, 1);
     expect(Math.max(...reverse.outgoing)).toBeGreaterThan(.2);
@@ -220,9 +239,10 @@ for (const width of [390,1440]) {
     await expect(drawer.getByRole('heading',{name:'Evidence',exact:true}).first()).toBeFocused();
     await drawer.getByRole('button',{name:/^Back to CEC-/}).evaluate(async button => {
       const back = button as HTMLButtonElement;
+      const drawer = back.closest('[data-inspector]')!;
       back.click();
       await new Promise(requestAnimationFrame);
-      back.click();
+      drawer.querySelector<HTMLButtonElement>('[data-drawer-heading]:not([inert]) button')!.click();
     });
     await expect(first).toBeFocused();
     await expect(backToMailbox).toHaveCount(0);
@@ -374,7 +394,7 @@ for (const [topic, empty] of [
     await page.getByRole('button',{name:/^Open PM mailbox,/}).click();
     const row = page.getByRole('button',{name:topic + ' 1',exact:true});
     await row.click();
-    const heading = page.locator('[data-inspector] > div > h2').filter({hasText:topic});
+    const heading = page.locator('[data-drawer-heading]:not([inert])').getByRole('heading', {name:topic, exact:true});
     await expect(heading).toBeFocused();
     if (topic === 'Already with the team') {
       for (const ticket of snapshot.tickets) ticket.stage = 'mailbox';
