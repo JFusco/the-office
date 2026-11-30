@@ -39,6 +39,7 @@ function fixture(route:WriterRoute, fault='') {
             if(args.includes('--show-toplevel'))return job.worktree;
             if(args.includes('HEAD'))return job.head;
             if(args[0]==='branch')return job.branch;
+            if(args.includes('--porcelain=v2'))return '# branch.oid '+ (fault==='late checkout'?'0'.repeat(40):job.head)+'\n# branch.head '+job.branch;
             if(args[0]==='status')return '';
             throw new Error('Unexpected injected git read');
         }
@@ -54,7 +55,8 @@ function fixture(route:WriterRoute, fault='') {
         output=args[args.indexOf('--add-dir')+1];
         expect(args.filter(v=>v==='--add-dir')).toHaveLength(1);
         expect(output).toBe(resolve(opts.artifactsRoot,'writer-checks-'+f.store.state.workLog!.at(-1)!.id));
-        expect(o?.input).toContain(output);
+        expect(o?.input).toContain('save their full output under '+output+'.');
+        expect(o?.input).not.toContain('save their full output under '+opts.artifactsRoot+'.');
         path=resolve(output,'checks.txt');
         if(fault==='hard link')linkSync(previous,path);else writeFileSync(path,'exact output');
         const schema=JSON.parse(readFileSync(args[args.indexOf('--output-schema')+1],'utf8'));
@@ -63,7 +65,7 @@ function fixture(route:WriterRoute, fault='') {
     });
     const remote=(sha=route.acceptedHead)=>({number:route.pr,state:'open',head:{sha,ref:job.branch,repo:{full_name:route.repository}}});
     vi.spyOn(f.delivery,'verifyPR').mockResolvedValue(remote());
-    const run=()=>agents.run('developer','fixture',ResultSchema,opts);
+    const run=()=>agents.run('developer', 'Run the repository checks and save their full output under '+opts.artifactsRoot+'.',ResultSchema,opts);
     return {...f,route,job,run,remote,previous,models:()=>models,path:()=>path};
 }
 test.each([access33,access23])('$ticket reopens with the exact ordinary PR, prior attempts and sealed check hashes',async route=>{
@@ -84,6 +86,7 @@ test.each([access33,access23])('$ticket reopens with the exact ordinary PR, prio
     request.status='working';
     job.boardUpdates=[{head:job.head,stage:'update-base'} as never];
     const claim=store.claimWork({kind:'reconciliation',id:request.id,projectId:store.project.id},'fixture',request.action,'delivery')!;
+    await expect(readBoundRecovery(delivery,job,job.steps.at(-1)!)).rejects.toThrow('recovery must still own');
     const recovery=()=>withAssignment(claim,'delivery',()=>readBoundRecovery(delivery,job,job.steps.at(-1)!));
     await recovery();
     expect(job.writerRestarts).toEqual(prior);expect(job.repairRelease).toBeUndefined();
@@ -91,7 +94,7 @@ test.each([access33,access23])('$ticket reopens with the exact ordinary PR, prio
     writeFileSync(f.path(),'replaced');
     await expect(recovery()).rejects.toThrow('check output changed');
 });
-test.each(['wrong pr','wrong head','wrong episode','swap directory','prior file','hard link'])('ordinary bound writer refuses %s',async fault=>{
+test.each(['wrong pr','wrong head','wrong episode','late checkout','swap directory','prior file','hard link'])('ordinary bound writer refuses %s',async fault=>{
     const f=fixture(access23,fault);
     if(fault==='wrong pr')f.job.pr=access33.pr!;
     if(fault==='wrong head')f.job.head=access33.acceptedHead!;

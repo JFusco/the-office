@@ -68,6 +68,11 @@ export function boundWriter(store: Store, role: Role, opts: Options, profile: st
 
 export async function checkBoundWriter(store: Store, role: Role, opts: Options, profile: string, saved: BoundWriter, workerId: string, execute: typeof command) {
     await verifyRepairCandidate(store.project,{head:saved.head,branch:saved.branch,worktree:saved.cwd},execute);
-    if ((await execute('git',['rev-parse','--show-toplevel'],{cwd:saved.cwd,readOnly:true})).trim() !== saved.cwd ||
-        !isDeepStrictEqual(saved,boundWriter(store,role,opts,profile,workerId,false))) throw new Error('The bound delivery writer changed before dispatch');
+    const options = {cwd:saved.cwd,readOnly:true,timeout:10000};
+    if ((await execute('git',['rev-parse','--show-toplevel'],options)).trim() !== saved.cwd)
+        throw new Error('The bound writer checkout root changed');
+    // One final Git snapshot covers HEAD, branch and dirtiness after the earlier asynchronous identity reads.
+    const state = (await execute('git',['status','--porcelain=v2','--branch','--untracked-files=all'],options)).trimEnd().split('\n');
+    if (!state.includes('# branch.oid ' + saved.head) || !state.includes('# branch.head ' + saved.branch) ||
+        state.some(line => !line.startsWith('# ')) || !isDeepStrictEqual(saved,boundWriter(store,role,opts,profile,workerId,false))) throw new Error('The bound delivery writer changed before dispatch');
 }

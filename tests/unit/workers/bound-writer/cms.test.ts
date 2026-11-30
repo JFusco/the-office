@@ -78,3 +78,25 @@ test.each(['sibling link','preexisting file'])('CMS rejects %s in its check-outp
     expect(f.job.status).toBe('interrupted');expect(f.calls()).toBe(0);
     expect(f.store.getEffect(f.job.publishedTargets![0].input.push)?.status).toBe('verified');
 },90000);
+
+test('a failed CMS episode preserves partial checks after restart and the old packet cannot run it again',async()=>{
+    vi.stubEnv('TMPDIR',realpathSync(tmpdir()));
+    const f=await publishedFixture({issue:189,job:cms.job});f.advance('new-target.md');
+    const packet=f.packet(),push=structuredClone(f.store.getEffect(packet.push));
+    await f.admit(packet);LOCAL_BINDINGS.delivery={writerRoutes:[cms]};
+    let calls=0,path='';
+    f.engine.agents=new Agents(f.store,async(program,args,opts)=>{
+        if(program!=='codex')return f.execute(program,args,opts);
+        if(args[0]==='mcp')return '[]';
+        calls++;path=resolve(args[args.indexOf('--add-dir')+1],'partial.txt');
+        writeFileSync(path,'interrupted native work');throw new Error('synthetic provider stop');
+    });
+    await f.run();
+    expect(f.job.staleDraftRefresh?.failure).toBeTruthy();
+    expect(f.job.status).toBe('interrupted');expect(f.job.stage).toBe('draft');
+    await expect(f.admit(packet)).rejects.toThrow();
+    const reopened=f.reopen(),job=reopened.delivery.jobs.find(j=>j.id===cms.job)!;
+    expect(job.staleDraftRefresh?.failure).toBeTruthy();expect(job.publishedTargets).toHaveLength(1);
+    expect(readFileSync(path,'utf8')).toBe('interrupted native work');
+    expect(reopened.store.getEffect(packet.push)).toEqual(push);expect(calls).toBe(1);expect(f.calls()).toBe(0);
+},90000);

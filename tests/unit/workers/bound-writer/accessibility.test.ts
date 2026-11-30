@@ -49,6 +49,8 @@ test('original GH-34 claim selects Codex and retains the accepted checkout and b
         calls.push(args);expect(opts?.cwd).toBe(f.job.worktree);
         expect(opts?.terminateStragglers).toBe(true);
         expect(opts?.input).toContain('Do not launch nested providers');
+        expect(opts?.input).toContain('save their full output under '+args[args.indexOf('--add-dir')+1]+'.');
+        expect(opts?.input).not.toContain('save their full output under '+f.opts.artifactsRoot+'.');
         expect(args).toContain('--approve-for-me');expect(args.filter(a=>a==='--add-dir')).toHaveLength(1);
         expect(args[args.indexOf('--add-dir')+1]).toBe(resolve(f.opts.artifactsRoot,'writer-checks-'+f.store.state.workLog!.at(-1)!.id));
         expect(args[args.indexOf('--model')+1]).toBe(access.model);
@@ -56,7 +58,7 @@ test('original GH-34 claim selects Codex and retains the accepted checkout and b
             'features.plugins=false','features.hooks=false'])expect(args).toContain(flag);
         return nativeResult({ok:true},opts);
     };
-    const run=()=>new Agents(f.store,adapter).run('developer','isolated',z.object({ok:z.boolean()}).strict(),f.opts);
+    const run=()=>new Agents(f.store,adapter).run('developer','Run checks and save their full output under '+f.opts.artifactsRoot+'.',z.object({ok:z.boolean()}).strict(),f.opts);
     await claimedDelivery(f.store,f.job,async()=>{
         expect(await run()).toEqual({ok:true});
         await expect(run()).rejects.toThrow('already has an execution');

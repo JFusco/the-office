@@ -739,6 +739,11 @@ preserves prior attempts, salvage refs and verified effects.
 If the bound input changes, the provider refuses, or the process returns an
 incomplete turn, Office holds the assignment. A read-only release-marker
 correction and a returned prerequisite on GH-34 require their own disposition.
+A failed CMS writer leaves its episode and partial check output on the original
+job. The existing recovery owner reads back its state before any further
+disposition. A completed worker can still be verified from its original
+receipts after restart.
+
 The recorded request, native thread, completed result and available model
 observations provide distinct evidence. A later Sam review or removal of the
 configuration keeps the original worker's sealed proof. To withdraw the bindings,
