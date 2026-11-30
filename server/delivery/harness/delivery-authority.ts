@@ -1,3 +1,4 @@
+import { dashboardBlock } from '../intake/dependency-bots/dashboard-identity';
 import { claimedRefresh } from '../recovery/stale-draft/stage';
 import { stoppedBaseReassessmentReady } from '../recovery/stopped-base-disposition';
 import { isDeepStrictEqual } from 'node:util';
@@ -25,6 +26,8 @@ export function assessDeliveryEligibility(store: Store, job: TicketJob, input: D
     if (!harnessDelivers(store, job)) blockers.push('This workflow retains its existing native ownership checks');
     if (!admission) blockers.push('No registered delivery admission');
     if (store.state.coordination?.jobs?.filter(j => j.id === job.id).length !== 1 || !store.state.coordination.jobs.includes(job)) blockers.push('Delivery job identity changed');
+    const dashboard = dashboardBlock(store.project.repository, job.key, store.state.coordination?.listener.assigned.find(issue => issue.key === job.key)?.dashboardDisposition);
+    if (dashboard) blockers.push(dashboard);
     if (store.state.paused) blockers.push('Project is paused');
     if (store.state.draining) blockers.push('Office is draining');
     if (holdReason(store.project, job.key) || job.pr && holdReason(store.project, `GH-${job.pr}`)) blockers.push('Explicit human hold');

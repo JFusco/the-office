@@ -1,3 +1,4 @@
+import { dashboardBlock } from '../../delivery/intake/dependency-bots/dashboard-identity';
 import { failEvidenceCapture } from './capture-failure';
 import { refreshFeatureEvidence } from '../release/refresh-evidence';
 import type { OfficeEntry } from '../../scheduling/scheduled-work';
@@ -10,12 +11,16 @@ import { assessmentEnabled, assessmentEpisode, assessmentEpisodes, saveAssessmen
 import { captureRequests, captureRequest, saveCaptureRequest, requestCapture, type CaptureRequest } from './capture-store';
 import { captureTicketEvidence } from './ticket-evidence';
 import { assessmentSignal } from './assessment-signals';
-export function captureAllowed(store: Store, target: string) { return assessmentEnabled(store) || (store.state.features||[]).some(f=>f.phase!=='complete'&&automaticEnabled(f,FEATURE_PLANNING)&&(f.handoff?'assessment:'+f.handoff.episodeId:'feature:'+f.id)===target); }
+export function captureAllowed(store: Store, target: string) {
+ const key = target.startsWith('assessment:') && assessmentEpisode(store,target.slice('assessment:'.length))?.key;
+ if(key && dashboardBlock(store.project.repository,key,store.state.coordination?.listener.assigned.find(i=>i.key===key)?.dashboardDisposition)) return false;
+ return assessmentEnabled(store) || (store.state.features||[]).some(f=>f.phase!=='complete'&&automaticEnabled(f,FEATURE_PLANNING)&&(f.handoff?'assessment:'+f.handoff.episodeId:'feature:'+f.id)===target); }
 export function capturesEnabled(store: Store) { return assessmentEnabled(store) || (store.state.features||[]).some(f=>!!f.sourceTicket&&f.phase!=='complete'&&automaticEnabled(f,FEATURE_PLANNING)); }
 export function maintainCaptureRequests(store:Store,now=store.clock.now()) {
  if(!capturesEnabled(store))return;
  const targets=[...(assessmentEnabled(store)?assessmentEpisodes(store):[]).filter(e=>!e.closedAt).map(e=>({target:'assessment:'+e.id,key:e.key,version:e.providerVersion})),...(store.state.features||[]).filter(f=>f.sourceTicket&&f.phase!=='complete'&&automaticEnabled(f,FEATURE_PLANNING)).map(f=>({target:f.handoff?'assessment:'+f.handoff.episodeId:'feature:'+f.id,key:f.sourceTicket,version:f.handoff?assessmentEpisode(store,f.handoff.episodeId)?.providerVersion||'':''}))];
  for(const target of new Map(targets.map(t=>[t.target,t])).values()){
+  if(!captureAllowed(store,target.target))continue;
   const current=captureRequest(store,target.target),due=current?.completedAt?new Date(Date.parse(current.completedAt)+5*60_000):now;
   if(!current||current.status==='complete'&&due<=now)store.transaction(()=>requestCapture(store,target.target,target.key,current?'periodic':'observation',target.version,due.toISOString()));
  }

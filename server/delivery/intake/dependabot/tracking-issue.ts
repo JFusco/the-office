@@ -1,3 +1,4 @@
+import { dashboardDisposition } from '../dependency-bots/dashboard-identity';
 import { assignUnownedIssue, assignmentIntent } from '../../../github/assign-unowned-issue';
 import { separateCreate } from '../../../github/identity/issue-create-assignment';
 import { HISTORICAL_ASSIGNEE, humanDefaultAssignee } from '../../../github/identity/human-default-assignee';
@@ -33,6 +34,7 @@ export async function findTrackingIssue(store: Store, execute: Execute, pr: numb
     const author = known ? trackingIssueAuthor(store, known, pr, bot) : undefined;
     // Every author's issues, all pages: no single-creator filter, so a bot-written tracking issue is found too.
     const matches = (i: any) => {
+        if (dashboardDisposition(store.project.repository, i)) return false;
         const login = i?.user?.login;
         const marker = !i.pull_request && String(i.body || '').split(/\r?\n/).some((line: string) => line.trim() === trackingMarker(pr, bot)) &&
             i.html_url === `https://github.com/${store.project.repository}/issues/${i.number}`;

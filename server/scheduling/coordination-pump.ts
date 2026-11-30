@@ -1,3 +1,4 @@
+import { dashboardBlock } from '../delivery/intake/dependency-bots/dashboard-identity';
 import { admitQueuedReview, reviewAdmission } from '../delivery/intake/review-admission';
 import { resumingDraft } from '../delivery/recovery/unsent-draft/resume';
 import { intakeMembership } from '../cec/intake-scope';
@@ -162,7 +163,7 @@ export async function pump(this: Coordinator, selection?: string | { kind: 'deli
                 review.workRequested = undefined;
             }
             if (this.store.transaction(() => holdAssessmentIntake(this.store, review))) return;
-            const held = holdReason(this.store.project, review.key);
+            const held = dashboardBlock(this.store.project.repository, review.key, current.dashboardDisposition) || holdReason(this.store.project, review.key);
             if (held) {
                 review.status = 'held';
                 review.detail = held;

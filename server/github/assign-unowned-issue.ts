@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { WorkRef } from '../../src/shared';
+import { dashboardBlock, dashboardDisposition } from '../delivery/intake/dependency-bots/dashboard-identity';
 import type { Store } from '../store/store';
 import type { Execute } from '../delivery/board/project-graphql';
 import { activeEffectId } from '../delivery/harness/effect';
@@ -39,6 +40,8 @@ export async function assignUnownedIssue(store: Store, execute: Execute, number:
             throw new Error('Open issue assignment could not be verified');
         if (binding && (issue.node_id !== binding.nodeId || binding.createAuthor && issue.user?.login !== binding.createAuthor))
             throw new Error('Recorded maintenance issue identity or create writer changed');
+        const excluded = dashboardBlock(repository, 'GH-' + number, dashboardDisposition(repository, issue));
+        if (excluded && !prior?.dispatchedAt) throw new Error(excluded);
         return { owners, empty: issue.assignees.length === 0 };
     };
     const hasHuman = (owners: string[]) => owners.some(login => login.toLowerCase() === human.toLowerCase());

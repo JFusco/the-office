@@ -46,6 +46,8 @@ export function checkpointWindow(checkpoint: ProjectPolicy['checkpoint'], now: D
 }
 export const ReviewResult = IntakeResult;
 export class Coordinator {
+    /** Bound by Offices to the service-wide deployment fence. */
+    deploymentFenced: () => boolean = () => true;
     polling = false;
     sessionBridge?: SessionBridge;
     dependencyStores: () => DependencyStores = () => new Map([[this.store.project.id, this.store]]);

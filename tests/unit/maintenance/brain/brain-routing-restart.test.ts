@@ -122,12 +122,16 @@ function legacyRoute(a: Fixture, issue: { number: number; html_url: string; node
     a.run.blockerFollowup = followup;
 }
 
-test.each(['prepared', 'prepared drift', 'dispatching', 'uncertain', 'uncertain lost co-owner', 'uncertain expired', 'uncertain wrong run'] as const)(
+test.each(['prepared', 'prepared drift', 'prepared dashboard', 'dispatching', 'uncertain', 'uncertain lost co-owner', 'uncertain dashboard', 'uncertain expired', 'uncertain wrong run'] as const)(
     'historical add/keep uses only the saved phase, owners and writer after reopening (%s)', async mode => {
         const a = brainFixture({ onDisk: true }); a.qualify();
         const sent = !mode.startsWith('prepared'), status = sent ? mode === 'dispatching' ? 'dispatching' : 'uncertain' : 'prepared';
         const issue = a.addIssue({ title: 'Repair', body: 'Content Hub catalog lost sitemap coverage',
             assignees: mode === 'prepared drift' ? [] : mode === 'uncertain lost co-owner' ? ['JFusco'] : sent ? ['CoOwner', 'JFusco'] : ['CoOwner'] });
+        if (mode === 'prepared dashboard' || mode === 'uncertain dashboard') {
+            Object.assign(issue.user, { login: 'pin-courier[bot]', id: 351979519, type: 'Bot', node_id: 'BOT_kgDOFPrH_w' });
+            issue.body = 'This issue lists Renovate updates and detected dependencies.\n## Detected dependencies';
+        }
         legacyRoute(a, issue, sent ? 'blocked' : 'queued');
         const key = `assign:${issue.number}`, id = `maintenance:original:followup:${key}`;
         a.store.putEffect({ id, target: issue.html_url, operation: 'github-issue-assign', attemptId: 'original', authorization: 'office-harness',
@@ -139,6 +143,10 @@ test.each(['prepared', 'prepared drift', 'dispatching', 'uncertain', 'uncertain 
             expect(r.run.blockerFollowup, r.run.blockerFollowup?.detail).toMatchObject({ status: mode === 'prepared' ? 'completed' : 'blocked', human: 'JFusco' });
             expect(a.state.writes).toEqual(mode === 'prepared' ? ['issue-assign', 'board-add', 'board-status'] : []);
             if (mode === 'prepared') expect(r.store.getEffect(id)).toMatchObject({ status: 'verified', payload: { add: ['JFusco'], keep: ['CoOwner'] } });
+            if (mode === 'prepared dashboard') {
+                expect(r.run.blockerFollowup?.detail).toMatch(/dashboard controls/);
+                expect(r.store.getEffect(id)?.dispatchedAt).toBe('');
+            }
             return;
         }
         if (mode === 'uncertain expired') {
@@ -151,7 +159,7 @@ test.each(['prepared', 'prepared drift', 'dispatching', 'uncertain', 'uncertain 
         } else if (mode === 'uncertain wrong run') {
             await expect(r.readBack(a.execute, 'other')).rejects.toThrow(/own running reconcile-maintenance request/);
         } else await r.readBack();
-        const verified = mode === 'dispatching' || mode === 'uncertain';
+        const verified = mode === 'dispatching' || mode === 'uncertain' || mode === 'uncertain dashboard';
         expect(r.store.getEffect(id)?.status).toBe(verified ? 'verified' : status);
         expect(r.run.blockerFollowup?.status).toBe(verified ? 'queued' : 'blocked');
         expect(a.state.writes).toEqual([]);

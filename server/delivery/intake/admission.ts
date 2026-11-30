@@ -1,3 +1,4 @@
+import { dashboardBlock } from './dependency-bots/dashboard-identity';
 import { closeIntakeEpisode } from '../../features/handoff/intake-disposition';
 import type { FeatureBinding } from '../../../src/contracts/features';
 import { captureLearning } from '../../knowledge/learning-events';
@@ -15,6 +16,8 @@ export interface IntakeRequest { key: string; workRequested?: 'automatic' | 'man
 
 export function admit(context: IntakeContext, delivery: GitHubDelivery, input: IntakeRequest, now: Date): Admission {
     const { store, state } = context;
+    const dashboard = dashboardBlock(store.project.repository, input.key, input.issue?.dashboardDisposition);
+    if (dashboard) return { status: 'held', detail: dashboard, owner: '' };
     const blocker = admissionBlocker(context, input, now);
     if (blocker) return blocker;
     store.transaction(() => {

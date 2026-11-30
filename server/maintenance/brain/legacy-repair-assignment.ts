@@ -1,3 +1,4 @@
+import { dashboardBlock, dashboardDisposition } from '../../delivery/intake/dependency-bots/dashboard-identity';
 import { activeEffectId } from '../../delivery/harness/effect';
 import { readBackOrThrow } from '../../delivery/harness/read-retry';
 import { isDeepStrictEqual } from 'node:util';
@@ -49,6 +50,9 @@ export async function settleLegacyAssignment(store: Store, execute: Execute, own
         key: `assign:${issue.number}`, operation: 'github-issue-assign', target: issue.url, payload,
         guard: async () => {
             const current = await readRepairIssue(store, execute, issue, createAuthor);
+            const repository = store.project.repository;
+            const excluded = dashboardBlock(repository, `GH-${issue.number}`, dashboardDisposition(repository, current.live));
+            if (excluded) throw new Error(excluded);
             if (!isDeepStrictEqual(current.logins, [...payload.keep].sort())) throw new Error(`#${issue.number} changed owners before the assignment`);
         },
         dispatch: async () => {
