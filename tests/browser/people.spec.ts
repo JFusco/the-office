@@ -137,7 +137,7 @@ async function widthsDuringDrill(trigger: Locator) {
 
 for (const width of [1440, 430]) {
   test(`People animates to a standard profile and back to either view at ${width}px`, async ({ page, request }) => {
-    await page.setViewportSize({ width, height: 840 });
+    await page.setViewportSize({ width, height: width === 1440 ? 480 : 840 });
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await setPreferences(request, { reducedMotion: false, quality: 'low' });
     await page.goto('/');
@@ -154,6 +154,7 @@ for (const width of [1440, 430]) {
       const employee = active.locator(`button[${marker}="developer"]`);
       await employee.scrollIntoViewIfNeeded();
       const scrollTop = await active.evaluate(element => element.scrollTop);
+      if (width === 1440 && tab === 'Directory') expect(scrollTop).toBeGreaterThan(0);
       const chart = active.locator('[data-org-chart]');
       const scrollLeft = tab === 'Org chart' ? await chart.evaluate(element => element.scrollLeft) : 0;
       const forward = await widthsDuringDrill(employee);

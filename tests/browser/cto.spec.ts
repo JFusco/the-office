@@ -139,4 +139,6 @@ test('the CTO room opens Avery’s profile and the conversation returns to it', 
   await expect(active.getByRole('textbox', { name: 'Message Avery', exact: true })).toBeVisible();
   await drawer.getByRole('button', { name: 'Back to Avery', exact: true }).click();
   await expect(conversation).toBeFocused();
+  await page.locator('canvas').click({ position: { x: 40, y: 400 } });
+  await expect(drawer).toHaveCount(0);
 });

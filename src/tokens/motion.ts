@@ -18,11 +18,6 @@ export function drawerPageMotion(reduced: boolean) {
     return { duration: reduced ? 0 : .28, ease: [.22, 1, .36, 1] as const };
 }
 
-export function drawerWidthTransition(reduced: boolean) {
-    const { duration, ease } = drawerPageMotion(reduced);
-    return `width ${duration}s cubic-bezier(${ease.join(',')})`;
-}
-
 export function drawerSlide({ depth, current, behind, reduced }: {
     depth: number;
     current: boolean;

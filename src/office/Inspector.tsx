@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { motion, useIsPresent } from 'motion/react';
-import { drawerPageMotion, drawerWidthTransition, panelMotion } from '../tokens/motion';
+import { drawerPageMotion, panelMotion } from '../tokens/motion';
 import { cx } from '../ui';
 import { ROLE_NAMES } from '../shared';
 import { createConversationDrafts } from '../conversations/Conversation';
@@ -129,10 +129,10 @@ export default function Inspector(props: InspectorProps) {
         expanded
           ? 'w-drawer-expanded'
           : 'w-drawer wide:w-drawer-wide max-tablet:w-drawer-tablet max-compact:w-[min(100vw,var(--spacing-drawer))]',
+        selection.kind === 'people' && 'transition-[width] duration-(--duration-drawer-page) ease-scene-enter reduce-motion:transition-none',
         present ? 'pointer-events-auto' : 'pointer-events-none',
       )}
       aria-label={regionTitle || title}
-      style={selection.kind === 'people' ? { transition: drawerWidthTransition(reduced) } : undefined}
       {...panelMotion(reduced)}
       inert={!present}
       aria-hidden={!present}
