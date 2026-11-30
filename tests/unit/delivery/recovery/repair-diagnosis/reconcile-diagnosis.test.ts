@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'vitest';
-import { appendFileSync, rmSync } from 'node:fs';
+import { appendFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { scheduleStoppedCards, waitingForCard } from '../../../../../server/delivery/stopped-card/schedule';
 import { diagnosisFixture } from './fixture';
@@ -94,5 +94,39 @@ test.each(['human','artifact','ref','hold'] as const)('holds %s drift while inde
     const req=await f.run();
     expect(['blocked','interrupted']).toContain(req.status);
     expect(f.job.repairCycle?.attempts).toBe(2);
+    expect(f.state.calls).toBe(1);
+});
+
+test('an unresolved original writer holds diagnosis before another model call', async () => {
+    const f = start();
+    f.store.state.workLog!.push({ ...f.store.state.workLog![0], id:'incomplete-writer', role:'developer',
+        stage:'github-update-base', status:'interrupted', sessionId:'prior-writer', executionStatus:undefined });
+    const req = await f.run();
+    expect(req.status).toBe('blocked');
+    expect(f.job.repairCycle?.attempts).toBe(2);
+    expect(f.state.calls).toBe(0);
+});
+
+test.each(['checkout','assignment','reader row','prepared intent'] as const)('catches a changed %s during final read-back', async change => {
+    const f = start();
+    const prepared = () => f.store.db.prepare('INSERT INTO effects VALUES(?,?,?,?)').run('prior-intent',
+        'brain:delivery:'+f.job.id,'prepared',JSON.stringify({id:'prior-intent',status:'prepared',operation:'git-push'}));
+    let finalListRead = false;
+    f.state.finalPRRead = () => {
+        finalListRead = true;
+        if (change === 'checkout') f.state.head = 'c'.repeat(40);
+        if (change === 'reader row') f.store.state.workLog = f.store.state.workLog!.filter(w=>w.id!=='reader');
+        if (change === 'assignment') {
+            const path = resolve(f.root,'sessions/reader/assignment.json'), value = JSON.parse(readFileSync(path,'utf8'));
+            value.work.id = 'a-different-reconciliation';
+            writeFileSync(path,JSON.stringify(value));
+        }
+    };
+    f.state.finalStatus = () => { if(finalListRead && change === 'prepared intent') prepared(); };
+    const req = await f.run();
+    expect(finalListRead).toBe(true);
+    expect(req.status).toBe('blocked');
+    expect(f.job.repairCycle?.attempts).toBe(2);
+    expect(f.job.diagnosisReadback?.verdict).toBeUndefined();
     expect(f.state.calls).toBe(1);
 });

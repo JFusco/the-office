@@ -6,6 +6,7 @@ import { currentAssignment } from '../../../workers/assignment-context';
 import { deliveryHumanInputs, deliveryInputSha256 } from '../../../github/github-context';
 import { unsettledFor } from '../../attempts/draft-retry';
 import { assessDeliveryEligibility } from '../../harness/delivery-authority';
+import { assertUnpublishedEffects } from '../../publication/unpublished-candidate';
 import { hasUncertainEffects } from '../../pipeline/uncertain-effects';
 import { repairFindingIds, revisedRepair } from '../../repairs/delivery-repairs';
 import { originalReview } from './original-review';
@@ -23,7 +24,7 @@ export function readDiagnosis(store: Store, job: TicketJob, request: HarnessRequ
         request.key !== job.key || !store.activeClaims().some(c => c.id === assignment.id && c.status === 'running' && c.lane === 'delivery') ||
         store.state.coordination?.requests?.find(r => r.id === request.id) !== request ||
         store.state.coordination.jobs?.filter(j => j.key === job.key && j.status !== 'cancelled').length !== 1 ||
-        !assessDeliveryEligibility(store, job, { request }).eligible)
+        !assessDeliveryEligibility(store, job).eligible)
         throw new Error('The eligible original delivery and current reconciliation claim are required');
     if (!policy.handsOff || job.stage !== 'review' || job.status !== 'blocked' || job.detail !== diagnosisStop ||
         job.stop?.kind !== 'unclassified' || !job.stop.at || job.pr !== 0 || job.prUrl || job.existingPR ||
@@ -33,6 +34,7 @@ export function readDiagnosis(store: Store, job: TicketJob, request: HarnessRequ
         !job.candidateBase || job.stoppedCard?.humanMoved || job.boardUpdates?.some(b => b.status !== 'verified') ||
         job.steps.some(s => hasUncertainEffects(s.stage, s.result)) || unsettledFor(store, job, unsettledEffects(store)))
         throw new Error('The original unpublished diagnosis is held or has unsettled work');
+    assertUnpublishedEffects(store, job);
     const index = job.steps.length - 1, diagnosis = job.steps[index], review = job.steps[index - 1];
     if (diagnosis?.stage !== 'repair-diagnosis' || review?.stage !== 'review')
         throw new Error('The preceding independent review and refused diagnosis are required');

@@ -79,18 +79,18 @@ export function diagnosisFixture() {
         job.steps.push({stage:i?'repair-diagnosis':'review',result:stored});
     }
     store.save();
-    const state = { target:base, remote:'', head, owner:'JFusco', calls:0, afterReader:() => {}, reject:false, stopAfterReader:false };
+    const state = { target:base, remote:'', head, owner:'JFusco', calls:0, afterReader:() => {}, finalPRRead:() => {}, finalStatus:() => {}, reject:false, stopAfterReader:false };
     const execute = async (bin:string,args:string[]) => {
         if (bin==='gh' && args[1]==='repos/example/brain/issues/464')
             return JSON.stringify({id:464,number:464,state:'open',html_url:'https://github.com/example/brain/issues/464',title:'Original request',body:'scope',assignees:[{login:state.owner}]});
-        if (bin === 'gh' && args[0] === 'pr' && args[1] === 'list') return '[]';
+        if (bin === 'gh' && args[0] === 'pr' && args[1] === 'list') { if (state.calls) state.finalPRRead(); return '[]'; }
         if (bin==='git') switch(args[0]) {
             case 'ls-remote': return state.target + '\trefs/heads/main' + state.remote;
             case 'merge-base': return '';
             case 'remote': return 'https://github.com/example/brain.git';
             case 'rev-parse': return state.head;
             case 'branch': return branch;
-            case 'status': return '';
+            case 'status': if (state.calls) state.finalStatus(); return '';
         }
         throw Error('Unexpected provider operation ' + digest([bin,args]));
     };
