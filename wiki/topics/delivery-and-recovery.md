@@ -50,3 +50,5 @@ A saved QA report can retain a direct-parent negative control alongside two inde
 Four original Alex assignments may use a project-, job- and stage-bound Codex writer after operator configuration. The original scheduler and verified-fix release own restart eligibility. See [the scoped routing decision](../journal/2026-11-30-bound-original-writers.md).
 
 The bound Codex child suppresses its CLI startup notice so the existing native turn check can validate its response. [Startup notice and recovery evidence](../journal/2026-11-30-bound-codex-startup-notice.md)
+
+The original Accessibility GH-23 update can be adopted after verification of the completed writer, its direct approval guardian and the original provider receipts. Sam retains the focused review on the adopted head. [Original writer read-back](../journal/2026-11-30-attributed-codex-writer.md)
