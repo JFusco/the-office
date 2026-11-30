@@ -5,7 +5,7 @@ import { verifyRepairCandidate } from '../repairs/delivery-repairs';
 import { cardStatus, projectCards, statusField } from '../board/project-graphql';
 import { resolveLane } from '../board/move-lane';
 import { metadataAppliesToHead } from './metadata-context';
-import { readPublication } from './read-command';
+import { publicationHasNativeLink, readPublication } from './read-command';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
 import type { Store } from '../../store/store';
 import type { StageResult, TicketJob } from '../../../src/shared';
@@ -47,8 +47,7 @@ export async function boardRecoveryDraft(delivery: GitHubDelivery, job: TicketJo
         throw new BoardRecoveryConflict(`PR #${number} is not at ${job.head.slice(0, 7)} on ${repository}:${job.branch}`);
     if (pr.base?.ref !== target || pr.base?.repo?.full_name !== repository) throw new BoardRecoveryConflict(`PR #${number} does not target ${repository}:${target}`);
     if (!job.repairReason && pr.draft !== true) throw new BoardRecoveryConflict(`PR #${number} is no longer a draft`);
-    const links = await readPublication(store, execute, job, root, 'issue-links', number);
-    if (!links?.closingIssuesReferences?.some((item: any) => item.url === issueUrl)) throw new BoardRecoveryConflict(`PR #${number} is not natively linked to issue #${issueNumber}`);
+    if (!await publicationHasNativeLink(store, execute, job, root, number, issueUrl)) throw new BoardRecoveryConflict(`PR #${number} is not natively linked to issue #${issueNumber}`);
     const savedCards = activeRetry(job)?.updates ?? [];
     if (savedCards.length && !store.project.githubProject) throw new BoardRecoveryConflict('the saved cards have no configured board');
     let lane = '';

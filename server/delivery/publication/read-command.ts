@@ -1,4 +1,4 @@
-import { publicationClosingQuery } from '../intake/closing-issues';
+import { publicationClosingQuery, publishedClosingIssues } from '../intake/closing-issues';
 import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -28,6 +28,18 @@ export function publicationReadArgs(repository: string, read: Read, number?: num
     return read === 'issue-links' ? ['pr', 'view', String(number), '--repo', repository, '--json', 'closingIssuesReferences'] :
         ['api', read === 'viewer' ? 'user' : read === 'repository' ? `repos/${repository}` : `repos/${repository}/${read === 'pull-request' ? `pulls/${number}` : `issues/${number}/comments?per_page=100`}`,
             '--method', 'GET', ...(read === 'issue-comments' ? ['--paginate', '--slurp'] : [])];
+}
+
+/** Verify the native binding with the same command ledger at every draft handoff. */
+export async function publicationHasNativeLink(store: Store, execute: typeof command, job: TicketJob, root: string,
+    pr: number, issueUrl: string, guard?: () => void): Promise<boolean> {
+    const first = await readPublication(store, execute, job, root, 'issue-links', pr);
+    guard?.();
+    if (first?.closingIssuesReferences?.some((issue: { url?: string }) => issue?.url === issueUrl)) return true;
+    if (!job.admittedAssignees) return false;
+    const pages = await readPublication(store, execute, job, root, 'issue-links-pages', pr);
+    guard?.();
+    return publishedClosingIssues(pages, store.project.repository, pr).has(issueUrl);
 }
 
 /** Fixed GETs only. A transport error never turns a caller-supplied command into a retryable read. */

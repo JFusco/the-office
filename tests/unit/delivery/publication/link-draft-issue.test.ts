@@ -30,6 +30,37 @@ test('ordinary draft comment uses one durable effect and current native link rea
     expect(f.store.getEffect(`harness:${f.job.id}:draft-link-comment:200`)).toMatchObject({ status: 'verified', payload: { issue: 5, pr: 200, author: 'JFusco' } });
 });
 
+test.each([true, false])('draft issue handoff verifies its second-page native link before the comment (complete %s)', async complete => {
+    const f = await fixture(), original = f.delivery.execute;
+    f.job.admittedAssignees = ['alice'];
+    let lookups = 0;
+    f.delivery.execute = async (program, args, options) => {
+        if (args[0] === 'pr' && args.includes('closingIssuesReferences')) return JSON.stringify({ closingIssuesReferences: [] });
+        if (args[1] === 'graphql' && args.includes('--paginate')) {
+            lookups++;
+            expect(options?.readOnly).toBe(true);
+            const pages = [3, 5].map((number, index) => ({ data: { repository: { nameWithOwner: f.store.project.repository,
+                pullRequest: { number: 200, url: f.job.prUrl, closingIssuesReferences: {
+                    nodes: [{ number, url: `https://github.com/${f.store.project.repository}/issues/${number}` }],
+                    pageInfo: { hasNextPage: index === 0 || !complete, endCursor: index === 0 ? 'one' : 'two' }
+                } } } } }));
+            return JSON.stringify(pages);
+        }
+        return original(program, args, options);
+    };
+    const run = () => claimedDelivery(f.store, f.job, () => linkDraftIssue(f.delivery, f.job, f.state.issue, f.root));
+    if (complete) {
+        await run();
+        await run();
+        expect(writes(f.state.calls)).toHaveLength(1);
+        expect(f.store.getEffect(`harness:${f.job.id}:draft-link-comment:200`)?.status).toBe('verified');
+    } else {
+        await expect(run()).rejects.toThrow('Incomplete native closing issue pagination');
+        expect(writes(f.state.calls)).toHaveLength(0);
+    }
+    expect(lookups).toBeGreaterThan(0);
+});
+
 test('a landed comment with a lost response is reconciled, never sent twice', async () => {
     const f = await fixture(), original = f.delivery.execute;
     let posts = 0;
