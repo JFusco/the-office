@@ -64,7 +64,8 @@ test('the health report keeps its totals and operator quota fields, adding princ
     await o.as('app', () => command('gh', ['api', 'repos/JFusco/brain/issues/2', '--method', 'PATCH']));
     await o.calls.quota.sample();
     const report = o.calls.report();
-    expect(Object.keys(report)).toEqual(['serviceInstanceId', 'collectingSince', 'window', 'totals', 'sources', 'projects', 'principals', 'quota', 'app']);
+    expect(Object.keys(report)).toEqual(['serviceInstanceId', 'collectingSince', 'window', 'totals', 'sources', 'projects', 'principals', 'pollTimings', 'quota', 'app']);
+    expect(report.pollTimings).toEqual([]);
     expect(report.totals.invocations).toBe(3);
     expect(report.principals.map(row => [row.principal, row.invocations])).toEqual([['operator', 2], [APP, 1]]);
     expect(Object.keys(report.quota)).toEqual(['core', 'graphql', 'windows', 'lastFailure', 'principals']);
