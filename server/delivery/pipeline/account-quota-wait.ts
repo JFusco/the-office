@@ -13,10 +13,10 @@ export function accountQuotaWait(store: Store, job: TicketJob) {
     const assignment = currentAssignment();
     const claim = assignment && structuredClone(assignment.claim);
     const identity = () => digest([store.project.repository,job.id,job.key,job.stage,job.status,job.head,job.candidateBase,
-        job.branch,job.worktree,job.pr,job.prUrl,job.existingPR,job.admittedAssignees,job.stop,job.parked,job.steps.length,job.steps.at(-1)]);
+        job.branch,job.worktree,job.pr,job.prUrl,job.existingPR,job.admission,job.admittedAssignees,job.detail,job.stop,job.parked,job.steps.length,job.steps.at(-1)?.stage]);
     const original = identity();
     return (error: QuotaWait): boolean => {
-        if (!claim || assignment?.lane !== 'delivery' || claim.status !== 'running' || claim.work.kind !== 'delivery' ||
+        if (!claim || assignment?.lane !== 'delivery' || claim.lane !== 'delivery' || claim.status !== 'running' || claim.work.kind !== 'delivery' ||
             claim.work.id !== job.id || claim.stage !== job.stage || job.status !== 'working' || store.state.paused ||
             holdReason(store.project,job.key) || job.pr && holdReason(store.project,'GH-' + job.pr) || identity() !== original ||
             !isDeepStrictEqual(currentAssignment()?.claim,claim) || !store.activeClaims().some(c => isDeepStrictEqual(c,claim))) return false;

@@ -321,7 +321,7 @@ export class GitHubDelivery {
             if (refreshing) await verifyRefreshStage(this, job);
             let result: StageResult | null = correction?.result ?? harnessResult;
             if (!result) {
-                recordWait = accountQuotaWait(this.store,job);
+                if (role === 'developer') recordWait = accountQuotaWait(this.store,job);
                 result = await this.engine.agents.run(role, deliveryTask({ store: this.store, project, job, root, issue, instructions, policyInstruction, discoveryNote, technicalPhase, recoveredFindingIds }), ResultSchema, { officeQA: job.stage === 'validate', artifactsRoot: root, cwd: job.worktree || project.repo, readOnly: ['review', 'lead-pr'].includes(job.stage), ticket: job.key, stage: `github-${job.stage}`, requestId: job.id, enqueuedAt: job.requestedAt, timeout: qaTimeLimit(job.stage === 'validate', job.approach) ?? 60 * 60 * 1000, inactivityTimeout: STAGE_STALL_LIMIT_MS });
                 recordWait = undefined;
             }
