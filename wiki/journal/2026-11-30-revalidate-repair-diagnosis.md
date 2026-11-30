@@ -1,6 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-11-30-revalidate-a-refused-repair-diagnosis-64569b1cb1.md]
+issue: 'https://github.com/jfusco/the-office/issues/894'
+issues: ['https://github.com/jfusco/the-office/issues/894']
 ---
 # Revalidate an unpublished repair diagnosis
 
