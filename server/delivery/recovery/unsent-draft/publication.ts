@@ -1,13 +1,10 @@
 import { assertRefreshEvidence } from '../stale-draft/evidence';
 import { EffectUncertainError } from '../../../store/effects';
 import { currentAssignment } from '../../../workers/assignment-context';
-import { settleRecoveryPush, recordedRecoveryPush } from './receipt';
-import { pullRequestObservation, remoteRefs } from '../../publication/marker-publication';
+import { settleRecoveryPush } from './receipt';
+import { checkPublishedRefs } from './published-refs';
 import { verifyRepairCandidate } from '../../repairs/delivery-repairs';
 import { assertIssueOwner } from '../../stopped-card/issue-owner';
-import { assertExistingPublication } from '../../publication/existing-publication';
-import { readPublication } from '../../publication/read-command';
-import { resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type { Store } from '../../../store/store';
 import type { TicketJob } from '../../../../src/shared';
@@ -48,13 +45,7 @@ export async function inspectResumingDraft(store: Store, job: TicketJob, execute
     await settleRecoveryPush(store, job, execute);
     await assertIssueOwner(store, execute, job);
     await verifyRepairCandidate(store.project, job, execute);
-    const root = resolve(store.dataRoot, 'ticket-work', job.id);
-    const pr = await readPublication(store, execute, job, root, 'pull-request');
-    await assertExistingPublication(store, execute, job, root, binding.input.pr, job.branch, pr);
-    const observed = pullRequestObservation(store, pr, job);
-    if (observed?.tips.published !== job.head || observed.tips.target !== binding.input.snapshot) throw new Error('The recovered PR changed after the original push');
-    const live = await remoteRefs(execute, job, store.project.target);
-    if (live.candidate !== job.head || live.target !== binding.input.target) throw new Error('Live refs changed after the original push');
+    await checkPublishedRefs(store, job, execute);
     await recoveredReviewLane(store, job, execute, () => assertRecoveredDraftAuthority(store, job, binding.input.head, binding));
 }
 
@@ -63,15 +54,7 @@ export async function assertRecoveredPublication(store: Store, job: TicketJob, e
     const binding = assertBoundDraft(store, job);
     if (!binding) return;
     assertRefreshEvidence(store, job, true);
-    const effect = recordedRecoveryPush(store, job);
-    if (effect?.status !== 'verified' || !effect.dispatchedAt || !isDeepStrictEqual(effect.receipt, { head: binding.input.head }))
-        throw new Error('The original verified candidate push is required');
-    const root = resolve(store.dataRoot, 'ticket-work', job.id);
-    await assertExistingPublication(store, execute, job, root, binding.input.pr, job.branch, pr);
-    const observed = pullRequestObservation(store, pr, job);
-    const live = await remoteRefs(execute, job, store.project.target);
-    if (pr.number !== binding.input.pr || observed?.tips.published !== job.head || observed.tips.target !== binding.input.snapshot ||
-        live.candidate !== job.head || live.target !== binding.input.target) throw new Error('The authorized PR or target changed during publication');
+    await checkPublishedRefs(store, job, execute, { pr });
 }
 
 /** Persisted with the working transition, so a crash before the first intent still identifies its retired claim. */
@@ -90,6 +73,6 @@ export function retainDraftFailure(job: TicketJob, error: unknown, at: string) {
     const saved = job.unsentDraftRecovery;
     if (!saved || saved.completedAt) return;
     saved.failure = { at, detail: String(error).slice(0, 1500),
-        ...(error instanceof EffectUncertainError && error.intentId === saved.push?.id ? { uncertainIntent: error.intentId } : {}) };
+        ...(error instanceof EffectUncertainError ? { uncertainIntent: error.intentId } : {}) };
     job.stop = structuredClone(saved.originalStop);
 }

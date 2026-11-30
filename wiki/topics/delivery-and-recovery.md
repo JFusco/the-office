@@ -31,3 +31,5 @@ An interrupted draft recovery can finish using the exact revision in its own ver
 - [Initial hands-off delivery](https://github.com/JFusco/the-office/pull/1), [Brain hands-off rollout](https://github.com/JFusco/the-office/pull/19), [harness simplification](https://github.com/JFusco/the-office/pull/212), and [harness-owned intake](https://github.com/JFusco/the-office/pull/335)
 
 After three accepted base updates, a target advance before draft publication may qualify for one separately recorded integration of the retained merge. Morgan establishes the original job and refs. Alex integrates the approved target, and Sam reviews the exact candidate before the existing draft claim can push it. [Stale unpublished conflict repair](../journal/2026-11-30-stale-unpublished-conflict-repair.md)
+
+After a verified recovery push, GitHub can refresh the PR base to the authorized target. Office checks both live refs before completing the final issue-card move. A historical job can continue on the corrective release with its original receipt and review evidence. [Published draft base refresh](../journal/2026-11-30-published-draft-base-refresh.md)
