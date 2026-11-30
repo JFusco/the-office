@@ -3,6 +3,11 @@ import { resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { vi } from 'vitest';
 import { AS_COMMITTED } from '../../../../../server/release/release-floor';
+import { GitHubDelivery } from '../../../../../server/delivery/pipeline/github-delivery';
+import { casePacket } from '../../../../../server/delivery/recovery/qa-case/eligibility';
+import { verifyDiagnosisCandidate } from '../../../../../server/delivery/recovery/repair-diagnosis/verify-candidate';
+import { localGitRunner } from '../../../../../server/delivery/publication/original-git';
+import { readValidationProviderContext, validationProviderVersion } from '../../../../../server/delivery/recovery/validation/validation-provider-context';
 import { Store } from '../../../../../server/store/store';
 import { Engine } from '../../../../../server/scheduling/engine';
 import { executeRequest } from '../../../../../server/scheduling/requests';
@@ -73,8 +78,9 @@ export function attestationFixture(amend?: (result: StageResult) => void) {
     store.finishClaim(claim.id,'completed');store.save();
     const selection={head,parent,caseId:'QA-5',resultSha256:originalResult,reportSha256:sha(report),
         control:{id:'comparison',sha256:sha('fixture comparison')},checks:checks.map(id=>({id,sha256:sha('fixture '+id)}))};
-    const state={calls:0,parent,revisionAt:at,head,remote:'',owner:'JFusco',after:()=>{},reject:false,interrupt:false,skipReader:false};
-    const execute=async(bin:string,args:string[],options?:{env?:Record<string,string>})=>{
+    const board={project:'p', field:'f', item:'i', name:'Block', option:'block', projectedName:'Block', currentOption:'block', ambiguous:false};
+    const state={board,providerUnavailable:false,legacyPacket:false,calls:0,parent,revisionAt:at,head,remote:'',owner:'JFusco',after:()=>{},reject:false,interrupt:false,skipReader:false};
+    const execute=async(bin:string,args:string[],options?:{env?:Record<string,string>;input?:string})=>{
         if(bin==='git'&&['rev-list','merge-base'].includes(args[0]) && Object.entries(AS_COMMITTED).some(([key,value])=>options?.env?.[key]!==value))
             throw Error('Graph reads must use the committed objects');
         if(bin==='git'){
@@ -89,9 +95,16 @@ export function attestationFixture(amend?: (result: StageResult) => void) {
             }
         }
         if(bin==='gh'&&args[0]==='pr'&&args[1]==='list')return '[]';
+        if(bin==='gh'&&args[1]==='graphql'&&options?.input?.includes('fields(first:100)')) {
+            const options=[{id:board.option,name:board.name}];
+            if(board.ambiguous)options.push({id:'alternate',name:'Blocked'});
+            return JSON.stringify({data:{user:{projectV2:{id:board.project,fields:{pageInfo:{hasNextPage:false},
+                nodes:[{id:board.field,name:'Status',options}]}}}}});
+        }
         if(bin==='gh'&&args[1]==='graphql')return JSON.stringify({data:{node:{id:'i',fieldValues:{pageInfo:{hasNextPage:false},nodes:[
-            {id:'field-value',updatedAt:state.revisionAt,optionId:'block',field:{id:'f'}}]}}}});
+            {id:'field-value',updatedAt:state.revisionAt,optionId:board.currentOption,field:{id:'f'}}]}}}});
         if(bin==='gh'&&args[1]?.includes('comments?'))return '[]';
+        if(bin==='gh'&&args[1]==='repos/example/project/issues/464'&&state.providerUnavailable)throw Error('Synthetic provider outage');
         if(bin==='gh'&&args[1]==='repos/example/project/issues/464')return JSON.stringify({number:464,state:'open',id:464,title:'Fixture',body:'scope',updated_at:at,labels:[],html_url:'https://github.com/example/project/issues/464',assignees:[{login:state.owner}]});
         throw Error('Unexpected provider command '+JSON.stringify([bin,args]));
     };
@@ -100,9 +113,20 @@ export function attestationFixture(amend?: (result: StageResult) => void) {
         if(request.status==='completed')return request;
         const claim=store.claimWork({projectId:project.id,kind:'reconciliation',id:request.id},'scheduler',request.action,'delivery')!;
         const engine=new Engine(store);
-        vi.spyOn(engine.github,'board').mockResolvedValue({items:[{repository:project.repository,number:464,id:'i',status:'Block'}]} as never);
+        vi.spyOn(engine.github,'board').mockImplementation(async()=>({items:[{repository:project.repository,number:464,id:board.item,status:board.projectedName}]} as never));
         vi.spyOn(engine.agents,'run').mockImplementation(async(role,prompt,_schema,options)=>{
             if(role!=='qa'||options?.stage!==readerStage||!options.readOnly)throw Error('Unexpected worker');
+            if (state.legacyPacket) {
+                // #905 serialized this provider evidence for the original Block spelling.
+                const delivery = new GitHubDelivery(store, engine, execute as never);
+                const live = delivery.jobs.find(j => j.id === job.id)!;
+                const scope = await readValidationProviderContext(delivery, live.key, {item:'i',name:'Block'});
+                const provider = {version:validationProviderVersion(scope),revision:{option:'block',revision},
+                    candidate:await verifyDiagnosisCandidate(delivery,live,localGitRunner(delivery.execute)),
+                    scope:{issue:scope.issue,comments:scope.comments},move:'harness:job:stopped-card:original-stop:block'};
+                const legacy = digest([casePacket(store,live,request).hash,provider]);
+                if (live.qaCaseReadback?.packet !== legacy) throw Error('Historical Block packet changed');
+            }
             state.calls++;
             const v=(e:typeof selection.control)=>({...e,supported:!state.reject,reason:'independently assessed'});
             const answer={packet:/Return packet ([a-f0-9]{64})/.exec(prompt)![1],caseId:'QA-5',caseSha256:digest(cases[4]),criterionId:cases[4].criterionId,

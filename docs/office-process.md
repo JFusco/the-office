@@ -1136,6 +1136,11 @@ repair state. The ordinary QA report must pass every other check. One read-only 
 assessment determines whether each candidate log independently proves the original verdict
 and the parent log proves the comparison. An interrupted request can read back its one
 reserved worker. If proof is missing or changes, the original job stays stopped.
+If the board-lane check stopped a request before Riley started, Morgan can submit the
+identical selection again. Office reuses the original stopped request after verifying
+its retired scheduler claim and the absence of worker activity or Effects on that claim.
+On each provider read it resolves the project's unique `Block` or `Blocked` Status option
+and verifies its project, field, item, option and revision against the Office move receipt.
 A confirmed assessment and its request settle atomically, retaining the original report,
 evidence and worker attribution. The scheduler owns the subsequent card return and publication.
 
