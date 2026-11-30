@@ -1,6 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-11-30-guard-informational-dashboard-pickups-92c681d5af.md]
+issue: 'https://github.com/jfusco/the-office/issues/902'
+issues: ['https://github.com/jfusco/the-office/issues/902']
 ---
 # Informational dashboard pickup
 
