@@ -7,6 +7,7 @@ export function useOffice() {
     const [projects, setProjects] = useState<{
         id: string;
         name: string;
+        hasCodeGraph?: boolean;
     }[]>([{ id: 'cec', name: 'CEC' }, { id: 'cms-field-vocabulary', name: 'CMS field vocabulary' }]);
     const accepted = useRef(new SnapshotAcceptance()), receivedAt = useRef(0), visible = useRef(true);
     const current = useRef(project), generation = useRef(0);
