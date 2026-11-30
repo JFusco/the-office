@@ -48,3 +48,7 @@ A hands-off repair diagnosis preserves advisories alongside Sam’s selected fix
 Older unpublished refusals can receive one independent read-back against current
 human inputs before Alex continues the original bounded repair.
 [Repair diagnosis read-back](../journal/2026-11-30-revalidate-repair-diagnosis.md)
+
+A saved QA report can retain a direct-parent negative control alongside two independently sufficient candidate checks. Morgan requests one read-only Riley attestation on the original job. [QA case comparison](../journal/2026-11-30-qa-case-comparison.md)
+
+Four original Alex assignments may use a project-, job- and stage-bound Codex writer after operator configuration. The original scheduler and verified-fix release own restart eligibility. See [the scoped routing decision](../journal/2026-11-30-bound-original-writers.md).

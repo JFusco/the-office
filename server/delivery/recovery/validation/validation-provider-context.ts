@@ -9,7 +9,7 @@ function issueScope(issue: any) {
 }
 
 /** Read-only provider observations; no worker, acceptance, mutation or scheduling policy. */
-export async function readValidationProviderContext(delivery: GitHubDelivery, key: string) {
+export async function readValidationProviderContext(delivery: GitHubDelivery, key: string, ownedBlockItem?: string) {
     const { store, engine } = delivery;
     if (store.project.provider !== 'github' || !/^GH-[1-9]\d*$/.test(key)) throw new Error('Qualified GitHub validation target required');
     const number = Number(key.slice(3)), issueUrl = `https://github.com/${store.project.repository}/issues/${number}`;
@@ -44,7 +44,7 @@ export async function readValidationProviderContext(delivery: GitHubDelivery, ke
     if (!complete) throw new Error('Current issue comment pagination exceeds the bounded packet; none was truncated');
     const board = await engine.github.board();
     const cards = board?.items.filter(item => item.repository === store.project.repository && item.number === number) || [];
-    if (!board || board.error || cards.length !== 1 || !cards[0].id || !['Ready', 'In progress', 'In review'].includes(cards[0].status)) throw new Error('Current authorized board lane required');
+    if (!board || board.error || cards.length !== 1 || !cards[0].id || (ownedBlockItem ? cards[0].id !== ownedBlockItem || cards[0].status !== 'Block' : !['Ready', 'In progress', 'In review'].includes(cards[0].status))) throw new Error('Current authorized board lane required');
     const context = { source: 'Office read-only GitHub adapter', projectId: store.project.id, repository: store.project.repository, ticket: key,
         observedAt: store.clock.now().toISOString(), issue: issueScope(issue), comments, board: { url: store.project.githubProject?.url, item: structuredClone(cards[0]) } };
     if (Buffer.byteLength(JSON.stringify(context), 'utf8') > 1024 * 1024) throw new Error('Current issue comment context exceeds the bounded packet; none was truncated');

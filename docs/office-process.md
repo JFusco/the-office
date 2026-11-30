@@ -833,6 +833,93 @@ result from its retired original claim after restart. A guarded refusal recorded
 was invoked retires that exact intent. An unobserved native outcome stays uncertain. A changed owner or field stops advancement. The issue's
 In review move and Sam's subsequent readiness verdict remain ordinary separate stages.
 
+**Binding an original writer to Codex.** An operator may enable any of the four approved original assignments in the local Office configuration. A missing or empty list preserves normal role routing. Startup validates every field.
+
+```json
+{
+  "delivery": {
+    "writerRoutes": [
+      {
+        "project": "accessibility-standards",
+        "repository": "JFusco/accessibility-standards",
+        "ticket": "GH-34",
+        "job": "ebc1c36c-bfb0-42b5-8a47-b80b0eb3dd68",
+        "stage": "implement",
+        "provider": "codex",
+        "model": "gpt-6-astra",
+        "effort": "high"
+      },
+      {
+        "project": "cms-field-vocabulary",
+        "repository": "JFusco/cms-field-vocabulary",
+        "ticket": "GH-189",
+        "job": "dd9158e1-9cb4-4e34-8e45-17fe3568e4be",
+        "stage": "update-base",
+        "provider": "codex",
+        "model": "gpt-6-astra",
+        "effort": "high"
+      },
+      {
+        "project": "accessibility-standards",
+        "repository": "JFusco/accessibility-standards",
+        "ticket": "GH-33",
+        "job": "3719b589-1330-4fe6-b8fd-3e760da9c067",
+        "stage": "update-base",
+        "provider": "codex",
+        "model": "gpt-6-astra",
+        "effort": "high",
+        "pr": 62,
+        "acceptedHead": "b4d4172d3ac521198c526c3dcc9ec928ef1d6cc0"
+      },
+      {
+        "project": "accessibility-standards",
+        "repository": "JFusco/accessibility-standards",
+        "ticket": "GH-23",
+        "job": "65adb429-9566-45ea-823d-0ed564b5927d",
+        "stage": "update-base",
+        "provider": "codex",
+        "model": "gpt-6-astra",
+        "effort": "high",
+        "pr": 61,
+        "acceptedHead": "c9c146b68db0d88dd202a96b5c7f74753fac3437"
+      }
+    ]
+  }
+}
+```
+
+Alex runs under the original scheduler claim in the job's clean private candidate.
+The CMS integration must have an active published-target disposition. Its writer
+also receives the exact evidence folder for the new target's checks. Each
+Accessibility worker receives one fresh private check-output directory under its
+original ticket. The recorded result binds the output files to its worker and
+exact head. GH-34 also places its local PR proposal in this private directory.
+Publication reads the verified proposal for that accepted head and preserves
+prior proposals. Ordinary Accessibility updates recheck their original open PR,
+published branch and accepted head before Office advances the local candidate.
+GH-23's three ordinary restarts are spent. A further run requires separate
+verified-fix release-writer admission. Configuring the route supplies no attempt.
+
+The
+process uses the ordinary Codex workspace-write approval preset and closes
+desktop tools, nested agents, plugins, hooks and configured MCP servers for that
+assignment. The harness keeps publication and board authority. The binding
+preserves prior attempts, salvage refs and verified effects.
+
+If the bound input changes, the provider refuses, or the process returns an
+incomplete turn, Office holds the assignment. A read-only release-marker
+correction and a returned prerequisite on GH-34 require their own disposition.
+A failed CMS writer leaves its episode and partial check output on the original
+job. The existing recovery owner reads back its state before any further
+disposition. A completed worker can still be verified from its original
+receipts after restart.
+
+The recorded request, native thread, completed result and available model
+observations provide distinct evidence. A later Sam review or removal of the
+configuration keeps the original worker's sealed proof. To withdraw the bindings,
+hold these jobs at an idle boundary, remove their configuration entries, and use
+the guarded release procedure before resuming any eligible assignment.
+
 **Returning a writer's result.** When an ordinary, unpublished implement result introduces a proven
 package change in the writer's own clean, linear, unsigned suffix of 1 to 100 commits, the developer
 gets it back. The prior accepted head, approach and gates are kept, the original result is kept as a
@@ -1159,6 +1246,22 @@ QA result the gate now accepts is queued again at most once per running revision
 result is accepted without another QA run once the candidate is read back as the checkout QA
 verified; the refused copy is kept in the job's history
 (`server/delivery/recovery/refused-qa-result.ts`, `server/delivery/recovery/reaccept-qa-result.ts`).
+
+For an unpublished hands-off job stopped solely because one passing acceptance case cites a
+direct-parent comparison, Morgan can submit `reconcile-validation` on the original job's
+ticket, with the original QA worker ID as `head` and an explicit `qaCaseSelection`.
+The selection names the candidate `head`, direct `parent`, `caseId`, original
+`resultSha256`, saved `reportSha256`, one `control` and two `checks`. Each artifact
+reference carries its original `id` and the SHA-256 of its retained bytes at read-back.
+
+The Office verifies the original worker, claim, execution receipt and every case in the original report. It checks the clean unpublished
+candidate, original Office-owned Block revision, current issue, human input, Effects and
+repair state. The ordinary QA report must pass every other check. One read-only Riley
+assessment determines whether each candidate log independently proves the original verdict
+and the parent log proves the comparison. An interrupted request can read back its one
+reserved worker. If proof is missing or changes, the original job stays stopped.
+A confirmed assessment and its request settle atomically, retaining the original report,
+evidence and worker attribution. The scheduler owns the subsequent card return and publication.
 
 For Jira/Azure work, a QA stage that stopped in setup (nothing tested, no paid run) is run again
 on resume instead of being reconstructed. A review stage whose worker returned its own verdict

@@ -354,12 +354,15 @@ export interface TicketJob {
     /** Set when the QA gate refused a passing QA result: the step that holds it and the human inputs QA ran on. */
     qaGateRefusal?: { step: number; inputSha256: string; at: string; workerKnowledge?: import('./contracts/knowledge-outcomes').WorkerKnowledgeLink };
     /** The last time a QA result the gate refused and now accepts was queued again, once per running revision (`server/delivery/recovery/refused-qa-result.ts`). */
+    qaCaseReadback?: import('./contracts/qa-case-attestation').QACaseReadback;
     qaReaccept?: { revision: string; step: number; at: string; usedAt?: string; declined?: string };
     lastPRFingerprint?: string;
     reviewInputSha256?: string;
     steps: {
         workerId?: string;
         nativeResultSha256?: string;
+        writerProposalSha256?: string;
+        boundWriterSha256?: string;
         stage: string;
         result: StageResult;
     }[];
@@ -955,6 +958,8 @@ export interface Agent {
     observedModel?: string;
 }
 export interface WorkTime {
+    /** Digest of the exact operator-selected writer assignment. Absent on normal and historical runs. */
+    writerRouteSha256?: string;
     requestedModel?: string | null;
     requestedEffort?: string | null;
     observedModel?: string | null;

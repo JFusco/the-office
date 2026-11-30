@@ -1,3 +1,4 @@
+import { readBoundRecovery } from '../attempts/bound-result';
 import {reconcileContinuationReview} from './implementation/continuation-review-readback';
 import { handsOff } from '../harness/scope';
 import { findingsBlock } from '../findings/advisory';
@@ -89,7 +90,8 @@ export async function reconcileReview(this: GitHubDelivery, key: string,original
 export async function reconcileBaseUpdate(this: GitHubDelivery, key: string) {
     const job = this.jobs.find(j => j.key === key && j.stage === 'update-base' && ['blocked', 'interrupted'].includes(j.status));
     if (job?.pr) {
-        const result = job.steps.filter(s => s.stage === 'update-base').at(-1)?.result;
+        const step = job.steps.filter(s => s.stage === 'update-base').at(-1);
+        const result = step?.result;
         if (!result || result.outcome !== 'passed' || result.worktree !== job.worktree || result.branch !== job.branch || result.prId !== job.pr || hasUncertainEffects('update-base', result) || result.findings.some(f => f.status === 'open' && f.id !== 'draft-blocks-merge') || this.store.state.workLog?.some(w => w.requestId === job.id && w.status === 'running'))
             throw new Error('A completed, certain published-PR repair is required');
         const current = await this.verifyPR(job, true);
@@ -101,6 +103,7 @@ export async function reconcileBaseUpdate(this: GitHubDelivery, key: string) {
             await this.execute('git', ['merge-base', '--is-ancestor', ancestor, result.commit], { cwd: job.worktree, readOnly: true });
         if (!result.evidence.some(e => e.kind === 'checks' && e.commit === result.commit && containedFile(e.path, resolve(this.store.dataRoot, 'ticket-work', job.id))))
             throw new Error('Saved repaired-head check evidence is missing');
+        await readBoundRecovery(this,job,step!);
         job.head = result.commit;
         if (job.repairReason === 'conflicts')
             acceptConflictRepair(job, result, handsOff(this.store));

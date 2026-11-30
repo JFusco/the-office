@@ -29,7 +29,7 @@ export function bindRefreshClaim(delivery: GitHubDelivery, job: TicketJob) {
     store.save();
 }
 
-export function checkRefreshClaim(delivery: GitHubDelivery, job: TicketJob) {
+export function checkRefreshClaim(delivery: Pick<GitHubDelivery, 'store' | 'jobs'>, job: TicketJob) {
     const { store } = delivery, saved = job.staleDraftRefresh!, input = saved.input;
     sealedHistory(store,job);
     const history = job.stage === 'review' ? job.steps.slice(0, -1) : job.steps;

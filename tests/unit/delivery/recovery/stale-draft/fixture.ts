@@ -1,9 +1,10 @@
+import type { FixtureIdentity } from '../../support/marker-publication';
 import { saveEffect } from '../../support/marker-records';
 import { stoppedDraft } from '../unsent-draft/fixture';
 import { admitStaleDraft } from '../../../../../server/delivery/recovery/stale-draft/admit';
 import type { Execute } from '../../../../../server/delivery/publication/original-git';
 
-export async function staleDraft(sourceLane = 'review', options: { onDisk?: boolean } = {}) {
+export async function staleDraft(sourceLane = 'review', options: { onDisk?: boolean; identity?: FixtureIdentity } = {}) {
     const f = await stoppedDraft(sourceLane, options), { job } = f;
     job.prerequisites ??= []; // An older admitted job has already passed the persisted job migration.
     const last = job.steps.at(-1)!;
