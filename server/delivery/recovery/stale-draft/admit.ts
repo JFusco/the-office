@@ -5,8 +5,10 @@ import type { Store } from '../../../store/store';
 import type { ReleaseIdentity } from '../../../office/release-identity';
 import { digest } from '../../../store/readback-evidence';
 import type { Execute } from '../../publication/original-git';
-import { UnsentDraftInput, assertUnsentDraft } from '../unsent-draft/admission';
+import { UnsentDraftInput, assertUnsentDraft, candidatePushes } from '../unsent-draft/admission';
 import { assertDraftLane } from '../unsent-draft/facts';
+import { settleRecoveryPush } from '../unsent-draft/receipt';
+import { assertRefreshEvidence } from './evidence';
 import { resumeUnsentDraft } from '../unsent-draft/resume';
 import { checkRefreshRefs } from './facts';
 
@@ -25,8 +27,25 @@ export async function admitStaleDraft(store: Store, key: string, value: unknown,
     };
     const saved = prior();
     if (saved) {
-        if (saved.completedAt && job.unsentDraftRecovery && !job.unsentDraftRecovery.completedAt)
-            await resumeUnsentDraft(store, key, job.unsentDraftRecovery.input, execute, release, true);
+        const draft = job.unsentDraftRecovery;
+        if (saved.completedAt && draft && !draft.completedAt) {
+            if (draft.push && ['blocked','interrupted'].includes(job.status)) {
+                if (saved.project !== store.project.id || saved.repository !== store.project.repository ||
+                    draft.branch !== saved.branch || draft.repository !== saved.repository || draft.input.job !== job.id ||
+                    !isDeepStrictEqual(draft.input, { ...saved.input, head: saved.integrated }))
+                    throw new Error('The registered publication identity changed');
+                // A settled receipt proves only what GitHub received. A changed requirement or artifact
+                // can still prevent the draft from advancing or moving its issue card.
+                await settleRecoveryPush(store, job, execute, async () => {
+                    const ref = 'heads/' + saved.branch.split('/').map(encodeURIComponent).join('/');
+                    const live = JSON.parse(await execute('gh', ['api', 'repos/' + saved.repository + '/git/ref/' + ref],
+                        { cwd: store.project.repo, readOnly: true }));
+                    return live.ref === 'refs/heads/' + saved.branch && live.object?.type === 'commit' ? live.object.sha : '';
+                });
+            }
+            assertRefreshEvidence(store, job, true);
+            await resumeUnsentDraft(store, key, draft.input, execute, release, true);
+        }
         return saved;
     }
     const check = () => {
@@ -40,8 +59,19 @@ export async function admitStaleDraft(store: Store, key: string, value: unknown,
             throw new Error('Existing recovery or outstanding authority prevents admission');
         assertUnsentDraft(store, job, input);
         const updates = job.steps.filter(s => s.stage === 'update-base');
-        if (updates.length !== 3 || updates.some(s => s.result.outcome !== 'passed'))
-            throw new Error('Three spent, successful base updates are required');
+        if (updates.length !== 3 || new Set(updates.map(s => s.result.commit)).size !== 3 ||
+            updates[1].result.commit !== input.published || updates.some(s => s.result.outcome !== 'passed' ||
+                s.result.branch !== job.branch || s.result.worktree !== job.worktree || s.result.prId !== job.pr))
+            throw new Error('Three spent base updates on this PR and branch are required');
+        for (const step of updates.slice(0, 2)) {
+            const head = step.result.commit;
+            const pushes = candidatePushes(store, job, head).map(row => store.getEffect(row.id));
+            if (!pushes.some(push => push?.status === 'verified' && push.dispatchedAt && push.operation === 'git-push' &&
+                push.work.kind === 'delivery' && push.work.id === job.id && push.work.projectId === store.project.id &&
+                push.attemptId === job.id && push.target === store.project.repository + ':' + job.branch &&
+                isDeepStrictEqual(push.payload, { head, branch: job.branch }) && isDeepStrictEqual(push.receipt, { head })))
+                throw new Error('The original verified publication of each earlier base update is required');
+        }
         return identity;
     };
     check();

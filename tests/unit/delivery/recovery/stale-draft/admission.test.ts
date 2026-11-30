@@ -24,7 +24,7 @@ test.each(['uncertain','verified','prepared'] as const)('prior %s push belongs t
     expect(f.job.staleDraftRefresh).toBeUndefined();
 });
 
-test.each(['acceptance','worker','held-card','target','published','attempts','parents'] as const)('refuses changed %s at admission',async change => {
+test.each(['acceptance','worker','held-card','target','published','attempts','parents','spent receipt'] as const)('refuses changed %s at admission',async change => {
     const f=await staleDraft();
     switch(change) {
         case 'acceptance': f.job.stage='update-base'; break;
@@ -33,6 +33,11 @@ test.each(['acceptance','worker','held-card','target','published','attempts','pa
         case 'target': f.state.targetTip=f.input.previousTarget; break;
         case 'published': f.state.remote[f.job.branch]=f.input.head; break;
         case 'attempts': f.job.steps.shift(); break;
+        case 'spent receipt': {
+            const effect=f.store.getEffect(`harness:${f.job.id}:push:${f.input.published}`)!;
+            f.store.putEffect({...effect,receipt:{head:f.base}});
+            break;
+        }
         case 'parents': f.input.previousTarget=f.base; break;
     }
     await expect(f.admit()).rejects.toThrow();

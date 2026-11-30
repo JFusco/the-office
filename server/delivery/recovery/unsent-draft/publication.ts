@@ -1,3 +1,4 @@
+import { assertRefreshEvidence } from '../stale-draft/evidence';
 import { EffectUncertainError } from '../../../store/effects';
 import { currentAssignment } from '../../../workers/assignment-context';
 import { settleRecoveryPush, recordedRecoveryPush } from './receipt';
@@ -19,6 +20,7 @@ import { candidatePushes } from './admission';
 export async function guardRecoveredPush(store: Store, job: TicketJob, execute: Execute, preflight: boolean) {
     const binding = assertBoundDraft(store, job);
     if (!binding) return;
+    assertRefreshEvidence(store, job, true);
     const { input } = binding, id = `harness:${job.id}:push:${input.head}`;
     const rows = candidatePushes(store, job, input.head), prior = store.getEffect(id);
     const ownPrepared = preflight && rows.length === 1 && rows[0].id === id && prior?.status === 'prepared' &&
@@ -29,6 +31,7 @@ export async function guardRecoveredPush(store: Store, job: TicketJob, execute: 
     await assertDraftFacts(store, job, input, execute);
     await assertDraftLane(store, job, execute, true);
     assertBoundDraft(store, job);
+    assertRefreshEvidence(store, job, true);
     if (ownPrepared) {
         const claim = currentAssignment()?.claim;
         if (claim?.stage !== 'draft' || claim.work.kind !== 'delivery' || claim.work.id !== job.id) throw new Error('Original delivery claim required for push preflight');
@@ -58,6 +61,7 @@ export async function inspectResumingDraft(store: Store, job: TicketJob, execute
 export async function assertRecoveredPublication(store: Store, job: TicketJob, execute: Execute, pr: any) {
     const binding = assertBoundDraft(store, job);
     if (!binding) return;
+    assertRefreshEvidence(store, job, true);
     const effect = recordedRecoveryPush(store, job);
     if (effect?.status !== 'verified' || !effect.dispatchedAt || !isDeepStrictEqual(effect.receipt, { head: binding.input.head }))
         throw new Error('The original verified candidate push is required');

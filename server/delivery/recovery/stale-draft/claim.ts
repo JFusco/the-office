@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+import { stoppedAt } from '../../stopped-card/eligible';
+import { assertRefreshEvidence } from './evidence';
 import { claimedRefresh, refreshRequirements, refreshStage } from './stage';
 import { digest } from '../../../store/readback-evidence';
 import { currentAssignment } from '../../../workers/assignment-context';
@@ -42,6 +45,7 @@ export function checkRefreshClaim(delivery: GitHubDelivery, job: TicketJob) {
         throw new Error('The approved refresh, ownership or effect history changed');
     const live = releaseIdentity({ root: ROOT, dataRoot: DATA, loadedHash: saved.loadedHash });
     if (live.status !== 'verified' || live.commit !== input.release) throw new Error('The bound release changed');
+    if (job.stage === 'review') assertRefreshEvidence(store, job, false);
     assertDeliveryMayMutate(store, delivery.jobs, job, job.head);
 }
 
@@ -59,5 +63,10 @@ export function stopRefresh(job: TicketJob, error: unknown, at: string) {
     saved.failure = { at, detail: String(error).slice(0,1500) };
     job.stage = 'draft';
     job.status = 'blocked';
-    job.stop = structuredClone(saved.originalStop);
+    job.stop = { kind: 'authority', at };
+    job.detail = 'The admitted stale-draft continuation stopped. Morgan owns the saved worker and recovery details.';
+    if (job.stoppedCard?.phase === 'released' && saved.card.route) {
+        job.stoppedCard = { id: randomUUID(), stage: job.stage, stop: stoppedAt(job), reason: job.detail,
+            repository: saved.repository, route: structuredClone(saved.card.route), phase: 'reparking' };
+    }
 }

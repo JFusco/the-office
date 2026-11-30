@@ -27,10 +27,11 @@ export async function harnessDraft(delivery: GitHubDelivery, job: TicketJob, roo
     const head = job.head;
     const recovery = job.unsentDraftRecovery;
     const beforeCardWrite = recovery && !recovery.completedAt ? async (item: string, ownId: string) => {
+        if (job.staleDraftRefresh && item !== recovery.card.route!.item) throw new Error('The approved issue card changed');
         if (item === recovery.card.route!.item) await assertDraftLane(store, job, execute, true, ownId);
     } : undefined;
     if (beforeCardWrite) await assertDraftLane(store, job, execute, true);
-    const lane = await moveLane(store, execute, job, 'In review', () => assertDeliveryMayMutate(store, delivery.jobs, job, head), publication.pr, { id: `draft:${head}:in-review`, beforeCardWrite });
+    const lane = await moveLane(store, execute, job, 'In review', () => assertDeliveryMayMutate(store, delivery.jobs, job, head), job.staleDraftRefresh && beforeCardWrite ? 0 : publication.pr, { id: `draft:${head}:in-review`, beforeCardWrite });
     const boardUrl = store.project.githubProject?.url || '';
     const result = harnessStageResult(job, root, {
         stage: 'draft', commit: job.head, prId: publication.pr,

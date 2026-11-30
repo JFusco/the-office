@@ -6,6 +6,7 @@ import { artifact, digest } from '../../../store/readback-evidence';
 import { containedFile } from '../../../cec/workflow';
 import { assertContinuationWorker, continuationWorkerProof } from '../implementation/continuation-evidence';
 import { currentAssignment } from '../../../workers/assignment-context';
+import { snapshotArtifacts } from './evidence';
 import { checkRefreshClaim, verifyRefreshStage } from './claim';
 import { candidatePushes } from '../unsent-draft/admission';
 import { findingsBlock } from '../../findings/advisory';
@@ -15,8 +16,8 @@ export function refreshInstructions(job: TicketJob, root: string) {
     const checks = JSON.stringify(job.approach?.checks || []);
     const scope = 'Check the packaged README and operating runbook, explicit source-observation acceptance, release eligibility and the generated wiki graph and connections. Preserve each prior finding and its acceptance status.';
     return job.stage === 'update-base'
-        ? `In the existing worktree ${job.worktree}, integrate exactly ${input.target} into ${input.head} with one forward merge. Published PR #${input.pr} must still be at ${input.published}. The first parent is the retained candidate and the second is the authorized target. Preserve history and the package release decision. You alone own source work. Run all required checks ${checks} on the integrated result. Save exact-head checks under ${root}. ${scope} Leave all provider writes and board moves to the harness.`
-        : `Independently review integrated head ${integrated} against retained candidate ${input.head} and target ${input.target}. ${scope} Verify the actual exact-head check receipts for ${checks} and cite the files. Record a focused verdict and exact-head evidence under ${root}. Preserve the later PR readiness gate. Leave the worktree and providers read-only.`;
+        ? `In the existing worktree ${job.worktree}, integrate exactly ${input.target} into ${input.head} with one forward merge. Published PR #${input.pr} must still be at ${input.published}. The first parent is the retained candidate and the second is the authorized target. Preserve history and the package release decision. You alone own source work. Run all required checks ${checks} on the integrated result. For every required check return a checks evidence record whose summary is the exact configured command, with a distinct full output file under ${root}, on the new SHA. ${scope} Leave all provider writes and board moves to the harness.`
+        : `Independently review integrated head ${integrated} against retained candidate ${input.head} and target ${input.target}. ${scope} Verify the actual exact-head check receipts for ${checks} and cite the files. State your focused verdict in the native result summary and cite Alex’s retained outputs. The harness records your read-only verdict. Preserve the later PR readiness gate. Leave the worktree and providers read-only.`;
 }
 
 export async function acceptRefreshStage(delivery: GitHubDelivery, job: TicketJob, result: StageResult, before: Set<string>) {
@@ -32,9 +33,15 @@ export async function acceptRefreshStage(delivery: GitHubDelivery, job: TicketJo
         findingsBlock(store, result.findings, f => f.status === 'open'))
         throw new Error('The native exact-head check or focused review did not pass');
     const root = resolve(store.dataRoot, 'ticket-work', job.id);
-    const evidence = result.evidence.filter(e => e.commit === result.commit && e.kind === (review ? 'review' : 'checks') && containedFile(e.path,root));
-    if (!evidence.length) throw new Error('A saved exact-head evidence file is required');
-    const files = evidence.map(e => artifact(store,e.path));
+    const commands = [...new Set(job.approach?.checks || [])];
+    const files = review ? [] : commands.map(command => {
+        const matches = result.evidence.filter(e => e.commit === result.commit && e.kind === 'checks' &&
+            e.summary === command && containedFile(e.path, root));
+        if (matches.length !== 1) throw new Error('A unique exact-head check receipt is required for ' + command);
+        return artifact(store, matches[0].path);
+    });
+    if (!commands.length || new Set(files.map(f => f.path)).size !== files.length || !result.summary.trim())
+        throw new Error('Complete check receipts and a native verdict are required');
     await verifyRefreshStage(delivery, job, result.commit);
     store.transaction(() => {
         checkRefreshClaim(delivery, job);
@@ -47,10 +54,12 @@ export async function acceptRefreshStage(delivery: GitHubDelivery, job: TicketJo
         if (!review) {
             saved.integrated = result.commit;
             saved.writerStep = digest(step);
+            saved.writerFiles = snapshotArtifacts([...proof.files,...files]);
             job.stage = 'review';
             job.detail = 'The retained candidate was integrated. Sam owns the focused review before publication.';
         } else {
             saved.reviewStep = digest(step);
+            saved.reviewFiles = snapshotArtifacts([...proof.files,...files]);
             saved.completedAt = store.clock.now().toISOString();
             // The existing guarded draft owns the push, read-back and return-card revision. Its original
             // binary refuses the new first parent even if it reads this pending phase after a rollback.

@@ -530,11 +530,16 @@ The stored disposition permits the existing card handler to restore the issue la
 Alex claim to integrate the target into the retained candidate. Each earlier attempt stays in the
 job. Sam checks the two-parent result, its packaged documentation, source acceptance and generated
 wiki outputs on a separate exact-head review claim. Before publication both stages verify the live
-refs and returned card revision. An interrupted claim keeps its checkout and work records. A second
+refs and returned card revision. Each configured check has a distinct output tied to the new head. The harness saves the file
+identities and hashes with the worker's native result and reads them again before Sam's verdict and
+before push dispatch. A lost push response can settle through its original receipt even if a later
+requirement or altered artifact blocks advancement. This recovery moves only its bound issue card.
+An interrupted claim keeps its checkout and work records. A second
 claim for that stage stops before worker invocation. The reviewed head enters the guarded draft
 described below, which owns the push, read-back and final issue-card move. Repeating the same
 `staleDraft` packet can settle that registered draft after interruption. A new movement of either
-ref stops the continuation. A job stopped while accepting an update-base result retains its separate
+ref stops the continuation. An early failure has a distinct stop episode. Office may repark the
+issue only while its verified return revision still owns the field. A job stopped while accepting an update-base result retains its separate
 reconciliation path.
 
 **Recovering an older, unsent base-update publication.** The operator can use the local

@@ -47,6 +47,7 @@ test('one integration and one independent exact-head review precede guarded publ
     await f.stage();
     expect(f.job).toMatchObject({stage:'draft',status:'resuming-draft'});
     const newHead=f.job.head;
+    f.state.cards.push({id:'extra-pr-card',kind:'PullRequest',number:192,status:'progress'});
     expect(f.git(['show','-s','--format=%P',newHead]).trim()).toBe(f.input.head+' '+f.input.target);
     expect(f.state.remote[f.job.branch]).toBe(f.input.published);
     await claimedDelivery(f.store,f.job,async () => {
@@ -56,6 +57,7 @@ test('one integration and one independent exact-head review precede guarded publ
     expect(f.state.remote[f.job.branch]).toBe(newHead);
     expect(f.provider.filter(c=>c.startsWith('git push '))).toHaveLength(1);
     expect(f.job.unsentDraftRecovery?.completedAt).toBeTruthy();
+    expect(f.state.cards.find(c=>c.id==='extra-pr-card')?.status).toBe('progress');
 });
 
 test('a negative Sam verdict cannot produce a publish binding',async () => {
@@ -119,12 +121,15 @@ test.each(['moved target','human field revision','retired claim'] as const)('sto
     const run=vi.spyOn(f.engine.agents,'run').mockRejectedValue(new Error('Unexpected worker'));
     await claimedDelivery(f.store,f.job,()=>f.delivery.step(f.job),false);
     expect(run).not.toHaveBeenCalled();
-    expect(f.job).toMatchObject({status:'blocked',stage:'draft',stop:{kind:'release-marker'}});
+    expect(f.job).toMatchObject({status:'blocked',stage:'draft',stop:{kind:'authority'}});
     expect(f.job.staleDraftRefresh?.failure).toBeTruthy();
+    expect(f.job.stoppedCard?.phase).toBe('reparking');
+    await f.reconcileCard();
+    expect(f.state.cards[0].status).toBe(reason === 'human field revision' ? 'review' : 'block');
     expect(f.state.remote[f.job.branch]).toBe(f.input.published);
 });
 
-test('a lost push response settles through the same stale-draft disposition',async () => {
+test.each(['unchanged','changed checks','changed artifact'] as const)('a lost push response settles even with %s',async drift => {
     const f=await setup();
     await f.stage();
     await f.stage();
@@ -140,8 +145,16 @@ test('a lost push response settles through the same stale-draft disposition',asy
     expect(saved.failure?.uncertainIntent).toBe(saved.push?.id);
     expect(f.store.getEffect(saved.push!.id)?.status).toBe('uncertain');
     loseResponse=false;
-    await f.admit();
-    await step();
+    if (drift === 'changed checks') f.job.approach!.checks.push('pnpm run additional-check');
+    if (drift === 'changed artifact') writeFileSync(resolve(f.root,'integration-checks.txt'),'changed after dispatch');
+    if (drift === 'unchanged') {
+        await f.admit();
+        await step();
+    } else {
+        await expect(f.admit()).rejects.toThrow();
+        expect(f.job.status).toBe('blocked');
+        expect(saved.completedAt).toBeUndefined();
+    }
     expect(f.store.getEffect(saved.push!.id)?.status).toBe('verified');
     expect(f.provider.filter(c=>c.startsWith('git push '))).toHaveLength(1);
 });
@@ -155,4 +168,31 @@ test('a newer target after Sam passes stops before any push intent',async () => 
     expect(f.job.status).toBe('blocked');
     expect(f.job.unsentDraftRecovery?.push).toBeUndefined();
     expect(f.state.remote[f.job.branch]).toBe(f.input.published);
+});
+
+test.each(['writer','review'] as const)('changed %s evidence at the same path blocks the next stage',async which=>{
+    const f=await setup();
+    await f.stage();
+    if(which==='review') await f.stage();
+    const path = which === 'writer' ? resolve(f.root,'integration-checks.txt') : f.job.staleDraftRefresh!.reviewFiles!.find(file => file.path.endsWith('/result.json'))!.path;
+    writeFileSync(path,'different bytes\n');
+    if(which==='writer') await expect(f.stage()).rejects.toThrow('evidence changed');
+    else await expect(claimedDelivery(f.store,f.job,()=>inspectResumingDraft(f.store,f.job,f.execute))).rejects.toThrow('evidence changed');
+    expect(f.provider.filter(c=>c.startsWith('git push '))).toHaveLength(0);
+});
+
+test('a generic check log cannot satisfy the declared integrated-head commands',async () => {
+    const f=await setup();
+    await claimedDelivery(f.store,f.job,async () => {
+        bindRefreshClaim(f.delivery,f.job);
+        f.git(['merge','--no-ff','-q','-m','chore: fixture target',f.input.target]);
+        const head=f.git(['rev-parse','HEAD']).trim(), path=resolve(f.root,'unspecified.txt');
+        writeFileSync(path,'not the required check');
+        const result=freshStageResult(f.job,head,path,false);
+        result.evidence[0].summary='all good';
+        const before=new Set(f.store.state.workLog!.map(w=>w.id));
+        saveWorker(f,result);
+        await expect(acceptRefreshStage(f.delivery,f.job,result,before)).rejects.toThrow('pnpm test');
+        expect(f.job.head).toBe(f.input.head);
+    },false);
 });
