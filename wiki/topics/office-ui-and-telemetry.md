@@ -51,3 +51,5 @@ and the observation time when the stream disconnects.
 The project selector opens the selected GitHub project’s committed Graphify viewer in a separate tab. The Office reads the fixed artifact from its local remote-tracking target branch and serves it in a sandboxed document. [Graphify delivery](../journal/2026-11-29-project-code-graph.md)
 
 The GitHub call ledger attributes each project-board page's reported GraphQL points to its caller, including points on failed queries. A cost-only response contributes no balance sample. [Board cost measurement](../journal/2026-11-29-board-query-cost.md)
+
+The GitHub health report records each project's assignment poll phases and selected refresh cadence across a rolling hour. [Poll timing and cadence](../journal/2026-11-30-poll-timing-and-cadence.md)

@@ -7,6 +7,8 @@ import { projectById } from '../../../server/office/projects';
 import { GitHubDelivery } from '../../../server/delivery/pipeline/github-delivery';
 import { currentGitHubSource } from '../../../server/github/call-scope';
 import { GitHubCalls } from '../../../server/github/github-calls';
+import { executeRequest } from '../../../server/scheduling/requests';
+import { withAssignment } from '../../../server/workers/assignment-context';
 import { Coordinator, coordination } from '../../../server/scheduling/coordination';
 import { Engine } from '../../../server/scheduling/engine';
 import { CommandFailure } from '../../../server/workers/process';
@@ -50,7 +52,7 @@ async function office(reservePage = 1, refuseBoard = false) {
     }, '', () => now);
     await github.quota.sample();
     const engine = new Engine(store, undefined, undefined, undefined, undefined, github.run as any, github.governor);
-    const c = new Coordinator(store, engine, github.run as any);
+    const c = new Coordinator(store, engine, github.run as any, github.registerPollTimings(store.project.id, () => now));
     c.activate(new Date(T0 - 3_600_000));
     Object.assign(c.state.listener, { assigned: [prior], lastCheckedAt: '2026-11-26T12:58:00.000Z', error: 'Error: an earlier listener failure' });
     store.state.github = { status: 'idle', error: '', observedAt: '2026-11-26T12:58:00.000Z', issues: [], prs: [], runs: [], board: PRIOR_BOARD };
@@ -109,4 +111,28 @@ test('a board page GitHub refuses gives the assignment listener the wait, the pr
     expect(error).not.toMatch(/gh auth refresh|Retry the read-only project refresh/);
     expect(x.store.state.github!.board).toEqual(PRIOR_BOARD);
     expect(refused).toHaveBeenCalledTimes(1);
+});
+
+test('two due ticks join one request and report its exact claim, sources and held outcome', async () => {
+    const x = await office();
+    let now = T0 + 100;
+    const at = (ms: number) => { now = T0 + ms; x.at(now); };
+    x.store.clock = { now: () => new Date(now), monotonic: () => now };
+    vi.spyOn(GitHubDelivery.prototype, 'observe').mockResolvedValue(undefined);
+    x.c.state.listener.nextCheckAt = new Date(T0).toISOString();
+    await x.c.tick(new Date(now));
+    at(200);
+    await x.c.tick(new Date(now));
+    const polls = x.c.state.requests!.filter(r => r.action === 'poll');
+    expect(polls).toHaveLength(1);
+    const request = polls[0];
+    at(500);
+    const claim = x.store.claimWork({ kind: 'reconciliation', projectId: x.store.project.id, id: request.id }, 'fixture', 'poll', 'operations')!;
+    at(650);
+    await withAssignment(claim, 'operations', () => executeRequest(x.store, x.c.engine, x.c, request));
+    expect(x.github.report().pollTimings).toMatchObject([{ project: 'brain',
+        maximaMs: { dueToEnqueue: 100, enqueueToClaim: 400, pollTail: null },
+        polls: [{ requestId: request.id, dueAt: T0, enqueuedAt: T0 + 100, claimedAt: T0 + 500, startedAt: T0 + 650,
+            reads: [{ source: 'issues' }, { source: 'board' }], readCompletedAt: null, endedAt: T0 + 650, outcome: 'held' }],
+    }]);
 });
