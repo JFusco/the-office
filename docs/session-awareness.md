@@ -89,6 +89,13 @@ and truncation invalidate that progress. Full coverage, strict record validation
 freshness are still required before any ownership verdict. No retry or budget reset
 is authorized by a saved parsing checkpoint.
 
+Office reads Claude’s live interactive and background session metadata with
+`claude agents --json`. A known background task that is still working or waiting
+for input can retain that ownership after its process exits. A completed turn
+with a live idle process remains idle. Incomplete identities, conflicting rows
+or an unrecognized activity leave the Claude source unavailable for that read.
+[Claude Code session metadata](https://code.claude.com/docs/en/agent-view#list-sessions-as-json)
+
 Codex rollouts and Claude transcripts are read the same way, on one worker thread
 of the service that owns both readers and their derived caches. A read needs many
 turns of an event loop inside its five-second deadline, and the service's own loop

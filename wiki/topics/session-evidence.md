@@ -6,6 +6,8 @@ Claude capture and Codex capture share a bounded evidence policy. The Codex read
 
 The transcript cache lives in memory, so the first reads after a restart are cold. Harness requests that read the shared inventory wait queued until it has been complete once since the Office started, and their own ownership checks still decide at execution ([journal](../journal/2026-11-26-inventory-startup-wait.md)).
 
+Claude’s active inventory keeps working and blocked background tasks visible after their process exits. Uncertain metadata leaves the ownership check incomplete. [Active inventory](../journal/2026-11-30-claude-active-session-inventory.md)
+
 ## Evidence
 
 - [Session awareness](../../docs/session-awareness.md) and [worker lifecycle diagnostics](../../docs/worker-lifecycle-diagnostics.md)
