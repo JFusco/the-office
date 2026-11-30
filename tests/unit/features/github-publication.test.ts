@@ -23,6 +23,38 @@ test('GitHub read-back rejects ambiguous provenance and verifies final content i
   expect(await p.verify({key:'GH-10',url:issue.html_url},{id:'assign',kind:'assign',payload:{assignees:['alice']},expected:{}})).toBe(true);
  }finally{f.close();}
 });
+test('content verification lets a separate approved assignment add Bob and refuses incompatible old preparations before writing', async () => {
+ const f = fixture();
+ try {
+  const current = { title: 'Original', body: 'Some text', labels: [], assignees: ['alice'] };
+  const desired = { ...current, title: 'Updated', assignees: ['alice', 'bob'] };
+  const url = 'https://github.com/JFusco/brain/issues/10';
+  const issue = { ...current, number: 10, html_url: url, state: 'open', assignees: [{ login: 'alice' }] };
+  const methods: string[] = [];
+  const publisher = new GitHubFeaturePublisher(f.store, f.feature, async (_bin, args, options) => {
+   if (args.includes('PATCH')) {
+    const patch = JSON.parse(options!.input!);
+    expect(patch).toEqual({ title: desired.title, body: desired.body, labels: [] });
+    Object.assign(issue, patch); methods.push('PATCH');
+   }
+   if (args.includes('POST')) { issue.assignees.push({ login: 'bob' }); methods.push('POST'); }
+   return JSON.stringify(issue);
+  });
+  const item = {} as any, key = 'GH-10', marker = 'fixture';
+  const update = { id: 'update', kind: 'update', payload: desired, expected: current } as const;
+  const assign = { id: 'assign', kind: 'assign', payload: { assignees: ['alice', 'bob'] }, expected: {} } as const;
+  await expect(publisher.preflight(item, update, key, { payload: {} } as any)).rejects.toThrow('Historical');
+  expect(methods).toEqual([]);
+  await publisher.preflight(item, update, key, { payload: { additiveOwners: true } } as any);
+  const receipt = await publisher.dispatch(item, update, key, marker);
+  expect(await publisher.verify(receipt, update)).toBe(true);
+  expect(await publisher.verify(receipt, assign)).toBe(false);
+  await publisher.dispatch(item, assign, key, marker);
+  expect(await publisher.verify(receipt, assign)).toBe(true);
+  expect(methods).toEqual(['PATCH','POST']);
+ } finally { f.close(); }
+});
+
 test('changed issue content blocks an update before dispatch',async()=>{
  const f=fixture();try{
  const p=new GitHubFeaturePublisher(f.store,f.feature,async()=>JSON.stringify({title:'Changed',body:'Original',labels:[],assignees:[]}));

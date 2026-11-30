@@ -11,7 +11,7 @@ test.each(['alice', 'carol'])('native acceptance follows the request owners afte
     const owners = ['alice', 'bob'];
     const request = enqueueRequest(store, 'reconcile-native-refresh', 'GH-322', id, 'delivery', owners);
     store.state.coordination!.humanDefaultAssignee = 'carol';
-    store.state.maintenance!.runs.push({ id: 'wrapper', status: 'completed', nativeRunId: id } as any);
+    Object.assign(engine.maintenance.request(), { status: 'completed', nativeRunId: id });
     vi.spyOn(BrainMaintenance.prototype, 'readStatus').mockResolvedValue({ completed: { id, phase: 'completed',
         completedAt: '2026-11-01T10:00:00Z', reportSha256: 'a'.repeat(64), authorId: 'native' } } as any);
     vi.spyOn(GitHubOperations.prototype, 'comments').mockResolvedValue([]);

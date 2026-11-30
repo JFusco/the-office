@@ -83,7 +83,7 @@ export async function admitImprovement(store: Store, id: string, provider: impor
                 store.transaction(() => { const value = current(); value.status = 'publishing'; if (!value.effectIds.includes(effectId)) value.effectIds.push(effectId); });
                 receipt = await executeGitHubWrite(store, { id: effectId, work: { projectId: store.project.id, kind: 'issue', id }, attemptId: digest, operation: `improvement-${operation.kind}`, target: store.project.repository,
                     authorization: IMPROVEMENT_POLICY, payload, expectedState: { digest, grant },
-                    preflight: async () => { await provider.preflight(row, operation, key); current(); },
+                    preflight: async () => { await provider.preflight(row, operation, key, store.getEffect(effectId) ?? undefined); current(); },
                     dispatch: () => { current(); return provider.dispatch(row, operation, key, marker); },
                     verify: receipt => provider.verify(receipt, operation, store.getEffect(effectId) ?? undefined) }, {}, writer);
             }

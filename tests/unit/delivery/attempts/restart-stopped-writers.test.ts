@@ -8,6 +8,20 @@ import { savedState } from '../../store/saved-state-fixture';
 import type { TicketJob } from '../../../../src/shared';
 afterEach(cleanupFakes);
 
+test('incomplete issue evidence leaves an interrupted writer eligible for a later ownership read', async () => {
+    const x = stopped();
+    x.job.admittedAssignees = ['alice', 'bob'];
+    Object.assign(x.f.state.issue, { assignees: undefined });
+    await restartStoppedWriters(x.f.delivery);
+    expect(x.job.writerRestartDeclined).toBeUndefined();
+    expect(x.job.writerRestartReadError).toContain('incomplete');
+    expect(x.writes).toEqual([]);
+    x.f.state.issue.assignees = [{ login: 'bob' }];
+    await restartStoppedWriters(x.f.delivery);
+    expect(x.job.status).toBe('queued');
+    expect(x.job.writerRestarts).toHaveLength(1);
+});
+
 test.each([[['carol'], false], [['bob'], true]] as const)('writer restart uses the live intersection with admitted owners (%j)', async (owners, restarts) => {
     const x = stopped();
     x.job.admittedAssignees = ['alice','bob'];

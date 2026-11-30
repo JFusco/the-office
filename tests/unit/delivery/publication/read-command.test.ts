@@ -5,6 +5,24 @@ import { cleanupFakes, fakeGitHub } from '../support/fake-github';
 import { readPublication } from '../../../../server/delivery/publication/read-command';
 afterEach(cleanupFakes);
 
+test('draft acceptance retains the fixed pagination command and verifies a second-page native link', async () => {
+    const f = fakeGitHub(), repository = f.store.project.repository;
+    const job = f.candidate({ pr: 200, admittedAssignees: ['alice'] }), root = f.artifactRoot(job);
+    const pull = { number: 200, state: 'open', html_url: `https://github.com/${repository}/pull/200`, head: { sha: job.head }, base: { ref: f.store.project.target, repo: { full_name: repository } } };
+    const pages = [3, Number(job.key.slice(3))].map((number, index) => ({ data: { repository: { nameWithOwner: repository,
+        pullRequest: { number: 200, url: pull.html_url, closingIssuesReferences: { nodes: [{ number, url: `https://github.com/${repository}/issues/${number}` }],
+            pageInfo: { hasNextPage: index === 0, endCursor: index === 0 ? 'next' : null } } } } } }));
+    const execute = async (_bin: string, args: string[], opts?: { readOnly?: boolean }) => {
+        expect(opts?.readOnly).toBe(true);
+        if (args[1] === 'graphql') { expect(args).toEqual(expect.arrayContaining(['--paginate','--slurp','pr=200'])); return JSON.stringify(pages); }
+        return JSON.stringify(args[0] === 'pr' ? { closingIssuesReferences: [] } : pull);
+    };
+    const observed = await f.delivery.verifyPR(job, true, kind => readPublication(f.store, execute, job, root, kind));
+    expect(observed.number).toBe(200);
+    const proofs = readdirSync(root).filter(file => file.startsWith('publication-read-')).map(file => JSON.parse(readFileSync(resolve(root, file), 'utf8')));
+    expect(proofs.find(proof => proof.read === 'issue-links-pages')).toMatchObject({ jobId: job.id, pr: 200, readOnly: true, attempts: [{ outcome: 'completed' }] });
+});
+
 test('the fixed GET retries one classified transient error and retains both actual attempts', async () => {
     const f = fakeGitHub(), job = f.candidate(), root = f.artifactRoot(job);
     let calls = 0;

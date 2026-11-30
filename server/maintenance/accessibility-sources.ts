@@ -108,10 +108,9 @@ export async function reconcileSourceEffects(store: Store, run: MaintenanceRun, 
                 const issue = await new GitHubOperations(store, execute).issue(number);
                 const expected = effect.expectedState as { nodeId: string; marker: string; additive?: boolean };
                 const { assignees } = effect.payload as { assignees: string[] };
-                const owners = issue.assignees.map((owner: { login: string }) => owner.login).sort();
                 return {
                     verified: issue.html_url === effect.target && issue.state === 'open' && issue.node_id === expected.nodeId
-                        && issue.body?.split(/\r?\n/).includes(expected.marker) && (expected.additive ? assignees.every(login => owners.includes(login)) : JSON.stringify(owners) === JSON.stringify(assignees)),
+                        && issue.body?.split(/\r?\n/).includes(expected.marker) && assignedAsExpected(issue.assignees, assignees, expected.additive),
                     receipt: { key: `GH-${number}`, url: issue.html_url },
                 };
             }
@@ -153,6 +152,11 @@ async function closingPull(store: Store, execute: typeof command, number: number
         if (!Array.isArray(links)) throw new Error('Closing pull request references are unavailable');
         if (links.some(link => link.url === url)) return pull.number;
     }
+}
+
+function assignedAsExpected(rows: { login: string }[], expected: string[], additive?: boolean) {
+    const owners = rows.map(person => person.login).sort();
+    return additive ? expected.every(login => owners.includes(login)) : JSON.stringify(owners) === JSON.stringify([...expected].sort());
 }
 
 async function handoffIssue(store: Store, run: MaintenanceRun, finding: Finding, nodeId: string, execute: typeof command): Promise<string> {
@@ -232,7 +236,8 @@ async function handoffIssue(store: Store, run: MaintenanceRun, finding: Finding,
                 if (previouslyAssigned(store, number)) return 'A previous assignment was withdrawn';
             },
             preflight: () => guard(true), dispatch: () => publisher.dispatch(item, operation, key, finding.marker),
-            verify: async receipt => receipt.key === key && receipt.url === issue.html_url && publisher.verify(receipt, operation),
+            verify: async receipt => receipt.key === key && receipt.url === issue.html_url && assignedAsExpected((await loadIssue()).assignees, [assignee],
+                original ? (original.expectedState as { additive?: boolean }).additive : true),
         });
     }
     await ensurePickupCard(store, execute, run, { number, nodeId, url: issue.html_url, open: true }, lane, guard);

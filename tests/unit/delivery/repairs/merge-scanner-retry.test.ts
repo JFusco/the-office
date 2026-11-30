@@ -200,7 +200,7 @@ test.each([true, false])('an interrupted original diagnosis reaches only the exi
         return { outcome: 'repair-issue', issue: 777, summary: 'Original exact repair issue/card read back', receipts: [] } as any;
     };
     const api = f.delivery.api;
-    f.delivery.api = async path => path === 'issues/777' ? { number: 777, html_url: `https://github.com/${f.store.project.repository}/issues/777`, user: { login: 'JFusco' }, state: 'open', body: `Office CI recovery ${f.job.id} ${f.job.mergeCommit}`, assignees: retained ? [{ login: 'JFusco' }] : [] } : api(path);
+    f.delivery.api = async path => path === 'issues/777' ? { number: 777, html_url: `https://github.com/${f.store.project.repository}/issues/777`, user: { login: 'JFusco' }, state: 'open', body: `Recovery marker: Office CI recovery ${f.job.id} ${f.job.mergeCommit}`, assignees: retained ? [{ login: 'JFusco' }] : [] } : api(path);
     f.job.status = 'blocked'; recheckPR.call({ store: f.store, state: f.store.state.coordination } as any, f.job.key);
     await claimedDelivery(f.store, f.job, () => f.delivery.step(f.job));
     expect(reads).toBe(1); expect(f.writes()).toBe(0); expect(f.job.mergeScannerRetry).toBeUndefined();

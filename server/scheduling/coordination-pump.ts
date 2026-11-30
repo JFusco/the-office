@@ -204,7 +204,13 @@ Joe authorized assignment investigation on 2026-10-28. You are Morgan, the sole 
             let routed = false;
             if (review.workRequested && !review.prerequisiteError && !dependency && result.existingWork?.kind === 'pr' && result.existingWork.projectId === this.store.project.id && /^\d+$/.test(result.existingWork.id)) {
                 const pr = Number(result.existingWork.id);
-                routed = await new GitHubDelivery(this.store, this.engine, this.execute).routeExisting(review.key, pr, finalAssignment?.assignees ?? [current.assignee], () => !!finalAssignment && !reviewAdmission(this, review, finalAssignment, pr));
+                let blocked = false;
+                routed = await new GitHubDelivery(this.store, this.engine, this.execute).routeExisting(review.key, pr, finalAssignment?.assignees ?? [current.assignee], () => {
+                    const blocker = reviewAdmission(this, review, finalAssignment!, pr);
+                    if (blocker) { Object.assign(review, blocker); blocked = true; }
+                    return !blocker;
+                });
+                if (blocked) return;
                 if (routed)
                     review.prNumber = pr;
             }

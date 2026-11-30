@@ -43,7 +43,7 @@ function setup({ status = 'completed', retrieval = false, wrongAssignee = false,
     const closingIssuesReferences: { url: string }[] = [];
     const provider = {
         scanStatus: status, card: '', lane: '', writes: [] as string[], laneReadsSinceWrite: 0,
-        beforeDownload: (): void | Promise<void> => {}, beforePullList: () => {}, beforeBoardRead: () => {},
+        afterAssignment: () => {}, beforeDownload: (): void | Promise<void> => {}, beforePullList: () => {}, beforeBoardRead: () => {},
     };
     const downloads: string[] = [];
     const execute = vi.fn<typeof command>(async (name, args, options) => {
@@ -81,6 +81,7 @@ function setup({ status = 'completed', retrieval = false, wrongAssignee = false,
                 provider.writes.push('assign');
                 const { assignees } = JSON.parse(options!.input as string);
                 if (!wrongAssignee) issue.assignees.push(...assignees.filter((login: string) => !issue.assignees.some(a => a.login === login)).map((login: string) => ({ login })));
+                provider.afterAssignment();
             }
             return JSON.stringify(issue);
         }
@@ -291,6 +292,22 @@ test.each([
     expect(provider.writes).toEqual(ownsIssue ? [] : ['assign', 'add-card', 'move-card']);
 });
 
+test.each([true, false])('a prepared accessibility assignment verifies the original owner contract (additive %s)', async additive => {
+    const { store, maintenance, provider, issue, assessment } = setup();
+    const run = maintenance.request();
+    await maintenance.pump(run.id);
+    const id = `accessibility-assignment:${run.id}:7`;
+    store.putEffect({ id, work: { projectId: store.project.id, kind: 'maintenance', id: run.id }, attemptId: run.id,
+        operation: 'github-issue-assign', target: issueUrl, authorization: 'office-harness', payload: { assignees: ['JFusco'] },
+        expectedState: { nodeId: issue.node_id, marker: assessment.findings[0].marker, ...(additive ? { additive: true } : {}) },
+        status: 'prepared', createdAt: new Date().toISOString(), dispatchedAt: '', verifiedAt: '', error: '', receipt: null, elapsedMs: null });
+    provider.afterAssignment = () => { issue.assignees.push({ login: 'bob' }); };
+    await maintenance.pump(run.id);
+    expect(provider.writes.filter(action => action === 'assign')).toHaveLength(1);
+    expect(store.getEffect(id)?.status).toBe(additive ? 'verified' : 'uncertain');
+    expect(run.status).toBe(additive ? 'completed' : 'blocked');
+});
+
 test('a mismatched assignment readback blocks completion and keeps the write uncertain', async () => {
     const { maintenance, store, provider, issue } = setup({ wrongAssignee: true });
     const run = maintenance.request();
@@ -305,7 +322,7 @@ test('a mismatched assignment readback blocks completion and keeps the write unc
 
     // The provider catches up after the failed read. Recover from the saved
     // assessment and Effect at the interrupted handoff boundary.
-    issue.assignees = [{ login: 'JFusco' }];
+    issue.assignees = [{ login: 'JFusco' }, { login: 'bob' }];
     run.steps.pop();
     run.status = 'queued';
     await maintenance.pump(run.id);

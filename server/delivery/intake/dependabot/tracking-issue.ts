@@ -46,7 +46,7 @@ export async function findTrackingIssue(store: Store, execute: Execute, pr: numb
         const marked = typeof login === 'string' && (separated && !!creating || ownTracking(i, pr, bot, [login], store.project.repository, owners));
         if (creating && !marked && discoveredAuthor(store, 'github-issue-create', login, i.created_at) !== 'foreign')
             throw new Error(`Tracking issue #${i.number} is assigned elsewhere or awaits reconciliation`);
-        const pinned = i?.number === known ? author : marked ? trackingIssueAuthor(store, i.number, pr, bot) : undefined;
+        const pinned = attempted && attempted.dispatchedAt ? savedAuthor(attempted) : i?.number === known ? author : marked ? trackingIssueAuthor(store, i.number, pr, bot) : undefined;
         if (pinned !== undefined) return marked && login === pinned;
         if (marked) {
             const standing = discoveredAuthor(store, 'github-issue-create', login, i.created_at);

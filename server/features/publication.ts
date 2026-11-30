@@ -13,7 +13,7 @@ export interface FeaturePublisher {
     context(): Promise<string>;
     verifyFinal?(item: FeatureManifestItem, receipt: PublicationReceipt): Promise<boolean>;
     validate(manifest: FeatureManifest): Promise<void>;
-    preflight(item: FeatureManifestItem, operation: FeatureOperation, key: string): Promise<void>;
+    preflight(item: FeatureManifestItem, operation: FeatureOperation, key: string, intent?: Readonly<EffectIntent>): Promise<void>;
     dispatch(item: FeatureManifestItem, operation: FeatureOperation, key: string, marker: string): Promise<PublicationReceipt>;
     readBack(intent: Readonly<EffectIntent>): Promise<{ verified: boolean; receipt: PublicationReceipt }>;
     verify(receipt: PublicationReceipt, operation: FeatureOperation, intent?: Readonly<EffectIntent>): Promise<boolean>;
@@ -90,7 +90,7 @@ export async function publishFeature(store: Store, feature: Feature, provider: F
                 operation: operationName, target: store.project.repository,
                 authorization: approval.digest, payload, expectedState: { approval: approval.digest, operation: operation.expected },
                 preflight: async () => {
-                    await provider.preflight(item, operation, key);
+                    await provider.preflight(item, operation, key, store.getEffect(effectId) ?? undefined);
                     dispatchAllowed();
                 },
                 dispatch: () => { dispatchAllowed(); return provider.dispatch(item, operation, key, marker); },

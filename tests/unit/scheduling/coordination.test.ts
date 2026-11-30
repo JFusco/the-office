@@ -1,3 +1,4 @@
+import { HOLDS } from '../../../server/office/config';
 import { initializeLanes } from '../../fixtures/scheduler';
 import { withAssignment } from '../../../server/workers/assignment-context';
 import { pinLegacyRoute } from '../../fixtures/legacy-route';
@@ -257,6 +258,23 @@ test('existing PR routes to read-only Lead review even when session ownership is
     expect(c.state.jobs![0].status).toBe('interrupted');
     expect(c.hasQueued()).toBe(false);
 });
+test('a held native PR reported ready by the PM prevents ordinary implementation in a manual project', async () => {
+    const { c, engine } = setup('brain', undefined, async (_bin: string, args: string[], options: any) =>
+        JSON.stringify(args[1] === 'graphql' ? manualNativePage(options) : manualLinkedPR(400, true)));
+    c.readAssignments = async () => [issue()];
+    await c.poll();
+    engine.agents.run = async () => {
+        HOLDS['GH-400'] = 'Review is held by a human';
+        return { outcome: 'ready', ownershipChecked: true, owner: '', summary: 'Ready',
+            existingWork: { kind: 'pr', projectId: 'brain', id: '400' }, evidence: [] } as any;
+    };
+    try {
+        await c.pump();
+        expect(c.state.jobs).toHaveLength(0);
+        expect(c.state.listener.reviews[0]).toMatchObject({ status: 'held', detail: 'Review is held by a human' });
+    } finally { delete HOLDS['GH-400']; }
+});
+
 test('a pending assignment created during manual-project review prevents ordinary admission', async () => {
     const { c, store, engine } = setup();
     c.readAssignments = async () => [issue()];

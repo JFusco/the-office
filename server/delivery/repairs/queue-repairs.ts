@@ -108,7 +108,9 @@ Save no source changes. Prior job/evidence: ${JSON.stringify(job)}.`, schema, { 
     if (result.outcome !== 'repair-issue' || !result.issue || (!!job.ciRecoveryAssignee && !result.receipts.length) || result.receipts.some(r => r.uncertain || !r.verified))
         throw new Error(result.summary || 'CI repair requires a specific human decision or effect read-back');
     const issue = await this.api(`issues/${result.issue}`);
-    if (issue.number !== result.issue || issue.html_url !== `https://github.com/${this.store.project.repository}/issues/${result.issue}` || issue.pull_request || issue.state !== 'open' || issue.user?.login !== OPERATOR_LOGIN || !String(issue.body || '').split(/\r?\n/).some(line => line.trim() === marker) || !issueAssignees(issue.assignees))
+    const body = String(issue.body || '');
+    const marked = job.ciRecoveryAssignee ? body.split(/\r?\n/).some(line => line.trim() === marker) : body.includes(marker);
+    if (issue.number !== result.issue || issue.html_url !== `https://github.com/${this.store.project.repository}/issues/${result.issue}` || issue.pull_request || issue.state !== 'open' || issue.user?.login !== OPERATOR_LOGIN || !marked || !issueAssignees(issue.assignees))
         throw new Error('CI follow-up issue identity or assignment could not be verified');
     const guard = () => {
         if (this.store.state.paused || this.store.state.draining || !this.jobs.includes(job) || job.ciFollowupKey) throw new Error('CI repair routing changed');

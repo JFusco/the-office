@@ -54,14 +54,16 @@ export class GitHubIssuePublisher implements FeaturePublisher {
             for (const operation of item.operations) await this.preflight(item, operation, item.key);
         }
     }
-    async preflight(_item: FeatureManifestItem, op: FeatureOperation, key: string) {
+    async preflight(_item: FeatureManifestItem, op: FeatureOperation, key: string, intent?: Readonly<EffectIntent>) {
         if (op.kind === 'create') {
             const content = Content.parse(op.payload);
             for (const label of content.labels) await this.api('repos/' + this.store.project.repository + '/labels/' + encodeURIComponent(label));
             if (content.assignees.length) throw new FeatureError('invalid-content', 'Create must be unassigned until identity is reserved');
         } else if (op.kind === 'update') {
-            Content.parse(op.payload);
-            if (!key || !same(this.content(await this.issue(key)), Content.parse(op.expected))) throw new Error('Existing issue changed since the preview');
+            const desired = Content.parse(op.payload), expected = Content.parse(op.expected);
+            if (intent && !(intent.payload as { additiveOwners?: boolean }).additiveOwners && !same([...desired.assignees].sort(), [...expected.assignees].sort()))
+                throw new Error('Historical content update changes assignment and needs a new reviewed preview');
+            if (!key || !same(this.content(await this.issue(key)), expected)) throw new Error('Existing issue changed since the preview');
         } else if (op.kind === 'assign') Assign.parse(op.payload);
         else if (op.kind === 'board') {
             const payload = Board.parse(op.payload), field = await statusField(this.store, this.execute);
