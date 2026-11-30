@@ -1,5 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { Store } from '../../../store/store';
+import { statusField } from '../../board/project-graphql';
+import { resolveLane } from '../../board/move-lane';
 import { priorMove, assertFieldSettled } from '../../stopped-card/board-write';
 import { originalGit, localGitRunner } from '../../publication/original-git';
 import { stoppedAt } from '../../stopped-card/eligible';
@@ -26,7 +28,11 @@ export function ownedQACard(store: Store, job: TicketJob) {
 
 export async function caseProvider(delivery: GitHubDelivery, job: TicketJob, request: HarnessRequest) {
     const { store, execute } = delivery, {route, move} = ownedQACard(store,job);
-    const observed = await readValidationProviderContext(delivery,job.key,route.item);
+    const field = await statusField(store, execute);
+    const block = resolveLane(field, 'Block');
+    if (field.projectId !== route.project || field.fieldId !== route.field || block.id !== route.block)
+        throw new Error('The original blocking Status option or field changed');
+    const observed = await readValidationProviderContext(delivery, job.key, { item: route.item, name: block.name });
     const revision = await statusRevision(store,execute,route.item,route.field);
     if (revision.option !== route.block || !revision.revision || !isDeepStrictEqual(move.receipt,{item:route.item,...revision}))
         throw new Error('The original Office Block Status revision changed');
