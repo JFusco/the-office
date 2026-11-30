@@ -1,7 +1,12 @@
 import type { Store } from '../store/store';
-import type { MaintenanceRun } from '../../src/shared';
+import type { MaintenanceResult, MaintenanceRun } from '../../src/shared';
 import { latestProposalGroup } from './proposal-group';
 import { maintenanceSuperseded } from './superseded';
+
+/** The writer validates this evidence after saving its returned proposal. */
+function reroutedBeforeEffects(result: MaintenanceResult | undefined): boolean {
+    return result?.outcome === 'reroute' && !!result.approach && result.receipts?.length === 0 && !result.checks?.length;
+}
 
 /** A pending writer may expose its issue on the board before it returns the number to the Office. */
 function cmsOwns(run: MaintenanceRun, issue: number): boolean {
@@ -9,14 +14,15 @@ function cmsOwns(run: MaintenanceRun, issue: number): boolean {
         const binding = run.proposalAssignments?.at(-1);
         if (binding) {
             const result = run.steps[binding.step]?.result;
-            if (!binding.handedOff && result?.outcome !== 'reroute') {
-                const bound = binding.verifiedIssue || binding.sourceIssue;
+            if (!binding.handedOff && !reroutedBeforeEffects(result)) {
+                const conflicts = result?.candidates.some(candidate => candidate.issue && candidate.issue !== binding.sourceIssue);
+                const bound = binding.verifiedIssue || (!conflicts && binding.sourceIssue);
                 if (!bound || bound === issue) return true;
             }
         } else {
             // Older workers had no pre-dispatch binding. A returned number alone did not verify a creation.
             const result = run.steps.at(-1);
-            if (result?.stage !== 'proposal' || result.result.outcome !== 'reroute') return true;
+            if (result?.stage !== 'proposal' || !reroutedBeforeEffects(result.result)) return true;
         }
     }
     if (run.skippedCandidates?.some(skip => skip.issue === issue)) return false;
@@ -37,7 +43,9 @@ export function maintenanceIntakeOwner(store: Store, key: string): string | unde
             const declined = followup.status === 'blocked' && !followup.issue && result?.outcome === 'blocked' && result.receipts.length === 0;
             if (!declined && (!followup.verifiedIssue || followup.verifiedIssue === issue)) return run.id;
         }
-        if (run.retirement || run.status !== 'working' && maintenanceSuperseded(store.state, run)) continue;
+        if (run.retirement) continue;
+        if (run.status !== 'working' && maintenanceSuperseded(store.state, run) &&
+            !run.steps.some(step => step.result.receipts?.some(receipt => receipt.uncertain || !receipt.verified))) continue;
         if (run.status === 'completed' || run.status === 'reconciled') continue;
         if (project === 'brain' && run.stage === 'brain-maintenance' && run.startedAt) return run.id;
         if (project === 'cms-field-vocabulary' && cmsOwns(run, issue)) return run.id;

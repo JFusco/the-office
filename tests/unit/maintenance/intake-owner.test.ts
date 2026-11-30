@@ -46,9 +46,24 @@ test('an unverified CMS candidate number cannot narrow either a legacy or a newl
                 receipts:[{id:'create',action:'create-issue',verified:false,uncertain:true,detail:'',target:f.state.issue.html_url}]}}] };
     f.store.state.maintenance = {runs:[run],lastDaily:'',lastWeekly:'',ledger:''};
     expect(maintenanceIntakeOwner(f.store,'GH-5')).toBe('proposal');
+    f.store.state.maintenance!.runs.push({ ...run, id:'daily', requestedAt:'2026-11-28', stage:'complete', status:'completed', steps:[] });
+    expect(maintenanceIntakeOwner(f.store,'GH-5')).toBe('proposal');
+    run.steps[0].result.outcome='reroute';
+    expect(maintenanceIntakeOwner(f.store,'GH-5')).toBe('proposal');
     run.proposalAssignments=[{step:0,human:'ProjectOwner',sourceIssue:0}];
+    expect(maintenanceIntakeOwner(f.store,'GH-5')).toBe('proposal');
     run.steps[0].result.outcome='passed';
     expect(maintenanceIntakeOwner(f.store,'GH-5')).toBe('proposal');
     run.status='reconciled';
+    expect(maintenanceIntakeOwner(f.store,'GH-5')).toBeUndefined();
+});
+
+test('a CMS handoff that reroutes before any effects releases eligible work', () => {
+    const f = fakeGitHub();
+    const run: MaintenanceRun = { id:'weekly', stage:'proposal', status:'queued', requestedAt:'', startedAt:'', endedAt:'', weekly:true,
+        error:'', proposalAssignments:[{step:0, sourceIssue:0, human:'Owner'}], steps:[{ role:'developer', stage:'proposal', at:'',
+            result:{outcome:'reroute', summary:'Plan first', blocker:'', ledger:'', receipts:[], candidates:[], checks:[],
+                approach:{plan:'none',review:'focused',validation:'developer-checks',checks:['pnpm test'],reason:'Scope updated'} } }] };
+    f.store.state.maintenance = {runs:[run],lastDaily:'',lastWeekly:'',ledger:''};
     expect(maintenanceIntakeOwner(f.store,'GH-5')).toBeUndefined();
 });

@@ -210,7 +210,8 @@ test.each(['progress', 'review'])('keeps the card revision authoritative during 
     let changed = false;
     await expect(f.publish(async (program, args, options) => {
         const output = await f.execute(program, args, options);
-        if (!changed && f.store.getEffect(push)?.status === 'verified' && program === 'gh' && args[1]?.endsWith('/issues/5')) {
+        if (!changed && f.store.getEffect(push)?.status === 'verified' && (lane === 'review' || f.store.getEffect(move)?.status === 'prepared') &&
+            program === 'gh' && args[1]?.endsWith('/issues/5')) {
             f.state.cards[0].editedAt = '2026-12-01T00:00:00Z';
             changed = true;
         }
