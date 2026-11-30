@@ -3,6 +3,7 @@
 const { execFileSync } = require('node:child_process');
 const { appendFileSync, readFileSync } = require('node:fs');
 const { changedPaths, isMapInput, mapOnly } = require('./map-files.cjs');
+const { exportDetailHtml } = require('./detail-html.cjs');
 
 function refreshNeeded(source, head, git = execFileSync) {
   if (source === head) return false;
@@ -36,6 +37,7 @@ function refresh(head) {
   }
 
   rebuildMap(head);
+  exportDetailHtml(execFileSync);
   const paths = changedPaths('HEAD');
   if (!mapOnly(paths) || mappedCommit() !== head) {
     throw new Error('Graphify output must be confined to tracked map files and identify the checked-out revision.');
