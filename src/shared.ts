@@ -702,6 +702,8 @@ export interface MaintenanceEditorClone {
     configSha256: string; hooksSha256: string; verified: boolean; importing?: string; imported?: string; at: string;
     /** The Husky 9.1.7 dispatchers the harness wrote in `.husky/_` for a candidate that selects it (`editor-hooks.ts`). */
     huskySha256?: string;
+    /** Optional previews provisioned for this clone only. Older clones keep their recorded hook dispatch. */
+    graphifyPreview?: { hooks: ('post-commit' | 'post-checkout')[]; huskySha256: string };
     /** Each settlement of the clone before its handback, oldest first (`editor-settlement.ts`). */
     settlements?: MaintenanceEditorSettlement[];
     /**

@@ -81,13 +81,29 @@ These rules take precedence over every step below.
   - **Husky's dispatchers** (`editor-hooks.ts`). Husky's installer first sets `core.hooksPath` and stops when it
     cannot, before writing a file. The clone's `config` is denied, so in the clone it writes nothing and no committed
     hook would run.
-    - When the candidate selects `.husky/_`, the harness writes exactly what Husky 9.1.7's installer writes there as
+    - When the candidate selects `.husky/_`, the harness provisions Husky 9.1.7's runner and dispatchers there as
       it makes the clone: `.gitignore`, the runner `h` pinned at `70200b20…`, one stub per hook, and `husky.sh`. The
       modes are the installer's own: created under the process umask, with the runner copied as `0644`.
     - Their digest is bound in the clone record and checked with the rest. A verified clone from an earlier build
       that selects `.husky/_` without that binding cannot launch an editor.
     - The runner sources `$HOME/.config/husky/init.sh` before every hook. That file's presence (read by name only),
       a missing home or a relative home stops the clone.
+
+    **Disposable Graphify previews.** During provisioning, the harness reads the configured GitHub project's
+    candidate base. It must carry the tracked public graph, a reviewed default-main rebuild and publication workflow, and an identified, complete Graphify-only post-commit or post-checkout program. The private
+    dispatcher sends an exact match through a protected copy outside the writable worktree. Only the native
+    preview receives `GRAPHIFY_SKIP_HOOK=1`. Other authored actions receive their ordinary arguments,
+    input and exit handling. An unrecognized workflow revision, changed runner, or changed or composite hook keeps ordinary hook execution. Historical clones retain their
+    recorded dispatchers. The [shared map](../server/office/http/project-code-graph.ts) comes from the
+    configured upstream branch. Handback requires the normal settlement and verified owned commit even
+    when this disposable clone has produced no graph.
+
+    Joe approved omitting that preview in these checkouts. Record an applicable omission as such.
+    The live editor qualification still needs the actual authored checks and local commit on its bound
+    host. For canonical map evidence, check that the Actions rebuild and publication actually ran for
+    the mapped source revision, verify the permitted published files and, for a known semantic change,
+    check the expected source-qualified relationship. A successful freshness-only run covers its own
+    no-change decision. The registry read and the other non-browser controls retain their separate gates.
 
     The editor still controls its own commit, so a dispatched hook is default behavior, not attestation.
   - **Settlement** (`editor-settlement.ts`, `clone-process-scan.ts`). A committed hook's detached program escapes

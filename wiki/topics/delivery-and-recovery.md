@@ -52,3 +52,5 @@ human inputs before Alex continues the original bounded repair.
 A saved QA report can retain a direct-parent negative control alongside two independently sufficient candidate checks. Morgan requests one read-only Riley attestation on the original job. [QA case comparison](../journal/2026-11-30-qa-case-comparison.md)
 
 Four original Alex assignments may use a project-, job- and stage-bound Codex writer after operator configuration. The original scheduler and verified-fix release own restart eligibility. See [the scoped routing decision](../journal/2026-11-30-bound-original-writers.md).
+
+A private maintenance editor can omit the local Graphify preview while ordinary validation and guarded Git handback still run. The configured upstream branch supplies the shared map. [Disposable Graphify previews](../journal/2026-11-30-disposable-graphify-preview.md)

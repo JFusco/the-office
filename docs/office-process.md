@@ -548,7 +548,11 @@ with read-back, and records what it published and for which head (`server/mainte
   browser checks are refused before any spawn as unenforceable, whatever record is installed
   (`unenforceable-policies.ts`; see `docs/maintenance-launch-qualification.md`). The editor works only in a
   standalone private clone of the candidate (`editor-clone.ts`), and the harness hands back exactly its owned head
-  by compare-and-swap. Its policy, `claude-editor-isolated`, is held until host qualification. Each assignment is built from the stage
+  by compare-and-swap. In disposable checkouts of configured Graphify projects with a canonical refresh,
+  only positively identified native graph previews may be omitted. Authored checks and other Git hook actions
+  run normally. Settlement and handback use the owned Git head and independently retained check evidence.
+  The project publishes its shared map from its default branch through its checked refresh workflow.
+  Its editor policy, `claude-editor-isolated`, is held until host qualification. Each assignment is built from the stage
   contract and harness-read evidence (`versioned-assignment.ts`): the vendor scan artifacts the harness
   downloaded and the registered sources (`vendor-packet.ts`), ownership, holds, issues, PRs and board
   state; the vendor packet keeps looking for the latest full scan past its eight daily observations and states

@@ -6,6 +6,7 @@ import { MaintenanceStop } from './maintenance-stop';
 import { assertCandidateGitDirectories } from './worker-interval';
 import { acceptedEditorResult } from './editor-acceptance';
 import { gitEnvironment } from './clone-git-environment';
+import { provisionGraphifyPreview, verifyGraphifyPreview } from './disposable-graphify-preview';
 import { identityFile, isRecordedRoot, ownsRoot } from './clone-root';
 import { HUSKY_HOOKS_PATH, huskyDispatchersDigest, huskyInitPresent, provisionHuskyDispatchers } from './editor-hooks';
 import { assertAccounted, assertQuietForRemoval, EditorHookWatch, settleEditorClone, unresolvedObservations } from './editor-settlement';
@@ -137,12 +138,17 @@ export async function prepareEditorClone(store: Store, execute: Execute, progres
     if (!written?.isFile() || written.nlink !== 1) throw new MaintenanceStop('authority', `The editor clone ${root} has no private configuration file; preserve it for reconciliation`);
     // A candidate on Husky's hooks path gets Husky's own dispatchers, since Husky's installer cannot write them here.
     const husky = facts['core.hookspath'] === HUSKY_HOOKS_PATH;
+    let graphifyPreview: MaintenanceEditorClone['graphifyPreview'];
     if (husky) {
         if (huskyInitPresent(home)) throw new MaintenanceStop('authority', `The editor clone ${root} would run every hook after a Husky init.sh in the service's home (or no home is known); preserve it for reconciliation`);
-        try { provisionHuskyDispatchers(worktree); }
+        try {
+            const preview = await provisionGraphifyPreview(execute, store.project, progress.editor);
+            provisionHuskyDispatchers(worktree, preview?.stubs);
+            graphifyPreview = preview?.binding;
+        }
         catch (error) { throw new MaintenanceStop('authority', `The editor clone ${root} could not take Husky's dispatchers (${String(error).slice(0, 160)}); preserve it for reconciliation`); }
     }
-    const next: MaintenanceEditorClone = { ...progress.editor, configSha256: digest(readFileSync(config)), hooksSha256: hooksDigest(gitDir), ...(husky ? { huskySha256: huskyDispatchersDigest(worktree) } : {}) };
+    const next: MaintenanceEditorClone = { ...progress.editor, ...(graphifyPreview ? { graphifyPreview } : {}), configSha256: digest(readFileSync(config)), hooksSha256: hooksDigest(gitDir), ...(husky ? { huskySha256: huskyDispatchersDigest(worktree) } : {}) };
     const binding = await verifyEditorClone(execute, next, candidate, { atBase: true, home });
     assertCurrent();
     progress.editor = { ...next, verified: true };
@@ -177,6 +183,7 @@ export async function verifyEditorClone(execute: Execute, editor: MaintenanceEdi
         if (!stat?.isFile() || stat.nlink !== 1) stop('has no private configuration file');
         if (digest(readFileSync(config)) !== editor.configSha256) stop('configuration changed');
         if (hooksDigest(editor.gitDir) !== editor.hooksSha256) stop('hooks changed');
+        if (!verifyGraphifyPreview(editor)) stop('protected Graphify preview hooks changed');
         if (editor.huskySha256 !== undefined) {
             if (huskyDispatchersDigest(editor.worktree) !== editor.huskySha256) stop('Husky dispatchers changed');
             if (huskyInitPresent('home' in options ? options.home : process.env.HOME)) stop('would run every hook after a Husky init.sh in the service\'s home');

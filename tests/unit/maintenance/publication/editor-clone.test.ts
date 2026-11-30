@@ -11,6 +11,7 @@ import { CLONE_CONFIG_KEYS, gitEnvironment, importEditorHead, prepareEditorClone
 import { MaintenanceStop } from '../../../../server/maintenance/publication/maintenance-stop';
 import { HUSKY_RUNNER, huskyDispatchersDigest } from '../../../../server/maintenance/publication/editor-hooks';
 import { EditorHookWatch } from '../../../../server/maintenance/publication/editor-settlement';
+import { seedGraphifyProject } from './support/graphify-preview-project';
 import { detachedHook, sleeper } from './support/detached-hook';
 import type { MaintenanceEditorSettlement, MaintenancePublicationCandidate } from '../../../../src/shared';
 
@@ -666,6 +667,31 @@ test('a candidate on Husky\'s hooks path gets the pinned dispatchers bound in th
     try { editorCommit(editor.worktree); } catch (error) { refusal = String((error as { stderr?: string }).stderr); }
     expect(refusal).toMatch(/refused by the authored pre-commit/);
     expect(git(editor.worktree, 'rev-parse', 'HEAD')).toBe(f.progress.candidate!.base);
+});
+
+test('the recorded disposable preview hands back a normal commit without a rebuilt map only after settlement', async () => {
+    const f = fixture();
+    seedGraphifyProject(f.worktree);
+    writeFileSync(resolve(f.worktree, '.husky/pre-commit'), 'test -z "$GRAPHIFY_SKIP_HOOK" && test -f x.md\n');
+    git(f.worktree, 'add', '.'); git(f.worktree, 'commit', '-qm', 'add project hooks');
+    f.progress.candidate!.base = git(f.worktree, 'rev-parse', 'HEAD');
+    await prepareEditorClone(f.store, command, f.progress, current, f.parent, HOME);
+    const editor = f.progress.editor!;
+    expect(editor.graphifyPreview?.hooks).toEqual(['post-commit', 'post-checkout']);
+    const head = editorCommit(editor.worktree);
+    expect(git(editor.worktree, 'diff', '--name-only', editor.base, head)).toBe('x.md');
+    expect(existsSync(resolve(editor.worktree, 'graphify-out/graph.json'))).toBe(false);
+    rmSync(resolve(editor.worktree, 'graphify-out'), { recursive: true });
+    expect(existsSync(resolve(editor.worktree, 'graphify-out'))).toBe(false);
+    f.progress.proposalStep = 0;
+    const run = { id: 'run-1', steps: [{ role: 'developer', stage: 'proposal', at: '', publicationVersion: 1, result: { candidates: [{ head }] } }], publication: { version: 1, candidates: [f.progress], evidence: [] } } as any;
+    expect(await settleEditorHandbacks(f.store, run, command, current)).toEqual([expect.stringMatching(/its own watch did not settle it/)]);
+    expect(git(f.worktree, 'rev-parse', 'HEAD')).toBe(editor.base);
+    account(editor);
+    await expect(importEditorHead(f.store, command, f.progress, head, current)).resolves.toBe(head);
+    expect(git(f.worktree, 'rev-parse', 'HEAD')).toBe(head);
+    expect(readFileSync(resolve(f.worktree, 'graphify-out/graph.html'), 'utf8')).toBe('<p>Published fixture snapshot</p>\n');
+    expect(existsSync(editor.root)).toBe(false);
 });
 
 test('a changed dispatcher is refused at verification, and a Husky init.sh in the service\'s home stops the clone before the editor', async () => {

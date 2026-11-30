@@ -6,7 +6,7 @@ import { isAbsolute, resolve } from 'node:path';
  * Husky 9.1.7's hook dispatchers for the candidate's authored hooks in the editor's private clone (#612). Husky's own
  * installer first runs `git config core.hooksPath .husky/_` and stops when that fails, before it writes a file; the
  * clone's `config` is denied to the editor, so in the clone it writes nothing and no authored hook runs. When the
- * candidate selects `.husky/_`, the harness writes exactly what that installer writes, once, as it makes the clone,
+ * candidate selects `.husky/_`, the harness provisions the pinned runner and dispatchers once as it makes the clone,
  * and binds it in the clone's record. The authored hooks (`.husky/<hook>`) stay the candidate's committed content.
  */
 
@@ -31,7 +31,7 @@ const RUNNER_MODE = 0o644;
  * modes: the directory and the text files as created under the process umask, the stubs created as `0755` under it,
  * and the runner copied with the package file's own `0644`.
  */
-export function provisionHuskyDispatchers(worktree: string): void {
+export function provisionHuskyDispatchers(worktree: string, previewStubs: Partial<Record<'post-commit' | 'post-checkout', string>> = {}): void {
     const husky = resolve(worktree, '.husky'), dir = resolve(worktree, HUSKY_HOOKS_PATH);
     // `.husky` is the candidate's committed directory (or absent); a link there would lead outside the clone.
     if (lstatSync(husky, { throwIfNoEntry: false }) && !plainDirectory(husky)) throw new Error('The candidate\'s .husky is not a plain directory');
@@ -41,7 +41,10 @@ export function provisionHuskyDispatchers(worktree: string): void {
     write('.gitignore', '*');
     write('h', HUSKY_RUNNER);
     chmodSync(resolve(dir, 'h'), RUNNER_MODE);
-    for (const hook of HUSKY_HOOKS) write(hook, STUB, 0o755);
+    for (const hook of HUSKY_HOOKS) {
+        const preview = hook === 'post-commit' || hook === 'post-checkout' ? previewStubs[hook] : undefined;
+        write(hook, preview ?? STUB, 0o755);
+    }
     write('husky.sh', DEPRECATED);
 }
 
