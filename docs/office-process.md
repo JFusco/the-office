@@ -570,9 +570,28 @@ It settles only the matching pending local update while the original draft claim
 If the card was already In review at the
 verified return revision, no issue-card write is needed. A missing mutation receipt, a later field
 edit, or a change to the admitted card, serving release, candidate or PR leaves the job stopped.
-Old item-and-option receipts and unread final moves stay held for read-back by a person.
+A dispatched final move with a saved, correlated mutation response can settle from an independent
+read of that exact field revision. A missing response or a later edit leaves the job held.
+An old receipt containing only the item and option still needs a person to reconcile it.
 The evidence covers the mutation response and subsequent provider reads. GitHub exposes no
 immutable transaction token for this field read, and the board and Git refs are separate resources.
+
+**When GitHub refreshes the PR base after a verified push.** The original push receipt must match
+the reviewed head on both the PR and the published branch. The PR can report its original base
+snapshot or the exact target authorized for the push. The live target branch must still point to
+that authorized commit. The draft checks those refs again before the final board write and before
+crediting a completed move. A human edit to the issue's Status field takes precedence.
+
+For a stale-draft recovery already blocked on the old snapshot comparison, Morgan can request
+`continue-published-draft` on the original job after a corrective release. The operator supplies
+`key` and a `publishedDraft` packet. Its `job`, `stop`, `failureAt`, `claim` and `push`
+identify the original job, stopped card, failure time, retired draft claim and verified push Effect.
+Its `head`, `target`, `pr` and `revision` identify the published head, still-current target, PR
+and returned Status revision. `fromRelease` identifies the original release and `release` the
+verified serving release. The original writer
+and Sam's source review remain part of the job's evidence. The new release completes the draft
+under its existing scheduler and Effects. PR preparation and Sam's later readiness verdict still
+run through the ordinary delivery stages.
 
 **Returning a writer's result.** When an ordinary, unpublished implement result introduces a proven
 package change in the writer's own clean, linear, unsigned suffix of 1 to 100 commits, the developer

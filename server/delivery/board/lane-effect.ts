@@ -1,3 +1,4 @@
+import { EffectUncertainError } from '../../store/effects';
 import { activeEffectId, effectIdGuard, harnessEffect } from '../harness/effect';
 import { cardStatus, setCardStatus, type Execute, type StatusField } from './project-graphql';
 import { hasStatusWriteReceipt, verifyStatusWrite, writeStatusWithReceipt, type StatusTarget, type StatusWriteReceipt } from './status-write-receipt';
@@ -69,7 +70,7 @@ export async function moveCardOnce(store: Store, execute: Execute, job: TicketJo
     catch (error) {
         if (sent) { update.status = 'uncertain'; update.detail = String(error); store.save(); }
         // Nothing was sent now or before: a guard or preflight refused (a hold, a pause, a changed job). Say so as it is.
-        if (!sent && earlier !== 'unread') throw error;
+        if (!sent && earlier !== 'unread' || boundIssue && error instanceof EffectUncertainError) throw error;
         throw new Error(`Board transition needs read-back: ${String(error)}`);
     }
     const credit = () => {
