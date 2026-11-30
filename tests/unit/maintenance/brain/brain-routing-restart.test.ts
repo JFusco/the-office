@@ -157,6 +157,28 @@ test.each(['prepared', 'prepared drift', 'dispatching', 'uncertain', 'uncertain 
         expect(a.state.writes).toEqual([]);
     });
 
+test.each(['prepared', 'uncertain'] as const)('a historical %s assignment holds when the original issue author changes', async status => {
+    const a = brainFixture({ onDisk: true }); a.qualify();
+    const issue = a.addIssue({ title: 'Repair', body: 'Content Hub catalog lost sitemap coverage', assignees: status === 'prepared' ? ['CoOwner'] : ['CoOwner', 'JFusco'] });
+    legacyRoute(a, issue, status === 'prepared' ? 'queued' : 'blocked');
+    const routing = a.run.blockerFollowup!.routing!, createId = 'maintenance:original:followup:issue-create';
+    routing.issue = { ...routing.issue!, adopted: false, effectId: createId };
+    const common = { work: { projectId: 'brain', kind: 'maintenance' as const, id: 'original' }, attemptId: 'original',
+        authorization: 'office-harness', createdAt: '', dispatchedAt: 'earlier', verifiedAt: '', elapsedMs: null, error: '' };
+    a.store.putEffect({ ...common, id: createId, status: 'verified', operation: 'github-issue-create', target: `${a.repository}#maintenance-issue-${routing.key}`,
+        payload: { key: routing.key, title: issue.title, body: issue.body, labels: [], assignees: ['JFusco'] }, expectedState: { key: 'issue-create' },
+        receipt: { number: issue.number, nodeId: issue.node_id, url: issue.html_url } });
+    const key = `assign:${issue.number}`, id = `maintenance:original:followup:${key}`;
+    a.store.putEffect({ ...common, id, status, dispatchedAt: status === 'prepared' ? '' : 'earlier', operation: 'github-issue-assign', target: issue.html_url,
+        payload: { add: ['JFusco'], keep: ['CoOwner'] }, expectedState: { key }, receipt: null });
+    issue.user.login = 'ReplacementAuthor';
+    const r = restart(a);
+    if (status === 'prepared') await r.pump(); else await r.readBack();
+    expect(r.run.blockerFollowup?.status).toBe('blocked');
+    expect(r.store.getEffect(id)?.status).not.toBe('verified');
+    expect(a.state.writes).toEqual([]);
+});
+
 test.each(['prepared', 'dispatching', 'uncertain', 'uncertain different owner'] as const)(
     'a historical inline-assigned create retains its original exact payload (%s)', async mode => {
         const a = brainFixture({ onDisk: true }); a.qualify();

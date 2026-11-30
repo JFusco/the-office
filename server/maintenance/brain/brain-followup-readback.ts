@@ -43,7 +43,7 @@ async function readBack(store: Store, execute: Execute, run: MaintenanceRun, int
         const issue = run.blockerFollowup?.routing?.issue;
         if (payload?.add !== undefined || payload?.keep !== undefined) {
             const historical = issue && legacyRepairAssignment(store, run.id, issue, intent);
-            const receipt = historical && issue ? await readBackLegacyRepairAssignment(store, execute, issue, historical) : null;
+            const receipt = historical && issue ? await readBackLegacyRepairAssignment(store, execute, issue, historical, repairCreateAuthor(store, run.blockerFollowup!.routing!)) : null;
             return { verified: !!receipt, receipt };
         }
         if (!issue || issue.url !== intent.target) return { verified: false, receipt: null };

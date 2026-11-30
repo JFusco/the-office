@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from 'vitest';
 import { fakeGitHub, cleanupFakes } from '../delivery/support/fake-github';
+import { admissionBlocker } from '../../../server/delivery/intake/admission-blocker';
 import { maintenanceIntakeOwner } from '../../../server/maintenance/intake-owner';
 import type { MaintenanceRun } from '../../../src/shared';
 afterEach(cleanupFakes);
@@ -86,4 +87,18 @@ test('a pending deterministic CMS create holds intake until its issue is identif
     expect(maintenanceIntakeOwner(f.store, 'GH-6')).toBeUndefined();
     candidate.link = { effectId: 'verified-link', commentId: 1, url: candidate.issue.url + '#issuecomment-1', at: '' };
     expect(maintenanceIntakeOwner(f.store, 'GH-5')).toBeUndefined();
+});
+
+test.each(['working', 'blocked', 'interrupted'] as const)('automatic Brain intake narrows a %s versioned follow-up to its recorded repair issue', status => {
+    const f = fakeGitHub();
+    f.store.project.id = 'brain';
+    const run: MaintenanceRun = { id: 'nightly', stage: 'brain-maintenance', status: 'reconciled', weekly: false,
+        startedAt: '', requestedAt: '', endedAt: '', error: '', steps: [], blockerFollowup: { publicationVersion: 1, detail: '', status } };
+    f.store.state.maintenance = { runs: [run], lastDaily: '', lastWeekly: '', ledger: '' };
+    const context = { store: f.store, state: f.store.state.coordination!, pickup: { enabled: true, status: 'Ready' }, dependencyStores: () => new Map() };
+    const admission = (key: string) => admissionBlocker(context, { key, workRequested: 'automatic', prerequisites: [] }, f.store.clock.now());
+    expect(admission('GH-6')).toMatchObject({ status: 'held', owner: run.id });
+    run.blockerFollowup!.routing = { key: 'brain-defect', issue: { number: 5, nodeId: 'I_5', url: f.issueUrl, adopted: true, effectId: '' } };
+    expect(admission('GH-5')).toMatchObject({ status: 'held', owner: run.id });
+    expect(admission('GH-6')).toBeUndefined();
 });

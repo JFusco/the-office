@@ -48,7 +48,8 @@ export function maintenanceIntakeOwner(store: Store, key: string): string | unde
         if (project === 'brain' && followup && ['working', 'blocked', 'interrupted'].includes(followup.status)) {
             const result = run.steps.filter(step => step.stage === 'maintenance-blocker').at(-1)?.result;
             const declined = followup.status === 'blocked' && !followup.issue && result?.outcome === 'blocked' && result.receipts.length === 0;
-            if (!declined && (!followup.verifiedIssue || followup.verifiedIssue === issue)) return run.id;
+            const owned = followup.publicationVersion === 1 ? followup.routing?.issue?.number : followup.verifiedIssue;
+            if (!declined && (!owned || owned === issue)) return run.id;
         }
         if (run.retirement) continue;
         if (run.status !== 'working' && maintenanceSuperseded(store.state, run) &&

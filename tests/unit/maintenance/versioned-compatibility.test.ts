@@ -75,7 +75,7 @@ test('a later run that finds an earlier #612 run\'s unpublished candidate stops 
     w.agents.qualification = fakeEnvironment({ sha256: 'e'.repeat(64) });
     await w.drive();
     expect(w.runOf().stop).toMatchObject({ kind: 'authority', qualification: { mismatch: 'the pinned executable binary digest changed' } });
-    expect(f.state.writes).toEqual(['issue-create']);
+    expect(f.state.writes).toEqual(['issue-create', 'issue-assign']);
     w.qualify('e'.repeat(64));
     expect((await w.reconcile()).status).toBe('reconciled');
     const second = w.maintenance.request();
@@ -83,13 +83,13 @@ test('a later run that finds an earlier #612 run\'s unpublished candidate stops 
     expect(w.runOf(second.id)).toMatchObject({ status: 'blocked', stop: { kind: 'authority' } });
     expect(w.runOf(second.id).error).toContain("run weekly's candidate");
     expect(w.runOf(second.id).publication!.candidates[0].issue).toMatchObject({ number: 100, adopted: true });
-    expect(f.state.writes).toEqual(['issue-create']);
+    expect(f.state.writes).toEqual(['issue-create', 'issue-assign']);
     expect((await w.reconcile(second.id)).status).toBe('reconciled');
     rmSync(w.worktreeOf(), { recursive: true, force: true }); f.state.localBranches.delete(w.branchOf());
     const third = w.maintenance.request();
     await w.drive(third.id);
     expect(w.runOf(third.id).status).toBe('completed');
-    expect(f.state.writes).toEqual(['issue-create', `push refs/heads/${w.branchOf()}`, `pr-create ${w.branchOf()}`, 'comment']);
+    expect(f.state.writes).toEqual(['issue-create', 'issue-assign', `push refs/heads/${w.branchOf()}`, `pr-create ${w.branchOf()}`, 'comment']);
 });
 
 /** A weekly run whose vendor review was saved, at an unstarted proposal position. */
@@ -131,7 +131,7 @@ test('a saved issue decision with no ambiguous editor attempt continues once', a
     await w.drive();
     expect([w.runOf().status, w.runOf().error]).toEqual(['completed', '']);
     expect(w.roles.filter(role => role.includes('proposal-issue'))).toHaveLength(1);
-    expect(w.f.state.writes).toEqual(['issue-create', `push refs/heads/${w.branchOf()}`, `pr-create ${w.branchOf()}`, 'comment']);
+    expect(w.f.state.writes).toEqual(['issue-create', 'issue-assign', `push refs/heads/${w.branchOf()}`, `pr-create ${w.branchOf()}`, 'comment']);
 });
 
 test('a candidate left to delivery after its saved issue decision neither stops the next candidate nor takes its later steps on replay', async () => {
@@ -152,7 +152,8 @@ test('a candidate left to delivery after its saved issue decision neither stops 
     expect(run().publication!.candidates.map(entry => [entry.index, entry.issueDecision?.workerId, entry.issue?.number])).toEqual([[0, 'worker-2', owned.number], [1, 'worker-3', owned.number + 1]]);
     expect(run().steps.map(step => step.stage)).toEqual(['follow-up', 'vendor-review', 'proposal']);
     const saved = JSON.stringify(run().steps), writes = [...f.state.writes];
-    expect(writes).toEqual(['issue-create']);
+    expect(writes).toEqual(['issue-create', 'issue-assign']);
+    expect(f.state.assignmentPosts).toEqual([{ number: owned.number + 1, assignees: ['JFusco'] }]);
     // Resume from disk after the second candidate saved its editor step: the first keeps its pre-editor skip. The second's
     // clone was never accounted for by its own watch (the restart lost it), so it is held for reconciliation, not handed back.
     w.restart();

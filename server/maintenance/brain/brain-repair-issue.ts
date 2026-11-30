@@ -97,7 +97,7 @@ export async function routeRepair(store: Store, execute: Execute, run: Maintenan
     };
     const author = repairCreateAuthor(store, routing);
     const legacy = recordedLegacyAssignment(store, run.id, issue);
-    if (legacy && legacy.effect.status !== 'verified') await settleLegacyAssignment(store, execute, issueOwner, issue, legacy.payload);
+    if (legacy && legacy.effect.status !== 'verified') await settleLegacyAssignment(store, execute, issueOwner, issue, legacy.payload, author);
     if (!repairOwners(routing)) {
         // Historical add/keep rows retain their exact saved payload and writer, including a prepared first send.
         if (legacy) {

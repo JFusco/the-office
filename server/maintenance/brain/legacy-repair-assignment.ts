@@ -31,15 +31,16 @@ export function recordedLegacyAssignment(store: Store, runId: string, issue: Iss
     return { effect, payload };
 }
 
-export async function readBackLegacyRepairAssignment(store: Store, execute: Execute, issue: Issue, payload: LegacyAssignment) {
+export async function readBackLegacyRepairAssignment(store: Store, execute: Execute, issue: Issue, payload: LegacyAssignment, createAuthor?: string) {
     const current = await readRepairIssue(store, execute, issue);
+    if (createAuthor && current.live.user?.login !== createAuthor) return null;
     return [...payload.add, ...payload.keep].every(login => current.logins.includes(login)) ? { assignees: current.logins } : null;
 }
 
 /** A still-prepared historical write keeps its old payload. An attempted one keeps its original read-back. */
-export async function settleLegacyAssignment(store: Store, execute: Execute, owner: MaintenanceOwner, issue: Issue, payload: LegacyAssignment) {
+export async function settleLegacyAssignment(store: Store, execute: Execute, owner: MaintenanceOwner, issue: Issue, payload: LegacyAssignment, createAuthor?: string) {
     const readBack = async () => {
-        const result = await readBackLegacyRepairAssignment(store, execute, issue, payload);
+        const result = await readBackLegacyRepairAssignment(store, execute, issue, payload, createAuthor);
         const refusal = ownershipRefusal(store, owner);
         if (refusal) throw new Error(refusal);
         return result;
@@ -47,7 +48,7 @@ export async function settleLegacyAssignment(store: Store, execute: Execute, own
     await maintenanceEffect(store, owner, {
         key: `assign:${issue.number}`, operation: 'github-issue-assign', target: issue.url, payload,
         guard: async () => {
-            const current = await readRepairIssue(store, execute, issue);
+            const current = await readRepairIssue(store, execute, issue, createAuthor);
             if (!isDeepStrictEqual(current.logins, [...payload.keep].sort())) throw new Error(`#${issue.number} changed owners before the assignment`);
         },
         dispatch: async () => {
