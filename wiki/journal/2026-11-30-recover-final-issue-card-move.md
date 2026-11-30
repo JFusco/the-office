@@ -1,6 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-11-30-877-recover-an-interrupted-verified-final-issue-card-move-d66fb04519.md]
+issue: 'https://github.com/jfusco/the-office/issues/877'
+issues: ['https://github.com/jfusco/the-office/issues/877']
 ---
 
 # Recover an interrupted final issue-card move
