@@ -1,3 +1,4 @@
+import { humanDefaultAssignee } from '../github/identity/human-default-assignee';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -14,6 +15,7 @@ import { featureGate } from '../features/enrollment-gate';
 import { GitHubOperations } from '../github/github-operations';
 import { GitHubIssuePublisher } from '../github/issue-publication';
 import { holdsFor } from '../office/project-holds';
+import { pendingIssueAssignment, previouslyAssigned } from '../github/pending-issue-assignment';
 import { executeGitHubWrite, reconcileGitHubWrite } from '../github/identity/write-boundary';
 import { writerSuccessor } from '../github/identity/writer-successor';
 import type { Store } from '../store/store';
@@ -104,12 +106,11 @@ export async function reconcileSourceEffects(store: Store, run: MaintenanceRun, 
             if (effect.operation === 'github-issue-assign') {
                 const number = Number(effect.target.split('/').at(-1));
                 const issue = await new GitHubOperations(store, execute).issue(number);
-                const expected = effect.expectedState as { nodeId: string; marker: string };
+                const expected = effect.expectedState as { nodeId: string; marker: string; additive?: boolean };
                 const { assignees } = effect.payload as { assignees: string[] };
-                const owners = issue.assignees.map((owner: { login: string }) => owner.login).sort();
                 return {
                     verified: issue.html_url === effect.target && issue.state === 'open' && issue.node_id === expected.nodeId
-                        && issue.body?.split(/\r?\n/).includes(expected.marker) && JSON.stringify(owners) === JSON.stringify(assignees),
+                        && issue.body?.split(/\r?\n/).includes(expected.marker) && assignedAsExpected(issue.assignees, assignees, expected.additive),
                     receipt: { key: `GH-${number}`, url: issue.html_url },
                 };
             }
@@ -153,6 +154,11 @@ async function closingPull(store: Store, execute: typeof command, number: number
     }
 }
 
+function assignedAsExpected(rows: { login: string }[], expected: string[], additive?: boolean) {
+    const owners = rows.map(person => person.login).sort();
+    return additive ? expected.every(login => owners.includes(login)) : JSON.stringify(owners) === JSON.stringify([...expected].sort());
+}
+
 async function handoffIssue(store: Store, run: MaintenanceRun, finding: Finding, nodeId: string, execute: typeof command): Promise<string> {
     const number = finding.issue, key = `GH-${number}`;
     const issueReader = new GitHubOperations(store, execute);
@@ -170,7 +176,9 @@ async function handoffIssue(store: Store, run: MaintenanceRun, finding: Finding,
     const pickup = store.state.coordination?.pickup;
     const lane = pickup?.status ?? defaultPickupStatus(store.project);
     const assignees = (observed: typeof issue): string[] => observed.assignees.map((owner: { login: string }) => owner.login);
-    const assignee = 'JFusco'; // The GitHub assignment poll uses this pickup account.
+    const id = writerSuccessor(store, `accessibility-assignment:${run.id}:${number}`);
+    const original = store.getEffect<{ assignees: string[] }>(id);
+    const assignee = original?.payload.assignees[0] ?? humanDefaultAssignee(store);
     const owner = () => {
         const gate = featureGate(store, key);
         return candidateOwner(store.state, holdsFor(store.project), number)
@@ -211,19 +219,25 @@ async function handoffIssue(store: Store, run: MaintenanceRun, finding: Finding,
         assertPickup();
         const reason = owner();
         if (store.state.paused || reason) throw new Error(reason || 'Project paused before source handoff');
+        if (pendingIssueAssignment(store, number, id)) throw new Error(`${key} awaits assignment read-back`);
         if (assigning ? owners.length > 0 : !owners.includes(assignee)) throw new Error(`${key} changed owners before source handoff`);
     };
     if (!assignees(issue).includes(assignee)) {
-        const id = writerSuccessor(store, `accessibility-assignment:${run.id}:${number}`);
+        if (pendingIssueAssignment(store, number, id) || previouslyAssigned(store, number)) throw new Error(`${key} awaits verified human ownership`);
         const operation: FeatureOperation = { id, kind: 'assign', payload: { assignees: [assignee] }, expected: {} };
         const item: FeatureManifestItem = { id: key, key, title: issue.title, action: 'update', predecessor: '', criteria: [], operations: [operation] };
         const publisher = new GitHubIssuePublisher(store, { id: run.id, marker: () => finding.marker }, execute);
         await executeGitHubWrite(store, {
             id, work: { projectId: store.project.id, kind: 'maintenance', id: run.id }, attemptId: run.id,
             operation: 'github-issue-assign', target: issue.html_url, authorization: 'office-harness',
-            payload: operation.payload, expectedState: { nodeId, marker: finding.marker },
+            payload: operation.payload, expectedState: original?.expectedState ?? { nodeId, marker: finding.marker, additive: true },
+            claim: () => {
+                if (humanDefaultAssignee(store) !== assignee) return 'Default assignee changed before source handoff';
+                if (previouslyAssigned(store, number)) return 'A previous assignment was withdrawn';
+            },
             preflight: () => guard(true), dispatch: () => publisher.dispatch(item, operation, key, finding.marker),
-            verify: async receipt => receipt.key === key && receipt.url === issue.html_url && publisher.verify(receipt, operation),
+            verify: async receipt => receipt.key === key && receipt.url === issue.html_url && assignedAsExpected((await loadIssue()).assignees, [assignee],
+                original ? (original.expectedState as { additive?: boolean }).additive : true),
         });
     }
     await ensurePickupCard(store, execute, run, { number, nodeId, url: issue.html_url, open: true }, lane, guard);

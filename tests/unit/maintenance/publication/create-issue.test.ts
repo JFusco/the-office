@@ -16,16 +16,17 @@ function setup() {
     return { ...f, run, ensure };
 }
 
-test('one assigned create with canonical labels and the marker, verified field by field; a replay sends nothing', async () => {
+test('one unassigned create with canonical labels and the marker, verified field by field; a replay sends nothing', async () => {
     const f = setup();
     const issue = await f.ensure();
     expect(f.state.writes).toEqual(['issue-create']);
     const saved = f.state.issues[0];
-    expect(saved.assignees).toEqual([{ login: 'JFusco' }]);
+    expect(saved.assignees).toEqual([]);
+    expect(f.state.issuePosts).toEqual([{ title: saved.title, body: saved.body, labels: ['area:sources', 'bug'] }]);
     expect(saved.labels.map((l: any) => l.name)).toEqual(['area:sources', 'bug']);
     expect(saved.body).toContain('<!-- office-maintenance-issue:cms-k -->');
     expect(issue).toMatchObject({ number: saved.number, adopted: false, title: '[Bug] Restore x' });
-    expect(f.store.getEffect(issue.effectId)).toMatchObject({ status: 'verified', work: { kind: 'maintenance', id: 'run-1' }, payload: { key: 'cms-k' } });
+    expect(f.store.getEffect(issue.effectId)).toMatchObject({ status: 'verified', work: { kind: 'maintenance', id: 'run-1' }, payload: { key: 'cms-k', assignAfterCreate: true, assignee: 'JFusco' } });
     await f.ensure();
     expect(f.state.writes).toEqual(['issue-create']);
 });
@@ -41,9 +42,9 @@ test('a lost create response stays uncertain, then is settled by read-back under
     expect(f.state.writes).toEqual(['issue-create']);
 });
 
-test('a dropped assignee leaves the create unverified with its identity kept, and it is not created again', async () => {
+test('a dropped label leaves the create unverified with its identity kept, and it is not created again', async () => {
     const f = setup();
-    f.state.faults['issue-create'] = 'drop-assignee';
+    f.state.faults['issue-create'] = 'drop-label';
     await expect(f.ensure()).rejects.toThrow();
     const effect = f.store.getEffect('maintenance:run-1:cms-k:issue-create')!;
     expect(effect.status).toBe('uncertain');
@@ -62,18 +63,18 @@ test('an unknown label or a missing area stops before any write', async () => {
 
 test('a create whose response named issue A settles only on A: a replacement B with the same marker, content and writer does not', async () => {
     const f = setup();
-    f.state.faults['issue-create'] = 'drop-assignee';
+    f.state.faults['issue-create'] = 'drop-label';
     await expect(f.ensure()).rejects.toThrow();
     const id = 'maintenance:run-1:cms-k:issue-create', a = f.state.issues[0];
     expect((f.store.getEffect(id)!.receipt as any)).toMatchObject({ number: a.number, url: a.html_url, nodeId: a.node_id });
     // A loses its marker and B carries it with exactly the saved payload and writer: B is the only marked issue.
     const body = a.body; a.body = 'moved';
-    f.addIssue({ title: a.title, body, labels: a.labels.map((label: any) => label.name), assignees: ['JFusco'] });
+    f.addIssue({ title: a.title, body, labels: ['area:sources', 'bug'] });
     expect((await reconcilePublication(f.store, f.run, f.execute as any)).settled).toBe(false);
     await expect(f.ensure()).rejects.toThrow(/will not be resent/);
     expect(f.store.getEffect(id)!.status).toBe('uncertain');
     // A itself, fixed by a person and read again, settles the original create without another send.
-    f.state.issues.splice(1, 1); a.body = body; a.assignees.push({ login: 'JFusco' });
+    f.state.issues.splice(1, 1); a.body = body; a.labels.push({ name: 'area:sources' });
     expect((await reconcilePublication(f.store, f.run, f.execute as any)).settled).toBe(true);
     expect(f.store.getEffect(id)).toMatchObject({ status: 'verified', receipt: { number: a.number, url: a.html_url, nodeId: a.node_id } });
     expect(f.state.writes).toEqual(['issue-create']);

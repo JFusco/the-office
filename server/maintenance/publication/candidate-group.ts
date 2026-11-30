@@ -59,7 +59,7 @@ export class CandidateGroup {
         if (!progress?.issueDecision) assertNoAmbiguousAttempt(store, run, 'proposal-issue', decided);
         const assertCurrent = () => { if (store.state.paused || run.status !== 'working') throw new Error('Maintenance authority changed before the candidate was created'); };
         const phase = await prepareProposal({ store, execute, agents, run, index, surface: this.surface, approach, evidence: this.evidence,
-            policies: maintenancePolicyEvidence(store), owner: subject => cmsOwner(this.ctx, subject), skip, assertCurrent,
+            policies: maintenancePolicyEvidence(store), owner: (subject, issue) => cmsOwner(this.ctx, subject, issue), skip, assertCurrent,
             qualified: () => chainQualified(store.dataRoot, chainNeeds(approach), this.ctx.qualification) ?? this.ctx.lintIsolation() });
         if (phase.kind === 'skipped') return { skipped: true };
         if (phase.kind === 'reroute') return { skipped: false, instructions: '', spec: { launch: () => { throw new Error('A precomputed reroute launches nothing'); }, precomputed: phase.result } };

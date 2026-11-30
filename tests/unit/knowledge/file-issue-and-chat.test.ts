@@ -18,6 +18,19 @@ function fakeGh(options: { failCreate?: boolean; hideFromSearch?: boolean } = {}
     const issues: { url: string; body: string; assignees: { login: string }[] }[] = [], calls: string[][] = [];
     const execute = (async (program: string, args: string[], opts: { input?: string } = {}) => {
         calls.push([program, ...args]);
+        const repoIssues = 'repos/JFusco/brain/issues';
+        const raw = (issue: typeof issues[number]) => ({ ...issue, number: Number(issue.url.split('/').at(-1)), html_url: issue.url,
+            state: 'open', user: { login: 'JFusco' } });
+        if (args[0] === 'api' && args[1].startsWith(repoIssues + '?')) return JSON.stringify([options.hideFromSearch ? [] : issues.map(raw)]);
+        if (args[0] === 'api' && args[1].startsWith(repoIssues + '/')) {
+            const issue = issues.find(row => String(raw(row).number) === args[1].split('/')[4]);
+            if (!issue) throw new Error('Unknown test issue');
+            if (args[1].endsWith('/assignees') && args.includes('POST')) {
+                const { assignees } = JSON.parse(opts.input || '{}') as { assignees: string[] };
+                issue.assignees.push(...assignees.map(login => ({ login })));
+            }
+            return JSON.stringify(raw(issue));
+        }
         if (args[0] === 'issue' && args[1] === 'list') return JSON.stringify(options.hideFromSearch ? [] : issues);
         if (args[0] === 'issue' && args[1] === 'create') {
             const url = `https://github.com/JFusco/brain/issues/${100 + issues.length}`;

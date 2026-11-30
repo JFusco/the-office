@@ -67,6 +67,35 @@ flowchart TD
 
 Morgan first checks the configured project, assignee, intake status, supported
 issue type, existing feature/delivery/PR ownership, holds and prerequisites.
+On a hands-off GitHub project with automatic pickup enabled, Morgan considers
+open issues on the configured board in Ready first, then Backlog. The harness
+keeps existing human assignees. For an eligible unassigned issue, it adds the
+project's default human through an Effect and verifies the assignment on GitHub
+before creating a delivery. An uncertain write waits for read-back. Holds,
+structured prerequisites, existing owners and deliberate stops still apply.
+A return to Backlog after delivery began keeps the issue out of automatic pickup.
+A natively linked PR can settle the owners of an existing delivery once.
+Jobs keep their admitted owners across setting changes. A recovered draft verifies
+those owners again before its next board write and before completing the recovery.
+
+Automatic intake waits while a CMS proposal, Brain native run or Brain blocker
+follow-up can still own the card. A writer that can create an issue first needs
+to identify it. A verified CMS proposal then reserves its own issue until draft
+handoff. New Office CMS proposals and Brain blocker follow-ups pin the human at
+worker dispatch. The harness verifies the returned issue, keeps existing owners
+and assigns an unowned issue through the shared assignment Effect. Saved proposals
+from before this contract grant no new assignment. If a Brain repair assignment
+loses its response, the next eligible poll verifies the original dispatch and
+original pickup lane before handing off the issue. Neither writer runs again. Brain's separately authorized
+native nightly retains its own repository-specific issue policy.
+
+Other GitHub projects use their selected human and pickup lane. Disabled pickup
+reports assignments and starts no new work. Settings reads the repository's
+assignable users when Default assignee opens and again on save. The initial
+human is `JFusco`. The credential bound to the Effect identifies its writer.
+Merge notifications use the issue's current assignees. Jira keeps its configured
+account and manual intake.
+
 An issue is not admitted merely because it appears in a chat or search result.
 Existing PRs are reconciled before any development is created. Exact bot identity
 and content qualification allow routine Dependabot, Renovate and canonical wiki
@@ -495,8 +524,12 @@ with read-back, and records what it published and for which head (`server/mainte
   rules (`issue-content.ts`); canonical labels with an `area:` label; every page of every state searched
   separately for the exact marker and exact title (`issue-search.ts`). One open, unambiguous issue that
   establishes the same change is adopted; a title alone, a closed or conflicting match or an outstanding
-  create stops; otherwise one REST create with `assignees: ["JFusco"]` (until #593) is read back field
-  by field, including its writer. A dropped field leaves the create unverified with its identity kept;
+  create stops. The harness verifies the new issue's content, labels, canonical identity and saved GitHub writer.
+  An empty issue then receives the human selected before the issue decision in one additive assignment.
+  Existing humans retain ownership. A bot-only or incomplete owner list needs reconciliation.
+  A later qualified CMS run can finish an unsent assignment only from a uniquely matching verified create.
+  Adoption by itself makes no assignment. An earlier inline-assigned create still requires its exact saved
+  assignees. A dropped create field leaves the create unverified with its identity kept;
   it is never created again, a search miss never clears an attempted create, and once a create's response
   named an issue only that issue (number, URL, node ID) can settle it, in immediate, CMS and Brain read-back
   alike. A verified create's receipt stays the key's issue for later runs, even after its title or marker
@@ -569,14 +602,16 @@ with read-back, and records what it published and for which head (`server/mainte
   link (`publication-gate.ts`).
 - **Brain repair follow-up.** The follow-up persists a read-only diagnosis first, then routes it
   (`server/maintenance/brain/brain-repair-issue.ts`): verify or file the keyed repair issue with the
-  original run marker as provenance, assign an adopted issue missing `JFusco` with one write that keeps
-  its owners, and add or move its card through this follow-up's own Effects (an absent, Backlog or unset
+  original run marker as provenance, preserve existing human owners or add the pinned human to an empty
+  issue, and add or move its card through this follow-up's own Effects (an absent, Backlog or unset
   card moves; another lane stops; the status write is bound to the item, project, Status field and option
   IDs, rereads the lane in its preflight and settles only against those IDs). It completes only when the
   open, assigned issue and the card read back and pickup remains enabled for that lane after the board read. The diagnosis binds the reconciled run's
   own source and defect, an adoption must name a positive issue, and a saved diagnosis routes fresh writes only
   while its `codex-reader` record is still qualified. Before, and in the preflight of, a fresh assignment or card
-  write the recorded issue must still be the same open issue. A PM recheck of the served `maintenance-blocker:<run>` action, or IT for a
+  write the recorded issue must still be the same open issue. Each card preflight and the final verification
+  require the bound issue and its recorded human ownership. Historical assignment Effects settle against
+  the people they originally added and promised to keep. A PM recheck of the served `maintenance-blocker:<run>` action, or IT for a
   versioned follow-up with attempted writes, queues one `reconcile-maintenance` request; the scheduler's
   read-back settles every attempt and sends nothing, completing the follow-up or queueing only its unsent
   phase. If every routing phase was saved and final verification fails, it records the mismatch and stays stopped.
@@ -733,9 +768,30 @@ It settles only the matching pending local update while the original draft claim
 If the card was already In review at the
 verified return revision, no issue-card write is needed. A missing mutation receipt, a later field
 edit, or a change to the admitted card, serving release, candidate or PR leaves the job stopped.
-Old item-and-option receipts and unread final moves stay held for read-back by a person.
+A dispatched final move with a saved, correlated mutation response can settle from an independent
+read of that exact field revision. A target change can hold the job while the original Effect is settled.
+Crediting an uncertain local board row also requires its matching Effect ID. A missing response or a
+later field edit leaves the job held.
+An old receipt containing only the item and option still needs a person to reconcile it.
 The evidence covers the mutation response and subsequent provider reads. GitHub exposes no
 immutable transaction token for this field read, and the board and Git refs are separate resources.
+
+**When GitHub refreshes the PR base after a verified push.** The original push receipt must match
+the reviewed head on both the PR and the published branch. The PR can report its original base
+snapshot or the exact target authorized for the push. The live target branch must still point to
+that authorized commit. The draft checks those refs again before the final board write and before
+crediting a completed move. A human edit to the issue's Status field takes precedence.
+
+For a stale-draft recovery already blocked on the old snapshot comparison, Morgan can request
+`continue-published-draft` on the original job after a corrective release. The operator supplies
+`key` and a `publishedDraft` packet. Its `job`, `stop`, `failureAt`, `claim` and `push`
+identify the original job, stopped card, failure time, retired draft claim and verified push Effect.
+Its `head`, `target`, `pr` and `revision` identify the published head, still-current target, PR
+and returned Status revision. `fromRelease` identifies the original release and `release` the
+verified serving release. The original writer
+and Sam's source review remain part of the job's evidence. The new release completes the draft
+under its existing scheduler and Effects. PR preparation and Sam's later readiness verdict still
+run through the ordinary delivery stages.
 
 **Returning a writer's result.** When an ordinary, unpublished implement result introduces a proven
 package change in the writer's own clean, linear, unsigned suffix of 1 to 100 commits, the developer
@@ -958,7 +1014,7 @@ written. Immediately before the one body-only PATCH the guard reads the edit his
 revision stops the write even when the text was restored. GitHub's PR update has no comparison against
 the previous body, so a person's edit after that last read can still race the write. An intent already
 dispatched is only read back. A fresh Lead readiness review of the same head must then verify
-`pr-metadata`. A job admitted from an existing PR needs no assignee on its issue here, as in delivery.
+`pr-metadata`. A historical job admitted from an existing PR without a saved owner list keeps its original exemption. New jobs follow the owners they recorded at admission.
 A refused or unprovable attribution is the ordinary human edit below; changes during the reads make the
 decision ineligible.
 
@@ -979,7 +1035,7 @@ without hidden comments, markup, credentials or live mentions.
 It parks only while the decision holds: the saved review step and result, the human inputs that review
 read, and the same open, unmerged pull request with the head, branch, title and body it read. It parks
 only when a card can resume it (`server/delivery/parking/card-resume-route.ts`): the open issue assigned
-to the account the assignment poll reads, pickup turned on with a Ready, In progress or In review lane,
+to at least one of the people recorded at admission, pickup turned on with a Ready, In progress or In review lane,
 one lane by the pickup name, one Block lane, one In review lane and one issue card. When a route is
 missing at the start, nothing is written and the job stops with the edit and `review-pr`, naming first
 anything a fresh review also needs, such as the issue card or a single In review lane.
@@ -1493,8 +1549,9 @@ Counting refuses and reorders nothing; the quota hold below reads its samples an
   invocation and mark its traffic unknown. A refusal is GitHub's stated rate-limit refusal, by the rule the
   login check uses, with a credential failure taking precedence, whether gh states it or an HTTP 200
   GraphQL body's `errors` does. A direct GraphQL query also adds the `points` its body's `rateLimit.cost`
-  reported, failed or not, or one `unknownCost`; a positive `unknownCost` marks the points as partial. Board
-  and other queries that select no `rateLimit` count as unknown cost; opaque commands stay unknown traffic.
+  reported, including on failed queries. A missing or malformed cost adds one `unknownCost` and makes the
+  point total partial. Each page of the project-board read requests only `rateLimit.cost`, so it records
+  points under its caller without adding a quota balance sample. Opaque commands retain unknown traffic.
 - **PR inventory families.** Every page of the monitor's open-PR inventory is `monitor-pr-graphql`, root or
   child, by a fixed operation marker that survives a pinned owner. A review continuation, a head read by OID,
   a suite continuation and a run continuation each also count in `prChildInvocations` and, when it succeeds,

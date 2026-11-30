@@ -37,7 +37,7 @@ async function office(reservePage = 1, refuseBoard = false) {
         options.onSpawn?.(4242);
         calls.push({ source: currentGitHubSource(), line: args.join(' ') });
         if (args[1] === 'rate_limit') return JSON.stringify({ resources: { core: { limit: 5000, used: 400, remaining: 4600, reset: RESET }, graphql: { limit: 5000, used: 1000, remaining: 4000, reset: RESET } } });
-        if (args[1].includes('assignee=JFusco')) return JSON.stringify([[{ number: 1, title: 'Issue 1', html_url: 'https://github.com/JFusco/brain/issues/1', state: 'open', updated_at: '', assignees: [{ login: 'JFusco' }] }]]);
+        if (args[1] === 'repos/JFusco/brain/issues?state=open&per_page=100') return JSON.stringify([[{ number: 1, title: 'Issue 1', html_url: 'https://github.com/JFusco/brain/issues/1', state: 'open', updated_at: '', assignees: [{ login: 'JFusco' }] }]]);
         if (args[1] === 'graphql' && args.some(arg => arg.startsWith('query=query($owner'))) {
             const number = args.includes('after=page-2') ? 2 : 1;
             // GitHub's refusal only in the printed body; gh's own error says only that the query failed.
@@ -67,7 +67,7 @@ test.each([
     const observed = vi.spyOn(GitHubDelivery.prototype, 'observe').mockResolvedValue(undefined);
     expect(x.github.governor.hold(['core', 'graphql'])).toBeUndefined();
     expect(await x.c.poll(new Date(T0))).toEqual({ until: UNTIL });
-    expect(x.calls.filter(call => call.line.includes('assignee=JFusco'))).toHaveLength(1);
+    expect(x.calls.filter(call => call.line.includes('issues?state=open&per_page=100'))).toHaveLength(1);
     expect(x.boardPages()).toEqual(pagesRead);
     expect(x.c.state.listener).toEqual({ ...listener, deferredUntil: UNTIL, nextCheckAt: expect.any(String) });
     expect(x.store.state.github!.board).toEqual(PRIOR_BOARD);

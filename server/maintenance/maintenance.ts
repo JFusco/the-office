@@ -1,4 +1,5 @@
 import { accessibilitySources, reconcileSourceEffects, reconcileSourceScan, sourceFindings, sourceHandoff, sourceReview } from './accessibility-sources';
+import { assignProposalIssue, handoffProposalIssue, pinProposalAssignment } from './proposal-assignment';
 import { captureMaintenanceStep } from '../knowledge/maintenance-learning';
 import {prepareMaintenanceReadback,maintenanceCoverageSchema,maintenanceCoveragePassed,MAINTENANCE_NATIVE_GUIDANCE} from './maintenance-readback';
 import { supersedablePriorRuns, unverifiedPriorRunNote } from './unverified-prior-runs';
@@ -150,6 +151,7 @@ Return a compact completed/STILL UNFINISHED ledger and candidates=[].`, schema, 
                 }
                 if (this.store.state.paused)
                     throw new Error('Project paused; reconcile any started effects.');
+                if (stage === 'proposal' && !versioned) pinProposalAssignment(this.store, run, cursor - 1, candidates[0]?.issue ?? 0);
                 run.stage = stage;
                 this.store.emit('maintenance-stage', `${stage} · ${this.store.project.name}`, role);
                 const schema = stage === 'source-review' ? SourceReviewSchema : MaintenanceSchema;
@@ -278,6 +280,7 @@ RESULT: outcome passed only after actual stage evidence. Return empty candidates
                         throw new Error('Actual saved implementation check evidence for this head is missing');
                     await this.verifyCandidate(proposal, group.binding);
                     await group.carryForward(proposal);
+                    if (!group.versioned) await assignProposalIssue(this.store, this.execute, run, built);
                     captureMaintenanceStep(this.store, run, built);
                     let reviewDone = false, qaDone: WorkApproach['validation'] | null = null;
                     while (true) {
@@ -342,6 +345,7 @@ RESULT: outcome passed only after actual stage evidence. Return empty candidates
                         throw new Error('Draft publication must reconcile effects before changing its route');
                     if (!await publishVersionedDraft(group, published, proposal, approach, async () => { await this.verifyCandidate(structuredClone(proposal), group.binding); }))
                         await this.verifyDraft(proposal);
+                    if (!group.versioned) handoffProposalIssue(run, built);
                     captureMaintenanceStep(this.store, run, published);
                 }
                 state.lastWeekly = easternDate();

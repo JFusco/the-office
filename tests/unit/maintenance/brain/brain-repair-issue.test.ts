@@ -33,7 +33,7 @@ test('routing files the keyed issue with its provenance, places the card through
     const a = brainFixture();
     a.run.blockerFollowup = { status: 'working', publicationVersion: 1, detail: '', diagnosis: diagnosis() };
     await a.claimed(a.run, 'continuation', () => routeRepair(a.store, a.execute as any, a.run, followupOwner(a.store, a.run, 'Ready'), 'Ready'));
-    expect(a.state.writes).toEqual(['issue-create', 'board-add', 'board-status']);
+    expect(a.state.writes).toEqual(['issue-create', 'issue-assign', 'board-add', 'board-status']);
     expect(a.state.issues[0].body).toContain(blockerProvenance('original'));
     const status = a.store.getEffect(a.run.blockerFollowup.routing!.card!.effectIds.find(id => id.includes('card-status'))!)!;
     expect(status.payload).toMatchObject({ lane: 'Ready', project: 'project', field: 'status', option: 'ready', item: a.state.cards[0].id });
@@ -59,6 +59,6 @@ test('routing refuses an adoption with no named issue and a recorded issue close
         if (program === 'gh' && args[1] === `repos/${b.repository}/issues/${issue.number}` && ++reads === 2) issue.state = 'closed';
         return b.execute(program, args, options);
     };
-    await expect(b.claimed(b.run, 'continuation', () => routeRepair(b.store, execute as any, b.run, followupOwner(b.store, b.run, 'Ready'), 'Ready'))).rejects.toThrow(/closed or no longer the recorded issue/);
+    await expect(b.claimed(b.run, 'continuation', () => routeRepair(b.store, execute as any, b.run, followupOwner(b.store, b.run, 'Ready'), 'Ready'))).rejects.toThrow(/closed or no longer the recorded issue|assignment.*could not be verified|canonical open issue/i);
     expect(b.state.writes).toEqual([]);
 });

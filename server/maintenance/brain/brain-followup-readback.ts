@@ -1,12 +1,14 @@
 import { reconcileGitHubWrite } from '../../github/identity/write-boundary';
 import { savedAuthor } from '../../github/identity/office-authors';
-import { readRepo } from '../../delivery/intake/dependabot/qualify';
 import { cardStatus, projectCards, statusField } from '../../delivery/board/project-graphql';
 import { assertFollowupReadbackAuthority } from '../publication/reconcile-authority';
-import { allIssues, type GitHubIssue } from '../publication/issue-search';
+import { allIssues } from '../publication/issue-search';
 import { settlingIssue, type CreatePayload } from '../publication/create-issue';
 import { runEffects, unsettled } from '../publication/reconcile-publication';
-import { routedRepairMismatch } from './brain-repair-issue';
+import { readBackMaintenanceAssignment } from '../publication/assign-maintenance-issue';
+import { repairCreateAuthor } from './repair-ownership';
+import { inspectRepairRoute } from './repair-route-readback';
+import { legacyRepairAssignment, readBackLegacyRepairAssignment } from './legacy-repair-assignment';
 import type { command } from '../../workers/process';
 import type { Store } from '../../store/store';
 import type { EffectIntent, MaintenanceRun } from '../../../src/shared';
@@ -23,23 +25,33 @@ export const stoppedVersionedFollowup = (run: MaintenanceRun | undefined) =>
  * it is bound to this follow-up (`harness:<run>:card...` from the shared pickup-card helper).
  */
 export function followupEffects(store: Store, run: MaintenanceRun): EffectIntent[] {
-    const own = runEffects(store, run.id);
+    const own = runEffects(store, run.id).filter(intent => intent.id.startsWith(`maintenance:${run.id}:followup:`));
     const prefix = `harness:${run.id}:card`;
     const legacy = (store.db.prepare('SELECT body FROM effects WHERE substr(id,1,?)=?').all(prefix.length, prefix) as { body: string }[])
-        .map(row => JSON.parse(row.body) as EffectIntent).filter(intent => intent.work.kind === 'delivery' && intent.work.id === run.id && ['github-project-add', 'github-project-status'].includes(intent.operation));
+        .map(row => JSON.parse(row.body) as EffectIntent).filter(intent => intent.work.kind === 'delivery' &&
+            intent.work.projectId === store.project.id && intent.work.id === run.id && ['github-project-add', 'github-project-status'].includes(intent.operation));
     return [...own, ...legacy];
 }
 
-async function readBack(store: Store, execute: Execute, intent: Readonly<EffectIntent>): Promise<{ verified: boolean; receipt: unknown }> {
+async function readBack(store: Store, execute: Execute, run: MaintenanceRun, intent: Readonly<EffectIntent>): Promise<{ verified: boolean; receipt: unknown }> {
     const payload = intent.payload as Record<string, any>;
     if (intent.operation === 'github-issue-create') {
         const issue = settlingIssue(store, await allIssues(store, execute), payload as CreatePayload, savedAuthor(intent), intent.receipt);
         return { verified: !!issue, receipt: issue };
     }
     if (intent.operation === 'github-issue-assign') {
-        const issue = await readRepo(store, execute, `issues/${Number(intent.target.split('/').at(-1))}`) as GitHubIssue, now = issue.assignees.map(owner => owner.login);
-        const ok = issue.html_url === intent.target && [...payload.add, ...payload.keep].every((login: string) => now.includes(login));
-        return { verified: ok, receipt: ok ? { assignees: now.sort() } : null };
+        const issue = run.blockerFollowup?.routing?.issue;
+        if (payload?.add !== undefined || payload?.keep !== undefined) {
+            const historical = issue && legacyRepairAssignment(store, run.id, issue, intent);
+            const receipt = historical && issue ? await readBackLegacyRepairAssignment(store, execute, issue, historical) : null;
+            return { verified: !!receipt, receipt };
+        }
+        if (!issue || issue.url !== intent.target) return { verified: false, receipt: null };
+        const expected = intent.expectedState as { nodeId?: string; subject?: string; createAuthor?: string };
+        if (expected?.nodeId !== issue.nodeId || expected.subject !== 'followup' ||
+            expected.createAuthor !== repairCreateAuthor(store, run.blockerFollowup!.routing!) ||
+            run.blockerFollowup?.human !== payload?.assignees?.[0]) return { verified: false, receipt: null };
+        return readBackMaintenanceAssignment(store, execute, intent);
     }
     const field = await statusField(store, execute);
     if (intent.operation === 'github-project-add') {
@@ -76,16 +88,22 @@ const diagnosisSpawned = (store: Store, run: MaintenanceRun) => (store.state.wor
 export async function readBackFollowup(store: Store, execute: Execute, run: MaintenanceRun, board: Board): Promise<MaintenanceRun> {
     const followup = run.blockerFollowup!;
     if (!stoppedVersionedFollowup(run)) return run;
-    const authorize = () => assertFollowupReadbackAuthority(store, run.id);
+    const authorize = () => {
+        assertFollowupReadbackAuthority(store, run.id);
+        if (run.blockerFollowup !== followup || !stoppedVersionedFollowup(run) || run.retirement ||
+            !store.state.maintenance?.runs.includes(run))
+            throw new Error('The original repair follow-up changed during read-back');
+    };
     authorize();
     const remaining: string[] = [];
     for (const intent of followupEffects(store, run).filter(unsettled)) {
-        if (!await reconcileGitHubWrite(store, intent.id, async saved => { const read = await readBack(store, execute, saved); authorize(); return read; })) remaining.push(`${intent.operation} ${intent.target}`);
+        if (!await reconcileGitHubWrite(store, intent.id, async saved => { const read = await readBack(store, execute, run, saved); authorize(); return read; })) remaining.push(`${intent.operation} ${intent.target}`);
     }
     const issue = followup.routing?.issue;
-    const mismatch = !remaining.length && followup.diagnosis && followup.diagnosis.decision !== 'blocked' && issue
-        ? await routedRepairMismatch(store, execute, run, board, followup.routing?.card?.lane || store.state.coordination?.pickup?.status || 'Ready')
+    const observed = !remaining.length && followup.diagnosis && followup.diagnosis.decision !== 'blocked' && issue
+        ? await inspectRepairRoute(store, execute, run, board, followup.routing?.lane || followup.routing?.card?.lane || store.state.coordination?.pickup?.status || 'Ready')
         : undefined;
+    const mismatch = observed?.mismatch;
     authorize();
     const at = store.clock.now().toISOString();
     if (remaining.length) {
@@ -107,7 +125,7 @@ export async function readBackFollowup(store: Store, execute: Execute, run: Main
         followup.status = 'completed';
         followup.detail = `Source blocker routing read back: GH-${followup.issue} is assigned in the pickup lane. Nightly refresh is still incomplete; its gate and failures are preserved.`;
         store.emit('maintenance-blocker-routed', followup.detail, 'pm');
-    } else if (followup.routing?.issue && followup.routing.assigned && followup.routing.card) {
+    } else if (followup.routing?.issue && !observed?.continuable) {
         followup.detail = `Routing for GH-${followup.routing.issue.number} is already recorded. ${mismatch}. The follow-up remains stopped.`;
         store.emit('maintenance-blocker-followup', followup.detail, 'pm');
     } else {

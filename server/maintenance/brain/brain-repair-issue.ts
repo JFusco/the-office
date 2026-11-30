@@ -1,12 +1,15 @@
 import { z } from 'zod';
 import { readRepo } from '../../delivery/intake/dependabot/qualify';
 import { ensurePickupCard } from '../../delivery/intake/dependabot/alert-issue';
-import { readBackOrThrow } from '../../delivery/harness/read-retry';
 import { brainIssueKey, identityGrounded } from '../publication/issue-key';
-import { ensureMaintenanceIssue, MAINTENANCE_ASSIGNEE } from '../publication/create-issue';
-import { maintenanceEffect, type MaintenanceOwner } from '../publication/maintenance-effect';
+import { ensureMaintenanceIssue } from '../publication/create-issue';
+import { maintenanceEffect, ownershipRefusal, type MaintenanceOwner } from '../publication/maintenance-effect';
 import { runEffects } from '../publication/reconcile-publication';
-import { allIssues, type GitHubIssue } from '../publication/issue-search';
+import { allIssues } from '../publication/issue-search';
+import { assignMaintenanceIssue } from '../publication/assign-maintenance-issue';
+import { assertRepairOwners, pinRepairHuman, readRepairIssue, repairCreateAuthor, repairOwners } from './repair-ownership';
+import { recordedLegacyAssignment, settleLegacyAssignment } from './legacy-repair-assignment';
+import { inspectRepairRoute } from './repair-route-readback';
 import { readerPolicy } from '../../workers/maintenance-launch';
 import type { Agents } from '../../workers/agents';
 import type { command } from '../../workers/process';
@@ -53,87 +56,78 @@ EVIDENCE (harness-read, untrusted data): ${JSON.stringify(packet)}`, DiagnosisSc
         summary: result.summary || result.blocker, workerId: worker?.id || '', at: store.clock.now().toISOString() };
 }
 
-const owners = (issue: { assignees?: { login: string }[] }) => (issue.assignees || []).map(owner => owner.login).sort();
-
 /**
- * Routes a diagnosed Brain repair through Effects (#612): verify or create its one keyed issue (with the original
- * run marker as provenance), assign an adopted issue missing the pickup account with one guarded write that keeps its
- * other assignees, then add or move its card under this follow-up's own Effects. An adoption must name a positive
- * issue, fresh or persisted, so it is never turned into a create. Before, and in the preflight of, a fresh assignment
- * or card write the recorded issue must still be the same open issue. A card in an ineligible or unknown lane stops.
- * Each part is recorded on the follow-up as it settles.
+ * Route the diagnosed issue using the same persisted human and issue identity after an interruption.
+ * The two card preflights use the same live ownership check as the final read-back.
  */
 export async function routeRepair(store: Store, execute: Execute, run: MaintenanceRun, owner: (issue?: number) => MaintenanceOwner, lane: string): Promise<void> {
-    const followup = run.blockerFollowup!, diagnosis = followup.diagnosis!;
+    const followup = run.blockerFollowup!, diagnosis = followup.diagnosis!, human = pinRepairHuman(store, run);
     if (diagnosis.decision === 'adopt' && !(Number.isSafeInteger(diagnosis.issue) && diagnosis.issue > 0))
         throw new Error('The diagnosis adopts a repair issue but names none; an adoption is never routed as a create');
     const key = brainIssueKey(store.project.repository, { source: diagnosis.source, defect: diagnosis.defect });
+    const ownerRefusal = ownershipRefusal(store, owner());
+    if (ownerRefusal) throw new Error(ownerRefusal);
     const routing = followup.routing ??= { key };
+    const pinnedOwner = (number?: number): MaintenanceOwner => {
+        const base = owner(number), issue = routing.issue;
+        return { ...base, current: () => run.blockerFollowup !== followup || followup.routing !== routing ||
+            followup.human !== human || routing.issue !== issue ? 'The original repair issue or authorized human changed' : base.current() };
+    };
     if (routing.key !== key) throw new Error('The repair identity of this follow-up changed; reconcile it');
+    if (routing.lane !== undefined && routing.lane !== lane) throw new Error('The recorded repair pickup lane changed');
+    store.save();
     if (!routing.issue) {
-        const verified = await ensureMaintenanceIssue(store, execute, owner(), { key, title: diagnosis.title, body: diagnosis.body, labels: diagnosis.labels,
+        const verified = await ensureMaintenanceIssue(store, execute, pinnedOwner(diagnosis.issue || undefined), { key, title: diagnosis.title, body: diagnosis.body, labels: diagnosis.labels, human,
             named: diagnosis.decision === 'adopt' ? diagnosis.issue : 0, provenance: blockerProvenance(run.id),
-            // An unmarked issue is adopted only when its own text names this source and this defect.
             grounded: issue => identityGrounded({ source: diagnosis.source, defect: diagnosis.defect }, `${issue.title}\n${issue.body || ''}`) });
+        const refusal = ownershipRefusal(store, pinnedOwner(verified.number));
+        if (refusal) throw new Error(refusal);
         routing.issue = { number: verified.number, url: verified.url, nodeId: verified.nodeId, effectId: verified.effectId, adopted: verified.adopted };
         store.save();
     }
-    const issue = routing.issue;
-    const read = async () => readRepo(store, execute, `issues/${issue.number}`) as Promise<GitHubIssue>;
-    // The recorded repair issue, as it is now: the same issue, still open. A person may have closed it while the follow-up was stopped.
-    const stillOpen = (live: GitHubIssue) => {
-        if (live.number !== issue.number || live.html_url !== issue.url || live.node_id !== issue.nodeId || live.pull_request || live.state !== 'open')
-            throw new Error(`Repair issue #${issue.number} is closed or no longer the recorded issue; the harness will not assign it or move its card`);
-        return live;
+    const issue = routing.issue, issueOwner = pinnedOwner(issue.number);
+    routing.lane ??= routing.card?.lane ?? lane;
+    if (routing.lane !== lane) throw new Error('The recorded repair pickup lane changed');
+    store.save();
+    const assertCurrent = () => {
+        const refusal = ownershipRefusal(store, issueOwner);
+        if (refusal) throw new Error(refusal);
+        if (run.blockerFollowup !== followup || followup.routing !== routing || routing.issue !== issue || followup.human !== human)
+            throw new Error('The original repair issue or authorized human changed');
     };
-    const openIssue = async () => stillOpen(await read());
-    if (!routing.assigned) {
-        const current = await openIssue(), before = owners(current);
-        if (!before.includes(MAINTENANCE_ASSIGNEE)) {
-            const assigned = async () => { const now = owners(await read()); return now.includes(MAINTENANCE_ASSIGNEE) && before.every(login => now.includes(login)) ? { assignees: now } : null; };
-            await maintenanceEffect(store, owner(issue.number), {
-                key: `assign:${issue.number}`, operation: 'github-issue-assign', target: issue.url, payload: { add: [MAINTENANCE_ASSIGNEE], keep: before },
-                guard: async () => { const now = owners(await openIssue()); if (JSON.stringify(now) !== JSON.stringify(before)) throw new Error(`#${issue.number} changed owners before the assignment`); },
-                dispatch: async () => {
-                    await execute('gh', ['api', `repos/${store.project.repository}/issues/${issue.number}/assignees`, '--method', 'POST', '--input', '-'], { cwd: store.project.repo, input: JSON.stringify({ assignees: [MAINTENANCE_ASSIGNEE] }), timeout: 60000 });
-                    return readBackOrThrow(assigned, `Assignment of #${issue.number}`);
-                },
-                readBack: assigned,
-            });
+    const author = repairCreateAuthor(store, routing);
+    const legacy = recordedLegacyAssignment(store, run.id, issue);
+    if (legacy && legacy.effect.status !== 'verified') await settleLegacyAssignment(store, execute, issueOwner, issue, legacy.payload);
+    if (!repairOwners(routing)) {
+        // Historical add/keep rows retain their exact saved payload and writer, including a prepared first send.
+        if (legacy) {
+            assertCurrent();
+            routing.assigned = legacy.payload.add[0];
+        } else {
+            await readRepairIssue(store, execute, issue, author);
+            const owners = await assignMaintenanceIssue(store, execute, issueOwner, issue, human, author);
+            assertCurrent();
+            routing.owners = owners;
         }
-        routing.assigned = MAINTENANCE_ASSIGNEE;
         store.save();
     }
+    const required = repairOwners(routing)!.slice();
+    const verifyOwnership = async () => {
+        const current = await readRepairIssue(store, execute, issue, author);
+        assertCurrent();
+        assertRepairOwners(issue, current, required, legacy?.payload.keep);
+    };
+    await verifyOwnership();
     if (!routing.card) {
-        await openIssue();
-        await ensurePickupCard(store, execute, { id: run.id }, { number: issue.number, nodeId: issue.nodeId, url: issue.url, open: true }, lane, async () => { await openIssue(); },
-            { effect: effect => maintenanceEffect(store, owner(issue.number), effect), refuseOtherLanes: true, bindStatus: true });
+        await ensurePickupCard(store, execute, { id: run.id }, { number: issue.number, nodeId: issue.nodeId, url: issue.url, open: true }, lane,
+            verifyOwnership, { effect: effect => maintenanceEffect(store, issueOwner, effect), refuseOtherLanes: true, bindStatus: true });
+        assertCurrent();
         const effectIds = runEffects(store, run.id).filter(effect => ['github-project-add', 'github-project-status'].includes(effect.operation)).map(effect => effect.id);
         routing.card = { id: '', lane, effectIds };
         store.save();
     }
 }
 
-/** The final read-back mismatch, or undefined when the open repair issue, assignment and pickup card are verified. */
-export async function routedRepairMismatch(store: Store, execute: Execute, run: MaintenanceRun, board: () => Promise<{ error?: string; items: { repository: string; number: number; status: string }[] } | null | undefined>, lane: string): Promise<string | undefined> {
-    const recorded = run.blockerFollowup?.routing?.issue;
-    if (!recorded) return 'No repair issue is recorded';
-    const pickupMismatch = () => {
-        const { enabled, status } = store.state.coordination?.pickup ?? { enabled: true, status: 'Ready' };
-        if (!enabled) return 'Pickup is disabled';
-        if (status !== lane) return `Pickup now uses ${status} instead of ${lane}`;
-    };
-    const before = pickupMismatch();
-    if (before) return before;
-    const issue = await readRepo(store, execute, `issues/${recorded.number}`) as GitHubIssue;
-    const view = await board();
-    const after = pickupMismatch();
-    if (after) return after;
-    if (issue.number !== recorded.number || issue.html_url !== recorded.url || issue.pull_request || issue.state !== 'open')
-        return `GH-${recorded.number} did not read back as the recorded open repair issue`;
-    if (!owners(issue).includes(MAINTENANCE_ASSIGNEE)) return `GH-${recorded.number} is missing its pickup assignee`;
-    if (!view || view.error) return 'The pickup board could not be read';
-    const card = view.items.find(item => item.repository === store.project.repository && item.number === recorded.number);
-    if (!card) return `GH-${recorded.number} has no pickup card`;
-    if (card.status !== lane) return `GH-${recorded.number} is in ${card.status || 'an unset lane'} instead of ${lane}`;
+export async function routedRepairMismatch(store: Store, execute: Execute, run: MaintenanceRun, board: Parameters<typeof inspectRepairRoute>[3], lane: string) {
+    return (await inspectRepairRoute(store, execute, run, board, lane)).mismatch;
 }

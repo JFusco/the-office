@@ -16,7 +16,7 @@ export const REPOSITORY = 'JFusco/cms-field-vocabulary';
 export const HEAD = 'a'.repeat(40), BASE = 'b'.repeat(40);
 type Fault = 'lost' | 'drop-assignee' | 'drop-label' | 'fail';
 /** A process crash at one send: `before` the provider applies the write, or `after` it applied it and before the response returns. */
-export interface CrashPoint { op: 'issue-create' | 'push' | 'pr-create' | 'comment'; when: 'before' | 'after' }
+export interface CrashPoint { op: 'issue-create' | 'issue-assign' | 'push' | 'pr-create' | 'comment'; when: 'before' | 'after' }
 const cleanup: (() => void)[] = [];
 export function cleanupFakes() { cleanup.splice(0).forEach(fn => fn()); }
 
@@ -57,6 +57,8 @@ export function fakeMaintenanceGitHub(options: { project?: FakeProject; pageSize
         lanes: [{ id: 'ready', name: 'Ready' }, { id: 'backlog', name: 'Backlog' }, { id: 'progress', name: 'In progress' }],
         cards: [] as { id: string; number: number; status: string }[],
         writes: [] as string[], calls: [] as string[], faults: {} as Record<string, Fault>,
+        issuePosts: [] as Record<string, unknown>[],
+        assignmentPosts: [] as { number: number; assignees: string[] }[],
         pageSize: options.pageSize ?? 100,
         origin: `https://github.com/${repository}.git`, hooksPath: '.git/hooks',
         /** Local branches of the primary checkout, as `git for-each-ref` would list them. */
@@ -137,7 +139,7 @@ export function fakeMaintenanceGitHub(options: { project?: FakeProject; pageSize
             if (rest === 'pulls?state=all&per_page=100' || rest === 'pulls?state=open&per_page=100') return JSON.stringify(pages(state.pulls.filter(p => rest.includes('all') || p.state === 'open')));
             if (rest === 'issues' && method === 'POST') {
                 boundary('issue-create', 'before');
-                const input = JSON.parse(opts.input); state.writes.push('issue-create');
+                const input = JSON.parse(opts.input); state.writes.push('issue-create'); state.issuePosts.push(input);
                 const f = fault('issue-create');
                 const issue = addIssue({ ...input, assignees: f === 'drop-assignee' ? [] : input.assignees, labels: f === 'drop-label' ? input.labels.slice(1) : input.labels });
                 boundary('issue-create', 'after');
@@ -145,7 +147,17 @@ export function fakeMaintenanceGitHub(options: { project?: FakeProject; pageSize
                 return JSON.stringify(issue);
             }
             const assign = rest.match(/^issues\/(\d+)\/assignees$/);
-            if (assign && method === 'POST') { state.writes.push('issue-assign'); const issue = state.issues.find(i => i.number === Number(assign[1])); issue.assignees.push(...JSON.parse(opts.input).assignees.map((login: string) => ({ login }))); return JSON.stringify(issue); }
+            if (assign && method === 'POST') {
+                boundary('issue-assign', 'before');
+                const number = Number(assign[1]), { assignees } = JSON.parse(opts.input);
+                const issue = state.issues.find(i => i.number === number);
+                state.writes.push('issue-assign');
+                state.assignmentPosts.push({ number, assignees });
+                issue.assignees.push(...assignees.filter((login: string) => !issue.assignees.some((owner: { login: string }) => owner.login === login)).map((login: string) => ({ login })));
+                boundary('issue-assign', 'after');
+                if (fault('issue-assign') === 'lost') throw new Error('gh exited 1: HTTP 502');
+                return JSON.stringify(issue);
+            }
             const comments = rest.match(/^issues\/(\d+)\/comments(\?per_page=100)?$/);
             if (comments && method === 'POST') {
                 boundary('comment', 'before');

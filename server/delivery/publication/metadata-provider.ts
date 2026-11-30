@@ -1,3 +1,4 @@
+import { matchingOwner } from '../intake/admitted-assignees';
 import { assertMetadataBinding } from './metadata-context';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
 import type { TicketJob } from '../../../src/shared';
@@ -26,7 +27,7 @@ export async function metadataProvider(delivery: GitHubDelivery, job: TicketJob)
     assertMetadataBinding(delivery, job);
     if (p.number !== b.pr || p.html_url !== b.url || p.state !== 'open' || p.merged_at || p.head?.sha !== b.head || p.head?.ref !== b.branch ||
         p.head?.repo?.full_name !== b.repository || p.base?.ref !== b.base || issue.number !== Number(b.key.slice(3)) || issue.pull_request ||
-        issue.state !== 'open' || issue.html_url !== `https://github.com/${b.repository}/issues/${issue.number}` || !job.existingPR && !issue.assignees?.some((u: any) => u.login === 'JFusco'))
+        issue.state !== 'open' || issue.html_url !== `https://github.com/${b.repository}/issues/${issue.number}` || (!job.existingPR || !!job.admittedAssignees) && !matchingOwner(job, issue.assignees))
         throw new Error('Original native metadata PR or issue changed');
     return p;
 }

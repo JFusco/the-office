@@ -4,6 +4,8 @@ import { readRepo } from '../../delivery/intake/dependabot/qualify';
 import { exactRemoteHead } from '../../delivery/publication/remote-head';
 import { workKey } from '../../../src/shared';
 import { allIssues } from './issue-search';
+import { verifiedIssueCreate } from './verified-issue-create';
+import { readBackMaintenanceAssignment } from './assign-maintenance-issue';
 import { settlingIssue, type CreatePayload } from './create-issue';
 import { matchingDraft } from './pr-lookup';
 import { originalDraft, settledReceipt } from './create-draft';
@@ -28,6 +30,20 @@ async function readBack(store: Store, execute: Execute, run: MaintenanceRun, int
     if (intent.operation === 'github-issue-create') {
         const issue = settlingIssue(store, await allIssues(store, execute), payload as CreatePayload, author, intent.receipt);
         return { verified: !!issue, receipt: issue };
+    }
+    if (intent.operation === 'github-issue-assign') {
+        const binding = intent.expectedState as { subject?: string; nodeId?: string; createAuthor?: string } | null;
+        const matchesCandidate = () => {
+            const candidates = run.publication?.candidates.filter(candidate => candidate.key === binding?.subject) ?? [];
+            const issue = candidates.length === 1 && candidates[0].issue;
+            if (!issue || !binding?.subject || issue.url !== intent.target || issue.nodeId !== binding.nodeId) return false;
+            const original = verifiedIssueCreate(store, binding.subject, binding.subject, issue);
+            return !!original?.payload.assignAfterCreate && original.payload.assignee === payload.assignees?.[0] &&
+                savedAuthor(original) === binding.createAuthor;
+        };
+        if (!matchesCandidate()) return { verified: false, receipt: null };
+        const result = await readBackMaintenanceAssignment(store, execute, intent);
+        return matchesCandidate() ? result : { verified: false, receipt: null };
     }
     if (intent.operation === 'git-push') {
         const tip = await exactRemoteHead(execute, { branch: payload.branch, worktree: store.project.repo });

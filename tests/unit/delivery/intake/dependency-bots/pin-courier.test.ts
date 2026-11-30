@@ -10,6 +10,7 @@ import { sharedPullInventory } from '../../../../../server/delivery/intake/share
 afterEach(() => { cleanupFakes(); vi.unstubAllEnvs(); });
 function fixture() {
     const f = fakeGitHub();
+    f.store.state.coordination!.enabled = true;
     f.state.cards = [{ id: 'pr-card', kind: 'PullRequest', number: 314, status: 'ready' }];
     Object.assign(f.state.issue, { title: '', body: '', assignees: [] });
     const pr: any = { number: 314, html_url: `https://github.com/${REPOSITORY}/pull/314`, state: 'open', draft: false,

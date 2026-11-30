@@ -1,3 +1,4 @@
+import { openJobOwner } from '../intake/open-job-owner';
 import { freezeReads } from '../../incidents/repair/freeze-reads';
 import { repairFreeze } from '../../incidents/repair/repair-freeze';
 import { existsSync } from 'node:fs';
@@ -18,6 +19,7 @@ async function unchangedSinceAccepted(delivery: GitHubDelivery, job: TicketJob, 
         const pr = await delivery.verifyPR(job);
         if (pr.state !== 'open' || pr.head?.sha !== accepted) return 'the PR is closed or not at the accepted head';
     }
+    if (!await openJobOwner(delivery.store, delivery.execute, job)) return 'the issue is closed or no admitted human still owns it';
     return '';
 }
 

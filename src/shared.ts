@@ -51,6 +51,10 @@ export interface OfficeProject {
     autoAdopt?: ('dependabot' | 'pin-courier' | 'wiki-sync')[];
 }
 export interface AssignedIssue {
+    /** GitHub owners observed together in the complete issue read. */
+    assignees?: string[];
+    /** Visible only to keep an existing delivery under its admitted human after a setting change. */
+    observationOnly?: boolean;
     key: string;
     summary: string;
     url: string;
@@ -168,6 +172,8 @@ export interface BoardUpdate {
     target: string;
     at: string;
     status: 'pending' | 'verified' | 'uncertain';
+    /** Correlation recorded when this bound card write reported uncertainty. */
+    uncertainEffect?: string;
     detail: string;
     /**
      * A complete, claim-bound read of the saved item and field that found another option: the move did not
@@ -201,6 +207,9 @@ export interface ImplementationContinuation {
     maxRounds: 3;
 }
 export interface TicketJob {
+    /** Human GitHub owners at intake. Historical jobs retain the original pickup account. */
+    admittedAssignees?: string[];
+    backlogRetired?: boolean;
     staleDraftRefresh?: import('./contracts/stale-draft').StaleDraftRefresh;
     unsentDraftRecovery?: import('./contracts/unsent-draft').UnsentDraftRecovery;
     stoppedCard?: import('./contracts/stopped-card').StoppedCard;
@@ -253,6 +262,7 @@ export interface TicketJob {
     };
     ciFollowupKey?: string;
     ciRecoveryAttemptAt?: string;
+    ciRecoveryAssignee?: string;
     ciRecoveryNoWriteProof?: { attemptAt: string; originalWorkerId: string; readerWorkerId: string; evidencePath: string; sha256: string };
     mergeScannerRetry?: { runId: number; attempt: number; head: string; evidencePath: string };
     repairReason?: 'conflicts' | 'ci' | 'source';
@@ -464,6 +474,7 @@ export interface SupersededWikiClose {
 /** A Dependabot alert the harness turned into an issue because no pull request came for it. */
 export interface DependabotAlertIssue { id: string; alert: number; package: string; issue: number; status: 'tracking' | 'tracked' | 'resolved' | 'blocked'; detail: string; at: string }
 export interface Coordination {
+    humanDefaultAssignee?: string;
     /** Stopped work a harness repair in progress covers, by work kind and ID (see RepairWait). Absent when there is none. */
     repairWaits?: Record<string, import('./contracts/work').RepairWait>;
     adoptions?: DependabotAdoption[];
@@ -611,7 +622,13 @@ export interface MaintenanceRun {
     candidateStage?: string;
     reconciliation?: ReconciliationRequest;
     timing?: QueueTiming[];
+    /** Proposal step index and assignment authorized before that worker first runs. */
+    proposalAssignments?: { step: number; human: string; sourceIssue: number; verifiedIssue?: number; owners?: string[]; handedOff?: boolean }[];
     blockerFollowup?: {
+        human?: string;
+        verifiedIssue?: number;
+        verifiedIssueNode?: string;
+        assignment?: { id: string; lane: string };
         status: 'queued' | 'working' | 'completed' | 'blocked' | 'interrupted';
         detail: string;
         issue?: number;
@@ -715,7 +732,7 @@ export interface MaintenancePublicationCandidate {
     /** Stable cross-run identity of the evidenced change (`create-issue.ts`). */
     key: string;
     /** The read-only `proposal-issue` decision, approved before any write. */
-    issueDecision?: { decision: 'adopt' | 'create'; number: number; title: string; body: string; labels: string[]; identity: { source: string; locator: string; change: string; profile: string }; workerId: string; resultSha256: string; at: string };
+    issueDecision?: { human?: string; decision: 'adopt' | 'create'; number: number; title: string; body: string; labels: string[]; identity: { source: string; locator: string; change: string; profile: string }; workerId: string; resultSha256: string; at: string };
     issue?: { number: number; url: string; nodeId: string; title: string; effectId: string; adopted: boolean; at: string };
     /** The record-before-create intent the shared candidate mechanics keep (`create-candidate.ts`). */
     worktreeIntent?: { key: string; branch: string; worktree: string; candidateBase?: string; head: string };
@@ -735,7 +752,7 @@ export interface MaintenancePublicationCandidate {
 }
 export interface MaintenancePublication { version: 1; candidates: MaintenancePublicationCandidate[]; evidence: RetainedEvidence[] }
 export interface BrainFollowupDiagnosis { decision: 'blocked' | 'adopt' | 'create'; issue: number; title: string; body: string; labels: string[]; defect: string; source: string; summary: string; workerId: string; at: string }
-export interface BrainFollowupRouting { key: string; issue?: { number: number; url: string; nodeId: string; effectId: string; adopted: boolean }; assigned?: string; card?: { id: string; lane: string; effectIds: string[] }; verifiedAt?: string }
+export interface BrainFollowupRouting { key: string; issue?: { number: number; url: string; nodeId: string; effectId: string; adopted: boolean }; assigned?: string; owners?: string[]; lane?: string; card?: { id: string; lane: string; effectIds: string[] }; verifiedAt?: string }
 export interface ProjectGoal {
     projectId?: string;
     mapping?: 'mapped' | 'unmapped';

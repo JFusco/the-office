@@ -34,10 +34,10 @@ test('a PM recheck of the served maintenance-blocker action queues one read-back
     expect(a.store.getEffect('maintenance:original:followup:issue-create')).toMatchObject({ status: 'verified' });
     expect(a.run.blockerFollowup!.status).toBe('queued');
     expect(a.state.writes).toEqual(['issue-create']);
-    // The continuation sends only the unsent card phase; the issue is never created again.
+    // The continuation sends only the unsent assignment and card phases; the issue is never created again.
     await a.pump();
     expect(a.run.blockerFollowup!.status).toBe('completed');
-    expect(a.state.writes).toEqual(['issue-create', 'board-add', 'board-status']);
+    expect(a.state.writes).toEqual(['issue-create', 'issue-assign', 'board-add', 'board-status']);
     expect(a.workers()).toBe(1);
 });
 
@@ -104,7 +104,7 @@ test('a diagnosis whose launch was refused before any worker started is queued o
     expect(a.run.blockerFollowup).toMatchObject({ status: 'queued', detail: expect.stringMatching(/never started/) });
     await a.pump();
     expect(a.run.blockerFollowup!.status).toBe('completed');
-    expect(a.state.writes).toEqual(['issue-create', 'board-add', 'board-status']);
+    expect(a.state.writes).toEqual(['issue-create', 'issue-assign', 'board-add', 'board-status']);
     expect(a.workers()).toBe(1);
     // A diagnosis worker that spawned and left no saved diagnosis still needs its original session read back.
     const b = brainFixture(); b.followup.queue();
@@ -170,7 +170,7 @@ test.each(['disabled', 'changed lane', 'card moved', 'unchanged'] as const)('a s
     const pickupDrift = change === 'disabled' || change === 'changed lane';
     const followup = a.run.blockerFollowup!;
     expect(followup.status).toBe(pickupDrift ? 'blocked' : 'completed');
-    expect(followup.routing).toMatchObject({ issue: expect.anything(), assigned: 'JFusco', card: { lane: 'Ready' } });
+    expect(followup.routing).toMatchObject({ issue: expect.anything(), owners: ['JFusco'], card: { lane: 'Ready' } });
     if (change === 'card moved') a.state.cards[0].status = 'progress';
     followup.status = 'blocked';
     a.store.state.coordination!.pickup = { enabled: true, status: 'Ready' };

@@ -1,4 +1,4 @@
-import { readPublication } from './read-command';
+import { publicationHasNativeLink, readPublication } from './read-command';
 import type { command } from '../../workers/process';
 import type { Store } from '../../store/store';
 import type { TicketJob } from '../../../src/shared';
@@ -23,6 +23,5 @@ export async function assertExistingPublication(store: Store, execute: typeof co
     const repair = job.pr === number && !!job.repairReason;
     if (!repair && pr.head?.sha !== job.head) throw new ExistingPublicationConflict(number, 'its head differs from the accepted candidate');
     if (!repair && pr.draft !== true) throw new ExistingPublicationConflict(number, 'it is not a draft');
-    const links = await readPublication(store, execute, job, root, 'issue-links', number);
-    if (!links?.closingIssuesReferences?.some((item: any) => item.url === issueUrl)) throw new ExistingPublicationConflict(number, 'it is not natively linked to this issue');
+    if (!await publicationHasNativeLink(store, execute, job, root, number, issueUrl)) throw new ExistingPublicationConflict(number, 'it is not natively linked to this issue');
 }

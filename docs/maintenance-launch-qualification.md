@@ -582,7 +582,8 @@ its test in one delivery:
   `harness('github-pr-create', 'rest-create-pull', 'server/maintenance/publication/create-draft.ts')`,
   `harness('github-issue-create', 'rest-create-issue', 'server/maintenance/publication/create-issue.ts')`,
   `harness('github-issue-comment', 'rest-issue-comment', 'server/maintenance/publication/link-issue.ts')`
-  and `harness('github-issue-assign', 'rest-add-assignees', 'server/maintenance/brain/brain-repair-issue.ts')`.
+  and account for maintenance calls to the shared `rest-add-assignees` adapter in
+  `server/github/assign-unowned-issue.ts` for CMS and Brain. Retain the historical Brain assignment reader.
 - Remove only the qualified worker routes of `server/maintenance/maintenance.ts`: its
   `rest-create-issue`, `git-push` and `rest-create-pull` rows.
 - Keep its `rest-issue-comment` row: the daily CMS follow-up still comments through its own model

@@ -16,6 +16,7 @@ test.each([
     ['after the issue, candidate and editor step', 3, undefined],
     ['after the draft content was saved', 4, undefined],
     ['after the issue create was sent and its response lost', 3, 'issue-create'],
+    ['after the issue assignment was sent and its response lost', 3, 'issue-assign'],
     ['after the push was sent and its response lost', 5, 'pushLost'],
     ['after the draft was created and its response lost', 5, 'pr-create'],
     ['after the link comment was posted and its response lost', 5, 'comment'],
@@ -51,11 +52,12 @@ test.each([
     expect(effectRows(w).map(row => JSON.parse(row).status).filter(status => status !== 'verified')).toEqual([]);
 });
 
-const OPERATIONS = { 'issue-create': 'github-issue-create', push: 'git-push', 'pr-create': 'github-pr-create', comment: 'github-issue-comment' } as const;
-const SENDS = { 'issue-create': 'issue-create', push: 'push ', 'pr-create': 'pr-create ', comment: 'comment' } as const;
+const OPERATIONS = { 'issue-create': 'github-issue-create', 'issue-assign': 'github-issue-assign', push: 'git-push', 'pr-create': 'github-pr-create', comment: 'github-issue-comment' } as const;
+const SENDS = { 'issue-create': 'issue-create', 'issue-assign': 'issue-assign', push: 'push ', 'pr-create': 'pr-create ', comment: 'comment' } as const;
 
 test.each([
-    ['issue-create', 'before'], ['issue-create', 'after'], ['push', 'before'], ['push', 'after'],
+    ['issue-create', 'before'], ['issue-create', 'after'], ['issue-assign', 'before'], ['issue-assign', 'after'],
+    ['push', 'before'], ['push', 'after'],
     ['pr-create', 'before'], ['pr-create', 'after'], ['comment', 'before'], ['comment', 'after'],
 ] as const)('a crash at the %s send (%s the provider applied it) reopens a working run with its Effect dispatching; startup sends nothing and only an observed write settles', async (op, when) => {
     const w = weeklyFixture({ onDisk: true, project: 'fixture', lint: OPEN_LINT, unenforceable: RESTORE_REFUSED });

@@ -17,10 +17,12 @@ export function useProjectSetting({ projectId, demo, refresh, success }: { proje
     const [pending, setPending] = useState(false), [message, setMessage] = useState(''), [error, setError] = useState(false);
     const busy = useRef(false);
     /** Resolves true only when the Office accepted the change. */
-    const save = useCallback(async (action: string, payload: object): Promise<boolean> => {
+    const save = useCallback(async (action: string, payload: object, verify?: (result: unknown) => boolean): Promise<boolean> => {
         if (busy.current || demo) return false;
         busy.current = true; setPending(true); setError(false); setMessage('');
-        try { await saveProjectSetting(fetch, projectId, action, payload); setMessage(success); void refresh?.(); return true; }
+        try { const result = await saveProjectSetting(fetch, projectId, action, payload);
+            if (verify && !verify(result)) throw new Error('The saved project setting could not be verified');
+            setMessage(success); void refresh?.(); return true; }
         catch (e) { setError(true); setMessage(String(e)); return false; }
         finally { busy.current = false; setPending(false); }
     }, [demo, projectId, refresh, success]);

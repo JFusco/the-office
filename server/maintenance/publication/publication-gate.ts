@@ -6,6 +6,7 @@ import type { EffectIntent } from '../../../src/shared';
 export function outstandingPublication(store: Pick<Store, 'db'>, options: { exceptRun?: string; targets?: readonly string[]; runs?: readonly string[] } = {}): EffectIntent[] {
     const rows = store.db.prepare(`SELECT body FROM effects WHERE status IN ('dispatching','uncertain') AND json_extract(body,'$.work.kind') = 'maintenance'`).all() as { body: string }[];
     return rows.map(row => JSON.parse(row.body) as EffectIntent).filter(intent => (PUBLICATION_OPERATIONS as readonly string[]).includes(intent.operation)
+        && (intent.operation !== 'github-issue-assign' || intent.work.projectId !== 'brain')
         && intent.work.id !== options.exceptRun && (!options.targets || options.targets.includes(intent.target)) && (!options.runs || options.runs.includes(intent.work.id)));
 }
 

@@ -1,3 +1,4 @@
+import { GitHubMaintenance } from '../../../../server/maintenance/maintenance';
 import { drainStages, drainMaintenance } from '../../../fixtures/scheduler';
 import { afterEach, expect, test } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

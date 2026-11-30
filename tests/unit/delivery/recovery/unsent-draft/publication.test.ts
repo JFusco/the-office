@@ -8,8 +8,12 @@ import { stoppedDraft } from './fixture';
 
 afterEach(() => { vi.restoreAllMocks(); cleanupFakes(); });
 
-async function returnedDraft(sourceLane = 'review') {
+async function returnedDraft(sourceLane = 'review', owners?: string[]) {
     const f = await stoppedDraft(sourceLane);
+    if (owners) {
+        f.job.admittedAssignees = [...owners];
+        f.state.issue.assignees = owners.map(login => ({ login }));
+    }
     await f.admit();
     await f.reconcileCard();
     const publish = (execute = f.execute) => {
@@ -166,4 +170,55 @@ test('a human move after board intent preparation stops the final board write', 
     expect(f.pushed()).toBe(1);
     expect(f.state.cards[0].status).toBe('ready');
     expect(f.store.getEffect(id)).toMatchObject({ status: 'rejected', dispatchedAt: '' });
+});
+
+test.each([['progress', false], ['review', false], ['progress', true]] as const)(
+    'rechecks recovered draft owners in %s when a co-owner remains: %s', async (lane, retained) => {
+        const f = await returnedDraft(lane, ['OwnerOne', 'OwnerTwo']);
+        const item = f.job.stoppedCard!.route!.item;
+        const move = `harness:${f.job.id}:draft:${f.job.head}:in-review:lane:${item}`;
+        const push = `harness:${f.job.id}:push:${f.job.head}`;
+        let changed = false;
+        const publish = () => f.publish(async (program, args, options) => {
+            const value = await f.execute(program, args, options);
+            if (!changed && f.store.getEffect(push)?.status === 'verified' && program === 'gh' &&
+                args[1] === 'graphql' && options?.input?.includes('SingleSelectValue{optionId field')) {
+                changed = true;
+                f.state.issue.assignees = [{ login: retained ? 'OwnerTwo' : 'NewOwner' }];
+            }
+            return value;
+        });
+        if (retained) {
+            await expect(publish()).resolves.toMatchObject({ outcome: 'passed' });
+            expect(f.job.unsentDraftRecovery?.completedAt).toBeTruthy();
+        } else {
+            await expect(publish()).rejects.toThrow('Issue no longer belongs');
+            await expect(publish()).rejects.toThrow('Issue no longer belongs');
+            expect(f.job.unsentDraftRecovery?.completedAt).toBeFalsy();
+        }
+        expect(changed).toBe(true);
+        expect(f.pushed()).toBe(1);
+        expect(f.store.getEffect(push)).toMatchObject({ status: 'verified', receipt: { head: f.job.head } });
+        expect(f.state.cards[0].status).toBe(retained ? 'review' : lane);
+        expect(f.state.mutations.filter(m => m.method === 'GRAPHQL' && JSON.parse(m.args[0]).mutation === move)).toHaveLength(retained ? 1 : 0);
+    });
+
+test.each(['progress', 'review'])('keeps the card revision authoritative during the last owner read in %s', async lane => {
+    const f = await returnedDraft(lane, ['Owner']);
+    const push = `harness:${f.job.id}:push:${f.job.head}`;
+    const move = `harness:${f.job.id}:draft:${f.job.head}:in-review:lane:${f.job.stoppedCard!.route!.item}`;
+    let changed = false;
+    await expect(f.publish(async (program, args, options) => {
+        const output = await f.execute(program, args, options);
+        if (!changed && f.store.getEffect(push)?.status === 'verified' && (lane === 'review' || f.store.getEffect(move)?.status === 'prepared') &&
+            program === 'gh' && args[1]?.endsWith('/issues/5')) {
+            f.state.cards[0].editedAt = '2026-12-01T00:00:00Z';
+            changed = true;
+        }
+        return output;
+    })).rejects.toThrow(/card|revision/i);
+    expect(changed).toBe(true);
+    expect(f.pushed()).toBe(1);
+    expect(f.job.unsentDraftRecovery?.completedAt).toBeFalsy();
+    expect(f.state.mutations.filter(m => m.method === 'GRAPHQL' && JSON.parse(m.args[0]).mutation === move)).toHaveLength(0);
 });

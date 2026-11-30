@@ -21,7 +21,7 @@ test('a weekly run files its issue, prepares the candidate, retains evidence and
     await w.drive();
     const run = w.runOf();
     expect([run.status, run.error]).toEqual(['completed', '']);
-    expect(f.state.writes).toEqual(['issue-create', `push refs/heads/${w.branchOf()}`, `pr-create ${w.branchOf()}`, 'comment']);
+    expect(f.state.writes).toEqual(['issue-create', 'issue-assign', `push refs/heads/${w.branchOf()}`, `pr-create ${w.branchOf()}`, 'comment']);
     expect(run.steps.map(step => [step.stage, step.publicationVersion ?? null])).toEqual([['follow-up', null], ['vendor-review', 1], ['proposal', 1], ['draft-pr', 1]]);
     // No prompt tells a worker to push, open a PR or file an issue; the retained policy's directive never reaches it.
     for (const text of Object.values(w.prompts)) expect(text).not.toMatch(/Push normally|open ONE canonical|ISSUE FLOW/);
@@ -73,7 +73,7 @@ test('the editor works only in its private clone; the harness hands back exactly
     expect(editorCwd).not.toBe(w.worktreeOf());
     expect(editor).toMatchObject({ verified: true, imported: HEAD });
     expect(existsSync(editor.root)).toBe(false);
-    expect(f.state.writes).toEqual(['issue-create', `push refs/heads/${w.branchOf()}`, `pr-create ${w.branchOf()}`, 'comment']);
+    expect(f.state.writes).toEqual(['issue-create', 'issue-assign', `push refs/heads/${w.branchOf()}`, `pr-create ${w.branchOf()}`, 'comment']);
 });
 
 test('separate developer, lead, QA and draft assignments run under their own policies; QA evidence is retained and gates the draft', async () => {
@@ -82,7 +82,7 @@ test('separate developer, lead, QA and draft assignments run under their own pol
     expect([w.runOf().status, w.runOf().error]).toEqual(['completed', '']);
     expect(w.roles).toEqual(['pm:vendor-review:reader', 'developer:proposal-issue:reader', 'developer:proposal:editor', 'lead:proposal-review:reader', 'qa:package-verification:checks', 'developer:draft-pr:reader']);
     expect(w.runOf().publication!.evidence.map(entry => entry.stage)).toEqual(['proposal', 'package-verification']);
-    expect(w.f.state.writes).toEqual(['issue-create', `push refs/heads/${w.branchOf()}`, `pr-create ${w.branchOf()}`, 'comment']);
+    expect(w.f.state.writes).toEqual(['issue-create', 'issue-assign', `push refs/heads/${w.branchOf()}`, `pr-create ${w.branchOf()}`, 'comment']);
 });
 
 test('after a provider update the first deliberate continuation, once requalified, publishes exactly once', async () => {
@@ -100,7 +100,7 @@ test('after a provider update the first deliberate continuation, once requalifie
     expect(next.weekly).toBe(true);
     await w.drive(next.id);
     expect([w.runOf(next.id).status, w.runOf(next.id).error]).toEqual(['completed', '']);
-    expect(f.state.writes).toEqual(['issue-create', `push refs/heads/${w.branchOf()}`, `pr-create ${w.branchOf()}`, 'comment']);
+    expect(f.state.writes).toEqual(['issue-create', 'issue-assign', `push refs/heads/${w.branchOf()}`, `pr-create ${w.branchOf()}`, 'comment']);
 });
 
 test('an installed editor record whose host, binary and controls match but whose template is stale stops the proposal before issue-create; a matching one permits it', async () => {
@@ -160,8 +160,8 @@ test('a CMS run whose lint passes still sends no push: the CMS hold stops it bef
     const run = w.runOf();
     expect(run).toMatchObject({ status: 'blocked', stop: { kind: 'authority' } });
     expect(run.error).toMatch(/CMS maintenance publication is held/);
-    expect(w.f.state.writes).toEqual(['issue-create']);
-    expect(runEffects(w.f.store, 'weekly').map(effect => effect.operation)).toEqual(['github-issue-create']);
+    expect(w.f.state.writes).toEqual(['issue-create', 'issue-assign']);
+    expect(runEffects(w.f.store, 'weekly').map(effect => effect.operation).sort()).toEqual(['github-issue-assign', 'github-issue-create']);
     expect(run.publication!.candidates[0].push).toBeUndefined();
 });
 

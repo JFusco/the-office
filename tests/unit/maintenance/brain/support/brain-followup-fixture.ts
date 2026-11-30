@@ -12,8 +12,8 @@ import type { MaintenanceRun } from '../../../../../src/shared';
  * host (`qualify`), since a saved diagnosis routes only while that policy is qualified; without `diagnose` the real
  * runtime launch is refused for want of a record.
  */
-export function brainFixture() {
-    const f = fakeMaintenanceGitHub({ project: 'brain' });
+export function brainFixture(options: { onDisk?: boolean } = {}) {
+    const f = fakeMaintenanceGitHub({ project: 'brain', ...options });
     f.state.labels = ['bug', 'area:catalog'];
     const engine = new Engine(f.store, undefined, undefined, undefined, undefined, f.execute as any);
     const run: MaintenanceRun = { id: 'original', requestedAt: '', startedAt: '', endedAt: '', status: 'reconciled', weekly: false, stage: 'brain-maintenance', error: '',

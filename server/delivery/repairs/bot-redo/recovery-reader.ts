@@ -1,3 +1,4 @@
+import { publicationReadArgs } from '../../publication/read-command';
 import { MISSING_NATIVE_LINK } from '../../intake/dependency-bots/resume-linked-delivery';
 import { adoptionFor, restoreRedos } from './ledger';
 import type { GitHubDelivery } from '../../pipeline/github-delivery';
@@ -27,8 +28,8 @@ export function withRecoveryReader(delivery: GitHubDelivery): GitHubDelivery {
     view.verifyPR = async (job, requireTarget = false, read) => {
         if (read || !recovering(delivery.store, job)) return delivery.verifyPR(job, requireTarget, read);
         const { store, execute } = delivery, p = await delivery.api(`pulls/${job.pr}`);
-        const links = async () => JSON.parse(await execute('gh', ['pr', 'view', String(job.pr), '--repo', store.project.repository, '--json', 'closingIssuesReferences'], { cwd: store.project.repo, timeout: 60000 }));
-        const reader = async (kind: 'pull-request' | 'issue-links') => kind === 'pull-request' ? p : links();
+        const reader = async (kind: 'pull-request' | 'issue-links' | 'issue-links-pages') => kind === 'pull-request' ? p :
+            JSON.parse(await execute('gh', publicationReadArgs(store.project.repository, kind, job.pr), { cwd: store.project.repo, timeout: 60000, readOnly: true }));
         if (p.merged_at) return delivery.verifyPR(job, requireTarget, reader);
         try { await delivery.verifyPR(job, true, reader); linkState.set(p, true); }
         catch (error) { if (String(error) !== MISSING_NATIVE_LINK) throw error; linkState.set(p, false); }

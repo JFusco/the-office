@@ -1,4 +1,6 @@
 import { hasUncertainEffects } from '../pipeline/github-delivery';
+import { initialBacklog } from '../board/initial-backlog';
+import { pendingIssueAssignment } from '../../github/pending-issue-assignment';
 import { initialManualStart } from '../board/manual-start';
 import { assertMayMutate } from '../harness/guards';
 import { removeCandidate } from '../candidate/remove-candidate';
@@ -22,7 +24,7 @@ export async function retireBacklogged(store: Store, execute: typeof command, jo
     for (const job of jobs.filter(job => job.candidateCleanup?.status === 'pending' && job.status !== 'completed' && (!STOPPED.includes(job.status) || !backlog(job))))
         delete job.candidateCleanup;
     for (const job of jobs.filter(job => STOPPED.includes(job.status))) {
-        if (!backlog(job) || initialManualStart(store.project.id, job))
+        if (!backlog(job) || initialManualStart(store.project.id, job) || initialBacklog(store.project.id, job))
             continue;
         const { head, branch, worktree } = job;
         const rejected = rejectedDraftPushes(store, job);
@@ -51,6 +53,7 @@ export async function retireBacklogged(store: Store, execute: typeof command, jo
             continue; // The job stays visible, with the pending cleanup in the outbox.
         const prior = job.detail;
         job.status = 'cancelled';
+        job.backlogRetired = true;
         if (job.stoppedCard) {
             job.stoppedCard.humanMoved = true;
             job.stoppedCard.phase = 'released';
@@ -67,7 +70,7 @@ export async function retireBacklogged(store: Store, execute: typeof command, jo
 function needsReconciliation(store: Store, job: TicketJob, unpublished: boolean, settlingPushId: string): boolean {
     const source = job.implementationContinuation?.sourceConfig;
     const work = workKey({ projectId: store.project.id, kind: 'delivery', id: job.id });
-    return !!(job.pr || job.prUrl || source?.attemptOpen || source?.reservation)
+    return pendingIssueAssignment(store, Number(job.key.slice(3))) || !!(job.pr || job.prUrl || source?.attemptOpen || source?.reservation)
         || !!store.state.workLog?.some(w => w.requestId === job.id && ['running', 'stopping'].includes(w.status))
         || !!store.state.coordination?.requests?.some(r => r.key === job.key && ['queued', 'working'].includes(r.status))
         || store.activeClaims().some(claim => claim.work.kind === 'delivery' && claim.work.id === job.id)

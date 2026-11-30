@@ -61,6 +61,16 @@ test.each<[string, unknown, () => Promise<{ url: string }[] | null>]>([
     expect(job.signInUnparkedStep).toBeUndefined();
 });
 
+test.each([[['carol'], false], [['bob'], true]] as const)('unpark checks the current admitted owner set (%j)', async (owners, allowed) => {
+    const { f, job, execute } = await parked();
+    job.admittedAssignees = ['alice','bob'];
+    f.state.issue.assignees = owners.map(login => ({ login }));
+    const writes = f.state.mutations.length;
+    await unparkSignedIn(f.store, execute, f.delivery.jobs, pickup, SIGNED_IN);
+    expect(f.state.cards[0].status).toBe(allowed ? 'ready' : 'block');
+    if (!allowed) expect(f.state.mutations).toHaveLength(writes);
+});
+
 test.each<[string, (result: StageResult) => void]>([
     ['the park is a human decision', result => { result.resolution!.kind = 'human-hold'; }],
     ['the park is a release wait', result => { result.resolution!.release = { registry: 'npm', package: 'x', minimum: '1.0.0' }; }],

@@ -4,6 +4,8 @@ import type {MaintenanceRun} from '../../../src/shared';
 import {command} from '../../workers/process';
 import {maintenanceStopOf} from '../publication/maintenance-stop';
 import {admitFollowup,routeFollowup} from './brain-followup-run';
+import {finishLegacyFollowup,legacyHandoffRecorded} from './brain-legacy-followup';
+import {pinRepairHuman} from './repair-ownership';
 
 // A failed nightly publication and its source repair are different work. Route
 // the repair through normal ownership intake without claiming/retrying nightly.
@@ -22,11 +24,16 @@ export class BrainFollowup {
  async pump(run:MaintenanceRun){
   const followup=run.blockerFollowup,pickup=this.store.state.coordination?.pickup||{enabled:true,status:'Ready'};
   if(this.store.state.paused||!pickup.enabled||run.status!=='reconciled'||followup?.status!=='queued')return;
-  if(!admitFollowup(this.store,run))return;
+  const legacy=legacyHandoffRecorded(run);
+  if(!legacy&&!admitFollowup(this.store,run))return;
+  if(!legacy)pinRepairHuman(this.store,run);
   // Persist before the worker may create anything. Restart/failure never
   // redispatches the diagnosis; every routing write is read back under its original intent first.
   followup.status='working';delete followup.stop;this.store.save();
-  try{await routeFollowup(this.store,this.engine,this.execute,run,pickup);}
+  try{
+   if(legacy)await finishLegacyFollowup(this.store,this.engine,this.execute,run,pickup.status);
+   else await routeFollowup(this.store,this.engine,this.execute,run,pickup);
+  }
   catch(error){followup.status=this.store.state.paused?'interrupted':'blocked';followup.detail=String(error);const stop=maintenanceStopOf(error,new Date().toISOString());if(stop)followup.stop=stop;this.store.emit('maintenance-blocker-followup',followup.detail,'pm');}
   finally{this.store.save();}
  }

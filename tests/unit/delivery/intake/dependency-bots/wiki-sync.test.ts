@@ -10,6 +10,7 @@ import { HOLDS } from '../../../../../server/office/config';
 afterEach(() => { cleanupFakes(); delete HOLDS['GH-314']; });
 function fixture(card: string | null = 'review') {
     const f = fakeGitHub();
+    f.store.state.coordination!.enabled = true;
     f.store.project.autoAdopt = ['wiki-sync'];
     f.state.cards = card ? [{ id: 'pr-card', kind: 'PullRequest', number: 314, status: card }] : [];
     Object.assign(f.state.issue, { title: '', body: '', assignees: [] });

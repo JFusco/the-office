@@ -7,7 +7,8 @@ afterEach(cleanupFakes);
 test('only a reconciled catalog failure queues one versioned repair handoff without a nightly retry', () => {
     const a = brainFixture(); a.run.status = 'blocked'; a.followup.queue(); expect(a.run.blockerFollowup).toBeUndefined();
     a.run.status = 'reconciled'; a.store.state.coordination!.pickup = { enabled: false, status: 'Ready' }; a.followup.queue(); expect(a.run.blockerFollowup).toBeUndefined();
-    a.store.state.coordination!.pickup.enabled = true; a.followup.queue();
+    a.store.state.coordination!.pickup.enabled = true; a.store.state.paused = true; a.followup.queue(); expect(a.run.blockerFollowup).toBeUndefined();
+    a.store.state.paused = false; a.followup.queue();
     expect(a.run.blockerFollowup).toMatchObject({ status: 'queued', publicationVersion: 1 });
     const saved = a.run.blockerFollowup; a.followup.queue(); expect(a.run.blockerFollowup).toBe(saved);
     expect(new Coordinator(a.store, a.engine).hasQueued()).toBe(true);
@@ -15,27 +16,39 @@ test('only a reconciled catalog failure queues one versioned repair handoff with
     expect(a.followup.pending('original')).toBe(a.run);
 });
 
+test.each([[['OwnerA', 'OwnerB'], ['OwnerA', 'OwnerB']], [['OwnerA', 'office[bot]'], ['OwnerA']], [['office[bot]'], []]] as const)(
+    'Brain preserves existing humans and cannot use bot ownership (%j)', async (assignees, humans) => {
+        const a = brainFixture(), issue = a.addIssue({ title: 'Content Hub sitemap repair', body: 'Content Hub catalog lost sitemap coverage', assignees: [...assignees] });
+        a.followup.queue(); a.diagnose({ decision: 'adopt', issue: issue.number });
+        await a.pump();
+        const followup = a.run.blockerFollowup!;
+        expect(followup.status, followup.detail).toBe(humans.length ? 'completed' : 'blocked');
+        if (humans.length) expect(followup.routing?.owners).toEqual([...humans]);
+        expect(a.state.writes).toEqual(humans.length ? ['board-add', 'board-status'] : []);
+        expect(issue.assignees.map((owner: { login: string }) => owner.login)).toEqual([...assignees]);
+    });
+
 test('the diagnosis runs read-only and writes nothing; the harness files, assigns and places the repair, then verifies it', async () => {
     const a = brainFixture(); a.followup.queue(); a.diagnose();
     await a.pump();
     expect(a.run.blockerFollowup).toMatchObject({ status: 'completed', issue: 100, diagnosis: { decision: 'create', source: 'Content Hub' } });
-    expect(a.state.writes).toEqual(['issue-create', 'board-add', 'board-status']);
+    expect(a.state.writes).toEqual(['issue-create', 'issue-assign', 'board-add', 'board-status']);
     expect(a.state.issues[0].body).toContain('Office maintenance blocker original');
     expect(a.state.issues[0].assignees).toEqual([{ login: 'JFusco' }]);
     expect(a.run.steps[0].result.outcome).toBe('blocked');
     expect(a.store.state.maintenance!.lastDaily).toBe('');
     a.followup.queue(); await a.pump();
     expect(a.workers()).toBe(1);
-    expect(a.state.writes).toHaveLength(3);
+    expect(a.state.writes).toHaveLength(4);
 });
 
-test('an adopted repair missing the pickup account is assigned once, keeping its owners; a Backlog card moves, an ineligible lane stops', async () => {
+test('an adopted repair with a human owner adds no assignment; a Backlog card moves, an ineligible lane stops', async () => {
     const a = brainFixture(), issue = a.addIssue({ title: 'Content Hub sitemap repair', body: 'Content Hub catalog lost sitemap coverage', assignees: ['someone'] });
     a.state.cards.push({ id: 'card-x', number: issue.number, status: 'backlog' });
     a.followup.queue(); a.diagnose({ decision: 'adopt', issue: issue.number });
     await a.pump();
-    expect(a.state.writes).toEqual(['issue-assign', 'board-status']);
-    expect(issue.assignees.map((owner: any) => owner.login)).toEqual(['someone', 'JFusco']);
+    expect(a.state.writes).toEqual(['board-status']);
+    expect(issue.assignees.map((owner: any) => owner.login)).toEqual(['someone']);
     expect(a.run.blockerFollowup!.status).toBe('completed');
     const b = brainFixture(), other = b.addIssue({ title: 'Content Hub sitemap repair', body: 'Content Hub catalog lost sitemap coverage', assignees: ['JFusco'] });
     b.state.cards.push({ id: 'card-y', number: other.number, status: 'progress' });
@@ -75,7 +88,7 @@ test('a pickup lane changed during routing stops without a write; the deliberate
     await a.pump();
     expect(a.run.blockerFollowup).toMatchObject({ status: 'completed', routing: { card: { lane: 'In progress' } } });
     expect(a.state.cards[0].status).toBe('progress');
-    expect(a.state.writes).toEqual(['issue-create', 'board-add', 'board-status']);
+    expect(a.state.writes).toEqual(['issue-create', 'issue-assign', 'board-add', 'board-status']);
     expect(a.workers()).toBe(1);
 });
 
@@ -94,7 +107,7 @@ test('two eligible continuations each run under their own claim; the second adop
     expect(second.blockerFollowup).toMatchObject({ status: 'completed', issue: 100 });
     await a.pump();
     expect(a.run.blockerFollowup).toMatchObject({ status: 'completed', issue: 100, routing: { issue: { adopted: true } } });
-    expect(a.state.writes).toEqual(['issue-create', 'board-add', 'board-status']);
+    expect(a.state.writes).toEqual(['issue-create', 'issue-assign', 'board-add', 'board-status']);
 });
 
 test('a saved diagnosis with a missing or stale qualification is an authority stop with no fresh write; its attempted create keeps its read-back; requalified, only the unsent phase is sent', async () => {
@@ -117,11 +130,11 @@ test('a saved diagnosis with a missing or stale qualification is an authority st
     await a.readBack(); await a.pump();
     expect(a.run.blockerFollowup).toMatchObject({ status: 'blocked', stop: { kind: 'authority', qualification: { mismatch: 'no qualification record is installed' } } });
     expect(a.state.writes).toEqual(['issue-create']);
-    // Requalified, the continuation sends only the unsent card phase; the diagnosis never runs again.
+    // Requalified, the continuation sends only the unsent assignment and card phases; the diagnosis never runs again.
     a.qualify();
     await a.readBack(); await a.pump();
     expect(a.run.blockerFollowup!.status).toBe('completed');
-    expect(a.state.writes).toEqual(['issue-create', 'board-add', 'board-status']);
+    expect(a.state.writes).toEqual(['issue-create', 'issue-assign', 'board-add', 'board-status']);
     expect(a.workers()).toBe(1);
 });
 
@@ -192,10 +205,10 @@ test('a recorded repair issue closed while the follow-up was stopped gets no ass
     const setup = (state: 'open' | 'closed', assigned: boolean) => {
         const a = brainFixture(); a.qualify();
         const issue = a.addIssue({ title: '[Bug] Restore Content Hub sitemap coverage', body: 'Content Hub catalog lost sitemap coverage', assignees: assigned ? ['JFusco'] : [], extra: { state } });
-        const diagnosis = { decision: 'create' as const, issue: 0, title: issue.title, body: issue.body, labels: ['bug', 'area:catalog'], source: 'Content Hub', defect: 'lost sitemap coverage', summary: 'One repair', workerId: 'w', at: '' };
+        const diagnosis = { decision: 'adopt' as const, issue: issue.number, title: issue.title, body: issue.body, labels: ['bug', 'area:catalog'], source: 'Content Hub', defect: 'lost sitemap coverage', summary: 'One repair', workerId: 'w', at: '' };
         a.run.blockerFollowup = { status: 'queued', publicationVersion: 1, detail: '', diagnosis,
             routing: { key: brainIssueKey(a.store.project.repository, { source: diagnosis.source, defect: diagnosis.defect }),
-                issue: { number: issue.number, url: issue.html_url, nodeId: issue.node_id, effectId: 'e', adopted: false }, ...(assigned ? { assigned: 'JFusco' } : {}) } };
+                issue: { number: issue.number, url: issue.html_url, nodeId: issue.node_id, effectId: '', adopted: true }, ...(assigned ? { assigned: 'JFusco' } : {}) } };
         return a;
     };
     for (const assigned of [false, true]) {

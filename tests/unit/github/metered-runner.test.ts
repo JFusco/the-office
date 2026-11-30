@@ -123,7 +123,7 @@ test('PR inventory pages count their reported points and child continuations; an
     await f.call({ stdout: graphqlHeaders() + costed(1, 4990) }, 'pr-root');
     await f.call({ stdout: graphqlHeaders() + costed(2, 4988) }, 'pr-root');
     await f.call({ stdout: graphqlHeaders() + costed(1, 4987) }, 'pr-child');
-    // The board query selects no rateLimit and has its own family.
+    // A viewer query without a cost contributes to the generic GraphQL family.
     await f.call({ stdout: '{"data":{"user":{}}}' }, undefined, ['api', 'graphql', '-f', 'query=query{viewer{login}}']);
     expect(f.family('monitor-pr-graphql')).toMatchObject({ invocations: 3, pages: 3, points: 4, unknownCost: 0, prChildInvocations: 1, prChildPages: 1 });
     expect(f.family('graphql')).toMatchObject({ invocations: 1, pages: 1, points: 0, unknownCost: 1 });

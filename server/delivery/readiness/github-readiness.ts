@@ -1,3 +1,4 @@
+import { closingIssues, publishedClosingIssues } from '../intake/closing-issues';
 import { assertStoppedBaseMergeReady } from '../recovery/stopped-base-validation';
 import { automationMergePolicy } from './automation-merge';
 import { assertAutomationEffects } from './automation-effects';
@@ -45,7 +46,7 @@ export async function readinessPolicy(this: GitHubDelivery, head: string) {
         throw new Error('GitHub ruleset identity or enforcement is unavailable');
     return { repository: project.repository, branch: branch.name, head, observedAt: new Date().toISOString(), branchProtected: branch.protected, rulesets, protectionDetailRequired: branch.protected || rulesets.length > 0 };
 }
-export async function verifyPR(this: GitHubDelivery, job: TicketJob, requireTarget = false, read?: (kind: 'pull-request' | 'issue-links') => Promise<any>) {
+export async function verifyPR(this: GitHubDelivery, job: TicketJob, requireTarget = false, read?: (kind: 'pull-request' | 'issue-links' | 'issue-links-pages') => Promise<any>) {
     const p = read ? await read('pull-request') : await this.api(`pulls/${job.pr}`);
     if (!p.head?.sha || !p.html_url?.startsWith(`https://github.com/${this.store.project.repository}/pull/`))
         throw new Error('Canonical PR identity is unavailable');
@@ -56,8 +57,12 @@ export async function verifyPR(this: GitHubDelivery, job: TicketJob, requireTarg
     // GitHub does not populate closingIssuesReferences until a stacked PR targets
     // the default branch. A same-repository closing directive routes review only.
     const directive = new RegExp(`(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\\s+#${Number(job.key.slice(3))}(?![0-9])`, 'i');
-    if (!links.closingIssuesReferences?.some((i: any) => i.url === issueUrl) && !(p.base.ref !== this.store.project.target && !requireTarget && directive.test(p.body || '')))
-        throw new Error('PR is not natively linked to this exact project issue');
+    if (!links.closingIssuesReferences?.some((i: any) => i.url === issueUrl) && !(p.base.ref !== this.store.project.target && !requireTarget && directive.test(p.body || ''))) {
+        const complete = job.admittedAssignees && (read
+            ? publishedClosingIssues(await read('issue-links-pages'), this.store.project.repository, job.pr)
+            : await closingIssues(this.store, this.execute, job.pr));
+        if (!complete?.has(issueUrl)) throw new Error('PR is not natively linked to this exact project issue');
+    }
     return p;
 }
 export async function merge(this: GitHubDelivery, job: TicketJob) {

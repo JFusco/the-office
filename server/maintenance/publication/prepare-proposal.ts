@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { ApproachSchema } from '../../delivery/pipeline/approach';
 import { StageYield } from '../stage-yield';
 import { cmsIssueKey, identityGrounded } from './issue-key';
+import { humanDefaultAssignee } from '../../github/identity/human-default-assignee';
+import { ensureProposalOwnership } from './proposal-ownership';
 import { ensureMaintenanceIssue, type VerifiedIssue } from './create-issue';
 import { prepareMaintenanceCandidate } from './prepare-candidate';
 import { candidateProgress, ensureCandidateProgress } from './publication-state';
@@ -61,6 +63,7 @@ export async function prepareProposal(ctx: ProposalContext): Promise<ProposalPha
     const { store, run, index } = ctx;
     let progress = candidateProgress(run, index);
     if (!progress?.issueDecision) {
+        const human = humanDefaultAssignee(store);
         const launch = stageLaunch('proposal-issue', store.project.repo);
         const instructions = `${ISSUE_INSTRUCTIONS} Selected approach: ${JSON.stringify(ctx.approach)}. Surface: ${JSON.stringify(ctx.surface)}`;
         // Parsed again here: a decision drives harness writes, so nothing but the strict shape is acted on.
@@ -77,17 +80,19 @@ export async function prepareProposal(ctx: ProposalContext): Promise<ProposalPha
         const key = cmsIssueKey(store.project.repository, result.identity);
         const worker = (store.state.workLog || []).filter(work => work.requestId === run.id && work.stage === 'proposal-issue').at(-1);
         progress = ensureCandidateProgress(run, index, key);
-        progress.issueDecision = { decision: result.outcome, number: result.issue, title: result.title.trim(), body: result.body, labels: result.labels, identity: result.identity,
+        progress.issueDecision = { human, decision: result.outcome, number: result.issue, title: result.title.trim(), body: result.body, labels: result.labels, identity: result.identity,
             workerId: worker?.id || '', resultSha256: createHash('sha256').update(JSON.stringify(result)).digest('hex'), at: store.clock.now().toISOString() };
         store.save();
         throw new StageYield('Issue decision persisted; the next claim verifies or files it');
     }
     const decision = progress.issueDecision!, owner = ctx.owner(progress.key);
-    if (!progress.issue) {
+    if (!progress.candidate) {
         const refusal = ctx.qualified();
         if (refusal) throw refusal;
+    }
+    if (!progress.issue) {
         const verified = await ensureMaintenanceIssue(store, ctx.execute, owner, {
-            key: progress.key, title: decision.title, body: decision.body, labels: decision.labels, named: decision.decision === 'adopt' ? decision.number : 0,
+            key: progress.key, human: decision.human, title: decision.title, body: decision.body, labels: decision.labels, named: decision.decision === 'adopt' ? decision.number : 0,
             // An issue without the marker is adopted only when its own text names the same source, locator, change and profile.
             grounded: issue => identityGrounded(decision.identity, `${issue.title}\n${issue.body || ''}`),
         });
@@ -95,6 +100,14 @@ export async function prepareProposal(ctx: ProposalContext): Promise<ProposalPha
         store.save();
     }
     if (ctx.skip(progress.issue.number)) return { kind: 'skipped' };
+    if (!progress.candidate) {
+        const bound = ctx.owner(progress.key, progress.issue.number), recorded = progress.issue;
+        await ensureProposalOwnership(store, ctx.execute, { ...bound, current: () => {
+            if (candidateProgress(run, index) !== progress || progress.issue !== recorded || progress.candidate || progress.issueDecision !== decision)
+                return 'The maintenance proposal assignment phase changed';
+            return bound.current();
+        } }, recorded, progress.key);
+    }
     const binding = await prepareMaintenanceCandidate(store, ctx.execute, progress, { number: progress.issue.number, title: progress.issue.title }, ctx.assertCurrent);
     return { kind: 'ready', binding, issue: progress.issue };
 }

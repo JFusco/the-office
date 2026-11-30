@@ -1,3 +1,4 @@
+import { assignmentIntent } from '../../../../server/github/assign-unowned-issue';
 import { claimedDelivery } from '../../../fixtures/delivery-claim';
 import { recordOfficeMerge } from '../../../fixtures/office-merge';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -187,8 +188,9 @@ test('green Actions cannot bypass an earlier unresolved PM issue/card recovery a
     expect(f.job).toMatchObject({ stage: 'ci-recovery', status: 'blocked', ciRecoveryAttemptAt: 'original-attempt' });
     expect(f.job.detail).toContain('still uncertain'); expect(f.job.mergeScannerRetry).toBeUndefined();
 });
-test('an interrupted original diagnosis reaches only the existing read-only issue/card reconciliation', async () => {
+test.each([true, false])('an interrupted original diagnosis reaches only the existing read-only issue/card reconciliation (owner retained %s)', async retained => {
     const f = setup(); f.job.ciRecoveryAttemptAt = '2026-11-09T08:00:00Z';
+    const providerCommand = vi.spyOn(f.delivery, 'execute');
     f.store.state.workLog ??= [];
     f.store.state.workLog.push({ id: 'interrupted-original', requestId: f.job.id, ticket: f.job.key, role: 'pm', stage: 'ci-recovery', status: 'interrupted',
         startedAt: '2026-11-09T08:00:01Z', endedAt: '2026-11-09T08:00:02Z' } as any);
@@ -198,10 +200,18 @@ test('an interrupted original diagnosis reaches only the existing read-only issu
         return { outcome: 'repair-issue', issue: 777, summary: 'Original exact repair issue/card read back', receipts: [] } as any;
     };
     const api = f.delivery.api;
-    f.delivery.api = async path => path === 'issues/777' ? { number: 777, state: 'open', body: `Office CI recovery ${f.job.id} ${f.job.mergeCommit}`, assignees: [{ login: 'JFusco' }] } : api(path);
+    f.delivery.api = async path => path === 'issues/777' ? { number: 777, html_url: `https://github.com/${f.store.project.repository}/issues/777`, user: { login: 'JFusco' }, state: 'open', body: `Recovery marker: Office CI recovery ${f.job.id} ${f.job.mergeCommit}`, assignees: retained ? [{ login: 'JFusco' }] : [] } : api(path);
     f.job.status = 'blocked'; recheckPR.call({ store: f.store, state: f.store.state.coordination } as any, f.job.key);
     await claimedDelivery(f.store, f.job, () => f.delivery.step(f.job));
     expect(reads).toBe(1); expect(f.writes()).toBe(0); expect(f.job.mergeScannerRetry).toBeUndefined();
+    expect(providerCommand.mock.calls.filter(([, , options]) => !options?.readOnly)).toEqual([]);
+    expect(f.store.getEffect(assignmentIntent(f.store, 777))).toBeFalsy();
+    if (!retained) {
+        expect(f.delivery.jobs.some(job => job.key === 'GH-777')).toBe(false);
+        expect(f.job.status).toBe('blocked');
+        expect(f.job.ciRecoveryAssignee).toBeUndefined();
+        return;
+    }
     expect(f.job).toMatchObject({ stage: 'ci-recovery', status: 'watching', ciFollowupKey: 'GH-777' });
     expect(f.delivery.jobs.some(j => j.key === 'GH-777')).toBe(true);
     expect(f.store.state.workLog.find(w => w.id === 'interrupted-original')?.status).toBe('interrupted');

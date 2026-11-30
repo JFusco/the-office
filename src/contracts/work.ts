@@ -241,6 +241,8 @@ export interface RepairResume {
     stood?: { steps: number; stage: string; event: number; ticketAttemptsCounted?: true; run?: string };
 }
 export interface HarnessRequest {
+    /** Admitted humans on a native acceptance request. Historical requests retain their original owner. */
+    admittedAssignees?: string[];
     /** Last recorded stop; meaningful only while the request is blocked or interrupted. */
     stop?: StopReason;
     /** Set when the Office queued this request as a repair resume (see server/incidents/repair/dispatch-resume.ts). */
