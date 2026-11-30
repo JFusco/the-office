@@ -918,6 +918,18 @@ job. The existing recovery owner reads back its state before any further
 disposition. A completed worker can still be verified from its original
 receipts after restart.
 
+Accessibility GH-23 has a completed update on `b7587c07`. To reconcile the original
+result, the operator can submit `reconcile-base-update` for GH-23 with
+`head=554f7c39-674e-4a97-bf3e-ee1a0a6935cc`, the original worker ID.
+The Office verifies the original native writer and its direct approval guardian,
+including the recorded usage for both. It preserves the original valuation and
+its missing guardian price. The read-back checks the original claim, result,
+check outputs, current ownership, held card revision, PR #61 head and integrated
+target. Admission saves one result and queues Sam's focused review on the
+exact local head. The ordinary stopped-card and publication stages own any
+later external changes. Existing writer attempts and their salvage remain
+with the original job.
+
 The recorded request, native thread, completed result and available model
 observations provide distinct evidence. A later Sam review or removal of the
 configuration keeps the original worker's sealed proof. To withdraw the bindings,
@@ -1264,6 +1276,11 @@ repair state. The ordinary QA report must pass every other check. One read-only 
 assessment determines whether each candidate log independently proves the original verdict
 and the parent log proves the comparison. An interrupted request can read back its one
 reserved worker. If proof is missing or changes, the original job stays stopped.
+If the board-lane check stopped a request before Riley started, Morgan can submit the
+identical selection again. Office reuses the original stopped request after verifying
+its retired scheduler claim and the absence of worker activity or Effects on that claim.
+On each provider read it resolves the project's unique `Block` or `Blocked` Status option
+and verifies its project, field, item, option and revision against the Office move receipt.
 A confirmed assessment and its request settle atomically, retaining the original report,
 evidence and worker attribution. The scheduler owns the subsequent card return and publication.
 

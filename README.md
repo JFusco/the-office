@@ -308,15 +308,15 @@ Useful read-only endpoints include `/api/health`, `/api/office`, `/api/time`, `/
 
 ## Maintainer code map
 
-Graphify 0.9.36 maps `server/`, `src/` and `scripts/`; `.graphifyignore` excludes tests,
+Graphify 0.9.105 maps `server/`, `src/` and `scripts/`. `.graphifyignore` excludes tests,
 documentation, styles, JSON, generated files, dependencies and local state. The
 repository-local [Graphify skill](.agents/skills/graphify/SKILL.md) covers queries and
-refreshes. After `pnpm install` (which activates Husky) and installing Graphify 0.9.36,
-run `graphify hook install` and `graphify hook status` once per clone. Native hooks
-refresh the map after commits and branch switches in the primary checkout; linked
-worktrees are skipped. Run `PYTHONHASHSEED=0 graphify update .` after pulls or merges.
-Commit the graph, HTML, report, analysis and labels; keep `manifest.json`, caches,
-backups and query memory local. No agent tool hooks are installed.
+refreshes. Run `pnpm install` to activate Husky. In a persistent development checkout,
+run `graphify hook install` and verify with `graphify hook status` to enable native
+previews. Run `PYTHONHASHSEED=0 graphify update .` for a foreground local preview.
+The [Graphify refresh workflow](.github/workflows/graphify-refresh.yml) publishes
+the shared map through a checked pull request after mapped changes reach `main`.
+Keep `manifest.json`, caches, backups and query memory local.
 
 ## Controlled rollout
 

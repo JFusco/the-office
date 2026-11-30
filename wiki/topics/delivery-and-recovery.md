@@ -56,3 +56,7 @@ Four original Alex assignments may use a project-, job- and stage-bound Codex wr
 The bound Codex child suppresses its CLI startup notice so the existing native turn check can validate its response. [Startup notice and recovery evidence](../journal/2026-11-30-bound-codex-startup-notice.md)
 
 A private maintenance editor can omit the local Graphify preview while ordinary validation and guarded Git handback still run. The configured upstream branch supplies the shared map. [Disposable Graphify previews](../journal/2026-11-30-disposable-graphify-preview.md)
+
+The original Accessibility GH-23 update can be adopted after verification of the completed writer, its direct approval guardian and the original provider receipts. Sam retains the focused review on the adopted head. [Original writer read-back](../journal/2026-11-30-attributed-codex-writer.md)
+
+A stopped QA read can resume on the original request after Office matches the unique blocking Status option to its saved move receipt. [Blocked QA card read-back](../journal/2026-11-30-qa-blocked-lane.md)

@@ -26,11 +26,12 @@ replace the design notes in `docs/` or the boundaries in `AGENTS.md`.
 - To rebuild without model calls, run
   `PYTHONHASHSEED=0 GRAPHIFY_MAX_WORKERS=1 graphify extract . --code-only --force`
   and then `PYTHONHASHSEED=0 graphify update .`.
-- On a fresh clone, run `pnpm install` (activates Husky) and
-  `graphify hook install`. Verify with `graphify hook status`. The Git hooks
-  and local merge driver are native Graphify integrations; no agent tool hooks
-  are installed. Hooks skip linked worktrees, including the Office harness's
-  delivery worktrees; refresh the canonical map from the primary checkout.
+- Install dependencies and keep the repository's normal Git validation hooks
+  active in every checkout. In a persistent development checkout, run
+  `graphify hook install` and verify with `graphify hook status`. The hooks and
+  local merge driver are native Graphify integrations. Native previews skip
+  linked worktrees. In a standalone disposable editor checkout, set
+  `GRAPHIFY_SKIP_HOOK=1` for its Git operations to skip Graphify previews.
 - Commit only `graph.json`, `graph.html`, `GRAPH_REPORT.md`,
   `.graphify_analysis.json`, `.graphify_labels.json` and its `.sig`.
   `manifest.json`, caches and dated backups stay local.

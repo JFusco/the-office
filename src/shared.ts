@@ -363,6 +363,7 @@ export interface TicketJob {
         nativeResultSha256?: string;
         writerProposalSha256?: string;
         boundWriterSha256?: string;
+        attributedWriterAdoption?: {request: string; claim: string; originalHead: string; adoptedHead: string; evidenceSha256: string};
         stage: string;
         result: StageResult;
     }[];
