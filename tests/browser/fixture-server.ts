@@ -72,7 +72,13 @@ createServer(async(req,res)=>{
         const lessons=(map:(l:import('../../src/shared').Lesson)=>import('../../src/shared').Lesson)=>{if(s.knowledge)s.knowledge={...s.knowledge,lessons:s.knowledge.lessons.map(l=>l.id===data.lessonId?map(l):l)};};
         if(data.action==='reactivate-lesson')lessons(l=>l.supersededBy?l:({...l,status:'active',reactivatedAt:new Date().toISOString(),retiredAt:undefined,retiredBy:undefined}));
         if(data.action==='decline-lesson-issue')lessons(l=>({...l,repositoryInstruction:{status:'declined'}}));
-        if(data.action==='file-lesson-issue')lessons(l=>({...l,repositoryInstruction:{status:'filed',issueUrl:'https://github.com/JFusco/brain/issues/999',filedAt:new Date().toISOString()}}));
+        if(data.action==='file-lesson-issue'){
+          const id=crypto.randomUUID(),at=new Date().toISOString();
+          lessons(l=>({...l,repositoryInstruction:{status:'filed',issueUrl:'https://github.com/JFusco/brain/issues/999',filedAt:at}}));
+          (c.requests??=[]).push({id,action:'file-lesson-issue',key:'',head:data.lessonId,requestedAt:at,status:'completed',detail:'Issue filed.',lane:'operations'});
+          push(project);
+          return json(res,{accepted:true,id},202);
+        }
         if(['accept-office-lesson','decline-office-lesson','retire-office-lesson'].includes(data.action)){
           // Office-wide: the fixture keeps one copy and stamps it onto every project, like the control store.
           const office=s.officeKnowledge||{proposals:[],lessons:[]},at=new Date().toISOString(),proposal=office.proposals.find(p=>p.id===data.lessonId);

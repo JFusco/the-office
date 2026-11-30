@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { BlockerFollowups } from '../../../src/knowledge/BlockerFollowups';
 import { LearningCoverage } from '../../../src/knowledge/LearningCoverage';
 import { LessonsPanel } from '../../../src/knowledge/LessonsPanel';
+import { LessonReviewProvider } from '../../../src/knowledge/LessonReviewState';
 import { knowledgeStore, learningLesson } from '../knowledge/knowledge-fixture';
 import { learningMetrics } from '../../../server/knowledge/learning-metrics';
 test('weekly status labels partial coverage and never displays unavailable zeros as measured absence', () => {
@@ -23,7 +24,7 @@ test('a demoted hypothesis leaves the active count and is listed as report-only 
     try {
         f.store.state.knowledge!.lessons = [learningLesson('L1', { statement: 'Demoted idea', tier: 'hypothesis', revision: 2 }), learningLesson('L2', { statement: 'Steady guidance' })];
         const snapshot = { knowledge: f.store.state.knowledge, project: { id: 'brain', provider: 'github' }, agents: [], mode: 'live' } as never;
-        const html = renderToStaticMarkup(createElement(LessonsPanel, { snapshot }));
+        const html = renderToStaticMarkup(createElement(LessonReviewProvider, { children: createElement(LessonsPanel, { snapshot }) }));
         const active = html.indexOf('Active lessons'), hypotheses = html.indexOf('Observations to review');
         expect(html.slice(active, active + 200)).toMatch(/Active lessons <[^>]*>1</);
         expect(hypotheses).toBeGreaterThan(active);
