@@ -2762,8 +2762,15 @@
       "label": "Resuming an unsent PR base snapshot stop",
       "type": "journal",
       "aliases": [],
-      "githubRefs": [],
-      "bytes": 1000,
+      "githubRefs": [
+        {
+          "repository": "jfusco/the-office",
+          "kind": "issue",
+          "number": 865,
+          "url": "https://github.com/jfusco/the-office/issues/865"
+        }
+      ],
+      "bytes": 1117,
       "degree": 3,
       "x": -0.712376,
       "y": -0.701798,
