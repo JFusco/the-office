@@ -15,7 +15,7 @@ export function codexHome(env: NodeJS.ProcessEnv = process.env): string {
 }
 
 /** Codex files rollouts under their local creation date; search that day and its calendar neighbours (DST-safe). */
-function dayDirs(home: string, startedAt: string): string[] {
+export function dayDirs(home: string, startedAt: string): string[] {
     const start = new Date(Date.parse(startedAt));
     if (!Number.isFinite(start.getTime())) return [];
     return [0, -1, 1].map(offset => {
@@ -25,13 +25,13 @@ function dayDirs(home: string, startedAt: string): string[] {
 }
 
 /** Rollout filenames carry their local creation time: `rollout-YYYY-MM-DDTHH-MM-SS-<thread>.jsonl`. */
-function createdAt(name: string): number | null {
+export function createdAt(name: string): number | null {
     const m = name.match(/^rollout-(\d{4})-(\d{2})-(\d{2})T(\d{2})-(\d{2})-(\d{2})-/);
     return m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime() : null;
 }
 
 /** First line only (session_meta), bounded, without following symlinks. */
-async function header(path: string): Promise<any> {
+export async function rolloutHeader(path: string): Promise<any> {
     const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
     try {
         if (!(await handle.stat()).isFile()) return null;
@@ -70,7 +70,7 @@ export async function scanCodexRollouts(home: string, threadId: string, startedA
             const created = createdAt(name);
             if (created === null || created < start - CLOCK_SKEW_MS) continue;
             try {
-                const meta = await header(path), parent = meta?.payload?.parent_thread_id, id = meta?.payload?.id;
+                const meta = await rolloutHeader(path), parent = meta?.payload?.parent_thread_id, id = meta?.payload?.id;
                 if (meta?.type === 'session_meta' && typeof parent === 'string' && typeof id === 'string' && THREAD.test(id))
                     byParent.set(parent, [...(byParent.get(parent) || []), { path, threadId: id }]);
             }

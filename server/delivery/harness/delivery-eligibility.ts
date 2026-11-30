@@ -1,3 +1,4 @@
+import { attributedRequest } from '../recovery/attributed-writer/original';
 import { assessDeliveryEligibility, resolveDeliveryWork } from './delivery-authority';
 import { handsOff, harnessDelivers } from './scope';
 import type { Store } from '../../store/store';
@@ -8,7 +9,7 @@ export function gateRegisteredDelivery(store: Store, items: ScheduledWork[]): Sc
     if (!handsOff(store)) return items;
     return items.map(item => {
         const subject = resolveDeliveryWork(store, item.work);
-        if (subject.kind !== 'job' || !harnessDelivers(store, subject.job) || subject.request && !['reconcile-stopped-card', 'reconcile-pr-metadata'].includes(subject.request.action)) return item;
+        if (subject.kind !== 'job' || !harnessDelivers(store, subject.job) || subject.request && !['reconcile-stopped-card', 'reconcile-pr-metadata'].includes(subject.request.action) && !attributedRequest(store.project.id,subject.request)) return item;
         const prior = item.claimEligible;
         const assess = () => assessDeliveryEligibility(store, subject.job, { request: subject.request });
         const assessment = assess();
