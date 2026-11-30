@@ -1,3 +1,4 @@
+import { laneRefusal, retryCaseLaneReadback } from './retry-lane-readback';
 import { z } from 'zod';
 import { isDeepStrictEqual } from 'node:util';
 import { enqueueRequest } from '../../../scheduling/requests';
@@ -18,7 +19,9 @@ export function enqueueCaseReadback(store: Store, key: string, original: string,
         throw new Error('An original worker and three distinct saved artifacts are required');
     return store.transaction(() => {
         const requests = store.state.coordination?.requests || [];
-        const prior = store.state.coordination?.jobs?.find(j => j.key === key && j.status !== 'cancelled')?.qaCaseReadback;
+        const jobs = store.state.coordination?.jobs?.filter(j => j.key === key && j.status !== 'cancelled') || [];
+        const matches = requests.filter(r => r.action === 'reconcile-validation' && r.key === key && r.head === original);
+        const prior = jobs[0]?.qaCaseReadback;
         if (prior) {
             const first = requests.find(r => r.id === prior.request);
             if (prior.original !== original || first?.action !== 'reconcile-validation' || first.key !== key ||
@@ -32,8 +35,15 @@ export function enqueueCaseReadback(store: Store, key: string, original: string,
             }
             return first;
         }
-        const existing = requests.find(r => r.action === 'reconcile-validation' && r.key === key &&
-            r.head === original && ['queued','working','completed'].includes(r.status));
+        const laneRequest = matches.find(r => r.detail === laneRefusal);
+        if (laneRequest) {
+            if (matches.length !== 1) throw new Error('Several requests match the original validation worker');
+            if (!isDeepStrictEqual(laneRequest.qaCaseSelection, selected)) throw new Error('The existing validation selection changed');
+            if (['queued','working'].includes(laneRequest.status)) return laneRequest;
+            if (jobs.length !== 1) throw new Error('A unique original QA job is required');
+            return retryCaseLaneReadback(store, laneRequest, jobs[0]);
+        }
+        const existing = matches.find(r => ['queued','working','completed'].includes(r.status));
         if (existing && !isDeepStrictEqual(existing.qaCaseSelection, selected))
             throw new Error('The existing validation selection changed');
         const request = enqueueRequest(store, 'reconcile-validation', key, original);
