@@ -45,7 +45,13 @@ test('original GH-34 claim selects Codex and retains the accepted checkout and b
     const adapter:typeof command=async(program,args,opts)=>{
         if (program==='git') return f.git(args);
         expect(program).toBe('codex');
-        if (args[0]==='mcp') return '[]';
+        const noticeSetting = 'suppress_unstable_features_warning=true';
+        if (args[0]==='mcp') {
+            expect(args).not.toContain(noticeSetting);
+            return '[]';
+        }
+        expect(args.filter(arg => arg === noticeSetting)).toHaveLength(1);
+        expect(args[args.indexOf(noticeSetting)-1]).toBe('-c');
         calls.push(args);expect(opts?.cwd).toBe(f.job.worktree);
         expect(opts?.terminateStragglers).toBe(true);
         expect(opts?.input).toContain('Do not launch nested providers');
