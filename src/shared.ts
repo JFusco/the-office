@@ -268,6 +268,11 @@ export interface TicketJob {
     mergeScannerRetry?: { runId: number; attempt: number; head: string; evidencePath: string };
     repairReason?: 'conflicts' | 'ci' | 'source';
     repairCycle?: DeliveryRepairCycle;
+    /** One Morgan read-back of a refused unpublished repair diagnosis, reserved before Sam runs. */
+    diagnosisReadback?: {
+        original: string; request: string; claim: string; packet: string; input: string;
+        reader?: string; verdict?: 'confirmed' | 'blocked'; summary?: string;
+    };
     mergeApprovalRequired?: boolean;
     mergeAuthorization?: {
         head: string;

@@ -136,7 +136,7 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
     }
     if (job.stage === 'review' && job.repairCycle?.phase === 'diagnosis') {
         job.steps.push({ ...nativeProof, stage: 'repair-diagnosis', result });
-        if (deliveryInputSha256(this.store, job.key) !== inputSha256 || hasUncertainEffects('review', result) || result.worktree !== job.worktree || result.branch !== job.branch || !retainRepairEvidence(result, 'repair-diagnosis', root, job.worktree))
+        if (deliveryInputSha256(this.store, job.key) !== inputSha256 || hasUncertainEffects('review', result) || result.worktree !== job.worktree || result.branch !== job.branch || !retainRepairEvidence(result, 'repair-diagnosis', root, job.worktree, handsOff(this.store)))
             throw new Error('Revised approach identity, human input or diagnostic evidence is unverified');
         const revised = revisedRepair(job.repairCycle, result, handsOff(this.store));
         if (!revised || revised.phase !== 'repair') throw new Error(result.blocker || 'No permitted changed technical approach was established; Morgan retains the concrete restriction and original repair evidence');

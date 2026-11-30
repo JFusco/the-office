@@ -37,3 +37,8 @@ After three accepted base updates, a target advance before draft publication may
 After a verified recovery push, GitHub can refresh the PR base to the authorized target. Office checks both live refs before completing the final issue-card move. A historical job can continue on the corrective release with its original receipt and review evidence. [Published draft base refresh](../journal/2026-11-30-published-draft-base-refresh.md)
 
 Morgan can integrate a new target after a recovered draft has already published its candidate. Each target has an explicit disposition bound to the original job, published push and returned issue revision. A further advance preserves the worker's attributable local merge or verified publication for a new disposition. See [the published target integration record](../journal/2026-11-30-integrate-published-target.md).
+
+A hands-off repair diagnosis preserves advisories alongside Sam’s selected fixes.
+Older unpublished refusals can receive one independent read-back against current
+human inputs before Alex continues the original bounded repair.
+[Repair diagnosis read-back](../journal/2026-11-30-revalidate-repair-diagnosis.md)

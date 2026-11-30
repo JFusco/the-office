@@ -228,3 +228,17 @@ test('read-only source findings use a harness diagnostic while preserving the in
  const f=fixture();f.seed();mkdirSync(f.job.worktree,{recursive:true});const source=resolve(f.job.worktree,'source.ts');writeFileSync(source,'// inspected fixture source');const r=f.failed();r.evidence[0].path=source;
  f.engine.agents.run=async()=>r as any;await claimedDelivery(f.store,f.job,()=>f.delivery.step(f.job));expect(f.job.status).toBe('queued');expect(f.job.stage).toBe('update-base');expect(r.evidence[0].path).toBe(source);expect(r.evidence.some(e=>e.id.startsWith('repair-assessment:')&&e.path.startsWith(resolve(f.root,'ticket-work',f.job.id)))).toBe(true);
 });
+
+test('hands-off diagnosis extends the named repair once with both advisory and repair findings retained',async()=>{
+ const f=fixture('cms-field-vocabulary');f.seed();
+ const diagnosis=f.failed();
+ diagnosis.findings.push({...diagnosis.findings[0],id:'advisory',summary:'Retain separately'});
+ f.job.repairCycle={...reserveRepair(undefined,['F1'],'review',a),attempts:2,findingAttempts:{F1:2},phase:'diagnosis',
+     diagnosisRequestId:'existing',exhaustedApproach:JSON.stringify({plan:'none',review:'focused',validation:'independent-checks',checks:['old']})};
+ diagnosis.approach={...f.job.approach!,checks:['new scoped check']};
+ f.engine.agents.run=async()=>structuredClone(diagnosis) as any;
+ await claimedDelivery(f.store,f.job,()=>f.delivery.step(f.job));
+ expect(f.job.stage,f.job.detail).toBe('update-base');
+ expect(f.job.repairCycle).toMatchObject({owner:'developer',attempts:3,pendingFindingIds:['F1'],approachRevision:1});
+ expect(f.job.steps.at(-1)?.result.findings.map(v=>v.id)).toEqual(['F1','advisory']);
+});

@@ -537,6 +537,24 @@ An admitted marked push repeats its check of the live refs, the checkout and the
 the intent exists and again in preflight. Movement found first in preflight leaves one rejected,
 undispatched intent.
 
+**Revalidating a refused repair diagnosis.** On a hands-off GitHub project, Sam names the
+findings Alex must repair. Sam’s diagnosis may also retain advisories for the next review.
+The diagnosis uses the same selection rule as the original repair.
+
+For an unpublished candidate stopped by the older all-findings check, Morgan can submit
+`reconcile-review` through `POST /api/commands?project=<project>`, with the ticket `key`
+and the original diagnosis worker ID in `head`. The read-back binds the preceding review,
+both workers’ assignments and completed results, the retained diagnostics, all findings,
+the clean local head, the live target and issue owner. Earlier stops did not save the digest
+of the human inputs. One fresh read-only Sam assessment checks today’s inputs and evidence
+against the original diagnosis. The harness records the reservation before dispatch. A
+repeat request can read back that same completed assessment after a restart. An incomplete
+or declined assessment, a changed input or an uncertain delivery write keeps the job held.
+
+A confirmed assessment admits the existing bounded revised repair for Alex. The prior
+attempts and the advisories remain recorded. The ordinary stopped-card handler returns
+the card when the Office still owns its move. Sam’s later source review remains required.
+
 **An existing PR can still show an older base.** CMS PR 192 retained its opening base after
 the candidate merged current main. For an open PR with both refs bound to the configured repository,
 the marker check can use the live target if the published branch head still matches. Local original
