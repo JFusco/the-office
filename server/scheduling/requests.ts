@@ -1,4 +1,6 @@
+import { reconcileQACase } from '../delivery/recovery/qa-case/reconcile';
 import { currentAssignment } from '../workers/assignment-context';
+import { retireDashboard } from '../delivery/recovery/dashboard/retire';
 import { reconcileDiagnosis } from '../delivery/recovery/repair-diagnosis/reconcile-diagnosis';
 import { retireIncompleteHistory } from '../operations/retire-history';
 import { stopReason } from '../delivery/pipeline/stop-reason';
@@ -97,6 +99,7 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
     try {
         const delivery = new GitHubDelivery(store, engine, coordinator?.execute);
         switch (request.action) {
+            case 'retire-provider-dashboard': await retireDashboard(delivery, coordinator, request); break;
             case 'retire-incomplete-history': retireIncompleteHistory(store, request); break;
             case 'reconcile-stopped-card': await runStoppedCardRequest(delivery, request); break;
             case 'reconcile-pr-metadata': await reconcilePRMetadata(delivery, request); break;
@@ -129,6 +132,7 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
                     return value;
                 };
                 if (request.action === 'resume-discovery') await recoverDiscovery(delivery, request, ownership as any);
+                else if (request.action === 'reconcile-validation' && request.qaCaseSelection) return await reconcileQACase(delivery,request);
                 else if (request.action === 'reconcile-validation') await reconcileValidation(delivery, request.key, request.head, ownership as any, request.id);
                 else {
                     const saved=delivery.jobs.find(j=>j.key===request.key&&j.status!=='cancelled');

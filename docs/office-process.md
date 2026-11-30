@@ -1068,6 +1068,22 @@ result is accepted without another QA run once the candidate is read back as the
 verified; the refused copy is kept in the job's history
 (`server/delivery/recovery/refused-qa-result.ts`, `server/delivery/recovery/reaccept-qa-result.ts`).
 
+For an unpublished hands-off job stopped solely because one passing acceptance case cites a
+direct-parent comparison, Morgan can submit `reconcile-validation` on the original job's
+ticket, with the original QA worker ID as `head` and an explicit `qaCaseSelection`.
+The selection names the candidate `head`, direct `parent`, `caseId`, original
+`resultSha256`, saved `reportSha256`, one `control` and two `checks`. Each artifact
+reference carries its original `id` and the SHA-256 of its retained bytes at read-back.
+
+The Office verifies the original worker, claim, execution receipt and every case in the original report. It checks the clean unpublished
+candidate, original Office-owned Block revision, current issue, human input, Effects and
+repair state. The ordinary QA report must pass every other check. One read-only Riley
+assessment determines whether each candidate log independently proves the original verdict
+and the parent log proves the comparison. An interrupted request can read back its one
+reserved worker. If proof is missing or changes, the original job stays stopped.
+A confirmed assessment and its request settle atomically, retaining the original report,
+evidence and worker attribution. The scheduler owns the subsequent card return and publication.
+
 For Jira/Azure work, a QA stage that stopped in setup (nothing tested, no paid run) is run again
 on resume instead of being reconstructed. A review stage whose worker returned its own verdict
 is likewise run again on resume, since a read-only review repeats nothing. So is plan, implement,
@@ -3156,3 +3172,30 @@ Effects. Before each write it checks the current pickup setting and assignee.
 It reads back the issue, assignee and lane on the configured board. Normal Ready
 intake owns delivery, including independent review, current-head checks, harness
 merge and board closeout.
+
+### Informational dependency dashboards
+
+Authenticated GitHub issue inventory carries the dashboard disposition into assignment,
+linked PR discovery, optional planning and delivery intake. Pin Courier’s account and
+the verified repository/issue node bindings identify its informational dashboards
+even after edits. A new bot issue with the Renovate dashboard introduction and
+machine controls waits for an operator to verify its identity. Ordinary dependency
+PRs and source reviews keep their existing ownership and qualification.
+
+Morgan can retire a mistaken, stopped automatic Backlog pickup locally. On the
+project's existing `POST /api/commands` endpoint, send
+`{"action":"inspect-provider-dashboard","key":"GH-N","head":"original-job-uuid"}`.
+Review the repository and issue nodes, stop, project hold, fingerprint and board.
+Submit the returned `dashboardRetirement` unchanged with
+`{"action":"retire-provider-dashboard","key":"GH-N","dashboardRetirement":...}`.
+The ordinary delivery scheduler verifies the original claim, completed worker and
+unchanged clean unpublished checkout, issue owner, field, and related Effects.
+An exact retry returns the original request or revalidates an interrupted request.
+
+The receipt on the cancelled job records the field and revision preserved. A
+previous board dispatch requires an attributable native mutation receipt and a
+matching field revision for settlement. Both historical dashboard pickups lack
+continuous ownership from Backlog. GitHub also lacks a conditional Status write.
+The checkout, findings, accounting and original receipts remain available. The
+dashboard stays open and its assignment, approval checkboxes, comments and current
+board lane remain under their existing owners.

@@ -25,7 +25,15 @@ export const QA_GATE_REFUSALS: readonly string[] = [
     'Saved focused check output is required',
     'Real browser, actor, resource and screenshot evidence is required',
 ];
-export function officeQAEvidenceGap(result: StageResult, expected: { key: string; head: string; stage: string; approach?: WorkApproach }, root: string): string {
+type Expected = { key: string; head: string; stage: string; approach?: WorkApproach };
+export function officeQAEvidenceGap(result: StageResult, expected: Expected, root: string): string {
+    return checkReport(result, expected, root);
+}
+/** Validate the unmodified report, projecting a proven comparative reference out of one case's acceptance checks. */
+export function comparativeQAEvidenceGap(result: StageResult, expected: Expected, root: string, comparison: { caseId: string; controlId: string }): string {
+    return checkReport(result, expected, root, comparison);
+}
+function checkReport(result: StageResult, expected: Expected, root: string, comparison?: { caseId: string; controlId: string }): string {
     const parsed = OfficeQAReportSchema.safeParse(result.qa);
     if (!parsed.success) return 'A complete structured Office QA report is required';
     const qa = parsed.data;
@@ -45,7 +53,10 @@ export function officeQAEvidenceGap(result: StageResult, expected: { key: string
     // not a saved check); a reference must be one of the saved ones, and a regression case carries none.
     if (qa.version === 2 && qa.cases.some(c => !('criterionId' in c) || c.criterionId !== null && (c.kind !== 'acceptance' || !criteria.some(criterion => criterion.id === c.criterionId)))) return 'QA criterion references must match the saved acceptance baseline';
     if (!qa.cases.some(c => c.kind === 'regression')) return 'Adjacent regression coverage is required';
-    if (qa.cases.some(c => !c.evidenceIds.length || c.evidenceIds.some(id => !result.evidence.some(e => e.id === id && e.commit === expected.head && contained(e.path, root))))) return 'Each QA case needs saved current-head evidence';
+    if (qa.cases.some(c => {
+        const ids = comparison?.caseId === c.id ? c.evidenceIds.filter(id => id !== comparison.controlId) : c.evidenceIds;
+        return !ids.length || ids.some(id => !result.evidence.some(e => e.id === id && e.commit === expected.head && contained(e.path, root)));
+    })) return 'Each QA case needs saved current-head evidence';
     if (qa.validation === 'independent-checks' && !result.evidence.some(e => e.kind === 'checks' && e.commit === expected.head && contained(e.path, root))) return 'Saved focused check output is required';
     if (qa.validation === 'browser' && (!safeWebUrl(qa.setup.url) || !qa.setup.actor || !qa.setup.resources.length ||
         !result.evidence.some(e => e.kind === 'browser' && e.commit === expected.head && underSetupUrl(e.url, qa.setup.url)) ||

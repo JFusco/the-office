@@ -51,6 +51,7 @@ export interface OfficeProject {
     autoAdopt?: ('dependabot' | 'pin-courier' | 'wiki-sync')[];
 }
 export interface AssignedIssue {
+    dashboardDisposition?: 'informational' | 'unverified' | 'candidate';
     /** GitHub owners observed together in the complete issue read. */
     assignees?: string[];
     /** Visible only to keep an existing delivery under its admitted human after a setting change. */
@@ -210,6 +211,7 @@ export interface TicketJob {
     /** Human GitHub owners at intake. Historical jobs retain the original pickup account. */
     admittedAssignees?: string[];
     backlogRetired?: boolean;
+    dashboardRetirement?: import('./contracts/dashboard-retirement').DashboardReceipt;
     publishedTargets?: import('./contracts/published-target').PublishedTargetEpisode[];
     staleDraftRefresh?: import('./contracts/stale-draft').StaleDraftRefresh;
     unsentDraftRecovery?: import('./contracts/unsent-draft').UnsentDraftRecovery;
@@ -352,6 +354,7 @@ export interface TicketJob {
     /** Set when the QA gate refused a passing QA result: the step that holds it and the human inputs QA ran on. */
     qaGateRefusal?: { step: number; inputSha256: string; at: string; workerKnowledge?: import('./contracts/knowledge-outcomes').WorkerKnowledgeLink };
     /** The last time a QA result the gate refused and now accepts was queued again, once per running revision (`server/delivery/recovery/refused-qa-result.ts`). */
+    qaCaseReadback?: import('./contracts/qa-case-attestation').QACaseReadback;
     qaReaccept?: { revision: string; step: number; at: string; usedAt?: string; declined?: string };
     lastPRFingerprint?: string;
     reviewInputSha256?: string;

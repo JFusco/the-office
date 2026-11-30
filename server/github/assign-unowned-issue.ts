@@ -1,3 +1,4 @@
+import { dashboardBlock, dashboardDisposition } from '../delivery/intake/dependency-bots/dashboard-identity';
 import type { Store } from '../store/store';
 import type { Execute } from '../delivery/board/project-graphql';
 import { activeEffectId } from '../delivery/harness/effect';
@@ -23,6 +24,8 @@ export async function assignUnownedIssue(store: Store, execute: Execute, number:
         const owners = issueAssignees(issue?.assignees);
         if (!owners || issue.number !== number || issue.html_url !== url || issue.pull_request || issue.state !== 'open')
             throw new Error('Open issue assignment could not be verified');
+        const excluded = dashboardBlock(repository, 'GH-' + number, dashboardDisposition(repository, issue));
+        if (excluded && !prior?.dispatchedAt) throw new Error(excluded);
         return { owners, empty: issue.assignees.length === 0 };
     };
     const hasHuman = (owners: string[]) => owners.some(login => login.toLowerCase() === human.toLowerCase());

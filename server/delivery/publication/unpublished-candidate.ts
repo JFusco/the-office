@@ -15,6 +15,13 @@ type Candidate = Readonly<{ head: string; branch: string; worktree: string }>;
  * Anything else is a typed stop, never a return.
  */
 export async function unpublishedCandidate(store: Store, execute: Execute, job: TicketJob, candidate: Candidate): Promise<ReturnPublication> {
+    const observation = await readUnpublishedCheckout(store, execute, job, candidate);
+    assertUnpublishedEffects(store, job);
+    return observation;
+}
+
+/** Read only the checkout, remote branch and PR. A caller handling existing Effects must guard its own ledger. */
+export async function readUnpublishedCheckout(store: Store, execute: Execute, job: TicketJob, candidate: Candidate): Promise<ReturnPublication> {
     try { await verifyRepairCandidate(store.project, candidate, execute); }
     catch (error) { throw indeterminate(`the checkout moved: ${String(error).replace(/^Error:\s*/, '').slice(0, 200)}`); }
     if (job.pr || job.existingPR) throw indeterminate(`published suffix: the job already publishes PR #${job.pr}`);
@@ -22,7 +29,6 @@ export async function unpublishedCandidate(store: Store, execute: Execute, job: 
     if (refs.candidate) throw indeterminate(`published suffix: ${candidate.branch} is already on the remote at ${refs.candidate}`);
     const prs = JSON.parse(await execute('gh', ['pr', 'list', '--repo', store.project.repository, '--head', candidate.branch, '--state', 'all', '--json', 'number'], { cwd: store.project.repo, timeout: 60000, readOnly: true }));
     if (!Array.isArray(prs) || prs.length) throw indeterminate(`published suffix: ${candidate.branch} already has a pull request`);
-    assertUnpublishedEffects(store, job);
     return { candidate: refs.candidate, target: refs.target, pullRequests: 0, observedAt: store.clock.now().toISOString() };
 }
 

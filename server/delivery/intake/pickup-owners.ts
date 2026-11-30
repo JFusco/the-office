@@ -1,3 +1,4 @@
+import { dashboardBlock } from './dependency-bots/dashboard-identity';
 import type { AssignedIssue, Prerequisite, TicketJob } from '../../../src/shared';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
 import { assignUnownedIssue, assignmentIntent } from '../../github/assign-unowned-issue';
@@ -14,6 +15,8 @@ const stoppedReview = new Set(['blocked','interrupted','working','queued']);
 /** A passed check here authorizes one poll decision only. No scheduler claim or external action is acquired. */
 export function pickupBlocker(context: IntakeContext, issue: AssignedIssue, pr = 0): string | undefined {
     const { store, state, pickup } = context;
+    const dashboard = dashboardBlock(store.project.repository, issue.key, issue.dashboardDisposition);
+    if (dashboard) return dashboard;
     if (issue.observationOnly) return 'Reserved for an existing delivery';
     if (!pickup.enabled || !state.enabled || store.state.paused || store.state.draining) return 'Automatic pickup is inactive';
     const latest = state.listener.reviews.slice().reverse().find(row => row.key === issue.key);

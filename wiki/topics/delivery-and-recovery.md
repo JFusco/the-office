@@ -24,6 +24,8 @@ An older pre-dispatch marker stop can be resumed with an exact operator packet a
 
 An interrupted draft recovery can finish using the exact revision in its own verified In review mutation receipt, after a fresh read of the admitted issue card. A later edit or a receipt without that revision holds the original job. [Final issue-card move recovery](../journal/2026-11-30-recover-final-issue-card-move.md)
 
+Verified Pin Courier informational dashboards are excluded from implementation pickup. Morgan can retire a mistaken unpublished pickup under its exact project hold and retain the historical board field and Effects. [Dashboard disposition](../journal/2026-11-30-informational-dashboard-pickups.md)
+
 ## Evidence
 
 - [Office process](../../docs/office-process.md)
@@ -42,5 +44,7 @@ A hands-off repair diagnosis preserves advisories alongside Sam’s selected fix
 Older unpublished refusals can receive one independent read-back against current
 human inputs before Alex continues the original bounded repair.
 [Repair diagnosis read-back](../journal/2026-11-30-revalidate-repair-diagnosis.md)
+
+A saved QA report can retain a direct-parent negative control alongside two independently sufficient candidate checks. Morgan requests one read-only Riley attestation on the original job. [QA case comparison](../journal/2026-11-30-qa-case-comparison.md)
 
 Four original Alex assignments may use a project-, job- and stage-bound Codex writer after operator configuration. The original scheduler and verified-fix release own restart eligibility. See [the scoped routing decision](../journal/2026-11-30-bound-original-writers.md).
