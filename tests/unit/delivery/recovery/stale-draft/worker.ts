@@ -7,7 +7,7 @@ import type { StageResult, WorkTime } from '../../../../../src/shared';
 import type { staleDraft } from './fixture';
 
 /** Synthetic provider writes the same owned receipt files as a terminated native stage. */
-export function saveWorker(f: Awaited<ReturnType<typeof staleDraft>>, result: StageResult) {
+export function saveWorker(f: Pick<Awaited<ReturnType<typeof staleDraft>>, 'store' | 'job'>, result: StageResult) {
     const { store, job } = f, claim = currentAssignment()!.claim;
     const id = randomUUID(), session = randomUUID(), readOnly = job.stage === 'review';
     const role = readOnly ? 'lead' : 'developer', provider = readOnly ? 'codex' : 'claude';

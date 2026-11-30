@@ -22,12 +22,17 @@ export async function unpublishedCandidate(store: Store, execute: Execute, job: 
     if (refs.candidate) throw indeterminate(`published suffix: ${candidate.branch} is already on the remote at ${refs.candidate}`);
     const prs = JSON.parse(await execute('gh', ['pr', 'list', '--repo', store.project.repository, '--head', candidate.branch, '--state', 'all', '--json', 'number'], { cwd: store.project.repo, timeout: 60000, readOnly: true }));
     if (!Array.isArray(prs) || prs.length) throw indeterminate(`published suffix: ${candidate.branch} already has a pull request`);
+    assertUnpublishedEffects(store, job);
+    return { candidate: refs.candidate, target: refs.target, pullRequests: 0, observedAt: store.clock.now().toISOString() };
+}
+
+/** Recheck the original job's write ledger inside a recovery's final local transaction. */
+export function assertUnpublishedEffects(store: Store, job: TicketJob) {
     const effects = (store.db.prepare('SELECT body FROM effects WHERE work_key=?').all(workKey({ projectId: store.project.id, kind: 'delivery', id: job.id })) as { body: string }[]).map(row => JSON.parse(row.body));
     if (effects.some(effect => ['prepared', 'dispatching', 'uncertain'].includes(effect.status)))
         throw indeterminate('incomplete proof: a write of this job is still unsettled in the Effects ledger');
     if (effects.some(effect => ['git-push', 'github-pr-create'].includes(effect.operation) && (effect.status === 'verified' || effect.dispatchedAt)))
         throw indeterminate('published suffix: the job has a saved publication');
-    return { candidate: refs.candidate, target: refs.target, pullRequests: 0, observedAt: store.clock.now().toISOString() };
 }
 
 /**

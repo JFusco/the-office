@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { cleanupFakes, HEAD } from './support/fake-maintenance-github';
 import { publicationRun } from './support/publication-run';
@@ -41,6 +41,15 @@ test('the reviewed head is pushed once to its own ref through a maintenance Effe
     expect(f.state.writes).toEqual([`push refs/heads/${f.branch}`]);
     expect(f.store.getEffect(outcome.effectId)).toMatchObject({ status: 'verified', operation: 'git-push', work: { kind: 'maintenance', id: 'run-1' }, payload: { head: HEAD, branch: f.branch } });
     expect(outcome.effectId).toBe(`maintenance:run-1:cms-k:push:${HEAD}`);
+    const directory = resolve(f.store.dataRoot, 'runs', 'run-1', 'push', 'cms-k', `push-${HEAD}`);
+    const intent = JSON.parse(readFileSync(resolve(directory, 'intent.json'), 'utf8'));
+    expect(intent).toMatchObject({ version: 1, effectId: outcome.effectId,
+        work: { projectId: f.store.project.id, kind: 'maintenance', id: 'run-1' },
+        command: ['git', 'push', 'origin', `${HEAD}:refs/heads/${f.branch}`] });
+    expect(f.store.getEffect(intent.effectId)?.attemptId).toBe('run-1');
+    const completion = JSON.parse(readFileSync(resolve(directory, 'completion.json'), 'utf8'));
+    expect(completion).toMatchObject({ effectId: outcome.effectId, disposition: 'command-completed' });
+    expect(completion).not.toHaveProperty('forwardUpdate');
     await push(f);
     expect(f.state.writes).toHaveLength(1);
 });

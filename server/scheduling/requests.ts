@@ -1,3 +1,4 @@
+import { reconcileDiagnosis } from '../delivery/recovery/repair-diagnosis/reconcile-diagnosis';
 import { retireIncompleteHistory } from '../operations/retire-history';
 import { stopReason } from '../delivery/pipeline/stop-reason';
 import { reconcileStoppedBaseHandoff } from '../delivery/recovery/stopped-base-review';
@@ -51,7 +52,8 @@ export function enqueueRequest(store: Store, action: string, key = '', head = ''
         lane = 'operations';
     const requests = store.state.coordination!.requests ??= [];
     const pendingCleanup = store.state.coordination?.jobs?.some(job => job.key === key && job.closeoutRecovery?.status === 'cleanup-pending');
-    const completedIsDuplicate = action === 'reconcile-base-update' && stoppedBaseUpdateResolved(store, { key, head }) || action === 'reconcile-implementation' && !!head && !!store.state.coordination?.jobs?.some(job=>job.key===key&&job.savedPrerequisiteHandoff?.originalWorkId===head) || action === 'reconcile-activation' || action === 'reconcile-validation' || !!head && (['reconcile-preparation','reconcile-scope-repair'].includes(action) || action === 'reconcile-closeout' && !pendingCleanup);
+    const completedDiagnosis = action === 'reconcile-review' && !!head && store.state.coordination?.jobs?.some(job => job.key === key && job.diagnosisReadback?.original === head && job.diagnosisReadback.verdict === 'confirmed');
+    const completedIsDuplicate = completedDiagnosis || action === 'reconcile-base-update' && stoppedBaseUpdateResolved(store, { key, head }) || action === 'reconcile-implementation' && !!head && !!store.state.coordination?.jobs?.some(job=>job.key===key&&job.savedPrerequisiteHandoff?.originalWorkId===head) || action === 'reconcile-activation' || action === 'reconcile-validation' || !!head && (['reconcile-preparation','reconcile-scope-repair'].includes(action) || action === 'reconcile-closeout' && !pendingCleanup);
     const old = requests.find(request => request.action === action && request.key === key && request.head === head && (['queued', 'working'].includes(request.status) || completedIsDuplicate && request.status === 'completed'));
     if (old)
         return old;
@@ -206,7 +208,7 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
                 await delivery.approveMerge(request.key, request.head);
                 break;
             case 'reconcile-review':
-                if (!await reconcileStoppedBaseHandoff(delivery, request)) await delivery.reconcileReview(request.key,request.head);
+                if (!await reconcileDiagnosis(delivery, request) && !await reconcileStoppedBaseHandoff(delivery, request)) await delivery.reconcileReview(request.key,request.head);
                 break;
             case 'repair-pr-conflicts': {
                 const job = delivery.jobs.find(job => job.key === request.key && job.status !== 'cancelled');

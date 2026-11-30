@@ -11,4 +11,5 @@ export async function assertIssueOwner(store: Store, execute: Execute, job: Tick
         !['closeout', 'ci-recovery'].includes(job.stage) && issue.state !== 'open' ||
         (!job.existingPR || !!job.admittedAssignees) && !matchingOwner(job, issue.assignees))
         throw new Error('Issue no longer belongs to this Office delivery');
+    return issue;
 }

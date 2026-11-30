@@ -1,3 +1,4 @@
+import { readFinishedWorker } from '../recovery/published-target/read-worker';
 import { matchingOwner } from '../intake/admitted-assignees';
 import { refreshStage } from '../recovery/stale-draft/stage';
 import { bindRefreshClaim, stopRefresh, verifyRefreshStage } from '../recovery/stale-draft/claim';
@@ -154,6 +155,7 @@ export class GitHubDelivery {
         try {
             if (unbound) throw unbound;
             if (refreshing) {
+                if (await readFinishedWorker(this, job)) return;
                 bindRefreshClaim(this, job);
                 await verifyRefreshStage(this, job);
             }

@@ -28,6 +28,7 @@ export async function continuePublishedDraft(store: Store, key: string, value: u
     const jobs = store.state.coordination?.jobs?.filter(j => j.key === key && j.status !== 'cancelled') || [];
     const job = jobs[0];
     if (jobs.length !== 1 || job.id !== input.job) throw new Error('One original delivery is required');
+    if (job.publishedTargets?.length) throw new Error('The published-target disposition owns this job');
     const saved = job.unsentDraftRecovery;
     if (!saved) throw new Error('The original recovered draft is required');
     const prior = () => {

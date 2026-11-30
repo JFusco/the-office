@@ -706,6 +706,24 @@ An admitted marked push repeats its check of the live refs, the checkout and the
 the intent exists and again in preflight. Movement found first in preflight leaves one rejected,
 undispatched intent.
 
+**Revalidating a refused repair diagnosis.** On a hands-off GitHub project, Sam names the
+findings Alex must repair. Sam’s diagnosis may also retain advisories for the next review.
+The diagnosis uses the same selection rule as the original repair.
+
+For an unpublished candidate stopped by the older all-findings check, Morgan can submit
+`reconcile-review` through `POST /api/commands?project=<project>`, with the ticket `key`
+and the original diagnosis worker ID in `head`. The read-back binds the preceding review,
+both workers’ assignments and completed results, the retained diagnostics, all findings,
+the clean local head, the live target and issue owner. Earlier stops did not save the digest
+of the human inputs. One fresh read-only Sam assessment checks today’s inputs and evidence
+against the original diagnosis. The harness records the reservation before dispatch. A
+repeat request can read back that same completed assessment after a restart. An incomplete
+or declined assessment, a changed input or an uncertain delivery write keeps the job held.
+
+A confirmed assessment admits the existing bounded revised repair for Alex. The prior
+attempts and the advisories remain recorded. The ordinary stopped-card handler returns
+the card when the Office still owns its move. Sam’s later source review remains required.
+
 **An existing PR can still show an older base.** CMS PR 192 retained its opening base after
 the candidate merged current main. For an open PR with both refs bound to the configured repository,
 the marker check can use the live target if the published branch head still matches. Local original
@@ -792,6 +810,27 @@ verified serving release. The original writer
 and Sam's source review remain part of the job's evidence. The new release completes the draft
 under its existing scheduler and Effects. PR preparation and Sam's later readiness verdict still
 run through the ordinary delivery stages.
+
+**When the target advances after the reviewed push.** Morgan uses the local command
+`integrate-published-target` on the original job and registered PR. The `publishedTarget`
+packet contains the job and stopped-card IDs (`job`, `stop`), saved failure time (`failureAt`),
+last disposition digest (`previous`, empty for the first), PR number, published head and verified
+push Effect (`published`, `push`), retained local `baseline`, previous and fresh target tips
+(`oldTarget`, `target`), observed PR base SHA (`snapshot`), returned issue Status revision,
+current human owner and verified service commit (`revision`, `owner`, `release`).
+
+Each disposition authorizes one Alex integration and one independent Sam review. Previous
+attempts, grants, check artifacts, reviews and publication receipts stay in the job. Current
+human inputs and the configured approach bind both new stages. A clean two-parent merge with
+its completed worker receipts can survive another advance during checks. Morgan must name
+the next current target before work continues. An ambiguous or dirty checkout stays held.
+The draft publishes the newly reviewed head as a forward-only update with an exact expected
+old tip on the existing branch. The normal Git hooks, marker policy and credentials still
+apply. An uncertain conditional update needs both its original native forward-update proof
+and independent provider read-back. The scheduler can adopt an already completed worker
+result from its retired original claim after restart. A guarded refusal recorded before Git
+was invoked retires that exact intent. An unobserved native outcome stays uncertain. A changed owner or field stops advancement. The issue's
+In review move and Sam's subsequent readiness verdict remain ordinary separate stages.
 
 **Returning a writer's result.** When an ordinary, unpublished implement result introduces a proven
 package change in the writer's own clean, linear, unsigned suffix of 1 to 100 commits, the developer

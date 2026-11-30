@@ -48,7 +48,7 @@ export async function pushMaintenanceCandidate(store: Store, execute: Execute, o
             mkdirSync(root, { recursive: true, mode: 0o700 });
             const id = activeEffectId(store, base);
             await recordedPush(store, execute, { id: owner.run.id }, candidate, () => { const refusal = ownershipRefusal(store, owner); if (refusal) throw new Error(refusal); }, PUSH_TIMEOUT_MS,
-                { effectId: id, work: { projectId: store.project.id, kind: 'maintenance', id: owner.run.id }, attemptId: owner.run.id, root });
+                { capture: { effectId: id, work: { projectId: store.project.id, kind: 'maintenance', id: owner.run.id }, attemptId: owner.run.id, root } });
             return retryRead(atHead);
         },
         readBack: atHead,

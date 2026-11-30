@@ -210,6 +210,7 @@ export interface TicketJob {
     /** Human GitHub owners at intake. Historical jobs retain the original pickup account. */
     admittedAssignees?: string[];
     backlogRetired?: boolean;
+    publishedTargets?: import('./contracts/published-target').PublishedTargetEpisode[];
     staleDraftRefresh?: import('./contracts/stale-draft').StaleDraftRefresh;
     unsentDraftRecovery?: import('./contracts/unsent-draft').UnsentDraftRecovery;
     stoppedCard?: import('./contracts/stopped-card').StoppedCard;
@@ -267,6 +268,11 @@ export interface TicketJob {
     mergeScannerRetry?: { runId: number; attempt: number; head: string; evidencePath: string };
     repairReason?: 'conflicts' | 'ci' | 'source';
     repairCycle?: DeliveryRepairCycle;
+    /** One Morgan read-back of a refused unpublished repair diagnosis, reserved before Sam runs. */
+    diagnosisReadback?: {
+        original: string; request: string; claim: string; packet: string; input: string;
+        reader?: string; verdict?: 'confirmed' | 'blocked'; summary?: string;
+    };
     mergeApprovalRequired?: boolean;
     mergeAuthorization?: {
         head: string;
@@ -308,7 +314,7 @@ export interface TicketJob {
     id: string;
     key: string;
     requestedAt: string;
-    status: 'queued' | 'resuming-draft' | 'working' | 'blocked' | 'interrupted' | 'watching' | 'completed' | 'cancelled';
+    status: 'queued' | 'resuming-draft' | 'integrating-published' | 'working' | 'blocked' | 'interrupted' | 'watching' | 'completed' | 'cancelled';
     stage: 'ci-recovery' | 'implement' | 'scope-repair' | 'update-base' | 'review' | 'validate' | 'draft' | 'lead-pr' | 'prepare-pr' | 'merge' | 'closeout';
     mergeIntentId?: string;
     mergeAttempt?: {

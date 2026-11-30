@@ -1,3 +1,4 @@
+import { markerRefsMoved } from './release-marker-stop';
 import type { TicketJob } from '../../../src/shared';
 import type { Store } from '../../store/store';
 import { activeEffectId } from '../harness/effect';
@@ -71,7 +72,7 @@ export async function admitMarkedPush(store: Store, execute: Execute, job: Pick<
         assertCurrent();
         const now = await fresh();
         if (now.target !== captured.target || now.published !== captured.published)
-            throw indeterminate('the remote refs moved after the release-marker check classified this push; nothing was sent');
+            throw markerRefsMoved('the remote refs moved after the release-marker check classified this push; nothing was sent');
         const read = async (...args: string[]) => (await execute('git', args, { cwd: candidate.worktree, timeout: 10000, readOnly: true })).trim();
         if (await read('rev-parse', 'HEAD') !== candidate.head || await read('branch', '--show-current') !== candidate.branch)
             throw indeterminate('the checkout moved after the release-marker check classified this push; nothing was sent');
