@@ -1,3 +1,6 @@
+import { assessDeliveryEligibility } from '../../harness/delivery-authority';
+import { unsettledEffects } from '../../../operations/unsettled-effects';
+import { unsettledFor } from '../../attempts/draft-retry';
 import { recordedRecoveryPush } from './receipt';
 import { isDeepStrictEqual } from 'node:util';
 import { DATA, ROOT } from '../../../office/config';
@@ -6,7 +9,7 @@ import { digest } from '../../../store/readback-evidence';
 import type { Store } from '../../../store/store';
 import type { TicketJob } from '../../../../src/shared';
 import type { Execute } from '../../publication/original-git';
-import { assertUnsentDraft, UnsentDraftInput } from './admission';
+import { assertUnsentDraft, UnsentDraftInput, candidatePushes } from './admission';
 import { assertDraftFacts, assertDraftLane } from './facts';
 
 export const resumingDraft = (job: TicketJob) => job.status === 'resuming-draft' && job.stage === 'draft' && !!job.unsentDraftRecovery && !job.unsentDraftRecovery.completedAt;
@@ -39,14 +42,33 @@ export async function resumeUnsentDraft(store: Store, key: string, value: unknow
     };
     const saved = prior();
     if (saved) {
-        if (!saved.completedAt && saved.push && job.status === 'interrupted' && recordedRecoveryPush(store, job)) {
+        const interrupted = job.status === 'interrupted';
+        const lost = job.status === 'blocked' && !!saved.push && saved.failure?.uncertainIntent === saved.push.id;
+        if (saved.completedAt || !interrupted && !lost) return saved;
+        const before = digest(job);
+        const recheck = () => {
             assertBoundDraft(store, job);
-            if (store.activeClaims().some(c => c.work.id === job.id)) throw new Error('The original delivery claim is still active');
-            store.transaction(() => {
-                job.status = 'resuming-draft';
-                store.emit('unsent-draft-readback', 'The interrupted draft may settle only its original push receipt.', 'pm', key);
-            });
+            const claimId = saved.claim || saved.push?.claim;
+            const row = claimId && store.db.prepare("SELECT body FROM work_claims WHERE id=? AND status IN ('completed','interrupted')").get(claimId) as {body:string} | undefined;
+            const claim = row && JSON.parse(row.body);
+            if (claim?.stage !== 'draft' || claim.work.kind !== 'delivery' || claim.work.id !== job.id || claim.work.projectId !== store.project.id ||
+                !assessDeliveryEligibility(store, job).eligible || store.state.coordination?.requests?.some(r => r.key === key && ['queued','working'].includes(r.status)) ||
+                !isDeepStrictEqual(job.stop, saved.originalStop)) throw new Error('The original stopped draft and retired claim are required');
+            if (saved.push) { recordedRecoveryPush(store, job); return; }
+            if (candidatePushes(store, job, job.head).length || unsettledFor(store, job, unsettledEffects(store))) throw new Error('Prior intents require original-effect read-back');
+        };
+        recheck();
+        if (!saved.push) {
+            await assertDraftFacts(store, job, input, execute);
+            await assertDraftLane(store, job, execute, true);
         }
+        store.transaction(() => {
+            if (job.status === 'resuming-draft' && prior() === saved) return;
+            recheck();
+            if (before !== digest(job)) throw new Error('The interrupted draft changed during read-back');
+            job.status = 'resuming-draft';
+            store.emit('unsent-draft-resumed', saved.push ? 'Resume original push read-back.' : 'Original claim retired before a push intent; resume the same bound draft.', 'pm', key);
+        });
         return saved;
     }
     const check = () => {

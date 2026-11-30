@@ -1,3 +1,4 @@
+import { EffectUncertainError } from '../../../store/effects';
 import { currentAssignment } from '../../../workers/assignment-context';
 import { settleRecoveryPush, recordedRecoveryPush } from './receipt';
 import { pullRequestObservation, remoteRefs } from '../../publication/marker-publication';
@@ -54,10 +55,36 @@ export async function inspectResumingDraft(store: Store, job: TicketJob, execute
 }
 
 /** An externally advanced PR cannot stand in for the recovery's publication receipt. */
-export function assertRecoveredPublication(store: Store, job: TicketJob) {
+export async function assertRecoveredPublication(store: Store, job: TicketJob, execute: Execute, pr: any) {
     const binding = assertBoundDraft(store, job);
     if (!binding) return;
     const effect = recordedRecoveryPush(store, job);
     if (effect?.status !== 'verified' || !effect.dispatchedAt || !isDeepStrictEqual(effect.receipt, { head: binding.input.head }))
         throw new Error('The original verified candidate push is required');
+    const root = resolve(store.dataRoot, 'ticket-work', job.id);
+    await assertExistingPublication(store, execute, job, root, binding.input.pr, job.branch, pr);
+    const observed = pullRequestObservation(store, pr, job);
+    const live = await remoteRefs(execute, job, store.project.target);
+    if (pr.number !== binding.input.pr || observed?.tips.published !== job.head || observed.tips.target !== binding.input.snapshot ||
+        live.candidate !== job.head || live.target !== binding.input.target) throw new Error('The authorized PR or target changed during publication');
+}
+
+/** Persisted with the working transition, so a crash before the first intent still identifies its retired claim. */
+export function bindDraftClaim(store: Store, job: TicketJob) {
+    const saved = job.unsentDraftRecovery;
+    if (!saved || saved.completedAt) return;
+    const claim = currentAssignment()?.claim;
+    if (!claim || claim.stage !== 'draft' || claim.work.kind !== 'delivery' || claim.work.id !== job.id ||
+        claim.work.projectId !== store.project.id || !store.activeClaims().some(c => c.id === claim.id))
+        throw new Error('A claimed original draft is required');
+    saved.claim = claim.id;
+}
+
+/** Older schedulers also refuse this typed stop. Keep the new failure independently of the original episode. */
+export function retainDraftFailure(job: TicketJob, error: unknown, at: string) {
+    const saved = job.unsentDraftRecovery;
+    if (!saved || saved.completedAt) return;
+    saved.failure = { at, detail: String(error).slice(0, 1500),
+        ...(error instanceof EffectUncertainError && error.intentId === saved.push?.id ? { uncertainIntent: error.intentId } : {}) };
+    job.stop = structuredClone(saved.originalStop);
 }

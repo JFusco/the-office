@@ -533,8 +533,11 @@ for the ordinary stopped-card handler. Older schedulers cannot publish a job in 
 The current scheduler grants the original draft claim after the card is released. Publication
 requires the verified return receipt and its current field revision. It rechecks the exact refs
 and checkout before preparing the intent and in preflight. Its ordinary Effect records dispatch
-and read-back. The same operator packet returns its original admission. After interruption of a
-registered dispatch it can route the original receipt to read-back. A missing or changed receipt,
+and read-back. The same operator packet returns its original admission. A retired claim interrupted before any
+intent can reenter only after fresh evidence checks. A lost response or interruption of its registered
+dispatch routes only that original receipt to read-back. An unfinished recovery keeps its typed
+release-marker stop and records the new failure alongside it, including when an older release reads
+the store. The issue-card move into review checks its authorized field revision again in preflight. A missing or changed receipt,
 card, serving release, candidate or PR leaves the recovery stopped. These guards observe the
 provider before dispatch; the board and Git refs are separate provider resources.
 

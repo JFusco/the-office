@@ -10,7 +10,7 @@ import { resumeUnsentDraft } from '../../../../../server/delivery/recovery/unsen
 import * as identity from '../../../../../server/office/release-identity';
 import type { StageResult, WorkTime } from '../../../../../src/shared';
 
-export async function stoppedDraft() {
+export async function stoppedDraft(sourceLane = 'review') {
     const f = markedPublication(), { job, store } = f;
     const published = f.commit({ 'README.md': 'already on branch\n' }, 'docs: shipped [skip release]');
     f.git(['checkout', '-q', 'main']);
@@ -23,6 +23,7 @@ export async function stoppedDraft() {
         body: 'Closes #5', base: { ref: 'main', sha: f.base, repo }, head: { ref: job.branch, sha: published, repo } });
     f.state.remote[job.branch] = published; f.state.targetTip = target;
     Object.assign(job, { status: 'blocked', stage: 'draft', existingPR: true, repairReason: 'conflicts', pr: 192 });
+    job.approach = { plan: 'none', review: 'none', validation: 'developer-checks', checks: ['pnpm test'], reason: 'Previously verified conflict update' };
     const at = store.clock.now().toISOString();
     job.stop = { kind: 'release-marker', at, releaseMarker: { disposition: 'refusal', reason: 'indeterminate', paths: [], inventoryPaths: [],
         diagnostic: 'incomplete coverage: the remote refs moved after they were observed; nothing was pushed' } };
@@ -34,7 +35,7 @@ export async function stoppedDraft() {
     job.steps.push({ stage: 'update-base', result: { commit: job.head, branch: job.branch, worktree: job.worktree, prId: 192, outcome: 'passed',
         receipts: [{ id: 'draft-pr', action: 'github-pr-publish', target: 'PR 192', verified: true, uncertain: false, detail: 'older head' }], findings: [] } as unknown as StageResult });
     saveEffect(store, job, `harness:${job.id}:push:${published}`, 'git-push', 'verified', at);
-    f.state.cards[0].status = 'review';
+    f.state.cards[0].status = sourceLane;
     async function reconcileCard() {
         scheduleStoppedCards(store);
         const request = store.state.coordination!.requests!.find(r => r.action === 'reconcile-stopped-card' && r.status === 'queued')!;

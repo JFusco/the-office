@@ -1,10 +1,10 @@
-import { activeEffectId, harnessEffect } from '../harness/effect';
+import { activeEffectId, effectIdGuard, harnessEffect } from '../harness/effect';
 import { cardStatus, setCardStatus, type Execute, type StatusField } from './project-graphql';
 import type { Store } from '../../store/store';
 import type { BoardUpdate, TicketJob } from '../../../src/shared';
 
 /** A stable identity for one harness lane operation, such as closeout's move to Done bound to its merge commit. */
-export interface LaneOperation { id: string }
+export interface LaneOperation { id: string; beforeCardWrite?: (item: string, effectId: string) => Promise<void> }
 
 const effectKey = (operation: LaneOperation, item: string) => `${operation.id}:lane:${item}`;
 
@@ -38,7 +38,8 @@ export async function moveCardOnce(store: Store, execute: Execute, job: TicketJo
     let sent = false;
     try {
         await harnessEffect(store, job, { key: effectKey(operation, item), operation: 'github-project-status', target: `${field.projectId}:${item}`,
-            payload: { project: field.projectId, item, field: field.fieldId, option: option.id, head: job.head }, guard,
+            payload: { project: field.projectId, item, field: field.fieldId, option: option.id, head: job.head },
+            guard: operation.beforeCardWrite ? effectIdGuard(async id => { guard(); await operation.beforeCardWrite!(item, id!); guard(); }) : guard,
             dispatch: async () => {
                 sent = true;
                 update.status = 'pending';

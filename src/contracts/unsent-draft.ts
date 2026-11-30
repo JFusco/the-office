@@ -21,5 +21,7 @@ export interface UnsentDraftRecovery {
     admittedAt: string;
     /** Bound before the first dispatch. Only its original receipt may subsequently be read back. */
     push?: { id: string; claim: string };
+    claim?: string;
+    failure?: { at: string; detail: string; uncertainIntent?: string };
     completedAt?: string;
 }

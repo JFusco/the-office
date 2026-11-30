@@ -105,7 +105,7 @@ export async function publishCandidate(store: Store, execute: Execute, jobs: Tic
         const updated = await retryRead(async () => { const current = await readPublication(store, execute, job, root, 'pull-request'); return current.head?.sha === head ? current : null; });
         if (!updated)
             throw new Error(`PR #${job.pr} head did not update to ${head}`);
-        assertRecoveredPublication(store, job);
+        if (job.unsentDraftRecovery && !job.unsentDraftRecovery.completedAt) await assertRecoveredPublication(store, job, execute, updated);
         if (metadata) await publishMetadata(delivery!, job);
         return { pr: job.pr, url: updated.html_url, pushed, created: false };
     }

@@ -1,3 +1,4 @@
+import { assertDraftLane } from '../recovery/unsent-draft/facts';
 import { moveLane } from '../board/move-lane';
 import { harnessStageResult, receipt } from '../harness/stage-result';
 import { assertDeliveryMayMutate } from '../harness/guards';
@@ -24,7 +25,12 @@ export async function harnessDraft(delivery: GitHubDelivery, job: TicketJob, roo
     if (retry?.mode !== 'draft') await draftProvenanceRead(delivery, job, root);
     const publication = await publishCandidate(store, execute, delivery.jobs, job, root, delivery);
     const head = job.head;
-    const lane = await moveLane(store, execute, job, 'In review', () => assertDeliveryMayMutate(store, delivery.jobs, job, head), publication.pr, { id: `draft:${head}:in-review` });
+    const recovery = job.unsentDraftRecovery;
+    const beforeCardWrite = recovery && !recovery.completedAt ? async (item: string, ownId: string) => {
+        if (item === recovery.card.route!.item) await assertDraftLane(store, job, execute, true, ownId);
+    } : undefined;
+    if (beforeCardWrite) await assertDraftLane(store, job, execute, true);
+    const lane = await moveLane(store, execute, job, 'In review', () => assertDeliveryMayMutate(store, delivery.jobs, job, head), publication.pr, { id: `draft:${head}:in-review`, beforeCardWrite });
     const boardUrl = store.project.githubProject?.url || '';
     const result = harnessStageResult(job, root, {
         stage: 'draft', commit: job.head, prId: publication.pr,

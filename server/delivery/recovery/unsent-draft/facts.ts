@@ -14,7 +14,7 @@ import { readPublication } from '../../publication/read-command';
 import { checkReleaseMarkers } from '../../publication/release-marker-check';
 
 /** The board may have gone out of and back into the original lane between Office polls. */
-export async function assertDraftLane(store: Store, job: TicketJob, execute: Execute, returned: boolean): Promise<void> {
+export async function assertDraftLane(store: Store, job: TicketJob, execute: Execute, returned: boolean, ownId = ''): Promise<void> {
     const card = job.stoppedCard, route = card?.route;
     if (!card || !route || card.humanMoved || card.repository !== store.project.repository ||
         (returned ? card.phase !== 'released' : card.phase !== 'commented' || priorMove(store, job, card, true)))
@@ -28,7 +28,7 @@ export async function assertDraftLane(store: Store, job: TicketJob, execute: Exe
         !isDeepStrictEqual(move.payload, { project: route.project, item: route.item, field: route.field, option }) ||
         receipt?.item !== route.item || receipt.option !== option || !receipt.revision)
         throw new Error('A verified original lane receipt is required');
-    assertFieldSettled(store, route, '');
+    assertFieldSettled(store, route, ownId);
     const live = await statusRevision(store, execute, route.item, route.field);
     if (live.option !== option || live.revision !== receipt.revision) throw new Error('A person changed the stopped issue card');
 }
