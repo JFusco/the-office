@@ -2,7 +2,7 @@ import { createContext, useContext, useLayoutEffect, useRef, useId, useState, ty
 import { createPortal } from 'react-dom';
 import { motion } from 'motion/react';
 import { ChevronRight } from '../../ui/icons';
-import { cx, interactive } from '../../ui';
+import { cx, interactiveInstant } from '../../ui';
 import { drawerSlide } from '../../tokens/motion';
 import type { createConversationDrafts } from '../../conversations/Conversation';
 import { drawerPageState, type DrawerEntry, type DrawerPath } from './navigation';
@@ -106,10 +106,6 @@ export function DrawerPage({
   );
 }
 
-export function DrawerRows({ children }: { children: ReactNode }) {
-  return <div className="my-drawer-list-gap empty:hidden">{children}</div>;
-}
-
 export function DrawerRow({title, detail, onOpen, onBlur, disabled, ref}: {
   title: string;
   detail?: ReactNode;
@@ -123,7 +119,7 @@ export function DrawerRow({title, detail, onOpen, onBlur, disabled, ref}: {
       ref={ref}
       data-drawer-row
       type="button"
-      className={`flex min-h-11 w-full items-center gap-control-gap border-b border-row-rule bg-field px-card-padding py-2.5 text-left text-13 font-medium enabled:hover:bg-icon-hover ${interactive}`}
+      className={`flex min-h-11 w-full items-center gap-control-gap border-b border-row-rule bg-field px-card-padding py-2.5 text-left text-13 font-medium enabled:hover:bg-icon-hover drawer-list-start:mt-drawer-list-gap drawer-list-end:mb-drawer-list-gap ${interactiveInstant}`}
       disabled={disabled}
       onClick={event => onOpen(event.currentTarget)}
       onBlur={onBlur}

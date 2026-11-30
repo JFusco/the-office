@@ -8,6 +8,10 @@
 /* A section divider separates content; the drawer already pads its opening section. */
 @custom-variant section-divider (&:not(:where([data-drawer-page] > :first-child)));
 
+/* Space row groups from surrounding drawer content and keep adjacent rows joined. */
+@custom-variant drawer-list-start (&:where([data-drawer-page] :not(:first-child, [data-drawer-row] + *)));
+@custom-variant drawer-list-end (&:where([data-drawer-page] :has(+ :not([data-drawer-row]))));
+
 /*
   Document defaults only. Component presentation lives in Tailwind utilities.
   Preflight sets `line-height: 1.5` on <html>; the original design inherited `normal`.

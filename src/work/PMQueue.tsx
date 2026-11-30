@@ -1,4 +1,4 @@
-import { DrawerRows, DrawerTopic, useDrawerReturnRow } from '../office/drawer/DrawerTopic';
+import { DrawerTopic, useDrawerReturnRow } from '../office/drawer/DrawerTopic';
 import { motion } from 'motion/react';
 import { useLayoutEffect, useRef, type ComponentProps, type RefObject } from 'react';
 import { withoutIdentifiers } from '../office/without-identifiers';
@@ -62,7 +62,6 @@ export function PMQueue({snapshot, onOpen, reduced = true}: {
         {snapshot.mode === 'live' && !live && <p className={mutedCopy}>Last confirmed{time &&
             <> · <time dateTime={time}>{new Date(time).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}</time></>}</p>}
         <p className={mutedCopy}>Work across all projects.</p>
-        <DrawerRows>
             {(['active','queued','waiting','stopped'] as const).map(group => {
                 const count = rows.filter(row => row.group === group).length;
                 const items = rows.filter(r => r.group === group || (reading?.group === group && reading.identity === r.identity));
@@ -97,7 +96,6 @@ export function PMQueue({snapshot, onOpen, reduced = true}: {
                     })}
                 </Section></DrawerTopic>;
             })}
-        </DrawerRows>
         {!rows.length ? <p className={mutedCopy}>The queue is empty.</p> :
             !rows.some(r => r.group === 'active' || r.group === 'queued') && <p className={mutedCopy}>Nothing can run yet: {waiting.length} waiting{dependencyOnly ? ' on prerequisites' : ''} · {rows.filter(r => r.group === 'stopped').length} stopped for follow-up. Work remains open.</p>}
     </>;
