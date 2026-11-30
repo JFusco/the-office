@@ -2803,12 +2803,18 @@
       "githubRefs": [
         {
           "repository": "jfusco/the-office",
+          "kind": "issue",
+          "number": 877,
+          "url": "https://github.com/jfusco/the-office/issues/877"
+        },
+        {
+          "repository": "jfusco/the-office",
           "kind": "pull-request",
           "number": 873,
           "url": "https://github.com/jfusco/the-office/pull/873"
         }
       ],
-      "bytes": 1076,
+      "bytes": 1193,
       "degree": 3,
       "x": -0.747025,
       "y": -0.664796,
