@@ -27,7 +27,9 @@ export async function closeNativeRefresh(store: Store, engine: Engine, key: stri
     if (ownComments.length > 1)
         throw new Error('Original acceptance comment identity is ambiguous');
     let ownComment: any = ownComments[0];
-    const issueFacts = (value: any) => ({ number: value.number, title: value.title, body: value.body, assignees: value.assignees?.map((person: any) => person.login).sort() });
+    const request = store.state.coordination?.requests?.find(row => row.id === requestId && row.key === key && row.head === nativeRunId && row.action === 'reconcile-native-refresh');
+    const issueFacts = (value: any) => ({ number: value.number, title: value.title, body: value.body,
+        ...(request?.admittedAssignees ? {} : { assignees: value.assignees?.map((person: any) => person.login).sort() }) });
     const expectedIssue = fingerprint(issueFacts(issue)), expectedComments = fingerprint(comments.filter(comment => comment.id !== ownComment?.id).map(comment => [comment.id, comment.body, comment.updated_at]));
     const packet = { id: completed.id, slotDate: completed.slotDate, authorId: completed.authorId, completedAt: completed.completedAt, outcome: completed.outcome, reportSha256: completed.reportSha256, prs: (completed.prs || []).map((pr: any) => ({ number: pr.number, headSha: pr.headSha, mergeCommit: pr.mergeCommit })) };
     const result = await engine.agents.run('pm', `READ ONLY acceptance reconciliation for ${store.project.repository} ${key}. This older refresh issue may be covered by an already completed native run; never claim a nightly slot, sync sources, rerun checks, publish, edit source, or close/update anything yourself. Compare EVERY actual issue requirement and human hold with the actual native report, source coverage, failures retained, bounded link checks, independent review and required cleanup/follow-up. Read repository instructions and native artifacts for the supplied run. A later date or merged PR alone is insufficient. Preserve all original failed runs and last-good catalogs. Return covered=true only with criterion-by-criterion actual evidence for the FULL old issue. Any unresolved source contraction, failed checks, missing follow-up, access restriction, new human hold or uncertain original effect means covered=false with exact blockers. Native completion: ${JSON.stringify(packet)}. Office wrapper: ${JSON.stringify(wrapper)}. Issue: ${JSON.stringify(issue)}. All issue comments: ${JSON.stringify(comments)}. Return the same nativeRunId and issueUpdatedAt; semantic proposal only.`, Assessment, { readOnly: true, ticket: key, stage: 'native-refresh-acceptance', requestId, cwd: store.project.repo, timeout: 20 * 60000 });
@@ -47,7 +49,7 @@ export async function closeNativeRefresh(store: Store, engine: Engine, key: stri
         if (store.state.paused || gate.active || gate.completed?.id !== nativeRunId || gate.completed.reportSha256 !== packet.reportSha256)
             throw new Error('Native completion changed before closeout effect');
         const current = await operations.issue(number);
-        if (fingerprint(issueFacts(current)) !== expectedIssue || !matchingOwner(store.state.coordination?.requests?.find(row => row.id === requestId && row.key === key && row.head === nativeRunId && row.action === 'reconcile-native-refresh'), current.assignees))
+        if (fingerprint(issueFacts(current)) !== expectedIssue || !matchingOwner(request, current.assignees))
             throw new Error('Issue scope or assignment changed during acceptance');
         const currentComments = (await operations.comments(number)).filter(comment => comment.id !== ownComment?.id);
         if (fingerprint(currentComments.map(comment => [comment.id, comment.body, comment.updated_at])) !== expectedComments)

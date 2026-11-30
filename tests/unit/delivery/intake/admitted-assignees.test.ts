@@ -9,4 +9,6 @@ test('historical jobs retain the historical human and each new delivery retains 
     expect(matchingOwner({}, [{ login: 'JFusco' }])).toBe('JFusco');
     expect(matchingOwner({ admittedAssignees: [] }, [{ login: 'JFusco' }])).toBeUndefined();
     expect(matchingOwner(job, undefined)).toBeUndefined();
+    expect(matchingOwner(job, [{ login: 'dev-two' }, {}])).toBeUndefined();
+    expect(matchingOwner(job, [{ type: 'Bot', login: 'dev-two' }])).toBeUndefined();
 });

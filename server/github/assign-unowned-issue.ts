@@ -63,6 +63,7 @@ export async function assignUnownedIssue(store: Store, execute: Execute, number:
             try { assertCurrent(); }
             catch (error) { return String(error); }
             if ((authorizedHuman ?? humanDefaultAssignee(store)) !== human) return 'Default assignee changed before dispatch';
+            if (previouslyAssigned(store, number)) return 'A previous assignment was withdrawn';
         },
         dispatch: async payload => {
             await execute('gh', ['api', path + '/assignees', '--method', 'POST', '--input', '-'],

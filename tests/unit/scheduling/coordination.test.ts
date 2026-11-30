@@ -235,25 +235,45 @@ function manualLinkedPR(number: number, open: boolean) {
     return { number, state: open ? 'open' : 'closed', head: { sha: 'a'.repeat(40) }, html_url: url, base: { ref: 'main', repo: { full_name: repository } } };
 }
 function manualNativePage(opts?: { input?: string }) {
-    const { pr } = JSON.parse(opts!.input!).variables, repository = 'JFusco/brain';
+    const { pr, after } = JSON.parse(opts!.input!).variables, repository = 'JFusco/brain';
+    const number = after ? 255 : 100;
     return { data: { repository: { nameWithOwner: repository, pullRequest: { number: pr, url: `https://github.com/${repository}/pull/${pr}`,
-        closingIssuesReferences: { nodes: [{ number: 255, url: `https://github.com/${repository}/issues/255` }], pageInfo: { hasNextPage: false } } } } } };
+        closingIssuesReferences: { nodes: [{ number, url: `https://github.com/${repository}/issues/${number}` }], pageInfo: { hasNextPage: !after, endCursor: after ? null : 'page-two' } } } } } };
 }
 
 test('existing PR routes to read-only Lead review even when session ownership is uncertain', async () => {
     const { c, engine } = setup();
-    (c as any).execute = async (_bin: string, args: string[], options: any) => JSON.stringify(args[1] === 'graphql' ? manualNativePage(options) : manualLinkedPR(400, true));
+    (c as any).execute = async (_bin: string, args: string[], options: any) => JSON.stringify(args[1] === 'graphql' ? manualNativePage(options) : args[0] === 'pr' ? { closingIssuesReferences: [] } : manualLinkedPR(400, true));
     c.readAssignments = async () => [issue()];
     await c.poll();
     engine.agents.run = async () => ({ outcome: 'owned', ownershipChecked: false, owner: 'Unknown active session', summary: 'Existing PR', existingWork: { projectId: 'brain', kind: 'pr', id: '400', evidence: 'Synthetic current PR' }, prerequisites: null, evidence: ['https://github.com/JFusco/brain/pull/400'] } as any);
     await c.pump();
     expect(c.state.listener.reviews[0].status).toBe('blocked');
     expect(c.state.jobs![0]).toMatchObject({ stage: 'prepare-pr', pr: 400, status: 'queued' });
+    const delivery = new GitHubDelivery(c.store, engine, c.execute);
+    expect((await delivery.verifyPR(c.state.jobs![0], true)).number).toBe(400);
     c.state.jobs![0].status = 'working';
     c.store.recover();
     expect(c.state.jobs![0].status).toBe('interrupted');
     expect(c.hasQueued()).toBe(false);
 });
+test('a pending assignment created during manual-project review prevents ordinary admission', async () => {
+    const { c, store, engine } = setup();
+    c.readAssignments = async () => [issue()];
+    await c.poll();
+    engine.agents.run = async () => {
+        store.putEffect({ id: 'older-feature', work: { projectId: store.project.id, kind: 'feature', id: 'manifest' },
+            operation: 'feature-assign', target: store.project.repository, payload: { key: 'GH-255' },
+            status: 'uncertain', attemptId: 'original', authorization: 'approved-preview', expectedState: {},
+            createdAt: 'prepared', dispatchedAt: 'sent', verifiedAt: '', receipt: null, elapsedMs: null, error: 'No response' });
+        return { outcome: 'ready', ownershipChecked: true, owner: '', summary: 'Clear', evidence: [] } as any;
+    };
+    await c.pump();
+    expect(c.state.jobs).toHaveLength(0);
+    expect(c.state.listener.reviews[0]).toMatchObject({ status: 'held', detail: 'An issue assignment awaits verification' });
+    expect(store.getEffect('older-feature')?.status).toBe('uncertain');
+});
+
 test('historical and unrelated PR mentions do not swallow a cleared implementation handoff', async () => {
     for (const linked of [true, false]) {
         const { c, engine } = setup();

@@ -107,18 +107,7 @@ export async function refreshDependencies(this: GitHubDelivery, inventory?: Pull
 }
 
 export async function routeExisting(this: GitHubDelivery, key: string, pr: number, owners?: string[], allow?: () => boolean) {
-    const candidate = { key, pr } as TicketJob;
-    let p;
-    try {
-        p = await this.api(`pulls/${candidate.pr}`);
-    }
-    catch (error) {
-        // A verified unrelated reference is not delivery ownership. Transport,
-        // identity and coverage failures still block a new implementation.
-        if (error instanceof Error && error.message === 'PR is not natively linked to this exact project issue')
-            return false;
-        throw error;
-    }
+    const p = await this.api(`pulls/${pr}`);
     if (!p.head?.sha || p.base?.repo?.full_name !== this.store.project.repository || p.state !== 'open' || p.merged_at || p.number !== pr || p.html_url !== `https://github.com/${this.store.project.repository}/pull/${pr}` || allow && !allow())
         return false;
     if (!(await closingIssues(this.store, this.execute, pr)).has(`https://github.com/${this.store.project.repository}/issues/${Number(key.slice(3))}`)) return false;

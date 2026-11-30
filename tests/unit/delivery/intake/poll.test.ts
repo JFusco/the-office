@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { cleanupFakes, fakeGitHub, BASE, HEAD } from '../support/fake-github';
 import { HOLDS } from '../../../../server/office/config';
 import { Coordinator } from '../../../../server/scheduling/coordination';
@@ -49,10 +49,10 @@ test('a PR hold added while a queued manual request reads its native link blocks
     f.state.prs.push({ number: 119, html_url: `https://github.com/${repo}/pull/119`, state: 'open', body: 'Closes #5',
         head: { sha: HEAD, ref: 'codex/5-x' }, base: { ref: 'main', repo: { full_name: repo } } });
     const execute = c.execute;
-    c.execute = async (bin, args, options) => {
+    vi.spyOn(c, 'execute').mockImplementation(async (bin, args, options) => {
         if (options?.input?.includes('OfficePickupClosingIssues')) HOLDS['GH-119'] = 'Human hold';
         return execute(bin, args, options);
-    };
+    });
     try {
         await c.pump();
         expect(c.state.jobs).toHaveLength(0);

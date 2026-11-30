@@ -215,6 +215,7 @@ async function handoffIssue(store: Store, run: MaintenanceRun, finding: Finding,
         assertPickup();
         const reason = owner();
         if (store.state.paused || reason) throw new Error(reason || 'Project paused before source handoff');
+        if (pendingIssueAssignment(store, number, id)) throw new Error(`${key} awaits assignment read-back`);
         if (assigning ? owners.length > 0 : !owners.includes(assignee)) throw new Error(`${key} changed owners before source handoff`);
     };
     if (!assignees(issue).includes(assignee)) {
@@ -226,7 +227,10 @@ async function handoffIssue(store: Store, run: MaintenanceRun, finding: Finding,
             id, work: { projectId: store.project.id, kind: 'maintenance', id: run.id }, attemptId: run.id,
             operation: 'github-issue-assign', target: issue.html_url, authorization: 'office-harness',
             payload: operation.payload, expectedState: original?.expectedState ?? { nodeId, marker: finding.marker, additive: true },
-            claim: () => humanDefaultAssignee(store) !== assignee ? 'Default assignee changed before source handoff' : undefined,
+            claim: () => {
+                if (humanDefaultAssignee(store) !== assignee) return 'Default assignee changed before source handoff';
+                if (previouslyAssigned(store, number)) return 'A previous assignment was withdrawn';
+            },
             preflight: () => guard(true), dispatch: () => publisher.dispatch(item, operation, key, finding.marker),
             verify: async receipt => receipt.key === key && receipt.url === issue.html_url && publisher.verify(receipt, operation),
         });
