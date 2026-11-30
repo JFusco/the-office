@@ -12,7 +12,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { Store } from '../../../store/store';
 import type { TicketJob } from '../../../../src/shared';
 import type { Execute } from '../../publication/original-git';
-import { assertBoundDraft } from './resume';
+import { assertBoundDraft, assertRecoveredDraftAuthority } from './resume';
 import { assertDraftFacts, assertDraftLane } from './facts';
 import { candidatePushes } from './admission';
 import { recoveredReviewLane } from './review-lane';
@@ -55,7 +55,7 @@ export async function inspectResumingDraft(store: Store, job: TicketJob, execute
     if (observed?.tips.published !== job.head || observed.tips.target !== binding.input.snapshot) throw new Error('The recovered PR changed after the original push');
     const live = await remoteRefs(execute, job, store.project.target);
     if (live.candidate !== job.head || live.target !== binding.input.target) throw new Error('Live refs changed after the original push');
-    await recoveredReviewLane(store, job, execute);
+    await recoveredReviewLane(store, job, execute, () => assertRecoveredDraftAuthority(store, job, binding.input.head, binding));
 }
 
 /** An externally advanced PR cannot stand in for the recovery's publication receipt. */

@@ -8,8 +8,8 @@ import type { BoardUpdate, TicketJob } from '../../../src/shared';
 export interface LaneOperation {
     id: string;
     beforeCardWrite?: (item: string, effectId: string) => Promise<void>;
-    /** An admitted issue move requires a mutation-bound field revision even when other cards are included. */
-    boundIssue?: StatusTarget;
+    /** An admitted issue move requires its exact field revision, even when other cards are included. */
+    boundIssue?: { target: StatusTarget; assertCurrent: () => void; verify: () => Promise<void> };
 }
 
 export const laneEffectKey = (operation: LaneOperation, item: string) => `${operation.id}:lane:${item}`;
@@ -27,7 +27,8 @@ export function laneWrite(store: Store, job: Pick<TicketJob, 'id'>, operation: L
  * is sent, so a refused preflight leaves no board record; afterwards it is verified, or uncertain for read-back.
  */
 export async function moveCardOnce(store: Store, execute: Execute, job: TicketJob, item: string, field: StatusField, option: { id: string; name: string }, operation: LaneOperation, guard: () => void, update: BoardUpdate): Promise<void> {
-    const boundIssue = operation.boundIssue?.item === item ? operation.boundIssue : undefined;
+    const boundIssue = operation.boundIssue?.target.item === item ? operation.boundIssue : undefined;
+    const target = boundIssue?.target;
     const key = laneEffectKey(operation, item);
     const readLane = async () => await cardStatus(store, execute, item, field.fieldId) === option.id ? { item, option: option.id } : null;
     // A write sent earlier and still unread is what a failure here may leave open; without one, a refusal is just a refusal.
@@ -54,13 +55,13 @@ export async function moveCardOnce(store: Store, execute: Execute, job: TicketJo
                 update.detail = 'Harness board transition started; outcome requires read-back.';
                 (job.boardUpdates ??= []).push(update);
                 store.save();
-                if (boundIssue) return writeStatusWithReceipt(store, execute, boundIssue, id);
+                if (target) return writeStatusWithReceipt(store, execute, target, id);
                 await setCardStatus(store, execute, field.projectId, item, field.fieldId, option.id);
                 return readLane();
             },
-            ...(boundIssue ? { verify: async receipt => {
+            ...(target ? { verify: async receipt => {
                 const id = activeEffectId(store, `harness:${job.id}:${key}`);
-                return hasStatusWriteReceipt(receipt, boundIssue, id) && await verifyStatusWrite(store, execute, boundIssue, receipt);
+                return hasStatusWriteReceipt(receipt, target, id) && await verifyStatusWrite(store, execute, target, receipt);
             }, preState: readLane } : {}),
             // This recovery will not acquire provenance from a later read of a dispatched but unverified move.
             readBack: boundIssue ? async () => null : readLane });
@@ -71,8 +72,12 @@ export async function moveCardOnce(store: Store, execute: Execute, job: TicketJo
         if (!sent && earlier !== 'unread') throw error;
         throw new Error(`Board transition needs read-back: ${String(error)}`);
     }
-    update.status = 'verified';
-    // A reconciled earlier write keeps its own record; this one notes the card read at the lane.
-    if (sent) update.detail = `${option.name} verified by read-back.`;
-    else (job.boardUpdates ??= []).push(update);
+    const credit = () => {
+        update.status = 'verified';
+        // A reconciled earlier write keeps its own record; this one notes the card read at the lane.
+        if (sent) update.detail = `${option.name} verified by read-back.`;
+        else (job.boardUpdates ??= []).push(update);
+    };
+    if (boundIssue) store.transaction(() => { boundIssue.assertCurrent(); credit(); });
+    else credit();
 }

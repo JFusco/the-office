@@ -28,7 +28,7 @@ function finalMove(store: Store, job: TicketJob, operation: string, target: Stat
 }
 
 /** Before advancing, recognize only the still-current return or this draft's verified final Status revision. */
-export async function recoveredReviewLane(store: Store, job: TicketJob, execute: Execute, finished = false) {
+export async function recoveredReviewLane(store: Store, job: TicketJob, execute: Execute, guard: () => void, finished = false) {
     const original = draftLaneReceipt(store, job, true), route = { ...original.route };
     const { option: source, revision } = original, head = job.head;
     if (!store.project.githubProject) throw new Error('The approved issue card has no configured project board');
@@ -52,16 +52,16 @@ export async function recoveredReviewLane(store: Store, job: TicketJob, execute:
     }
     if (source === option || live.option !== option || live.revision !== receipt.revision || live.revision === revision)
         throw new Error('A person changed the stopped issue card after the original In review move');
-    const pending = job.boardUpdates?.filter(update => update.status !== 'verified' && update.stage === 'draft' &&
+    const pending = job.boardUpdates?.filter(update => update.status === 'pending' && update.readBack === undefined && update.stage === 'draft' &&
         update.head === head && update.project === target.project && update.item === target.item &&
         update.field === target.field && update.option === target.option) ?? [];
     if (pending.length > 1) throw new Error('The original pending In review row is ambiguous');
     const [update] = pending;
     assertFieldSettled(store, route, '', update);
-    if (update) {
+    if (update) store.transaction(() => {
+        guard();
         update.status = 'verified';
         update.detail = `${name} verified at the original mutation revision.`;
-        store.save();
-    }
+    });
     return { id, target };
 }

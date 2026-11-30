@@ -12,17 +12,19 @@ export async function interruptReviewMove(f: Fixture, delivery: GitHubDelivery, 
     const id = `harness:${f.job.id}:draft:${f.job.head}:in-review:lane:${item}`;
     const save = f.store.save.bind(f.store);
     const emit = f.store.emit.bind(f.store);
+    const transaction = f.store.transaction.bind(f.store);
     let finalLaneEmitted = false, crashed = false;
     const emitted = vi.spyOn(f.store, 'emit').mockImplementation((...args) => {
-        if (args[0] === 'board-lane') {
-            finalLaneEmitted = true;
-            // Emitting the event opens its own transaction and persists the local board update.
-            if (beforeLocalSave && f.store.getEffect(id)?.status === 'verified') {
-                crashed = true;
-                throw new Error('fixture interruption after final move');
-            }
-        }
+        if (args[0] === 'board-lane') finalLaneEmitted = true;
         return emit(...args);
+    });
+    const localCredit = vi.spyOn(f.store, 'transaction').mockImplementation(operation => {
+        if (!crashed && beforeLocalSave && !f.store.db.isTransaction && f.store.getEffect(id)?.status === 'verified' &&
+            f.job.boardUpdates?.some(update => update.item === item && update.option === 'review' && update.status === 'pending')) {
+            crashed = true;
+            throw new Error('fixture interruption after final move');
+        }
+        return transaction(operation);
     });
     const interrupted = vi.spyOn(f.store, 'save').mockImplementation(() => {
         if (crashed) return;
@@ -40,7 +42,7 @@ export async function interruptReviewMove(f: Fixture, delivery: GitHubDelivery, 
     try {
         await expect(claimedDelivery(f.store, f.job, () => harnessDraft(delivery, f.job, f.root), false))
             .rejects.toThrow('fixture interruption after final move');
-    } finally { interrupted.mockRestore(); emitted.mockRestore(); }
+    } finally { interrupted.mockRestore(); emitted.mockRestore(); localCredit.mockRestore(); }
     const restored = f.reopen();
     restored.store.recover();
     const job = restored.delivery.jobs.find(candidate => candidate.id === f.job.id)!;
