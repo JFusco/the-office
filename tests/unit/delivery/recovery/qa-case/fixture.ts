@@ -2,6 +2,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { vi } from 'vitest';
+import { AS_COMMITTED } from '../../../../../server/release/release-floor';
 import { Store } from '../../../../../server/store/store';
 import { Engine } from '../../../../../server/scheduling/engine';
 import { executeRequest } from '../../../../../server/scheduling/requests';
@@ -73,7 +74,9 @@ export function attestationFixture(amend?: (result: StageResult) => void) {
     const selection={head,parent,caseId:'QA-5',resultSha256:originalResult,reportSha256:sha(report),
         control:{id:'comparison',sha256:sha('fixture comparison')},checks:checks.map(id=>({id,sha256:sha('fixture '+id)}))};
     const state={calls:0,parent,revisionAt:at,head,remote:'',owner:'JFusco',after:()=>{},reject:false,interrupt:false,skipReader:false};
-    const execute=async(bin:string,args:string[])=>{
+    const execute=async(bin:string,args:string[],options?:{env?:Record<string,string>})=>{
+        if(bin==='git'&&['rev-list','merge-base'].includes(args[0]) && Object.entries(AS_COMMITTED).some(([key,value])=>options?.env?.[key]!==value))
+            throw Error('Graph reads must use the committed objects');
         if(bin==='git'){
             if(args[0]==='rev-list')return head+' '+state.parent;
             if(args[0]==='rev-parse')return state.head;

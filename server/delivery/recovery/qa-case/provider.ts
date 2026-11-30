@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { Store } from '../../../store/store';
 import { priorMove, assertFieldSettled } from '../../stopped-card/board-write';
+import { originalGit, localGitRunner } from '../../publication/original-git';
 import { stoppedAt } from '../../stopped-card/eligible';
 import { statusRevision } from '../../stopped-card/status-revision';
 import { verifyDiagnosisCandidate } from '../repair-diagnosis/verify-candidate';
@@ -29,8 +30,8 @@ export async function caseProvider(delivery: GitHubDelivery, job: TicketJob, req
     const revision = await statusRevision(store,execute,route.item,route.field);
     if (revision.option !== route.block || !revision.revision || !isDeepStrictEqual(move.receipt,{item:route.item,...revision}))
         throw new Error('The original Office Block Status revision changed');
-    const family = (await execute('git',['rev-list','--parents','-n','1',job.head],{cwd:job.worktree,readOnly:true,timeout:30000})).trim().split(/\s+/);
+    const family = (await originalGit(execute,job.worktree)(['rev-list','--parents','-n','1',job.head])).trim().split(/\s+/);
     if (!isDeepStrictEqual(family,[job.head,request.qaCaseSelection!.parent])) throw new Error('The comparison is not the direct parent of the QA candidate');
-    return { version:validationProviderVersion(observed), revision, candidate:await verifyDiagnosisCandidate(delivery,job),
+    return { version:validationProviderVersion(observed), revision, candidate:await verifyDiagnosisCandidate({store,execute:localGitRunner(execute)},job),
         scope: {issue:observed.issue,comments:observed.comments}, move:move.id };
 }

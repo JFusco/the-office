@@ -30,9 +30,11 @@ test('adopts the original nine verdicts atomically through the scheduled read-ba
 
 test.each([true,false])('persisted reservation settles only the already-completed reader (completed %s)', async completed => {
     const f=setup();f.state.interrupt=true;f.state.skipReader=!completed;
-    expect((await f.run()).status).toBe('blocked');
+    const first=await f.run();expect(first.status).toBe('blocked');
     f.reopen();f.state.interrupt=false;
     const resumed=await f.run();
+    expect(resumed.id).toBe(first.id);
+    expect(f.store.state.coordination!.requests!.filter(r=>r.action==='reconcile-validation')).toHaveLength(1);
     expect(resumed.status,resumed.detail).toBe(completed?'completed':'blocked');expect(f.state.calls).toBe(1);
     expect(f.job.stage).toBe(completed?'draft':'validate');
 });

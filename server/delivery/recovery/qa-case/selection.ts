@@ -17,17 +17,26 @@ export function enqueueCaseReadback(store: Store, key: string, original: string,
         new Set([selected.control, ...selected.checks].map(e => e.sha256)).size !== 3)
         throw new Error('An original worker and three distinct saved artifacts are required');
     return store.transaction(() => {
-        const existing = store.state.coordination?.requests?.find(r => r.action === 'reconcile-validation' && r.key === key &&
+        const requests = store.state.coordination?.requests || [];
+        const prior = store.state.coordination?.jobs?.find(j => j.key === key && j.status !== 'cancelled')?.qaCaseReadback;
+        if (prior) {
+            const first = requests.find(r => r.id === prior.request);
+            if (prior.original !== original || first?.action !== 'reconcile-validation' || first.key !== key ||
+                first.head !== original || !isDeepStrictEqual(first.qaCaseSelection,selected))
+                throw new Error('The reserved validation selection changed');
+            if (['interrupted','blocked'].includes(first.status) && !prior.verdict) {
+                if (store.activeClaims().some(c => c.work.kind === 'reconciliation' && c.work.id === first.id))
+                    throw new Error('The original attestation request still has an active claim');
+                first.status = 'queued';
+                store.emit('qa-case-readback-queued',key+': read back the existing reserved Riley worker.', 'qa',key);
+            }
+            return first;
+        }
+        const existing = requests.find(r => r.action === 'reconcile-validation' && r.key === key &&
             r.head === original && ['queued','working','completed'].includes(r.status));
         if (existing && !isDeepStrictEqual(existing.qaCaseSelection, selected))
             throw new Error('The existing validation selection changed');
         const request = enqueueRequest(store, 'reconcile-validation', key, original);
-        const prior = store.state.coordination?.jobs?.find(j => j.key === key && j.status !== 'cancelled')?.qaCaseReadback;
-        const first = prior && store.state.coordination?.requests?.find(r => r.id === prior.request);
-        if (prior && (prior.original !== original || !isDeepStrictEqual(first?.qaCaseSelection, selected)) ||
-            request.qaCaseSelection && !isDeepStrictEqual(request.qaCaseSelection, selected))
-            throw new Error('The original attestation selection has changed');
-        if (!request.qaCaseSelection && request.status !== 'queued') throw new Error('Another validation request already owns this worker');
         request.qaCaseSelection = selected;
         store.save();
         return request;

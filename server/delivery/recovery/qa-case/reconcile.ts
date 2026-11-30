@@ -13,6 +13,7 @@ export async function reconcileQACase(delivery: GitHubDelivery, request: Harness
     const {store} = delivery, job = delivery.jobs.find(j => j.key === request.key && j.status !== 'cancelled');
     if (!job || !request.qaCaseSelection) throw new Error('The selected original QA case is missing');
     const last = job.qaCaseReadback;
+    if (last && last.request !== request.id) throw new Error('The original reserved validation request is required');
     if (last?.verdict) {
         const originalRequest = store.state.coordination?.requests?.find(r => r.id === last.request);
         if (last.original !== request.head || digest(originalRequest?.qaCaseSelection ?? null) !== digest(request.qaCaseSelection))

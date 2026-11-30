@@ -7,7 +7,7 @@ import type { GitHubDelivery } from '../../pipeline/github-delivery';
 import type { TicketJob } from '../../../../src/shared';
 
 /** Bind the original checkout and compare live provider inputs on both sides of the independent read. */
-export async function verifyDiagnosisCandidate(delivery: GitHubDelivery, job: TicketJob) {
+export async function verifyDiagnosisCandidate(delivery: Pick<GitHubDelivery, 'store' | 'execute'>, job: TicketJob) {
     const { store, execute } = delivery;
     const issue = await assertIssueOwner(store, execute, job);
     const local = continuationWorktree(job.worktree);
