@@ -1,3 +1,4 @@
+import type { PollTimings, PollTrace } from './poll-timings';
 import { defaultPickupStatus } from '../delivery/intake/default-pickup';
 import { type DependencyStores } from '../delivery/pipeline/dependencies';
 import { IntakeResult } from './read-retries';
@@ -57,7 +58,7 @@ export class Coordinator {
         this.state.listener.reviews.push({ id: crypto.randomUUID(), key: issue.key, summary: issue.summary, url: issue.url, queuedAt: new Date().toISOString(), startedAt: '', endedAt: '', status: 'queued', detail: workRequested ? 'Queued for ownership check before team delivery.' : 'Waiting for Morgan to investigate.', owner: '', workRequested });
         this.store.emit('assignment-arrived', `${this.store.project.name} · ${issue.key}: ${workRequested ? 'work queued' : "assigned to Joe; queued for Morgan\'s report"}.`, 'pm', issue.key);
     }
-    constructor(public store: Store, public engine: Engine, readonly execute: typeof command = command) { void this.state; }
+    constructor(public store: Store, public engine: Engine, readonly execute: typeof command = command, readonly pollTimings?: PollTimings) { void this.state; }
     get state() { const c = this.store.state.coordination ??= coordination(); c.jobs ??= []; return c; }
     activate(now = new Date()) {
         const c = this.state;
@@ -74,9 +75,9 @@ export class Coordinator {
     recheck(key: string) { return recheck.call(this, key); }
     async deferNonReady(key: string) { return deferNonReady.call(this, key); }
     /** `check` is the background poll's quota check; dispatch-time callers read without one. */
-    async readAssignments(check?: QuotaCheck): Promise<AssignedIssue[]>  { return withGitHubSource('assignments', () => readAssignments.call(this, check), { project: this.store.project.id }); }
+    async readAssignments(check?: QuotaCheck, trace?: PollTrace): Promise<AssignedIssue[]>  { return withGitHubSource('assignments', () => readAssignments.call(this, check, trace), { project: this.store.project.id }); }
     async readGoneTickets(keys: string[]): Promise<Set<string>> { return readGoneTickets.call(this, keys); }
-    async poll(now = new Date()) { return withGitHubSource('assignments', () => poll.call(this, now), { project: this.store.project.id }); }
+    async poll(now = new Date(), trace?: PollTrace) { return withGitHubSource('assignments', () => poll.call(this, now, trace), { project: this.store.project.id }); }
     async tick(now = new Date()) { return tick.call(this, now); }
     async resumeRepairedMaintenance(now = new Date()) { return resumeRepairedMaintenance.call(this, now); }
     queueCheckpointRetry(checkpoint: import('../../src/shared').DailyCheckpoint, original: import('../../src/shared').MaintenanceRun, gate: { retryAfter?: string | null }, now = new Date()) { return queueCheckpointRetry.call(this, checkpoint, original, gate, now); }
