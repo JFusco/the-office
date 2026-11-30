@@ -1,6 +1,7 @@
+import { pushArguments } from './conditional-push';
 import { createHash } from 'node:crypto';
 
-type PushIdentity = { pid: number; cwd: string; head: string; branch: string };
+type PushIdentity = { pid: number; cwd: string; head: string; branch: string; expectedOld?: string };
 type Event = Record<string, unknown>;
 type TraceRow = { event: Event; index: number };
 type Invocation = { sid: string; start: TraceRow; command: TraceRow; end: TraceRow };
@@ -104,8 +105,8 @@ export function prePushRejection(trace: string, expected: PushIdentity, retireme
     if (!sid.endsWith(`-P${expected.pid.toString(16).padStart(8, '0')}`)) throw new Error('Native push PID changed');
     const root = events.filter(event => event.sid === sid);
     const argv = start.argv;
-    if (!Array.isArray(argv) || argv.length !== 4 || typeof argv[0] !== 'string' || argv[0].split('/').at(-1) !== 'git' ||
-        argv[1] !== 'push' || argv[2] !== 'origin' || argv[3] !== `${expected.head}:refs/heads/${expected.branch}`)
+    const args = pushArguments(expected.head,expected.branch,expected.expectedOld);
+    if (!exactCommand(argv,'git',args))
         throw new Error('Native Git command differs from the single recorded push');
     if (one(root, 'cmd_name').name !== 'push' || one(root, 'def_repo').worktree !== expected.cwd)
         throw new Error('Native push repository changed');

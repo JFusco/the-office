@@ -1,3 +1,4 @@
+import { hasForwardReceipt } from '../../publication/conditional-push';
 import { EffectUncertainError } from '../../../store/effects';
 import { isDeepStrictEqual } from 'node:util';
 import type { Store } from '../../../store/store';
@@ -18,7 +19,7 @@ export function recordedRecoveryPush(store: Store, job: TicketJob) {
         !effect?.dispatchedAt || !['dispatching','uncertain','verified'].includes(effect.status) ||
         effect.operation !== 'git-push' || effect.work.kind !== 'delivery' || effect.work.projectId !== store.project.id ||
         effect.work.id !== job.id || effect.attemptId !== job.id || effect.target !== binding.repository + ':' + binding.branch ||
-        !isDeepStrictEqual(effect.payload, { head: binding.input.head, branch: binding.branch }))
+        !isDeepStrictEqual(effect.payload, { head: binding.input.head, branch: binding.branch, ...(job.publishedTargets?.length ? {expectedOld:binding.input.published} : {}) }))
         throw new Error('The registered push has no matching dispatch; preserve the original intent');
     return effect;
 }
@@ -27,6 +28,8 @@ export async function settleRecoveryPush(store: Store, job: TicketJob, execute: 
     const effect = recordedRecoveryPush(store, job);
     if (!effect) throw new Error('The admitted recovery has no dispatched push');
     const expected = job.unsentDraftRecovery!.input.head;
+    if (job.publishedTargets?.length && !hasForwardReceipt(store,job,expected,job.unsentDraftRecovery!.input.published))
+        throw new EffectUncertainError(effect.id,'The native conditional push has no correlated forward-update receipt');
     if (effect.status !== 'verified') {
         try {
             const verified = await reconcileGitHubWrite(store, effect.id, async () => {
