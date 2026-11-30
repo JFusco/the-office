@@ -32,10 +32,25 @@ function activity(row: NativeRow, inventory: Inventory): LiveSession['status'] |
     return unavailable();
 }
 
-function uniqueId(value: unknown, seen: Set<string>) {
-    if (typeof value !== 'string' || !/^[a-z0-9-]+$/i.test(value) || seen.has(value.toLowerCase())) return unavailable();
-    seen.add(value.toLowerCase());
+function nativeId(value: unknown) {
+    if (typeof value !== 'string' || !/^[a-z0-9-]+$/i.test(value)) return unavailable();
     return value;
+}
+
+function legacyClient(row: NativeRow) {
+    return row.kind == null && row.state == null && row.pid == null && row.id == null &&
+        row.startedAt == null && row.waitingFor == null;
+}
+
+function sessionId(row: NativeRow, seen: Map<string, NativeRow | null>) {
+    const id = nativeId(row.sessionId), key = id.toLowerCase(), prior = seen.get(key);
+    if (prior === undefined) seen.set(key, row);
+    // Older clients can report one session twice. The bridge gives its active context precedence.
+    else if (prior && legacyClient(prior) && legacyClient(row) && prior.sessionId === id &&
+        prior.cwd === row.cwd && prior.name === row.name && (prior.status === 'idle') !== (row.status === 'idle')) {
+        seen.set(key, null);
+    } else return unavailable();
+    return id;
 }
 
 /** Parse one native result atomically. The existing combined-list reader can also read historical completions. */
@@ -44,12 +59,16 @@ export function claudeSessions(raw: string, inventory: Inventory = 'combined'): 
     try { data = JSON.parse(raw); }
     catch { throw new Error('Claude session inventory is invalid'); }
     if (!Array.isArray(data)) throw new Error('Claude session inventory is invalid');
-    const sessions: LiveSession[] = [], ids = new Set<string>(), backgroundIds = new Set<string>();
+    const sessions: LiveSession[] = [], ids = new Map<string, NativeRow | null>(), backgroundIds = new Set<string>();
     const livePids = new Set<number>();
     for (const row of data) {
         if (!row || typeof row !== 'object' || Array.isArray(row)) return unavailable();
-        const id = row.sessionId == null ? undefined : uniqueId(row.sessionId, ids);
-        if (row.id != null) uniqueId(row.id, backgroundIds);
+        const id = row.sessionId == null ? undefined : sessionId(row, ids);
+        if (row.id != null) {
+            const key = nativeId(row.id).toLowerCase();
+            if (backgroundIds.has(key)) return unavailable();
+            backgroundIds.add(key);
+        }
         const status = activity(row, inventory);
         if (!status) {
             if (!id && !(row.kind === 'background' && row.id)) return unavailable();

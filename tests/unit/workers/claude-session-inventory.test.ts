@@ -55,6 +55,19 @@ describe('native Claude session metadata', () => {
             expect(() => claudeSessions(JSON.stringify(rows))).toThrow(/unavailable/);
         expect(() => claudeSessions('native-private-value')).toThrow(/^Claude session inventory is invalid$/);
     });
+    it('permits one compatible legacy active/idle pair in either order', () => {
+        const idle = { sessionId: 'legacy', cwd: '/project', status: 'idle' };
+        const working = { ...idle, status: 'working' };
+        expect(active(idle, working).map(s => s.status)).toEqual(['idle', 'active']);
+        expect(active(working, idle).map(s => s.status)).toEqual(['active', 'idle']);
+        for (const other of [idle, { ...working, cwd: '/different' }, { ...working, name: 'other' },
+            { ...working, sessionId: 'LEGACY' }, { ...working, pid: 14 }, { ...working, kind: 'interactive' }]) {
+            expect(() => active(idle, other)).toThrow(/unavailable/);
+            expect(() => active(other, idle)).toThrow(/unavailable/);
+        }
+        expect(() => active(working, working)).toThrow(/unavailable/);
+        expect(() => active(working, idle, idle)).toThrow(/unavailable/);
+    });
 });
 
 it('requests only the native active list, preserving the startup and per-read ownership gates', async () => {

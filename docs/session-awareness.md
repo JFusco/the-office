@@ -94,6 +94,8 @@ Office reads Claude’s live interactive and background session metadata with
 for input can retain that ownership after its process exits. A completed turn
 with a live idle process remains idle. Incomplete identities, conflicting rows
 or an unrecognized activity leave the Claude source unavailable for that read.
+Older clients can report the same session as both active and idle. When their
+session ID, directory and title agree, the bridge preserves the active context.
 [Claude Code session metadata](https://code.claude.com/docs/en/agent-view#list-sessions-as-json)
 
 Codex rollouts and Claude transcripts are read the same way, on one worker thread
