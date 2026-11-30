@@ -36,9 +36,6 @@ export function AgentDesk({
   const present = useIsPresent(),
     pmName = names.pm;
   const lessons = lessonsView(snapshot.knowledge, snapshot.officeKnowledge);
-  const awaiting =
-    lessons.officeProposals.length +
-    lessons.agentsSuggestions.filter((item) => item.repositoryInstruction?.status === 'proposed').length;
   return agent ? (
     <>
       <div
@@ -99,7 +96,7 @@ export function AgentDesk({
             <Conversation snapshot={snapshot} names={names} sendMessage={sendMessage} role="knowledge" />
           </DrawerTopic>
           <DrawerRow title="Open Harper’s knowledge" onOpen={() => onOpenBrain?.()} />
-          <DrawerTopic title="Lessons" detail={awaiting ? awaiting + ' to review' : lessons.active.length || undefined}>
+          <DrawerTopic title="Lessons" detail={lessons.reviewCount ? <Tag tone="waiting">{lessons.reviewCount} to review</Tag> : lessons.active.length || undefined}>
             <LessonsPanel snapshot={snapshot} refresh={refresh} titled={false} />
           </DrawerTopic>
         </>

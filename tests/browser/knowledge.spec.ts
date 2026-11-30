@@ -13,7 +13,7 @@ test('Harper opens from the dock, retires a lesson with focus kept, and saves th
   } });
   await page.goto('/');
   await page.getByLabel('Office project').selectOption('brain');
-  await page.getByRole('button', { name: 'Visit Harper, 2 lessons, knowledge engineer' }).click();
+  await page.getByRole('button', { name: 'Visit Harper, 2 active lessons, knowledge engineer' }).click();
   const drawer = page.getByRole('complementary', { name: 'Knowledge engineer' });
   await page.getByRole('button',{name:/^Lessons/}).click();
   await page.getByRole('button',{name:/^Active lessons/}).click();
@@ -25,14 +25,14 @@ test('Harper opens from the dock, retires a lesson with focus kept, and saves th
   await page.getByRole('button',{name:/^Back to /}).click();
   await page.getByRole('button',{name:/^Retrospectives/}).click();
   await expect(drawer.getByText('Retired lessons (1)')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Visit Harper, 1 lesson, knowledge engineer' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Visit Harper, 1 active lesson, knowledge engineer' })).toBeVisible();
   await drawer.getByText('Retired lessons (1)').click();
   await expect(drawer.getByText('retired by you')).toBeVisible();
   await drawer.getByRole('button', { name: 'Reactivate lesson: Retry the flaky link check once' }).click();
   await page.getByRole('button',{name:/^Back to /}).click();
   await page.getByRole('button',{name:/^Active lessons/}).click();
   await expect(page.locator('[data-inspector-scroll]').getByRole('heading', { name: /Active lessons/ })).toContainText('2');
-  await expect(page.getByRole('button', { name: 'Visit Harper, 2 lessons, knowledge engineer' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Visit Harper, 2 active lessons, knowledge engineer' })).toBeVisible();
 
   await page.getByRole('button',{name:/^Back to /}).click();
   await page.getByRole('button',{name:/^Lesson settings/}).click();
@@ -52,16 +52,22 @@ test('Harper works on CEC too: office proposals, AGENTS.md filing and the weekly
     agents: [...cec.agents, { id: 'knowledge', name: 'Harper', title: 'Knowledge engineer', activity: 'idle', task: 'Ready', ticket: '', sessionId: '', lastSeen: at }],
     officeKnowledge: { proposals: [proposal], lessons: [] },
     knowledge: { enabled: true, consumed: [], pending: [], retrospectives: [], officeProposals: [proposal],
-      lessons: [lesson('n1', 'Commit generated artifacts'), { ...lesson('s1', 'Use the shared fixture data'), repositoryInstruction: { status: 'proposed' } }],
+      lessons: [lesson('n1', 'Commit generated artifacts'), { ...lesson('s1', 'Use the shared fixture data'), repositoryInstruction: { status: 'proposed' } },
+        { ...lesson('h1', 'An observation with incomplete evidence'), tier: 'hypothesis' }],
       rollups: [{ id: 'rollup:2026-11-06', weekEnding: '2026-11-06', summary: 'Two runs shipped; one park waited a day.', officeProposalIds: ['p1'], at, metrics: { from: at, to: at, completed: 2, retired: 0, parked: 1, repairBudgets: 0, repairAttempts: 3, reroutes: 1, ciRepairs: 0, medianQueueMinutes: 4, medianBlockHours: 26, stillParked: 0, retrospectives: 3, lessonsAdded: 2, lessonsRetired: 0 } }] },
   } });
   await page.goto('/');
-  await page.getByRole('button', { name: /^Visit Harper, .*knowledge engineer$/ }).click();
+  const opener = page.getByRole('button', { name: 'Visit Harper, 2 to review, 2 active lessons, knowledge engineer', exact: true });
+  await expect(opener).toContainText('2 to review');
+  await opener.click();
   const drawer = page.getByRole('complementary', { name: 'Knowledge engineer' });
   await page.getByRole('button',{name:/^Conversation/}).click();
   await expect(drawer.getByRole('textbox', { name: /Message Harper/ })).toBeVisible();
   await page.getByRole('button',{name:/^Back to /}).click();
-  await page.getByRole('button',{name:/^Lessons/}).click();
+  await page.getByRole('button',{name:'Lessons 2 to review',exact:true}).click();
+  await expect(drawer.getByRole('button',{name:'Suggested changes 1 to review',exact:true})).toBeVisible();
+  await expect(drawer.getByRole('button',{name:'Shared lessons 1 to review for promotion',exact:true})).toBeVisible();
+  await expect(drawer.getByRole('button',{name:'Observations 1',exact:true})).toBeVisible();
   await page.getByRole('button',{name:/^Weekly report/}).click();
   await expect(drawer.getByRole('table', { name: /Delivery metrics/ })).toContainText('26');
   await expect(drawer.getByText('Two runs shipped; one park waited a day.')).toBeVisible();
@@ -70,6 +76,7 @@ test('Harper works on CEC too: office proposals, AGENTS.md filing and the weekly
   await page.getByRole('button',{name:/^Shared lessons/}).click();
   await drawer.getByRole('button', { name: 'Accept office-wide lesson: Run the wiki build before every review' }).click();
   await expect(drawer.getByRole('button', { name: 'Retire office-wide lesson: Run the wiki build before every review' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Visit Harper, 1 to review, 2 active lessons, knowledge engineer' })).toContainText('1 to review');
   const brain = await (await request.get('/api/office?project=brain')).json();
   expect(brain.officeKnowledge.lessons.map((l: { statement: string }) => l.statement)).toContain('Run the wiki build before every review');
 
@@ -83,7 +90,15 @@ test('Harper works on CEC too: office proposals, AGENTS.md filing and the weekly
 
   await page.getByRole('button',{name:/^Active lessons/}).click();
   await expect(drawer.getByRole('button', { name: 'Retire lesson: Commit generated artifacts' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Visit Harper, 2 lessons, knowledge engineer' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Visit Harper, 2 active lessons, knowledge engineer' })).toBeVisible();
+
+  await request.post('/__fixture/snapshot?project=brain', { data: {
+    agents: [...brain.agents.filter((agent: { id: string }) => agent.id !== 'knowledge'), { id: 'knowledge', name: 'Harper', title: 'Knowledge engineer', activity: 'idle', task: 'Ready', ticket: '', sessionId: '', lastSeen: at }],
+    knowledge: { enabled: true, consumed: [], pending: [], retrospectives: [],
+      lessons: [{ ...lesson('brain-suggestion', 'Check the approved references'), repositoryInstruction: { status: 'proposed' } }] },
+  } });
+  await page.getByLabel('Office project').selectOption('brain');
+  await expect(page.getByRole('button', { name: 'Visit Harper, 1 to review, 1 active lesson, knowledge engineer', exact: true })).toContainText('1 to review');
 });
 
 test('a GitHub AGENTS.md suggestion files with one click and links the issue', async ({ page, request }) => {
@@ -101,6 +116,9 @@ test('a GitHub AGENTS.md suggestion files with one click and links the issue', a
   await page.getByRole('button',{name:/^Suggested changes/}).click();
   await drawer.getByRole('button', { name: 'File AGENTS.md issue: Regenerate the catalog before committing' }).click();
   await expect(drawer.getByRole('link', { name: /Issue filed/ })).toHaveAttribute('href', 'https://github.com/JFusco/brain/issues/999');
+  await page.getByRole('button',{name:'Back to Lessons',exact:true}).click();
+  await expect(drawer.getByRole('button',{name:'Suggested changes 0 to review',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Visit Harper, 1 active lesson, knowledge engineer',exact:true})).toBeVisible();
 });
 
 test('merge posts can go to a Slack channel and tag people by member ID', async ({ page, request }) => {

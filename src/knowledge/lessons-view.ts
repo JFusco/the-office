@@ -7,6 +7,8 @@ export interface LessonsView {
     hypotheses: Lesson[];
     retired: Lesson[];
     agentsSuggestions: Lesson[];
+    projectSuggestionsToReview: number;
+    reviewCount: number;
     officeProposals: OfficeProposal[];
     officeLessons: Lesson[];
     rollups: WeeklyRollup[];
@@ -19,13 +21,24 @@ const newest = <T extends { id: string }>(at: (item: T) => string) => (a: T, b: 
 /** Display grouping for the Lessons panel. Pure; ordering matches the prompt's newest-first selection. */
 export function lessonsView(knowledge: KnowledgeState | undefined, office?: OfficeKnowledge): LessonsView {
     const lessons = knowledge?.lessons || [];
+    const byCreated = newest<Lesson>(lesson => lesson.createdAt);
+    const agentsSuggestions = lessons
+        .filter(lesson => lesson.status !== 'retired' && lesson.repositoryInstruction && lesson.repositoryInstruction.status !== 'declined')
+        .sort((a, b) => {
+            const pendingFirst = Number(b.repositoryInstruction?.status === 'proposed') - Number(a.repositoryInstruction?.status === 'proposed');
+            return pendingFirst || byCreated(a, b);
+        });
+    const projectSuggestionsToReview = agentsSuggestions.filter(lesson => lesson.repositoryInstruction?.status === 'proposed').length;
+    const officeProposals = (office?.proposals || []).filter(proposal => proposal.status === 'proposed').sort(newest(proposal => proposal.createdAt));
     return {
         enabled: knowledge?.enabled ?? false,
-        active: lessons.filter(lesson => lesson.status === 'active' && lesson.tier !== 'hypothesis').sort(newest(lesson => lesson.createdAt)),
+        active: lessons.filter(lesson => lesson.status === 'active' && lesson.tier !== 'hypothesis').sort(byCreated),
         hypotheses: lessons.filter(lesson => lesson.status === 'active' && lesson.tier === 'hypothesis').sort(newest(lesson => lesson.updatedAt)),
         retired: lessons.filter(lesson => lesson.status === 'retired').sort(newest(lesson => lesson.retiredAt || lesson.updatedAt)),
-        agentsSuggestions: lessons.filter(lesson => lesson.status !== 'retired' && lesson.repositoryInstruction && lesson.repositoryInstruction.status !== 'declined').sort(newest(lesson => lesson.createdAt)),
-        officeProposals: (office?.proposals || []).filter(proposal => proposal.status === 'proposed').sort(newest(proposal => proposal.createdAt)),
+        agentsSuggestions,
+        projectSuggestionsToReview,
+        reviewCount: projectSuggestionsToReview + officeProposals.length,
+        officeProposals,
         officeLessons: (office?.lessons || knowledge?.officeLessons || []).filter(lesson => lesson.status === 'active').sort(newest(lesson => lesson.createdAt)),
         rollups: (knowledge?.rollups || []).slice().sort(newest(rollup => rollup.weekEnding)).slice(0, 4),
         rollupError: knowledge?.rollupRetry?.lastError || '',
