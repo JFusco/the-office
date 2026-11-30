@@ -772,7 +772,7 @@ without hidden comments, markup, credentials or live mentions.
 It parks only while the decision holds: the saved review step and result, the human inputs that review
 read, and the same open, unmerged pull request with the head, branch, title and body it read. It parks
 only when a card can resume it (`server/delivery/parking/card-resume-route.ts`): the open issue assigned
-to the account the assignment poll reads, pickup turned on with a Ready, In progress or In review lane,
+to at least one of the people recorded at admission, pickup turned on with a Ready, In progress or In review lane,
 one lane by the pickup name, one Block lane, one In review lane and one issue card. When a route is
 missing at the start, nothing is written and the job stops with the edit and `review-pr`, naming first
 anything a fresh review also needs, such as the issue card or a single In review lane.

@@ -7,7 +7,7 @@ import { cardStatus, projectCards, projectGraphql, setCardStatus, statusField, t
 import { readRepo } from './qualify';
 import type { DependabotAlert } from './alerts';
 import type { Store } from '../../../store/store';
-import { discoveredAuthor, issueCreationAuthor, OPERATOR_LOGIN } from '../../../github/identity/office-authors';
+import { discoveredAuthor, issueCreationAuthor, savedAuthor, OPERATOR_LOGIN } from '../../../github/identity/office-authors';
 
 export interface AlertIssue { number: number; nodeId: string; url: string; open: boolean }
 type Guard = () => void | Promise<void>;
@@ -44,7 +44,9 @@ export async function findAlertIssue(store: Store, execute: Execute, alert: numb
     const own = (i: any) => {
         if (!marked(i) || i.html_url !== `https://github.com/${store.project.repository}/issues/${i.number}`) return false;
         const login = i.user?.login;
-        const pinned = i.number === known ? author : issueCreationAuthor(store, i.number, issueTarget(store, alert));
+        const attempted = creating && store.getEffect(creating);
+        if (attempted && attempted.dispatchedAt && savedAuthor(attempted) !== login) return false;
+        const pinned = attempted && attempted.dispatchedAt ? savedAuthor(attempted) : i.number === known ? author : issueCreationAuthor(store, i.number, issueTarget(store, alert));
         const standing = pinned === undefined ? discoveredAuthor(store, 'github-issue-create', login, i.created_at) : login === pinned ? 'office' : 'foreign';
         if (standing === 'ambiguous') throw new Error(`Issue #${i.number} for Dependabot alert #${alert} was written by the operator after the App cutover; reconcile it`);
         if (standing === 'office' && login !== OPERATOR_LOGIN && !separateCreate(store, i, issueTarget(store, alert), creating) && !i.assignees?.some((a: any) => a.login === HISTORICAL_ASSIGNEE))

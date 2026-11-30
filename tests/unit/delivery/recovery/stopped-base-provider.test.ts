@@ -1,8 +1,10 @@
-import { expect, test, vi } from 'vitest';
+import { cleanupFakes, fakeGitHub } from '../support/fake-github';
+import { afterEach, expect, test, vi } from 'vitest';
 import type { GitHubDelivery } from '../../../../server/delivery/pipeline/github-delivery';
 import { readStoppedBaseProviderContext } from '../../../../server/delivery/recovery/stopped-base-provider';
 import type { TicketJob } from '../../../../src/shared';
 
+afterEach(cleanupFakes);
 const repo = 'JFusco/cms-field-vocabulary', prUrl = `https://github.com/${repo}/pull/156`;
 const head = '9'.repeat(40), base = 'b'.repeat(40), original = 'a'.repeat(40);
 const user = { login: 'pin-courier[bot]', id: 351979519 };
@@ -29,9 +31,11 @@ function fixture() {
         throw new Error(`Unexpected fixture path ${path}`);
     });
     let observed = 0;
+    const { store } = fakeGitHub(159);
+    store.state.coordination!.jobs = [job];
+    store.clock = { ...store.clock, now: () => new Date(1794348000000 + ++observed) };
     const delivery = {
-        store: { project: { id: 'cms-field-vocabulary', provider: 'github', repository: repo, repo: '/fixture', target: 'main' },
-            clock: { now: () => new Date(1794348000000 + ++observed) } },
+        store,
         engine: { github: { board: async () => ({ items: [card] }) } },
         api: get, verifyPR: vi.fn(async () => structuredClone(pr)),
         readinessPolicy: async () => ({ repository: repo, head, branch: 'main', observedAt: String(++observed), branchProtected: false, rulesets: [], protectionDetailRequired: false }),

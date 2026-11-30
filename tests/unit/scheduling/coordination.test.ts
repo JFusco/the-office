@@ -230,9 +230,19 @@ test('per-project rules persist, disabled rules only report, blocked reviews nev
     expect(() => a.c.requestWork('GH-255')).toThrow('Read back');
     expect(() => a.c.configurePickup({ enabled: true, status: ' ' })).toThrow();
 });
+function manualLinkedPR(number: number, open: boolean) {
+    const repository = 'JFusco/brain', url = `https://github.com/${repository}/pull/${number}`;
+    return { number, state: open ? 'open' : 'closed', head: { sha: 'a'.repeat(40) }, html_url: url, base: { ref: 'main', repo: { full_name: repository } } };
+}
+function manualNativePage(opts?: { input?: string }) {
+    const { pr } = JSON.parse(opts!.input!).variables, repository = 'JFusco/brain';
+    return { data: { repository: { nameWithOwner: repository, pullRequest: { number: pr, url: `https://github.com/${repository}/pull/${pr}`,
+        closingIssuesReferences: { nodes: [{ number: 255, url: `https://github.com/${repository}/issues/255` }], pageInfo: { hasNextPage: false } } } } } };
+}
+
 test('existing PR routes to read-only Lead review even when session ownership is uncertain', async () => {
     const { c, engine } = setup();
-    (c as any).execute = async (_bin: string, args: string[]) => JSON.stringify(args[0] === 'pr' ? { closingIssuesReferences: [{ url: 'https://github.com/JFusco/brain/issues/255' }] } : { state: 'open', head: { sha: 'a'.repeat(40) }, html_url: 'https://github.com/JFusco/brain/pull/400', base: { ref: 'main', repo: { full_name: 'JFusco/brain' } } });
+    (c as any).execute = async (_bin: string, args: string[], options: any) => JSON.stringify(args[1] === 'graphql' ? manualNativePage(options) : manualLinkedPR(400, true));
     c.readAssignments = async () => [issue()];
     await c.poll();
     engine.agents.run = async () => ({ outcome: 'owned', ownershipChecked: false, owner: 'Unknown active session', summary: 'Existing PR', existingWork: { projectId: 'brain', kind: 'pr', id: '400', evidence: 'Synthetic current PR' }, prerequisites: null, evidence: ['https://github.com/JFusco/brain/pull/400'] } as any);
@@ -272,7 +282,7 @@ test('a PR lookup failure blocks the handoff instead of guessing that implementa
 });
 test('a historical PR before a current linked PR still routes the current delivery', async () => {
     const { c, engine } = setup();
-    (c as any).execute = async (_bin: string, args: string[]) => JSON.stringify(args[0] === 'pr' ? { closingIssuesReferences: [{ url: 'https://github.com/JFusco/brain/issues/255' }] } : { state: args[1].endsWith('/272') ? 'closed' : 'open', head: { sha: 'a'.repeat(40) }, html_url: `https://github.com/JFusco/brain/pull/${args[1].split('/').at(-1)}`, base: { ref: 'main', repo: { full_name: 'JFusco/brain' } } });
+    (c as any).execute = async (_bin: string, args: string[], options: any) => JSON.stringify(args[1] === 'graphql' ? manualNativePage(options) : manualLinkedPR(Number(args[1].split('/').at(-1)), !args[1].endsWith('/272')));
     c.readAssignments = async () => [issue()];
     await c.poll();
     engine.agents.run = async () => ({ outcome: 'owned', ownershipChecked: true, owner: '', summary: 'Existing delivery', existingWork: { projectId: 'brain', kind: 'pr', id: '400', evidence: 'Synthetic current PR' }, prerequisites: null, evidence: ['Historical https://github.com/JFusco/brain/pull/272; current https://github.com/JFusco/brain/pull/400'] } as any);

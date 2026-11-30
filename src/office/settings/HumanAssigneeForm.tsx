@@ -19,7 +19,7 @@ export function HumanAssigneeForm({ snapshot, refresh }: ProjectFormProps) {
     void load().catch(e => { if (!controller.signal.aborted) setReadError(String(e)); });
     return () => controller.abort();
   }, [projectId]);
-  return <form className="grid gap-3" onSubmit={e => { e.preventDefault(); void save('configure-human-assignee', { assignee: value }); }}>
+  return <form className="grid gap-3" onSubmit={e => { e.preventDefault(); void save('configure-human-assignee', { assignee: value }, result => (result as { selected?: string } | null)?.selected === value); }}>
     <label className={fieldLabel}>Default human assignee<select className={inputField} value={value} onChange={e => setValue(e.target.value)} disabled={disabled || !users.length}>
       {!users.includes(value) && <option value={value} disabled>{value ? value + ' (unavailable)' : 'Select a user'}</option>}
       {users.map(login => <option key={login} value={login}>{login}</option>)}

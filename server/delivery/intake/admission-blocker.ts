@@ -12,7 +12,7 @@ export function admissionBlocker(context: IntakeContext, input: IntakeRequest, n
     if (disposition.kind !== 'proceed') return { status: 'held', detail: disposition.reason, owner: '', assessmentHold: disposition };
     const gate = featureGate(store, input.key);
     if (!gate.allowed) return { status: 'held', detail: gate.reason, owner: '' };
-    const held = holdReason(store.project, input.key);
+    const held = holdReason(store.project, input.key) || (linkedPR ? holdReason(store.project, `GH-${linkedPR}`) : undefined);
     if (held)
         return { status: 'held', detail: held, owner: '' };
     const job = state.jobs?.find(candidate => candidate.key === input.key && candidate.status !== 'cancelled');

@@ -8,6 +8,15 @@ import { savedState } from '../../store/saved-state-fixture';
 import type { TicketJob } from '../../../../src/shared';
 afterEach(cleanupFakes);
 
+test.each([[['carol'], false], [['bob'], true]] as const)('writer restart uses the live intersection with admitted owners (%j)', async (owners, restarts) => {
+    const x = stopped();
+    x.job.admittedAssignees = ['alice','bob'];
+    x.f.state.issue.assignees = owners.map(login => ({ login }));
+    await restartStoppedWriters(x.f.delivery);
+    expect(x.job.status === 'queued').toBe(restarts);
+    if (!restarts) { expect(x.writes).toHaveLength(0); expect(x.job.writerRestarts ?? []).toHaveLength(0); }
+});
+
 const PARTIAL = 'e'.repeat(40);
 /** An interrupted update-base run on a published PR; the worktree holds one unaccepted commit. */
 function stopped() {

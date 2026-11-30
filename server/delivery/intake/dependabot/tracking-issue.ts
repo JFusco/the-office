@@ -8,7 +8,7 @@ import { cardStatus, projectCards, projectGraphql, setCardStatus, statusField, t
 import { readRepo, type DependabotPR } from './qualify';
 import type { Store } from '../../../store/store';
 import { centralCompanionHandoff, centralCompanionIssue } from '../dependency-bots/companion-issue';
-import { discoveredAuthor, issueCreationAuthor, OPERATOR_LOGIN } from '../../../github/identity/office-authors';
+import { discoveredAuthor, issueCreationAuthor, savedAuthor, OPERATOR_LOGIN } from '../../../github/identity/office-authors';
 
 export interface TrackingIssue { number: number; nodeId: string; url: string }
 
@@ -37,6 +37,8 @@ export async function findTrackingIssue(store: Store, execute: Execute, pr: numb
         const marker = !i.pull_request && String(i.body || '').split(/\r?\n/).some((line: string) => line.trim() === trackingMarker(pr, bot)) &&
             i.html_url === `https://github.com/${store.project.repository}/issues/${i.number}`;
         if (!marker) return central && centralCompanionIssue(i, store.project.repository, pr);
+        const attempted = creating && store.getEffect(creating);
+        if (attempted && attempted.dispatchedAt && savedAuthor(attempted) !== login) return false;
         const separated = separateCreate(store, i, issueTarget(store, pr, bot), creating);
         const original = store.getEffect<{ assignees: string[] }>(assignmentIntent(store, i.number));
         const recorded = store.state.coordination?.jobs?.find(job => job.key === `GH-${i.number}` && job.pr === pr && job.status !== 'cancelled')?.admittedAssignees;

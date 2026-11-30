@@ -40,7 +40,7 @@ export class GitHubIssuePublisher implements FeaturePublisher {
         if (!repository.permissions?.push) throw new FeatureError('unsupported', 'GitHub publication permission is unavailable');
         for (const item of manifest.items) {
             const content = item.operations.find(o => ['create', 'update'].includes(o.kind));
-            if (!content || !Content.parse(content.payload).body.includes(this.provenance.marker(item.id))) throw new FeatureError('invalid-content', 'Ticket content needs its displayed stable provenance marker');
+            if (!content || !Content.parse(content.payload).body.split(/\r?\n/).some(line => line.trim() === this.provenance.marker(item.id))) throw new FeatureError('invalid-content', 'Ticket content needs its displayed stable provenance marker');
             const original = item.operations.find(o => o.kind === 'update')?.expected;
             const proposed = Content.parse(content.payload);
             if (original && ((original.labels as string[] || []).some(label => !proposed.labels.includes(label)))) throw new FeatureError('invalid-content', 'Preserve unrelated existing issue labels');
@@ -93,7 +93,7 @@ export class GitHubIssuePublisher implements FeaturePublisher {
         const includes = (actual: string[], expected: string[]) => expected.every(owner => actual.some(login => login.toLowerCase() === owner.toLowerCase()));
         if (op.kind === 'create' || op.kind === 'update') {
             const expected = Content.parse(op.payload), actual = this.content(issue);
-            const matches = actual.title === expected.title && actual.body === expected.body && same(actual.labels, [...expected.labels].sort()) && (additive ? includes(actual.assignees, expected.assignees) : same(actual.assignees, [...expected.assignees].sort()));
+            const matches = actual.title === expected.title && actual.body === expected.body && same(actual.labels, [...expected.labels].sort()) && (additive || same(actual.assignees, [...expected.assignees].sort()));
             if (matches) receipt.requirementPostimage = {target: this.store.project.repository + '#' + number(receipt.key), content: {summary: issue.title, description: issue.body || '', labels: actual.labels}};
             return matches;
         }
@@ -109,7 +109,7 @@ export class GitHubIssuePublisher implements FeaturePublisher {
         const assignment = item.operations.find(o => o.kind === 'assign')!;
         const finalContent = { ...content, payload: { ...content.payload, ...assignment.payload } };
         const board = item.operations.filter(o => o.kind === 'board').at(-1);
-        return await this.verify(receipt, finalContent) && (!board || await this.verify(receipt, board));
+        return await this.verify(receipt, finalContent) && await this.verify(receipt, assignment) && (!board || await this.verify(receipt, board));
     }
     async readBack(intent: Readonly<EffectIntent>) {
         const payload = intent.payload as { operation: FeatureOperation; key: string; marker: string };

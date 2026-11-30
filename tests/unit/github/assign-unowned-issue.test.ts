@@ -27,6 +27,17 @@ test('an existing human needs no write and an empty issue gets the human selecte
     expect(await x.assign()).toEqual(['new-owner']);
     expect(x.sends()).toBe(1);
 });
+test.each(['prepared','uncertain'] as const)('a retained %s publisher intent prevents another claim or pickup', async status => {
+    const x = fixture(), id = 'feature:older-assignment';
+    x.f.store.putEffect({ id, work: { projectId: x.f.store.project.id, kind: 'feature', id: 'feature' }, attemptId: 'one',
+        operation: 'feature-assign', target: x.f.store.project.repository, authorization: 'old-preview',
+        payload: { key: 'GH-5', operation: { kind: 'assign', payload: { assignees: ['older'] } } }, expectedState: {}, status,
+        createdAt: '', dispatchedAt: status === 'uncertain' ? 'sent' : '', verifiedAt: '', receipt: null, error: '', elapsedMs: null });
+    x.setOwners(['seen']);
+    await expect(x.assign()).rejects.toThrow('awaits reconciliation');
+    expect(x.sends()).toBe(0);
+});
+
 test('a prepared assignment is rejected unsent when a human has already taken the issue', async () => {
     const x = fixture();
     const id = assignmentIntent(x.f.store, 5);

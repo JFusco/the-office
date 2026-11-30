@@ -47,7 +47,7 @@ export async function closeNativeRefresh(store: Store, engine: Engine, key: stri
         if (store.state.paused || gate.active || gate.completed?.id !== nativeRunId || gate.completed.reportSha256 !== packet.reportSha256)
             throw new Error('Native completion changed before closeout effect');
         const current = await operations.issue(number);
-        if (fingerprint(issueFacts(current)) !== expectedIssue || !matchingOwner(store.state.coordination?.jobs?.find(job => job.key === `GH-${current.number}` && job.status !== 'cancelled'), current.assignees))
+        if (fingerprint(issueFacts(current)) !== expectedIssue || !matchingOwner(store.state.coordination?.requests?.find(row => row.id === requestId && row.key === key && row.head === nativeRunId && row.action === 'reconcile-native-refresh'), current.assignees))
             throw new Error('Issue scope or assignment changed during acceptance');
         const currentComments = (await operations.comments(number)).filter(comment => comment.id !== ownComment?.id);
         if (fingerprint(currentComments.map(comment => [comment.id, comment.body, comment.updated_at])) !== expectedComments)

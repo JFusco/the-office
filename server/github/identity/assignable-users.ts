@@ -47,5 +47,7 @@ export async function saveHumanAssignee(store: Store, execute: Execute, value: u
         store.state.coordination!.listener.nextCheckAt = '';
         store.emit('assignee-configured', `Default human assignee set to ${login}.`, 'pm');
     });
-    return { selected: humanDefaultAssignee(store) };
+    const saved = store.db.prepare("SELECT json_extract(body,'$.humanDefaultAssignee') AS selected FROM state_parts WHERE key='coordination'").get() as { selected?: string } | undefined;
+    if (saved?.selected !== login) throw new Error('Could not verify the saved project assignee');
+    return { selected: saved.selected };
 }

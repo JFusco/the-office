@@ -67,6 +67,29 @@ test('tracking-issue discovery lists every author on every page and checks autho
     await expect(findTrackingIssue(f.store, duplicate.execute as never, 40)).rejects.toThrow('has 2 tracking issues');
 });
 
+test.each(['tracking','alert'] as const)('an uncertain %s create cannot be settled by another recognized Office writer', async kind => {
+    f = routeFixture();
+    f.setConfig(appConfig());
+    let sends = 0;
+    const rows: ReturnType<typeof issue>[] = [];
+    const execute = async (_: string, args: string[]) => {
+        if (args.includes('POST')) {
+            sends++;
+            rows.push(issue(22, APP.botLogin, args.find(arg => arg.startsWith('body='))!.slice(5)));
+            throw new Error('Response lost during issue creation');
+        }
+        return JSON.stringify([rows]);
+    };
+    const record = { id: 'uncertain', issue: 0 };
+    const ensure = () => kind === 'tracking' ? ensureTrackingIssue(f.store, execute, record,
+        { number: 40, title: 'fixture', url: 'https://github.com/JFusco/brain/pull/40', head: '', body: '' }, () => {})
+        : ensureAlertIssue(f.store, execute, record, { number: 9, package: 'fixture' } as never, () => {});
+    await expect(ensure()).rejects.toThrow();
+    await expect(ensure()).rejects.toThrow('unverified');
+    expect(sends).toBe(1);
+    expect(f.store.getEffect(kind === 'tracking' ? 'harness:uncertain:issue:40' : 'harness:uncertain:issue')?.status).toBe('uncertain');
+});
+
 function issueCreateHistory() {
     f = routeFixture();
     f.setConfig(appConfig());

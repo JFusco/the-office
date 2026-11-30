@@ -110,7 +110,7 @@ export async function routeExisting(this: GitHubDelivery, key: string, pr: numbe
     const candidate = { key, pr } as TicketJob;
     let p;
     try {
-        p = await this.verifyPR(candidate);
+        p = await this.api(`pulls/${candidate.pr}`);
     }
     catch (error) {
         // A verified unrelated reference is not delivery ownership. Transport,
@@ -119,10 +119,9 @@ export async function routeExisting(this: GitHubDelivery, key: string, pr: numbe
             return false;
         throw error;
     }
-    if (p.state !== 'open' || p.merged_at || p.number !== pr || p.html_url !== `https://github.com/${this.store.project.repository}/pull/${pr}` || allow && !allow())
+    if (!p.head?.sha || p.base?.repo?.full_name !== this.store.project.repository || p.state !== 'open' || p.merged_at || p.number !== pr || p.html_url !== `https://github.com/${this.store.project.repository}/pull/${pr}` || allow && !allow())
         return false;
-    if (!(await closingIssues(this.store, this.execute, pr)).has(`https://github.com/${this.store.project.repository}/issues/${Number(key.slice(3))}`))
-        throw new Error('Published PR awaits a verified native closing reference');
+    if (!(await closingIssues(this.store, this.execute, pr)).has(`https://github.com/${this.store.project.repository}/issues/${Number(key.slice(3))}`)) return false;
     if (allow && !allow()) return false;
     this.enqueue(key, pr, undefined, { kind: 'linked-pr', reference: `https://github.com/${this.store.project.repository}/pull/${pr}` }, owners);
     return true;

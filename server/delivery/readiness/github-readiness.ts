@@ -1,3 +1,4 @@
+import { closingIssues } from '../intake/closing-issues';
 import { assertStoppedBaseMergeReady } from '../recovery/stopped-base-validation';
 import { automationMergePolicy } from './automation-merge';
 import { assertAutomationEffects } from './automation-effects';
@@ -56,7 +57,8 @@ export async function verifyPR(this: GitHubDelivery, job: TicketJob, requireTarg
     // GitHub does not populate closingIssuesReferences until a stacked PR targets
     // the default branch. A same-repository closing directive routes review only.
     const directive = new RegExp(`(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\\s+#${Number(job.key.slice(3))}(?![0-9])`, 'i');
-    if (!links.closingIssuesReferences?.some((i: any) => i.url === issueUrl) && !(p.base.ref !== this.store.project.target && !requireTarget && directive.test(p.body || '')))
+    if (!links.closingIssuesReferences?.some((i: any) => i.url === issueUrl) && !(p.base.ref !== this.store.project.target && !requireTarget && directive.test(p.body || '')) &&
+        !(job.admittedAssignees && !read && (await closingIssues(this.store, this.execute, job.pr)).has(issueUrl)))
         throw new Error('PR is not natively linked to this exact project issue');
     return p;
 }

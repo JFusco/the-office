@@ -1,5 +1,4 @@
-import { admissionBlocker } from '../delivery/intake/admission-blocker';
-import { pendingIssueAssignment } from '../github/pending-issue-assignment';
+import { admitQueuedReview, reviewAdmission } from '../delivery/intake/review-admission';
 import { intakeMembership } from '../cec/intake-scope';
 import { MAX_START_RETRIES, START_RETRY_MS } from '../maintenance/brain/not-started';
 import { ATTEMPT_DELAYS_MS } from '../delivery/attempts/attempt-backoff';
@@ -9,7 +8,6 @@ import { currentAssignment } from '../workers/assignment-context';
 import { handsOff } from '../delivery/harness/scope';
 import { holdAssessmentIntake } from '../features/handoff/intake-routing';
 import { closeIntakeEpisode } from '../features/handoff/intake-disposition';
-import { admit } from '../delivery/intake/admission';
 import { enqueueRequest } from './requests';
 import { validatePrerequisites, dependencyEligibility, dependencyCompletionKey, observePrerequisites } from '../delivery/pipeline/dependencies';
 import { shortSummary } from '../../src/work/work-summary';
@@ -155,7 +153,7 @@ export async function pump(this: Coordinator, selection?: string | { kind: 'deli
             const assignments = await this.readAssignments(), current = assignments.find(i => i.key === review.key);
             if (!current || current.observationOnly || !current.assignee) {
                 review.status = 'cancelled';
-                review.detail = 'No longer assigned to Joe or no longer open.';
+                review.detail = 'The issue is closed or no longer assigned for intake.';
                 return;
             }
             if (review.workRequested === 'automatic' && (!this.pickup.enabled || (current.pickupStatus ?? current.status) !== this.pickup.status)) {
@@ -176,30 +174,7 @@ export async function pump(this: Coordinator, selection?: string | { kind: 'deli
                 return;
             }
             if (handsOff(this.store)) {
-                if (review.prerequisiteError) {
-                    review.status = 'held';
-                    review.detail = review.prerequisiteError;
-                    return;
-                }
-                const delivery = new GitHubDelivery(this.store, this.engine, this.execute);
-                let linked = false;
-                await withGitHubSource('discovery', () => delivery.discover([current], undefined, async (key, pr, native) => {
-                    if (key !== current.key) return false;
-                    linked = true;
-                    if (!native || !review.workRequested || pendingIssueAssignment(this.store, Number(key.slice(3)))) return false;
-                    const input = { key, workRequested: review.workRequested, prerequisites: review.prerequisites || [], featureBinding: review.featureBinding, issue: current };
-                    if (admissionBlocker(this, input, new Date(), pr)) return false;
-                    return delivery.routeExisting(key, pr, current.assignees ?? [current.assignee],
-                        () => !pendingIssueAssignment(this.store, Number(key.slice(3))) && !review.prerequisiteError &&
-                            !admissionBlocker(this, input, new Date(), pr) && !this.store.state.paused && !this.store.state.draining);
-                }));
-                if (linked || pendingIssueAssignment(this.store, Number(current.key.slice(3)))) {
-                    review.status = this.state.jobs?.some(job => job.key === current.key && job.status !== 'cancelled') ? 'owned' : 'held';
-                    review.detail = 'Waiting for verified ownership of the issue or its linked pull request.';
-                    return;
-                }
-                const outcome = admit(this, delivery, { key: review.key, workRequested: review.workRequested, prerequisites: review.prerequisites || [], featureBinding: review.featureBinding, issue: current }, new Date());
-                Object.assign(review, review.prerequisiteError ? { status: 'held', detail: review.prerequisiteError, owner: '' } : outcome);
+                await admitQueuedReview(this, review, current);
                 return;
             }
             if (this.sessionBridge)
@@ -229,19 +204,25 @@ Joe authorized assignment investigation on 2026-10-28. You are Morgan, the sole 
             let routed = false;
             if (review.workRequested && !review.prerequisiteError && !dependency && result.existingWork?.kind === 'pr' && result.existingWork.projectId === this.store.project.id && /^\d+$/.test(result.existingWork.id)) {
                 const pr = Number(result.existingWork.id);
-                routed = await new GitHubDelivery(this.store, this.engine, this.execute).routeExisting(review.key, pr, finalAssignment?.assignees ?? [current.assignee], () => !pendingIssueAssignment(this.store, Number(review.key.slice(3))) && !holdReason(this.store.project, review.key) && !this.store.state.paused && !this.store.state.draining);
+                routed = await new GitHubDelivery(this.store, this.engine, this.execute).routeExisting(review.key, pr, finalAssignment?.assignees ?? [current.assignee], () => !!finalAssignment && !reviewAdmission(this, review, finalAssignment, pr));
                 if (routed)
                     review.prNumber = pr;
             }
             if (!routed && result.existingWork?.kind === 'native-run' && result.existingWork.projectId === this.store.project.id && this.store.project.id === 'brain') {
-                enqueueRequest(this.store, 'reconcile-native-refresh', review.key, result.existingWork.id);
+                enqueueRequest(this.store, 'reconcile-native-refresh', review.key, result.existingWork.id, 'delivery', finalAssignment?.assignees ?? [current.assignee]);
                 routed = true;
             }
             if (this.store.transaction(() => holdAssessmentIntake(this.store, review))) return;
             if (!routed && review.workRequested && result.ownershipChecked && review.status === 'ready') {
-                if (this.store.project.provider === 'github')
-                    this.store.transaction(() => { new GitHubDelivery(this.store, this.engine, this.execute).enqueue(review.key, 0, review.workRequested === 'automatic' ? this.pickup.status : undefined, undefined, finalAssignment?.assignees); closeIntakeEpisode(this.store, review.key); });
-                else {
+                if (this.store.project.provider === 'github') {
+                    const block = reviewAdmission(this, review, finalAssignment!);
+                    if (block) { Object.assign(review, block); return; }
+                    this.store.transaction(() => {
+                        new GitHubDelivery(this.store, this.engine, this.execute).enqueue(review.key, 0, review.workRequested === 'automatic' ? this.pickup.status : undefined,
+                            undefined, finalAssignment!.assignees ?? [finalAssignment!.assignee]);
+                        closeIntakeEpisode(this.store, review.key);
+                    });
+                } else {
                     const live = await this.engine.agents.readback(review.key);
                     if (live.blocker || live.existingOwner || live.existingPrId)
                         throw new Error(live.blocker || `Existing owner/PR: ${live.existingOwner || live.existingPrId}`);

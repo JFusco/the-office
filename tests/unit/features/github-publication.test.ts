@@ -4,7 +4,7 @@ import { fixture } from './test-store';
 test('GitHub read-back rejects ambiguous provenance and verifies final content independently of initial assignment',async()=>{
  const f=fixture();try{
   const body='office-feature-'+f.feature.id+'-item-one';
-  const issue={number:10,html_url:'https://github.com/JFusco/brain/issues/10',state:'open',title:'Feature',body,labels:[],assignees:[{login:'JFusco'}]};
+  const issue={number:10,html_url:'https://github.com/JFusco/brain/issues/10',state:'open',user:{login:'JFusco'},title:'Feature',body,labels:[],assignees:[{login:'JFusco'}]};
   let matches=[issue,issue];
   const run=async(_program:string,args:string[])=>JSON.stringify(args.includes('--slurp')?[matches]:issue);
   const p=new GitHubFeaturePublisher(f.store,f.feature,run);
@@ -15,6 +15,12 @@ test('GitHub read-back rejects ambiguous provenance and verifies final content i
   matches=[issue];issue.assignees=[];
   expect((await p.readBack({payload:{operation:create,key:'',marker:body}} as any)).verified).toBe(true);
   expect(await p.verifyFinal(item,{key:'GH-10',url:issue.html_url})).toBe(false);
+  issue.user.login='other';
+  expect((await p.readBack({payload:{operation:create,key:'',marker:body,additiveOwners:true}} as any)).verified).toBe(false);
+  issue.user.login='JFusco';issue.assignees=[{login:'alice'},{login:'bob'}];
+  expect((await p.readBack({payload:{operation:create,key:'',marker:body,additiveOwners:true}} as any)).verified).toBe(true);
+  expect((await p.readBack({payload:{operation:create,key:'',marker:body}} as any)).verified).toBe(false);
+  expect(await p.verify({key:'GH-10',url:issue.html_url},{id:'assign',kind:'assign',payload:{assignees:['alice']},expected:{}})).toBe(true);
  }finally{f.close();}
 });
 test('changed issue content blocks an update before dispatch',async()=>{
