@@ -124,3 +124,15 @@ test('a second opener click interrupts drawer entry and leaves it closed', async
   await expect(page.locator('[data-inspector]')).toHaveCount(0);
   await expect(mailbox).toBeFocused();
 });
+
+
+test('the Time card retains its border and padding at the top of a drill', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /^Visit Morgan,/ }).click();
+  const active = page.locator('[data-inspector-scroll]');
+  await active.getByRole('button', { name: 'Time', exact: true }).click();
+  const card = active.getByRole('region', { name: 'Time reported to Morgan', exact: true });
+  await expect(card).toHaveCSS('margin-top', '0px');
+  await expect(card).toHaveCSS('border-top-width', '1px');
+  await expect(card).toHaveCSS('padding-top', '16px');
+});

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { TelemetrySync } from '../contracts/telemetry';
 import { durationLabel } from '../timing/timing';
-import { Button, Notice, Tag, cx, mutedCopy } from '../ui';
+import { Button, Notice, Tag, cx, mutedCopy, sectionClass } from '../ui';
 import { usd } from './format';
 
 interface ScopePreview { applicable: boolean; applied: boolean; expectedSha256: string | null; rows: unknown[]; tickets: { key: string }[]; blockers: { disabled: boolean; liveWork: { ticket: string }[]; publications: string[]; manual: string[] } }
@@ -44,7 +44,7 @@ export function SyncStatus({ sync, observedAt, onChanged }: { sync: TelemetrySyn
   const decide = async (projectId: string, key: string, head: '' | 'accept-board' | 'abandon') => {
     try { await command(projectId, { action: 'reconcile-cost', key, head }); setMessage(`${key}: reconciliation queued.`); setAbandoning(''); onChanged(); } catch (e) { setMessage(String(e)); }
   };
-  return <section className="mt-6 border-t border-section-rule pt-5" aria-labelledby="telemetry-sync">
+  return <section className={sectionClass} aria-labelledby="telemetry-sync">
     <h3 id="telemetry-sync" className="text-13 font-semibold">Publication status</h3>
     <p className={mutedCopy}>Cumulative since activation, whatever date range is selected above.</p>
     {message ? <Notice tone="tour" className="mt-2" role="status">{message}</Notice> : null}
