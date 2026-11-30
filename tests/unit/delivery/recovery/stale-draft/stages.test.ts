@@ -15,8 +15,8 @@ import { harnessDraft } from '../../../../../server/delivery/publication/draft-s
 
 afterEach(() => { vi.restoreAllMocks(); cleanupFakes(); });
 
-async function setup() {
-    const f=await staleDraft();
+async function setup(sourceLane = 'review') {
+    const f=await staleDraft(sourceLane);
     await f.admit();
     await f.reconcileCard();
     const delivery=new GitHubDelivery(f.store,f.engine,f.execute);
@@ -195,4 +195,27 @@ test('a generic check log cannot satisfy the declared integrated-head commands',
         await expect(acceptRefreshStage(f.delivery,f.job,result,before)).rejects.toThrow('pnpm test');
         expect(f.job.head).toBe(f.input.head);
     },false);
+});
+
+test.each(['progress','review'])('a changed verdict during the final %s card read cannot complete the draft',async sourceLane => {
+    const f=await setup(sourceLane);
+    await f.stage();
+    await f.stage();
+    const pushId=`harness:${f.job.id}:push:${f.job.head}`;
+    let changed=false;
+    const delivery=new GitHubDelivery(f.store,f.engine,async(program,args,options)=>{
+        const out=await f.execute(program,args,options);
+        if (!changed && f.store.getEffect(pushId)?.status==='verified' &&
+            program==='gh' && args[1]==='graphql' && String(options?.input).includes('updatedAt optionId')) {
+            changed=true;
+            f.job.approach!.checks.push('pnpm run newly-required-check');
+        }
+        return out;
+    });
+    await claimedDelivery(f.store,f.job,()=>delivery.step(f.job),false);
+    expect(changed).toBe(true);
+    expect(f.store.getEffect(pushId)?.status).toBe('verified');
+    expect(f.state.cards[0].status).toBe(sourceLane);
+    expect(f.job.status).toBe('blocked');
+    expect(f.job.unsentDraftRecovery?.completedAt).toBeUndefined();
 });

@@ -3,8 +3,8 @@ import { stoppedDraft } from '../unsent-draft/fixture';
 import { admitStaleDraft } from '../../../../../server/delivery/recovery/stale-draft/admit';
 import type { Execute } from '../../../../../server/delivery/publication/original-git';
 
-export async function staleDraft() {
-    const f = await stoppedDraft(), { job } = f;
+export async function staleDraft(sourceLane = 'review') {
+    const f = await stoppedDraft(sourceLane), { job } = f;
     const last = job.steps.at(-1)!;
     job.steps.unshift(...[f.base, f.input.published].map(commit => ({ ...last, result: { ...last.result, commit } })));
     for (const head of [f.base, f.input.published]) {
