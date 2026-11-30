@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -113,7 +113,16 @@ test('one subscription refusal routes a fresh project claim through confined Cod
         const {id,stage,head,branch,worktree}=job, candidateAtStart=JSON.stringify({id,stage,head,branch,worktree});
         await claimedDelivery(second.store,job,async()=>{
             expect(second.store.claimWork({projectId:second.store.project.id,kind:'delivery',id},'competitor',stage,'delivery')).toBeNull();
-            const result=await codex.run('developer','fixture',ResultSchema,opts);
+            const checkDirectories = () => readdirSync(opts.artifactsRoot).filter(name=>name.startsWith('writer-checks-')).length;
+            const before = checkDirectories();
+            const otherRuntime = new Agents(second.store,adapter);
+            otherRuntime.quota = quota;
+            const [result] = await Promise.all([
+                codex.run('developer','fixture',ResultSchema,opts),
+                expect(otherRuntime.run('developer','duplicate',ResultSchema,opts)).rejects.toThrow(/read-back|readback|already has an execution/),
+            ]);
+            expect(checkDirectories()).toBe(before + 1);
+            expect(second.store.state.workLog!.filter(work=>!beforeWorkers.has(work.id))).toHaveLength(1);
             await acceptStageResult.call(second.delivery,{job,result,project:second.store.project,root:opts.artifactsRoot,issue:{number:82},
                 role:'developer',continuation:undefined,reviewStart:null,inputSha256:deliveryInputSha256(second.store,job.key),
                 beforeWorkers,candidateAtStart,technicalPhase:false});

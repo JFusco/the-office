@@ -118,15 +118,18 @@ export class WorkerRuntime {
         const id = crypto.randomUUID();
         const original = boundWriter(this.store,role,opts,profile.name,id,true);
         const selected = role === 'developer' && this.quota && !original
-            ? await selectQuotaAssignment(this.quota,this.store,this.execute,opts,profile.name,id) : undefined;
+            ? await selectQuotaAssignment(this.quota,this.store,this.execute,opts,profile.name) : undefined;
         if (selected && (this.active.has(role) || this.active.size >= 3)) throw new Error('Agent capacity is occupied');
-        const binding = original ?? selected?.binding, quotaWriter = !!selected?.binding;
         const guardPendingWriter = () => {
             if (role === 'developer' && registeredJob && ['github-implement','github-update-base'].includes(opts.stage ?? '') &&
                 pendingQuotaWriter(this.store,registeredJob,id))
                 throw new CommandFailure('Original quota writer needs result read-back','ownership',false);
         };
         guardPendingWriter();
+        // Open the private artifact directory only after asynchronous login selection and duplicate admission checks.
+        const binding = original ?? (selected?.hold && boundWriter(this.store,role,opts,profile.name,id,true,selected.hold));
+        if (selected?.hold && !binding) throw new QuotaWait(selected.hold,'No qualified Codex route for this assignment.');
+        const quotaWriter = !!selected?.hold;
         const claude = role === 'developer' && !binding;
         const requestedModel = binding?.route.model ?? (claude ? DEVELOPER_MODEL : null);
         const requestedEffort = binding?.route.effort ?? (claude ? DEVELOPER_EFFORT : null);

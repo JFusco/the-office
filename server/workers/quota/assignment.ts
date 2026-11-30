@@ -1,5 +1,5 @@
 import type { Store } from '../../store/store';
-import { boundWriter, type BoundWriter } from '../bound-writer';
+import type { boundWriter } from '../bound-writer';
 import { CommandFailure, type command } from '../process';
 import type { Subscription } from './account';
 import { confirmedRefusal, type QuotaObservation } from './refusal';
@@ -8,13 +8,12 @@ import { QuotaRouting, QuotaWait } from './routing';
 export interface QuotaAssignment {
     login?: Subscription;
     hold?: QuotaObservation;
-    binding?: BoundWriter;
 }
 type Options = Parameters<typeof boundWriter>[2];
 
 /** The original-job binding has already had first refusal before this ordinary developer lookup. */
 export async function selectQuotaAssignment(quota: QuotaRouting, store: Store, execute: typeof command,
-    opts: Options, profile: string, worker: string): Promise<QuotaAssignment> {
+    opts: Options, profile: string): Promise<QuotaAssignment> {
     const login = await quota.account(execute,opts.cwd!,store.clock.now());
     const hold = login && quota.observations.active(login.key,store.clock.now());
     if (!hold) return {login};
@@ -24,9 +23,7 @@ export async function selectQuotaAssignment(quota: QuotaRouting, store: Store, e
     if (opts.readOnly || opts.featureContext || opts.crossProjectRead || opts.slackSend || opts.officeQA || opts.resumeSession || opts.originalWorkId ||
         profile !== 'github-native' || !['github-implement','github-update-base'].includes(opts.stage ?? ''))
         throw new QuotaWait(hold,'No qualified Codex route for this assignment.');
-    const binding = boundWriter(store,'developer',opts,profile,worker,true,hold);
-    if (!binding) throw new QuotaWait(hold,'No qualified Codex route for this assignment.');
-    return {login,hold,binding};
+    return {login,hold};
 }
 
 export async function recheckAccount(selection: QuotaAssignment, quota: QuotaRouting, store: Store, execute: typeof command, cwd: string) {
