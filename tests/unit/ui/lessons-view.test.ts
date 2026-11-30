@@ -19,11 +19,21 @@ test('groups lessons newest first, keeps ten recent retrospectives and orders re
 test('groups AGENTS.md suggestions, office knowledge and the latest four roll-ups', () => {
     const rollup = (week: string) => ({ id: `rollup:${week}`, weekEnding: week, summary: week, officeProposalIds: [], at: week, metrics: {} as any });
     const knowledge: KnowledgeState = { enabled: true, consumed: [], pending: [], retrospectives: [],
-        lessons: [{ ...lesson('s', 'active', '2026-11-02'), repositoryInstruction: { status: 'proposed' } }, { ...lesson('d', 'active', '2026-11-03'), repositoryInstruction: { status: 'declined' } }],
+        lessons: [
+            { ...lesson('s', 'active', '2026-11-02'), repositoryInstruction: { status: 'proposed' } },
+            { ...lesson('d', 'active', '2026-11-03'), repositoryInstruction: { status: 'declined' } },
+            { ...lesson('f', 'active', '2026-11-04'), repositoryInstruction: { status: 'filed' } },
+            { ...lesson('r', 'retired', '2026-11-05'), repositoryInstruction: { status: 'proposed' } },
+            { ...lesson('h', 'active', '2026-11-06'), tier: 'hypothesis' },
+        ],
         rollups: ['2026-10-09', '2026-10-16', '2026-10-23', '2026-10-30', '2026-11-06'].map(rollup), rollupRetry: { id: 'rollup:x', attempts: 1, nextAt: '', lastError: 'overloaded' } };
     const office = { proposals: [{ id: 'p', projectId: 'brain', rollupId: 'r', kind: 'process' as const, when: 'Fixture situation', check: 'Fixture check', statement: 'Run it', detail: '', stages: ['any' as const], status: 'proposed' as const, createdAt: '2026-11-06' }, { id: 'q', projectId: 'brain', rollupId: 'r', kind: 'process' as const, when: 'Fixture situation', check: 'Fixture check', statement: 'Old', detail: '', stages: ['any' as const], status: 'declined' as const, createdAt: '2026-11-01' }], lessons: [{ ...lesson('o', 'active', '2026-11-05'), scope: 'office' as const }] };
     const view = lessonsView(knowledge, office);
-    expect(view.agentsSuggestions.map(l => l.id)).toEqual(['s']);
+    expect(view.agentsSuggestions.map(l => l.id)).toEqual(['s', 'f']);
+    expect(view.projectSuggestionsToReview).toBe(1);
+    expect(view.reviewCount).toBe(2);
+    expect(view.active.map(l => l.id)).toEqual(['f', 'd', 's']);
+    expect(view.hypotheses.map(l => l.id)).toEqual(['h']);
     expect(view.officeProposals.map(p => p.id)).toEqual(['p']);
     expect(view.officeLessons.map(l => l.id)).toEqual(['o']);
     expect(view.rollups.map(r => r.weekEnding)).toEqual(['2026-11-06', '2026-10-30', '2026-10-23', '2026-10-16']);
