@@ -118,7 +118,8 @@ export class Offices {
             store.recover(this.fenced());
             try { markCaptureStart(store); backfillClaudeCost(store); } catch (error) { store.emit('accounting-unavailable', `Saved Claude cost estimates were not imported: ${String(error).slice(0, 300)}`); } // idempotent
             const engine = new Engine(store, this.capacity, this.ctoCapacity, this.itCapacity, this.knowledgeCapacity, execute, this.githubCalls.governor), conversations = new Conversations(store, engine, root);
-            this.entries.set(project.id, { store, engine, conversations, coordinator: new Coordinator(store, engine, execute) });
+            const timings = project.provider === 'github' ? this.githubCalls.registerPollTimings(project.id, () => store.clock.now().getTime()) : undefined;
+            this.entries.set(project.id, { store, engine, conversations, coordinator: new Coordinator(store, engine, execute, timings) });
         }
         for (const entry of this.entries.values()) {
             for(const runtime of [entry.engine.agents,entry.engine.knowledgeAgents,entry.engine.itAgents,entry.engine.ctoAgents])runtime.knowledgeContext={stores:this.stores(),brain:new CommittedBrain()};

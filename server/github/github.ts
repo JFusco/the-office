@@ -21,9 +21,9 @@ export class GitHubMonitor {
   /**
    * `check` is a background caller's quota check, asked before each page; a hold it raises is rethrown, never a board
    * error. A page's stated rate-limit refusal is kept for this read's diagnostic (`./board-read-failure.ts`) and its
-   * text told once to `onGitHubRefusal`.
+   * text told once to `onGitHubRefusal`. `onFirstPage` timestamps the first admitted page at runner invocation.
    */
-  async board(check?:QuotaCheck,onGitHubRefusal?:(message:string)=>void):Promise<GitHubBoard|undefined>{
+  async board(check?:QuotaCheck,onGitHubRefusal?:(message:string)=>void,onFirstPage?:()=>void):Promise<GitHubBoard|undefined>{
     const config=this.store.project.githubProject;if(!config)return;
     const saved=this.store.state.github?.board,previous=saved?.url===config.url?saved:undefined;
     let refusal:string|undefined;
@@ -35,6 +35,7 @@ export class GitHubMonitor {
         const query=`query($owner:String!,$number:Int!,$after:String){rateLimit{cost} user(login:$owner){projectV2(number:$number){title url shortDescription readme fields(first:100){nodes{... on ProjectV2SingleSelectField{name options{name}}} pageInfo{hasNextPage}} items(first:100,after:$after){nodes{id fieldValues(first:100){nodes{... on ProjectV2ItemFieldSingleSelectValue{name field{... on ProjectV2SingleSelectField{name}}}} pageInfo{hasNextPage}} content{... on Issue{number title url state repository{nameWithOwner}}}} pageInfo{hasNextPage endCursor}}}}}`;
         const args=['api','graphql','-f',`query=${query}`,'-f',`owner=${config.owner}`,'-F',`number=${config.number}`];
         if(after)args.push('-f',`after=${after}`);
+        if(after===null)onFirstPage?.();
         const response=JSON.parse(await this.execute('gh',args,{cwd:this.store.project.repo,timeout:60000,readOnly:true,onGitHubRefusal:refused}));
         if(response.errors?.length)throw new Error(response.errors.map((e:any)=>e.message).join('; '));
         const p=response.data?.user?.projectV2;if(!p)throw new Error(`${this.store.project.name} project is unavailable`);

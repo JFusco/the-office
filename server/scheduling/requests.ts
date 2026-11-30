@@ -1,3 +1,4 @@
+import { currentAssignment } from '../workers/assignment-context';
 import { reconcileDiagnosis } from '../delivery/recovery/repair-diagnosis/reconcile-diagnosis';
 import { retireIncompleteHistory } from '../operations/retire-history';
 import { stopReason } from '../delivery/pipeline/stop-reason';
@@ -159,7 +160,7 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
                 ));
                 break;
             case 'poll':
-                deferred = await coordinator.poll();
+                deferred = await coordinator.poll(undefined, coordinator.pollTimings?.begin(request, currentAssignment()?.claim));
                 break;
             case 'check-it':
                 await checkIT?.();
