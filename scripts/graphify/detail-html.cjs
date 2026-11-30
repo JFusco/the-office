@@ -27,6 +27,7 @@ function detailHtml(html) {
     const data = JSON.stringify(entries).replaceAll('<', '\\u003c');
     html = replaceOnce(html, new RegExp(`^const ${name} = .*;$`, 'gm'), `const ${name} = ${data};`);
   }
+  html = replaceOnce(html, /^const LEGEND = .*;$/gm, '');
   html = replaceOnce(html, /^const nodesDS = new vis\.DataSet[\s\S]*?(?=^const container)/gm, `
 ${createDetailIndex.toString()}
 const detail = createDetailIndex(RAW_NODES, RAW_EDGES);
@@ -36,7 +37,7 @@ const edgesDS = new vis.DataSet();
 function renderDetail(community, focus) {
   const view = detail.view(community, focus);
   nodesDS = new vis.DataSet(view.nodes.map((node, index) => ({
-    ...node, font: { ...node.font, color: themeLabelColor },
+    ...node, font: { size: index < 10 ? 12 : node.font.size, color: themeLabelColor },
     x: 30 * Math.sqrt(index) * Math.cos(index * 2.4),
     y: 30 * Math.sqrt(index) * Math.sin(index * 2.4),
   })));
@@ -68,7 +69,7 @@ function renderDetail(community, focus) {
   html = replaceOnce(html, /<label><input type="checkbox" id="select-all-cb"[^\n]*<\/label>/g, '');
   html = replaceOnce(html, /^const hiddenCommunities = new Set\(\);[\s\S]*?(?=^<\/script>)/gm, `
 const legend = document.getElementById('legend');
-for (const community of LEGEND) {
+for (const community of detail.communities) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'legend-item';
@@ -83,7 +84,7 @@ for (const community of LEGEND) {
   };
   legend.appendChild(button);
 }
-renderDetail(LEGEND[0]?.cid ?? RAW_NODES[0]?.community);
+renderDetail(detail.communities[0]?.cid);
 `);
   html = replaceOnce(html, /<\/style>/g, `
   #legend button { width: 100%; color: var(--text); background: transparent; border: 0; text-align: left; padding-inline: 6px; }
@@ -94,9 +95,8 @@ renderDetail(LEGEND[0]?.cid ?? RAW_NODES[0]?.community);
   return html;
 }
 
-function exportDetailHtml(run) {
-  run('graphify', ['export', 'html', '--node-limit', '100000'], { stdio: 'inherit' });
+function writeDetailHtml() {
   writeFileSync(graphPath, detailHtml(readFileSync(graphPath, 'utf8')));
 }
 
-module.exports = { detailHtml, exportDetailHtml };
+module.exports = { detailHtml, writeDetailHtml };

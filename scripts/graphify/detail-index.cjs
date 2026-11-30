@@ -37,7 +37,18 @@ function createDetailIndex(nodes, edges) {
     return { nodes: Array.from(ids, id => byId.get(id)), edges: connected.concat(other).slice(0, edgeLimit) };
   }
 
-  return { byId, neighbors, view };
+  const communities = Array.from(byCommunity, ([cid, ids]) => {
+    const hub = byId.get(ids[0]);
+    const name = hub.community_name;
+    return {
+      cid,
+      label: name && name !== `Community ${cid}` ? name : hub.label,
+      color: hub.color?.background,
+      count: ids.length,
+    };
+  }).sort((a, b) => a.cid - b.cid);
+
+  return { byId, neighbors, view, communities };
 }
 
 module.exports = { createDetailIndex };

@@ -6,9 +6,9 @@ const { createDetailIndex } = require('../../../scripts/graphify/detail-index.cj
 
 it('keeps off-canvas nodes and their relationships available for inspection', () => {
     const nodes = [
-        { id: 'a', community: 1, degree: 1 },
-        { id: 'b', community: 2, degree: 2 },
-        { id: 'c', community: 2, degree: 1 },
+        { id: 'a', community: 1, degree: 1, label: 'a.ts', community_name: 'Community 1' },
+        { id: 'b', community: 2, degree: 2, label: 'b.ts', community_name: 'Workers' },
+        { id: 'c', community: 2, degree: 1, label: 'run()' },
     ];
     const edges = [{ from: 'b', to: 'a' }, { from: 'c', to: 'b' }];
     const index = createDetailIndex(nodes, edges);
@@ -17,6 +17,10 @@ it('keeps off-canvas nodes and their relationships available for inspection', ()
     expect(index.byId.get('b')).toBe(nodes[1]);
     expect([...index.neighbors.get('a')]).toEqual(['b']);
     expect(index.view(2, 'b')).toEqual({ nodes: [nodes[1], nodes[0], nodes[2]], edges });
+    expect(index.communities).toMatchObject([
+        { cid: 1, label: 'a.ts', count: 1 },
+        { cid: 2, label: 'Workers', count: 2 },
+    ]);
 });
 
 it('bounds canvas size and prioritizes edges of the inspected symbol', () => {

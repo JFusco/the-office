@@ -137,4 +137,5 @@ it('regenerates unchanged topology when Graphify leaves the verified commit unst
     expect(run.mock.calls.map(call => call[1])).toEqual([
         ['update', '.', '--force'], ['extract', '.', '--code-only', '--force'], ['cluster-only', '.', '--no-label'],
     ]);
+    for (const call of run.mock.calls) expect(call[2].env.GRAPHIFY_VIZ_NODE_LIMIT).toBe('100000');
 });

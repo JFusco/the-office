@@ -10,6 +10,7 @@ const template = String.raw`<style></style>
 <script>
 const RAW_NODES = [{"id": "file", "label": "<file>"}];
 const RAW_EDGES = [{"from": "file", "to": "symbol", "confidence": "EXTRACTED"}];
+const LEGEND = [];
 const nodesDS = new vis.DataSet(RAW_NODES);
 const container = document.getElementById('graph');
 const network = new vis.Network(container, {}, {stabilization: { iterations: 200, fit: true }});
