@@ -88,6 +88,9 @@ export function fixture(stoppedCard: boolean) {
         return e.id;
     }
     if (stoppedCard) putEffect();
+    const commentKey = stoppedCard ? 'stopped-card:' + stop + ':comment' : 'park-comment:1';
+    putEffect({ id: 'harness:' + id + ':' + commentKey, operation: 'github-issue-comment', target: issue.html_url,
+        receipt: { id: 100, url: issue.html_url + '#issuecomment-100' } });
     store!.save();
     const run = async (r: HarnessRequest) => {
         const claim = store.claimWork({ projectId: project.id, kind: 'reconciliation', id: r.id }, 'scheduler', r.action, 'delivery')!;

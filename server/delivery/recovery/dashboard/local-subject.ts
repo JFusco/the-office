@@ -33,6 +33,9 @@ export function dashboardSubject(store: Store, key: string, id: string, fenced: 
         store.state.tickets.some(row => row.key === key && row.pilot) ||
         state.jobs?.some(row => row.id !== id && !['cancelled', 'completed'].includes(row.status) && (row.worktree === job.worktree || row.branch === job.branch)))
         throw new Error('Another Office request or job owns this subject');
+    if (state.jobs?.some(row => row !== job && row.boardUpdates?.some(update => update.status !== 'verified' &&
+        job.boardUpdates?.some(original => original.item === update.item && original.field === update.field && original.project === update.project))))
+        throw new Error('Another unsettled board write owns this original field');
     const workers = dashboardWorkers(store, job);
     const claims = store.activeClaims(), current = currentAssignment()?.claim;
     if (request && (!current || current.work.kind !== 'reconciliation' || current.work.projectId !== project.id || current.work.id !== request.id ||

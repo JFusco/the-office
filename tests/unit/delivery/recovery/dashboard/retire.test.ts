@@ -110,3 +110,15 @@ it('accepts historical optional worker provenance only when the named worker and
     step.nativeResultSha256 = 'b'.repeat(64);
     await expect(inspect()).rejects.toThrow(/workers/);
 });
+
+it('leaves a missing original comment receipt and another unsettled field write visible', async () => {
+    const { f, inspect } = setup();
+    const id = 'harness:' + f.id + ':park-comment:1', original = f.store.getEffect(id)!;
+    f.store.putEffect({ ...original, receipt: null });
+    await expect(inspect()).rejects.toThrow(/comment receipt/);
+    f.store.putEffect(original);
+    f.store.state.coordination!.jobs!.push({ ...f.job, id: 'other', key: 'GH-123', status: 'interrupted', worktree: 'other', branch: 'another',
+        boardUpdates: [{ ...f.job.boardUpdates![0], status: 'uncertain' }] });
+    await expect(inspect()).rejects.toThrow(/board write/);
+    expect(f.job.status).toBe('blocked');
+});
