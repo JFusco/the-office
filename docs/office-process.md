@@ -562,9 +562,17 @@ and read-back. The same operator packet returns its original admission. A retire
 intent can reenter only after fresh evidence checks. A lost response or interruption of its registered
 dispatch routes only that original receipt to read-back. An unfinished recovery keeps its typed
 release-marker stop and records the new failure alongside it, including when an older release reads
-the store. The issue-card move into review checks its authorized field revision again in preflight. A missing or changed receipt,
-card, serving release, candidate or PR leaves the recovery stopped. These guards observe the
-provider before dispatch; the board and Git refs are separate provider resources.
+the store. The issue-card move into review checks its authorized return revision again in preflight.
+It saves the exact field revision carried by its correlated GitHub mutation response and verifies
+that revision with a separate authenticated read. After an interruption, the same draft can finish
+using that verified Effect and a fresh match on the admitted issue card, field and review option.
+It settles only the matching pending local update while the original draft claim still holds.
+If the card was already In review at the
+verified return revision, no issue-card write is needed. A missing mutation receipt, a later field
+edit, or a change to the admitted card, serving release, candidate or PR leaves the job stopped.
+Old item-and-option receipts and unread final moves stay held for read-back by a person.
+The evidence covers the mutation response and subsequent provider reads. GitHub exposes no
+immutable transaction token for this field read, and the board and Git refs are separate resources.
 
 **Returning a writer's result.** When an ordinary, unpublished implement result introduces a proven
 package change in the writer's own clean, linear, unsigned suffix of 1 to 100 commits, the developer

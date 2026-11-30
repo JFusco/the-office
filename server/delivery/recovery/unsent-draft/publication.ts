@@ -12,9 +12,10 @@ import { isDeepStrictEqual } from 'node:util';
 import type { Store } from '../../../store/store';
 import type { TicketJob } from '../../../../src/shared';
 import type { Execute } from '../../publication/original-git';
-import { assertBoundDraft } from './resume';
+import { assertBoundDraft, assertRecoveredDraftAuthority } from './resume';
 import { assertDraftFacts, assertDraftLane } from './facts';
 import { candidatePushes } from './admission';
+import { recoveredReviewLane } from './review-lane';
 
 /** The authorized push owns its original Effect from preflight through read-back, including an interruption. */
 export async function guardRecoveredPush(store: Store, job: TicketJob, execute: Execute, preflight: boolean) {
@@ -52,9 +53,9 @@ export async function inspectResumingDraft(store: Store, job: TicketJob, execute
     await assertExistingPublication(store, execute, job, root, binding.input.pr, job.branch, pr);
     const observed = pullRequestObservation(store, pr, job);
     if (observed?.tips.published !== job.head || observed.tips.target !== binding.input.snapshot) throw new Error('The recovered PR changed after the original push');
-    await assertDraftLane(store, job, execute, true);
     const live = await remoteRefs(execute, job, store.project.target);
     if (live.candidate !== job.head || live.target !== binding.input.target) throw new Error('Live refs changed after the original push');
+    await recoveredReviewLane(store, job, execute, () => assertRecoveredDraftAuthority(store, job, binding.input.head, binding));
 }
 
 /** An externally advanced PR cannot stand in for the recovery's publication receipt. */

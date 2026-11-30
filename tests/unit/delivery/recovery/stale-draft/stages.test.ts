@@ -12,11 +12,12 @@ import { freshStageResult } from './test-result';
 import { assertBoundDraft } from '../../../../../server/delivery/recovery/unsent-draft/resume';
 import { inspectResumingDraft } from '../../../../../server/delivery/recovery/unsent-draft/publication';
 import { harnessDraft } from '../../../../../server/delivery/publication/draft-stage';
+import { interruptReviewMove } from '../unsent-draft/review-lane-fixture';
 
 afterEach(() => { vi.restoreAllMocks(); cleanupFakes(); });
 
-async function setup(sourceLane = 'review') {
-    const f=await staleDraft(sourceLane);
+async function setup(sourceLane = 'review', options: { onDisk?: boolean } = {}) {
+    const f=await staleDraft(sourceLane, options);
     await f.admit();
     await f.reconcileCard();
     const delivery=new GitHubDelivery(f.store,f.engine,f.execute);
@@ -38,6 +39,24 @@ async function setup(sourceLane = 'review') {
     }
     return {...f,delivery,stage};
 }
+
+test.each([false, true])('an interrupted stale draft honors its own exact final revision (later edit: %s)', async edited => {
+    const f = await setup('progress', { onDisk: true });
+    await f.stage();
+    await f.stage();
+    f.state.cards.push({ id: 'extra-pr-card', kind: 'PullRequest', number: 192, status: 'progress' });
+    const r = await interruptReviewMove(f, f.delivery, true);
+    if (edited) f.state.cards[0].editedAt = '2026-12-01T00:00:00Z';
+    await f.admit(r.store);
+    const delivery = new GitHubDelivery(r.store, r.engine, f.execute);
+    await claimedDelivery(r.store, r.job, () => delivery.step(r.job), false);
+    expect(!!r.job.unsentDraftRecovery?.completedAt, r.job.detail).toBe(!edited);
+    expect(r.job.stage === 'draft').toBe(edited);
+    expect(r.job.boardUpdates?.find(update => update.item === r.item && update.stage === 'draft')?.status).toBe(edited ? 'pending' : 'verified');
+    expect(r.pushes()).toBe(1);
+    expect(r.writes()).toBe(1);
+    expect(f.state.cards.find(card => card.id === 'extra-pr-card')?.status).toBe('progress');
+});
 
 test('one integration and one independent exact-head review precede guarded publication',async () => {
     const f=await setup();

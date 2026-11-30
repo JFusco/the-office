@@ -13,8 +13,8 @@ import { assertExistingPublication } from '../../publication/existing-publicatio
 import { readPublication } from '../../publication/read-command';
 import { checkReleaseMarkers } from '../../publication/release-marker-check';
 
-/** The board may have gone out of and back into the original lane between Office polls. */
-export async function assertDraftLane(store: Store, job: TicketJob, execute: Execute, returned: boolean, ownId = ''): Promise<void> {
+/** The original Block or return receipt remains bound even after the admitted final issue move. */
+export function draftLaneReceipt(store: Store, job: TicketJob, returned: boolean) {
     const card = job.stoppedCard, route = card?.route;
     if (!card || !route || card.humanMoved || card.repository !== store.project.repository ||
         (returned ? card.phase !== 'released' : card.phase !== 'commented' || priorMove(store, job, card, true)))
@@ -28,9 +28,15 @@ export async function assertDraftLane(store: Store, job: TicketJob, execute: Exe
         !isDeepStrictEqual(move.payload, { project: route.project, item: route.item, field: route.field, option }) ||
         receipt?.item !== route.item || receipt.option !== option || !receipt.revision)
         throw new Error('A verified original lane receipt is required');
+    return { route, option, revision: receipt.revision };
+}
+
+/** The board may have gone out of and back into the original lane between Office polls. */
+export async function assertDraftLane(store: Store, job: TicketJob, execute: Execute, returned: boolean, ownId = ''): Promise<void> {
+    const { route, option, revision } = draftLaneReceipt(store, job, returned);
     assertFieldSettled(store, route, ownId);
     const live = await statusRevision(store, execute, route.item, route.field);
-    if (live.option !== option || live.revision !== receipt.revision) throw new Error('A person changed the stopped issue card');
+    if (live.option !== option || live.revision !== revision) throw new Error('A person changed the stopped issue card');
 }
 
 /** Verify the checkout, provider identity and original PR/issue link. */

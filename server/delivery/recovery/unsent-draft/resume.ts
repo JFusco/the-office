@@ -1,5 +1,8 @@
 import { refreshRequirements, refreshStage } from '../stale-draft/stage';
-import { assessDeliveryEligibility } from '../../harness/delivery-authority';
+import { assessDeliveryEligibility, requireDeliveryAuthority } from '../../harness/delivery-authority';
+import { assertMayMutate } from '../../harness/guards';
+import { currentAssignment } from '../../../workers/assignment-context';
+import { assertRefreshEvidence } from '../stale-draft/evidence';
 import { unsettledEffects } from '../../../operations/unsettled-effects';
 import { unsettledFor } from '../../attempts/draft-retry';
 import { recordedRecoveryPush } from './receipt';
@@ -9,6 +12,7 @@ import { releaseIdentity, type ReleaseIdentity } from '../../../office/release-i
 import { digest } from '../../../store/readback-evidence';
 import type { Store } from '../../../store/store';
 import type { TicketJob } from '../../../../src/shared';
+import type { UnsentDraftRecovery } from '../../../../src/contracts/unsent-draft';
 import type { Execute } from '../../publication/original-git';
 import { assertUnsentDraft, UnsentDraftInput, candidatePushes } from './admission';
 import { assertDraftFacts, assertDraftLane } from './facts';
@@ -34,6 +38,18 @@ export function assertBoundDraft(store: Store, job: TicketJob) {
     const release = releaseIdentity({ root: ROOT, dataRoot: DATA, loadedHash: binding.loadedHash });
     if (release.status !== 'verified' || release.commit !== input.release) throw new Error('The admitted Office release is no longer serving');
     return binding;
+}
+
+/** A settled provider read can update the original job only while its draft claim and grant stand. */
+export function assertRecoveredDraftAuthority(store: Store, job: TicketJob, head: string, expected: UnsentDraftRecovery | undefined) {
+    assertMayMutate(store, store.state.coordination?.jobs || [], job, head);
+    requireDeliveryAuthority(store, job);
+    const claim = currentAssignment()?.claim;
+    if (claim?.work.kind !== 'delivery' || claim.stage !== 'draft')
+        throw new Error('The original draft claim is required to settle its issue card');
+    const binding = assertBoundDraft(store, job);
+    if (!binding || binding !== expected) throw new Error('The admitted draft recovery changed during read-back');
+    assertRefreshEvidence(store, job, true);
 }
 
 /** Admit on the stopped original record; older schedulers cannot dispatch the new status. */
