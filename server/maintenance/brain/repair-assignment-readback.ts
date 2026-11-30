@@ -32,21 +32,27 @@ export async function readBackRepairAssignments(store: Store, engine: Engine, ex
                 ['blocked', 'interrupted'].includes(followup.status) && !candidateOwner(store.state, holdsFor(store.project), number) &&
                 binding.id === assignmentIntent(store, number) && !pendingIssueAssignment(store, number, binding.id);
         };
-        if (!current() || !issues.some(issue => issue.key === key && issue.url === url && !issue.observationOnly && issue.pickupStatus === binding.lane &&
-            issue.assignees?.some(login => login.toLowerCase() === human.toLowerCase()))) continue;
+        const observed = issues.find(issue => issue.key === key && issue.url === url && !issue.observationOnly && issue.pickupStatus === binding.lane);
+        if (!current() || !observed?.assignees?.some(login => login.toLowerCase() === human.toLowerCase())) continue;
         const effect = store.getEffect<{assignees: string[]}>(binding.id);
         if (!effect?.dispatchedAt || !['dispatching','uncertain','verified'].includes(effect.status) || effect.operation !== 'github-issue-assign' ||
             effect.work.projectId !== store.project.id || effect.work.kind !== 'issue' || effect.work.id !== String(number) || effect.target !== url ||
             effect.attemptId !== binding.id || effect.authorization !== 'office-harness' ||
             effect.payload.assignees?.length !== 1 || effect.payload.assignees[0] !== human) continue;
         try {
-            const confirmed = await reconcileGitHubWrite(store, binding.id, async () => {
+            let currentOwners: string[] | undefined;
+            const read = async () => {
                 const issue = JSON.parse(await execute('gh', ['api', `repos/${store.project.repository}/issues/${number}`], {cwd:store.project.repo,readOnly:true}));
-                const owners = issueAssignees(issue.assignees);
-                return { verified: !!owners?.some(login => login.toLowerCase() === human.toLowerCase()) && issue.number === number &&
-                    issue.html_url === url && !issue.pull_request && issue.state === 'open', receipt: {assignees:owners ?? []} };
-            });
-            if (!confirmed || !await repairInPickupLane(store, engine, number, binding.lane) || !current()) continue;
+                currentOwners = issueAssignees(issue.assignees);
+                return { verified: !!currentOwners?.some(login => login.toLowerCase() === human.toLowerCase()) && issue.number === number &&
+                    issue.html_url === url && !issue.pull_request && issue.state === 'open', receipt: {assignees:currentOwners ?? []} };
+            };
+            if (!await reconcileGitHubWrite(store, binding.id, read)) continue;
+            // A dispatch already verified before the interruption still needs today's owners for admission.
+            if (!currentOwners && !(await read()).verified) continue;
+            if (!currentOwners?.length || !await repairInPickupLane(store, engine, number, binding.lane) || !current()) continue;
+            observed.assignees = currentOwners;
+            observed.assignee = currentOwners[0];
         } catch (error) {
             if (heldBy(error)) throw error;
             const detail = `Assignment read-back for ${key} could not finish: ${String(error)}`;

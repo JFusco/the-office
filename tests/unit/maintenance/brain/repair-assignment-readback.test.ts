@@ -16,7 +16,7 @@ test('a restarted poll reads the original Brain assignment, then admits once wit
     const run: MaintenanceRun = { id:'nightly',stage:'brain-maintenance',weekly:false,status:'reconciled',
         startedAt:'',requestedAt:'',endedAt:'',error:'',steps:[],blockerFollowup:{status:'queued',detail:''} };
     f.store.state.maintenance = {runs:[run],lastDaily:'',lastWeekly:'',ledger:''};
-    let workers=0, writes=0;
+    let workers=0, writes=0, removeCoOwner=false;
     f.engine.agents.run = async () => {
         workers++;
         return {outcome:'repair-issue',issue:5,summary:'Existing repair',receipts:[
@@ -24,6 +24,10 @@ test('a restarted poll reads the original Brain assignment, then admits once wit
     };
     const execute: typeof f.execute = async (program,args,options) => {
         if (args[1]?.includes('/issues?state=open')) return JSON.stringify([[f.state.issue]]);
+        if (removeCoOwner && args[1]?.endsWith('/issues/5')) {
+            f.state.issue.assignees=[{login:'OriginalHuman'}];
+            removeCoOwner=false;
+        }
         const value=await f.execute(program,args,options);
         if (args.includes('POST') && args[1]?.endsWith('/assignees')) {
             writes++;
@@ -52,11 +56,13 @@ test('a restarted poll reads the original Brain assignment, then admits once wit
     expect(store.state.coordination!.jobs ?? []).toHaveLength(0);
     expect(saved.status).toBe('blocked');
     expect(store.getEffect(id)?.status).toBe('uncertain');
-    f.state.issue.assignees=[{login:'OriginalHuman'}];
+    f.state.issue.assignees=[{login:'OriginalHuman'},{login:'FormerCoOwner'}];
+    removeCoOwner=true;
     await coordinator.poll();
     await coordinator.poll();
     expect(coordinator.state.listener.error).toBe('');
     expect(saved.status).toBe('completed');
+    expect(removeCoOwner).toBe(false);
     expect(store.getEffect(id)).toMatchObject({status:'verified',payload:{assignees:['OriginalHuman']},receipt:{assignees:['OriginalHuman']}});
     expect(coordinator.state.jobs).toMatchObject([{key:'GH-5',admittedAssignees:['OriginalHuman']}]);
     expect([workers,writes]).toEqual([1,1]);
