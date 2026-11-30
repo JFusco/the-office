@@ -1,3 +1,4 @@
+import type { FixtureIdentity } from '../../support/marker-publication';
 import { expect, vi } from 'vitest';
 import { claimedDelivery } from '../../../../fixtures/delivery-claim';
 import { GitHubDelivery } from '../../../../../server/delivery/pipeline/github-delivery';
@@ -8,8 +9,8 @@ import { reviewedDraft } from '../stale-draft/reviewed-draft-fixture';
 import type { Execute } from '../../../../../server/delivery/publication/original-git';
 
 /** Persist the old mismatch after GitHub receives the one push. Then serve the corrective release. */
-export async function historicalStop() {
-    const f = await reviewedDraft('progress', { onDisk: true });
+export async function historicalStop(fixtureIdentity?: FixtureIdentity) {
+    const f = await reviewedDraft('progress', { onDisk: true, identity:fixtureIdentity });
     await f.stage(); await f.stage();
     const id = f.job.id, head = f.job.head;
     const stopAfterPush: Execute = async (program, args, options) => {

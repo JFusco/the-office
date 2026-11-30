@@ -1,3 +1,4 @@
+import { readArtifact } from '../../store/readback-evidence';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { command } from '../../workers/process';
@@ -22,7 +23,10 @@ function commitlintRejection(stdout: string): boolean {
 export function developerPRContent(root: string): PRContent | null {
     const path = resolve(root, 'pr.json');
     if (!existsSync(path)) return null;
-    const raw = JSON.parse(readFileSync(path, 'utf8'));
+    return parseDeveloperPR(readFileSync(path,'utf8'));
+}
+function parseDeveloperPR(text: string): PRContent {
+    const raw = JSON.parse(text);
     if (typeof raw?.title !== 'string' || typeof raw?.body !== 'string' || !raw.title.trim() || !raw.body.trim())
         throw new Error('pr.json must contain a nonblank title and body');
     return { title: raw.title.trim(), body: raw.body, source: 'developer' };
@@ -52,6 +56,15 @@ export function officePRContent(job: TicketJob, issueNumber: number, subject: st
 }
 
 export async function prContent(execute: Execute, job: TicketJob, issueNumber: number, root: string): Promise<PRContent> {
+    const proposal = job.steps.filter(s => s.stage === 'implement' && s.result.outcome === 'passed' && s.writerProposalSha256).at(-1);
+    if (proposal) {
+        if (job.id !== 'ebc1c36c-bfb0-42b5-8a47-b80b0eb3dd68' || job.key !== 'GH-34' || !proposal.workerId ||
+            !/^[a-f0-9-]{36}$/.test(proposal.workerId)) throw new Error('Original bound implementation proposal required');
+        const path = resolve(root,'writer-checks-' + proposal.workerId,'pr.json');
+        const {file,bytes} = readArtifact({dataRoot:root},path);
+        if (file.sha256 !== proposal.writerProposalSha256) throw new Error('The original writer PR proposal changed');
+        return parseDeveloperPR(bytes.toString('utf8'));
+    }
     const developer = developerPRContent(root);
     if (developer) return developer;
     const subject = (await execute('git', ['log', '-1', '--format=%s', job.head], { cwd: job.worktree, timeout: 30000, readOnly: true })).trim();

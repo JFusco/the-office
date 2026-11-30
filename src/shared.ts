@@ -358,6 +358,7 @@ export interface TicketJob {
     steps: {
         workerId?: string;
         nativeResultSha256?: string;
+        writerProposalSha256?: string;
         stage: string;
         result: StageResult;
     }[];
@@ -851,6 +852,8 @@ export interface Agent {
     observedModel?: string;
 }
 export interface WorkTime {
+    /** Digest of the exact operator-selected writer assignment. Absent on normal and historical runs. */
+    writerRouteSha256?: string;
     requestedModel?: string | null;
     requestedEffort?: string | null;
     observedModel?: string | null;

@@ -1,3 +1,7 @@
+import { boundWriter, checkBoundWriter } from './bound-writer';
+import { boundCheckFiles } from './bound-checks';
+import { boundCodexArguments, boundCodexResult } from './bound-codex';
+import { digest } from '../store/readback-evidence';
 import { assessDeliveryAuthority, requireDeliveryAuthority, resolveDeliveryWork } from '../delivery/harness/delivery-authority';
 import { taskBriefing,assertBriefingScope,type EvidenceSelection } from '../knowledge/task-briefing';
 import { assignmentLookups } from '../knowledge/lookup/assignments';
@@ -107,12 +111,17 @@ export class WorkerRuntime {
         assertWorkerLane(role, opts.stage || 'assignment', profile.readOnly, assignment);
         task += `\nCAPABILITY PROFILE: ${JSON.stringify(profile)}. Native stages retain their named required workflows. Restricted readers may not perform writes; save plans/reviews in the structured result for the harness to persist.`;
         const jsonSchema = z.toJSONSchema(schema, { target: 'draft-7' });
-        if (role !== 'developer')
+        const id = crypto.randomUUID();
+        const binding = boundWriter(this.store,role,opts,profile.name,id,true);
+        const claude = role === 'developer' && !binding;
+        const requestedModel = binding?.route.model ?? (claude ? DEVELOPER_MODEL : null);
+        const requestedEffort = binding?.route.effort ?? (claude ? DEVELOPER_EFFORT : null);
+        if (!claude)
             assertStrictOutputSchema(jsonSchema);
         const controller = new AbortController();
         this.active.set(role, controller);
         const started = this.store.clock.monotonic(), startedAt = this.store.clock.now().toISOString();
-        const id = crypto.randomUUID(), dir = resolve(this.store.dataRoot, 'sessions', id);
+        const dir = resolve(this.store.dataRoot, 'sessions', id);
         mkdirSync(dir, { recursive: true, mode: 0o700 });
         let evidence:EvidenceSelection={text:'',selected:[],snapshot:null,technicalStatus:'unavailable'};
         const identityPath = resolve(dir, 'assignment-identity.json');
@@ -120,7 +129,7 @@ export class WorkerRuntime {
         const schemaPath = resolve(dir, 'schema.json');
         writeFileSync(schemaPath, JSON.stringify(jsonSchema));
         task += `\n${handoffGuidance(resolve(dir, 'assignment.json'), schemaPath)}`;
-        const claude = role === 'developer', stream = new ClaudeStream();
+        const stream = new ClaudeStream();
         let completionSaved = false;
         const retainClaudeCompletion = () => {
             if (!claude || !stream.result || completionSaved) return;
@@ -139,11 +148,11 @@ export class WorkerRuntime {
         // Codex assigns its identity in thread.started below.
         if (claude) saveIdentity(id);
         const continuation = this.store.state.coordination?.continuations?.find(item => item.runId === opts.requestId || item.id === claim?.work.id);
-        writeFileSync(resolve(dir, 'assignment.json'), JSON.stringify({ id, work: claim?.work || { projectId: this.store.project.id, kind: 'conversation', id: opts.requestId || id }, claimId: claim?.id || null, lane: assignment?.lane || claim?.lane || null, stage: opts.stage || 'assignment', role, attempt: this.store.state.workLog?.filter(work => work.requestId === opts.requestId && work.stage === opts.stage).length || 0, expectedVersion: String(this.store.state.revision), feature: opts.featureContext || null, scope: { repository: this.store.project.repository, worktree: opts.cwd, artifacts: dir }, profile: profile.name, timing: { enqueuedAt: queueTiming?.enqueuedAt || opts.enqueuedAt || startedAt, readyAt: queueTiming?.readyAt || claim?.claimedAt || startedAt, claimedAt: queueTiming?.claimedAt || claim?.claimedAt || startedAt }, original: continuation?.original || null, parent: continuation?.repair || null }), { mode: 0o600 });
+        writeFileSync(resolve(dir, 'assignment.json'), JSON.stringify({ id, ...(binding ? {writerBinding:binding} : {}), work: claim?.work || { projectId: this.store.project.id, kind: 'conversation', id: opts.requestId || id }, claimId: claim?.id || null, lane: assignment?.lane || claim?.lane || null, stage: opts.stage || 'assignment', role, attempt: this.store.state.workLog?.filter(work => work.requestId === opts.requestId && work.stage === opts.stage).length || 0, expectedVersion: String(this.store.state.revision), feature: opts.featureContext || null, scope: { repository: this.store.project.repository, worktree: opts.cwd, artifacts: dir }, profile: profile.name, timing: { enqueuedAt: queueTiming?.enqueuedAt || opts.enqueuedAt || startedAt, readyAt: queueTiming?.readyAt || claim?.claimedAt || startedAt, claimedAt: queueTiming?.claimedAt || claim?.claimedAt || startedAt }, original: continuation?.original || null, parent: continuation?.repair || null }), { mode: 0o600 });
         const activity = workerActivity(role, opts.stage || 'assignment', this.store.project.name, opts.ticket);
-        this.store.agent(role, { activity: 'working', task: activity, ticket: opts.ticket || '', sessionId: claude ? id : '', provider: claude ? 'claude' : 'codex', model: claude ? DEVELOPER_MODEL : '', effort: claude ? DEVELOPER_EFFORT : '', observedModel: '' });
-        writeFileSync(resolve(dir, 'provider.json'), JSON.stringify({ project: this.store.project.id, repository: this.store.project.repository, provider: claude ? 'claude' : 'codex', model: claude ? DEVELOPER_MODEL : null, effort: claude ? DEVELOPER_EFFORT : null, session: claude ? id : null, role, readOnly: !!opts.readOnly }, null, 2), { mode: 0o600 });
-        this.store.beginWork({ id, effortKind: opts.effortKind, requestedModel: claude ? DEVELOPER_MODEL : null, requestedEffort: claude ? DEVELOPER_EFFORT : null, observedModel: null, observedEffort: null, originalId: continuation?.original.id || opts.originalWorkId, claimId: claim?.id, lane: assignment?.lane || claim?.lane, role, task: activity, ticket: opts.ticket || '', stage: opts.stage || 'assignment', requestId: opts.requestId || '', sessionId: claude ? id : '', provider: claude ? 'claude' : 'codex', model: claude ? DEVELOPER_MODEL : '', effort: claude ? DEVELOPER_EFFORT : '', status: 'running', startedAt, lastHeartbeatAt: startedAt, endedAt: '', elapsedMs: 0, queuedMs: claim && this.store.state.workLog?.some(work => work.claimId === claim.id) ? 0 : queueTiming?.queueMs ?? (opts.enqueuedAt ? Math.max(0, Date.parse(startedAt) - Date.parse(opts.enqueuedAt)) || 0 : 0), inputTokens: null, outputTokens: null, durationUncertain: false, reportedAt: '' });
+        this.store.agent(role, { activity: 'working', task: activity, ticket: opts.ticket || '', sessionId: claude ? id : '', provider: claude ? 'claude' : 'codex', model: requestedModel ?? '', effort: requestedEffort ?? '', observedModel: '' });
+        writeFileSync(resolve(dir, 'provider.json'), JSON.stringify({ project: this.store.project.id, repository: this.store.project.repository, provider: claude ? 'claude' : 'codex', model: requestedModel, effort: requestedEffort, ...(binding ? {writerRouteSha256:digest(binding)} : {}), session: claude ? id : null, role, readOnly: !!opts.readOnly }, null, 2), { mode: 0o600 });
+        this.store.beginWork({ id, effortKind: opts.effortKind, requestedModel, requestedEffort, ...(binding ? {writerRouteSha256:digest(binding)} : {}), observedModel: null, observedEffort: null, originalId: continuation?.original.id || opts.originalWorkId, claimId: claim?.id, lane: assignment?.lane || claim?.lane, role, task: activity, ticket: opts.ticket || '', stage: opts.stage || 'assignment', requestId: opts.requestId || '', sessionId: claude ? id : '', provider: claude ? 'claude' : 'codex', model: requestedModel ?? '', effort: requestedEffort ?? '', status: 'running', startedAt, lastHeartbeatAt: startedAt, endedAt: '', elapsedMs: 0, queuedMs: claim && this.store.state.workLog?.some(work => work.claimId === claim.id) ? 0 : queueTiming?.queueMs ?? (opts.enqueuedAt ? Math.max(0, Date.parse(startedAt) - Date.parse(opts.enqueuedAt)) || 0 : 0), inputTokens: null, outputTokens: null, durationUncertain: false, reportedAt: '' });
         const heartbeat = setInterval(() => this.store.checkpointWork(id, this.store.clock.monotonic() - started), 5000);
         this.timing.set(role, { id, started, timer: heartbeat });
         writeFileSync(resolve(dir, 'capabilities.json'), JSON.stringify(profile), { mode: 0o600 });
@@ -172,7 +181,7 @@ export class WorkerRuntime {
                 if(evidence.text)task+=`\n${evidence.text}`;
                 prepareExposure(this.store,dir,id,opts.stage||'assignment',lessons,assignmentSubject(this.store,opts.requestId,opts.ticket,opts.featureContext?.id),evidence);
             }
-            const route = claude ? null : await resolveModelRoute(role, LOCAL_BINDINGS.models, () => command('python3', [`${SKILLS.qa}/scripts/qa_harness.py`, 'model-policy']), !opts.officeQA);
+            const route = binding?.route ?? (claude ? null : await resolveModelRoute(role, LOCAL_BINDINGS.models, () => command('python3', [`${SKILLS.qa}/scripts/qa_harness.py`, 'model-policy']), !opts.officeQA));
             if (route) {
                 this.store.agent(role, { model: route.model, effort: route.effort });
                 this.store.checkpointWork(id, this.store.clock.monotonic() - started, { model: route.model, effort: route.effort, requestedModel: route.model, requestedEffort: route.effort });
@@ -180,22 +189,26 @@ export class WorkerRuntime {
             const args = claude ? claudeArguments(jsonSchema, id, !!opts.readOnly, [opts.cwd || ROOT, this.store.project.provider === 'azure' ? ROOT : this.store.dataRoot, readingProject.repo, ...(this.store.project.provider === 'azure' ? [SKILLS.jira, SKILLS.qa] : [dirname(GITHUB_ISSUE_SKILL)])], opts.resumeSession) : codexArguments(schemaPath, opts.cwd || ROOT, !!opts.readOnly, route!);
             const desktopArguments = slackDesktopArguments(claude ? 'claude' : 'codex', profile.name);
             args.push(...desktopArguments);
+            if (binding) args.push(...await boundCodexArguments(binding,this.execute));
             args.push(...codexNotifyArguments(claude ? 'claude' : 'codex'));
             if (role === 'knowledge') args.push('-c', 'web_search="disabled"');
             if (!claude)
                 args.push('-');
-            if (!claude && !opts.readOnly)
+            if (!claude && !binding && !opts.readOnly)
                 task += `\nCOMPLETION CHECKPOINT: After all authorized work and read-backs are finished, save the exact complete JSON response matching the provided output schema at ${resolve(dir, 'completed-output.json')}, then return that same compact JSON. This lets the Office recover a final response output limit without repeating any actions. Do not save an incomplete or unverified result.`;
             if(this.knowledgeContext&&lessonPurpose(opts.stage,this.store.project.provider)) {
                 const issued=assignmentLookups.issue({id,context:this.knowledgeContext,store:this.store,dir,stage:opts.stage||'assignment',subject:assignmentSubject(this.store,opts.requestId,opts.ticket,opts.featureContext?.id),claimId:claim?.id,snapshot:evidence.snapshot,active:()=>this.active.get(role)===controller&&!controller.signal.aborted});
                 lookup=issued;task+=`\n${issued.instructions}\n${catalogLine(this.store.state.knowledge,lessons)}`;
             }
+            if (binding?.route.stage === 'implement') task = task.replace('Write ' + opts.artifactsRoot + '/pr.json as ', 'Write ' + binding.outputs + '/pr.json as ');
+            if (binding) task += `\nIMPLEMENTER: Use exactly ${binding.outputs} to store all full check outputs for this run. Work as Alex only on this candidate. Do not launch nested providers or agents. Do not push, publish, change accounts, move the board, or modify Office state. The harness owns external writes. Return your complete structured result in your native response.`;
             const assignment = claude ? `${task}\nIMPLEMENTER: Use the pinned Opus 5.5 model. Do not launch nested agent/model processes or switch models. Follow the same stage gates and scoped authorization. Use native git/Azure CLI and TWG commands as available; unavailable authentication or tools are blockers. Do not treat a provider failure as permission to replay an uncertain write. ${opts.readOnly ? 'This assignment is read-only: do not change files or external services.' : ''}` : task;
             const environment = candidateWorkspaceEnvironment(this.store.dataRoot, this.store.state.coordination?.jobs?.find(job => job.id === opts.requestId), opts.cwd || ROOT);
             const launchPolicy = workerLaunchPolicy(profile, opts.stage || 'assignment', !!opts.slackSend, handsOff(this.store));
-            if (!retainLaunchPolicy(dir, { version: 1, workerId: id, stage: opts.stage || 'assignment', program: claude ? 'claude' : 'codex', profile: { name: profile.name, readOnly: profile.readOnly }, effective: launchPolicy, ...(desktopArguments.length ? { desktopToolsDisabled: true as const } : {}), workspaceRoot: environment?.NPM_CONFIG_WORKSPACE_DIR, at: this.store.clock.now().toISOString() }))
+            if (!retainLaunchPolicy(dir, { version: 1, workerId: id, stage: opts.stage || 'assignment', program: claude ? 'claude' : 'codex', profile: { name: profile.name, readOnly: profile.readOnly }, effective: launchPolicy, ...(desktopArguments.length || binding ? { desktopToolsDisabled: true as const } : {}), workspaceRoot: environment?.NPM_CONFIG_WORKSPACE_DIR, at: this.store.clock.now().toISOString() }))
                 this.store.emit('worker-diagnostic-unavailable', 'Worker launch-policy diagnostic could not be retained; execution policy unchanged.', role, opts.ticket);
             if(this.knowledgeContext)assertBriefingScope(this.knowledgeContext,this.store.project.id,lessons);
+            if (binding) await checkBoundWriter(this.store,role,opts,profile.name,binding,id,this.execute);
             if (registeredJob) requireDeliveryAuthority(this.store, registeredJob);
             const raw = await this.execute(claude ? 'claude' : 'codex', args, { ...launchPolicy, ...(environment ? { env: environment } : {}), cwd: opts.cwd || ROOT, input: opts.slackSend ? `${assignment}
 EXECUTION: Filesystem remains read-only. The sole permitted external mutation is the exact one Slack message authorized above, using the connected Slack send tool. No other writes, retries, or configuration changes.` : opts.readOnly && !claude ? `${assignment}
@@ -231,7 +244,7 @@ READ-ONLY EXECUTION: Keep filesystem writes prohibited. Native TWG reads may req
                     }
                     catch { }
                 } }).catch(error => {
-                const recovered = !claude && !opts.readOnly && !(TIMED_OUT_WRITER.test(String(error)) && actionsInFlight > 0) ? completedOutputWithProof(dir, error, schema) : undefined;
+                const recovered = !claude && !binding && !opts.readOnly && !(TIMED_OUT_WRITER.test(String(error)) && actionsInFlight > 0) ? completedOutputWithProof(dir, error, schema) : undefined;
                 if (recovered === undefined)
                     throw error;
                 writeFileSync(resolve(dir, 'output-error.json'), JSON.stringify({ error: sanitize(String(error)), recoveredFrom: 'completed-output.json', at: new Date().toISOString() }));
@@ -267,9 +280,13 @@ READ-ONLY EXECUTION: Keep filesystem writes prohibited. Native TWG reads may req
                         }
                         catch { }
                 }
-                payload = final;
+                payload = binding ? boundCodexResult(raw,session) : final;
             }
             const { result, normalization } = parseWorkerResult(payload, schema, !claude);
+            if (binding?.route.stage === 'implement' && (result as StageResult)?.prerequisites?.length) {
+                writeFileSync(resolve(dir,'unaccepted-result.json'), JSON.stringify({session, result, writerRouteSha256:digest(binding)}), {mode:0o600,flag:'wx'});
+                throw new Error('This bound implement result requires a separate prerequisite disposition; preserve its work without acceptance');
+            }
             if (normalization) {
                 writeFileSync(resolve(dir, 'response-original.txt'), final, { mode: 0o600, flag: 'wx' });
                 writeFileSync(resolve(dir, 'response-normalization.json'), JSON.stringify({ method: normalization, sourceSha256: createHash('sha256').update(final).digest('hex'), schemaSha256: createHash('sha256').update(JSON.stringify(jsonSchema)).digest('hex'), at: this.store.clock.now().toISOString(), repeatedActions: false }), { mode: 0o600, flag: 'wx' });
@@ -279,7 +296,8 @@ READ-ONLY EXECUTION: Keep filesystem writes prohibited. Native TWG reads may req
             }
             const measured = this.store.state.workLog?.find(work => work.id === id);
             writeFileSync(resolve(dir, 'model-settings.json'), JSON.stringify({ requestedModel: measured?.requestedModel ?? null, requestedEffort: measured?.requestedEffort ?? null, observedModel: measured?.observedModel ?? null, observedEffort: measured?.observedEffort ?? null, providerModelUsage: claude ? stream.result?.modelUsage || null : null, observedAssistantModels: claude ? [...stream.models] : null, detail: claude ? 'Requested settings and actual assistant identity recorded separately from provider aggregate helper usage.' : 'Unexposed native default or observed settings remain unknown.' }), { mode: 0o600 });
-            writeFileSync(resolve(dir, 'result.json'), JSON.stringify({ session, provider: claude ? 'claude' : 'codex', model: claude ? DEVELOPER_MODEL : null, result }, null, 2), { mode: 0o600 });
+            const checks = binding ? boundCheckFiles(this.store,binding,result as Partial<StageResult>) : undefined;
+            writeFileSync(resolve(dir, 'result.json'), JSON.stringify({ session, provider: claude ? 'claude' : 'codex', model: claude ? DEVELOPER_MODEL : null, ...(binding ? {writerRouteSha256:digest(binding),checks} : {}), result }, null, 2), { mode: 0o600 });
             // Only reached after provider termination and successful schema parsing/persistence.
             // A negative task result is still negative; this records execution, never acceptance.
             if (measured) measured.executionStatus = 'completed';

@@ -1,3 +1,4 @@
+import { proveBoundWriter } from '../../../workers/bound-writer-proof';
 import {executionProof} from '../../../workers/worker-completion';
 import {ResultSchema} from '../../../workers/agents';
 import {negativeTechnicalReview} from './implementation-continuation';
@@ -11,7 +12,7 @@ import {sanitizeObject} from '../../../office/security';
 import {workerProfile} from '../../../workers/worker-profiles';
 import type {Store} from '../../../store/store';
 import type {TicketJob, WorkTime, StageResult} from '../../../../src/shared';
-const allowed=new Set(['provider.json','result.json','assignment.json','assignment-identity.json','capabilities.json','error.json','completed-output.json']);
+const allowed=new Set(['provider.json','result.json','assignment.json','assignment-identity.json','capabilities.json','execution-completion.json','error.json','completed-output.json']);
 export function continuationJsonArtifact(store:Store,path:string){
  const file=artifact(store,path),bytes=readFileSync(file.path);
  if(createHash('sha256').update(bytes).digest('hex')!==file.sha256||!isDeepStrictEqual(artifact(store,file.path),file))throw new Error('Continuation artifact changed while reading');
@@ -29,14 +30,20 @@ function negativeWorker(store:Store,work:WorkTime,result:unknown,readOnly:boolea
   !existsSync(resolve(root,'error.json'))&&!existsSync(resolve(root,'output-error.json'));
 }
 /** Correlate the actual worker, native session, assignment and capabilities. */
-export function continuationWorkerProof(store:Store,job:TicketJob,work:WorkTime,readOnly:boolean,cwd:string,kind:'delivery'|'reconciliation'='delivery'){
+export function continuationWorkerProof(store:Store,job:TicketJob,work:WorkTime,readOnly:boolean,cwd:string,kind:'delivery'|'reconciliation'='delivery', writerScope:'published-target'|'accessibility'='published-target'){
  terminationObservation(store,work);
  const files=continuationArtifacts(store,work.id,['provider.json','result.json','assignment.json','assignment-identity.json','capabilities.json']);
  const [provider,saved,assignment,identity,capabilities]=files.map(f=>f.value);
+ const boundWriter=work.role==='developer' && work.provider==='codex';
+ if(boundWriter) {
+  if(kind!=='delivery'||readOnly) throw new Error('The Codex writer cannot authenticate this assignment');
+  proveBoundWriter(store,job,work,assignment.writerBinding,provider,saved,writerScope);
+  files.push(...continuationArtifacts(store,work.id,['execution-completion.json']));
+ }
  const expectedProfile=workerProfile(work.stage,readOnly),execution=work.status==='failed'?executionProof(store,work,cwd):undefined;
  if(!work.sessionId||!work.endedAt||!['completed','blocked'].includes(work.status)&&!negativeWorker(store,work,saved.result,readOnly,job)&&!execution||work.requestId!==job.id||work.ticket!==job.key||
   store.state.workLog?.some(other=>other.id!==work.id&&other.sessionId===work.sessionId)||
-  work.provider!==(work.role==='developer'?'claude':'codex')||provider.project!==store.project.id||provider.repository!==store.project.repository||
+  !boundWriter&&work.provider!==(work.role==='developer'?'claude':'codex')||provider.project!==store.project.id||provider.repository!==store.project.repository||
   provider.role!==work.role||provider.provider!==work.provider||provider.readOnly!==readOnly||saved.session!==work.sessionId||work.provider==='claude'&&provider.session!==work.sessionId||
   assignment.id!==work.id||assignment.stage!==work.stage||assignment.role!==work.role||assignment.lane!=='delivery'||work.lane!=='delivery'||!work.claimId||assignment.claimId!==work.claimId||
   assignment.work?.projectId!==store.project.id||assignment.work?.kind!==kind||!assignment.work?.id||

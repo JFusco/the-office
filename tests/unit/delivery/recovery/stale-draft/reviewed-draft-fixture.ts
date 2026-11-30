@@ -1,3 +1,4 @@
+import type { FixtureIdentity } from '../../support/marker-publication';
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { staleDraft } from './fixture';
@@ -8,7 +9,7 @@ import { bindRefreshClaim, verifyRefreshStage } from '../../../../../server/deli
 import { acceptRefreshStage } from '../../../../../server/delivery/recovery/stale-draft/accept';
 import { freshStageResult } from './test-result';
 
-export async function reviewedDraft(sourceLane = 'review', options: { onDisk?: boolean } = {}) {
+export async function reviewedDraft(sourceLane = 'review', options: { onDisk?: boolean; identity?: FixtureIdentity } = {}) {
     const f=await staleDraft(sourceLane, options);
     await f.admit();
     await f.reconcileCard();

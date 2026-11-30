@@ -1,3 +1,4 @@
+import type { FixtureIdentity } from '../../support/marker-publication';
 import { randomUUID } from 'node:crypto';
 import { vi } from 'vitest';
 import { markedPublication } from '../../support/marker-publication';
@@ -10,7 +11,7 @@ import { resumeUnsentDraft } from '../../../../../server/delivery/recovery/unsen
 import * as identity from '../../../../../server/office/release-identity';
 import type { StageResult, WorkTime } from '../../../../../src/shared';
 
-export async function stoppedDraft(sourceLane = 'review', options: { onDisk?: boolean } = {}) {
+export async function stoppedDraft(sourceLane = 'review', options: { onDisk?: boolean; identity?: FixtureIdentity } = {}) {
     const f = markedPublication(options), { job, store } = f;
     const published = f.commit({ 'README.md': 'already on branch\n' }, 'docs: shipped [skip release]');
     f.git(['checkout', '-q', 'main']);
@@ -20,7 +21,7 @@ export async function stoppedDraft(sourceLane = 'review', options: { onDisk?: bo
     f.at(f.git(['rev-parse', 'HEAD']).trim());
     const repo = { full_name: REPOSITORY };
     f.state.prs.push({ number: 192, state: 'open', draft: false, html_url: `https://github.com/${REPOSITORY}/pull/192`,
-        body: 'Closes #5', base: { ref: 'main', sha: f.base, repo }, head: { ref: job.branch, sha: published, repo } });
+        body: 'Closes #' + job.key.slice(3), base: { ref: 'main', sha: f.base, repo }, head: { ref: job.branch, sha: published, repo } });
     f.state.remote[job.branch] = published; f.state.targetTip = target;
     Object.assign(job, { status: 'blocked', stage: 'draft', existingPR: true, repairReason: 'conflicts', pr: 192 });
     job.approach = { plan: 'none', review: 'none', validation: 'developer-checks', checks: ['pnpm test'], reason: 'Previously verified conflict update' };
