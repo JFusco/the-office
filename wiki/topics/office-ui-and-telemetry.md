@@ -48,4 +48,6 @@ and the observation time when the stream disconnects.
 
 [Office sounds](../journal/2026-11-27-office-sound.md) are optional global preferences. Each browser plays its own local interactions with cached recordings. The hover click plays on panel navigation rows.
 
+The project selector opens the selected GitHub project’s committed Graphify viewer in a separate tab. The Office reads the fixed artifact from its local remote-tracking target branch and serves it in a sandboxed document. [Graphify delivery](../journal/2026-11-29-project-code-graph.md)
+
 The GitHub call ledger attributes each project-board page's reported GraphQL points to its caller, including points on failed queries. A cost-only response contributes no balance sample. [Board cost measurement](../journal/2026-11-29-board-query-cost.md)

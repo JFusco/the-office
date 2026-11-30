@@ -1,3 +1,4 @@
+import { codeGraphBlob, projectCodeGraph } from './project-code-graph';
 import { currentOutbox } from '../../conversations/current-outbox';
 import { servedOutbox } from '../../conversations/served-outbox';
 import { readNotices } from '../../incidents/incident-notices';
@@ -45,7 +46,10 @@ export async function apiRoute(req: Request, url: URL, context: ServiceContext &
         return json({ ...report, loadedHash: loadedRevision.hash, readiness: [...offices.entries.values()].map(entry => projectReadiness(entry, offices.projection(entry), Date.now(), offices.sessions.forProject(entry.store))), dailyCTO: offices.control.summaries()[0] || null, services: [...report.services, ...inventory.sources.map((source, index) => ({ id: `sessions:${index}`, name: source.name, status: source.ok && inventory.fresh ? 'connected' : 'unknown', detail: source.detail, checkedAt: inventory.observedAt || '', checkedLabel: 'Last session inventory read', expiresAt: inventory.observedAt ? new Date(Date.parse(inventory.observedAt) + 150000).toISOString() : undefined, nextStep: sessionNextStep }))], it: diagnosticSnapshot(store) });
     }
     if (url.pathname === '/api/projects')
-        return json({ projects: offices.summaries() });
+        return json({ projects: await Promise.all(offices.summaries().map(async summary => ({
+            ...summary, hasCodeGraph: Boolean(await codeGraphBlob(offices.get(summary.id).store.project)),
+        }))) });
+    if (url.pathname === '/api/code-graph') return projectCodeGraph(req.method, store.project);
     if (url.pathname === '/api/health')
         return json({ ok: true, loadedHash: loadedRevision.hash, release: releaseIdentity({ root: ROOT, dataRoot: DATA, loadedHash: loadedRevision.hash }), serviceInstanceId: offices.serviceInstanceId, startedAt: store.state.startedAt, readiness: [...offices.entries.values()].map(entry => projectReadiness(entry, offices.projection(entry), Date.now(), offices.sessions.forProject(entry.store))), dailyCTO: offices.control.summaries()[0] || null, mode: store.state.paused ? 'paused' : 'running', pid: process.pid, uptime: process.uptime(), busy: serviceBusy(offices.capacity,offices.entries.values()) || itSpecialist.running || offices.operations.count > 0, fence: offices.fence.read(), repairResumes: offices.resumes.read(), github: offices.githubCalls?.report() ?? null, storeTimings: [...offices.entries.values()].map(e => ({ project: e.store.project.id, ...e.store.timings.report() })), stepTimings: offices.stepTimings?.report() ?? null, loopDelay: context.loopDelay?.report() ?? null, projects: [...offices.entries.values()].map(e => ({ id: e.store.project.id, busy: e.engine.busy, workers: e.store.state.workLog?.filter(w => w.status === 'running').length || 0, polling: !!e.coordinator?.polling })) });
     if (url.pathname === '/api/office')
