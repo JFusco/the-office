@@ -94,7 +94,9 @@ test('a failed CMS episode preserves partial checks after restart and the old pa
     await f.run();
     expect(f.job.staleDraftRefresh?.failure).toBeTruthy();
     expect(f.job.status).toBe('interrupted');expect(f.job.stage).toBe('draft');
-    await expect(f.admit(packet)).rejects.toThrow();
+    const failed=structuredClone(f.job.staleDraftRefresh!.failure);
+    expect((await f.admit(packet))?.id).toBe(f.job.publishedTargets!.at(-1)!.id);
+    expect(f.job.staleDraftRefresh?.failure).toEqual(failed);expect(f.job.status).toBe('interrupted');
     const reopened=f.reopen(),job=reopened.delivery.jobs.find(j=>j.id===cms.job)!;
     expect(job.staleDraftRefresh?.failure).toBeTruthy();expect(job.publishedTargets).toHaveLength(1);
     expect(readFileSync(path,'utf8')).toBe('interrupted native work');
