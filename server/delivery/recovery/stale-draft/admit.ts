@@ -8,7 +8,6 @@ import type { Execute } from '../../publication/original-git';
 import { UnsentDraftInput, assertUnsentDraft, candidatePushes } from '../unsent-draft/admission';
 import { assertDraftLane } from '../unsent-draft/facts';
 import { settleRecoveryPush } from '../unsent-draft/receipt';
-import { assertRefreshEvidence } from './evidence';
 import { resumeUnsentDraft } from '../unsent-draft/resume';
 import { checkRefreshRefs } from './facts';
 
@@ -43,7 +42,6 @@ export async function admitStaleDraft(store: Store, key: string, value: unknown,
                     return live.ref === 'refs/heads/' + saved.branch && live.object?.type === 'commit' ? live.object.sha : '';
                 });
             }
-            assertRefreshEvidence(store, job, true);
             await resumeUnsentDraft(store, key, draft.input, execute, release, true);
         }
         return saved;

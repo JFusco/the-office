@@ -1,3 +1,7 @@
+import { settleAttemptedReviewMove } from './read-final-move';
+import { checkPublishedRefs } from './published-refs';
+import { recoveredReviewLane } from './review-lane';
+import { activeEffectId } from '../../harness/effect';
 import { refreshRequirements, refreshStage } from '../stale-draft/stage';
 import { assessDeliveryEligibility, requireDeliveryAuthority } from '../../harness/delivery-authority';
 import { assertMayMutate } from '../../harness/guards';
@@ -19,7 +23,7 @@ import { assertDraftFacts, assertDraftLane } from './facts';
 
 export const resumingDraft = (job: TicketJob) => job.status === 'resuming-draft' && (refreshStage(job) || job.stage === 'draft' && !!job.unsentDraftRecovery && !job.unsentDraftRecovery.completedAt);
 
-export function assertBoundDraft(store: Store, job: TicketJob) {
+export function boundDraftRecord(store: Store, job: TicketJob) {
     const binding = job.unsentDraftRecovery;
     if (!binding || binding.completedAt) return;
     const input = binding.input;
@@ -35,8 +39,15 @@ export function assertBoundDraft(store: Store, job: TicketJob) {
         job.stoppedCard?.humanMoved || !isDeepStrictEqual(job.stoppedCard?.route, binding.card.route) ||
         digest(job.steps.at(-1)) !== binding.accepted)
         throw new Error('The admitted draft recovery no longer matches the job');
+    return binding;
+}
+
+export function assertBoundDraft(store: Store, job: TicketJob) {
+    const binding = boundDraftRecord(store, job);
+    if (!binding) return;
+    const expected = binding.continuation?.input.release ?? binding.input.release;
     const release = releaseIdentity({ root: ROOT, dataRoot: DATA, loadedHash: binding.loadedHash });
-    if (release.status !== 'verified' || release.commit !== input.release) throw new Error('The admitted Office release is no longer serving');
+    if (release.status !== 'verified' || release.commit !== expected || release.hash !== binding.loadedHash) throw new Error('The admitted Office release is no longer serving');
     return binding;
 }
 
@@ -67,8 +78,13 @@ export async function resumeUnsentDraft(store: Store, key: string, value: unknow
     };
     const saved = prior();
     if (saved) {
+        const attemptedBoard = await settleAttemptedReviewMove(store, job, execute);
+        if (!saved.completedAt) assertRefreshEvidence(store, job, true);
         const interrupted = job.status === 'interrupted';
-        const lost = job.status === 'blocked' && !!saved.push && saved.failure?.uncertainIntent === saved.push.id;
+        const item = saved.card.route?.item;
+        const finalId = activeEffectId(store, `harness:${job.id}:draft:${job.head}:in-review:lane:${item}`);
+        const boardLost = !!saved.push && !!item && saved.failure?.uncertainIntent === finalId;
+        const lost = job.status === 'blocked' && !!saved.push && (saved.failure?.uncertainIntent === saved.push.id || boardLost);
         if (saved.completedAt || !interrupted && !lost) return saved;
         const before = digest(job);
         const recheck = () => {
@@ -83,6 +99,8 @@ export async function resumeUnsentDraft(store: Store, key: string, value: unknow
             if (candidatePushes(store, job, job.head).length || unsettledFor(store, job, unsettledEffects(store))) throw new Error('Prior intents require original-effect read-back');
         };
         recheck();
+        if (attemptedBoard) await checkPublishedRefs(store, job, execute);
+        if (boardLost) await recoveredReviewLane(store, job, execute, recheck, true, false);
         if (!saved.push) {
             await assertDraftFacts(store, job, input, execute);
             await assertDraftLane(store, job, execute, true);

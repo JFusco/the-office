@@ -1,12 +1,12 @@
 import { afterEach,expect,test,vi } from 'vitest';
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { staleDraft } from './fixture';
+import { reviewedDraft as setup } from './reviewed-draft-fixture';
 import { saveWorker } from './worker';
 import { claimedDelivery } from '../../../../fixtures/delivery-claim';
 import { cleanupFakes } from '../../support/fake-github';
 import { GitHubDelivery } from '../../../../../server/delivery/pipeline/github-delivery';
-import { bindRefreshClaim, verifyRefreshStage } from '../../../../../server/delivery/recovery/stale-draft/claim';
+import { bindRefreshClaim } from '../../../../../server/delivery/recovery/stale-draft/claim';
 import { acceptRefreshStage } from '../../../../../server/delivery/recovery/stale-draft/accept';
 import { freshStageResult } from './test-result';
 import { assertBoundDraft } from '../../../../../server/delivery/recovery/unsent-draft/resume';
@@ -15,30 +15,6 @@ import { harnessDraft } from '../../../../../server/delivery/publication/draft-s
 import { interruptReviewMove } from '../unsent-draft/review-lane-fixture';
 
 afterEach(() => { vi.restoreAllMocks(); cleanupFakes(); });
-
-async function setup(sourceLane = 'review', options: { onDisk?: boolean } = {}) {
-    const f=await staleDraft(sourceLane, options);
-    await f.admit();
-    await f.reconcileCard();
-    const delivery=new GitHubDelivery(f.store,f.engine,f.execute);
-    async function stage(accept=true) {
-        await claimedDelivery(f.store,f.job,async () => {
-            bindRefreshClaim(delivery,f.job);
-            await verifyRefreshStage(delivery,f.job);
-            const review=f.job.stage==='review';
-            if (!review) f.git(['merge','--no-ff','-q','-m','chore: integrate current target',f.input.target]);
-            const head=f.git(['rev-parse','HEAD']).trim();
-            const path=resolve(f.root,review?'focused-review.txt':'integration-checks.txt');
-            writeFileSync(path,'fixture verification\n');
-            const result=freshStageResult(f.job,head,path,review);
-            if (!accept) result.outcome='blocked';
-            const before=new Set((f.store.state.workLog||[]).map(w=>w.id));
-            saveWorker(f,result);
-            await acceptRefreshStage(delivery,f.job,result,before);
-        },false);
-    }
-    return {...f,delivery,stage};
-}
 
 test.each([false, true])('an interrupted stale draft honors its own exact final revision (later edit: %s)', async edited => {
     const f = await setup('progress', { onDisk: true });

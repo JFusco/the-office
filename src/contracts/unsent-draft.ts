@@ -7,7 +7,13 @@ export interface UnsentDraftBinding {
     published: string; target: string; snapshot: string; pr: number; release: string;
 }
 
+export interface PublishedDraftInput {
+    job: string; stop: string; failureAt: string; claim: string; push: string; head: string;
+    target: string; pr: number; revision: string; fromRelease: string; release: string;
+}
+
 export interface UnsentDraftRecovery {
+    continuation?: { input: PublishedDraftInput; previousHash: string; failure: { at: string; detail: string }; admittedAt: string };
     input: UnsentDraftBinding;
     project: string;
     repository: string;
