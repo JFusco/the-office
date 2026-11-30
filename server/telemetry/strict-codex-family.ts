@@ -14,6 +14,7 @@ export function nativeFileIdentity(path: string) {
 /** Authorization needs an unambiguous inventory before any thread or response is deduplicated. */
 export async function strictCodexFamily(home: string, session: string, startedAt: string) {
     const byId = new Map<string,NativeThread[]>(), byParent = new Map<string,NativeThread[]>();
+    const named = new Set<string>(), duplicateNames = new Set<string>();
     const earliest = Date.parse(startedAt) - 600_000;
     if (!Number.isFinite(earliest) || await realpath(home) !== home) throw new Error('Invalid native session root or start');
     let count = 0;
@@ -30,6 +31,13 @@ export async function strictCodexFamily(home: string, session: string, startedAt
         if (count > 20_000) throw new Error('Native thread inventory exceeds its bound');
         for (const name of names) {
             if (!name.startsWith('rollout-') || !name.endsWith('.jsonl')) continue;
+            // A second filename carrying this thread's UUID is ambiguous even if its timestamp predates the run.
+            // Inspecting names first keeps unrelated, older native headers outside the telemetry read.
+            const fileId = name.match(/-([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\.jsonl$/i)?.[1].toLowerCase();
+            if (fileId) {
+                if (named.has(fileId)) duplicateNames.add(fileId);
+                named.add(fileId);
+            }
             const time = createdAt(name);
             if (time === null) throw new Error('Undated native session in the inventory');
             if (time < earliest && !name.endsWith('-' + session + '.jsonl')) continue;
@@ -46,8 +54,8 @@ export async function strictCodexFamily(home: string, session: string, startedAt
         }
     }
     const root = byId.get(session);
-    if (root?.length !== 1 || root[0].parent !== null) throw new Error('A single original native root is required');
+    if (duplicateNames.has(session) || root?.length !== 1 || root[0].parent !== null) throw new Error('A single original native root is required');
     const children = byParent.get(session) || [];
-    if (children.some(c => byId.get(c.id)?.length !== 1 || byParent.has(c.id))) throw new Error('Ambiguous or nested native descendant');
+    if (children.some(c => duplicateNames.has(c.id) || byId.get(c.id)?.length !== 1 || byParent.has(c.id))) throw new Error('Ambiguous or nested native descendant');
     return {root:root[0],children:children.sort((a,b)=>a.id.localeCompare(b.id))};
 }

@@ -1,7 +1,7 @@
 import { afterEach,expect,test } from 'vitest';
-import { mkdtempSync,realpathSync,rmSync,copyFileSync,symlinkSync,readFileSync } from 'node:fs';
+import { mkdtempSync,realpathSync,rmSync,copyFileSync,symlinkSync,readFileSync,statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { resolve,dirname } from 'node:path';
+import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import type { WorkTime } from '../../../../src/shared';
 import { digest } from '../../../../server/store/readback-evidence';
@@ -42,11 +42,10 @@ test.each(['unknown role','root drift','unknown turn','double header','conflicti
     if(fault==='unfinished turn')rows.pop();
     expect(()=>attributedThread(rows.map(r=>JSON.stringify(r)).join('\n'),{id,parent:null},'writer','gpt-6-astra','high')).toThrow();
 });
-test.each(['unknown child','nested child','duplicate file','aliased file','changed native bytes','changed billed costs'])('refuses %s before issuing proof',async fault=>{
+test.each(['unknown child','nested child','aliased file','changed native bytes','changed billed costs'])('refuses %s before issuing proof',async fault=>{
     const f=await fixture();
     if(fault==='unknown child')writeThread(f.home,at,crypto.randomUUID(),f.session);
     if(fault==='nested child')writeThread(f.home,at,crypto.randomUUID(),f.guardian);
-    if(fault==='duplicate file')copyFileSync(f.child,resolve(dirname(f.child),'rollout-2026-11-30T14-00-01-'+f.guardian+'.jsonl'));
     if(fault==='aliased file'){rmSync(f.child);symlinkSync(f.root,f.child);}
     if(fault==='changed native bytes')writeThread(f.home,at,f.guardian,f.session,[...records(f.guardian,f.session),{type:'ignored'}]);
     if(fault==='changed billed costs')f.worker.accounting!.cost.reasons=[];
@@ -57,4 +56,20 @@ test('does not invent a missing original or trust an unparseable related header'
     await expect(strictCodexFamily(f.home,crypto.randomUUID(),at)).rejects.toThrow();
     writeThread(f.home,at,crypto.randomUUID(),f.session,[{type:'unreadable'}]);
     await expect(strictCodexFamily(f.home,f.session,at)).rejects.toThrow();
+});
+
+test.each([60_000,-4*3_600_000,-24*3_600_000])('refuses a distinct guardian copy with timestamp offset %i',async offset=>{
+    const f=await fixture(), date=new Date(Date.parse(at)+offset).toISOString();
+    const copy=writeThread(f.home,date,f.guardian,f.session);
+    expect(copy).not.toBe(f.child);
+    copyFileSync(f.child,copy);
+    expect(statSync(copy).ino).not.toBe(statSync(f.child).ino);
+    expect(readFileSync(copy)).toEqual(readFileSync(f.child));
+    await expect(WriterAttribution.read(f.worker,f.seal,f.home)).rejects.toThrow('Ambiguous');
+});
+test('leaves unrelated older session headers outside attribution',async()=>{
+    const f=await fixture();
+    writeThread(f.home,new Date(Date.parse(at)-4*3_600_000).toISOString(),crypto.randomUUID(),null,[{type:'unrelated'}]);
+    const proof=await WriterAttribution.read(f.worker,f.seal,f.home);
+    expect(proof.matches(f.worker,'gpt-6-astra','high')).toBe(true);
 });
