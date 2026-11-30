@@ -1,6 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-11-30-recover-one-unsent-existing-pr-base-snapshot-stop-c598496af9.md]
+issue: 'https://github.com/jfusco/the-office/issues/865'
+issues: ['https://github.com/jfusco/the-office/issues/865']
 ---
 
 # Resuming an unsent PR base snapshot stop
