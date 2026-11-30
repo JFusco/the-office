@@ -52,6 +52,7 @@ for (const width of [430, 1680]) {
 
     await followUps.press('Enter');
     const card = active.getByRole('region', { name: 'Ellis IT specialist' });
+    expect(await card.getAttribute('data-card')).toBeNull();
     await expect(card).toHaveCSS('padding-top', '16px');
     await expect(card).toHaveCSS('border-top-width', '1px');
     await expect(page.getByRole('heading', { name: 'IT follow-ups', exact: true })).toBeFocused();
@@ -68,6 +69,10 @@ for (const width of [430, 1680]) {
     await expect(stopped).toBeVisible();
     expect(await gapBetween(active.getByText('Work across all projects.'), stopped)).toBe(gap);
     expect(await gapBetween(stopped, active.getByText(/Nothing can run yet/))).toBe(gap);
+    await stopped.press('Enter');
+    const group = active.getByRole('region', { name: /^Stopped/ });
+    await expect(group).toHaveCSS('padding-top', '0px');
+    await expect(group).toHaveCSS('border-top-width', '0px');
     await queue.click();
     await expect(page.locator('[data-inspector]')).toHaveCount(0);
     await expect(queue).toBeFocused();

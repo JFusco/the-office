@@ -95,7 +95,6 @@ export function DrawerPage({
       aria-hidden={!current}
       className={cx(
         'absolute inset-0 overflow-x-hidden overflow-y-auto overscroll-contain bg-paper p-panel-padding wrap-anywhere scrollbar-thin scrollbar-thumb-scrollbar max-compact:p-card-padding',
-        '[&>section:first-child:not([data-card])]:mt-0 [&>section:first-child:not([data-card])]:border-t-0 [&>section:first-child:not([data-card])]:pt-0',
         fill && 'flex flex-col',
         visible ? 'visible' : 'invisible',
         foreground ? 'z-10' : 'z-0',

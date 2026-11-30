@@ -12,7 +12,7 @@ test('elevator moves between the named floors without replacing the canvas',asyn
   const arrival=await page.locator('[data-scene-overlay]:visible').first().evaluate(el=>({opacity:getComputedStyle(el).opacity,transition:getComputedStyle(el).transitionProperty}));expect(arrival.opacity).toBe('1');expect(arrival.transition).toContain('opacity');
   expect(await page.locator('canvas').getAttribute('data-canvas-identity')).toBe('same-canvas');await page.screenshot({path:evidence('office-cto-floor.png')});
   await page.getByRole('button',{name:/^Open project goals/}).click();await expect(page.getByRole('heading',{name:'Goals & ideas',exact:true})).toBeVisible();await page.keyboard.press('Escape');
-  await page.getByRole('button',{name:/^Visit Avery,/}).click();await expect(page.getByRole('textbox',{name:'Message Avery',exact:true})).toBeInViewport();await page.keyboard.press('Escape');
+  await page.getByRole('button',{name:/^Visit Avery,/}).click();await page.getByRole('button',{name:'Conversation',exact:true}).click();await expect(page.getByRole('textbox',{name:'Message Avery',exact:true})).toBeInViewport();await page.keyboard.press('Escape');
   await page.getByRole('button',{name:/^Go to Floor 1, Delivery Team/}).click();await expect(page.getByText('Going down to floor 1…')).toBeVisible();await expect(page.getByRole('button',{name:/^Go to Floor 2, CTO Office/})).toBeEnabled();await expect(page.getByRole('button',{name:'Visit Riley, QA',exact:true})).toBeVisible();expect(await page.locator('canvas').getAttribute('data-canvas-identity')).toBe('same-canvas');expect(errors).toEqual([]);
 });
 test('goal editing preserves priority and queues a real PM report request (labeled UI fixture)',async({page,request})=>{

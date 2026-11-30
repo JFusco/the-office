@@ -91,7 +91,7 @@ export function Card({as:Element='div',tone='pipeline',className,children}:{as?:
   return <Element data-card className={cx('my-3 flex min-w-0 flex-col items-stretch gap-3 rounded-7 border p-4 wrap-anywhere',cardTones[tone],className)}>{children}</Element>;
 }
 /** Separated content block inside a drawer: 24px section rhythm. */
-export const sectionClass='mt-6 border-t border-section-rule pt-6';
+export const sectionClass='section-divider:mt-section-gap section-divider:border-t section-divider:border-section-rule section-divider:pt-section-gap';
 export function Section({className,children,...props}:HTMLAttributes<HTMLElement>){
   return <section className={cx(sectionClass,className)} {...props}>{children}</section>;
 }
