@@ -21,7 +21,8 @@ test('explicit Start closes only when its manual request is accepted, and retry 
  const f=handoffFixture();try{
  const coordinator=new Coordinator(f.store,new Engine(f.store));f.store.state.coordination!.listener.assigned=[assigned('GH-1')];openAssessment(f.store,'GH-1','v1',true);
  f.store.state.paused=true;expect(()=>coordinator.requestWork('GH-1')).toThrow('Resume');expect(latestAssessment(f.store,'GH-1')?.closedAt).toBeUndefined();
- f.store.state.paused=false;const review=coordinator.requestWork('GH-1');expect(latestAssessment(f.store,'GH-1')?.outcome).toBe('ordinary-by-start');expect(coordinator.requestWork('GH-1').id).toBe(review.id);
+ f.store.state.paused=false;expect(()=>coordinator.requestWork('GH-1')).toThrow('human assignment');expect(latestAssessment(f.store,'GH-1')?.closedAt).toBeUndefined();
+ f.store.state.coordination!.listener.assigned[0].assignee='JFusco';const review=coordinator.requestWork('GH-1');expect(latestAssessment(f.store,'GH-1')?.outcome).toBe('ordinary-by-start');expect(coordinator.requestWork('GH-1').id).toBe(review.id);
  }finally{f.close();}
 });
 test('CEC nightly first observation waits for assessment and respects ordinary eligibility after fail-open',async()=>{
