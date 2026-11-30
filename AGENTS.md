@@ -272,17 +272,17 @@ delivery workaround.
 Use the repository-local [Graphify skill](.agents/skills/graphify/SKILL.md) for the
 shared code map of `server/`, `src/` and `scripts/`. Exact behavior comes from source;
 rationale comes from `docs/`, this file, and the [Office wiki topic index](wiki/office.md).
-Use Graphify 0.9.105. After cloning, run
-`pnpm install` (activates Husky) and `graphify hook install` for the native Git refresh
-hooks and the local `graph.json` merge driver. Hooks skip linked worktrees, including
-the harness's delivery worktrees; refresh the canonical map from the primary checkout.
-Commit only `graph.json`, `graph.html`, `GRAPH_REPORT.md`, `.graphify_analysis.json`,
+Use Graphify 0.9.105. Run `pnpm install` to activate Husky. In a persistent
+development checkout, run `graphify hook install` for local previews and the
+`graph.json` merge driver. Keep ordinary validation hooks active in every checkout.
+Graphify skips linked worktrees, including the harness's delivery worktrees. Set
+`GRAPHIFY_SKIP_HOOK=1` for Git operations in standalone disposable editor checkouts.
+Shared map PRs track only `graph.json`, `graph.html`, `GRAPH_REPORT.md`, `.graphify_analysis.json`,
 `.graphify_labels.json` and its `.sig`; `manifest.json`, caches and backups stay local.
 Keep `graphify-out/memory/` empty and review background graph changes before staging.
 Do not install Graphify agent tool hooks. The
 [Graphify refresh workflow](.github/workflows/graphify-refresh.yml) publishes
-the shared map after mapped source reaches `main`. Local hooks also support
-working-copy previews.
+the shared map through a checked map-only PR after mapped source reaches `main`.
 
 <!-- wiki-skill:start -->
 ## Context wiki
