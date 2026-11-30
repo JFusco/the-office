@@ -507,15 +507,14 @@ An admitted marked push repeats its check of the live refs, the checkout and the
 the intent exists and again in preflight. Movement found first in preflight leaves one rejected,
 undispatched intent.
 
-**A stale PR base is a possible false stop.** On a descendant push the observed target is the PR's
-`base.sha`, and the live target must equal it exactly. GitHub's `base.sha` is not the live target:
-CMS PR 181 opened at 22:38:09Z on base `8426cf93`, `main` moved to `7b067ed` at 22:38:32Z, and the PR
-still showed base `8426cf93` when it merged at 22:49:13Z (merge `f0253a9`'s first parent is `7b067ed`).
-So a descendant push that introduces a marker stops as indeterminate ("the remote refs moved")
-whenever `main` moved since the PR last synced, even with both objects local. That includes an
-update-base merge that brings in `main`'s wiki-sync or Renovate `[skip release]` commits. This is
-accepted fail-closed behavior. It is distinct from the stale-target case above, where the observed
-target object is missing locally.
+**An existing PR can still show an older base.** CMS PR 192 retained its opening base after
+the candidate merged current main. For an open PR with both refs bound to the configured repository,
+the marker check can use the live target if the published branch head still matches. Local original
+Git objects must prove the saved base is an ancestor of the live target and both live tips are ancestors
+of the candidate. The check excludes those tips and applies the usual package checks to each remaining
+marked commit. Even an empty or unmarked result from this reconciliation binds both live refs and the
+checkout before intent and again in preflight. An unproven advance or a changed published head stops
+the push. Prior stopped jobs retain their existing recovery requirements.
 
 **Returning a writer's result.** When an ordinary, unpublished implement result introduces a proven
 package change in the writer's own clean, linear, unsigned suffix of 1 to 100 commits, the developer

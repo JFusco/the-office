@@ -53,7 +53,8 @@ export function pullRequestObservation(store: Pick<Store, 'project'>, pr: any, c
  * already sent (dispatching or uncertain) is only read back under its original writer, and a verified receipt is
  * honoured, so neither is classified again. An unmarked push returns nothing and keeps its ordinary guard. An admitted
  * marked push returns the extra guard `harnessEffect` runs before the intent exists and again in preflight: the live
- * refs, the checkout and job authority must still be what the check classified.
+ * refs, the checkout and job authority must still be what the check classified. The same guard binds a reconciled
+ * PR base even when the new range contains no marker.
  */
 export async function admitMarkedPush(store: Store, execute: Execute, job: Pick<TicketJob, 'id' | 'candidateBase'>, candidate: Candidate,
     observation: MarkerObservation | undefined, assertCurrent: () => void, node?: string): Promise<(() => Promise<void>) | undefined> {
@@ -62,8 +63,8 @@ export async function admitMarkedPush(store: Store, execute: Execute, job: Pick<
     if (prior && ['dispatching', 'uncertain', 'verified'].includes(prior.status)) return undefined;
     const fresh = async (): Promise<ObservedTips> => { const refs = await remoteRefs(execute, candidate, store.project.target); return { target: refs.target, published: refs.candidate }; };
     const verdict = await checkReleaseMarkers({ store, execute, job, head: candidate.head, worktree: candidate.worktree, observed: observation?.tips,
-        live: observation?.live ? async () => observation.tips : fresh, node });
-    if (verdict.kind === 'unmarked') return undefined;
+        prBaseSnapshot: observation?.live === false, live: observation?.live ? async () => observation.tips : fresh, node });
+    if (verdict.kind === 'unmarked' && !verdict.rebound) return undefined;
     const captured = verdict.live;
     return async () => {
         assertCurrent();
