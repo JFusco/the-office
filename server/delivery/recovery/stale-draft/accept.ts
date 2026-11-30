@@ -49,20 +49,20 @@ export async function acceptRefreshStage(delivery: GitHubDelivery, job: TicketJo
     if (previousReview?.result.findings.some(f=>f.status==='open' && !result.findings.some(v=>v.id===f.id && v.status==='open')))
         throw new Error('A pending finding from the published review lost its disposition');
     const commands = [...new Set(job.approach?.checks || [])];
-    if (episode && review) {
-        const writer = job.steps.at(-1)!.result;
-        const cited = (command: string) => {
-            const receipt = writer.evidence.find(e => e.kind === 'checks' && e.commit === result.commit && e.summary === command);
-            return receipt && result.evidence.some(e => e.kind === 'checks' && e.commit === result.commit && e.summary === command && e.path === receipt.path);
-        };
-        if (!commands.every(cited)) throw new Error('The focused review must cite each original exact-head check output');
-    }
-    const files = review ? [] : commands.map(command => {
-        const matches = result.evidence.filter(e => e.commit === result.commit && e.kind === 'checks' &&
+    const checkedOutputs = (source: StageResult) => commands.map(command => {
+        const matches = source.evidence.filter(e => e.commit === result.commit && e.kind === 'checks' &&
             e.summary === command && containedFile(e.path, root));
         if (matches.length !== 1) throw new Error('A unique exact-head check receipt is required for ' + command);
         return artifact(store, matches[0].path);
     });
+    const files = review ? [] : checkedOutputs(result);
+    if (episode && review) {
+        const original = checkedOutputs(job.steps.at(-1)!.result);
+        const sealed = snapshotArtifacts(original);
+        if (!isDeepStrictEqual(original,checkedOutputs(result)) ||
+            !sealed.every(file => saved.writerFiles?.some(prior => isDeepStrictEqual(file,prior))))
+            throw new Error('The focused review must cite each sealed original exact-head check output');
+    }
     if (!commands.length || new Set(files.map(f => f.path)).size !== files.length || !result.summary.trim())
         throw new Error('Complete check receipts and a native verdict are required');
     let drift: PublishedTargetMoved | undefined;

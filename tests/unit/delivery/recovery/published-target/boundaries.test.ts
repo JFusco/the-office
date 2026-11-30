@@ -85,3 +85,24 @@ test('tampering with a native trace after a verified push stops a later grant',a
     appendFileSync(resolve(f.root,'push-'+f.job.head,'git-trace.jsonl'),'changed');
     await expect(f.admit()).rejects.toThrow('verified push');
 });
+
+test.each(['outside','sealed'])('Sam must cite the sealed owned writer output, even with an earlier %s record',async cited => {
+    const f = await publishedFixture();
+    f.advance('first.md');
+    await f.admit();
+    await f.model(undefined,result => {
+        result.evidence.unshift({...result.evidence[0],id:'external',path:'/unowned-check-output'});
+    });
+    expect(f.job.stage,f.job.detail).toBe('review');
+    await f.model(undefined,result => {
+        result.evidence = result.evidence.filter(e => e.kind !== 'checks' || (e.id === 'external') === (cited === 'outside'));
+    });
+    if (cited === 'outside') {
+        expect(f.job.status).toBe('interrupted');
+        expect(f.job.staleDraftRefresh?.reviewStep).toBeUndefined();
+    } else {
+        expect(f.job.stage,f.job.detail).toBe('draft');
+        expect(f.job.staleDraftRefresh?.reviewStep).toBeTruthy();
+    }
+    expect(f.calls()).toBe(0);
+});

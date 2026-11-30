@@ -44,7 +44,7 @@ export async function publishedFixture() {
             failureAt:(d?.failure || r.failure)!.at,owner:'JFusco',release:f.replacement.commit};
     };
     const run = (e:Execute=execute) => claimedDelivery(store,job,()=>new GitHubDelivery(store,f.engine,e).step(job),false);
-    async function model(advanceDuring?:()=>void) {
+    async function model(advanceDuring?:()=>void, changeResult?: (result: ReturnType<typeof freshStageResult>) => void) {
         const review=job.stage==='review';
         const stub = vi.spyOn(f.engine.agents,'run').mockImplementation(async () => {
             if (!review) f.git(['merge','--no-ff','-q','-m','chore: integrate approved target',job.staleDraftRefresh!.input.target]);
@@ -52,6 +52,7 @@ export async function publishedFixture() {
             const path=resolve(f.root,'published-target-'+job.publishedTargets!.at(-1)!.id,'check-'+currentAssignment()!.claim.id+'.txt');writeFileSync(path,'exact fixture output');
             const result=freshStageResult(job,head,path,review);
             if (review) result.evidence.push(...job.steps.at(-1)!.result.evidence.filter(e => e.kind === 'checks'));
+            changeResult?.(result);
             saveWorker({...f,store,job},result); advanceDuring?.();
             return result as any;
         });
