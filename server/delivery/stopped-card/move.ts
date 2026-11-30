@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { statusRevision } from './status-revision';
 import { assertIssueOwner } from './issue-owner';
 import { projectCards, statusField, type Execute } from '../board/project-graphql';
@@ -35,6 +36,14 @@ export async function moveStoppedCard(store: Store, execute: Execute, job: Ticke
     if (route.project !== field.projectId || route.field !== field.fieldId || route.item !== item || route.block !== block.id || !field.options.some(option => option.id === route.source))
         throw new Error('The stopped card or its saved board options changed');
     const from = returning ? route.block : route.source;
+    if (card.phase === 'reparking') {
+        const saved = job.staleDraftRefresh;
+        if (!saved?.failure || returning || !isDeepStrictEqual(route, saved.card.route)) return false;
+        const returned = priorMove(store, job, saved.card, true);
+        const receipt = returned?.receipt as { item?: string; option?: string; revision?: string } | null;
+        if (returned?.status !== 'verified' || !returned.dispatchedAt || receipt?.item !== route.item ||
+            receipt.option !== from || receipt.revision !== current.revision) return false;
+    }
     const receipt = priorMove(store, job, card, false)?.receipt as { revision?: string } | null;
     if (returning && !receipt?.revision) throw new Error('The original Block receipt has no Status revision');
     if (current.option !== from || returning && receipt?.revision !== current.revision) return false;

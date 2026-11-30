@@ -1,3 +1,4 @@
+import { assertRefreshEvidence } from '../stale-draft/evidence';
 import { EffectUncertainError } from '../../../store/effects';
 import { currentAssignment } from '../../../workers/assignment-context';
 import { settleRecoveryPush, recordedRecoveryPush } from './receipt';
@@ -11,14 +12,16 @@ import { isDeepStrictEqual } from 'node:util';
 import type { Store } from '../../../store/store';
 import type { TicketJob } from '../../../../src/shared';
 import type { Execute } from '../../publication/original-git';
-import { assertBoundDraft } from './resume';
+import { assertBoundDraft, assertRecoveredDraftAuthority } from './resume';
 import { assertDraftFacts, assertDraftLane } from './facts';
 import { candidatePushes } from './admission';
+import { recoveredReviewLane } from './review-lane';
 
 /** The authorized push owns its original Effect from preflight through read-back, including an interruption. */
 export async function guardRecoveredPush(store: Store, job: TicketJob, execute: Execute, preflight: boolean) {
     const binding = assertBoundDraft(store, job);
     if (!binding) return;
+    assertRefreshEvidence(store, job, true);
     const { input } = binding, id = `harness:${job.id}:push:${input.head}`;
     const rows = candidatePushes(store, job, input.head), prior = store.getEffect(id);
     const ownPrepared = preflight && rows.length === 1 && rows[0].id === id && prior?.status === 'prepared' &&
@@ -29,6 +32,7 @@ export async function guardRecoveredPush(store: Store, job: TicketJob, execute: 
     await assertDraftFacts(store, job, input, execute);
     await assertDraftLane(store, job, execute, true);
     assertBoundDraft(store, job);
+    assertRefreshEvidence(store, job, true);
     if (ownPrepared) {
         const claim = currentAssignment()?.claim;
         if (claim?.stage !== 'draft' || claim.work.kind !== 'delivery' || claim.work.id !== job.id) throw new Error('Original delivery claim required for push preflight');
@@ -49,15 +53,16 @@ export async function inspectResumingDraft(store: Store, job: TicketJob, execute
     await assertExistingPublication(store, execute, job, root, binding.input.pr, job.branch, pr);
     const observed = pullRequestObservation(store, pr, job);
     if (observed?.tips.published !== job.head || observed.tips.target !== binding.input.snapshot) throw new Error('The recovered PR changed after the original push');
-    await assertDraftLane(store, job, execute, true);
     const live = await remoteRefs(execute, job, store.project.target);
     if (live.candidate !== job.head || live.target !== binding.input.target) throw new Error('Live refs changed after the original push');
+    await recoveredReviewLane(store, job, execute, () => assertRecoveredDraftAuthority(store, job, binding.input.head, binding));
 }
 
 /** An externally advanced PR cannot stand in for the recovery's publication receipt. */
 export async function assertRecoveredPublication(store: Store, job: TicketJob, execute: Execute, pr: any) {
     const binding = assertBoundDraft(store, job);
     if (!binding) return;
+    assertRefreshEvidence(store, job, true);
     const effect = recordedRecoveryPush(store, job);
     if (effect?.status !== 'verified' || !effect.dispatchedAt || !isDeepStrictEqual(effect.receipt, { head: binding.input.head }))
         throw new Error('The original verified candidate push is required');

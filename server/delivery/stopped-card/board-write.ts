@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { setCardStatus, type Execute } from '../board/project-graphql';
 import { activeEffectId, harnessEffect } from '../harness/effect';
 import type { Store } from '../../store/store';
-import type { TicketJob } from '../../../src/shared';
+import type { BoardUpdate, TicketJob } from '../../../src/shared';
 import type { StoppedCard } from '../../../src/contracts/stopped-card';
 
 type Route = NonNullable<StoppedCard['route']>;
@@ -13,9 +13,9 @@ export function priorMove(store: Store, job: TicketJob, card: StoppedCard, retur
 }
 
 /** A different unsettled write needs this exact field intact for its own read-back. */
-export function assertFieldSettled(store: Store, route: Route, ownId: string) {
+export function assertFieldSettled(store: Store, route: Route, ownId: string, provedUpdate?: BoardUpdate) {
     const uncertain = store.state.coordination?.jobs?.some(job => job.boardUpdates?.some(update =>
-        update.item === route.item && update.field === route.field && update.status !== 'verified'));
+        update !== provedUpdate && update.item === route.item && update.field === route.field && update.status !== 'verified'));
     const effect = store.db.prepare(`SELECT 1 FROM effects WHERE id != ? AND status IN ('prepared','dispatching','uncertain')
         AND json_extract(body,'$.operation') = 'github-project-status' AND json_extract(body,'$.target') IN (?, ?)
         AND COALESCE(json_extract(body,'$.payload.field'), ?) = ? LIMIT 1`).get(ownId, `${route.project}:${route.item}`, route.item, route.field, route.field);

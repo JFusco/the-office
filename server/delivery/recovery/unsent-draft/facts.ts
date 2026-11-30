@@ -13,8 +13,8 @@ import { assertExistingPublication } from '../../publication/existing-publicatio
 import { readPublication } from '../../publication/read-command';
 import { checkReleaseMarkers } from '../../publication/release-marker-check';
 
-/** The board may have gone out of and back into the original lane between Office polls. */
-export async function assertDraftLane(store: Store, job: TicketJob, execute: Execute, returned: boolean, ownId = ''): Promise<void> {
+/** The original Block or return receipt remains bound even after the admitted final issue move. */
+export function draftLaneReceipt(store: Store, job: TicketJob, returned: boolean) {
     const card = job.stoppedCard, route = card?.route;
     if (!card || !route || card.humanMoved || card.repository !== store.project.repository ||
         (returned ? card.phase !== 'released' : card.phase !== 'commented' || priorMove(store, job, card, true)))
@@ -28,13 +28,19 @@ export async function assertDraftLane(store: Store, job: TicketJob, execute: Exe
         !isDeepStrictEqual(move.payload, { project: route.project, item: route.item, field: route.field, option }) ||
         receipt?.item !== route.item || receipt.option !== option || !receipt.revision)
         throw new Error('A verified original lane receipt is required');
-    assertFieldSettled(store, route, ownId);
-    const live = await statusRevision(store, execute, route.item, route.field);
-    if (live.option !== option || live.revision !== receipt.revision) throw new Error('A person changed the stopped issue card');
+    return { route, option, revision: receipt.revision };
 }
 
-/** Prove the original two-parent update and the exact #859 fast-forward exclusion, without fetching or publishing. */
-export async function assertDraftFacts(store: Store, job: TicketJob, input: UnsentDraftBinding, execute: Execute) {
+/** The board may have gone out of and back into the original lane between Office polls. */
+export async function assertDraftLane(store: Store, job: TicketJob, execute: Execute, returned: boolean, ownId = ''): Promise<void> {
+    const { route, option, revision } = draftLaneReceipt(store, job, returned);
+    assertFieldSettled(store, route, ownId);
+    const live = await statusRevision(store, execute, route.item, route.field);
+    if (live.option !== option || live.revision !== revision) throw new Error('A person changed the stopped issue card');
+}
+
+/** Verify the checkout, provider identity and original PR/issue link. */
+export async function draftSnapshot(store: Store, job: TicketJob, input: UnsentDraftBinding, execute: Execute) {
     const root = resolve(store.dataRoot, 'ticket-work', job.id);
     await verifyRepairCandidate(store.project, job, execute);
     await assertIssueOwner(store, execute, job);
@@ -43,9 +49,16 @@ export async function assertDraftFacts(store: Store, job: TicketJob, input: Unse
     const snapshot = pullRequestObservation(store, pr, job);
     if (pr.number !== input.pr || snapshot?.tips.target !== input.snapshot || snapshot.tips.published !== input.published)
         throw new Error('The pinned existing PR changed');
+    return snapshot;
+}
+
+/** Prove both original parents and current refs before a recovered publication. */
+export async function assertDraftFacts(store: Store, job: TicketJob, input: UnsentDraftBinding, execute: Execute) {
+    const snapshot = await draftSnapshot(store, job, input, execute);
     const read = originalGit(execute, job.worktree);
     const parents = (await read(['show', '-s', '--format=%P', input.head, '--'])).trim();
-    if (parents !== input.published + ' ' + input.target) throw new Error('The accepted two-parent base update changed');
+    const first = job.staleDraftRefresh?.integrated === input.head ? job.staleDraftRefresh.input.head : input.published;
+    if (parents !== first + ' ' + input.target) throw new Error('The accepted two-parent base update changed');
     const live = await remoteRefs(execute, job, store.project.target);
     if (live.candidate !== input.published || live.target !== input.target) throw new Error('The approved live refs changed');
     const verdict = await checkReleaseMarkers({ store, execute, job, head: job.head, worktree: job.worktree,

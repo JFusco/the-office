@@ -23,14 +23,15 @@ export function recordedRecoveryPush(store: Store, job: TicketJob) {
     return effect;
 }
 
-export async function settleRecoveryPush(store: Store, job: TicketJob, execute: Execute) {
+export async function settleRecoveryPush(store: Store, job: TicketJob, execute: Execute, readHead?: () => Promise<string>) {
     const effect = recordedRecoveryPush(store, job);
     if (!effect) throw new Error('The admitted recovery has no dispatched push');
+    const expected = job.unsentDraftRecovery!.input.head;
     if (effect.status !== 'verified') {
         try {
             const verified = await reconcileGitHubWrite(store, effect.id, async () => {
-                const live = await remoteRefs(execute, job, store.project.target);
-                return { verified: live.candidate === job.head, receipt: live.candidate === job.head ? { head: job.head } : null };
+                const head = readHead ? await readHead() : (await remoteRefs(execute, job, store.project.target)).candidate;
+                return { verified: head === expected, receipt: head === expected ? { head } : null };
             });
             if (!verified) throw new Error('Original push still needs read-back; nothing was resent');
         } catch (error) {
@@ -39,5 +40,5 @@ export async function settleRecoveryPush(store: Store, job: TicketJob, execute: 
             throw error;
         }
     }
-    if (!isDeepStrictEqual(store.getEffect(effect.id)?.receipt, { head: job.head })) throw new Error('The verified original push receipt changed');
+    if (!isDeepStrictEqual(store.getEffect(effect.id)?.receipt, { head: expected })) throw new Error('The verified original push receipt changed');
 }

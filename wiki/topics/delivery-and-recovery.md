@@ -24,8 +24,12 @@ A PR base can lag behind the live target. Existing-PR publication can reconcile 
 
 An older pre-dispatch marker stop can be resumed with an exact operator packet after the original card and candidate pass their current checks. [Unsent draft recovery](../journal/2026-11-30-unsent-draft-recovery.md)
 
+An interrupted draft recovery can finish using the exact revision in its own verified In review mutation receipt, after a fresh read of the admitted issue card. A later edit or a receipt without that revision holds the original job. [Final issue-card move recovery](../journal/2026-11-30-recover-final-issue-card-move.md)
+
 ## Evidence
 
 - [Office process](../../docs/office-process.md)
 - [Wiki sync adoption](../../docs/wiki-sync-adoption.md)
 - [Initial hands-off delivery](https://github.com/JFusco/the-office/pull/1), [Brain hands-off rollout](https://github.com/JFusco/the-office/pull/19), [harness simplification](https://github.com/JFusco/the-office/pull/212), and [harness-owned intake](https://github.com/JFusco/the-office/pull/335)
+
+After three accepted base updates, a target advance before draft publication may qualify for one separately recorded integration of the retained merge. Morgan establishes the original job and refs. Alex integrates the approved target, and Sam reviews the exact candidate before the existing draft claim can push it. [Stale unpublished conflict repair](../journal/2026-11-30-stale-unpublished-conflict-repair.md)

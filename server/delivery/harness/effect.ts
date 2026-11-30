@@ -13,7 +13,7 @@ export interface HarnessEffect<R> {
     /** Runs before admission and again at the end of preflight, with no arguments unless marked by `effectIdGuard`. */
     guard: () => void | Promise<void>;
     /** Performs the single write and returns its receipt or, by default, the canonical read-back. */
-    dispatch: () => Promise<R>;
+    dispatch: (id: string) => Promise<R>;
     /** When supplied, verifies the provider receipt after Effects has persisted it. */
     verify?: (receipt: R) => Promise<boolean>;
     /** Read-only: the canonical receipt when the write is observable, otherwise null. */
@@ -108,7 +108,7 @@ export async function checkedEffect<R>(store: Store, binding: CheckedBinding, ef
         payload: effect.payload, expectedState: { key: effect.key },
         ...(binding.claim ? { claim: binding.claim } : {}),
         preflight: async () => { await runGuard(effect.guard, id); },
-        dispatch: () => effect.dispatch(),
+        dispatch: () => effect.dispatch(id),
         verify: async receipt => {
             const verified = effect.verify ? await effect.verify(receipt) : receipt !== null && receipt !== undefined;
             return verified && effect.qualify ? { verified, qualification: await evidence(receipt) } : verified;

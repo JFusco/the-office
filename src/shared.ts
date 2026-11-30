@@ -201,6 +201,7 @@ export interface ImplementationContinuation {
     maxRounds: 3;
 }
 export interface TicketJob {
+    staleDraftRefresh?: import('./contracts/stale-draft').StaleDraftRefresh;
     unsentDraftRecovery?: import('./contracts/unsent-draft').UnsentDraftRecovery;
     stoppedCard?: import('./contracts/stopped-card').StoppedCard;
     /** Last recorded stop; meaningful only while the job is blocked, interrupted or watching. */
