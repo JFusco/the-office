@@ -43,5 +43,12 @@ export class GitHubCalls {
      * The `github` block of /api/health. Reads memory only: it never calls a provider. Existing totals and the
      * operator's quota fields are unchanged; `principals` and `app` add the App detail, apart from the operator's login.
      */
-    report() { return { serviceInstanceId: this.serviceInstanceId, ...this.ledger.report(), pollTimings: Array.from(this.timingByProject, ([project, timings]) => ({ project, ...timings.report() })), mergeNoticeEvidence: Array.from(this.noticeByProject, ([project, evidence]) => ({ project, ...evidence.report() })), quota: this.quota.report(), app: this.app.readiness() }; }
+    report() {
+        return {
+            serviceInstanceId: this.serviceInstanceId, ...this.ledger.report(),
+            pollTimings: Array.from(this.timingByProject, ([project, timings]) => ({ project, ...timings.report() })),
+            mergeNoticeEvidence: Array.from(this.noticeByProject, ([project, evidence]) => ({ project, ...evidence.report() })),
+            quota: this.quota.report(), app: this.app.readiness(),
+        };
+    }
 }

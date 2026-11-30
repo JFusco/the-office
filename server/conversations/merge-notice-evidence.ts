@@ -6,7 +6,8 @@ type Outcome = 'open-inventory' | 'marker-held' | 'marker-invalidated' | 'marker
     'read-issue' | 'issue-identity-mismatch' | 'issue-verified' | 'notice-created' | 'notice-present' | 'failed';
 type Stage = 'verify-pr' | 'read-issue' | 'queue-notice' | 'settle';
 type Scope = 'pr' | 'issue';
-type Detail = { stage?: Stage; scope?: Scope; until?: number; mergeCommit?: string; expiredAt?: number };
+type Inventory = 'complete' | 'failed' | 'not-provided';
+type Detail = { inventory?: Inventory; stage?: Stage; scope?: Scope; until?: number; mergeCommit?: string; expiredAt?: number };
 type Entry = Candidate & Detail & { at: number; outcome: Outcome };
 const HOUR = 60 * 60 * 1000;
 
@@ -41,7 +42,7 @@ export class MergeNoticeEvidence {
         this.record(job, 'open-inventory');
     }
 
-    verify(job: Candidate, policy: string) {
+    verify(job: Candidate, policy: string, inventory: Inventory = 'not-provided') {
         const at = this.now();
         let expiredAt: number | undefined;
         for (const scope of ['pr', 'issue'] as const) {
@@ -49,7 +50,7 @@ export class MergeNoticeEvidence {
             if (wait?.policy === policy && at >= wait.until) expiredAt = Math.max(expiredAt ?? wait.until, wait.until);
             this.deadlines.delete(key);
         }
-        this.record(job, 'verify-pr', expiredAt === undefined ? undefined : { expiredAt });
+        this.record(job, 'verify-pr', { inventory, expiredAt });
     }
 
     private key(job: Candidate, scope: Scope) { return scope === 'pr' ? String(job.pr) : job.pr + ':' + job.key; }

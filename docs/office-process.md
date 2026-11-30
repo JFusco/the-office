@@ -1599,7 +1599,8 @@ Counting refuses and reorders nothing; the quota hold below reads its samples an
   reading it calls no provider. A restart starts a new ledger: the first hour after a deploy is partial.
 - **Merge-notice candidates.** In GitHub health, `mergeNoticeEvidence` shows the issue key, pull number and
   timestamp of each observation by project. Use it alongside the merge-notices source and endpoint families
-  to explain repeated verification and issue checks. Events record method entry and decisions. Provider pages
+  to explain repeated verification and issue checks. Each verification identifies whether the shared inventory
+  was complete, failed or absent. Events record method entry and decisions. Provider pages
   and opaque calls are counted by the call ledger. The cooldown event gives the actual deadline. A later
   verification with a matching, expired PR-wide or issue-specific wait contributes one observed expiry recheck.
   A reopened PR clears its waits. Each project keeps up to 4,096 events and 4,096 remembered deadlines in memory.

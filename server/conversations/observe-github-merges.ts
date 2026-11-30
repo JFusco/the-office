@@ -26,6 +26,7 @@ export async function observeGitHubMergeNotices(delivery: GitHubDelivery, invent
     if (!candidates.length) return;
     // Only a complete list shows a PR still open; without one every candidate takes its live read.
     const open = inventory && await inventory.read().then(rows => new Set(rows.map(p => p.number)), () => undefined);
+    const inventoryStatus = open ? 'complete' : inventory ? 'failed' : 'not-provided';
     const settings = () => noticePolicyFingerprint(noticeState(store).policy);
     for (const job of candidates) {
         if (open?.has(job.pr)) { clearCooldown(store, job.pr); evidence?.open(job); continue; }
@@ -34,7 +35,7 @@ export async function observeGitHubMergeNotices(delivery: GitHubDelivery, invent
         if (coolingDown(store, job.pr, policyKey, job.key)) { evidence?.record(job, 'cooldown-held', { scope: 'issue' }); continue; }
         let stage: 'verify-pr' | 'read-issue' | 'queue-notice' | 'settle' = 'verify-pr';
         try {
-            evidence?.verify(job, policyKey);
+            evidence?.verify(job, policyKey, inventoryStatus);
             const pull = await delivery.verifyPR(job, true);
             if (pull.number !== job.pr) { evidence?.record(job, 'pr-identity-mismatch'); continue; }
             if (pull.state !== 'closed') { evidence?.record(job, 'pr-not-closed'); continue; }

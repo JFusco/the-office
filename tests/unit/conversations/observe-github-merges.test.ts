@@ -18,7 +18,9 @@ function fixture() {
 }
 test('a merged native publication queues its assignee notice after the duplicate delivery is retired, once', async () => {
     const { f, notices } = fixture();
-    await observeGitHubMergeNotices(f.delivery);
+    const evidence = new MergeNoticeEvidence(() => f.store.clock.now().getTime());
+    await observeGitHubMergeNotices(f.delivery, undefined, evidence);
+    expect(evidence.report().events[0]).toMatchObject({ outcome: 'verify-pr', inventory: 'not-provided' });
     expect(notices.entries).toMatchObject([{ key: 'GH-5', identity: 'JFusco', status: 'queued', mergeCommit: BASE }]);
     const calls = f.state.calls.length;
     await observeGitHubMergeNotices(f.delivery);
@@ -69,6 +71,7 @@ test('an open PR in the complete inventory is never read, and is read once merge
     Object.assign(x.pr, { state: 'closed', merged: true, merged_at: '2026-11-03T22:25:40Z' });
     await x.pass();
     expect(x.notices.entries).toMatchObject([{ key: 'GH-5', identity: 'JFusco', status: 'queued' }]);
+    expect(x.evidence.report().events.find(row => row.outcome === 'verify-pr')?.inventory).toBe('complete');
     expect(x.evidence.report().events.map(row => row.outcome)).toEqual([
         'open-inventory', 'open-inventory', 'verify-pr', 'read-issue', 'issue-verified', 'notice-created',
     ]);
@@ -78,6 +81,7 @@ test('without a complete inventory every candidate takes its live read', async (
     Object.assign(x.pr, { state: 'open', merged: false, merged_at: null });
     x.f.state.fail = (_program, args) => args[1]?.includes('/pulls?state=open') ? 'HTTP 502' : false;
     await x.pass();
+    expect(x.evidence.report().events[0]).toMatchObject({ outcome: 'verify-pr', inventory: 'failed' });
     expect(x.prReads()).toBe(1);
 });
 test.each(['merge SHA', 'merge time'])('a conflicting local %s triggers fresh verification of a marked merge', async conflict => {
@@ -101,7 +105,7 @@ test.each(['merge SHA', 'merge time'])('a conflicting local %s triggers fresh ve
     await x.pass();
     await x.pass();
     expect(x.evidence.report().events.filter(row => row.outcome.startsWith('marker-')).map(row => row.outcome))
-        .toEqual(['marker-bound', 'marker-held', 'marker-invalidated', 'marker-bound']);
+        .toEqual(['marker-bound', 'marker-held', 'marker-invalidated', 'marker-bound', 'marker-held']);
     expect(x.prReads()).toBe(2);
     expect(x.job.noMergeNotice).toMatchObject({ mergeCommit: x.pr.merge_commit_sha, mergedAt: x.pr.merged_at });
     expect(x.notices.entries).toEqual([]);
