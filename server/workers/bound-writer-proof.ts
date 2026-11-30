@@ -21,6 +21,10 @@ export function proveBoundWriter(store: Store, job: TicketJob, worker: WorkTime,
         !worker.writerRouteSha256 || worker.writerRouteSha256 !== digest(binding) || provider.writerRouteSha256 !== worker.writerRouteSha256 ||
         saved.provider !== r.provider || saved.writerRouteSha256 !== worker.writerRouteSha256 || !completedExecution(store,worker))
         throw new Error('The developer result has no verified original writer binding');
+    const usage = worker.accounting?.usage;
+    if (worker.observedModel && worker.observedModel !== r.model || worker.observedEffort && worker.observedEffort !== r.effort ||
+        usage?.observedModels.some(model => model !== r.model) || usage?.observedEfforts.some(effort => effort !== r.effort))
+        throw new Error('Native provider evidence disagrees with the approved writer model or effort');
     const root = resolve(store.dataRoot,'ticket-work',job.id);
     if (scope === 'published-target') {
         const episode = job.publishedTargets?.at(-1);

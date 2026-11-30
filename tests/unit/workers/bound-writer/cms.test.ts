@@ -49,6 +49,9 @@ test('the original published CMS job accepts one bound Codex merge, then Sam rev
     const saved = reopened.store.state.workLog!.find(w => w.id === worker.id)!;
     expect(continuationWorkerProof(reopened.store,job,saved,false,job.worktree).result.commit).toBe(job.head);
     expect(reopened.store.getEffect(packet.push)).toEqual(oldPush);
+    saved.observedModel = 'other';
+    expect(() => continuationWorkerProof(reopened.store,job,saved,false,job.worktree)).toThrow('Native provider evidence disagrees');
+    saved.observedModel = null;
     saved.requestedEffort = 'low';
     expect(() => continuationWorkerProof(reopened.store,job,saved,false,job.worktree)).toThrow('original writer binding');
 },90000);

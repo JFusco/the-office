@@ -12,6 +12,8 @@ import { access23,access33,nativeResult } from './fixtures';
 import type { WriterRoute } from '../../../../server/workers/writer-route-config';
 import { readBoundResult, readBoundRecovery } from '../../../../server/delivery/attempts/bound-result';
 import { writerRestartCandidate } from '../../../../server/delivery/attempts/restart-writer';
+import { acceptStageResult } from '../../../../server/delivery/pipeline/accept-stage-result';
+import { deliveryInputSha256 } from '../../../../server/github/github-context';
 import { enqueueRequest } from '../../../../server/scheduling/requests';
 import { withAssignment } from '../../../../server/workers/assignment-context';
 import { digest } from '../../../../server/store/readback-evidence';
@@ -107,4 +109,24 @@ test('an authorized GH-23 binding cannot fund a fourth ordinary restart',()=>{
     expect(writerRestartCandidate(f.store,f.job,now,()=>false)).toBe(null);
     f.job.writerRestarts!.pop();
     expect(writerRestartCandidate(f.store,f.job,now,()=>false)?.attempt).toBe(3);
+});
+
+test('ordinary GH-33 acceptance binds the actual native worker before advancing the unpublished head',async()=>{
+    const f=fixture(access33),job=f.job,prior=structuredClone(job.writerRestarts);
+    job.repairReason='conflicts';
+    const {id,stage,head,branch,worktree}=job;
+    const candidateAtStart=JSON.stringify({id,stage,head,branch,worktree});
+    const beforeWorkers=new Set((f.store.state.workLog||[]).map(w=>w.id));
+    await claimedDelivery(f.store,job,async()=>{
+        const result=await f.run();
+        f.state.local.head=result.commit;
+        vi.spyOn(f.delivery,'api').mockResolvedValue({sha:'d'.repeat(40)});
+        await acceptStageResult.call(f.delivery,{job,result,project:f.store.project,root:f.artifactRoot(job),
+            issue:{number:33},role:'developer',continuation:undefined,reviewStart:null,inputSha256:deliveryInputSha256(f.store,job.key),
+            beforeWorkers,candidateAtStart,technicalPhase:false});
+        const worker=f.store.state.workLog!.at(-1)!;
+        expect(job.head).toBe(result.commit);
+        expect(job.steps.at(-1)).toMatchObject({stage:'update-base',workerId:worker.id,nativeResultSha256:digest(result),boundWriterSha256:worker.writerRouteSha256});
+        expect(job.writerRestarts).toEqual(prior);expect(job.pr).toBe(access33.pr);
+    });
 });

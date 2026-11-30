@@ -723,7 +723,9 @@ The CMS integration must have an active published-target disposition. Its writer
 also receives the exact evidence folder for the new target's checks. Each
 Accessibility worker receives one fresh private check-output directory under its
 original ticket. The recorded result binds the output files to its worker and
-exact head. Ordinary Accessibility updates recheck their original open PR,
+exact head. GH-34 also places its local PR proposal in this private directory.
+Publication reads the verified proposal for that accepted head and preserves
+prior proposals. Ordinary Accessibility updates recheck their original open PR,
 published branch and accepted head before Office advances the local candidate.
 GH-23's three ordinary restarts are spent. A further run requires separate
 verified-fix release-writer admission. Configuring the route supplies no attempt.
