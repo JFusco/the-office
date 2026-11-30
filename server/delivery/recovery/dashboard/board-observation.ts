@@ -31,6 +31,6 @@ export async function dashboardBoard(delivery: GitHubDelivery, job: TicketJob) {
     if (history && (!pendingNative && effect?.status !== 'verified' || receipt?.item !== first.item || receipt.option !== last?.block || !receipt.revision))
         throw new Error('The original Block Effect needs its own verified read-back');
     const changed = card?.humanMoved || current.option !== lane('Block')[0].id || receipt && current.revision !== receipt.revision;
-    return { project: first.project, field: first.field, item: first.item, ...current,
+    return { project: first.project, field: first.field, item: first.item, option: current.option, revision: current.revision,
         disposition: changed ? 'preserved-current-field-changed' : 'preserved-no-continuous-ownership-or-conditional-write' };
 }

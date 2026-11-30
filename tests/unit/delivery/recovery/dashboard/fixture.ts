@@ -65,12 +65,12 @@ export function fixture(stoppedCard: boolean) {
     store!.state.coordination = { ...coordination(), enabled: true };
     const route = { project: 'project', field: 'field', item: 'item' }, worktree = join(root, 'checkout'), branch = 'codex/dashboard';
     const first = { ...route, stage: 'implement', status: 'verified', head: '', target: 'In progress', option: 'active', at };
-    const job = { key, id, status: 'blocked', stage: 'implement', automaticStatus: 'Backlog', admission: { kind: 'pickup', projectId: project.id, jobId: id, key },
+    const job = { key, id, detail: 'Dashboard requires a maintainer decision', requestedAt: at, status: 'blocked', stage: 'implement', automaticStatus: 'Backlog', admission: { kind: 'pickup', projectId: project.id, jobId: id, key },
         admittedAssignees: ['Joe'], head: '', candidateBase: base, pr: 0, branch, worktree, steps: [{ stage: 'implement', result: {
             commit: base, branch, worktree, outcome: 'blocked', receipts: [], prId: 0, findings: [{ id: 'keep' }] } }],
         boardUpdates: stoppedCard ? [first] : [first, { ...first, option: 'block', target: 'Block' }],
         ...(stoppedCard ? { stoppedCard: { id: stop, phase: 'commented', stage: 'implement', repository, route: { ...route, source: 'active', block: 'block' } } } :
-            { parked: { at, stage: 'implement', published: true } }) } as unknown as TicketJob;
+            { parked: { at, stage: 'implement', reason: 'Pending maintainer selection', published: true } }) } as unknown as TicketJob;
     store!.state.coordination.jobs = [job];
     const workerClaim = store!.claimWork({ projectId: project.id, kind: 'delivery', id }, 'scheduler', 'implement', 'delivery')!;
     store!.finishClaim(workerClaim.id, 'completed');

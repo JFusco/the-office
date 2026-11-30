@@ -16,7 +16,7 @@ afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
 
 it.each([true, false])('retires one original job through the reconciliation request, with durable history and zero provider writes (stoppedCard %s)', async card => {
     const { f, inspect, enqueue } = setup(card), result = await inspect(), originalSteps = structuredClone(f.job.steps);
-    const first = await enqueue(), duplicate = await enqueue();
+    const first = await enqueue(), duplicate = await enqueueDashboardRetirement(f.delivery, f.c, f.key, result.intent);
     expect(first.id).toBe(duplicate.id);
     await f.run(first);
     expect(first.detail).not.toContain('Error');

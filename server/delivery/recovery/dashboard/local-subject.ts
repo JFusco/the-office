@@ -49,5 +49,7 @@ export function dashboardSubject(store: Store, key: string, id: string, fenced: 
     const { pending, effects } = dashboardEffects(store, job);
     const stop = job.stoppedCard?.id || job.parked?.at;
     if (!stop) throw new Error('Original stop or parking identity required');
-    return { job, binding, hold, stop, pending, local: digest({ job, workers, effects }) };
+    // Store startup materializes these optional historical arrays, even on an untouched blocked job.
+    const { prerequisites = [], timing = [], ...original } = job;
+    return { job, binding, hold, stop, pending, local: digest({ job: { ...original, prerequisites, timing }, workers, effects }) };
 }
