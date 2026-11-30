@@ -489,13 +489,14 @@ introduce: all parents, the full message, original objects only (no replacement 
 fetch). The walk excludes only what is already established: the published tip, and the recorded
 candidate base once it is proven reachable from the observed target. With no recorded base the walk
 widens. It then narrows locally with the observed target and published tip, so a marker that a
-merge from the target brought in is not introduced. An unmarked push runs no `npm pack` and makes no
-extra provider call. If the walk cannot decide (the target object is missing locally, the target
+merge from the target brought in is not introduced. If this local range is unmarked, the check ends without packing or another
+provider read. If the walk cannot decide (the target object is missing locally, the target
 branch is absent, or a shallow history cuts the walk short), the push stops as incomplete coverage
 before anything is packed or fetched.
 
 **Classifying a marked commit.** For an introduced marker the check binds both live refs (create
-reuses its probe), which must agree with what was observed. It reads the release wiring as data at
+reuses its probe). Both must match the observation unless the existing PR base advance is proven
+as described below. For any marker still introduced, the check reads the release wiring as data at
 the verified target, never the candidate: `.releaserc.cjs` must select the local analyzer, which must
 apply the filter it imports from `./release-commits.cjs` to `context.commits`, and the filter must drop
 the literal marker from the full message. Any other wiring, including a marker mentioned only in a
@@ -524,15 +525,71 @@ An admitted marked push repeats its check of the live refs, the checkout and the
 the intent exists and again in preflight. Movement found first in preflight leaves one rejected,
 undispatched intent.
 
-**A stale PR base is a possible false stop.** On a descendant push the observed target is the PR's
-`base.sha`, and the live target must equal it exactly. GitHub's `base.sha` is not the live target:
-CMS PR 181 opened at 22:38:09Z on base `8426cf93`, `main` moved to `7b067ed` at 22:38:32Z, and the PR
-still showed base `8426cf93` when it merged at 22:49:13Z (merge `f0253a9`'s first parent is `7b067ed`).
-So a descendant push that introduces a marker stops as indeterminate ("the remote refs moved")
-whenever `main` moved since the PR last synced, even with both objects local. That includes an
-update-base merge that brings in `main`'s wiki-sync or Renovate `[skip release]` commits. This is
-accepted fail-closed behavior. It is distinct from the stale-target case above, where the observed
-target object is missing locally.
+**An existing PR can still show an older base.** CMS PR 192 retained its opening base after
+the candidate merged current main. For an open PR with both refs bound to the configured repository,
+the marker check can use the live target if the published branch head still matches. Local original
+Git objects must prove the saved base is an ancestor of the live target and both live tips are ancestors
+of the candidate. The check excludes those tips and applies the usual package checks to each remaining
+marked commit. Even an empty or unmarked result from this reconciliation binds both live refs and the
+checkout before intent and again in preflight. An unproven advance or a changed published head stops
+the push. Prior stopped jobs retain their existing recovery requirements.
+
+**Morgan's disposition when the target has advanced again.** After three successful base updates,
+a typed stop before draft push admission can leave the accepted local merge behind current main.
+Morgan checks the original job, worker, stopped-card receipt, retained merge, published branch and
+current target. The local operator command `refresh-stale-draft` takes `key` and a `staleDraft`
+packet with the same fields as `unsentDraft` below. Here `head` is the retained local merge,
+`previousTarget` its second parent, and `target` the verified descendant on the live target branch.
+Admission confirms the original Block revision and a clean retained candidate. A prior push intent
+for that candidate leaves disposition with its original receipt.
+
+The stored disposition permits the existing card handler to restore the issue lane and binds one
+Alex claim to integrate the target into the retained candidate. Each earlier attempt stays in the
+job. Sam checks the two-parent result, its packaged documentation, source acceptance and generated
+wiki outputs on a separate exact-head review claim. Before publication both stages verify the live
+refs and returned card revision. Each configured check has a distinct output tied to the new head. The harness saves the file
+identities and hashes with the worker's native result and reads them again before Sam's verdict and
+before push dispatch. A lost push response can settle through its original receipt even if a later
+requirement or altered artifact blocks advancement. This recovery moves only its bound issue card.
+An interrupted claim keeps its checkout and work records. A second
+claim for that stage stops before worker invocation. The reviewed head enters the guarded draft
+described below, which owns the push, read-back and final issue-card move. Repeating the same
+`staleDraft` packet can settle that registered draft after interruption. A new movement of either
+ref stops the continuation. An early failure has a distinct stop episode. Office may repark the
+issue only while its verified return revision still owns the field. A job stopped while accepting an update-base result retains its separate
+reconciliation path.
+
+**Recovering an older, unsent base-update publication.** The operator can use the local
+`POST /api/commands?project=<project>` command `resume-unsent-draft`. Its `key` identifies the
+ticket. Its `unsentDraft` packet pins the original job UUID (`job`), stopped-card UUID (`stop`),
+typed stop timestamp (`at`), last completed base-update worker UUID (`worker`), accepted merge
+(`head`), PR number (`pr`), branch tip (`published`), target tip (`target`), PR base SHA
+(`snapshot`) and verified serving Office commit (`release`). The operator authorizes the existing
+stopped-card return and one normal publication of this head. The Office checks the stopped episode,
+worker claim, zero prior push intents for that candidate, exact PR and native issue link, local
+original Git parents, release-marker verdict and Office-owned Block field revision. Earlier verified
+pushes of other heads retain their receipts.
+
+Admission keeps the original job and its evidence. The dedicated `resuming-draft` status waits
+for the ordinary stopped-card handler. Older schedulers cannot publish a job in this status.
+The current scheduler grants the original draft claim after the card is released. Publication
+requires the verified return receipt and its current field revision. It rechecks the exact refs
+and checkout before preparing the intent and in preflight. Its ordinary Effect records dispatch
+and read-back. The same operator packet returns its original admission. A retired claim interrupted before any
+intent can reenter only after fresh evidence checks. A lost response or interruption of its registered
+dispatch routes only that original receipt to read-back. An unfinished recovery keeps its typed
+release-marker stop and records the new failure alongside it, including when an older release reads
+the store. The issue-card move into review checks its authorized return revision again in preflight.
+It saves the exact field revision carried by its correlated GitHub mutation response and verifies
+that revision with a separate authenticated read. After an interruption, the same draft can finish
+using that verified Effect and a fresh match on the admitted issue card, field and review option.
+It settles only the matching pending local update while the original draft claim still holds.
+If the card was already In review at the
+verified return revision, no issue-card write is needed. A missing mutation receipt, a later field
+edit, or a change to the admitted card, serving release, candidate or PR leaves the job stopped.
+Old item-and-option receipts and unread final moves stay held for read-back by a person.
+The evidence covers the mutation response and subsequent provider reads. GitHub exposes no
+immutable transaction token for this field read, and the board and Git refs are separate resources.
 
 **Returning a writer's result.** When an ordinary, unpublished implement result introduces a proven
 package change in the writer's own clean, linear, unsigned suffix of 1 to 100 commits, the developer

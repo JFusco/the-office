@@ -4,7 +4,7 @@ import type { Store } from '../../store/store';
 import { handsOff } from '../harness/scope';
 import { classifyMarkedCommits, type Classification } from './classify-marked-commits';
 import { originalGit, type Execute } from './original-git';
-import { markerRange, type MarkerRange, type ObservedTips } from './release-marker-refusal';
+import { markerRange, type MarkerRange, type ObservedTips, type UnmarkedRange } from './release-marker-refusal';
 import { packageChange } from './release-marker-stop';
 
 /** The check runs only for hands-off GitHub delivery in a project that opted in (`policy.releaseMarkerCheck`). */
@@ -19,6 +19,7 @@ export interface MarkerCheckInput {
     head: string;
     worktree: string;
     observed?: ObservedTips;
+    prBaseSnapshot?: boolean;
     live: () => Promise<ObservedTips>;
     node?: string;
 }
@@ -27,12 +28,12 @@ export interface MarkerInspection { range: MarkerRange; classification?: Classif
 
 /** Walk, and classify only when a marker is introduced. Never throws for a verdict; the caller decides. */
 export async function inspectReleaseMarkers(input: MarkerCheckInput): Promise<MarkerInspection> {
-    const range = await markerRange(originalGit(input.execute, input.worktree), input.worktree, { head: input.head, candidateBase: input.job.candidateBase, observed: input.observed, live: input.live });
+    const range = await markerRange(originalGit(input.execute, input.worktree), input.worktree, { head: input.head, candidateBase: input.job.candidateBase, observed: input.observed, prBaseSnapshot: input.prBaseSnapshot, live: input.live });
     if (range.kind === 'unmarked') return { range };
     return { range, classification: await classifyMarkedCommits({ store: input.store, execute: input.execute, jobId: input.job.id, worktree: input.worktree, target: range.live.target, marked: range.marked, node: input.node }) };
 }
 
-export type MarkerVerdict = { kind: 'unmarked'; live?: ObservedTips } | { kind: 'allowed'; live: ObservedTips; marked: string[] };
+export type MarkerVerdict = UnmarkedRange | { kind: 'allowed'; live: ObservedTips; marked: string[] };
 
 /** The stop-only check: a proven package change or an undecided commit refuses with typed evidence. */
 export async function checkReleaseMarkers(input: MarkerCheckInput): Promise<MarkerVerdict> {

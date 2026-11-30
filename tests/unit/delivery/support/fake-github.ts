@@ -234,11 +234,26 @@ export function fakeGitHub(issueNumber = 5, options: { onDisk?: boolean } = {}) 
             return { data: { repository: { nameWithOwner: REPOSITORY, pullRequest: pr ? descriptionNode(pr) : null } } };
         }
         if (query.includes('addProjectV2ItemById')) { const id = `card-${variables.content}`; if (!state.cards.some(c => c.id === id)) state.cards.push({ id, kind: 'Issue', number: issueNumber, status: 'backlog' }); return { data: { addProjectV2ItemById: { item: { id } } } }; }
-        if (query.startsWith('mutation')) { state.cards.find(c => c.id === variables.item)!.status = variables.option; return { data: { updateProjectV2ItemFieldValue: { projectV2Item: { id: variables.item } } } }; }
+        if (query.startsWith('mutation')) {
+            const card = state.cards.find(c => c.id === variables.item)!;
+            card.status = variables.option;
+            if (variables.mutation) {
+                card.editedAt = new Date(Date.parse(card.editedAt || CREATED) + 1000).toISOString();
+                return { data: { updateProjectV2ItemFieldValue: {
+                    clientMutationId: variables.mutation, projectV2Item: statusNode(card, query),
+                } } };
+            }
+            return { data: { updateProjectV2ItemFieldValue: { projectV2Item: { id: card.id } } } };
+        }
         if (query.includes('fields(first')) return { data: { user: { projectV2: { id: 'project', fields: { nodes: [{ id: 'status', name: 'Status', options: state.lanes }], pageInfo: { hasNextPage: false } } } } } };
         if (query.includes('items(first')) return { data: { node: { items: { nodes: state.cards.map(card => ({ id: card.id, content: { __typename: card.kind, number: card.number, repository: { nameWithOwner: REPOSITORY } } })), pageInfo: { hasNextPage: false } } } } };
         const card = state.cards.find(c => c.id === variables.item)!;
-        return { data: { node: { id: card.id, fieldValues: { nodes: [{ field: { id: 'status' }, optionId: card.status, ...(query.includes('updatedAt optionId') ? { id: `value-${card.id}`, updatedAt: card.editedAt || CREATED } : {}) }], pageInfo: { hasNextPage: false } } } } };
+        return { data: { node: statusNode(card, query) } };
+    }
+    function statusNode(card: (typeof state.cards)[number], query: string) {
+        return { id: card.id, fieldValues: { nodes: [{ field: { id: 'status' }, optionId: card.status,
+            ...(query.includes('updatedAt optionId') ? { id: `value-${card.id}`, updatedAt: card.editedAt || CREATED } : {}) }],
+            pageInfo: { hasNextPage: false } } };
     }
     let engine = new Engine(store);
     const board = async () => ({ title: 'CMS', url: 'https://github.com/users/JFusco/projects/6', description: '', readme: '', observedAt: '', error: '', lanes: state.lanes.map(l => l.name), items: state.cards.filter(c => c.kind === 'Issue').map(c => ({ id: c.id, number: c.number, title: '', url: issueUrl, repository: REPOSITORY, state: state.issue.state, status: state.lanes.find(l => l.id === c.status)!.name })) });
