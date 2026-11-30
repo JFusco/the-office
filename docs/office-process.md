@@ -1502,6 +1502,7 @@ Morgan or Joe:
   `codex login status` query such as the Office's own health check runs
   (`server/workers/login-status-queries.ts`). Each is recognised by its exact start-up arguments, never by
   words in a prompt.
+- Claude’s native active list covers interactive sessions and working or blocked background tasks, including those between processes. Incomplete or contradictory identities leave ownership unverified.
 - After the Office starts, a queued harness request that reads the shared session inventory waits until
   the inventory has been complete once, so a cold first read cannot spend it
   (`server/scheduling/inventory-startup-wait.ts`). These requests wait:

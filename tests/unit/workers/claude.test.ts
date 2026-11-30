@@ -19,6 +19,7 @@ test('implementation uses the pinned Claude provider and validates its structure
 });
 test('developer read-only messages retain plan permissions, while PM keeps Codex',async()=>{
   const{agents,calls}=setup();await agents.run('developer','Synthetic read-only test',schema,{readOnly:true});expect(calls[0].args[calls[0].args.indexOf('--permission-mode')+1]).toBe('plan');expect(calls[0].input).toContain('do not change files or external services');await agents.run('pm','Synthetic PM test',schema,{readOnly:true});expect(calls[1].program).toBe('codex');expect(calls[1].args).toContain('--sandbox');
+  expect(calls[1].args).not.toContain('suppress_unstable_features_warning=true');
 });
 test('CMS developer write permissions include only its repository and relevant skills',async()=>{
   const cms=setup({},'cms-field-vocabulary');await cms.agents.run('developer','Synthetic CMS proposal',schema,{stage:'proposal'});

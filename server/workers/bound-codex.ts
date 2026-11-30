@@ -13,7 +13,8 @@ export async function boundCodexArguments(binding: BoundWriter, execute: typeof 
     catch { throw new Error('Cannot parse the bound writer tool inventory'); }
     if (!Array.isArray(servers) || servers.length > 256 || servers.some(s => typeof s?.name !== 'string' ||
         !/^[a-zA-Z0-9_-]{1,128}$/.test(s.name) || typeof s.enabled !== 'boolean')) throw new Error('Cannot establish the bound writer tool inventory');
-    return [...restrictions,...servers.filter(s => s.enabled).flatMap(s => ['-c',`mcp_servers.${s.name}.enabled=false`]),
+    // Keep the CLI startup notice out of the model's strict native turn stream.
+    return ['-c','suppress_unstable_features_warning=true',...restrictions,...servers.filter(s => s.enabled).flatMap(s => ['-c',`mcp_servers.${s.name}.enabled=false`]),
         ...(binding.outputs ? ['--add-dir',binding.outputs] : [])];
 }
 
