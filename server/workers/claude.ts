@@ -12,7 +12,17 @@ export function claudeArguments(schema:object,sessionId:string,readOnly:boolean,
 }
 export class ClaudeStream {
   session='';models=new Set<string>();result:Record<string,any>|null=null;
+  private terminalCount=0;
+  private sessionConflict=false;
+  private afterTerminal=false;
+  rejectQuotaStream() { this.sessionConflict=true; }
+  quotaTerminal(expected:string) {
+    return this.terminalCount===1 && !this.afterTerminal && !this.sessionConflict && this.session===expected ? this.result : null;
+  }
   consume(event:Record<string,any>) {
+    if(this.terminalCount) this.afterTerminal=true;
+    if(this.session && event.session_id && event.session_id!==this.session) this.sessionConflict=true;
+    if(event.type==='result') this.terminalCount++;
     if(event.session_id)this.session=event.session_id;
     if(event.type==='assistant'&&event.message?.model)this.models.add(event.message.model);
     if(event.type==='result')this.result=event;

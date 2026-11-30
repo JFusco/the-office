@@ -1,3 +1,4 @@
+import { quotaRestartGuard } from './quota/reconcile';
 import { openJobOwner } from '../intake/open-job-owner';
 import { freezeReads } from '../../incidents/repair/freeze-reads';
 import { repairFreeze } from '../../incidents/repair/repair-freeze';
@@ -39,6 +40,8 @@ async function unchangedSinceAccepted(delivery: GitHubDelivery, job: TicketJob, 
 export async function restartStoppedWriters(delivery: GitHubDelivery) {
     const { store } = delivery;
     for (const job of [...delivery.jobs]) {
+        const quotaGuard = await quotaRestartGuard(delivery,job);
+        if (quotaGuard === false) continue;
         const candidate = writerRestartCandidate(store, job, store.clock.now());
         if (!candidate) continue;
         // A stop a harness repair in progress covers is not restarted into the same defect. The job stays the harness's to restart,
@@ -54,7 +57,7 @@ export async function restartStoppedWriters(delivery: GitHubDelivery) {
         // Still the candidate it was, funded the same way.
         const eligible = () => { const now = writerRestartCandidate(store, job, store.clock.now()); return !!now && now.work.id === work.id && now.accepted === accepted && now.released === released; };
         let resetDispatched = false;
-        const current = () => (resetDispatched || !held()) && same() && eligible();
+        const current = () => (resetDispatched || !held()) && same() && eligible() && (!quotaGuard || quotaGuard.current());
         const unreadable = (error: unknown) => {
             const reason = String(error).slice(0, 300);
             if (job.writerRestartReadError === reason) return;
@@ -80,7 +83,7 @@ export async function restartStoppedWriters(delivery: GitHubDelivery) {
                 if (program === 'git' && args[0] === 'reset') resetDispatched = true;
                 return delivery.execute(program, args, options);
             };
-            saved = await salvageWorktree(execute, { worktree: job.worktree!, branch: job.branch!, accepted, ref: `refs/office/salvage/${job.id}/${work.id}` },
+            saved = await salvageWorktree(execute, { worktree: job.worktree!, branch: job.branch!, accepted, unchangedOnly: !!quotaGuard, ref: `refs/office/salvage/${job.id}/${work.id}` },
                 () => { if (!current()) { stopped = true; throw new Error('The job changed owner, hold or state during the salvage'); } });
         }
         catch (error) {
@@ -94,6 +97,10 @@ export async function restartStoppedWriters(delivery: GitHubDelivery) {
             continue;
         }
         // The final reads can yield to another poll or to a newly effective wait.
+        if (quotaGuard) {
+            try { await quotaGuard.read(); }
+            catch (error) { if (current()) unreadable(error); continue; }
+        }
         const queue = current();
         const cancelledAfterCleanup = resetDispatched && job.status === 'cancelled' && same() && !writerRestarted(job, work.id);
         if (!queue && !cancelledAfterCleanup) continue;

@@ -1,3 +1,6 @@
+import { QuotaWait, type QuotaRouting } from './quota/routing';
+import { pendingQuotaWriter } from '../delivery/attempts/quota/pending-writer';
+import { selectQuotaAssignment, recheckAccount, requireCurrentQuota, retainQuotaRefusal } from './quota/assignment';
 import { boundWriter, checkBoundWriter } from './bound-writer';
 import { boundCheckFiles } from './bound-checks';
 import { boundCodexArguments, boundCodexResult } from './bound-codex';
@@ -50,6 +53,7 @@ import { persistReaderAnalysis } from './reader-analysis';
 import { handoffGuidance } from './handoff-guidance';
 import { parseWorkerResult } from './parse-result';
 export class WorkerRuntime {
+    quota?: QuotaRouting;
     knowledgeContext?:import('../knowledge/context').KnowledgeContext;
     active = new Map<Role, AbortController>();
     timing = new Map<Role, {
@@ -112,7 +116,17 @@ export class WorkerRuntime {
         task += `\nCAPABILITY PROFILE: ${JSON.stringify(profile)}. Native stages retain their named required workflows. Restricted readers may not perform writes; save plans/reviews in the structured result for the harness to persist.`;
         const jsonSchema = z.toJSONSchema(schema, { target: 'draft-7' });
         const id = crypto.randomUUID();
-        const binding = boundWriter(this.store,role,opts,profile.name,id,true);
+        const original = boundWriter(this.store,role,opts,profile.name,id,true);
+        const selected = role === 'developer' && this.quota && !original
+            ? await selectQuotaAssignment(this.quota,this.store,this.execute,opts,profile.name,id) : undefined;
+        if (selected && (this.active.has(role) || this.active.size >= 3)) throw new Error('Agent capacity is occupied');
+        const binding = original ?? selected?.binding, quotaWriter = !!selected?.binding;
+        const guardPendingWriter = () => {
+            if (role === 'developer' && registeredJob && ['github-implement','github-update-base'].includes(opts.stage ?? '') &&
+                pendingQuotaWriter(this.store,registeredJob,id))
+                throw new CommandFailure('Original quota writer needs result read-back','ownership',false);
+        };
+        guardPendingWriter();
         const claude = role === 'developer' && !binding;
         const requestedModel = binding?.route.model ?? (claude ? DEVELOPER_MODEL : null);
         const requestedEffort = binding?.route.effort ?? (claude ? DEVELOPER_EFFORT : null);
@@ -148,11 +162,11 @@ export class WorkerRuntime {
         // Codex assigns its identity in thread.started below.
         if (claude) saveIdentity(id);
         const continuation = this.store.state.coordination?.continuations?.find(item => item.runId === opts.requestId || item.id === claim?.work.id);
-        writeFileSync(resolve(dir, 'assignment.json'), JSON.stringify({ id, ...(binding ? {writerBinding:binding} : {}), work: claim?.work || { projectId: this.store.project.id, kind: 'conversation', id: opts.requestId || id }, claimId: claim?.id || null, lane: assignment?.lane || claim?.lane || null, stage: opts.stage || 'assignment', role, attempt: this.store.state.workLog?.filter(work => work.requestId === opts.requestId && work.stage === opts.stage).length || 0, expectedVersion: String(this.store.state.revision), feature: opts.featureContext || null, scope: { repository: this.store.project.repository, worktree: opts.cwd, artifacts: dir }, profile: profile.name, timing: { enqueuedAt: queueTiming?.enqueuedAt || opts.enqueuedAt || startedAt, readyAt: queueTiming?.readyAt || claim?.claimedAt || startedAt, claimedAt: queueTiming?.claimedAt || claim?.claimedAt || startedAt }, original: continuation?.original || null, parent: continuation?.repair || null }), { mode: 0o600 });
+        writeFileSync(resolve(dir, 'assignment.json'), JSON.stringify({ id, ...(claude && registeredJob ? {candidate:{head:registeredJob.head || registeredJob.candidateBase,branch:registeredJob.branch,worktree:registeredJob.worktree}} : {}), ...(binding ? {writerBinding:binding} : {}), work: claim?.work || { projectId: this.store.project.id, kind: 'conversation', id: opts.requestId || id }, claimId: claim?.id || null, lane: assignment?.lane || claim?.lane || null, stage: opts.stage || 'assignment', role, attempt: this.store.state.workLog?.filter(work => work.requestId === opts.requestId && work.stage === opts.stage).length || 0, expectedVersion: String(this.store.state.revision), feature: opts.featureContext || null, scope: { repository: this.store.project.repository, worktree: opts.cwd, artifacts: dir }, profile: profile.name, timing: { enqueuedAt: queueTiming?.enqueuedAt || opts.enqueuedAt || startedAt, readyAt: queueTiming?.readyAt || claim?.claimedAt || startedAt, claimedAt: queueTiming?.claimedAt || claim?.claimedAt || startedAt }, original: continuation?.original || null, parent: continuation?.repair || null }), { mode: 0o600 });
         const activity = workerActivity(role, opts.stage || 'assignment', this.store.project.name, opts.ticket);
         this.store.agent(role, { activity: 'working', task: activity, ticket: opts.ticket || '', sessionId: claude ? id : '', provider: claude ? 'claude' : 'codex', model: requestedModel ?? '', effort: requestedEffort ?? '', observedModel: '' });
         writeFileSync(resolve(dir, 'provider.json'), JSON.stringify({ project: this.store.project.id, repository: this.store.project.repository, provider: claude ? 'claude' : 'codex', model: requestedModel, effort: requestedEffort, ...(binding ? {writerRouteSha256:digest(binding)} : {}), session: claude ? id : null, role, readOnly: !!opts.readOnly }, null, 2), { mode: 0o600 });
-        this.store.beginWork({ id, effortKind: opts.effortKind, requestedModel, requestedEffort, ...(binding ? {writerRouteSha256:digest(binding)} : {}), observedModel: null, observedEffort: null, originalId: continuation?.original.id || opts.originalWorkId, claimId: claim?.id, lane: assignment?.lane || claim?.lane, role, task: activity, ticket: opts.ticket || '', stage: opts.stage || 'assignment', requestId: opts.requestId || '', sessionId: claude ? id : '', provider: claude ? 'claude' : 'codex', model: requestedModel ?? '', effort: requestedEffort ?? '', status: 'running', startedAt, lastHeartbeatAt: startedAt, endedAt: '', elapsedMs: 0, queuedMs: claim && this.store.state.workLog?.some(work => work.claimId === claim.id) ? 0 : queueTiming?.queueMs ?? (opts.enqueuedAt ? Math.max(0, Date.parse(startedAt) - Date.parse(opts.enqueuedAt)) || 0 : 0), inputTokens: null, outputTokens: null, durationUncertain: false, reportedAt: '' });
+        this.store.beginWork({ id, ...(quotaWriter ? {quotaWriter:true} : {}), effortKind: opts.effortKind, requestedModel, requestedEffort, ...(binding ? {writerRouteSha256:digest(binding)} : {}), observedModel: null, observedEffort: null, originalId: continuation?.original.id || opts.originalWorkId, claimId: claim?.id, lane: assignment?.lane || claim?.lane, role, task: activity, ticket: opts.ticket || '', stage: opts.stage || 'assignment', requestId: opts.requestId || '', sessionId: claude ? id : '', provider: claude ? 'claude' : 'codex', model: requestedModel ?? '', effort: requestedEffort ?? '', status: 'running', startedAt, lastHeartbeatAt: startedAt, endedAt: '', elapsedMs: 0, queuedMs: claim && this.store.state.workLog?.some(work => work.claimId === claim.id) ? 0 : queueTiming?.queueMs ?? (opts.enqueuedAt ? Math.max(0, Date.parse(startedAt) - Date.parse(opts.enqueuedAt)) || 0 : 0), inputTokens: null, outputTokens: null, durationUncertain: false, reportedAt: '' });
         const heartbeat = setInterval(() => this.store.checkpointWork(id, this.store.clock.monotonic() - started), 5000);
         this.timing.set(role, { id, started, timer: heartbeat });
         writeFileSync(resolve(dir, 'capabilities.json'), JSON.stringify(profile), { mode: 0o600 });
@@ -189,7 +203,16 @@ export class WorkerRuntime {
             const args = claude ? claudeArguments(jsonSchema, id, !!opts.readOnly, [opts.cwd || ROOT, this.store.project.provider === 'azure' ? ROOT : this.store.dataRoot, readingProject.repo, ...(this.store.project.provider === 'azure' ? [SKILLS.jira, SKILLS.qa] : [dirname(GITHUB_ISSUE_SKILL)])], opts.resumeSession) : codexArguments(schemaPath, opts.cwd || ROOT, !!opts.readOnly, route!);
             const desktopArguments = slackDesktopArguments(claude ? 'claude' : 'codex', profile.name);
             args.push(...desktopArguments);
-            if (binding) args.push(...await boundCodexArguments(binding,this.execute));
+            if (binding) {
+                try {
+                    if (selected?.hold) await this.execute('codex',['login','status'],{cwd:binding.cwd,readOnly:true,timeout:10000});
+                    args.push(...await boundCodexArguments(binding,this.execute));
+                } catch (error) {
+                    if (!selected?.hold) throw error;
+                    const next = Math.min(Date.parse(selected.hold.until),this.store.clock.now().getTime()+15*60000);
+                    throw new QuotaWait(selected.hold,'Codex login or tool inventory unavailable.',new Date(next).toISOString(),true);
+                }
+            }
             args.push(...codexNotifyArguments(claude ? 'claude' : 'codex'));
             if (role === 'knowledge') args.push('-c', 'web_search="disabled"');
             if (!claude)
@@ -209,8 +232,11 @@ export class WorkerRuntime {
             if (!retainLaunchPolicy(dir, { version: 1, workerId: id, stage: opts.stage || 'assignment', program: claude ? 'claude' : 'codex', profile: { name: profile.name, readOnly: profile.readOnly }, effective: launchPolicy, ...(desktopArguments.length || binding ? { desktopToolsDisabled: true as const } : {}), workspaceRoot: environment?.NPM_CONFIG_WORKSPACE_DIR, at: this.store.clock.now().toISOString() }))
                 this.store.emit('worker-diagnostic-unavailable', 'Worker launch-policy diagnostic could not be retained; execution policy unchanged.', role, opts.ticket);
             if(this.knowledgeContext)assertBriefingScope(this.knowledgeContext,this.store.project.id,lessons);
-            if (binding) await checkBoundWriter(this.store,role,opts,profile.name,binding,id,this.execute);
+            if (selected) await recheckAccount(selected,this.quota!,this.store,this.execute,opts.cwd!);
+            if (binding) await checkBoundWriter(this.store,role,opts,profile.name,binding,id,this.execute,selected?.hold);
             if (registeredJob) requireDeliveryAuthority(this.store, registeredJob);
+            guardPendingWriter();
+            if (selected) requireCurrentQuota(selected,this.quota!,this.store);
             const raw = await this.execute(claude ? 'claude' : 'codex', args, { ...launchPolicy, ...(environment ? { env: environment } : {}), cwd: opts.cwd || ROOT, input: opts.slackSend ? `${assignment}
 EXECUTION: Filesystem remains read-only. The sole permitted external mutation is the exact one Slack message authorized above, using the connected Slack send tool. No other writes, retries, or configuration changes.` : opts.readOnly && !claude ? `${assignment}
 READ-ONLY EXECUTION: Keep filesystem writes prohibited. Native TWG reads may require network access outside the default sandbox. Use the normal per-command approval request for the exact read command and endpoint; automatic review handles that request. Do not change sandbox/configuration, enable unrestricted access, write files, or request a mutation during this read-only assignment. A rejected approval remains a blocker. Do not repeat denied provider operations or request broader permissions. ${opts.stage === 'github-lead-pr' ? 'For GitHub readiness, use the verified native policy packet in this handoff. When it proves the target is unprotected and no rulesets exist, an earlier connector denial for the unused administrative protection endpoint is retained as a diagnostic; it does not invalidate the successful permitted policy reads. Missing required policy evidence still blocks.' : 'A provider permission denial remains a blocker.'}` : assignment, timeout: opts.timeout ?? 45 * 60 * 1000, inactivityTimeout: opts.inactivityTimeout, interruptFirst: claude, signal: controller.signal, onLifecycle: diagnostic => { if (!retainLifecycle(dir, diagnostic)) this.store.emit('worker-diagnostic-unavailable', 'Worker lifecycle diagnostic could not be retained; execution outcome unchanged.', role, opts.ticket); }, onStragglersTerminated: group => this.store.emit('activity', `Stopped leftover helper processes (group ${group}) after a clean exit.`, role, opts.ticket), onSpawn: pid => { this.store.checkpointWork(id, this.store.clock.monotonic() - started, { processId: pid }); }, onLine: line => {
@@ -243,7 +269,7 @@ READ-ONLY EXECUTION: Keep filesystem writes prohibited. Native TWG reads may req
                         if (e.type === 'item.started' && ['command_execution', 'mcp_tool_call', 'web_search'].includes(item?.type))
                             progress({ name: item.tool || item.type, command: item.command });
                     }
-                    catch { }
+                    catch { if (claude && line.trim()) stream.rejectQuotaStream(); }
                 } }).catch(error => {
                 const recovered = !claude && !binding && !opts.readOnly && !(TIMED_OUT_WRITER.test(String(error)) && actionsInFlight > 0) ? completedOutputWithProof(dir, error, schema) : undefined;
                 if (recovered === undefined)
@@ -311,6 +337,8 @@ READ-ONLY EXECUTION: Keep filesystem writes prohibited. Native TWG reads may req
             return result;
         }
         catch (error) {
+            if (claude && selected?.login && this.quota)
+                retainQuotaRefusal(this.quota,selected.login,this.store,id,opts.cwd!,stream.quotaTerminal(id),error,controller.signal.aborted);
             recordWorkerFailure(this.store, id, error);
             // A result the CLI printed in answer to the runner's own interrupt is not a provider completion of the assignment.
             try { if (!(error instanceof CommandFailure && error.interrupted)) retainClaudeCompletion(); } catch (persistenceError) { error = new Error(`${sanitize(String(error))}; provider completion persistence failed: ${sanitize(String(persistenceError))}`); }

@@ -50,3 +50,8 @@ A saved QA report can retain a direct-parent negative control alongside two inde
 Four original Alex assignments may use a project-, job- and stage-bound Codex writer after operator configuration. The original scheduler and verified-fix release own restart eligibility. See [the scoped routing decision](../journal/2026-11-30-bound-original-writers.md).
 
 The bound Codex child suppresses its CLI startup notice so the existing native turn check can validate its response. [Startup notice and recovery evidence](../journal/2026-11-30-bound-codex-startup-notice.md)
+
+A confirmed Claude subscription refusal can route an ordinary hands-off developer stage to its
+configured Codex writer. The original claim, candidate, independent reviews, restart allowance
+and publication evidence belong to the job throughout the switch. A stopped writer with a
+verified linked PR continues through the existing-PR path on that job.

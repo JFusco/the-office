@@ -1,0 +1,85 @@
+import { realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { afterEach, expect, test, vi } from 'vitest';
+import * as policy from '../../../../server/office/project-policy';
+import { LOCAL_BINDINGS } from '../../../../server/office/config';
+import { Agents } from '../../../../server/workers/agents';
+import { currentAssignment } from '../../../../server/workers/assignment-context';
+import { QuotaObservations } from '../../../../server/workers/quota/observations';
+import { QuotaRouting } from '../../../../server/workers/quota/routing';
+import { claimedDelivery } from '../../../fixtures/delivery-claim';
+import { cleanupFakes, fakeGitHub } from '../support/fake-github';
+
+afterEach(() => { delete LOCAL_BINDINGS.delivery; vi.restoreAllMocks(); cleanupFakes(); vi.unstubAllEnvs(); });
+const account = 'a'.repeat(64);
+function fixture(stage: 'implement'|'draft') {
+    vi.stubEnv('TMPDIR',realpathSync(tmpdir()));
+    const original = policy.projectPolicy;
+    vi.spyOn(policy,'projectPolicy').mockImplementation((project,input) => ({...original(project,input),handsOff:stage === 'implement'}));
+    const f=fakeGitHub(251), job=f.candidate({stage});
+    job.approach!.review='none';
+    const observations=new QuotaObservations(f.store.db), now=f.store.clock.now();
+    const event={worker:crypto.randomUUID(),account,project:'refused-project',replaySafe:true,at:now.toISOString(),
+        until:new Date(now.getTime()+3600000).toISOString(),basis:'provider' as const,window:'seven_day' as const};
+    observations.record(event);
+    return {...f,job,event,observations};
+}
+
+test('cancelling an implement job during Codex inventory discovery leaves the cancellation intact',async () => {
+    const f=fixture('implement'), {store,job}=f;
+    LOCAL_BINDINGS.delivery={quotaRoutes:[{stage:'implement',role:'developer',provider:'codex',model:'gpt-6-astra',effort:'high'}]};
+    const commands:string[]=[];
+    f.engine.agents=new Agents(store,async (program,args) => {
+        commands.push(program+' '+args[0]);
+        if (program === 'codex' && args[0] === 'login') return 'Logged in using ChatGPT';
+        if (program === 'codex' && args[0] === 'mcp') {
+            await Promise.resolve();
+            job.status='cancelled'; job.detail='Cancelled by the owner'; job.updatedAt='2026-11-30T13:00:00.000Z';
+            store.save();
+            throw new Error('Synthetic inventory unavailable');
+        }
+        throw new Error('Unexpected provider command');
+    });
+    f.engine.agents.quota=new QuotaRouting(f.observations,async()=>({key:account,projects:f.root}));
+    await claimedDelivery(store,job,()=>f.delivery.step(job),false);
+    expect(commands).toContain('codex mcp');
+    expect(commands).not.toContain('codex exec'); expect(commands).not.toContain('claude -p');
+    expect(job).toMatchObject({status:'cancelled',detail:'Cancelled by the owner',updatedAt:'2026-11-30T13:00:00.000Z'});
+    expect(job.accountQuotaWait).toBeUndefined();
+});
+
+test.each(['same job','replacement','new stage','new candidate','retired claim','pause'])('native draft quota preflight preserves %s',async scenario => {
+    const f=fixture('draft'), {store,job}=f;
+    const launches=vi.fn(async()=>{throw new Error('Unexpected provider launch');});
+    f.engine.agents=new Agents(store,launches);
+    let reads=0;
+    f.engine.agents.quota=new QuotaRouting(f.observations,async()=>{
+        await Promise.resolve(); reads++;
+        switch (scenario) {
+            case 'replacement':
+                f.delivery.jobs.splice(f.delivery.jobs.indexOf(job),1,{...structuredClone(job),status:'completed',detail:'Replacement complete'});
+                break;
+            case 'new stage': job.stage='prepare-pr'; break;
+            case 'new candidate': job.branch+='-replaced'; break;
+            case 'retired claim': store.finishClaim(currentAssignment()!.claim.id,'completed'); break;
+            case 'pause': store.state.paused=true; job.status='interrupted'; break;
+        }
+        if (scenario !== 'same job') {
+            const live=f.delivery.jobs.find(j => j.id === job.id)!;
+            live.updatedAt='2026-11-30T13:00:00.000Z'; live.detail='Saved owner disposition';
+            store.save();
+        }
+        return {key:account,projects:f.root};
+    });
+    await claimedDelivery(store,job,()=>f.delivery.step(job),false);
+    expect(reads).toBe(1); expect(launches).not.toHaveBeenCalled();
+    const live=f.delivery.jobs.find(j => j.id === job.id)!;
+    if (scenario === 'same job') {
+        expect(live.accountQuotaWait).toMatchObject({worker:f.event.worker,stage:'draft',until:f.event.until});
+        expect(live.status).toBe('queued');
+    } else {
+        expect(live.accountQuotaWait).toBeUndefined();
+        expect(live).toMatchObject({updatedAt:'2026-11-30T13:00:00.000Z',detail:'Saved owner disposition'});
+        expect(live.status).toBe(scenario === 'replacement' ? 'completed' : scenario === 'pause' ? 'interrupted' : 'working');
+    }
+});
