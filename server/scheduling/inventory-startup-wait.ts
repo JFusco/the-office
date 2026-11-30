@@ -1,3 +1,4 @@
+import { attributedRequest } from '../delivery/recovery/attributed-writer/original';
 import { boardPreflightCandidate } from '../delivery/recovery/board-preflight';
 import type { Store } from '../store/store';
 import type { SessionBridge } from '../workers/session-bridge';
@@ -11,10 +12,11 @@ export const STARTUP_WAIT_REASON = 'Waiting for the first complete session inven
 
 /** Whether this form of the request reads the shared inventory when its handler runs. */
 function readsInventory(store: Store, request: Pick<HarnessRequest, 'action' | 'key' | 'head'>): boolean {
+    if (attributedRequest(store.project.id,request)) return true;
     if (ALWAYS.has(request.action)) return true;
     if (HEADED.has(request.action)) return !!request.head;
     if (request.action !== 'reconcile-base-update' || !request.head) return false;
-    // Only the board-preflight read-back reads ownership, and only for the head it admitted; a stopped worker's ID does not.
+    // The board-preflight read-back also uses ownership, only for the original commit it admitted.
     const job = store.state.coordination?.jobs?.find(job => job.key === request.key && job.status !== 'cancelled');
     if (!job || job.head !== request.head) return false;
     try { return boardPreflightCandidate(store, job)?.head === request.head; }

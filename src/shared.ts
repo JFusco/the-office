@@ -369,6 +369,7 @@ export interface TicketJob {
         writerProposalSha256?: string;
         quotaWriter?: true;
         boundWriterSha256?: string;
+        attributedWriterAdoption?: {request: string; claim: string; originalHead: string; adoptedHead: string; evidenceSha256: string};
         stage: string;
         result: StageResult;
     }[];
