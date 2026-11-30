@@ -57,6 +57,7 @@ export default function Inspector(props: InspectorProps) {
   const title = current.id === 'root' ? rootTitle : current.title;
   const selectedPage=path.entries.map(entry=>records.find(record=>record.id===entry.id)?.selection).filter(Boolean).at(-1) || selection;
   const regionTitle=selectedPage.kind==='agent' ? snapshot.agents.find(agent=>agent.id===selectedPage.id)?.title : selectedPage.kind==='ticket'?'Ticket':selectedPage.kind==='features'?'Features':selectionTitle(selectedPage,snapshot,names);
+  const expanded = selectedPage.kind === 'people' || selection.kind === 'telemetry';
   const visibleRecord=records.find(record=>record.id===current.id)?.selection;
   const visibleTicket=present && visibleRecord?.kind==='ticket' ? visibleRecord.id : '';
   useLayoutEffect(()=>{
@@ -124,10 +125,11 @@ export default function Inspector(props: InspectorProps) {
         pointerTrigger.current = source;
       }}
       className={cx(
-        'fixed top-topbar right-0 bottom-dock z-45 flex flex-col border-l border-drawer-line bg-drawer shadow-drawer backdrop-blur-drawer will-change-transform overscroll-contain max-compact:top-topbar-compact max-compact:bottom-dock-compact max-compact:w-full',
-        selection.kind === 'people' || selection.kind === 'telemetry'
-          ? 'w-[min(1280px,100vw)]'
-          : 'w-drawer wide:w-drawer-wide max-tablet:w-drawer-tablet max-compact:max-w-drawer',
+        'fixed top-topbar right-0 bottom-dock z-45 flex flex-col border-l border-drawer-line bg-drawer shadow-drawer backdrop-blur-drawer will-change-transform overscroll-contain max-compact:top-topbar-compact max-compact:bottom-dock-compact',
+        expanded
+          ? 'w-drawer-expanded'
+          : 'w-drawer wide:w-drawer-wide max-tablet:w-drawer-tablet max-compact:w-[min(100vw,var(--spacing-drawer))]',
+        selection.kind === 'people' && 'transition-[width] duration-(--duration-drawer-page) ease-scene-enter reduce-motion:transition-none',
         present ? 'pointer-events-auto' : 'pointer-events-none',
       )}
       aria-label={regionTitle || title}

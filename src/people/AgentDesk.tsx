@@ -103,6 +103,8 @@ export function AgentDesk({
             <LessonsPanel snapshot={snapshot} refresh={refresh} titled={false} />
           </DrawerTopic>
         </>
+      ) : agent.id === 'cto' ? (
+        <DrawerRow title="Conversation" onOpen={() => onSelect({ kind: 'cto-chat' })} />
       ) : (
         <DrawerRow title="Conversation" detail={pmName} onOpen={() => onSelect({ kind: 'chat', ticket: agent.ticket || undefined })} />
       )}

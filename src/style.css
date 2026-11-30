@@ -5,6 +5,9 @@
 @import './tokens/layout.css';
 @import './tokens/effects.css';
 
+/* A section divider separates content; the drawer already pads its opening section. */
+@custom-variant section-divider (&:not(:where([data-drawer-page] > :first-child)));
+
 /*
   Document defaults only. Component presentation lives in Tailwind utilities.
   Preflight sets `line-height: 1.5` on <html>; the original design inherited `normal`.

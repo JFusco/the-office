@@ -110,7 +110,7 @@ test('tour keeps cast names for roles absent from its demo roster', async ({ pag
   await page.getByRole('button', { name: /^Go to Floor 2,/ }).click();
   await page.getByRole('button', { name: /^Visit Michael Scott,/ }).click();
   const drawer = page.getByRole('complementary');
-  await expect(drawer.getByRole('heading', { name: 'Chat with Michael Scott' })).toBeVisible();
+  await expect(drawer.locator('[data-inspector-scroll]').getByRole('heading', { name: 'Chat with Michael Scott' })).toBeVisible();
   await expect(page.getByLabel('Message Michael Scott', { exact: true })).toBeVisible();
   await expect(drawer.getByRole('log')).toContainText('Michael Scott holds goals and priorities');
   await expect(drawer).not.toContainText(/Avery|Morgan/);
@@ -118,10 +118,12 @@ test('tour keeps cast names for roles absent from its demo roster', async ({ pag
   await page.getByRole('button', { name: 'Return to live office', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Interactive isometric office' })).toHaveAttribute('data-office-cast', 'sitcom');
   await page.getByRole('button', { name: /^Visit Michael Scott,/ }).click();
-  await expect(drawer.getByRole('heading', { name: 'Chat with Michael Scott' })).toBeVisible();
+  await drawer.getByRole('button', { name: 'Conversation', exact: true }).click();
+  await expect(drawer.locator('[data-inspector-scroll]').getByRole('heading', { name: 'Chat with Michael Scott' })).toBeVisible();
   await page.reload();
   await page.getByRole('button', { name: /^Visit Avery,/ }).click();
-  await expect(drawer.getByRole('heading', { name: 'Chat with Avery' })).toBeVisible();
+  await drawer.getByRole('button', { name: 'Conversation', exact: true }).click();
+  await expect(drawer.locator('[data-inspector-scroll]').getByRole('heading', { name: 'Chat with Avery' })).toBeVisible();
   await expect(page.getByLabel('Message Avery', { exact: true })).toBeVisible();
 });
 

@@ -73,7 +73,7 @@ test('ambiguous legacy goals keep their project label and require mapping instea
 test('global Avery history is visible across projects and does not claim to wait for delivery desks (UI fixture)',async({page,request})=>{
  const state=await(await request.get('/api/office?project=brain')).json(),id=crypto.randomUUID();state.ctoMessages=[{id,requestId:id,from:'human',to:'cto',ticket:'',actionId:'',body:'Add these CEC goals',status:'queued',createdAt:new Date().toISOString(),sessionId:'',recheck:false,error:'',recipients:[],receipts:[],contextProject:'CEC'}];state.messages=[];
  await page.route('**/api/office*',r=>r.fulfill({json:state}));await page.route('**/api/events*',r=>r.fulfill({contentType:'text/event-stream',body:`event: snapshot\ndata: ${JSON.stringify(state)}\n\n`}));
- await page.goto('/');await page.getByLabel('Office project').selectOption('brain');await page.getByRole('button',{name:/^Go to Floor 2, CTO Office/}).click();await page.getByRole('button',{name:/^Visit Avery,/}).click();await expect(page.getByText('Add these CEC goals',{exact:true})).toBeVisible();await expect(page.getByText('Queued · Avery will read this after the current CTO reply',{exact:true})).toBeVisible();await expect(page.getByText('Queued · waiting for a free desk',{exact:true})).toHaveCount(0);await page.screenshot({path:evidence('office-global-cto.png')});
+ await page.goto('/');await page.getByLabel('Office project').selectOption('brain');await page.getByRole('button',{name:/^Go to Floor 2, CTO Office/}).click();await page.getByRole('button',{name:/^Visit Avery,/}).click();await page.getByRole('button',{name:'Conversation',exact:true}).click();await expect(page.getByText('Add these CEC goals',{exact:true})).toBeVisible();await expect(page.getByText('Queued · Avery will read this after the current CTO reply',{exact:true})).toBeVisible();await expect(page.getByText('Queued · waiting for a free desk',{exact:true})).toHaveCount(0);await page.screenshot({path:evidence('office-global-cto.png')});
 });
 
 test('historical review has a real short summary, named goals, and a separate current completion (UI fixture)', async ({page,request}) => {
@@ -124,4 +124,21 @@ test('completing an open goal preserves the priority row until focus leaves it',
  await expect(row).toHaveCount(0);
  await active.getByText('Completed (1)',{exact:true}).click();
  await expect(row).toBeVisible();
+});
+
+
+test('the CTO room opens Avery’s profile and the conversation returns to it', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /^Go to Floor 2, CTO Office/ }).click();
+  await page.getByRole('button', { name: 'CTO OFFICE Technology & direction', exact: true }).click();
+  const drawer = page.locator('[data-inspector]');
+  const active = drawer.locator('[data-inspector-scroll]');
+  await expect(active.getByRole('heading', { name: 'Avery', exact: true })).toBeVisible();
+  const conversation = active.getByRole('button', { name: 'Conversation', exact: true });
+  await conversation.click();
+  await expect(active.getByRole('textbox', { name: 'Message Avery', exact: true })).toBeVisible();
+  await drawer.getByRole('button', { name: 'Back to Avery', exact: true }).click();
+  await expect(conversation).toBeFocused();
+  await page.locator('canvas').click({ position: { x: 40, y: 400 } });
+  await expect(drawer).toHaveCount(0);
 });

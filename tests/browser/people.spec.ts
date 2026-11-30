@@ -1,5 +1,5 @@
-import { test, expect } from './fixture-test';
-import { evidence } from './support';
+import { test, expect, type Locator } from './fixture-test';
+import { evidence, setPreferences } from './support';
 
 test('the People drawer finds employees, shows the org chart and opens each desk', async ({ page }) => {
   await page.goto('/');
@@ -80,7 +80,8 @@ test('during the tour People only opens desks present in the sample snapshot', a
         await expect(agent.locator('[data-reports-to]')).toContainText('Reports to Avery');
         await expect(agent.locator('[data-reports-to]').getByRole('button', { name: 'Avery', exact: true })).toHaveCount(0);
       }
-      await page.getByRole('button', { name: 'People', exact: true }).click();
+      if (id === 'lead') await page.getByRole('button', { name: 'Back to Sam', exact: true }).click();
+      await page.getByRole('button', { name: 'Back to People', exact: true }).click();
       await expect(drawer).toBeVisible();
     }
     await page.keyboard.press('Escape');
@@ -117,4 +118,85 @@ test('returning to a reassigned desk restores the original ticket button and des
  await expect(originalRow).toBeFocused();
  await page.keyboard.press('Tab');
  await expect(originalRow).toHaveCount(0);
+});
+
+
+async function widthsDuringDrill(trigger: Locator) {
+  return trigger.evaluate(async (button: HTMLButtonElement) => {
+    const drawer = button.closest('[data-inspector]')!;
+    const widths = [drawer.getBoundingClientRect().width];
+    button.click();
+    const until = performance.now() + 500;
+    while (performance.now() < until) {
+      await new Promise(requestAnimationFrame);
+      widths.push(drawer.getBoundingClientRect().width);
+    }
+    return widths;
+  });
+}
+
+for (const width of [1440, 430]) {
+  test(`People animates to a standard profile and back to either view at ${width}px`, async ({ page, request }) => {
+    await page.setViewportSize({ width, height: width === 1440 ? 480 : 840 });
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await setPreferences(request, { reducedMotion: false, quality: 'low' });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'People', exact: true }).click();
+    const drawer = page.locator('[data-inspector]');
+    const active = drawer.locator('[data-inspector-scroll]');
+    const overviewWidth = Math.min(width, 1280);
+    const profileWidth = 390;
+
+    for (const [tab, marker] of [['Directory', 'data-person'], ['Org chart', 'data-org-node']] as const) {
+      const view = active.getByRole('tab', { name: tab, exact: true });
+      await view.click();
+      if (tab === 'Directory') await active.getByRole('searchbox', { name: 'Search people' }).fill('Alex');
+      const employee = active.locator(`button[${marker}="developer"]`);
+      await employee.scrollIntoViewIfNeeded();
+      const scrollTop = await active.evaluate(element => element.scrollTop);
+      if (width === 1440 && tab === 'Directory') expect(scrollTop).toBeGreaterThan(0);
+      const chart = active.locator('[data-org-chart]');
+      const scrollLeft = tab === 'Org chart' ? await chart.evaluate(element => element.scrollLeft) : 0;
+      const forward = await widthsDuringDrill(employee);
+      expect(forward[0]).toBe(overviewWidth);
+      expect(forward.some(size => size > profileWidth + 1 && size < overviewWidth - 1)).toBe(true);
+      expect(forward.at(-1)).toBe(profileWidth);
+      await expect(drawer.locator('[data-drawer-heading]:not([inert])').getByRole('heading', { name: 'Alex' })).toBeFocused();
+
+      const back = await widthsDuringDrill(drawer.getByRole('button', { name: 'Back to People' }));
+      expect(back[0]).toBe(profileWidth);
+      expect(back.some(size => size > profileWidth + 1 && size < overviewWidth - 1)).toBe(true);
+      expect(back.at(-1)).toBe(overviewWidth);
+      await expect(view).toHaveAttribute('aria-selected', 'true');
+      await expect(employee).toBeFocused();
+      expect(await active.evaluate(element => element.scrollTop)).toBe(scrollTop);
+      if (tab === 'Directory') {
+        await expect(active.getByRole('searchbox', { name: 'Search people' })).toHaveValue('Alex');
+      } else {
+        expect(await chart.evaluate(element => element.scrollLeft)).toBe(scrollLeft);
+      }
+    }
+  });
+}
+
+test('Avery uses the People drill and keeps Conversation at regular width with reduced motion', async ({ page, request }) => {
+  await setPreferences(request, { reducedMotion: false, quality: 'low' });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'People', exact: true }).click();
+  const drawer = page.locator('[data-inspector]');
+  const active = drawer.locator('[data-inspector-scroll]');
+  const avery = active.locator('button[data-person="cto"]');
+  await avery.press('Enter');
+  await expect(active.getByRole('heading', { name: 'Avery', exact: true })).toBeVisible();
+  expect((await drawer.boundingBox())?.width).toBe(390);
+  expect(await drawer.evaluate(el => el.getAnimations().some(a => a instanceof CSSTransition && a.transitionProperty === 'width'))).toBe(false);
+  const conversation = active.getByRole('button', { name: 'Conversation', exact: true });
+  await conversation.press('Enter');
+  await expect(active.getByRole('textbox', { name: 'Message Avery', exact: true })).toBeVisible();
+  expect((await drawer.boundingBox())?.width).toBe(390);
+  await drawer.getByRole('button', { name: 'Back to Avery', exact: true }).press('Enter');
+  await expect(conversation).toBeFocused();
+  await drawer.getByRole('button', { name: 'Back to People', exact: true }).press('Enter');
+  expect((await drawer.boundingBox())?.width).toBe(1280);
+  await expect(avery).toBeFocused();
 });

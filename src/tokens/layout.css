@@ -43,6 +43,7 @@
 
   /* Drawer (inspector) */
   --spacing-drawer: 390px;
+  --spacing-drawer-expanded: min(1280px, 100vw);
   --spacing-drawer-tablet: 355px;
   --spacing-drawer-wide: 430px;
   --spacing-drawer-head: 58px;
