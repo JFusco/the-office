@@ -21,3 +21,5 @@ commit does not trigger a second publication. Use **Run workflow** on
 ## Evidence
 
 - [Wiki mechanics](../MECHANICS.md), [Quality workflow](../../.github/workflows/quality.yml), and [installation issue](https://github.com/JFusco/the-office/issues/553)
+
+The map refresh verifies the recorded source revision after rebuilding. [Freshness check](../journal/2026-11-29-verified-graphify-source.md)

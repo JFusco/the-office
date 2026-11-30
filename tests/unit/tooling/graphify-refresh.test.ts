@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import { describe, expect, it, vi } from 'vitest';
 
 const require = createRequire(import.meta.url);
-const { refreshNeeded } = require('../../../scripts/graphify/refresh.cjs');
+const { refreshNeeded, rebuildMap } = require('../../../scripts/graphify/refresh.cjs');
 const { mapOnly, isMapInput } = require('../../../scripts/graphify/map-files.cjs');
 const { branch, title, body, isRefreshPR } = require('../../../scripts/graphify/refresh-pr.cjs');
 const { mergeCheckState } = require('../../../scripts/graphify/refresh-checks.cjs');
@@ -126,4 +126,15 @@ describe('Office code-map refresh', () => {
             expect(fixture.gh.mock.calls.some(call => call[1] === 'merge')).toBe(false);
         }
     });
+});
+
+it('regenerates unchanged topology when Graphify leaves the verified commit unstamped', () => {
+    const run = vi.fn();
+    rebuildMap(head, () => head, run);
+    expect(run.mock.calls.map(call => call[1][0])).toEqual(['update']);
+    run.mockClear();
+    rebuildMap(head, () => source, run);
+    expect(run.mock.calls.map(call => call[1])).toEqual([
+        ['update', '.', '--force'], ['extract', '.', '--code-only', '--force'], ['cluster-only', '.', '--no-label'],
+    ]);
 });
