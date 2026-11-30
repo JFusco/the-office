@@ -33,7 +33,7 @@ export async function recoveredReviewLane(store: Store, job: TicketJob, execute:
     }
     if (source === option || live.option !== option || live.revision !== receipt.revision || live.revision === revision)
         throw new Error('A person changed the stopped issue card after the original In review move');
-    const pending = job.boardUpdates?.filter(update => ['pending', 'uncertain'].includes(update.status) && update.readBack === undefined && update.stage === 'draft' &&
+    const pending = job.boardUpdates?.filter(update => (update.status === 'pending' || update.status === 'uncertain' && update.uncertainEffect === receipt.mutation) && update.readBack === undefined && update.stage === 'draft' &&
         update.head === head && update.project === target.project && update.item === target.item &&
         update.field === target.field && update.option === target.option) ?? [];
     if (pending.length > 1) throw new Error('The original pending In review row is ambiguous');

@@ -48,8 +48,8 @@ export async function harnessDraft(delivery: GitHubDelivery, job: TicketJob, roo
     const guard = () => assertDeliveryMayMutate(store, delivery.jobs, job, head);
     const boundIssue = admittedLane && { target: admittedLane.target, assertCurrent: settleGuard,
         verify: async () => {
-            await recoveredReviewLane(store, job, execute, settleGuard, true);
             await checkPublishedRefs(store, job, execute);
+            await recoveredReviewLane(store, job, execute, settleGuard, true);
         } };
     const lane = await moveLane(store, execute, job, 'In review', guard, job.staleDraftRefresh && beforeCardWrite ? 0 : publication.pr,
         { id: admittedLane?.id ?? `draft:${head}:in-review`, boundIssue, beforeCardWrite });

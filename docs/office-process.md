@@ -571,7 +571,9 @@ If the card was already In review at the
 verified return revision, no issue-card write is needed. A missing mutation receipt, a later field
 edit, or a change to the admitted card, serving release, candidate or PR leaves the job stopped.
 A dispatched final move with a saved, correlated mutation response can settle from an independent
-read of that exact field revision. A missing response or a later edit leaves the job held.
+read of that exact field revision. A target change can hold the job while the original Effect is settled.
+Crediting an uncertain local board row also requires its matching Effect ID. A missing response or a
+later field edit leaves the job held.
 An old receipt containing only the item and option still needs a person to reconcile it.
 The evidence covers the mutation response and subsequent provider reads. GitHub exposes no
 immutable transaction token for this field read, and the board and Git refs are separate resources.

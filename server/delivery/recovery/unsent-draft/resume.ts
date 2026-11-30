@@ -1,3 +1,5 @@
+import { settleAttemptedReviewMove } from './read-final-move';
+import { checkPublishedRefs } from './published-refs';
 import { recoveredReviewLane } from './review-lane';
 import { activeEffectId } from '../../harness/effect';
 import { refreshRequirements, refreshStage } from '../stale-draft/stage';
@@ -76,6 +78,8 @@ export async function resumeUnsentDraft(store: Store, key: string, value: unknow
     };
     const saved = prior();
     if (saved) {
+        const attemptedBoard = await settleAttemptedReviewMove(store, job, execute);
+        if (!saved.completedAt) assertRefreshEvidence(store, job, true);
         const interrupted = job.status === 'interrupted';
         const item = saved.card.route?.item;
         const finalId = activeEffectId(store, `harness:${job.id}:draft:${job.head}:in-review:lane:${item}`);
@@ -94,10 +98,9 @@ export async function resumeUnsentDraft(store: Store, key: string, value: unknow
             if (saved.push) { recordedRecoveryPush(store, job); return; }
             if (candidatePushes(store, job, job.head).length || unsettledFor(store, job, unsettledEffects(store))) throw new Error('Prior intents require original-effect read-back');
         };
-        if (boardLost) {
-            await recoveredReviewLane(store, job, execute, recheck, true, false);
-        }
         recheck();
+        if (attemptedBoard) await checkPublishedRefs(store, job, execute);
+        if (boardLost) await recoveredReviewLane(store, job, execute, recheck, true, false);
         if (!saved.push) {
             await assertDraftFacts(store, job, input, execute);
             await assertDraftLane(store, job, execute, true);

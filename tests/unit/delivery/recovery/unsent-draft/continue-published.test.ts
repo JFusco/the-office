@@ -112,3 +112,26 @@ test.each(['target','PR base','field revision'] as const)('a %s moving during bo
     await f.admit();
     expect(f.job.status).toBe('blocked');
 });
+
+
+test('a later human edit during the last PR read preserves the field and holds draft completion', async () => {
+    const f = await historicalStop();
+    await f.admit();
+    const id = 'harness:'+f.job.id+':draft:'+f.job.head+':in-review:lane:'+f.job.stoppedCard!.route!.item;
+    let edited = false;
+    await f.step(async (program,args,options) => {
+        const response = await f.execute(program,args,options);
+        if (!edited && f.store.getEffect(id)?.status === 'verified' && program==='gh' && args.includes('repos/JFusco/cms-field-vocabulary/pulls/192')) {
+            f.state.cards[0].status='block';
+            f.state.cards[0].editedAt='2026-12-02T01:02:03Z';
+            edited=true;
+        }
+        return response;
+    });
+    expect(edited).toBe(true);
+    expect(f.job).toMatchObject({ status:'blocked',stage:'draft' });
+    expect(f.job.unsentDraftRecovery?.completedAt).toBeUndefined();
+    expect(f.state.cards[0]).toMatchObject({ status:'block',editedAt:'2026-12-02T01:02:03Z' });
+    expect(f.pushes()).toBe(1);
+    expect(f.writes()).toBe(1);
+});

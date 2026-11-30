@@ -1,3 +1,5 @@
+import { resolve } from 'node:path';
+import { Store } from '../../../../../server/store/store';
 import { afterEach, expect, test, vi } from 'vitest';
 import { claimedDelivery } from '../../../../fixtures/delivery-claim';
 import { GitHubDelivery } from '../../../../../server/delivery/pipeline/github-delivery';
@@ -55,4 +57,44 @@ test.each(['verified revision','lost reply','later edit'] as const)('an uncertai
     expect(readBacks).toBeGreaterThan(before);
     expect(f.provider.filter(call=>call.startsWith('git push '))).toHaveLength(1);
     expect(f.state.mutations.filter(m=>m.method==='GRAPHQL' && JSON.parse(m.args[0]).mutation===id)).toHaveLength(1);
+});
+
+
+test.each(['interrupted', 'blocked'] as const)('a %s draft settles only its existing board Effect when the target moved', async stopped => {
+    const f = await reviewedDraft('progress', { onDisk: true });
+    await f.stage(); await f.stage();
+    const item = f.job.stoppedCard!.route!.item;
+    const id = `harness:${f.job.id}:draft:${f.job.head}:in-review:lane:${item}`;
+    const crash = resolve(f.root, 'before-independent-board-read.sqlite');
+    let captured = false;
+    const execute: Execute = async (program, args, options) => {
+        if (!captured && program === 'gh' && args[1] === 'graphql' && options?.input?.includes('updatedAt optionId') &&
+            !options.input.includes('clientMutationId') && f.store.getEffect(id)?.receipt) {
+            // Capture the process exactly between durable reply and independent read-back.
+            expect(f.store.getEffect(id)?.status).toBe('dispatching');
+            f.store.db.prepare('VACUUM INTO ?').run(crash);
+            captured = true;
+            throw new Error('interrupted before verification');
+        }
+        return f.execute(program,args,options);
+    };
+    const delivery = new GitHubDelivery(f.store,f.engine,execute);
+    await claimedDelivery(f.store,f.job,() => delivery.step(f.job),false);
+    expect(captured).toBe(true);
+    const reopened = stopped === 'interrupted' ? new Store(crash,f.store.project,f.store.dataRoot) : f.reopen().store;
+    try {
+        reopened.recover();
+        const job = reopened.state.coordination!.jobs!.find(j => j.id === f.job.id)!;
+        expect(job.status).toBe(stopped);
+        if (stopped === 'interrupted') expect(job.unsentDraftRecovery!.failure?.uncertainIntent).toBeUndefined();
+        const saved = structuredClone(job.boardUpdates);
+        f.state.targetTip = f.input.previousTarget;
+        await expect(admitStaleDraft(reopened,job.key,f.input,f.execute,f.release)).rejects.toThrow('changed during publication');
+        expect(reopened.getEffect(id)).toMatchObject({ status:'verified',receipt:{ mutation:id,item,option:'review' } });
+        expect(job.status).toBe(stopped);
+        expect(job.boardUpdates).toEqual(saved);
+        expect(job.unsentDraftRecovery?.completedAt).toBeUndefined();
+        expect(f.provider.filter(call => call.startsWith('git push '))).toHaveLength(1);
+        expect(f.state.mutations.filter(m => m.method==='GRAPHQL' && JSON.parse(m.args[0]).mutation===id)).toHaveLength(1);
+    } finally { if (stopped === 'interrupted') reopened.close(); }
 });
