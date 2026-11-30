@@ -1,7 +1,8 @@
 ---
 topics: [context-wiki-and-ci]
 plans: [2026-11-29-record-the-verified-graphify-source-revision-167e57d57b.md]
-issues: ['https://github.com/JFusco/the-office/issues/850']
+issues: ['https://github.com/jfusco/the-office/issues/850']
+issue: 'https://github.com/jfusco/the-office/issues/850'
 ---
 
 # Record the verified Graphify revision
