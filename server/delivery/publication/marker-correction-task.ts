@@ -33,7 +33,7 @@ export function bindCorrectionClaim(store: Pick<Store, 'clock'>, job: TicketJob)
  * binds nothing; the transition and event still commit, and the refusal is returned for the step's own stop.
  */
 export function startWorking(store: Store, job: TicketJob, event: () => void): ReleaseMarkerRefusal | undefined {
-    const working = (bind: boolean) => store.transaction(() => { job.status = 'working'; delete job.stop; if (bind) bindCorrectionClaim(store, job); event(); });
+    const working = (bind: boolean) => store.transaction(() => { job.status = 'working'; if (!job.unsentDraftRecovery || job.unsentDraftRecovery.completedAt) delete job.stop; if (bind) bindCorrectionClaim(store, job); event(); });
     try { working(true); }
     catch (error) {
         if (!(error instanceof ReleaseMarkerRefusal)) throw error;

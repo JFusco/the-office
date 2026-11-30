@@ -5,7 +5,7 @@ export interface StoppedCard {
     stage: string;
     reason: string;
     repository: string;
-    phase: 'pending' | 'moved' | 'commented' | 'released';
+    phase: 'pending' | 'reparking' | 'moved' | 'commented' | 'released';
     humanMoved?: true;
     route?: { project: string; field: string; item: string; source: string; block: string };
 }
