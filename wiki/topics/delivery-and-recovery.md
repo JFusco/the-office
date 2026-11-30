@@ -33,3 +33,5 @@ An interrupted draft recovery can finish using the exact revision in its own ver
 [Hands-off issue pickup](../journal/2026-11-29-human-assignee-and-pickup.md) retains the verified human assignees on each delivery. An open issue in Ready or Backlog can enter when admission permits it and its ownership is verified. Changing the project default applies to new assignments.
 
 After three accepted base updates, a target advance before draft publication may qualify for one separately recorded integration of the retained merge. Morgan establishes the original job and refs. Alex integrates the approved target, and Sam reviews the exact candidate before the existing draft claim can push it. [Stale unpublished conflict repair](../journal/2026-11-30-stale-unpublished-conflict-repair.md)
+
+After a verified recovery push, GitHub can refresh the PR base to the authorized target. Office checks both live refs before completing the final issue-card move. A historical job can continue on the corrective release with its original receipt and review evidence. [Published draft base refresh](../journal/2026-11-30-published-draft-base-refresh.md)

@@ -1,3 +1,4 @@
+import { checkPublishedRefs } from '../recovery/unsent-draft/published-refs';
 import { assertRefreshEvidence } from '../recovery/stale-draft/evidence';
 import { assertBoundDraft, assertRecoveredDraftAuthority } from '../recovery/unsent-draft/resume';
 import { assertIssueOwner } from '../stopped-card/issue-owner';
@@ -39,6 +40,7 @@ export async function harnessDraft(delivery: GitHubDelivery, job: TicketJob, roo
     };
     const beforeCardWrite = recovery && !recovery.completedAt ? async (item: string, ownId: string) => {
         if (job.staleDraftRefresh && item !== recovery.card.route!.item) throw new Error('The approved issue card changed');
+        await checkPublishedRefs(store, job, execute);
         await assertIssueOwner(store, execute, job);
         if (item === recovery.card.route!.item) await assertDraftLane(store, job, execute, true, ownId);
         settleGuard();
@@ -49,6 +51,7 @@ export async function harnessDraft(delivery: GitHubDelivery, job: TicketJob, roo
     const guard = () => assertDeliveryMayMutate(store, delivery.jobs, job, head);
     const boundIssue = admittedLane && { target: admittedLane.target, assertCurrent: settleGuard,
         verify: async () => {
+            await checkPublishedRefs(store, job, execute);
             await assertIssueOwner(store, execute, job);
             await recoveredReviewLane(store, job, execute, settleGuard, true);
             settleGuard();

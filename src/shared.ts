@@ -172,6 +172,8 @@ export interface BoardUpdate {
     target: string;
     at: string;
     status: 'pending' | 'verified' | 'uncertain';
+    /** Correlation recorded when this bound card write reported uncertainty. */
+    uncertainEffect?: string;
     detail: string;
     /**
      * A complete, claim-bound read of the saved item and field that found another option: the move did not

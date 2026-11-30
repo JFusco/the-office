@@ -1,3 +1,4 @@
+import { continuePublishedDraft } from '../../delivery/recovery/unsent-draft/continue-published';
 import { admitStaleDraft } from '../../delivery/recovery/stale-draft/admit';
 import { requestQAPlanRetry } from '../../cec/qa/request-plan-retry';
 import { enqueueHistoryRetirement } from '../../operations/retire-history';
@@ -44,10 +45,12 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
         const body = await req.text();
         if (body.length > 4096)
             return json({ error: 'Command is too large' }, 413);
-        const { action, key, scheduled, authorization, pickup, assignee, notifications, time, merges, replacementProject, replacementId, messageId, checkpointId, head, timeClassification, timeScope, discovery, closeoutSupervisionProof, lessonId, knowledge, channel, slackSupersession, lessonPromotion, prMetadataRecovery, historyRetirement, implementationContinuation, qaPlanRetry, qaHandoff, appTrial, unsentDraft, staleDraft } = JSON.parse(body);
+        const { action, key, scheduled, authorization, pickup, assignee, notifications, time, merges, replacementProject, replacementId, messageId, checkpointId, head, timeClassification, timeScope, discovery, closeoutSupervisionProof, lessonId, knowledge, channel, slackSupersession, lessonPromotion, prMetadataRecovery, historyRetirement, implementationContinuation, qaPlanRetry, qaHandoff, appTrial, unsentDraft, staleDraft, publishedDraft } = JSON.parse(body);
         if (key && (typeof key !== 'string' || !validTicket(store.project, key)))
             return json({ error: 'Issue key does not belong to this project' }, 400);
         switch (action) {
+            case 'continue-published-draft': return json({ recovery: await continuePublishedDraft(store, key, publishedDraft, command,
+                () => releaseIdentity({ root: ROOT, dataRoot: DATA, loadedHash: loadedRevision.hash })) }, 202);
             case 'refresh-stale-draft': return json({ recovery: await admitStaleDraft(store, key, staleDraft, command,
                 () => releaseIdentity({ root: ROOT, dataRoot: DATA, loadedHash: loadedRevision.hash })) }, 202);
             case 'resume-unsent-draft': return json({ recovery: await resumeUnsentDraft(store, key, unsentDraft, command,
