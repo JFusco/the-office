@@ -620,7 +620,11 @@ export interface MaintenanceRun {
     candidateStage?: string;
     reconciliation?: ReconciliationRequest;
     timing?: QueueTiming[];
+    /** Proposal step index and assignment authorized before that worker first runs. */
+    proposalAssignments?: { step: number; human: string; sourceIssue: number; verifiedIssue?: number; owners?: string[]; handedOff?: boolean }[];
     blockerFollowup?: {
+        human?: string;
+        verifiedIssue?: number;
         status: 'queued' | 'working' | 'completed' | 'blocked' | 'interrupted';
         detail: string;
         issue?: number;

@@ -229,3 +229,23 @@ test('a failed first qualification read skips only that Dependabot PR; pin-couri
     expect(x.f.state.prs.find(p => p.number === 121)!.body).toBe('Updates `eslint`');
     expect(x.f.state.mutations.filter(m => m.target.endsWith('/pulls/121'))).toEqual([]);
 });
+
+test.each([false, true])('maintenance owns an unbound issue until handoff, including linked pickup: %s', async linked => {
+    const x = poll({ realAssignments: true });
+    x.f.state.issue.assignees = [];
+    x.f.state.cards[0].status = 'backlog';
+    if (linked) x.f.state.prs.push(pull(119, { body: 'Closes #5' }));
+    const now = x.f.store.clock.now().toISOString();
+    const run: import('../../../src/shared').MaintenanceRun = { id: 'weekly', status: 'working', stage: 'proposal',
+        requestedAt: now, startedAt: now, endedAt: '', weekly: true, error: '', steps: [],
+        proposalAssignments: [{ step: 0, human: 'Alex', sourceIssue: 0 }] };
+    x.f.store.state.maintenance = { runs: [run], lastDaily: '', lastWeekly: '', ledger: '' };
+    await x.c.poll();
+    expect(x.c.state.jobs ?? []).toHaveLength(0);
+    expect(x.writes()).toEqual([]);
+    run.status = 'completed';
+    await x.c.poll();
+    expect(x.c.state.jobs).toHaveLength(1);
+    expect(x.c.state.jobs![0].pr).toBe(linked ? 119 : 0);
+    expect(x.calls.filter(c => c.line.includes('/issues/5/assignees --method POST'))).toHaveLength(1);
+});

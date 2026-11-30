@@ -1,3 +1,5 @@
+import { maintenanceIntakeOwner } from '../../maintenance/intake-owner';
+import { handsOff } from '../harness/scope';
 import { intakeDisposition } from '../../features/handoff/intake-disposition';
 import { featureGate } from '../../features/enrollment-gate';
 import { holdReason } from '../../office/project-holds';
@@ -26,6 +28,10 @@ export function admissionBlocker(context: IntakeContext, input: IntakeRequest, n
         return { status: 'owned', detail: 'Existing Office delivery owns this ticket.', owner: pilot.runId };
     if (!input.workRequested)
         return { status: 'held', detail: `${input.key} is not in ${context.pickup.status}; waiting for the pickup lane or an explicit Start.`, owner: '' };
+    if (input.workRequested === 'automatic' && handsOff(store)) {
+        const producer = maintenanceIntakeOwner(store, input.key);
+        if (producer) return { status: 'held', detail: `Maintenance run ${producer} has not handed off its issue.`, owner: producer };
+    }
     const ownership = deliveryIntakeBlocker(store, input.key);
     if (ownership) return { status: 'held', detail: ownership, owner: '' };
     if (input.prerequisites.length) {
