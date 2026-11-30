@@ -60,3 +60,8 @@ A private maintenance editor can omit the local Graphify preview while ordinary 
 The original Accessibility GH-23 update can be adopted after verification of the completed writer, its direct approval guardian and the original provider receipts. Sam retains the focused review on the adopted head. [Original writer read-back](../journal/2026-11-30-attributed-codex-writer.md)
 
 A stopped QA read can resume on the original request after Office matches the unique blocking Status option to its saved move receipt. [Blocked QA card read-back](../journal/2026-11-30-qa-blocked-lane.md)
+
+A confirmed Claude subscription refusal can route an ordinary hands-off developer stage to its
+configured Codex writer. The original claim, candidate, independent reviews, restart allowance
+and publication evidence belong to the job throughout the switch. A stopped writer with a
+verified linked PR continues through the existing-PR path on that job.

@@ -3,7 +3,7 @@ import type { command } from './process';
 import type { BoundWriter } from './bound-writer';
 
 /** Child-only restrictions. Preserve inherited host policies and the ordinary writable CLI approval preset. */
-export async function boundCodexArguments(binding: BoundWriter, execute: typeof command) {
+export async function boundCodexArguments(binding: Pick<BoundWriter,'cwd' | 'outputs'>, execute: typeof command) {
     const features = [...SLACK_DESKTOP_FEATURES,'multi_agent','multi_agent_v2','apps','plugins','hooks','skill_mcp_dependency_install'];
     const restrictions = features.flatMap(feature => ['-c',`features.${feature}=false`]);
     // An empty mcp_servers table merges with user config. Disable each configured server individually.

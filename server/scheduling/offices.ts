@@ -1,3 +1,5 @@
+import { QuotaRouting } from '../workers/quota/routing';
+import { QuotaObservations } from '../workers/quota/observations';
 import { jiraQueueProgress } from '../cec/queue-progress';
 import { currentOutbox } from '../conversations/current-outbox';
 import { reconcileConversation } from '../conversations/reconcile-conversation';
@@ -64,6 +66,7 @@ export class Offices {
     knowledgeScheduler = new Scheduler(this.knowledgeCapacity, systemClock, 'knowledge');
     operationsScheduler = new Scheduler(this.operationsCapacity, systemClock, 'operations');
     control = new ControlStore();
+    private workerQuota = new QuotaRouting(new QuotaObservations(this.control.db));
     preferences = new PreferencesStore(this.control.db);
     /** Read before any project store opens or any timer starts, so a restarted release begins fenced. */
     fence = new DeploymentFence(this.control.db);
@@ -109,19 +112,21 @@ export class Offices {
         return this.questionNotifications;
     }
     dispose() { this.questionNotifications?.dispose(); }
-    constructor(raw: typeof spawnCommand = spawnCommand) {
+    constructor(private readonly raw: typeof spawnCommand = spawnCommand) {
         this.githubCalls = new GitHubCalls(raw, this.serviceInstanceId);
         const execute = this.githubCalls.run;
         this.control.recover();
         for (const project of PROJECTS) {
             const root = projectData(project), store = new Store(resolve(root, 'office.sqlite'), project, root);
             store.recover(this.fenced());
+            this.workerQuota.observations.restore(store);
             try { markCaptureStart(store); backfillClaudeCost(store); } catch (error) { store.emit('accounting-unavailable', `Saved Claude cost estimates were not imported: ${String(error).slice(0, 300)}`); } // idempotent
             const engine = new Engine(store, this.capacity, this.ctoCapacity, this.itCapacity, this.knowledgeCapacity, execute, this.githubCalls.governor), conversations = new Conversations(store, engine, root);
             const timings = project.provider === 'github' ? this.githubCalls.registerPollTimings(project.id, () => store.clock.now().getTime()) : undefined;
             this.entries.set(project.id, { store, engine, conversations, coordinator: new Coordinator(store, engine, execute, timings) });
         }
         for (const entry of this.entries.values()) {
+            for (const runtime of [entry.engine.agents,entry.engine.knowledgeAgents,entry.engine.itAgents,entry.engine.ctoAgents]) runtime.quota = this.workerQuota;
             for(const runtime of [entry.engine.agents,entry.engine.knowledgeAgents,entry.engine.itAgents,entry.engine.ctoAgents])runtime.knowledgeContext={stores:this.stores(),brain:new CommittedBrain()};
             entry.conversations.goalOffice = id => {
                 const owners = [...this.entries.values()].filter(item => item.store.state.goals?.some(goal => goal.id === id));
@@ -177,7 +182,13 @@ export class Offices {
     }
     async pump() {
         // While fenced only settlement of already-owned work runs: nothing is queued, offered or claimed.
-        const fenced = this.step('pump: fence', () => this.fenced());
+        let fenced = this.step('pump: fence', () => this.fenced());
+        const project = this.entries.values().next().value;
+        const refresh = !fenced && project && this.workerQuota?.refresh(this.raw,project.store.project.repo,project.store.clock.now());
+        if (refresh) {
+            await (this.operations ? this.operations.run(() => refresh) : refresh);
+            fenced = this.fenced();
+        }
         if (!fenced) {
             try { this.step('pump: question events', () => this.questionEvents().refresh()); } catch { /* A malformed persisted round only delays question notifications. */ }
             for (const { store } of this.entries.values()) {

@@ -837,6 +837,47 @@ result from its retired original claim after restart. A guarded refusal recorded
 was invoked retires that exact intent. An unobserved native outcome stays uncertain. A changed owner or field stops advancement. The issue's
 In review move and Sam's subsequent readiness verdict remain ordinary separate stages.
 
+### Claude subscription quota
+
+A first-party Claude developer run can report that its subscription has reached a usage limit.
+The Office checks the terminal API error and the corresponding native session, including the
+subscription member, organization, requested model and rejected quota window. It records an
+opaque account identifier and the provider's reset in the Office control store. Projects using
+that subscription share the wait across restarts. A missing reliable reset gives the account a
+15-minute cooldown. An authentication failure, a warning or a generic 429 keeps its own handling.
+
+An operator can select the Codex model and effort for ordinary hands-off GitHub developer
+stages in the local configuration. Each stage needs its own entry, as in this example.
+
+```json
+{
+  "delivery": {
+    "quotaRoutes": [
+      { "stage": "implement", "role": "developer", "provider": "codex", "model": "gpt-6-astra", "effort": "high" },
+      { "stage": "update-base", "role": "developer", "provider": "codex", "model": "gpt-6-astra", "effort": "high" }
+    ]
+  }
+}
+```
+
+During an active hold, eligible work keeps its original job and scheduler claim. The worker
+runs in the verified candidate checkout with one private check-output directory. Its assignment
+records the original refusal and the requested settings. Acceptance checks the native response,
+actual writer model and effort, and exact-head artifacts. A verified approval reviewer stays
+in the account's usage evidence. Technical and PR reviews keep their own roles and sessions.
+Work without a qualified route reports a provider wait. A maintenance developer first passes
+the qualification for its pinned provider. A refused maintenance launch starts no account
+lookup. An admitted maintenance launch still observes its subscription’s quota hold.
+The four explicit original-job grants
+below retain their own authorization.
+
+A refusal can follow partial work. Morgan keeps that attempt's original uncertainty and checks
+the stopped worker, saved results, candidate, issue ownership, native PR links and subject
+Effects. A verified linked PR continues on the same job through ordinary PR preparation and
+independent review. For an eligible unpublished candidate, the existing restart path owns
+salvage and the remaining attempt budget. Incomplete evidence stays available for recovery.
+The harness owns publication and the originating Effects own write read-back.
+
 **Binding an original writer to Codex.** An operator may enable any of the four approved original assignments in the local Office configuration. A missing or empty list preserves normal role routing. Startup validates every field.
 
 ```json

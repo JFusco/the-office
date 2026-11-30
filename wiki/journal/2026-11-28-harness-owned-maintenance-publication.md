@@ -141,6 +141,17 @@ Joe approved the standalone private-object design for the editor (`612-design-is
   with the hold opened.
 - **Browser.** Browser QA stays design only.
 
+## Integration with subscription quota routing
+
+The [quota routing change](https://github.com/JFusco/the-office/pull/944) added a
+subscription check for developer assignments. A refused maintenance editor starts
+no account lookup. An admitted reader waits for its account's quota to reset before
+its pinned provider can start. Isolated runtime tests cover both paths.
+
+Ordinary publication rechecks the sealed writer proposal inside the recorded push.
+A synthetic change to the proposal at dispatch prevented the Git call and PR
+creation. Recovered pushes keep their expected old head and native preflight.
+
 ## Not done here
 
 - Host qualification on the Office Mac and the write-inventory cutover are pending

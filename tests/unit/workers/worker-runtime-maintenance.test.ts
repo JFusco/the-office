@@ -3,6 +3,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { z } from 'zod';
+import { QuotaRouting } from '../../../server/workers/quota/routing';
+import { QuotaObservations } from '../../../server/workers/quota/observations';
 import { Store } from '../../../server/store/store';
 import { projectById } from '../../../server/office/projects';
 import { WorkerRuntime } from '../../../server/workers/worker-runtime';
@@ -11,6 +13,8 @@ import { templateFor } from '../../../server/workers/maintenance-invocation';
 import { readerPolicy } from '../../../server/workers/maintenance-launch';
 import { currentPin, LaunchQualificationRefusal } from '../../../server/workers/launch-qualification';
 import { fakeEnvironment, install, passingRecord, DIGEST } from './qualification/support';
+import type { CommandOptions } from '../../../server/workers/spawn-command';
+import { isDeepStrictEqual } from 'node:util';
 import { CommandFailure } from '../../../server/workers/process';
 
 const cleanup: (() => void)[] = [];
@@ -35,8 +39,51 @@ function setup(record = true) {
     const runtime = new WorkerRuntime(store, execute as any);
     runtime.qualification = fakeEnvironment();
     const run = () => runtime.run('developer', 'CMS maintenance · draft-pr\nWrite the draft content.', schema, { stage: 'draft-pr', readOnly: true, requestId: 'run-1', maintenance: { policy: readerPolicy(store.project.repo) } });
-    return { store, calls, execute, run };
+    return { store, calls, execute, run, runtime };
 }
+
+test('a qualified maintenance reader waits on its own account and keeps its pinned route after the wait', async () => {
+    const f = setup();
+    const account = 'a'.repeat(64);
+    const observed = new QuotaObservations(f.store.db);
+    const now = f.store.clock.now();
+    const until = new Date(now.getTime() + 60_000);
+    observed.record({ worker: crypto.randomUUID(), account, project: 'other-project', replaySafe: true,
+        at: now.toISOString(), until: until.toISOString(), window: 'seven_day', basis: 'provider' });
+    const probes: CommandOptions[] = [];
+    const launch = f.execute.getMockImplementation()!;
+    const pin = currentPin('claude').path;
+    const profile = resolve(f.store.dataRoot, 'fixture-profile');
+    vi.stubEnv('CLAUDE_CONFIG_DIR', profile);
+    cleanup.push(() => vi.unstubAllEnvs());
+    f.execute.mockImplementation(async (program, args, options) => {
+        if (args[0] !== 'auth') return launch(program, args, options);
+        expect(program).toBe('claude');
+        expect(args).toEqual(['auth', 'status', '--json']);
+        probes.push(options);
+        const matched = options.executablePath === pin && options.cwd === f.store.project.repo &&
+            options.replaceEnv?.CLAUDE_CONFIG_DIR === profile && options.env === undefined;
+        return matched ? account : '';
+    });
+    f.runtime.quota = new QuotaRouting(observed, async (execute, cwd) => {
+        const key = await execute('claude', ['auth', 'status', '--json'], { cwd, readOnly: true });
+        return key ? { key, projects: f.store.dataRoot } : undefined;
+    });
+
+    await expect(f.run()).rejects.toThrow('No qualified Codex route');
+    expect(probes).toHaveLength(1);
+    expect(f.calls).toHaveLength(0);
+    vi.spyOn(f.store.clock, 'now').mockReturnValue(until);
+    await expect(f.run()).resolves.toMatchObject({ outcome: 'passed' });
+    expect(probes).toHaveLength(3);
+    expect(f.calls).toHaveLength(1);
+    const worker = f.calls[0];
+    expect(worker).toMatchObject({ program: 'claude', options: {
+        executablePath: pin, cwd: f.store.project.repo, replaceEnv: expect.any(Object),
+    } });
+    expect(probes.every(probe => probe.readOnly && probe.executablePath === worker.options.executablePath &&
+        probe.cwd === worker.options.cwd && isDeepStrictEqual(probe.replaceEnv, worker.options.replaceEnv))).toBe(true);
+});
 
 test('a qualified launch keeps the logical provider and starts the exact pin with the qualified arguments, for each fresh session', async () => {
     const f = setup();

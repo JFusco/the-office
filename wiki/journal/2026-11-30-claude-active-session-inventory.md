@@ -1,6 +1,8 @@
 ---
 topics: [session-evidence]
 plans: [2026-11-30-claude-active-session-inventory-6f89c99c49.md]
+issue: 'https://github.com/jfusco/the-office/issues/923'
+issues: ['https://github.com/jfusco/the-office/issues/923']
 ---
 # Claude active-session inventory
 

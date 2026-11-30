@@ -1,3 +1,4 @@
+import { quotaProposal } from './quota-proposal';
 import { MarkerRefsMoved } from './release-marker-stop';
 import { guardRecoveredPush, assertRecoveredPublication } from '../recovery/unsent-draft/publication';
 import { verifyRepairCandidate } from '../repairs/delivery-repairs';
@@ -48,8 +49,9 @@ function pushUnread(store: Store, job: TicketJob, head: string): boolean {
 /** Repository pre-push hooks run full verification (Brain runs lint, format, architecture and its test suite). */
 const PUSH_TIMEOUT_MS = 15 * 60 * 1000;
 
-async function pushOnce(store: Store, execute: Execute, jobs: TicketJob[], job: TicketJob, candidate: Candidate, observation?: MarkerObservation): Promise<void> {
+async function pushOnce(store: Store, execute: Execute, jobs: TicketJob[], job: TicketJob, candidate: Candidate, observation?: MarkerObservation, verifyProposal?: () => void): Promise<void> {
     const { head, branch } = candidate;
+    const guard = () => { assertCandidate(store, jobs, job, candidate); verifyProposal?.(); };
     const episode = job.unsentDraftRecovery && !job.unsentDraftRecovery.completedAt ? job.publishedTargets?.at(-1) : undefined;
     const expectedOld = episode?.input.published;
     const atHead = async () => (!expectedOld || hasForwardReceipt(store,job,head,expectedOld)) && await remoteHead(execute,candidate) === head ? {head} : null;
@@ -68,12 +70,12 @@ async function pushOnce(store: Store, execute: Execute, jobs: TicketJob[], job: 
             throw error;
         }
     };
-    const marked = await withCurrentTarget(() => admitMarkedPush(store, execute, job, candidate, observation, () => assertCandidate(store, jobs, job, candidate)));
+    const marked = await withCurrentTarget(() => admitMarkedPush(store, execute, job, candidate, observation, guard));
     let guardedOnce = false;
     await harnessEffect(store, job, {
         key: `push:${head}`, operation: 'git-push', target: `${store.project.repository}:${branch}`, payload: { head, branch, ...(expectedOld ? {expectedOld} : {}) },
         guard: async () => {
-            assertCandidate(store, jobs, job, candidate);
+            guard();
             if (marked) await withCurrentTarget(marked);
             if (job.unsentDraftRecovery && !job.unsentDraftRecovery.completedAt) await guardRecoveredPush(store, job, execute, guardedOnce);
             guardedOnce = true;
@@ -82,7 +84,7 @@ async function pushOnce(store: Store, execute: Execute, jobs: TicketJob[], job: 
         credentialCheck: () => assertPushCredential(store, execute, candidate.worktree),
         dispatch: async () => {
             // Ordinary push of the recorded candidate; never forced.
-            await recordedPush(store, execute, job, candidate, () => assertCandidate(store, jobs, job, candidate), PUSH_TIMEOUT_MS,
+            await recordedPush(store, execute, job, candidate, guard, PUSH_TIMEOUT_MS,
                 expectedOld ? { expectedOld, beforeNative } : undefined);
             return retryRead(atHead);
         },
@@ -142,11 +144,15 @@ export async function publishCandidate(store: Store, execute: Execute, jobs: Tic
     const remote = refs ? refs.tips.published : await remoteHead(execute, candidate);
     if (remote && remote !== head)
         throw new Error(`Remote ${branch} is at ${remote.slice(0, 7)}, not the reviewed candidate; reconcile before publication`);
+    const acceptedProposal = quotaProposal(store,job,root);
+    const verifyProposal = () => {
+        if (quotaProposal(store,job,root) !== acceptedProposal) throw new Error('Accepted quota proposal changed during publication');
+    };
     if (!remote || pushUnread(store, job, head))
-        await pushOnce(store, execute, jobs, job, candidate, refs);
+        await pushOnce(store, execute, jobs, job, candidate, refs, verifyProposal);
     if (adoptable.length === 1)
         return { pr: adoptable[0].number, url: adoptable[0].url, pushed: !remote, created: false };
-    const content = await prContent(execute, job, issueNumber, root);
+    const content = await prContent(execute, job, issueNumber, root, store);
     await lintPRContent(execute, worktree, content, issueNumber);
     const issueUrl = `https://github.com/${repository}/issues/${issueNumber}`;
     const linkedDraft = async () => {
@@ -156,7 +162,7 @@ export async function publishCandidate(store: Store, execute: Execute, jobs: Tic
     const readBack = async () => { const pr = await linkedDraft(); return pr ? { number: pr.number as number, url: pr.url as string } : null; };
     const created = await harnessEffect<{ number: number; url: string; contentSha256?: string } | null>(store, job, {
         key: `pr-create:${head}`, operation: 'github-pr-create', target: `${repository}:${branch}`, payload: { head, branch, base: target },
-        guard: () => assertCandidate(store, jobs, job, candidate),
+        guard: () => { assertCandidate(store, jobs, job, candidate); verifyProposal(); },
         dispatch: async () => {
             const printed = await dispatchDraftCreate(execute, { repository, base: target, branch, title: content.title, body: content.body, cwd: worktree });
             // Only this original create records what it published; a reconciliation reads back number and URL alone.

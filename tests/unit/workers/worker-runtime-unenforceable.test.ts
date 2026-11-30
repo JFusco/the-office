@@ -8,6 +8,8 @@ import { z } from 'zod';
 const helper = vi.hoisted(() => ({ command: vi.fn(async (_program: string, _args: string[]): Promise<string> => { throw new Error('no helper subprocess may start'); }) }));
 vi.mock('../../../server/workers/process', async original => ({ ...await original<typeof import('../../../server/workers/process')>(), command: helper.command }));
 
+import { QuotaRouting } from '../../../server/workers/quota/routing';
+import { QuotaObservations } from '../../../server/workers/quota/observations';
 import { Store } from '../../../server/store/store';
 import { projectById } from '../../../server/office/projects';
 import { WorkerRuntime } from '../../../server/workers/worker-runtime';
@@ -53,12 +55,15 @@ test.each([
 
 test('the private-clone editor is held in this build: a matching installed record still starts no provider or helper', async () => {
     const f = setup();
+    const identify = vi.fn(async () => ({ key: 'a'.repeat(64), projects: f.scratch }));
+    f.runtime.quota = new QuotaRouting(new QuotaObservations(f.store.db), identify);
     const clone = { worktree: f.scratch, branch: 'codex/1-x', gitDir: resolve(f.scratch, '.git'), gitCommonDir: resolve(f.scratch, '.git') };
     const launch = isolatedEditorPolicy(clone, { gitCommonDir: f.binding.gitCommonDir, worktree: f.binding.worktree });
     install(f.store.dataRoot, passingRecord(templateFor('claude', launch, maintenanceRoots()), ['proposal']), 'claude-editor-isolated');
     await expect(f.runtime.run('developer', 'CMS maintenance · proposal', schema, { stage: 'proposal', readOnly: false, requestId: 'run-1', maintenance: { policy: launch, scratch: f.scratch } }))
         .rejects.toMatchObject({ name: 'LaunchQualificationRefusal', stage: 'proposal', qualification: 'claude-editor-isolated', mismatch: expect.stringMatching(/^held: /),
             message: expect.stringMatching(/needs host qualification and then a change that lifts the hold/) });
+    expect(identify).not.toHaveBeenCalled();
     expect(f.execute).not.toHaveBeenCalled();
     expect(helper.command).not.toHaveBeenCalled();
     expect(f.store.state.workLog!.at(-1)!.processId).toBeUndefined();
