@@ -4,13 +4,23 @@ import { stoppedBaseReassessmentReady } from '../recovery/stopped-base-dispositi
 import { isDeepStrictEqual } from 'node:util';
 import { holdReason } from '../../office/project-holds';
 import { currentAssignment } from '../../workers/assignment-context';
-import { type HarnessRequest, type TicketJob } from '../../../src/shared';
+import { type HarnessRequest, type TicketJob, type WorkTime } from '../../../src/shared';
 import type { Store } from '../../store/store';
 import { deliveryAdmission } from './delivery-admission';
 import { resolveDeliveryWork } from './delivery-subject';
 import { harnessDelivers } from './scope';
+import { pendingQuotaWriter } from '../attempts/quota/pending-writer';
 import { writerRestarted } from '../attempts/restart-writer';
 export { resolveDeliveryWork } from './delivery-subject';
+
+/** An already-reconciled writer remains bound to the same job and PR as the job advances. */
+function adoptedQuotaWriter(job: TicketJob, work: WorkTime) {
+    const receipt = job.quotaAdoption;
+    return !!receipt && !!work.quotaRefusal?.replaySafe && receipt.worker === work.id && receipt.claim === work.claimId &&
+        receipt.stage === 'implement' && work.stage === 'github-implement' && work.provider === 'claude' &&
+        receipt.job === job.id && receipt.ticket === job.key && work.requestId === job.id && work.ticket === job.key &&
+        receipt.pr === job.pr && job.prUrl === 'https://github.com/' + receipt.repository + '/pull/' + receipt.pr && job.existingPR === true;
+}
 
 export interface DeliveryAuthorityInput {
     request?: HarnessRequest;
@@ -48,8 +58,14 @@ export function assessDeliveryEligibility(store: Store, job: TicketJob, input: D
     // handler's dispatched readback, where a blanket uncertain-effect rule deadlocks.
     const recovery = request && resolveDeliveryWork(store, { projectId: store.project.id, kind: 'reconciliation', id: request.id });
     if (!recovery || recovery.kind !== 'job' || recovery.job !== job) {
+        // Only the original live assignment may finish accepting its own result. A new assignment must first read it back.
+        const own = assignment?.claim.work.kind === 'delivery' && assignment.claim.work.id === job.id && assignment.claim.stage === job.stage
+            ? store.state.workLog?.filter(w => w.quotaWriter && w.claimId === assignment.claim.id) : undefined;
+        if (pendingQuotaWriter(store,job,own?.length === 1 ? own[0].id : undefined))
+            blockers.push('Original quota writer needs result readback');
         if (store.state.workLog?.some(w => w.requestId === job.id && ['github-implement', 'github-update-base', 'github-scope-repair'].includes(w.stage) &&
-            ['interrupted', 'failed'].includes(w.status) && w.failure?.dispatched !== false && !job.steps.some(s => s.workerId === w.id) && !writerRestarted(job, w.id) && !(w.id === job.stoppedBaseUpdate?.originalWorkId && stoppedBaseReassessmentReady(store, { key: job.key, head: w.id })))) blockers.push('Original incomplete worker needs readback');
+            ['interrupted', 'failed'].includes(w.status) && !(own?.length === 1 && own[0] === w && w.executionStatus === 'completed') &&
+            w.failure?.dispatched !== false && !job.steps.some(s => s.workerId === w.id) && !writerRestarted(job, w.id) && !adoptedQuotaWriter(job,w) && !(w.id === job.stoppedBaseUpdate?.originalWorkId && stoppedBaseReassessmentReady(store, { key: job.key, head: w.id })))) blockers.push('Original incomplete worker needs readback');
     }
     if (job.steps.at(-1)?.stage === 'superseded-stage-result') blockers.push('Superseded stage result needs reconciliation');
     blockers.push(...conflicts);

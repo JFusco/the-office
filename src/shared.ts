@@ -208,6 +208,7 @@ export interface ImplementationContinuation {
     maxRounds: 3;
 }
 export interface TicketJob {
+    accountQuotaWait?: { worker: string; stage: string; until: string; detail: string; unavailable?: boolean };
     /** Human GitHub owners at intake. Historical jobs retain the original pickup account. */
     admittedAssignees?: string[];
     backlogRetired?: boolean;
@@ -248,6 +249,10 @@ export interface TicketJob {
     reconciliation?: ReconciliationRequest;
     timing?: QueueTiming[];
     candidateBase?: string;
+    /** The original refused writer whose clean candidate yielded to a natively linked PR. */
+    quotaAdoption?: { job: string; worker: string; claim: string; stage: 'implement'; repository: string; ticket: string;
+        candidate: { branch: string; head: string; worktree: string }; originalStop?: import('./contracts/work').StopReason; originalDetail: string;
+        pr: number; branch: string; head: string; at: string };
     /** Writer stage runs the harness abandoned and restarted from the accepted head; their work is kept under `ref`. */
     writerRestarts?: import('./contracts/writer-restart').WriterRestart[];
     /** Writer results returned for a `[skip release]` package change, keyed by refused work ID; absent counts as zero. */
@@ -362,6 +367,7 @@ export interface TicketJob {
         workerId?: string;
         nativeResultSha256?: string;
         writerProposalSha256?: string;
+        quotaWriter?: true;
         boundWriterSha256?: string;
         attributedWriterAdoption?: {request: string; claim: string; originalHead: string; adoptedHead: string; evidenceSha256: string};
         stage: string;
@@ -857,6 +863,11 @@ export interface Agent {
     observedModel?: string;
 }
 export interface WorkTime {
+    /** Original session-bound refusal retained even when this writer needs effect read-back. */
+    quotaRefusal?: import('./contracts/worker-quota').QuotaObservation;
+    quotaWriter?: boolean;
+    /** Digest of verified native writer and optional approval-reviewer settings and billed evidence. */
+    quotaSettingsSha256?: string;
     /** Digest of the exact operator-selected writer assignment. Absent on normal and historical runs. */
     writerRouteSha256?: string;
     requestedModel?: string | null;

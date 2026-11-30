@@ -1,3 +1,5 @@
+import { accountQuotaWait } from './account-quota-wait';
+import { QuotaWait } from '../../workers/quota/routing';
 import { readFinishedWorker } from '../recovery/published-target/read-worker';
 import { matchingOwner } from '../intake/admitted-assignees';
 import { refreshStage } from '../recovery/stale-draft/stage';
@@ -152,6 +154,8 @@ export class GitHubDelivery {
         const unbound = refreshing ? undefined : startWorking(this.store, job, () => { bindDraftClaim(this.store, job); this.store.emit('github-delivery-stage', `${job.key} · ${job.stage}`, 'pm', job.key); });
         const project = this.store.project, root = resolve(this.store.dataRoot, 'ticket-work', job.id);
         mkdirSync(root, { recursive: true });
+        let recordWait: ReturnType<typeof accountQuotaWait> | undefined;
+        let preserveDisposition = false;
         try {
             if (unbound) throw unbound;
             if (refreshing) {
@@ -315,7 +319,12 @@ export class GitHubDelivery {
                 task: text => deliveryTask({ store: this.store, project, job, root, issue, instructions: text, policyInstruction, discoveryNote, technicalPhase, recoveredFindingIds }) });
             if (correction?.kind === 'settled') return;
             if (refreshing) await verifyRefreshStage(this, job);
-            const result: StageResult = correction?.result ?? harnessResult ?? await this.engine.agents.run(role, deliveryTask({ store: this.store, project, job, root, issue, instructions, policyInstruction, discoveryNote, technicalPhase, recoveredFindingIds }), ResultSchema, { officeQA: job.stage === 'validate', artifactsRoot: root, cwd: job.worktree || project.repo, readOnly: ['review', 'lead-pr'].includes(job.stage), ticket: job.key, stage: `github-${job.stage}`, requestId: job.id, enqueuedAt: job.requestedAt, timeout: qaTimeLimit(job.stage === 'validate', job.approach) ?? 60 * 60 * 1000, inactivityTimeout: STAGE_STALL_LIMIT_MS });
+            let result: StageResult | null = correction?.result ?? harnessResult;
+            if (!result) {
+                if (role === 'developer') recordWait = accountQuotaWait(this.store,job);
+                result = await this.engine.agents.run(role, deliveryTask({ store: this.store, project, job, root, issue, instructions, policyInstruction, discoveryNote, technicalPhase, recoveredFindingIds }), ResultSchema, { officeQA: job.stage === 'validate', artifactsRoot: root, cwd: job.worktree || project.repo, readOnly: ['review', 'lead-pr'].includes(job.stage), ticket: job.key, stage: `github-${job.stage}`, requestId: job.id, enqueuedAt: job.requestedAt, timeout: qaTimeLimit(job.stage === 'validate', job.approach) ?? 60 * 60 * 1000, inactivityTimeout: STAGE_STALL_LIMIT_MS });
+                recordWait = undefined;
+            }
             if (job.stage === 'validate' && !harnessResult) saveQAReport(result, officeQADirectory(root, 'validate', job.steps.filter(s => s.stage === 'validate').length), root);
             try { assertDeliveryMayMutate(this.store, this.jobs, job, expectedHead); }
             catch (error) {
@@ -328,6 +337,14 @@ export class GitHubDelivery {
             retireRefusedQA(job);
         }
         catch (error) {
+            if (error instanceof QuotaWait && recordWait) {
+                const disposition = recordWait(error);
+                if (!(disposition instanceof Error)) {
+                    preserveDisposition = disposition === 'displaced';
+                    return;
+                }
+                error = disposition;
+            }
             job = this.jobs.find(current => current.id === job.id) || job;
             if (error instanceof FreshMergeReview && job.stage === 'lead-pr' && job.status === 'queued') return;
             const waiting = checksReadAgain(error) && job.stage === 'merge' && !job.mergeAttempt && !this.store.state.paused;
@@ -343,10 +360,12 @@ export class GitHubDelivery {
             this.store.emit(waiting ? 'github-checks-waiting' : 'github-delivery-blocked', shortSummary(job.detail), 'pm', job.key);
         }
         finally {
-            if (job.stage === 'merge' && this.store.state.agents.find(a => a.id === 'lead')?.activity === 'working')
-                this.store.agent('lead', { activity: 'idle', ticket: '', task: 'Merge preflight finished; see the ticket outcome', lastOutcome: { ticket: job.key, status: job.status, summary: shortSummary(job.detail), at: new Date().toISOString() } });
-            job.updatedAt = new Date().toISOString();
-            this.store.save();
+            if (!preserveDisposition) {
+                if (job.stage === 'merge' && this.store.state.agents.find(a => a.id === 'lead')?.activity === 'working')
+                    this.store.agent('lead', { activity: 'idle', ticket: '', task: 'Merge preflight finished; see the ticket outcome', lastOutcome: { ticket: job.key, status: job.status, summary: shortSummary(job.detail), at: new Date().toISOString() } });
+                job.updatedAt = new Date().toISOString();
+                this.store.save();
+            }
         }
     }
 }

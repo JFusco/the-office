@@ -15,6 +15,9 @@ const approved = [
     ['accessibility-standards','JFusco/accessibility-standards','GH-23','65adb429-9566-45ea-823d-0ed564b5927d','update-base',61,'c9c146b68db0d88dd202a96b5c7f74753fac3437'],
 ] as const;
 
+/** These four assignments retain their exact historical authorization even when its option is withdrawn. */
+export const originalWriterStage = (job: string, stage: string) => approved.some(row => row[3] === job && row[4] === stage);
+
 export function permittedWriterRoute(value: unknown): value is WriterRoute {
     const parsed = Route.safeParse(value);
     if (!parsed.success) return false;

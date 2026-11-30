@@ -42,7 +42,7 @@ async function keptWork(read: Read, object: string): Promise<{ abandoned: string
  * reset is reset only while its head and contents, untracked files included, are exactly what
  * the ref keeps. Otherwise it is refused before any reset or clean, naming the ref.
  */
-export async function salvageWorktree(execute: Execute, input: { worktree: string; branch: string; accepted: string; ref: string }, guard: () => void = () => {}): Promise<{ abandoned: string; ref: string }> {
+export async function salvageWorktree(execute: Execute, input: { worktree: string; branch: string; accepted: string; ref: string; unchangedOnly?: boolean }, guard: () => void = () => {}): Promise<{ abandoned: string; ref: string }> {
     const { worktree, branch, accepted, ref } = input;
     const read: Read = async (...args) => (await execute('git', args, {
         cwd: worktree, timeout: 30000, readOnly: true, env: { GIT_OPTIONAL_LOCKS: '0' },
@@ -85,6 +85,12 @@ export async function salvageWorktree(execute: Execute, input: { worktree: strin
     };
     let object = await refObject(read, ref);
     let { head, status } = await observe(!!object);
+    if (input.unchangedOnly) {
+        // A provider refusal before tool use can leave no changes to salvage. Anything new has another owner.
+        guard();
+        if (object || head !== accepted || status) throw new SalvageRetry('The original quota-refused checkout or its salvage ref changed');
+        return {abandoned:head,ref:''};
+    }
     if (!object) {
         // A commit object made directly from the index leaves the branch in place.
         const saved = status

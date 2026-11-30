@@ -79,7 +79,12 @@ type TerminalWork = { id: string; provider: string; sessionId: string; startedAt
 export async function recordTerminalAccounting(store: Store, work: TerminalWork, home = codexHome()): Promise<void> {
     try {
         const at = store.clock.now().toISOString();
-        if (work.provider === 'codex') store.recordRunEvidence(work.id, await codexAccounting(home, work.sessionId, work.startedAt, at));
+        if (work.provider === 'codex') {
+            const accounting = await codexAccounting(home,work.sessionId,work.startedAt,at);
+            if (store.state.workLog?.find(w => w.id === work.id)?.quotaWriter)
+                await (await import('./record-quota-writer-settings')).recordQuotaWriterSettings(store,work.id,home,accounting);
+            else store.recordRunEvidence(work.id,accounting);
+        }
         else if (work.provider === 'claude') store.recordRunEvidence(work.id, completionAccounting(work.id, readCompletion(store.dataRoot, work.id), at, 'live'));
     }
     catch (error) {

@@ -1,4 +1,5 @@
 import type { WriterAttribution } from '../../../telemetry/writer-attribution';
+import type { QuotaWriterProof } from '../../../workers/quota/writer-proof';
 import { proveBoundWriter } from '../../../workers/bound-writer-proof';
 import {executionProof} from '../../../workers/worker-completion';
 import {ResultSchema} from '../../../workers/agents';
@@ -31,7 +32,7 @@ function negativeWorker(store:Store,work:WorkTime,result:unknown,readOnly:boolea
   !existsSync(resolve(root,'error.json'))&&!existsSync(resolve(root,'output-error.json'));
 }
 /** Correlate the actual worker, native session, assignment and capabilities. */
-export function continuationWorkerProof(store:Store,job:TicketJob,work:WorkTime,readOnly:boolean,cwd:string,kind:'delivery'|'reconciliation'='delivery', writerScope:'published-target'|'accessibility'='published-target', attribution?:WriterAttribution){
+export function continuationWorkerProof(store:Store,job:TicketJob,work:WorkTime,readOnly:boolean,cwd:string,kind:'delivery'|'reconciliation'='delivery', writerScope:'published-target'|'accessibility'|QuotaWriterProof='published-target', attribution?:WriterAttribution){
  terminationObservation(store,work);
  const files=continuationArtifacts(store,work.id,['provider.json','result.json','assignment.json','assignment-identity.json','capabilities.json']);
  const [provider,saved,assignment,identity,capabilities]=files.map(f=>f.value);

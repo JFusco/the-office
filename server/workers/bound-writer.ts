@@ -1,3 +1,6 @@
+import { quotaRoute } from './quota/routing';
+import type { QuotaObservation } from './quota/refusal';
+import type { QuotaRoute } from './quota/routes';
 import { isDeepStrictEqual } from 'node:util';
 import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -18,21 +21,22 @@ interface Options {
     resumeSession?: string; originalWorkId?: string; artifactsRoot?: string;
 }
 export interface BoundWriter {
-    route: WriterRoute; claim: string; head: string; branch: string; cwd: string;
+    route: WriterRoute | QuotaRoute; claim: string; head: string; branch: string; cwd: string;
     episode: string | null; outputs: string; outputIdentity: string;
 }
 
 /** Caller-supplied labels can trigger a refusal. Only the current persisted scheduler claim grants the binding. */
-export function boundWriter(store: Store, role: Role, opts: Options, profile: string, workerId: string, opening: boolean): BoundWriter | undefined {
+export function boundWriter(store: Store, role: Role, opts: Options, profile: string, workerId: string, opening: boolean, quota?: QuotaObservation): BoundWriter | undefined {
     const assignment = currentAssignment(), claim = assignment?.claim;
-    const route = LOCAL_BINDINGS.delivery?.writerRoutes?.find(r => r.job === claim?.work.id ||
+    const original = LOCAL_BINDINGS.delivery?.writerRoutes?.find(r => r.job === claim?.work.id ||
         r.job === opts.requestId || r.project === store.project.id && r.ticket === opts.ticket);
+    const route = original ?? (quota && quotaRoute(store,claim?.work.id,quota));
     if (!route) return;
     if (role !== 'developer' && claim?.stage !== route.stage && opts.stage !== 'github-' + route.stage) return;
     if (route.stage === 'implement' && role === 'developer' && opts.readOnly)
         throw new Error('A read-only release-marker correction requires its own provider disposition');
     const jobs = store.state.coordination?.jobs || [], job = jobs.find(j => j.id === route.job);
-    if (!permittedWriterRoute(route) || !job || role !== 'developer' || !claim ||
+    if ((original && !permittedWriterRoute(original)) || !job || role !== 'developer' || !claim ||
         assignment?.lane !== 'delivery' || claim.lane !== 'delivery' || claim.work.kind !== 'delivery' ||
         claim.work.id !== route.job || claim.work.projectId !== route.project || claim.stage !== route.stage ||
         store.project.provider !== 'github' || store.project.id !== route.project || store.project.repository !== route.repository ||
@@ -66,7 +70,7 @@ export function boundWriter(store: Store, role: Role, opts: Options, profile: st
     return { route:structuredClone(route), claim:claim.id, head:(job.head || job.candidateBase)!, branch:job.branch, cwd:job.worktree, episode, outputs, outputIdentity };
 }
 
-export async function checkBoundWriter(store: Store, role: Role, opts: Options, profile: string, saved: BoundWriter, workerId: string, execute: typeof command) {
+export async function checkBoundWriter(store: Store, role: Role, opts: Options, profile: string, saved: BoundWriter, workerId: string, execute: typeof command, quota?: QuotaObservation) {
     await verifyRepairCandidate(store.project,{head:saved.head,branch:saved.branch,worktree:saved.cwd},execute);
     const options = {cwd:saved.cwd,readOnly:true,timeout:10000};
     if ((await execute('git',['rev-parse','--show-toplevel'],options)).trim() !== saved.cwd)
@@ -74,5 +78,5 @@ export async function checkBoundWriter(store: Store, role: Role, opts: Options, 
     // One final Git snapshot covers HEAD, branch and dirtiness after the earlier asynchronous identity reads.
     const state = (await execute('git',['status','--porcelain=v2','--branch','--untracked-files=all'],options)).trimEnd().split('\n');
     if (!state.includes('# branch.oid ' + saved.head) || !state.includes('# branch.head ' + saved.branch) ||
-        state.some(line => !line.startsWith('# ')) || !isDeepStrictEqual(saved,boundWriter(store,role,opts,profile,workerId,false))) throw new Error('The bound delivery writer changed before dispatch');
+        state.some(line => !line.startsWith('# ')) || !isDeepStrictEqual(saved,boundWriter(store,role,opts,profile,workerId,false,quota))) throw new Error('The bound delivery writer changed before dispatch');
 }
