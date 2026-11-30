@@ -18,6 +18,8 @@ replace the design notes in `docs/` or the boundaries in `AGENTS.md`.
   inspect source directly; read `docs/` and `AGENTS.md` for rationale.
 - GitHub refreshes the shared map after source merges to `main`. Use the
   **Refresh Office Graphify map** workflow on `main` to retry it.
+- The published Office HTML shows individual nodes. Search spans the full map.
+  Select a community or follow a node's neighbors to change what the canvas draws.
 - For local previews, run `PYTHONHASHSEED=0 graphify update .`. Native
   post-commit and post-checkout hooks refresh local outputs in the background.
   Review output before staging.

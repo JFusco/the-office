@@ -3,6 +3,7 @@
 const { execFileSync } = require('node:child_process');
 const { appendFileSync, readFileSync } = require('node:fs');
 const { changedPaths, isMapInput, mapOnly } = require('./map-files.cjs');
+const { writeDetailHtml } = require('./detail-html.cjs');
 
 function refreshNeeded(source, head, git = execFileSync) {
   if (source === head) return false;
@@ -22,10 +23,11 @@ function mappedCommit() {
 
 // A topology-preserving edit still needs a snapshot tied to the verified commit.
 function rebuildMap(head, readCommit = mappedCommit, run = execFileSync) {
-  run('graphify', ['update', '.', '--force'], { stdio: 'inherit' });
+  const options = { stdio: 'inherit', env: { ...process.env, GRAPHIFY_VIZ_NODE_LIMIT: '100000' } };
+  run('graphify', ['update', '.', '--force'], options);
   if (readCommit() !== head) {
-    run('graphify', ['extract', '.', '--code-only', '--force'], { stdio: 'inherit' });
-    run('graphify', ['cluster-only', '.', '--no-label'], { stdio: 'inherit' });
+    run('graphify', ['extract', '.', '--code-only', '--force'], options);
+    run('graphify', ['cluster-only', '.', '--no-label'], options);
   }
 }
 
@@ -36,6 +38,7 @@ function refresh(head) {
   }
 
   rebuildMap(head);
+  writeDetailHtml();
   const paths = changedPaths('HEAD');
   if (!mapOnly(paths) || mappedCommit() !== head) {
     throw new Error('Graphify output must be confined to tracked map files and identify the checked-out revision.');
