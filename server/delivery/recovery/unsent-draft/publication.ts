@@ -43,9 +43,9 @@ export async function inspectResumingDraft(store: Store, job: TicketJob, execute
     if (!binding) return;
     if (!binding.push) return guardRecoveredPush(store, job, execute, false);
     await settleRecoveryPush(store, job, execute);
-    await assertIssueOwner(store, execute, job);
     await verifyRepairCandidate(store.project, job, execute);
     await checkPublishedRefs(store, job, execute);
+    await assertIssueOwner(store, execute, job);
     await recoveredReviewLane(store, job, execute, () => assertRecoveredDraftAuthority(store, job, binding.input.head, binding));
 }
 

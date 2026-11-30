@@ -40,19 +40,20 @@ export async function readBackRepairAssignments(store: Store, engine: Engine, ex
             effect.attemptId !== binding.id || effect.authorization !== 'office-harness' ||
             effect.payload.assignees?.length !== 1 || effect.payload.assignees[0] !== human) continue;
         try {
-            let currentOwners: string[] | undefined;
+            let observation: { verified: boolean; receipt: { assignees: string[] } } | undefined;
             const read = async () => {
                 const issue = JSON.parse(await execute('gh', ['api', `repos/${store.project.repository}/issues/${number}`], {cwd:store.project.repo,readOnly:true}));
-                currentOwners = issueAssignees(issue.assignees);
-                return { verified: !!currentOwners?.some(login => login.toLowerCase() === human.toLowerCase()) && issue.number === number &&
-                    issue.html_url === url && !issue.pull_request && issue.state === 'open', receipt: {assignees:currentOwners ?? []} };
+                const owners = issueAssignees(issue.assignees);
+                observation = { verified: !!owners?.some(login => login.toLowerCase() === human.toLowerCase()) && issue.number === number &&
+                    issue.html_url === url && !issue.pull_request && issue.state === 'open', receipt: {assignees:owners ?? []} };
+                return observation;
             };
             if (!await reconcileGitHubWrite(store, binding.id, read)) continue;
-            // A dispatch already verified before the interruption still needs today's owners for admission.
-            if (!currentOwners && !(await read()).verified) continue;
-            if (!currentOwners?.length || !await repairInPickupLane(store, engine, number, binding.lane) || !current()) continue;
-            observed.assignees = currentOwners;
-            observed.assignee = currentOwners[0];
+            // A competing reader can settle the Effect while our own live observation disagrees.
+            const live = observation ?? await read();
+            if (!live.verified || !await repairInPickupLane(store, engine, number, binding.lane) || !current()) continue;
+            observed.assignees = live.receipt.assignees;
+            observed.assignee = live.receipt.assignees[0];
         } catch (error) {
             if (heldBy(error)) throw error;
             const detail = `Assignment read-back for ${key} could not finish: ${String(error)}`;

@@ -135,3 +135,28 @@ test('a later human edit during the last PR read preserves the field and holds d
     expect(f.pushes()).toBe(1);
     expect(f.writes()).toBe(1);
 });
+
+test.each(['replaced', 'retained', 'historical'] as const)('checks current owners after checking the published refs: %s', async scenario => {
+    const f = await historicalStop();
+    if (scenario !== 'historical') f.job.admittedAssignees = ['OwnerOne','OwnerTwo'];
+    f.state.issue.assignees = [{login:'OwnerOne'}];
+    let switched = false;
+    const run = f.admit(async (program,args,options) => {
+        const output = await f.execute(program,args,options);
+        if (program === 'git' && args[0] === 'ls-remote') {
+            switched = true;
+            f.state.issue.assignees = scenario === 'historical' ? [] : [{login:scenario === 'replaced' ? 'Replacement' : 'OwnerTwo'}];
+        }
+        return output;
+    });
+    if (scenario === 'replaced') {
+        await expect(run).rejects.toThrow('Issue no longer belongs');
+        expect(f.job.status).toBe('blocked');
+        expect(f.job.unsentDraftRecovery?.continuation).toBeUndefined();
+    } else {
+        await run;
+        expect(f.job.status).toBe('resuming-draft');
+    }
+    expect(switched).toBe(true);
+    expect(f.provider.filter(call => call.startsWith('git push '))).toHaveLength(1);
+});
