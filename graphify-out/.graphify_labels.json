@@ -1,6 +1,5 @@
 {
   "10": "outbox.ts",
-  "13": "MapView.tsx",
   "19": "digest",
   "21": "ref_node_crypto",
   "22": "bot-redo/request.ts",
@@ -55,7 +54,6 @@
   "169": "hashlib",
   "171": "reader_result.py",
   "172": "reconcile-merges.cjs",
-  "179": "packet-image.ts",
   "181": "inventoryFault",
   "189": "capture-session-clone.py",
   "190": "Foundation",
