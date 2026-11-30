@@ -2,7 +2,7 @@ import { realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { afterEach, expect, test, vi } from 'vitest';
 import * as policy from '../../../../server/office/project-policy';
-import { LOCAL_BINDINGS } from '../../../../server/office/config';
+import { HOLDS, LOCAL_BINDINGS } from '../../../../server/office/config';
 import { Agents } from '../../../../server/workers/agents';
 import { currentAssignment } from '../../../../server/workers/assignment-context';
 import { QuotaObservations } from '../../../../server/workers/quota/observations';
@@ -110,5 +110,53 @@ test('pausing the Office during native draft authentication interrupts the origi
     const reopened=f.reopen();
     expect(reopened.delivery.jobs.find(j => j.id === original.id)).toMatchObject({...original,status:'interrupted',stop:{kind:'paused'}});
     expect(reopened.store.activeClaims()).toHaveLength(0);
+    expect(launches).not.toHaveBeenCalled();
+});
+
+
+test.each(['issue','PR'])('a new %s hold during native model preflight blocks the claimed stage with its reason',async target => {
+    const f=fixture('draft',true), {store,job}=f;
+    if (target === 'PR') { job.pr=252; job.prUrl='https://github.com/'+store.project.repository+'/pull/252'; }
+    const key=target === 'issue' ? job.key : 'GH-'+job.pr, reason='Hold pending owner decision';
+    const launches=vi.fn(async()=>{throw new Error('Unexpected provider launch');});
+    f.engine.agents=new Agents(store,launches);
+    const prior=HOLDS[key];
+    try {
+        f.engine.agents.quota=new QuotaRouting(f.observations,async()=>{
+            await Promise.resolve();
+            expect(store.activeClaims()).toContainEqual(currentAssignment()!.claim);
+            HOLDS[key]=reason;
+            return {key:account,projects:f.root};
+        });
+        await claimedDelivery(store,job,()=>f.delivery.step(job),false);
+        const reopened=f.reopen(), saved=reopened.delivery.jobs.find(j => j.id === job.id);
+        expect(saved).toMatchObject({status:'blocked',stage:'draft',pr:job.pr,head:job.head,stop:{kind:'hold'}});
+        expect(saved?.detail).toContain(key+' is held: '+reason);
+        expect(saved?.accountQuotaWait).toBeUndefined();
+        expect(reopened.store.activeClaims()).toHaveLength(0);
+        expect(reopened.store.state.workLog?.length ?? 0).toBe(0);
+        expect(launches).not.toHaveBeenCalled();
+    } finally { if (prior === undefined) delete HOLDS[key]; else HOLDS[key]=prior; }
+});
+
+test('loss of registered delivery authority stops the original owner with the blocking claim',async () => {
+    const f=fixture('implement',true), {store,job}=f;
+    LOCAL_BINDINGS.delivery={quotaRoutes:[]};
+    const launches=vi.fn(async()=>{throw new Error('Unexpected provider launch');});
+    f.engine.agents=new Agents(store,launches);
+    let otherClaim='';
+    f.engine.agents.quota=new QuotaRouting(f.observations,async()=>{
+        await Promise.resolve();
+        otherClaim=store.claimWork({kind:'reconciliation',id:crypto.randomUUID(),projectId:store.project.id},
+            'fixture','unknown-recovery','delivery')!.id;
+        return {key:account,projects:f.root};
+    });
+    await claimedDelivery(store,job,()=>f.delivery.step(job),false);
+    const reopened=f.reopen(), saved=reopened.delivery.jobs.find(j => j.id === job.id);
+    expect(otherClaim).toBeTruthy();
+    expect(saved).toMatchObject({status:'blocked',stage:'implement',head:job.head,stop:{kind:'authority'}});
+    expect(saved?.detail).toContain(otherClaim);
+    expect(saved?.accountQuotaWait).toBeUndefined();
+    expect(reopened.store.activeClaims().map(c=>c.id)).toEqual([otherClaim]);
     expect(launches).not.toHaveBeenCalled();
 });
