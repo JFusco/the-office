@@ -1,3 +1,4 @@
+import type { FixtureIdentity } from '../../support/marker-publication';
 import { historicalStop } from '../unsent-draft/historical-stop';
 import { integratePublishedTarget } from '../../../../../server/delivery/recovery/published-target/admit';
 import { draftLaneReceipt } from '../../../../../server/delivery/recovery/unsent-draft/facts';
@@ -10,8 +11,8 @@ import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { currentAssignment } from '../../../../../server/workers/assignment-context';
 
-export async function publishedFixture() {
-    const f = await historicalStop(), {job,store}=f;
+export async function publishedFixture(identity?: FixtureIdentity) {
+    const f = await historicalStop(identity), {job,store}=f;
     const first = job.unsentDraftRecovery!, initial = first.input.head;
     function advance(name:string) {
         f.git(['checkout','-q','main']); const target=f.commit({[name]:'target\n'},'docs: advance target');

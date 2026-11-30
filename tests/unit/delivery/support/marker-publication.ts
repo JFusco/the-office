@@ -17,9 +17,13 @@ const BASE_FILES = () => ({ ...cmsPolicy(), 'README.md': 'readme\n', 'OPERATING.
  * A hands-off CMS candidate whose worktree is a real Git repository, published through the synthetic GitHub. The
  * remote target starts at the repository's base commit. `npm` answers the service npm with a model of npm's selection.
  */
-export function markedPublication(options: { pack?: (cwd: string) => string; onDisk?: boolean } = {}) {
-    const f = fakeGitHub(5, { onDisk: options.onDisk }), job = f.candidate({ stage: 'draft' }), root = f.artifactRoot(job);
-    writeFileSync(resolve(root, 'pr.json'), JSON.stringify({ title: 'docs(wiki): reconcile', body: '## Summary\nReconcile.\n## Linked issue\nCloses #5\n' }));
+export type FixtureIdentity = { issue: number; job: string };
+export function markedPublication(options: { identity?: FixtureIdentity; pack?: (cwd: string) => string; onDisk?: boolean } = {}) {
+    const issue = options.identity?.issue ?? 5;
+    const f = fakeGitHub(issue, { onDisk: options.onDisk }), job = f.candidate({ stage: 'draft' });
+    if (options.identity) { job.id = options.identity.job; job.admission!.jobId = job.id; }
+    const root = f.artifactRoot(job);
+    writeFileSync(resolve(root, 'pr.json'), JSON.stringify({ title: 'docs(wiki): reconcile', body: `## Summary\nReconcile.\n## Linked issue\nCloses #${issue}\n` }));
     const worktree = job.worktree, env = { ...process.env, GIT_AUTHOR_NAME: 'Office Test', GIT_AUTHOR_EMAIL: 'test@example.com', GIT_COMMITTER_NAME: 'Office Test', GIT_COMMITTER_EMAIL: 'test@example.com', GIT_CONFIG_NOSYSTEM: '1' };
     const git = (args: string[]) => execFileSync('git', args, { cwd: worktree, env, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] });
     let tick = 0;

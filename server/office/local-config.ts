@@ -1,3 +1,4 @@
+import { assertWriterRoutes, type WriterRoute } from '../workers/writer-route-config';
 import { AUTO_ADOPT_BOTS } from '../delivery/intake/dependency-bots/effective-auto-adopt';
 import { projectListScope } from '../cec/intake-scope';
 import { assertFeaturePlanningConfig, type FeaturePlanningBindings } from '../features/progression/policy';
@@ -34,7 +35,7 @@ export interface LocalBindings {
     holds?: Record<string, string>;
     legacyAutomation?: string;
     /** Cross-project delivery stages that may run at once (1..3); absent means 1. */
-    delivery?: { concurrency?: number };
+    delivery?: { concurrency?: number; writerRoutes?: WriterRoute[] };
     /** Per-role Codex model and effort pins; absent roles use the built-in routes. */
     models?: ModelOverrides;
     /** The Office GitHub App's public identifiers and write routes; absent means every route selects the operator. */
@@ -73,6 +74,14 @@ export function localBindings(dataRoot: string): LocalBindings {
     assertModelOverrides(config.models);
     assertFeaturePlanningConfig(config.featurePlanning);
     if (config.githubApp !== undefined) config.githubApp = parseGitHubApp(config.githubApp, config.projects);
+    if (config.delivery !== undefined && (!config.delivery || typeof config.delivery !== 'object' ||
+        Array.isArray(config.delivery) || Object.keys(config.delivery).some(key => !['concurrency','writerRoutes'].includes(key))))
+        throw new Error('Delivery concurrency and writerRoutes require a supported delivery configuration');
+    assertWriterRoutes(config.delivery?.writerRoutes);
+    for (const route of config.delivery?.writerRoutes || []) {
+        if (config.projects && !config.projects.some(p => p.id === route.project && p.provider === 'github' && p.repository === route.repository))
+            throw new Error('Delivery writer route does not match a configured GitHub project');
+    }
     const concurrency = config.delivery?.concurrency;
     if (config.delivery !== undefined && (typeof config.delivery !== 'object' || config.delivery === null || concurrency !== undefined && (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 3)))
         throw new Error('Delivery concurrency must be an integer from 1 to 3');

@@ -1,3 +1,4 @@
+import { currentBoundWorker, readBoundResult } from '../attempts/bound-result';
 import { stoppedBaseStageProof } from '../recovery/stopped-base-validation';
 import { officeQAEvidenceGap } from '../../qa/report-evidence';
 import type { WorkerKnowledgeLink } from '../../../src/contracts/knowledge-outcomes';
@@ -62,13 +63,15 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
         job.steps.push({ stage: 'superseded-stage-result', result });
         throw new Error('Delivery ownership, candidate, hold or pause state changed during this stage; result retained for reconciliation');
     }
+    const boundWorker = currentBoundWorker(this,job,beforeWorkers);
+    const boundProof = boundWorker ? await readBoundResult(this,job,result,boundWorker,false) : undefined;
     // A [skip release] package change is returned to its developer before any success write (#617).
     if (await returnMarkedCandidate(this, context)) return;
     const workerKnowledge = captureWorkerKnowledge(this.store, subject, job.key, originalStage, role, beforeWorkers, result, context.recoveredKnowledge);
     const learn = (boundary = false) => captureLearning(this.store, subject, job.key, originalStage, String(job.steps.length), result, result.summary, 'work', boundary, workerKnowledge);
     acceptFeatureReview(this.store, job, result, job.stage, beforeWorkers);
     let nativeProof: { workerId?: string; nativeResultSha256?: string } = {};
-    nativeProof = { ...nativeProof, ...stoppedBaseStageProof(this.store, job, result, beforeWorkers) };
+    nativeProof = { ...boundProof, ...stoppedBaseStageProof(this.store, job, result, beforeWorkers) };
     let continuationWorker: ReturnType<typeof continuationWorkerProof> | undefined;
     let reviewDiagnostics: ReturnType<typeof continuationReviewArtifacts> = [];
     if (continuation) {
@@ -358,6 +361,7 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
         }
         if (context.markerCorrection) { await assertMappedCheckout(this.execute, job, result, context.markerCorrection); acceptCorrection(this.store, job, result, role, context.markerCorrection, deliveryNextStage, learn); return; }
         if (await checkWriterAdoption(this, context)) await revalidateWriterAdoption(this, context);
+        if (boundWorker) await readBoundResult(this,job,result,boundWorker,false);
         job.head = result.commit;
         job.worktree = result.worktree;
         job.branch = result.branch;
