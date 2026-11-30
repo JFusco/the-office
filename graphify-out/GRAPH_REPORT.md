@@ -1,17 +1,17 @@
-# Graph Report - the-office  (2026-11-29)
+# Graph Report - the-office  (2026-11-30)
 
 ## Corpus Check
-- 1519 files · ~723,972 words
+- 1519 files · ~724,005 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 3 file(s) not represented in the graph (top: (none) 2, .entitlements 1)
 
 ## Summary
-- 9260 nodes · 38061 edges · 222 communities (210 shown, 12 thin omitted)
+- 9260 nodes · 38062 edges · 222 communities (210 shown, 12 thin omitted)
 - Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 1195 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `43ca35c1`
+- Built from commit: `15658d5c`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -325,7 +325,7 @@ Nodes (8): inHistoryOf(), FixIdentity, onMain(), PULL, readFix(), OFFICE_REPOSIT
 
 ### Community 9 - "TelemetryPanel.tsx"
 Cohesion: 0.10
-Nodes (39): TelemetryReport, AzureBuild, BreakdownTable(), CostBar(), coverage(), pricedLabel(), tokens(), usd() (+31 more)
+Nodes (40): TelemetryReport, AzureBuild, BreakdownTable(), CostBar(), coverage(), pricedLabel(), tokens(), usd() (+32 more)
 
 ### Community 10 - "features/workflow.ts"
 Cohesion: 0.12
@@ -820,8 +820,8 @@ Cohesion: 0.05
 Nodes (58): savedStageCompletion(), candidateWorkspaceEnvironment(), assignmentSubject(), INSTALLED, installedLesson(), Bucket, LESSON_LIMIT, lessonPurpose() (+50 more)
 
 ### Community 137 - "Conversation.tsx"
-Cohesion: 0.18
-Nodes (16): ChatMarkdown(), Conversation(), ConversationDraft, isLessonDecision(), ChatMarkdown, MessageText(), blocker(), recommendedReply() (+8 more)
+Cohesion: 0.19
+Nodes (15): ChatMarkdown(), Conversation(), ConversationDraft, isLessonDecision(), ChatMarkdown, MessageText(), blocker(), recommendedReply() (+7 more)
 
 ### Community 138 - "github-workflows.ts"
 Cohesion: 0.20
