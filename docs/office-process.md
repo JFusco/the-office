@@ -84,7 +84,9 @@ to identify it. A verified CMS proposal then reserves its own issue until draft
 handoff. New Office CMS proposals and Brain blocker follow-ups pin the human at
 worker dispatch. The harness verifies the returned issue, keeps existing owners
 and assigns an unowned issue through the shared assignment Effect. Saved proposals
-from before this contract grant no new assignment. Brain's separately authorized
+from before this contract grant no new assignment. If a Brain repair assignment
+loses its response, the next eligible poll verifies the original dispatch and
+original pickup lane before handing off the issue. Neither writer runs again. Brain's separately authorized
 native nightly retains its own repository-specific issue policy.
 
 Other GitHub projects use their selected human and pickup lane. Disabled pickup

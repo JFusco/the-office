@@ -48,6 +48,7 @@ test('an unverified CMS candidate number cannot narrow either a legacy or a newl
     expect(maintenanceIntakeOwner(f.store,'GH-5')).toBe('proposal');
     f.store.state.maintenance!.runs.push({ ...run, id:'daily', requestedAt:'2026-11-28', stage:'complete', status:'completed', steps:[] });
     expect(maintenanceIntakeOwner(f.store,'GH-5')).toBe('proposal');
+    run.steps[0].result.approach = {plan:'none',review:'focused',validation:'developer-checks',checks:['pnpm test'],reason:'Scope updated'};
     run.steps[0].result.outcome='reroute';
     expect(maintenanceIntakeOwner(f.store,'GH-5')).toBe('proposal');
     run.proposalAssignments=[{step:0,human:'ProjectOwner',sourceIssue:0}];

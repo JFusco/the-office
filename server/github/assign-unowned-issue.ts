@@ -10,7 +10,7 @@ interface Assignment { assignees: string[] }
 export const assignmentIntent = (store: Store, number: number) => activeEffectId(store, `assign-unowned:${store.project.repository}:${number}`);
 
 /** One additive assignment for the canonical open issue. An uncertain write is reconciled against its original human. */
-export async function assignUnownedIssue(store: Store, execute: Execute, number: number, guard: () => void, beforeWrite?: () => Promise<void>, authorizedHuman?: string): Promise<string[]> {
+export async function assignUnownedIssue(store: Store, execute: Execute, number: number, guard: () => void, beforeWrite?: () => Promise<void>, authorizedHuman?: string, onClaim?: (id: string) => void): Promise<string[]> {
     const repository = store.project.repository, path = `repos/${repository}/issues/${number}`, url = `https://github.com/${repository}/issues/${number}`;
     const id = assignmentIntent(store, number), prior = store.getEffect<Assignment>(id);
     const assertCurrent = () => {
@@ -64,6 +64,7 @@ export async function assignUnownedIssue(store: Store, execute: Execute, number:
             catch (error) { return String(error); }
             if ((authorizedHuman ?? humanDefaultAssignee(store)) !== human) return 'Default assignee changed before dispatch';
             if (previouslyAssigned(store, number)) return 'A previous assignment was withdrawn';
+            onClaim?.(id);
         },
         dispatch: async payload => {
             await execute('gh', ['api', path + '/assignees', '--method', 'POST', '--input', '-'],

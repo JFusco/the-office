@@ -1,3 +1,4 @@
+import { repairInPickupLane } from './repair-assignment-readback';
 import { assignProducedIssue } from '../assign-produced-issue';
 import { humanDefaultAssignee } from '../../github/identity/human-default-assignee';
 import {z} from 'zod';
@@ -35,7 +36,6 @@ Retained maintenance outcomes (historical evidence): ${JSON.stringify(run.steps.
    if(result.issue)followup.issue=result.issue;
    run.steps.push({role:'pm',stage:'maintenance-blocker',at:new Date().toISOString(),result:{outcome:result.outcome==='repair-issue'?'passed':'blocked',summary:result.summary,blocker:result.outcome==='blocked'?result.summary:'',ledger:'Original nightly refresh remains incomplete.',receipts:result.receipts,candidates:[]}});this.store.save();
    if(result.outcome!=='repair-issue'||!result.issue||!result.receipts.length||result.receipts.some(r=>r.uncertain||!r.verified))throw Error(result.summary||'Source repair routing needs read-back');
-   const url = `https://github.com/${this.store.project.repository}/issues/${result.issue}`;
    const current = () => {
        const policy = this.store.state.coordination?.pickup ?? { enabled:true, status:'Ready' };
        return policy.enabled && policy.status === lane && run.blockerFollowup === followup && followup.status === 'working' && followup.issue === result.issue;
@@ -43,10 +43,9 @@ Retained maintenance outcomes (historical evidence): ${JSON.stringify(run.steps.
    await assignProducedIssue(this.store, this.execute, {
        number: result.issue, human, marker: `Office maintenance blocker ${run.id}`, receipts: result.receipts, current,
        bind: () => { if (!followup.verifiedIssue) { followup.verifiedIssue=result.issue; this.store.save(); } },
+       onClaim: id => { followup.assignment={id,lane}; },
        verifyLane: async () => {
-           const board = await this.engine.github.board();
-           const cards = board?.items.filter(item => item.repository === this.store.project.repository && item.number === result.issue);
-           if (!board || board.error || cards?.length !== 1 || cards[0].url !== url || cards[0].status !== lane)
+           if (!await repairInPickupLane(this.store, this.engine, result.issue, lane))
                throw new Error('Repair issue pickup lane read-back did not match');
        },
    });

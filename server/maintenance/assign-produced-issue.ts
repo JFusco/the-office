@@ -15,6 +15,7 @@ interface ProducedIssue {
     current: () => boolean;
     verifyLane?: () => Promise<void>;
     bind?: () => void;
+    onClaim?: (id: string) => void;
 }
 
 /** A worker can identify an issue. Only the harness can add an assignee to the verified handoff. */
@@ -42,5 +43,5 @@ export async function assignProducedIssue(store: Store, execute: Execute, input:
         input.bind?.();
     };
     await verify();
-    return assignUnownedIssue(store, execute, number, guard, verify, input.human);
+    return assignUnownedIssue(store, execute, number, guard, verify, input.human, input.onClaim);
 }

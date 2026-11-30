@@ -1,3 +1,4 @@
+import { readBackRepairAssignments } from '../maintenance/brain/repair-assignment-readback';
 import { currentOutbox } from '../conversations/current-outbox';
 import { twgConnection } from '../cec/twg-connection';
 import { validTicket } from '../office/ticket-key';
@@ -133,6 +134,7 @@ export async function poll(this: Coordinator, now = new Date()): Promise<QuotaHo
         const listener = this.state.listener;
         // Date the completed provider read, before downstream delivery work can make it older.
         const observedAt = this.store.clock.now().toISOString();
+        await readBackRepairAssignments(this.store, this.engine, this.execute, assigned);
         const previous = new Map(listener.assigned.map(i => [i.key, i]));
         observeAssessmentAssignments(this.store, assigned, this.pickup, this.store.clock.now());
         // The read is complete, so a stopped review can be settled against it; nothing else ever looks at one again.

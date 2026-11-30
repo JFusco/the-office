@@ -625,6 +625,7 @@ export interface MaintenanceRun {
     blockerFollowup?: {
         human?: string;
         verifiedIssue?: number;
+        assignment?: { id: string; lane: string };
         status: 'queued' | 'working' | 'completed' | 'blocked' | 'interrupted';
         detail: string;
         issue?: number;
