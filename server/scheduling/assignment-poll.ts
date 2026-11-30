@@ -47,13 +47,14 @@ export async function readAssignments(this: Coordinator, check?: QuotaCheck, tra
         const automatic = handsOff(this.store) && this.pickup.enabled && this.state.enabled && !this.store.state.paused && !this.store.state.draining;
         const assignee = automatic ? undefined : humanDefaultAssignee(this.store);
         const active = this.state.jobs?.filter(job => !['completed','cancelled'].includes(job.status)) || [];
-        const readPages = async (login?: string) => {
+        const readPages = (login?: string) => observePollSource(trace, 'issues', async dispatched => {
             check?.();
             const filter = login ? `&assignee=${encodeURIComponent(login)}` : '';
-            return JSON.parse(await observePollSource(trace, 'issues', () => this.execute('gh', ['api', `repos/${this.store.project.repository}/issues?state=open${filter}&per_page=100`, '--paginate', '--slurp'], { cwd: this.store.project.repo, timeout: 60000, readOnly: true })));
-        };
+            dispatched();
+            return JSON.parse(await this.execute('gh', ['api', `repos/${this.store.project.repository}/issues?state=open${filter}&per_page=100`, '--paginate', '--slurp'], { cwd: this.store.project.repo, timeout: 60000, readOnly: true }));
+        });
         const pages = await readPages(assignee);
-        const board = await observePollSource(trace, 'board', () => this.engine.github.board(check));
+        const board = await observePollSource(trace, 'board', dispatched => this.engine.github.board(check, undefined, dispatched));
         if (!board || board.error)
             throw new Error(board?.error || 'Project board is unavailable');
         check?.();

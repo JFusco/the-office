@@ -3,31 +3,37 @@ import { PollCadenceHistory, type PollCadence } from './poll-cadence';
 
 const HOUR = 3_600_000;
 type Source = 'issues' | 'board';
-type Outcome = 'running' | 'completed' | 'held' | 'failed' | 'skipped';
+type Outcome = 'enqueued' | 'running' | 'completed' | 'held' | 'failed' | 'skipped';
 type Request = Pick<HarnessRequest, 'id' | 'requestedAt' | 'status'>;
 type Read = { source: Source; startedAt: number; endedAt: number | null };
 
 /** One poll. Callers pass this trace only through the background assignment read. Times are Unix milliseconds. */
 export class PollTrace {
+    claimedAt: number | null = null;
     startedAt: number | null = null;
     readCompletedAt: number | null = null;
     endedAt: number | null = null;
     outcome: Outcome = 'running';
     readonly reads: Read[] = [];
     constructor(readonly requestId: string | null, readonly dueAt: number | null,
-        readonly enqueuedAt: number | null, readonly claimedAt: number | null, readonly now: () => number) {}
+        readonly enqueuedAt: number | null, readonly now: () => number) {}
 
     start() { this.startedAt = this.now(); }
     readComplete() { this.readCompletedAt = this.now(); }
-    finish(outcome: Exclude<Outcome, 'running'>) { this.outcome = outcome; this.endedAt = this.now(); }
+    finish(outcome: Exclude<Outcome, 'enqueued' | 'running'>) { this.outcome = outcome; this.endedAt = this.now(); }
 }
 
-export async function observePollSource<T>(trace: PollTrace | undefined, source: Source, read: () => Promise<T>): Promise<T> {
-    if (!trace) return read();
-    const span: Read = { source, startedAt: trace.now(), endedAt: null };
-    trace.reads.push(span);
-    try { return await read(); }
-    finally { span.endedAt = trace.now(); }
+/** A hold before the first dispatch leaves no span. A paginated board traversal starts once. */
+export async function observePollSource<T>(trace: PollTrace | undefined, source: Source,
+    read: (dispatched: () => void) => Promise<T>): Promise<T> {
+    let span: Read | undefined;
+    const dispatched = () => {
+        if (!trace || span) return;
+        span = { source, startedAt: trace.now(), endedAt: null };
+        trace.reads.push(span);
+    };
+    try { return await read(dispatched); }
+    finally { if (span && trace) span.endedAt = trace.now(); }
 }
 
 function duration(start: number | null, end: number | null) {
@@ -59,26 +65,35 @@ export class PollTimings {
     private traces: PollTrace[] = [];
     private previousStart: number | null = null;
     private previousSource: number | null = null;
-    private pending?: { id: string; dueAt: number };
+    private pending?: PollTrace;
     private readonly cadence = new PollCadenceHistory();
 
     constructor(private now = Date.now) { this.since = now(); }
 
     scheduled(request: Request, dueAt: number) {
-        if (request.status === 'queued' && this.pending?.id !== request.id)
-            this.pending = { id: request.id, dueAt };
+        if (request.status !== 'queued' || this.pending?.requestId === request.id) return;
+        this.trim(this.now() - HOUR);
+        const trace = this.newTrace(request, dueAt);
+        trace.outcome = 'enqueued';
+        this.pending = trace;
+    }
+
+    private newTrace(request?: Request, dueAt: number | null = null) {
+        const enqueued = request ? Date.parse(request.requestedAt) : NaN;
+        const trace = new PollTrace(request?.id ?? null, dueAt !== null && dueAt <= enqueued ? dueAt : null,
+            Number.isFinite(enqueued) ? enqueued : null, this.now);
+        this.traces.push(trace);
+        return trace;
     }
 
     begin(request?: Request, claim?: WorkClaim) {
-        const at = this.now(), enqueued = request ? Date.parse(request.requestedAt) : NaN;
-        this.trim(at - HOUR);
-        const due = request && this.pending?.id === request.id ? this.pending.dueAt : null;
-        if (request && this.pending?.id === request.id) this.pending = undefined;
+        this.trim(this.now() - HOUR);
+        const trace = request && this.pending?.requestId === request.id ? this.pending : this.newTrace(request);
+        if (trace === this.pending) this.pending = undefined;
         const claimed = claim?.work.kind === 'reconciliation' && claim.work.id === request?.id && claim.stage === 'poll'
             ? Date.parse(claim.claimedAt) : NaN;
-        const trace = new PollTrace(request?.id ?? null, due !== null && due <= enqueued ? due : null,
-            Number.isFinite(enqueued) ? enqueued : null, Number.isFinite(claimed) ? claimed : null, this.now);
-        this.traces.push(trace);
+        trace.claimedAt = Number.isFinite(claimed) ? claimed : null;
+        trace.outcome = 'running';
         return trace;
     }
 
@@ -89,6 +104,7 @@ export class PollTimings {
 
     private trim(from: number) {
         this.traces = this.traces.filter(trace => {
+            if (trace.outcome === 'enqueued') return trace === this.pending || (trace.enqueuedAt ?? 0) >= from;
             if (trace.endedAt === null || trace.endedAt >= from) return true;
             this.previousStart = latest(this.previousStart, trace.startedAt);
             this.previousSource = latest(this.previousSource, effectiveSource(trace));

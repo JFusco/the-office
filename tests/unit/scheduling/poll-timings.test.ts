@@ -9,8 +9,8 @@ test('reports the source spans, completed read and tail before and across the ho
     const first = timings.begin();
     first.start();
     now = 10;
-    await observePollSource(first, 'issues', async () => { now = 15; });
-    await observePollSource(first, 'board', async () => { now = 20; });
+    await observePollSource(first, 'issues', async dispatched => { dispatched(); now = 15; });
+    await observePollSource(first, 'board', async dispatched => { dispatched(); now = 20; });
     first.readComplete();
     now = 30;
     first.finish('completed');
@@ -18,7 +18,7 @@ test('reports the source spans, completed read and tail before and across the ho
     const failed = timings.begin();
     failed.start();
     const error = new Error('read failed');
-    await expect(observePollSource(failed, 'issues', async () => { now = 80; throw error; })).rejects.toBe(error);
+    await expect(observePollSource(failed, 'issues', async dispatched => { dispatched(); now = 80; throw error; })).rejects.toBe(error);
     failed.finish('failed');
     expect(timings.report()).toMatchObject({
         window: { from: 0, to: 80, complete: false }, maximaMs: { pollStartGap: 60, pollTail: 10 },
@@ -28,7 +28,7 @@ test('reports the source spans, completed read and tail before and across the ho
     now = HOUR + 100;
     const next = timings.begin();
     next.start();
-    await observePollSource(next, 'issues', async () => {});
+    await observePollSource(next, 'issues', async dispatched => { dispatched(); });
     next.readComplete();
     next.finish('completed');
     expect(timings.report()).toMatchObject({
@@ -46,4 +46,22 @@ test('a request queued ahead of its first due tick has no measured due-to-enqueu
     const poll = timings.begin(request);
     poll.finish('skipped');
     expect(timings.report()).toMatchObject({ polls: [{ dueAt: null, enqueuedAt: 5, claimedAt: null, startedAt: null, outcome: 'skipped' }] });
+});
+
+test('a claim after an hour still uses the original queued row and measures the full wait', () => {
+    let now = 0;
+    const timings = new PollTimings(() => now);
+    now = 100;
+    const request = { id: 'poll', status: 'queued' as const, requestedAt: new Date(now).toISOString() };
+    timings.scheduled(request, 10);
+    now += HOUR + 500;
+    timings.scheduled(request, 200);
+    expect(timings.report()).toMatchObject({ polls: [{ outcome: 'enqueued', dueAt: 10, enqueuedAt: 100 }],
+        maximaMs: { dueToEnqueue: null, enqueueToClaim: null } });
+    const trace = timings.begin(request, { id: 'claim', work: { kind: 'reconciliation', projectId: 'brain', id: 'poll' },
+        stage: 'poll', owner: 'fixture', status: 'running', claimedAt: new Date(now).toISOString(), endedAt: '' });
+    trace.start();
+    trace.finish('completed');
+    expect(timings.report()).toMatchObject({ polls: [{ outcome: 'completed', dueAt: 10, enqueuedAt: 100 }],
+        maximaMs: { dueToEnqueue: null, enqueueToClaim: HOUR + 500 } });
 });

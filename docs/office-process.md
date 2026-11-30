@@ -1421,7 +1421,8 @@ Counting refuses and reorders nothing; the quota hold below reads its samples an
   hour in process memory. Timestamps are Unix milliseconds. Each poll lists the scheduled deadline when
   observed, the request's first enqueue, the scheduler's claim, the actual start, each issues traversal
   and board read, completion of the assignment read, the end and the outcome. Joined ticks reuse the
-  request. A direct poll has no scheduler claim. A missing phase is null. A held or failed poll can show
+  request. The first due tick appears immediately as `enqueued`; its claim updates the same row.
+  A source span begins on first dispatch after quota admission. A direct poll has no scheduler claim. A missing phase is null. A held or failed poll can show
   a partial set of reads. A skip records the claim when present and leaves the poll start empty.
 - **Interpreting the window.** Maxima measure due-to-enqueue, enqueue-to-claim and read-completion-to-end
   (the poll tail) for intervals ending in the window. Gaps between starts and between the oldest source
