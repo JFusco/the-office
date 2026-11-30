@@ -8,8 +8,12 @@ export const carriesMarker = (message: string) => message.includes(RELEASE_MARKE
 /** Remote tips a caller already observed: the target branch and the published candidate. `''` is observed absent. */
 export interface ObservedTips { target: string; published: string }
 
+export type UnmarkedRange =
+    | { kind: 'unmarked'; rebound?: false; live?: ObservedTips }
+    | { kind: 'unmarked'; rebound: true; live: ObservedTips };
+
 export type MarkerRange =
-    | { kind: 'unmarked'; live?: ObservedTips }
+    | UnmarkedRange
     /** Commits this push or adoption would introduce, every one of them, and the marked ones among them, oldest first. */
     | { kind: 'marked'; live: ObservedTips; range: WalkedCommit[]; marked: WalkedCommit[] };
 
@@ -19,6 +23,8 @@ export interface MarkerRangeInput {
     candidateBase?: string;
     /** What the caller already read from the provider; absent when it read nothing. */
     observed?: ObservedTips;
+    /** Only the verified existing-PR publication route reads a PR base snapshot. */
+    prBaseSnapshot?: boolean;
     /** Binds both live refs; called only once a marker is introduced, or with no prior observation. */
     live: () => Promise<ObservedTips>;
 }
@@ -42,7 +48,7 @@ async function introduced(git: Git, shallow: Set<string>, head: string, tips: Ob
  * only exclusions already established: the published tip, and the recorded base once it is proven reachable from the
  * observed target. A superset with no marker ends here. The same local walk then narrows with the observed tips, so a
  * marker that came in from the target (an update-base merge) is not introduced. Only an introduced marker, or a caller
- * with no observation at all, binds the live refs; they must agree with what was observed. Every parent of every
+ * with no observation at all, binds the live refs; a PR base snapshot may advance under the local ancestry proof below. Every parent of every
  * commit is walked and the complete message is read. An undecidable walk stops before anything is packed or fetched.
  */
 export async function markerRange(git: Git, cwd: string, input: MarkerRangeInput): Promise<MarkerRange> {
@@ -62,9 +68,17 @@ export async function markerRange(git: Git, cwd: string, input: MarkerRangeInput
         if (!truncatedBy(shallow, superset) && !superset.some(commit => carriesMarker(commit.message))) return { kind: 'unmarked' };
     }
     const live = await input.live();
-    if (observed && (live.target !== observed.target || live.published !== observed.published))
-        throw indeterminate('incomplete coverage: the remote refs moved after they were observed; nothing was pushed');
+    const rebound = !!observed && live.target !== observed.target;
+    if (observed && (rebound || live.published !== observed.published)) {
+        // GitHub may still show the base at PR creation after the candidate has merged the current target.
+        // Both parents must already be incorporated, and a target rewind or branch movement is never accepted.
+        if (!input.prBaseSnapshot || !rebound || !isSha(live.target) || !isSha(live.published) ||
+            live.published !== observed.published || !await ancestor(git, observed.target, live.target) ||
+            !await ancestor(git, live.target, head) || !await ancestor(git, live.published, head))
+            throw indeterminate('incomplete coverage: the remote refs moved after they were observed; nothing was pushed');
+    }
     const range = await introduced(git, shallow, head, live);
     const marked = range.filter(commit => carriesMarker(commit.message)).reverse();
-    return marked.length ? { kind: 'marked', live, range: range.reverse(), marked } : { kind: 'unmarked', live };
+    if (marked.length) return { kind: 'marked', live, range: range.reverse(), marked };
+    return rebound ? { kind: 'unmarked', rebound: true, live } : { kind: 'unmarked', live };
 }
