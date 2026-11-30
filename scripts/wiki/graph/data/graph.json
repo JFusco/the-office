@@ -2781,8 +2781,15 @@
       "label": "A target advance after three accepted base updates",
       "type": "journal",
       "aliases": [],
-      "githubRefs": [],
-      "bytes": 1235,
+      "githubRefs": [
+        {
+          "repository": "jfusco/the-office",
+          "kind": "issue",
+          "number": 872,
+          "url": "https://github.com/jfusco/the-office/issues/872"
+        }
+      ],
+      "bytes": 1352,
       "degree": 3,
       "x": -0.730179,
       "y": -0.683256,

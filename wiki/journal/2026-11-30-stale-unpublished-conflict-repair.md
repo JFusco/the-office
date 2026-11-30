@@ -1,6 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-11-30-reconcile-a-stale-unpublished-conflict-repair-6b2fe3c1ac.md]
+issue: 'https://github.com/jfusco/the-office/issues/872'
+issues: ['https://github.com/jfusco/the-office/issues/872']
 ---
 
 # A target advance after three accepted base updates
