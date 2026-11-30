@@ -1,6 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
+import { resolve } from 'node:path';
+import { retiredStageClaim } from './retired-claim';
 import { z } from 'zod';
-import { digest } from '../../../store/readback-evidence';
+import { digest, artifact } from '../../../store/readback-evidence';
 import { assessDeliveryEligibility } from '../../harness/delivery-authority';
 import { unsettledEffects } from '../../../operations/unsettled-effects';
 import { unsettledFor } from '../../attempts/draft-retry';
@@ -34,8 +36,9 @@ export async function integratePublishedTarget(store: Store, key: string, value:
     if (!r || r.input.job !== job.id || r.project !== store.project.id || r.repository !== store.project.repository ||
         r.branch !== job.branch || r.worktree !== job.worktree || r.targetBranch !== store.project.target) throw new Error('Original recovered PR identity is required');
     const failure = d?.failure || r.failure;
-    const latestHead = d?.push ? d.input.head : previous?.input.published;
-    const latestPush = d?.push?.id ?? previous?.input.push;
+    const refused = previous?.refusedPush;
+    const latestHead = d?.push && !refused ? d.input.head : previous?.input.published;
+    const latestPush = refused ? previous.input.push : d?.push?.id ?? previous?.input.push;
     const check = () => {
         const serving = release();
         if (serving.status !== 'verified' || serving.commit !== input.release || input.target === input.oldTarget ||
@@ -58,6 +61,17 @@ export async function integratePublishedTarget(store: Store, key: string, value:
             !assessDeliveryEligibility(store,job).eligible || store.state.coordination?.requests?.some(x=>x.key===key && ['queued','working'].includes(x.status)) ||
             unsettledFor(store,job,unsettledEffects(store)) || job.boardUpdates?.some(x=>x.status!=='verified'))
             throw new Error('The original stopped publication, retired episode and authority must match');
+        if (refused) {
+            retiredStageClaim(store,job,'draft',d?.push?.claim);
+            const effect = store.getEffect(refused.effect);
+            const capture = artifact(store,resolve(store.dataRoot,'ticket-work',job.id,'push-' + refused.head,'intent.json'));
+            if (refused.effect !== d?.push?.id || refused.claim !== d.push.claim || refused.head !== d.input.head ||
+                refused.expectedOld !== previous.input.published || digest(capture) !== refused.intent ||
+                effect?.status !== 'rejected' || !effect.dispatchedAt ||
+                !isDeepStrictEqual(effect.payload,{head:refused.head,branch:job.branch,expectedOld:refused.expectedOld}) ||
+                !isDeepStrictEqual(effect.receipt,{kind:'refused-before-native',episode:previous.id,...refused}))
+                throw new Error('The native pre-command refusal changed');
+        }
         sealedHistory(store,job); sealedRefresh(store,job,r,job.steps.length); pushAnchor(store,job,input.published,input.push);
         const lane = draftLaneReceipt(store,job,true);
         assertFieldSettled(store,lane.route,'');

@@ -1,3 +1,4 @@
+import { markerRefsMoved } from './release-marker-stop';
 import { hasCommit, isSha, shallowBoundaries, walkCommits, type Git, type WalkedCommit } from './original-git';
 import { indeterminate } from './release-marker-stop';
 
@@ -75,7 +76,7 @@ export async function markerRange(git: Git, cwd: string, input: MarkerRangeInput
         if (!input.prBaseSnapshot || !rebound || !isSha(live.target) || !isSha(live.published) ||
             live.published !== observed.published || !await ancestor(git, observed.target, live.target) ||
             !await ancestor(git, live.target, head) || !await ancestor(git, live.published, head))
-            throw indeterminate('incomplete coverage: the remote refs moved after they were observed; nothing was pushed');
+            throw markerRefsMoved('incomplete coverage: the remote refs moved after they were observed; nothing was pushed');
     }
     const range = await introduced(git, shallow, head, live);
     const marked = range.filter(commit => carriesMarker(commit.message)).reverse();

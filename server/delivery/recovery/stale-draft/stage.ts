@@ -19,6 +19,8 @@ export function refreshStage(job: TicketJob) {
 
 /** A released grant stays in a status no prior scheduler can execute until Sam passes the reviewed merge. */
 export function claimedRefresh(job: TicketJob, id: string) {
+    const adopted = job.publishedTargets?.at(-1)?.readbackClaim;
+    const original = job.stage === 'update-base' ? job.staleDraftRefresh?.writerClaim : job.staleDraftRefresh?.reviewClaim;
     return refreshStage(job) && job.status === refreshStatus(job) &&
-        (job.stage === 'update-base' ? job.staleDraftRefresh!.writerClaim : job.staleDraftRefresh!.reviewClaim) === id;
+        (original === id || adopted?.current === id && adopted.stage === job.stage && adopted.original === original);
 }

@@ -640,7 +640,9 @@ the next current target before work continues. An ambiguous or dirty checkout st
 The draft publishes the newly reviewed head as a forward-only update with an exact expected
 old tip on the existing branch. The normal Git hooks, marker policy and credentials still
 apply. An uncertain conditional update needs both its original native forward-update proof
-and independent provider read-back. A changed owner or field stops advancement. The issue's
+and independent provider read-back. The scheduler can adopt an already completed worker
+result from its retired original claim after restart. A guarded refusal recorded before Git
+was invoked retires that exact intent. An unobserved native outcome stays uncertain. A changed owner or field stops advancement. The issue's
 In review move and Sam's subsequent readiness verdict remain ordinary separate stages.
 
 **Returning a writer's result.** When an ordinary, unpublished implement result introduces a proven

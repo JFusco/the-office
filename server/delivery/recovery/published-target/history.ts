@@ -1,3 +1,5 @@
+import { retiredStageClaim } from './retired-claim';
+import { hasForwardReceipt } from '../../publication/conditional-push';
 import { isDeepStrictEqual } from 'node:util';
 import { artifact, digest } from '../../../store/readback-evidence';
 import { snapshotArtifacts } from '../stale-draft/evidence';
@@ -15,7 +17,11 @@ export function sealedRefresh(store: Store, job: TicketJob, r: StaleDraftRefresh
         if (!hash) continue;
         const step = job.steps[begin + index];
         const worker = store.state.workLog?.find(w => w.id === step?.workerId);
-        if (!step || digest(step) !== hash || step.stage !== stage || worker?.claimId !== claim ||
+        retiredStageClaim(store, job, stage, claim);
+        if (!worker || worker.status !== 'completed' || worker.executionStatus !== 'completed' ||
+            worker.role !== (stage === 'review' ? 'lead' : 'developer') || worker.lane !== 'delivery' ||
+            worker.stage !== 'github-' + stage || worker.ticket !== job.key || !worker.sessionId || !worker.endedAt ||
+            !step || digest(step) !== hash || step.stage !== stage || worker?.claimId !== claim ||
             !claim || worker?.requestId !== job.id || !files?.length ||
             !isDeepStrictEqual(files, snapshotArtifacts(files.map(f => artifact(store,f.path)))))
             throw new Error('The retained stage, worker or owned evidence changed');
@@ -40,10 +46,8 @@ export function pushAnchor(store: Store, job: TicketJob, published: string, push
     const effect = effects.length === 1 && store.getEffect(effects[0].id);
     const episode = job.publishedTargets?.find(e => e.input.target === saved?.input.target);
     const payload = episode ? { head:published,branch:job.branch,expectedOld:episode.input.published } : {head:published,branch:job.branch};
-    const row = saved?.push && store.db.prepare("SELECT body,status FROM work_claims WHERE id=?").get(saved.push.claim) as {body:string;status:string}|undefined;
-    const claim = row && JSON.parse(row.body);
-    if (!saved || !row || !['completed','interrupted'].includes(row.status) || claim?.stage !== 'draft' || claim.work?.kind !== 'delivery' ||
-        claim.work.projectId !== store.project.id || claim.work.id !== job.id ||
+    retiredStageClaim(store,job,'draft',saved?.push?.claim);
+    if (!saved || episode && !hasForwardReceipt(store,job,published,episode.input.published) ||
         !effect || effect.id !== push || push !== `harness:${job.id}:push:${published}` || effect.status !== 'verified' || !effect.dispatchedAt ||
         effect.work.projectId !== store.project.id || effect.work.kind !== 'delivery' || effect.work.id !== job.id || effect.operation !== 'git-push' ||
         effect.attemptId !== job.id || effect.target !== `${store.project.repository}:${job.branch}` || !isDeepStrictEqual(effect.payload,payload) ||

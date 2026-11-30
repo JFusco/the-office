@@ -17,5 +17,8 @@ export interface PublishedTargetEpisode {
     previousDraft?: UnsentDraftRecovery;
     previousDigest: string;
     supersededAt?: string;
+    readbackClaim?: { stage: string; original: string; current: string };
+    refusedPush?: { effect: string; claim: string; intent: string; head: string; expectedOld: string };
+    forwardResult?: { effect: string; claim: string; intent: string; head: string; expectedOld: string; output: string; completionSha: string };
     forwardProof?: { path: string; sha256: string; ownership: string };
 }

@@ -15,6 +15,13 @@ test('one operator disposition uses the old published receipt and ordinary updat
     expect(f.store.getEffect(packet.push)?.receipt).toEqual({head:f.initial});
     expect(f.store.getEffect(`harness:${f.job.id}:push:${f.job.head}`)).toMatchObject({status:'verified',payload:{expectedOld:f.initial}});
     await f.run();expect(f.job.stage,f.job.detail).toBe('lead-pr');
+    const readiness=vi.spyOn(f.engine.agents,'run').mockImplementation(async role=>{
+        expect(role).toBe('lead');
+        return {...f.job.steps.filter(s=>s.stage==='review').at(-1)!.result, outcome:'blocked',
+            summary:'Current PR verification still required.',blocker:'Document the new head.'} as never;
+    });
+    await f.run();expect(readiness).toHaveBeenCalledOnce();
+    expect(f.job.steps.at(-1)).toMatchObject({stage:'lead-pr',result:{outcome:'blocked',commit:f.job.head}});
     expect(await f.admit(packet)).toEqual(first);expect(f.job.publishedTargets).toHaveLength(1);
 });
 
@@ -42,7 +49,7 @@ test('settles the first new push on its own receipt after another target advance
     const first=f.job.head;
     await f.run(async(p,args,opts)=>{
         const value=await f.execute(p,args,opts);
-        if(p==='git' && args.includes('--porcelain')) f.advance('second.md');
+        if(p==='git' && args[0]==='push' && args.includes('--porcelain')) f.advance('second.md');
         return value;
     });
     expect(f.store.getEffect(`harness:${f.job.id}:push:${first}`)).toMatchObject({status:'verified',receipt:{head:first}});
@@ -56,7 +63,7 @@ test('a lost native response remains uncertain across restart even when the bran
     const f=await publishedFixture();f.advance('first.md');const packet=f.packet();
     await f.admit(packet);await f.model();await f.model();
     await f.run(async(p,args,opts)=>{
-        const value=await f.execute(p,args,opts);if(p==='git' && args.includes('--porcelain')) throw new Error('lost native response');return value;
+        const value=await f.execute(p,args,opts);if(p==='git' && args[0]==='push' && args.includes('--porcelain')) throw new Error('lost native response');return value;
     });
     expect(f.calls()).toBe(1);expect(f.job.status).toBe('blocked');
     const recovered=f.reopen(), job=recovered.delivery.jobs.find(j=>j.id===f.job.id)!;

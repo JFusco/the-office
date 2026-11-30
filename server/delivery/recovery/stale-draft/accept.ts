@@ -1,3 +1,4 @@
+import { retiredStageClaim } from '../published-target/retired-claim';
 import { isDeepStrictEqual } from 'node:util';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -30,11 +31,11 @@ export function refreshInstructions(job: TicketJob, root: string) {
         : `Independently review integrated head ${integrated} against retained candidate ${input.head} and target ${input.target}. ${scope} Verify the actual exact-head check receipts for ${checks} and cite the files. State your focused verdict in the native result summary and cite Alex’s retained outputs. The harness records your read-only verdict. Preserve the later PR readiness gate. Leave the worktree and providers read-only.`;
 }
 
-export async function acceptRefreshStage(delivery: GitHubDelivery, job: TicketJob, result: StageResult, before: Set<string>) {
+export async function acceptRefreshStage(delivery: GitHubDelivery, job: TicketJob, result: StageResult, before: Set<string>, retired?: string) {
     const { store } = delivery, saved = job.staleDraftRefresh!, review = job.stage === 'review';
     const workers = (store.state.workLog || []).filter(w => !before.has(w.id) && w.requestId === job.id && w.stage === 'github-' + job.stage);
     const work = workers[0], claim = currentAssignment()?.claim;
-    if (workers.length !== 1 || !claim || work.claimId !== claim.id || work.role !== (review ? 'lead' : 'developer') ||
+    if (workers.length !== 1 || !claim || work.claimId !== (retired || claim.id) || work.role !== (review ? 'lead' : 'developer') ||
         work.executionStatus !== 'completed' || work.status !== 'completed') throw new Error('One completed worker bound to this claim is required');
     const proof = continuationWorkerProof(store, job, work, review, job.worktree);
     if (!isDeepStrictEqual(proof.result, result) || result.outcome !== 'passed' || result.prId !== job.pr ||
@@ -64,6 +65,7 @@ export async function acceptRefreshStage(delivery: GitHubDelivery, job: TicketJo
     }
     store.transaction(() => {
         checkRefreshClaim(delivery, job);
+        if (retired) retiredStageClaim(store,job,job.stage,retired);
         assertContinuationWorker(store, proof, job);
         if (candidatePushes(store, job, result.commit).length || files.some(f => !isDeepStrictEqual(f,artifact(store,f.path))))
             throw new Error('The refreshed candidate already has an intent or its check evidence changed');
