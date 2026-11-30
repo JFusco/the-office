@@ -37,10 +37,17 @@ describe('native Claude session metadata', () => {
         { ...background, state: 'blocked', pid: -1 }, { ...background, state: 'working', waitingFor: 'input needed' },
         { ...interactive, sessionId: '  ' }, { ...interactive, sessionId: 1 }, { ...interactive, cwd: 'relative' },
         { ...interactive, cwd: null }, { ...interactive, status: undefined }, { ...background, status: 'idle', kind: 'unknown' },
+        { ...interactive, id: 'background-only' }, { ...interactive, status: 'waiting', waitingFor: 7 },
     ])('rejects a malformed or conflicting sibling without publishing partial metadata', bad => {
-        const good = { ...interactive, sessionId: 'separate' };
+        const good = { ...interactive, sessionId: 'separate', pid: 300 };
         expect(() => active(good, bad)).toThrow(/unavailable/);
         expect(() => active(bad, good)).toThrow(/unavailable/);
+    });
+    it('rejects two live sessions reporting the same process in either order', () => {
+        const sibling = { ...interactive, sessionId: 'separate', pid: 300 };
+        const conflicting = { ...background, cwd: '/other', state: 'working', status: 'busy', pid: interactive.pid };
+        expect(() => active(sibling, interactive, conflicting)).toThrow(/unavailable/);
+        expect(() => active(sibling, conflicting, interactive)).toThrow(/unavailable/);
     });
     it('rejects repeated session or background identities before discarded history could hide the conflict', () => {
         const ended = { ...background, state: 'done' }, live = { ...background, state: 'working' };

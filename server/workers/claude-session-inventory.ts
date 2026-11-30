@@ -11,9 +11,9 @@ function unavailable(): never {
 function activity(row: NativeRow, inventory: Inventory): LiveSession['status'] | undefined {
     const { kind, state, status, pid, waitingFor } = row;
     if (kind != null && kind !== 'background' && kind !== 'interactive') return unavailable();
-    if (state != null && kind === 'interactive') return unavailable();
+    if (kind === 'interactive' && (state != null || row.id != null)) return unavailable();
     if (pid != null && (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 0 || status == null)) return unavailable();
-    if (waitingFor != null && status !== 'waiting') return unavailable();
+    if (waitingFor != null && (status !== 'waiting' || typeof waitingFor !== 'string')) return unavailable();
 
     if (status == null) {
         // Active inventory includes unfinished background tasks whose process has exited.
@@ -45,6 +45,7 @@ export function claudeSessions(raw: string, inventory: Inventory = 'combined'): 
     catch { throw new Error('Claude session inventory is invalid'); }
     if (!Array.isArray(data)) throw new Error('Claude session inventory is invalid');
     const sessions: LiveSession[] = [], ids = new Set<string>(), backgroundIds = new Set<string>();
+    const livePids = new Set<number>();
     for (const row of data) {
         if (!row || typeof row !== 'object' || Array.isArray(row)) return unavailable();
         const id = row.sessionId == null ? undefined : uniqueId(row.sessionId, ids);
@@ -55,6 +56,10 @@ export function claudeSessions(raw: string, inventory: Inventory = 'combined'): 
             continue;
         }
         if (!id || typeof row.cwd !== 'string' || !isAbsolute(row.cwd) || row.cwd.includes('\0')) return unavailable();
+        if (row.pid != null) {
+            if (livePids.has(row.pid)) return unavailable();
+            livePids.add(row.pid);
+        }
         if (row.name != null && typeof row.name !== 'string') return unavailable();
         sessions.push({ id, provider: 'claude', cwd: row.cwd, title: String(row.name || 'Claude session').split('\n')[0].slice(0, 160),
             branch: '', status, source: 'Claude native agents inventory' });
