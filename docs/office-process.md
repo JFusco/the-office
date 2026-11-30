@@ -472,13 +472,14 @@ introduce: all parents, the full message, original objects only (no replacement 
 fetch). The walk excludes only what is already established: the published tip, and the recorded
 candidate base once it is proven reachable from the observed target. With no recorded base the walk
 widens. It then narrows locally with the observed target and published tip, so a marker that a
-merge from the target brought in is not introduced. An unmarked push runs no `npm pack` and makes no
-extra provider call. If the walk cannot decide (the target object is missing locally, the target
+merge from the target brought in is not introduced. If this local range is unmarked, the check ends without packing or another
+provider read. If the walk cannot decide (the target object is missing locally, the target
 branch is absent, or a shallow history cuts the walk short), the push stops as incomplete coverage
 before anything is packed or fetched.
 
 **Classifying a marked commit.** For an introduced marker the check binds both live refs (create
-reuses its probe), which must agree with what was observed. It reads the release wiring as data at
+reuses its probe). Both must match the observation unless the existing PR base advance is proven
+as described below. For any marker still introduced, the check reads the release wiring as data at
 the verified target, never the candidate: `.releaserc.cjs` must select the local analyzer, which must
 apply the filter it imports from `./release-commits.cjs` to `context.commits`, and the filter must drop
 the literal marker from the full message. Any other wiring, including a marker mentioned only in a

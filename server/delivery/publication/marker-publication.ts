@@ -51,7 +51,7 @@ export function pullRequestObservation(store: Pick<Store, 'project'>, pr: any, c
 /**
  * Release-marker admission for one ordinary push, before a fresh `git-push` Effect or a saved `prepared` one. A push
  * already sent (dispatching or uncertain) is only read back under its original writer, and a verified receipt is
- * honoured, so neither is classified again. An unmarked push returns nothing and keeps its ordinary guard. An admitted
+ * honoured, so neither is classified again. A push proven unmarked locally keeps its ordinary guard. An admitted
  * marked push returns the extra guard `harnessEffect` runs before the intent exists and again in preflight: the live
  * refs, the checkout and job authority must still be what the check classified. The same guard binds a reconciled
  * PR base even when the new range contains no marker.
