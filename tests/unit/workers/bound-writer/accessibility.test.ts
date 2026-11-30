@@ -4,7 +4,11 @@ import { readFileSync,realpathSync,writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { z } from 'zod';
-import { Agents } from '../../../../server/workers/agents';
+import { deliveryInputSha256 } from '../../../../server/github/github-context';
+import { acceptStageResult } from '../../../../server/delivery/pipeline/accept-stage-result';
+import { prContent } from '../../../../server/delivery/publication/pr-body';
+import { freshStageResult } from '../../delivery/recovery/stale-draft/test-result';
+import { Agents, ResultSchema } from '../../../../server/workers/agents';
 import { LOCAL_BINDINGS } from '../../../../server/office/config';
 import * as policy from '../../../../server/office/project-policy';
 import { claimedDelivery,registerDeliveryFixture } from '../../../fixtures/delivery-claim';
@@ -92,4 +96,35 @@ test('an unrelated original developer keeps its existing adapter when a binding 
     }).run('developer','fixture',z.object({ok:z.boolean()}),{...f.opts,requestId:other.id,ticket:other.key,cwd:other.worktree,artifactsRoot:f.artifactRoot(other)});
     await expect(claimedDelivery(f.store,other,run)).rejects.toThrow('isolated original adapter');
     expect(seen).toEqual(['claude']);
+});
+
+test('GH-34 accepts the original native implementation and reads its private PR proposal at publication',async()=>{
+    const f=fixture();
+    const previous=resolve(f.opts.artifactsRoot,'pr.json');writeFileSync(previous,'{"title":"previous","body":"previous proposal"}');
+    const beforeWorkers=new Set((f.store.state.workLog||[]).map(w=>w.id));
+    const {id,stage,head,branch,worktree}=f.job, candidateAtStart=JSON.stringify({id,stage,head,branch,worktree});
+    f.delivery.execute=async(program,args,opts)=>program==='git'?f.git(args):f.execute(program,args,opts);
+    await claimedDelivery(f.store,f.job,async()=>{
+        const result=await new Agents(f.store,async(program,args,opts)=>{
+            if(program==='git')return f.git(args);
+            if(args[0]==='mcp')return '[]';
+            f.git(['commit','--allow-empty','-qm','fix: complete original request']);
+            const head=f.git(['rev-parse','HEAD']),outputs=args[args.indexOf('--add-dir')+1];
+            const check=resolve(outputs,'check.txt'),pr=resolve(outputs,'pr.json');
+            writeFileSync(check,'local unit output');writeFileSync(pr,JSON.stringify({title:'fix: original request',body:'Closes #34'}));
+            const native=freshStageResult(f.job,head,check,false);
+            native.evidence.push({...native.evidence[0],id:'pr',kind:'pr',path:pr});
+            const schema=JSON.parse(readFileSync(args[args.indexOf('--output-schema')+1],'utf8'));
+            return nativeResult({...native,prerequisites:[],resolution:null,...(schema.properties.knowledgeCitations?{knowledgeCitations:[]}: {})},opts);
+        }).run('developer','fixture',ResultSchema,f.opts);
+        await acceptStageResult.call(f.delivery,{job:f.job,result,project:f.store.project,root:f.opts.artifactsRoot,
+            issue:{number:34},role:'developer',continuation:undefined,reviewStart:null,inputSha256:deliveryInputSha256(f.store,f.job.key),beforeWorkers,candidateAtStart,technicalPhase:false});
+        expect(f.job.steps.find(s=>s.stage==='implement')?.writerProposalSha256).toMatch(/^[a-f0-9]{64}$/);
+        expect(f.job.head).toBe(result.commit);
+        const metadata=await prContent(f.delivery.execute,f.job,34,f.opts.artifactsRoot);
+        expect(metadata).toEqual({title:'fix: original request',body:'Closes #34',source:'developer'});
+        expect(JSON.parse(readFileSync(previous,'utf8')).title).toBe('previous');
+        writeFileSync(result.evidence.find(e=>e.kind==='pr')!.path,'{}');
+        await expect(prContent(f.delivery.execute,f.job,34,f.opts.artifactsRoot)).rejects.toThrow('proposal changed');
+    });
 });

@@ -12,6 +12,8 @@ import { access23,access33,nativeResult } from './fixtures';
 import type { WriterRoute } from '../../../../server/workers/writer-route-config';
 import { readBoundResult, readBoundRecovery } from '../../../../server/delivery/attempts/bound-result';
 import { writerRestartCandidate } from '../../../../server/delivery/attempts/restart-writer';
+import { enqueueRequest } from '../../../../server/scheduling/requests';
+import { withAssignment } from '../../../../server/workers/assignment-context';
 import { digest } from '../../../../server/store/readback-evidence';
 
 afterEach(()=>{delete LOCAL_BINDINGS.delivery;vi.restoreAllMocks();cleanupFakes();vi.unstubAllEnvs();});
@@ -75,11 +77,17 @@ test.each([access33,access23])('$ticket reopens with the exact ordinary PR, prio
     });
     f.store.save();const {store,delivery}=f.reopen(),job=delivery.jobs.find(j=>j.id===route.job)!;
     vi.spyOn(delivery,'verifyPR').mockResolvedValue(f.remote());
-    await readBoundRecovery(delivery,job,job.steps.at(-1)!);
+    job.status='blocked';
+    const request=enqueueRequest(store,'reconcile-base-update',job.key,job.head);
+    request.status='working';
+    job.boardUpdates=[{head:job.head,stage:'update-base'} as never];
+    const claim=store.claimWork({kind:'reconciliation',id:request.id,projectId:store.project.id},'fixture',request.action,'delivery')!;
+    const recovery=()=>withAssignment(claim,'delivery',()=>readBoundRecovery(delivery,job,job.steps.at(-1)!));
+    await recovery();
     expect(job.writerRestarts).toEqual(prior);expect(job.repairRelease).toBeUndefined();
     expect(readFileSync(f.previous,'utf8')).toBe('prior evidence');
     writeFileSync(f.path(),'replaced');
-    await expect(readBoundRecovery(delivery,job,job.steps.at(-1)!)).rejects.toThrow('check output changed');
+    await expect(recovery()).rejects.toThrow('check output changed');
 });
 test.each(['wrong pr','wrong head','wrong episode','swap directory','prior file','hard link'])('ordinary bound writer refuses %s',async fault=>{
     const f=fixture(access23,fault);

@@ -359,6 +359,7 @@ export interface TicketJob {
         workerId?: string;
         nativeResultSha256?: string;
         writerProposalSha256?: string;
+        boundWriterSha256?: string;
         stage: string;
         result: StageResult;
     }[];
