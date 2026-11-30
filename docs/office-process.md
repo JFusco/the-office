@@ -517,6 +517,27 @@ marked commit. Even an empty or unmarked result from this reconciliation binds b
 checkout before intent and again in preflight. An unproven advance or a changed published head stops
 the push. Prior stopped jobs retain their existing recovery requirements.
 
+**Recovering an older, unsent base-update publication.** The operator can use the local
+`POST /api/commands?project=<project>` command `resume-unsent-draft`. Its `key` identifies the
+ticket. Its `unsentDraft` packet pins the original job UUID (`job`), stopped-card UUID (`stop`),
+typed stop timestamp (`at`), last completed base-update worker UUID (`worker`), accepted merge
+(`head`), PR number (`pr`), branch tip (`published`), target tip (`target`), PR base SHA
+(`snapshot`) and verified serving Office commit (`release`). The operator authorizes the existing
+stopped-card return and one normal publication of this head. The Office checks the stopped episode,
+worker claim, zero prior push intents for that candidate, exact PR and native issue link, local
+original Git parents, release-marker verdict and Office-owned Block field revision. Earlier verified
+pushes of other heads retain their receipts.
+
+Admission keeps the original job and its evidence. The dedicated `resuming-draft` status waits
+for the ordinary stopped-card handler. Older schedulers cannot publish a job in this status.
+The current scheduler grants the original draft claim after the card is released. Publication
+requires the verified return receipt and its current field revision. It rechecks the exact refs
+and checkout before preparing the intent and in preflight. Its ordinary Effect records dispatch
+and read-back. The same operator packet returns its original admission. After interruption of a
+registered dispatch it can route the original receipt to read-back. A missing or changed receipt,
+card, serving release, candidate or PR leaves the recovery stopped. These guards observe the
+provider before dispatch; the board and Git refs are separate provider resources.
+
 **Returning a writer's result.** When an ordinary, unpublished implement result introduces a proven
 package change in the writer's own clean, linear, unsigned suffix of 1 to 100 commits, the developer
 gets it back. The prior accepted head, approach and gates are kept, the original result is kept as a

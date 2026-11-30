@@ -1,3 +1,4 @@
+import { inspectResumingDraft } from '../recovery/unsent-draft/publication';
 import { scheduleStoppedCards, waitingForCard } from '../stopped-card/schedule';
 import { hasUncertainEffects } from './uncertain-effects';
 import { stoppedBasePackageInstruction } from '../recovery/stopped-base-package';
@@ -144,6 +145,8 @@ export class GitHubDelivery {
         mkdirSync(root, { recursive: true });
         try {
             if (unbound) throw unbound;
+            if (job.unsentDraftRecovery && !job.unsentDraftRecovery.completedAt)
+                await inspectResumingDraft(this.store, job, this.execute);
             assertDeliveryMayMutate(this.store, this.jobs, job, job.head);
             if (job.implementationContinuation && (this.store.state.paused || holdReason(this.store.project, job.key))) throw new Error('Continuation is paused or held');
             if (handsOff(this.store) && holdReason(this.store.project, job.key)) throw new Error(`${job.key} is held: ${holdReason(this.store.project, job.key)}`);

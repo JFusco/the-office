@@ -23,7 +23,9 @@ import { decideOfficeProposal, mirrorOfficeKnowledge, retireOfficeLesson } from 
 import { configureChannelNotices } from '../../conversations/channel-notice';
 import { requeueWaitedImplement } from '../../delivery/recovery/implementation/requeue-waited-implement';
 import { recoverCTOInput } from '../../conversations/recover-cto-input';
-import { DATA } from '../config';
+import { DATA, ROOT } from '../config';
+import { releaseIdentity } from '../release-identity';
+import { resumeUnsentDraft } from '../../delivery/recovery/unsent-draft/resume';
 import { assertHarnessMayMerge } from '../../delivery/readiness/merge-ceiling';
 import { appTrialComment } from '../../github/identity/app-trial/trial-comment';
 import { command } from '../../workers/process';
@@ -39,10 +41,12 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
         const body = await req.text();
         if (body.length > 4096)
             return json({ error: 'Command is too large' }, 413);
-        const { action, key, scheduled, authorization, pickup, notifications, time, merges, replacementProject, replacementId, messageId, checkpointId, head, timeClassification, timeScope, discovery, closeoutSupervisionProof, lessonId, knowledge, channel, slackSupersession, lessonPromotion, prMetadataRecovery, historyRetirement, implementationContinuation, qaPlanRetry, qaHandoff, appTrial } = JSON.parse(body);
+        const { action, key, scheduled, authorization, pickup, notifications, time, merges, replacementProject, replacementId, messageId, checkpointId, head, timeClassification, timeScope, discovery, closeoutSupervisionProof, lessonId, knowledge, channel, slackSupersession, lessonPromotion, prMetadataRecovery, historyRetirement, implementationContinuation, qaPlanRetry, qaHandoff, appTrial, unsentDraft } = JSON.parse(body);
         if (key && (typeof key !== 'string' || !validTicket(store.project, key)))
             return json({ error: 'Issue key does not belong to this project' }, 400);
         switch (action) {
+            case 'resume-unsent-draft': return json({ recovery: await resumeUnsentDraft(store, key, unsentDraft, command,
+                () => releaseIdentity({ root: ROOT, dataRoot: DATA, loadedHash: loadedRevision.hash })) }, 202);
             // Joe's approved GitHub App trial: checked against the store, config and GitHub, then sent once through Effects.
             case 'app-trial-comment': return json(await appTrialComment(store, command, appTrial), 200);
             case 'continue-qa-plan': return json(await requestQAPlanRetry(store, key, qaPlanRetry, DATA, engine.implementationOwnership), 202);

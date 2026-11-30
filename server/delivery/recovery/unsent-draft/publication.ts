@@ -1,0 +1,63 @@
+import { currentAssignment } from '../../../workers/assignment-context';
+import { settleRecoveryPush, recordedRecoveryPush } from './receipt';
+import { pullRequestObservation, remoteRefs } from '../../publication/marker-publication';
+import { verifyRepairCandidate } from '../../repairs/delivery-repairs';
+import { assertIssueOwner } from '../../stopped-card/issue-owner';
+import { assertExistingPublication } from '../../publication/existing-publication';
+import { readPublication } from '../../publication/read-command';
+import { resolve } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import type { Store } from '../../../store/store';
+import type { TicketJob } from '../../../../src/shared';
+import type { Execute } from '../../publication/original-git';
+import { assertBoundDraft } from './resume';
+import { assertDraftFacts, assertDraftLane } from './facts';
+import { candidatePushes } from './admission';
+
+/** The authorized push owns its original Effect from preflight through read-back, including an interruption. */
+export async function guardRecoveredPush(store: Store, job: TicketJob, execute: Execute, preflight: boolean) {
+    const binding = assertBoundDraft(store, job);
+    if (!binding) return;
+    const { input } = binding, id = `harness:${job.id}:push:${input.head}`;
+    const rows = candidatePushes(store, job, input.head), prior = store.getEffect(id);
+    const ownPrepared = preflight && rows.length === 1 && rows[0].id === id && prior?.status === 'prepared' &&
+        prior.work.kind === 'delivery' && prior.work.id === job.id && prior.attemptId === job.id &&
+        prior.operation === 'git-push' && prior.target === store.project.repository + ':' + job.branch &&
+        isDeepStrictEqual(prior.payload, { head: input.head, branch: job.branch }) && !prior.dispatchedAt;
+    if (binding.push || rows.length && !ownPrepared) throw new Error('This candidate has a prior push intent; retain its original read-back');
+    await assertDraftFacts(store, job, input, execute);
+    await assertDraftLane(store, job, execute, true);
+    assertBoundDraft(store, job);
+    if (ownPrepared) {
+        const claim = currentAssignment()?.claim;
+        if (claim?.stage !== 'draft' || claim.work.kind !== 'delivery' || claim.work.id !== job.id) throw new Error('Original delivery claim required for push preflight');
+        binding.push = { id, claim: claim.id };
+        store.save();
+    }
+}
+
+export async function inspectResumingDraft(store: Store, job: TicketJob, execute: Execute) {
+    const binding = assertBoundDraft(store, job);
+    if (!binding) return;
+    if (!binding.push) return guardRecoveredPush(store, job, execute, false);
+    await settleRecoveryPush(store, job, execute);
+    await assertIssueOwner(store, execute, job);
+    await verifyRepairCandidate(store.project, job, execute);
+    const root = resolve(store.dataRoot, 'ticket-work', job.id);
+    const pr = await readPublication(store, execute, job, root, 'pull-request');
+    await assertExistingPublication(store, execute, job, root, binding.input.pr, job.branch, pr);
+    const observed = pullRequestObservation(store, pr, job);
+    if (observed?.tips.published !== job.head || observed.tips.target !== binding.input.snapshot) throw new Error('The recovered PR changed after the original push');
+    await assertDraftLane(store, job, execute, true);
+    const live = await remoteRefs(execute, job, store.project.target);
+    if (live.candidate !== job.head || live.target !== binding.input.target) throw new Error('Live refs changed after the original push');
+}
+
+/** An externally advanced PR cannot stand in for the recovery's publication receipt. */
+export function assertRecoveredPublication(store: Store, job: TicketJob) {
+    const binding = assertBoundDraft(store, job);
+    if (!binding) return;
+    const effect = recordedRecoveryPush(store, job);
+    if (effect?.status !== 'verified' || !effect.dispatchedAt || !isDeepStrictEqual(effect.receipt, { head: binding.input.head }))
+        throw new Error('The original verified candidate push is required');
+}

@@ -26,10 +26,12 @@ export async function harnessDraft(delivery: GitHubDelivery, job: TicketJob, roo
     const head = job.head;
     const lane = await moveLane(store, execute, job, 'In review', () => assertDeliveryMayMutate(store, delivery.jobs, job, head), publication.pr, { id: `draft:${head}:in-review` });
     const boardUrl = store.project.githubProject?.url || '';
-    return harnessStageResult(job, root, {
+    const result = harnessStageResult(job, root, {
         stage: 'draft', commit: job.head, prId: publication.pr,
         summary: `${publication.created ? 'Opened draft' : 'Updated'} PR #${publication.pr} at ${job.head.slice(0, 7)}${publication.pushed ? ' after one push' : ''}; card ${lane || 'unchanged'}.`,
         receipts: [receipt('draft-pr', 'github-pr-publish', publication.url, `PR #${publication.pr} head ${job.head} read back`), ...(lane ? [receipt('board-status', `board ${lane}`, boardUrl, `${lane} read back`)] : [])],
         evidence: { publication, lane },
     });
+    if (job.unsentDraftRecovery && !job.unsentDraftRecovery.completedAt) job.unsentDraftRecovery.completedAt = store.clock.now().toISOString();
+    return result;
 }

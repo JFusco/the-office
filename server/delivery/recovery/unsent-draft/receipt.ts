@@ -1,0 +1,36 @@
+import { isDeepStrictEqual } from 'node:util';
+import type { Store } from '../../../store/store';
+import type { TicketJob } from '../../../../src/shared';
+import { reconcileGitHubWrite } from '../../../github/identity/write-boundary';
+import { remoteRefs } from '../../publication/marker-publication';
+import type { Execute } from '../../publication/original-git';
+
+/** This recovery registered the original intent during its own preflight. Nothing here can prepare or dispatch it. */
+export function recordedRecoveryPush(store: Store, job: TicketJob) {
+    const binding = job.unsentDraftRecovery, proof = binding?.push;
+    if (!binding || !proof) return;
+    const effect = store.getEffect(proof.id);
+    const row = store.db.prepare('SELECT body FROM work_claims WHERE id=?').get(proof.claim) as { body: string } | undefined;
+    const claim = row && JSON.parse(row.body);
+    if (proof.id !== `harness:${job.id}:push:${binding.input.head}` ||
+        claim?.stage !== 'draft' || claim.work.projectId !== store.project.id || claim.work.kind !== 'delivery' || claim.work.id !== job.id ||
+        !effect?.dispatchedAt || !['dispatching','uncertain','verified'].includes(effect.status) ||
+        effect.operation !== 'git-push' || effect.work.kind !== 'delivery' || effect.work.projectId !== store.project.id ||
+        effect.work.id !== job.id || effect.attemptId !== job.id || effect.target !== binding.repository + ':' + binding.branch ||
+        !isDeepStrictEqual(effect.payload, { head: binding.input.head, branch: binding.branch }))
+        throw new Error('The registered push has no matching dispatch; preserve the original intent');
+    return effect;
+}
+
+export async function settleRecoveryPush(store: Store, job: TicketJob, execute: Execute) {
+    const effect = recordedRecoveryPush(store, job);
+    if (!effect) throw new Error('The admitted recovery has no dispatched push');
+    if (effect.status !== 'verified') {
+        const verified = await reconcileGitHubWrite(store, effect.id, async () => {
+            const live = await remoteRefs(execute, job, store.project.target);
+            return { verified: live.candidate === job.head, receipt: live.candidate === job.head ? { head: job.head } : null };
+        });
+        if (!verified) throw new Error('Original push still needs read-back; nothing was resent');
+    }
+    if (!isDeepStrictEqual(store.getEffect(effect.id)?.receipt, { head: job.head })) throw new Error('The verified original push receipt changed');
+}
