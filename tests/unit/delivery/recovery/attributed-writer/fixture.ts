@@ -13,18 +13,24 @@ import { scheduledWork } from '../../../../../server/scheduling/scheduled-work';
 import { claimedDelivery } from '../../../../fixtures/delivery-claim';
 import { ordinaryWriterFixture } from '../../../workers/bound-writer/ordinary-fixture';
 import { access23 } from '../../../workers/bound-writer/fixtures';
-import { writeThread } from '../../../telemetry/attribution/records';
+import { historicalRequests, writeThread } from '../../../telemetry/attribution/records';
 
 const sha=(path:string)=>createHash('sha256').update(readFileSync(path)).digest('hex');
 export async function stoppedWriter() {
-    const f=ordinaryWriterFixture(access23), {store,job}=f, home=resolve(f.root,'codex');
+    const target='https://github.com/'+access23.repository+'/pull/61';
+    const operations=[['r-commit','git commit','local branch'],['draft-pr','github-pr-publish',target],
+        ['board-status','board In review','fixture-board'],['pr-ready','github-pr-ready',target],
+        ['fetch-main','git fetch origin main','local origin/main'],['merge-commit','git merge and git commit','local branch']];
+    const receipts=operations.map(([id,action,target])=>({id,action,target,verified:true,uncertain:false,detail:'Synthetic historical read-back'}));
+    const findings=['F-sibling-issues','F-interaction-baseline'].map(id=>({id,summary:id,expected:'source review',actual:'advisory',attempts:0,status:'open' as const}));
+    const f=ordinaryWriterFixture(access23,'',{receipts,findings}), {store,job}=f, home=resolve(f.root,'codex');
     mkdirSync(home);vi.stubEnv('CODEX_HOME',realpathSync(home));
     job.prUrl='https://github.com/'+access23.repository+'/pull/61';
     const result=await claimedDelivery(store,job,async()=>{
         const result=await f.run(),worker=store.state.workLog!.at(-1)!;
         const guardian=crypto.randomUUID();
-        writeThread(home,worker.startedAt,worker.sessionId!,null);
-        const child=writeThread(home,worker.startedAt,guardian,worker.sessionId!);
+        writeThread(home,worker.startedAt,worker.sessionId!,null,historicalRequests(worker.sessionId!,null));
+        const child=writeThread(home,worker.startedAt,guardian,worker.sessionId!,historicalRequests(guardian,worker.sessionId!));
         worker.accounting=await codexAccounting(home,worker.sessionId!,worker.startedAt,worker.endedAt!);
         Object.assign(original,{worker:worker.id,session:worker.sessionId,claim:worker.claimId,rootSha256:worker.accounting.sourceSha256,
             guardian,guardianSha256:sha(child),cost:digest(worker.accounting.cost),usage:digest(worker.accounting.usage),
@@ -35,6 +41,9 @@ export async function stoppedWriter() {
     });
     const worker=store.state.workLog!.at(-1)!;
     store.state.paused=false;store.state.coordination!.enabled=true;
+    const past={...result,commit:job.head,findings:[],evidence:[]};
+    job.steps=[{stage:'implement',result:{...past,receipts:[receipts[0]]}},{stage:'review',result:{...past,receipts:[receipts[0]]}},
+        {stage:'draft',result:{...past,receipts:receipts.slice(1,3)}},{stage:'prepare-pr',result:{...past,receipts:[receipts[3]]}}];
     job.stage='update-base';job.status='blocked';job.detail=attributionRefusal;job.repairReason='conflicts';
     job.stop={at:worker.endedAt!,kind:'unclassified'};
     job.repairRelease={id:'spent-once',consumedAt:worker.startedAt} as never;
@@ -44,14 +53,19 @@ export async function stoppedWriter() {
     const work={kind:'delivery' as const,id:job.id,projectId:store.project.id};
     const rows=[{id:'harness:'+job.id+':push:'+job.head,operation:'git-push',target:store.project.repository+':'+job.branch,
         payload:{head:job.head,branch:job.branch},receipt:{head:job.head}},
+        {id:'harness:'+job.id+':pr-create:'+job.head,operation:'github-pr-create',target:store.project.repository+':'+job.branch,
+        payload:{head:job.head,branch:job.branch},receipt:{number:job.pr,url:job.prUrl}},
+        {id:'harness:'+job.id+':pr-ready:'+job.head,operation:'github-pr-ready',target:job.prUrl,payload:{head:job.head,pr:job.pr},receipt:{ready:true}},
+        {id:'harness:'+job.id+':draft:'+job.head,operation:'github-project-status',target:'project:card',
+        payload:{project:'project',item:'card',field:'status',option:'review',head:job.head},receipt:{item:'card',option:'review'}},
         {id:'harness:'+job.id+':stopped-card:stop-id:block',operation:'github-project-status',target:'project:card',
         payload:{project:'project',item:'card',field:'status',option:'block'},receipt:{item:'card',option:'block',revision}}]
-        .map(e=>({...e,work,attemptId:job.id,status:'verified',dispatchedAt:worker.endedAt}));
+        .map(e=>({...e,work,attemptId:job.id,status:'verified',dispatchedAt:worker.endedAt})).sort((a,b)=>a.id<b.id?-1:1);
     for(const row of rows)store.db.prepare('INSERT INTO effects(id,work_key,status,body) VALUES (?,?,?,?)').run(row.id,workKey(work),row.status,JSON.stringify(row));
     job.admittedAssignees=['JFusco'];
     Object.assign(original,{admission:digest({admission:job.admission,assignees:job.admittedAssignees,decisions:job.decisions,skipped:job.skippedStages}),steps:digest(job.steps),approach:digest(job.approach),card:digest(job.stoppedCard),stop:digest(job.stop),
         restarts:digest(job.writerRestarts),grant:digest(job.repairRelease),inputs:digest([]),
-        effects:digest(rows.map(e=>[e.id,e.operation,e.target,e.payload,e.status,e.receipt,e.work,e.attemptId,e.dispatchedAt]))});
+        relatedEffects:digest([]),effects:digest(rows.map(e=>[e.id,e.operation,e.target,e.payload,e.status,e.receipt,e.work,e.attemptId,e.dispatchedAt]))});
     const issue='https://github.com/'+store.project.repository+'/issues/23';
     const live={head:job.head,base:original.targetHead,assignee:'JFusco',owner:'clear',cardOption:'block',cardRevision:worker.endedAt!,clean:true};
     const calls:string[]=[];

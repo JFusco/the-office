@@ -13,7 +13,7 @@ import { observeOriginalWriter } from './provider';
 import { originalWriter, attributionRefusal } from './subject';
 import { original, attributedRequest } from './original';
 
-type Ownership = () => Promise<{complete:boolean;fresh:boolean;project:string;key:string;ownership?:{status:string}}>;
+type Ownership = (refresh?: boolean) => Promise<{complete:boolean;fresh:boolean;project:string;key:string;ownership?:{status:string}}>;
 
 export async function adoptAttributedWriter(delivery: GitHubDelivery, request: HarnessRequest, ownership: Ownership) {
     const {store} = delivery;
@@ -32,8 +32,8 @@ export async function adoptAttributedWriter(delivery: GitHubDelivery, request: H
         if (worker !== originalWriter(store,job,request) || digest({job,worker,project:store.project,request}) !== atStart)
             throw new Error('The original writer adoption changed during read-back');
     };
-    const ownerGuard = async () => {
-        const owner = await ownership();
+    const ownerGuard = async (refresh = true) => {
+        const owner = await ownership(refresh);
         if (!owner?.complete || !owner.fresh || owner.project !== store.project.id || owner.key !== job.key || owner.ownership?.status !== 'clear')
             throw new Error('Fresh, complete and clear original-issue ownership is required');
         guard();
@@ -53,8 +53,9 @@ export async function adoptAttributedWriter(delivery: GitHubDelivery, request: H
     const finalAttribution = await WriterAttribution.read(worker,original);
     assertContinuationWorker(store,proof,job);
     await readBoundResult(delivery,job,result,worker,true,finalAttribution);
-    if (!isDeepStrictEqual(await observeOriginalWriter(delivery,job),provider)) throw new Error('Provider ownership or original revision changed');
     await ownerGuard();
+    if (!isDeepStrictEqual(await observeOriginalWriter(delivery,job),provider)) throw new Error('Provider ownership or original revision changed');
+    await ownerGuard(false);
     store.transaction(() => {
         guard();
         assertContinuationWorker(store,proof,job);

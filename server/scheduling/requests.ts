@@ -226,8 +226,8 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
                 break;
             }
             case 'reconcile-base-update': {
-                const ownership = async () => {
-                    await coordinator.sessionBridge?.refresh();
+                const ownership = async (refresh = true) => {
+                    if (refresh) await coordinator.sessionBridge?.refresh();
                     const owner = coordinator.sessionBridge?.forProject(store, request.key, request.id);
                     if (!owner) throw new Error('Base-update ownership inventory is unavailable');
                     return owner;

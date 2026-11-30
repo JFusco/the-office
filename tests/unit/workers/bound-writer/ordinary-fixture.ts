@@ -9,9 +9,10 @@ import { registerDeliveryFixture } from '../../../fixtures/delivery-claim';
 import { fakeGitHub } from '../../delivery/support/fake-github';
 import { freshStageResult } from '../../delivery/recovery/stale-draft/test-result';
 import { access23,access33,nativeResult } from './fixtures';
+import type { StageResult } from '../../../../src/shared';
 import type { WriterRoute } from '../../../../server/workers/writer-route-config';
 
-export function ordinaryWriterFixture(route:WriterRoute, fault='') {
+export function ordinaryWriterFixture(route:WriterRoute, fault='', retained?:Pick<StageResult,'findings'|'receipts'>) {
     vi.stubEnv('TMPDIR',realpathSync(tmpdir()));
     const f=fakeGitHub(Number(route.ticket.slice(3)),{onDisk:true});
     const job=f.candidate({id:route.job,pr:route.pr,head:route.acceptedHead,stage:'update-base'});
@@ -52,7 +53,7 @@ export function ordinaryWriterFixture(route:WriterRoute, fault='') {
         path=resolve(output,'checks.txt');
         if(fault==='hard link')linkSync(previous,path);else writeFileSync(path,'exact output');
         const schema=JSON.parse(readFileSync(args[args.indexOf('--output-schema')+1],'utf8'));
-        return nativeResult({...freshStageResult(job,resultHead,fault==='prior file'?previous:path,false),prerequisites:[],resolution:null,
+        return nativeResult({...freshStageResult(job,resultHead,fault==='prior file'?previous:path,false),...retained,prerequisites:[],resolution:null,
             ...(schema.properties.knowledgeCitations?{knowledgeCitations:[]}: {})},o);
     });
     const remote=(sha=route.acceptedHead)=>({number:route.pr,state:'open',head:{sha,ref:job.branch,repo:{full_name:route.repository}}});
