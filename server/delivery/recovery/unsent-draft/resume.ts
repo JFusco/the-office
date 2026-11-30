@@ -1,3 +1,4 @@
+import { refreshRequirements, refreshStage } from '../stale-draft/stage';
 import { assessDeliveryEligibility } from '../../harness/delivery-authority';
 import { unsettledEffects } from '../../../operations/unsettled-effects';
 import { unsettledFor } from '../../attempts/draft-retry';
@@ -12,12 +13,18 @@ import type { Execute } from '../../publication/original-git';
 import { assertUnsentDraft, UnsentDraftInput, candidatePushes } from './admission';
 import { assertDraftFacts, assertDraftLane } from './facts';
 
-export const resumingDraft = (job: TicketJob) => job.status === 'resuming-draft' && job.stage === 'draft' && !!job.unsentDraftRecovery && !job.unsentDraftRecovery.completedAt;
+export const resumingDraft = (job: TicketJob) => job.status === 'resuming-draft' && (refreshStage(job) || job.stage === 'draft' && !!job.unsentDraftRecovery && !job.unsentDraftRecovery.completedAt);
 
 export function assertBoundDraft(store: Store, job: TicketJob) {
     const binding = job.unsentDraftRecovery;
     if (!binding || binding.completedAt) return;
     const input = binding.input;
+    const refresh = job.staleDraftRefresh;
+    if (refresh && (!refresh.completedAt || refresh.failure || refreshRequirements(store, job) !== refresh.requirements || refresh.integrated !== input.head ||
+        !isDeepStrictEqual(input, { ...refresh.input, head: refresh.integrated }) ||
+        digest(job.steps.slice(0,-2)) !== refresh.history || digest(job.steps.at(-2)) !== refresh.writerStep ||
+        digest(job.steps.at(-1)) !== refresh.reviewStep))
+        throw new Error('The integrated candidate lost its original history or exact-head review');
     if (job.parked || job.prMetadataRepair || job.repairCycle || input.job !== job.id || input.head !== job.head || input.pr !== job.pr || job.stage !== 'draft' ||
         store.project.id !== binding.project || store.project.repository !== binding.repository || store.project.target !== binding.targetBranch ||
         job.branch !== binding.branch || job.worktree !== binding.worktree || input.stop !== job.stoppedCard?.id ||
@@ -30,11 +37,13 @@ export function assertBoundDraft(store: Store, job: TicketJob) {
 }
 
 /** Admit on the stopped original record; older schedulers cannot dispatch the new status. */
-export async function resumeUnsentDraft(store: Store, key: string, value: unknown, execute: Execute, release: () => ReleaseIdentity) {
+export async function resumeUnsentDraft(store: Store, key: string, value: unknown, execute: Execute, release: () => ReleaseIdentity, refreshed = false) {
     const input = UnsentDraftInput.parse(value);
     const jobs = store.state.coordination?.jobs?.filter(j => j.key === key && j.status !== 'cancelled') || [];
     const job = jobs[0];
     if (jobs.length !== 1 || job.id !== input.job) throw new Error('One original delivery job is required');
+    if (job.staleDraftRefresh && (!refreshed || !job.staleDraftRefresh.completedAt ||
+        !isDeepStrictEqual(input, job.unsentDraftRecovery?.input))) throw new Error('The separate stale-draft disposition owns this job');
     const prior = () => {
         const saved = job.unsentDraftRecovery;
         if (saved && !isDeepStrictEqual(saved.input, input)) throw new Error('An authorization already exists for this job');

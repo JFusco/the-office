@@ -1,3 +1,4 @@
+import { admitStaleDraft } from '../../delivery/recovery/stale-draft/admit';
 import { requestQAPlanRetry } from '../../cec/qa/request-plan-retry';
 import { enqueueHistoryRetirement } from '../../operations/retire-history';
 import { decideImplementation } from '../../cec/implementation-continuation/intent';
@@ -41,10 +42,12 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
         const body = await req.text();
         if (body.length > 4096)
             return json({ error: 'Command is too large' }, 413);
-        const { action, key, scheduled, authorization, pickup, notifications, time, merges, replacementProject, replacementId, messageId, checkpointId, head, timeClassification, timeScope, discovery, closeoutSupervisionProof, lessonId, knowledge, channel, slackSupersession, lessonPromotion, prMetadataRecovery, historyRetirement, implementationContinuation, qaPlanRetry, qaHandoff, appTrial, unsentDraft } = JSON.parse(body);
+        const { action, key, scheduled, authorization, pickup, notifications, time, merges, replacementProject, replacementId, messageId, checkpointId, head, timeClassification, timeScope, discovery, closeoutSupervisionProof, lessonId, knowledge, channel, slackSupersession, lessonPromotion, prMetadataRecovery, historyRetirement, implementationContinuation, qaPlanRetry, qaHandoff, appTrial, unsentDraft, staleDraft } = JSON.parse(body);
         if (key && (typeof key !== 'string' || !validTicket(store.project, key)))
             return json({ error: 'Issue key does not belong to this project' }, 400);
         switch (action) {
+            case 'refresh-stale-draft': return json({ recovery: await admitStaleDraft(store, key, staleDraft, command,
+                () => releaseIdentity({ root: ROOT, dataRoot: DATA, loadedHash: loadedRevision.hash })) }, 202);
             case 'resume-unsent-draft': return json({ recovery: await resumeUnsentDraft(store, key, unsentDraft, command,
                 () => releaseIdentity({ root: ROOT, dataRoot: DATA, loadedHash: loadedRevision.hash })) }, 202);
             // Joe's approved GitHub App trial: checked against the store, config and GitHub, then sent once through Effects.
