@@ -2724,8 +2724,15 @@
       "label": "A PR base can lag the target after a merge",
       "type": "journal",
       "aliases": [],
-      "githubRefs": [],
-      "bytes": 855,
+      "githubRefs": [
+        {
+          "repository": "jfusco/the-office",
+          "kind": "issue",
+          "number": 859,
+          "url": "https://github.com/jfusco/the-office/issues/859"
+        }
+      ],
+      "bytes": 972,
       "degree": 3,
       "x": -0.71511,
       "y": -0.699012,

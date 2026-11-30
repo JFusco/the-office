@@ -1,6 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-11-30-reconcile-an-older-pr-base-during-release-marker-admission-053fb55481.md]
+issue: 'https://github.com/jfusco/the-office/issues/859'
+issues: ['https://github.com/jfusco/the-office/issues/859']
 ---
 
 # A PR base can lag the target after a merge
