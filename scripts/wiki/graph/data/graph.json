@@ -2537,7 +2537,7 @@
           "url": "https://github.com/jfusco/the-office/issues/849"
         }
       ],
-      "bytes": 505,
+      "bytes": 562,
       "degree": 3,
       "x": -0.850217,
       "y": -0.526432,
@@ -2596,11 +2596,17 @@
         {
           "repository": "jfusco/the-office",
           "kind": "issue",
+          "number": 849,
+          "url": "https://github.com/jfusco/the-office/issues/849"
+        },
+        {
+          "repository": "jfusco/the-office",
+          "kind": "issue",
           "number": 850,
           "url": "https://github.com/jfusco/the-office/issues/850"
         }
       ],
-      "bytes": 617,
+      "bytes": 740,
       "degree": 3,
       "x": -0.798017,
       "y": -0.602635,
