@@ -11,8 +11,8 @@ A stopped Accessibility writer and a fresh assignment both encountered the same 
 subscription limit. The Office now records a confirmed refusal once for that subscription.
 Eligible stages use the configured Codex model and effort under the original scheduler claim.
 
-Independent plan review added a native session-owner check, a durable wait, same-job adoption
-of an existing PR and positive writer attribution. The interrupted writer keeps its original
+The independent Codex reviewer approved the revised plan after it required a native session-owner
+check, a durable wait, same-job adoption of an existing PR and positive writer attribution. The interrupted writer keeps its original
 failure, evidence and budgets. The process and fixtures document when a new run can proceed
 and when existing provider state still needs read-back.
 

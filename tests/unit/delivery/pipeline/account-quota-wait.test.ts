@@ -160,3 +160,25 @@ test('loss of registered delivery authority stops the original owner with the bl
     expect(reopened.store.activeClaims().map(c=>c.id)).toEqual([otherClaim]);
     expect(launches).not.toHaveBeenCalled();
 });
+
+test('a reconciliation request sharing the job ID blocks the original stage with the unresolved subject reason',async () => {
+    const f=fixture('draft',true), {store,job}=f;
+    const launches=vi.fn(async()=>{throw new Error('Unexpected provider launch');});
+    f.engine.agents=new Agents(store,launches);
+    f.engine.agents.quota=new QuotaRouting(f.observations,async()=>{
+        await Promise.resolve();
+        expect(store.activeClaims()).toContainEqual(currentAssignment()!.claim);
+        (store.state.coordination!.requests ??= []).push({id:job.id,key:job.key,head:job.head,action:'reconcile-base-update',
+            lane:'delivery',status:'queued',requestedAt:store.clock.now().toISOString(),detail:'Synthetic original reconciliation'});
+        return {key:account,projects:f.root};
+    });
+    await claimedDelivery(store,job,()=>f.delivery.step(job),false);
+    const reopened=f.reopen(), saved=reopened.delivery.jobs.find(j => j.id === job.id);
+    expect(saved).toMatchObject({status:'blocked',stage:'draft',head:job.head,stop:{kind:'authority'}});
+    expect(saved?.detail).toContain('Ambiguous persisted delivery subject');
+    expect(saved?.accountQuotaWait).toBeUndefined();
+    expect(reopened.store.state.coordination?.requests?.find(r => r.id === job.id)).toMatchObject({status:'queued',action:'reconcile-base-update'});
+    expect(reopened.store.activeClaims()).toHaveLength(0);
+    expect(reopened.store.state.workLog?.length ?? 0).toBe(0);
+    expect(launches).not.toHaveBeenCalled();
+});

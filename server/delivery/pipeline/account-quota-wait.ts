@@ -20,10 +20,13 @@ export function accountQuotaWait(store: Store, job: TicketJob) {
     const original = identity();
     return (error: QuotaWait): 'displaced' | 'queued' | Error => {
         if (!claim || assignment?.lane !== 'delivery' || claim.lane !== 'delivery' || claim.status !== 'running' || claim.work.kind !== 'delivery' ||
-            claim.work.id !== job.id || claim.stage !== job.stage || job.status !== 'working' || identity() !== original ||
+            claim.work.projectId !== store.project.id || claim.work.id !== job.id || claim.stage !== job.stage || job.status !== 'working' || identity() !== original ||
             !isDeepStrictEqual(currentAssignment()?.claim,claim) || !store.activeClaims().some(c => isDeepStrictEqual(c,claim))) return 'displaced';
+        const originalJobs = store.state.coordination?.jobs?.filter(j => j.id === claim.work.id);
+        if (originalJobs?.length !== 1 || originalJobs[0] !== job) return 'displaced';
         const subject = resolveDeliveryWork(store,claim.work);
-        if (subject.kind !== 'job' || subject.job !== job) return 'displaced';
+        if (subject.kind !== 'job')
+            return new CommandFailure(subject.kind === 'unresolved' ? subject.reason : 'Delivery claim no longer resolves to its job','ownership',false);
         // Engine.pause() stops dispatch but leaves this live stage working until its normal interruption is recorded.
         if (store.state.paused) return new Error('Office paused before model dispatch. ' + error.message, {cause:error});
         for (const key of job.pr ? [job.key,'GH-' + job.pr] : [job.key]) {
