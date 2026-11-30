@@ -22,6 +22,8 @@ A completed and verified PR metadata repair can be followed by a new handoff on 
 
 A PR base can lag behind the live target. Existing-PR publication can reconcile the two when both live tips are already in the candidate. The reconciled refs bind the push through preflight. [PR base snapshots](../journal/2026-11-30-pr-base-snapshot.md)
 
+An older pre-dispatch marker stop can be resumed with an exact operator packet after the original card and candidate pass their current checks. [Unsent draft recovery](../journal/2026-11-30-unsent-draft-recovery.md)
+
 ## Evidence
 
 - [Office process](../../docs/office-process.md)

@@ -1,3 +1,4 @@
+import { guardRecoveredPush, assertRecoveredPublication } from '../recovery/unsent-draft/publication';
 import { verifyRepairCandidate } from '../repairs/delivery-repairs';
 import { verifyCIHooks } from '../repairs/ci-checkout';
 import { assertDeliveryMayMutate } from '../harness/guards';
@@ -46,9 +47,15 @@ async function pushOnce(store: Store, execute: Execute, jobs: TicketJob[], job: 
     const atHead = async () => await remoteHead(execute, candidate) === head ? { head } : null;
     // An opted-in project refuses a [skip release] package change before any new push intent (#617).
     const marked = await admitMarkedPush(store, execute, job, candidate, observation, () => assertCandidate(store, jobs, job, candidate));
+    let guardedOnce = false;
     await harnessEffect(store, job, {
         key: `push:${head}`, operation: 'git-push', target: `${store.project.repository}:${branch}`, payload: { head, branch },
-        guard: marked ? async () => { assertCandidate(store, jobs, job, candidate); await marked(); } : () => assertCandidate(store, jobs, job, candidate),
+        guard: async () => {
+            assertCandidate(store, jobs, job, candidate);
+            if (marked) await marked();
+            if (job.unsentDraftRecovery && !job.unsentDraftRecovery.completedAt) await guardRecoveredPush(store, job, execute, guardedOnce);
+            guardedOnce = true;
+        },
         // An App push proves its destination, helper and hooks before the claim, so a refusal is never sent.
         credentialCheck: () => assertPushCredential(store, execute, candidate.worktree),
         dispatch: async () => {
@@ -95,6 +102,7 @@ export async function publishCandidate(store: Store, execute: Execute, jobs: Tic
         const updated = await retryRead(async () => { const current = await readPublication(store, execute, job, root, 'pull-request'); return current.head?.sha === head ? current : null; });
         if (!updated)
             throw new Error(`PR #${job.pr} head did not update to ${head}`);
+        if (job.unsentDraftRecovery && !job.unsentDraftRecovery.completedAt) await assertRecoveredPublication(store, job, execute, updated);
         if (metadata) await publishMetadata(delivery!, job);
         return { pr: job.pr, url: updated.html_url, pushed, created: false };
     }

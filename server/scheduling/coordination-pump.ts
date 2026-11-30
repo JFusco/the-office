@@ -1,3 +1,4 @@
+import { resumingDraft } from '../delivery/recovery/unsent-draft/resume';
 import { intakeMembership } from '../cec/intake-scope';
 import { MAX_START_RETRIES, START_RETRY_MS } from '../maintenance/brain/not-started';
 import { ATTEMPT_DELAYS_MS } from '../delivery/attempts/attempt-backoff';
@@ -34,7 +35,7 @@ export async function pump(this: Coordinator, selection?: string | { kind: 'deli
     this.engine.busy = true;
     try {
         const delivery = new GitHubDelivery(this.store, this.engine, this.execute);
-        const next = () => (!selected || selected.kind === 'delivery') && this.state.jobs!.find(j => j.status === 'queued' && !dependencyEligibility(j.prerequisites || [], this.dependencyStores(), new Date()) && (!focusedJobId || j.id === focusedJobId));
+        const next = () => (!selected || selected.kind === 'delivery') && this.state.jobs!.find(j => (j.status === 'queued' || focusedJobId === j.id && resumingDraft(j)) && !dependencyEligibility(j.prerequisites || [], this.dependencyStores(), new Date()) && (!focusedJobId || j.id === focusedJobId));
         // A bound automatic retry enters under its claim before any provider dependency refresh (`retry-entry.ts`).
         const retry = next();
         if (retry && queuedRetry(retry)) {
