@@ -635,13 +635,14 @@ introduce: all parents, the full message, original objects only (no replacement 
 fetch). The walk excludes only what is already established: the published tip, and the recorded
 candidate base once it is proven reachable from the observed target. With no recorded base the walk
 widens. It then narrows locally with the observed target and published tip, so a marker that a
-merge from the target brought in is not introduced. An unmarked push runs no `npm pack` and makes no
-extra provider call. If the walk cannot decide (the target object is missing locally, the target
+merge from the target brought in is not introduced. If this local range is unmarked, the check ends without packing or another
+provider read. If the walk cannot decide (the target object is missing locally, the target
 branch is absent, or a shallow history cuts the walk short), the push stops as incomplete coverage
 before anything is packed or fetched.
 
 **Classifying a marked commit.** For an introduced marker the check binds both live refs (create
-reuses its probe), which must agree with what was observed. It reads the release wiring as data at
+reuses its probe). Both must match the observation unless the existing PR base advance is proven
+as described below. For any marker still introduced, the check reads the release wiring as data at
 the verified target, never the candidate: `.releaserc.cjs` must select the local analyzer, which must
 apply the filter it imports from `./release-commits.cjs` to `context.commits`, and the filter must drop
 the literal marker from the full message. Any other wiring, including a marker mentioned only in a
@@ -670,15 +671,14 @@ An admitted marked push repeats its check of the live refs, the checkout and the
 the intent exists and again in preflight. Movement found first in preflight leaves one rejected,
 undispatched intent.
 
-**A stale PR base is a possible false stop.** On a descendant push the observed target is the PR's
-`base.sha`, and the live target must equal it exactly. GitHub's `base.sha` is not the live target:
-CMS PR 181 opened at 22:38:09Z on base `8426cf93`, `main` moved to `7b067ed` at 22:38:32Z, and the PR
-still showed base `8426cf93` when it merged at 22:49:13Z (merge `f0253a9`'s first parent is `7b067ed`).
-So a descendant push that introduces a marker stops as indeterminate ("the remote refs moved")
-whenever `main` moved since the PR last synced, even with both objects local. That includes an
-update-base merge that brings in `main`'s wiki-sync or Renovate `[skip release]` commits. This is
-accepted fail-closed behavior. It is distinct from the stale-target case above, where the observed
-target object is missing locally.
+**An existing PR can still show an older base.** CMS PR 192 retained its opening base after
+the candidate merged current main. For an open PR with both refs bound to the configured repository,
+the marker check can use the live target if the published branch head still matches. Local original
+Git objects must prove the saved base is an ancestor of the live target and both live tips are ancestors
+of the candidate. The check excludes those tips and applies the usual package checks to each remaining
+marked commit. Even an empty or unmarked result from this reconciliation binds both live refs and the
+checkout before intent and again in preflight. An unproven advance or a changed published head stops
+the push. Prior stopped jobs retain their existing recovery requirements.
 
 **Returning a writer's result.** When an ordinary, unpublished implement result introduces a proven
 package change in the writer's own clean, linear, unsigned suffix of 1 to 100 commits, the developer

@@ -14,11 +14,13 @@ A delivery job stopped by a transient GitHub failure is [retried by the harness]
 
 Project maintenance [publishes through the harness](../journal/2026-11-28-harness-owned-maintenance-publication.md): weekly CMS workers and Brain's repair diagnosis write content only, under explicit launch policies that must match a host qualification record, and the harness files, pushes, opens, links, assigns and moves cards through maintenance Effects with read-back. CMS maintenance pushes and every candidate-defined draft lint are refused explicitly until each has its own reviewed qualification, and `claude-editor` stays unqualified. Host qualification and the write-inventory cutover are still pending.
 
-An opted-in project (CMS by default) [refuses to push a `[skip release]` commit that changes the npm package](../journal/2026-11-27-release-marker-check.md). Unmarked pushes stay free of npm and extra provider reads, undecidable coverage stops for a person, and an ordinary unpublished writer gets at most two messages-only corrections that the harness applies. The CI commit-message repair push remains outside the check.
+An opted-in project (CMS by default) [refuses to push a `[skip release]` commit that changes the npm package](../journal/2026-11-27-release-marker-check.md). A range proven unmarked locally needs no npm or extra provider reads, undecidable coverage stops for a person, and an ordinary unpublished writer gets at most two messages-only corrections that the harness applies. The CI commit-message repair push remains outside the check.
 
 A stopped delivery records the original issue-card lane before moving it to Block. Its recovery restores that lane after checking for human moves. [Stopped delivery cards](../journal/2026-11-29-stopped-delivery-cards.md)
 
 A completed and verified PR metadata repair can be followed by a new handoff on a later head. The old binding and its Effect stay available, and a repeated stale description whose edit history lacks attribution uses the existing operator decision path. [Repeated PR metadata repairs](../journal/2026-11-29-repeat-pr-metadata-repairs.md)
+
+A PR base can lag behind the live target. Existing-PR publication can reconcile the two when both live tips are already in the candidate. The reconciled refs bind the push through preflight. [PR base snapshots](../journal/2026-11-30-pr-base-snapshot.md)
 
 ## Evidence
 
