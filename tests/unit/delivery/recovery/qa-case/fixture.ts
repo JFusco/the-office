@@ -79,7 +79,7 @@ export function attestationFixture(amend?: (result: StageResult) => void) {
     const selection={head,parent,caseId:'QA-5',resultSha256:originalResult,reportSha256:sha(report),
         control:{id:'comparison',sha256:sha('fixture comparison')},checks:checks.map(id=>({id,sha256:sha('fixture '+id)}))};
     const board={project:'p', field:'f', item:'i', name:'Block', option:'block', projectedName:'Block', currentOption:'block', ambiguous:false};
-    const state={board,legacyPacket:false,calls:0,parent,revisionAt:at,head,remote:'',owner:'JFusco',after:()=>{},reject:false,interrupt:false,skipReader:false};
+    const state={board,providerUnavailable:false,legacyPacket:false,calls:0,parent,revisionAt:at,head,remote:'',owner:'JFusco',after:()=>{},reject:false,interrupt:false,skipReader:false};
     const execute=async(bin:string,args:string[],options?:{env?:Record<string,string>;input?:string})=>{
         if(bin==='git'&&['rev-list','merge-base'].includes(args[0]) && Object.entries(AS_COMMITTED).some(([key,value])=>options?.env?.[key]!==value))
             throw Error('Graph reads must use the committed objects');
@@ -104,6 +104,7 @@ export function attestationFixture(amend?: (result: StageResult) => void) {
         if(bin==='gh'&&args[1]==='graphql')return JSON.stringify({data:{node:{id:'i',fieldValues:{pageInfo:{hasNextPage:false},nodes:[
             {id:'field-value',updatedAt:state.revisionAt,optionId:board.currentOption,field:{id:'f'}}]}}}});
         if(bin==='gh'&&args[1]?.includes('comments?'))return '[]';
+        if(bin==='gh'&&args[1]==='repos/example/project/issues/464'&&state.providerUnavailable)throw Error('Synthetic provider outage');
         if(bin==='gh'&&args[1]==='repos/example/project/issues/464')return JSON.stringify({number:464,state:'open',id:464,title:'Fixture',body:'scope',updated_at:at,labels:[],html_url:'https://github.com/example/project/issues/464',assignees:[{login:state.owner}]});
         throw Error('Unexpected provider command '+JSON.stringify([bin,args]));
     };

@@ -86,3 +86,17 @@ test.each(['changed selection','sibling','wrong stop','missing claim','active cl
     expect(()=>submit(f)).toThrow();
     expect(f.store.state.coordination!.requests!.find(r=>r.id===first.id)?.status).toBe('blocked');expect(f.state.calls).toBe(0);
 });
+
+test('an unrelated transient failure keeps the ordinary fresh-request retry',async()=>{
+    const f=fixture();
+    f.state.providerUnavailable=true;
+    const original=await f.run();
+    expect(original.detail).toBe('Error: Synthetic provider outage');
+    expect(f.job.qaCaseReadback).toBeUndefined();
+    f.reopen(); f.state.providerUnavailable=false;
+    const next=await f.run();
+    expect(next.status,next.detail).toBe('completed');
+    expect(next.id).not.toBe(original.id);
+    expect(f.store.state.coordination!.requests!.find(r=>r.id===original.id)?.status).toBe('blocked');
+    expect(f.state.calls).toBe(1);
+});

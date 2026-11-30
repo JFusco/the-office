@@ -3,11 +3,13 @@ import { workKey, type HarnessRequest, type TicketJob, type WorkClaim } from '..
 import type { Store } from '../../../store/store';
 import { readerStage } from './reader';
 
+export const laneRefusal = 'Error: Current authorized board lane required';
+
 /** Retry the original lane read only when its stopped scheduler claim retired before reserving or running Riley. */
 export function retryCaseLaneReadback(store: Store, request: HarnessRequest, job: TicketJob) {
     const stop = request.stop, ref = { projectId: store.project.id, kind: 'reconciliation' as const, id: request.id };
     const original = (store.state.workLog || []).filter(w => w.id === request.head);
-    if (request.status !== 'blocked' || request.lane !== 'delivery' || request.detail !== 'Error: Current authorized board lane required' ||
+    if (request.status !== 'blocked' || request.lane !== 'delivery' || request.detail !== laneRefusal ||
         stop?.kind !== 'unclassified' || !Number.isFinite(Date.parse(stop.at)) || job.qaCaseReadback || job.status !== 'blocked' ||
         job.stage !== 'validate' || job.key !== request.key || job.head !== request.qaCaseSelection?.head || original.length !== 1 ||
         original[0].stage !== 'github-validate' || original[0].role !== 'qa' || original[0].requestId !== job.id ||

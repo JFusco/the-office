@@ -1,4 +1,4 @@
-import { retryCaseLaneReadback } from './retry-lane-readback';
+import { laneRefusal, retryCaseLaneReadback } from './retry-lane-readback';
 import { z } from 'zod';
 import { isDeepStrictEqual } from 'node:util';
 import { enqueueRequest } from '../../../scheduling/requests';
@@ -35,14 +35,17 @@ export function enqueueCaseReadback(store: Store, key: string, original: string,
             }
             return first;
         }
-        if (matches.length > 1) throw new Error('Several requests match the original validation worker');
-        const existing = matches[0];
-        if (existing) {
-            if (!isDeepStrictEqual(existing.qaCaseSelection, selected)) throw new Error('The existing validation selection changed');
-            if (['queued','working','completed'].includes(existing.status)) return existing;
+        const laneRequest = matches.find(r => r.detail === laneRefusal);
+        if (laneRequest) {
+            if (matches.length !== 1) throw new Error('Several requests match the original validation worker');
+            if (!isDeepStrictEqual(laneRequest.qaCaseSelection, selected)) throw new Error('The existing validation selection changed');
+            if (['queued','working'].includes(laneRequest.status)) return laneRequest;
             if (jobs.length !== 1) throw new Error('A unique original QA job is required');
-            return retryCaseLaneReadback(store, existing, jobs[0]);
+            return retryCaseLaneReadback(store, laneRequest, jobs[0]);
         }
+        const existing = matches.find(r => ['queued','working','completed'].includes(r.status));
+        if (existing && !isDeepStrictEqual(existing.qaCaseSelection, selected))
+            throw new Error('The existing validation selection changed');
         const request = enqueueRequest(store, 'reconcile-validation', key, original);
         request.qaCaseSelection = selected;
         store.save();
