@@ -51,6 +51,7 @@ export interface OfficeProject {
     autoAdopt?: ('dependabot' | 'pin-courier' | 'wiki-sync')[];
 }
 export interface AssignedIssue {
+    dashboardDisposition?: 'informational' | 'unverified' | 'candidate';
     /** GitHub owners observed together in the complete issue read. */
     assignees?: string[];
     /** Visible only to keep an existing delivery under its admitted human after a setting change. */
@@ -210,6 +211,7 @@ export interface TicketJob {
     /** Human GitHub owners at intake. Historical jobs retain the original pickup account. */
     admittedAssignees?: string[];
     backlogRetired?: boolean;
+    dashboardRetirement?: import('./contracts/dashboard-retirement').DashboardReceipt;
     publishedTargets?: import('./contracts/published-target').PublishedTargetEpisode[];
     staleDraftRefresh?: import('./contracts/stale-draft').StaleDraftRefresh;
     unsentDraftRecovery?: import('./contracts/unsent-draft').UnsentDraftRecovery;

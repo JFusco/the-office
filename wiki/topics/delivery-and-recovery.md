@@ -24,6 +24,8 @@ An older pre-dispatch marker stop can be resumed with an exact operator packet a
 
 An interrupted draft recovery can finish using the exact revision in its own verified In review mutation receipt, after a fresh read of the admitted issue card. A later edit or a receipt without that revision holds the original job. [Final issue-card move recovery](../journal/2026-11-30-recover-final-issue-card-move.md)
 
+Verified Pin Courier informational dashboards are excluded from implementation pickup. Morgan can retire a mistaken unpublished pickup under its exact project hold and retain the historical board field and Effects. [Dashboard disposition](../journal/2026-11-30-informational-dashboard-pickups.md)
+
 ## Evidence
 
 - [Office process](../../docs/office-process.md)

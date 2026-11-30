@@ -1,3 +1,4 @@
+import { dashboardBlock, dashboardDisposition } from './dependency-bots/dashboard-identity';
 import { pendingIssueAssignment } from '../../github/pending-issue-assignment';
 import type { AssignedIssue } from '../../../src/shared';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
@@ -13,6 +14,7 @@ export function linkedPickup(context: IntakeContext, delivery: GitHubDelivery, i
         linked.add(key);
         const { state, store } = context;
         const job = state.jobs?.find(row => row.key === key && row.status !== 'cancelled');
+        if (dashboardBlock(store.project.repository, key, issues.find(row => row.key === key)?.dashboardDisposition)) return false;
         if (job && (job.pr !== pr || !job.existingPR)) return false;
         if (!context.pickup.enabled || !state.enabled || store.state.paused || store.state.draining) return false;
         if (job && !linkedOwnershipApplies(job, pr)) {
@@ -37,7 +39,7 @@ export function linkedPickup(context: IntakeContext, delivery: GitHubDelivery, i
             const board = await delivery.engine.github.board();
             const cards = board?.items.filter(card => card.repository === store.project.repository && card.number === number && card.url === url);
             if (!board || board.error || cards?.length !== 1 || cards[0].status !== 'In review') return false;
-            issue = { key, url, assignees: owners, assignee: owners[0], summary: current.title, status: 'open', statusId: '',
+            issue = { dashboardDisposition: dashboardDisposition(store.project.repository, current), key, url, assignees: owners, assignee: owners[0], summary: current.title, status: 'open', statusId: '',
                 updated: current.updated_at, type: 'GitHub issue', subtask: false, pickupStatus: 'In review' };
         }
         if (!issue) return false;

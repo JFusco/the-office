@@ -65,3 +65,14 @@ test('legacy Office records stay authoritative; duplicates and human closures ar
     f = fixture([{ ...issue(), state: 'closed' }]);
     await expect(findTrackingIssue(f.store, f.execute, 32, 0, 'pin-courier')).rejects.toThrow('is closed');
 });
+
+test('CMS dashboard with both central companion markers cannot become the PR tracking issue', async () => {
+    vi.stubEnv('OFFICE_PIN_COURIER_CENTRAL_ISSUES', 'true');
+    const cms = 'JFusco/cms-field-vocabulary', marker = '<!-- pin-courier-companion:v1 ' + cms + '#32 -->\n<!-- office-pin-courier-pr:32 -->';
+    const make = (number: number, node_id: string) => ({ ...issue(), number, node_id, html_url: 'https://github.com/' + cms + '/issues/' + number,
+        body: marker, repository_url: 'https://api.github.com/repos/' + cms, user: { ...issue().user, type: 'Bot', node_id: 'BOT_kgDOFPrH_w' } });
+    const { store, close } = knowledgeStore('cms-field-vocabulary'); cleanups.push(close);
+    const rows = [make(150, 'I_kwDOULdu1c8AAAABdhOvug'), make(290, 'companion')];
+    const execute = vi.fn(async () => JSON.stringify([rows]));
+    expect(await findTrackingIssue(store, execute, 32, 0, 'pin-courier')).toMatchObject({ number: 290 });
+});
