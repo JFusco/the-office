@@ -1,6 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-11-30-reconcile-a-blocked-qa-card-8d60e5ddf1.md]
+issue: 'https://github.com/jfusco/the-office/issues/936'
+issues: ['https://github.com/jfusco/the-office/issues/936']
 ---
 # QA read-back on the original blocked card
 
