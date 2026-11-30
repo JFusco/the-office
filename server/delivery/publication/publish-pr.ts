@@ -75,6 +75,8 @@ async function pushOnce(store: Store, execute: Execute, jobs: TicketJob[], job: 
  * existing PR's branch with a descendant head. Never force-pushes or opens a second PR.
  */
 export async function publishCandidate(store: Store, execute: Execute, jobs: TicketJob[], job: TicketJob, root: string, delivery?: GitHubDelivery): Promise<Publication> {
+    if (job.staleDraftRefresh && (!job.staleDraftRefresh.completedAt || !job.unsentDraftRecovery))
+        throw new Error('The stale draft requires an accepted integration and focused independent review before publication');
     // The existing-PR head update may not silently bypass an admitted metadata handoff.
     const metadata = metadataAppliesToHead(store, job);
     if (metadata) {

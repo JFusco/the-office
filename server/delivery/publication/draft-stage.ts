@@ -1,3 +1,5 @@
+import { assertRefreshEvidence } from '../recovery/stale-draft/evidence';
+import { assertBoundDraft } from '../recovery/unsent-draft/resume';
 import { assertDraftLane } from '../recovery/unsent-draft/facts';
 import { moveLane } from '../board/move-lane';
 import { harnessStageResult, receipt } from '../harness/stage-result';
@@ -26,11 +28,19 @@ export async function harnessDraft(delivery: GitHubDelivery, job: TicketJob, roo
     const publication = await publishCandidate(store, execute, delivery.jobs, job, root, delivery);
     const head = job.head;
     const recovery = job.unsentDraftRecovery;
+    const currentVerdict = () => {
+        if (job.staleDraftRefresh && recovery && !recovery.completedAt) {
+            assertBoundDraft(store, job);
+            assertRefreshEvidence(store, job, true);
+        }
+    };
     const beforeCardWrite = recovery && !recovery.completedAt ? async (item: string, ownId: string) => {
+        if (job.staleDraftRefresh && item !== recovery.card.route!.item) throw new Error('The approved issue card changed');
         if (item === recovery.card.route!.item) await assertDraftLane(store, job, execute, true, ownId);
+        currentVerdict();
     } : undefined;
     if (beforeCardWrite) await assertDraftLane(store, job, execute, true);
-    const lane = await moveLane(store, execute, job, 'In review', () => assertDeliveryMayMutate(store, delivery.jobs, job, head), publication.pr, { id: `draft:${head}:in-review`, beforeCardWrite });
+    const lane = await moveLane(store, execute, job, 'In review', () => assertDeliveryMayMutate(store, delivery.jobs, job, head), job.staleDraftRefresh && beforeCardWrite ? 0 : publication.pr, { id: `draft:${head}:in-review`, beforeCardWrite });
     const boardUrl = store.project.githubProject?.url || '';
     const result = harnessStageResult(job, root, {
         stage: 'draft', commit: job.head, prId: publication.pr,
@@ -38,6 +48,7 @@ export async function harnessDraft(delivery: GitHubDelivery, job: TicketJob, roo
         receipts: [receipt('draft-pr', 'github-pr-publish', publication.url, `PR #${publication.pr} head ${job.head} read back`), ...(lane ? [receipt('board-status', `board ${lane}`, boardUrl, `${lane} read back`)] : [])],
         evidence: { publication, lane },
     });
+    currentVerdict();
     if (job.unsentDraftRecovery && !job.unsentDraftRecovery.completedAt) job.unsentDraftRecovery.completedAt = store.clock.now().toISOString();
     return result;
 }
