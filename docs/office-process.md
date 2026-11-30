@@ -1269,8 +1269,9 @@ Counting refuses and reorders nothing; the quota hold below reads its samples an
   invocation and mark its traffic unknown. A refusal is GitHub's stated rate-limit refusal, by the rule the
   login check uses, with a credential failure taking precedence, whether gh states it or an HTTP 200
   GraphQL body's `errors` does. A direct GraphQL query also adds the `points` its body's `rateLimit.cost`
-  reported, failed or not, or one `unknownCost`; a positive `unknownCost` marks the points as partial. Board
-  and other queries that select no `rateLimit` count as unknown cost; opaque commands stay unknown traffic.
+  reported, including on failed queries. A missing or malformed cost adds one `unknownCost` and makes the
+  point total partial. Each page of the project-board read requests only `rateLimit.cost`, so it records
+  points under its caller without adding a quota balance sample. Opaque commands retain unknown traffic.
 - **PR inventory families.** Every page of the monitor's open-PR inventory is `monitor-pr-graphql`, root or
   child, by a fixed operation marker that survives a pinned owner. A review continuation, a head read by OID,
   a suite continuation and a run continuation each also count in `prChildInvocations` and, when it succeeds,

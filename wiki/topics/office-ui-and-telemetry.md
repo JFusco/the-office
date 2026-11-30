@@ -47,3 +47,5 @@ and the observation time when the stream disconnects.
 - [Cost capture](https://github.com/JFusco/the-office/pull/81), [board publication](https://github.com/JFusco/the-office/pull/83), and [Telemetry drawer](https://github.com/JFusco/the-office/pull/84)
 
 [Office sounds](../journal/2026-11-27-office-sound.md) are optional global preferences. Each browser plays its own local interactions with cached recordings. The hover click plays on panel navigation rows.
+
+The GitHub call ledger attributes each project-board page's reported GraphQL points to its caller, including points on failed queries. A cost-only response contributes no balance sample. [Board cost measurement](../journal/2026-11-29-board-query-cost.md)
