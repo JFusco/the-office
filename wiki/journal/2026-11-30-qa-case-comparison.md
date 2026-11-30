@@ -1,6 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-11-30-attest-a-saved-qa-comparison-c89730e25b.md]
+issue: 'https://github.com/jfusco/the-office/issues/905'
+issues: ['https://github.com/jfusco/the-office/issues/905']
 ---
 # Attest a saved QA comparison
 
