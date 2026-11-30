@@ -249,6 +249,7 @@ export interface HarnessRequest {
     repairResume?: RepairResume;
     historyRetirement?: import('./history-retirement').HistoryRetirementIntent;
     prMetadataRecovery?: import('./pr-metadata').PRMetadataRecoveryIntent;
+    qaCaseSelection?: import('./qa-case-attestation').QACaseSelection;
     closeoutSupervisionProof?: { path: string; sha256: string };
     timeClassification?: { workIds: string[]; expectedSha256: string; reason: 'recovery-work-is-administrative' };
     timeScope?: { policy: 'model-work-v1'; expectedSha256: string };
