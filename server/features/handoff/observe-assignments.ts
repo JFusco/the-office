@@ -1,3 +1,4 @@
+import { dashboardBlock } from '../../delivery/intake/dependency-bots/dashboard-identity';
 import { holdAssessmentIntake } from './intake-routing';
 import type { AssignedIssue, PickupPolicy } from '../../../src/shared';
 import type { Store } from '../../store/store';
@@ -13,6 +14,7 @@ export function observeAssessmentAssignments(store:Store,assigned:AssignedIssue[
   const present=new Set(assigned.map(i=>i.key));
   for(const episode of assessmentEpisodes(store))if(!present.has(episode.key)&&!episode.departedAt){episode.departedAt=now.toISOString();if(!episode.closedAt)closeAssessment(store,episode,'departed',now);else saveAssessment(store,episode);}
   for(const issue of assigned){
+   if(dashboardBlock(store.project.repository,issue.key,issue.dashboardDisposition))continue;
    const eligible=pickup.enabled&&(issue.pickupStatus??issue.status)===pickup.status;
    let episode=latestAssessment(store,issue.key);
    const owned=store.state.coordination?.jobs?.some(j=>j.key===issue.key&&j.status!=='cancelled')||store.state.tickets.some(t=>t.key===issue.key&&t.pilot);

@@ -1,3 +1,5 @@
+import { dashboardBindings, dashboardBlock } from '../delivery/intake/dependency-bots/dashboard-identity';
+import { observeDashboard } from '../delivery/intake/dependency-bots/observe-dashboard';
 import { readBackRepairAssignments } from '../maintenance/brain/repair-assignment-readback';
 import { currentOutbox } from '../conversations/current-outbox';
 import { twgConnection } from '../cec/twg-connection';
@@ -37,33 +39,45 @@ import { githubIssueInventory } from './github-issue-inventory';
 import { humanDefaultAssignee } from '../github/identity/human-default-assignee';
 import { backgroundHold, GRAPHQL_WORK, type QuotaHold } from '../github/quota-governor';
 import { heldBy, quotaCheck, type QuotaCheck } from '../github/quota-hold';
+import { observePollSource, type PollTrace } from './poll-timings';
 import { pollWhileHeld } from './held-poll';
 
 /** The background poll supplies `check` for the assignment read, each board page and the completed read. */
-export async function readAssignments(this: Coordinator, check?: QuotaCheck): Promise<AssignedIssue[]>  {
+export async function readAssignments(this: Coordinator, check?: QuotaCheck, trace?: PollTrace): Promise<AssignedIssue[]>  {
     if (this.store.project.provider === 'github') {
         check?.();
         const automatic = handsOff(this.store) && this.pickup.enabled && this.state.enabled && !this.store.state.paused && !this.store.state.draining;
         const assignee = automatic ? undefined : humanDefaultAssignee(this.store);
         const active = this.state.jobs?.filter(job => !['completed','cancelled'].includes(job.status)) || [];
-        const readPages = async (login?: string) => {
+        const readPages = (login?: string) => observePollSource(trace, 'issues', async dispatched => {
             check?.();
             const filter = login ? `&assignee=${encodeURIComponent(login)}` : '';
+            dispatched();
             return JSON.parse(await this.execute('gh', ['api', `repos/${this.store.project.repository}/issues?state=open${filter}&per_page=100`, '--paginate', '--slurp'], { cwd: this.store.project.repo, timeout: 60000, readOnly: true }));
-        };
+        });
         const pages = await readPages(assignee);
-        const board = await this.engine.github.board(check);
+        const board = await observePollSource(trace, 'board', dispatched => this.engine.github.board(check, undefined, dispatched));
         if (!board || board.error)
             throw new Error(board?.error || 'Project board is unavailable');
         check?.();
         if (this.store.state.github)
             this.store.state.github.board = board;
-        const rows = githubIssueInventory(pages, board, this.store.project.repository, assignee);
+        const repository = this.store.project.repository;
+        const binding = dashboardBindings.find(row => row.repository === repository);
+        let repositoryNode: string | undefined;
+        if (binding && Array.isArray(pages) && pages.some(page => Array.isArray(page) && page.some(issue => issue?.number === binding.number))) {
+            try {
+                const current = await new GitHubDelivery(this.store, this.engine, this.execute).api('');
+                if (current.full_name === repository) repositoryNode = current.node_id;
+            } catch (error) { if (heldBy(error)) throw error; }
+            check?.();
+        }
+        const rows = githubIssueInventory(pages, board, repository, assignee, repositoryNode);
         if (assignee) {
             const previousOwners = new Set(active.flatMap(admittedOwners).map(login => login.toLowerCase()));
             previousOwners.delete(assignee.toLowerCase());
             for (const owner of previousOwners) {
-                const observations = githubIssueInventory(await readPages(owner), board, this.store.project.repository, owner);
+                const observations = githubIssueInventory(await readPages(owner), board, repository, owner, repositoryNode);
                 for (const row of observations) {
                     const job = active.find(job => job.key === row.key);
                     if (job && matchingOwner(job, row.assignees?.map(login => ({ login }))) && !rows.some(other => other.key === row.key))
@@ -109,31 +123,38 @@ export async function readGoneTickets(this: Coordinator, keys: string[]): Promis
     }
 }
 /** Returns the GitHub quota hold that deferred this poll's background reads; otherwise nothing. */
-export async function poll(this: Coordinator, now = new Date()): Promise<QuotaHold | undefined> {
-    if (!this.state.enabled || this.store.state.paused || this.polling)
+export async function poll(this: Coordinator, now = new Date(), trace = this.pollTimings?.begin()): Promise<QuotaHold | undefined> {
+    if (!this.state.enabled || this.store.state.paused || this.polling) {
+        trace?.finish('skipped');
         return;
+    }
     this.polling = true;
+    trace?.start();
+    let outcome: 'completed' | 'held' | 'failed' = 'failed';
     try {
         // Under a GitHub quota hold only protected work runs, and no reader error is written (./held-poll.ts). The
         // assignment read and everything that consumes it depend on the GraphQL board, so both resources count.
         const quotaHold = backgroundHold(this.store.project, this.engine.quota, GRAPHQL_WORK);
         if (quotaHold) {
             await pollWhileHeld(this, quotaHold, now);
+            outcome = 'held';
             return quotaHold;
         }
         delete this.state.listener.deferredUntil;
         let assigned: AssignedIssue[];
-        try { assigned = await this.readAssignments(quotaCheck(this.store.project, this.engine.quota)); }
+        try { assigned = await this.readAssignments(quotaCheck(this.store.project, this.engine.quota), trace); }
         catch (error) {
             // A hold reached during the reads defers the poll just as a hold at entry does.
             const hold = heldBy(error);
             if (!hold) throw error;
             await pollWhileHeld(this, hold, now);
+            outcome = 'held';
             return hold;
         }
         const listener = this.state.listener;
         // Date the completed provider read, before downstream delivery work can make it older.
         const observedAt = this.store.clock.now().toISOString();
+        trace?.readComplete();
         await readBackRepairAssignments(this.store, this.engine, this.execute, assigned);
         const previous = new Map(listener.assigned.map(i => [i.key, i]));
         observeAssessmentAssignments(this.store, assigned, this.pickup, this.store.clock.now());
@@ -202,6 +223,16 @@ export async function poll(this: Coordinator, now = new Date()): Promise<QuotaHo
         if (this.store.project.provider === 'github') {
             const delivery = new GitHubDelivery(this.store, this.engine, this.execute);
             // One complete open-PR list serves this pass's readers; a PR-body PATCH makes the next reader read it again.
+            for (const issue of assigned) {
+                if (!issue.dashboardDisposition) continue;
+                try { await observeDashboard(delivery, issue); }
+                catch (error) {
+                    if (heldBy(error)) throw error;
+                    const detail = issue.key + ' dashboard assignment awaits original read-back: ' + String(error);
+                    if (!this.store.state.events.some(e => e.kind === 'dashboard-readback-held' && e.message === detail))
+                        this.store.emit('dashboard-readback-held', detail, 'pm', issue.key);
+                }
+            }
             const inventory = sharedPullInventory(delivery);
             // Adoption creates the tracking issue; discovery routes the linked PR once the issue is assigned.
             await withGitHubSource('bot-adoption', async () => {
@@ -217,6 +248,7 @@ export async function poll(this: Coordinator, now = new Date()): Promise<QuotaHo
                 await unparkReleasedWaits(this.store, this.execute, this.state.jobs!, this.pickup, now);
                 await unparkSignedIn(this.store, this.execute, this.state.jobs!, this.pickup);
                 const owned = assigned.filter(issue => {
+                    if (dashboardBlock(this.store.project.repository, issue.key, issue.dashboardDisposition)) return false;
                     const job = this.state.jobs?.find(j => j.key === issue.key && j.status !== 'cancelled');
                     return !job || !!matchingOwner(job, (issue.assignees ?? [issue.assignee]).map(login => ({ login })));
                 });
@@ -237,6 +269,7 @@ export async function poll(this: Coordinator, now = new Date()): Promise<QuotaHo
         listener.lastCheckedAt = observedAt;
         listener.error = '';
         this.store.state.outbox = currentOutbox(this.store);
+        outcome = 'completed';
     }
     catch (error) {
         this.state.listener.error = String(error);
@@ -244,6 +277,8 @@ export async function poll(this: Coordinator, now = new Date()): Promise<QuotaHo
     finally {
         this.state.listener.nextCheckAt = new Date(this.store.clock.now().getTime() + 60000).toISOString();
         this.polling = false;
-        this.store.save();
+        try { this.store.save(); }
+        catch (error) { outcome = 'failed'; throw error; }
+        finally { trace?.finish(outcome); }
     }
 }

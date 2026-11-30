@@ -1454,6 +1454,20 @@ Counting refuses and reorders nothing; the quota hold below reads its samples an
   counts by configured project ID. Calls without a project scope appear under `office`. It also reports
   the latest core and GraphQL readings and what was used within each reset window seen. It is read from memory, so
   reading it calls no provider. A restart starts a new ledger: the first hour after a deploy is partial.
+- **Assignment poll timing.** In the same health block, `pollTimings` reports each GitHub project's rolling
+  hour in process memory. Timestamps are Unix milliseconds. Each poll lists the scheduled deadline when
+  observed, the request's first enqueue, the scheduler's claim, the actual start, each issues traversal
+  and board read, completion of the assignment read, the end and the outcome. Joined ticks reuse the
+  request. The first due tick appears immediately as `enqueued`; its claim updates the same row.
+  A source span begins on first dispatch after quota admission. A direct poll has no scheduler claim. A missing phase is null. A held or failed poll can show
+  a partial set of reads. A skip records the claim when present and leaves the poll start empty.
+- **Interpreting the window.** Maxima measure due-to-enqueue, enqueue-to-claim and read-completion-to-end
+  (the poll tail) for intervals ending in the window. Gaps between starts and between the oldest source
+  times of completed assignment reads include the preceding observation across the hour boundary.
+  Active and idle minutes follow the existing GitHub monitor's 60- and 120-second refresh choices. Time
+  before the first decision, or while the timer is fenced or disabled, is unknown. A restart begins a
+  partial window. Quiet eligibility, including stability and the ages of complete PR and alert reads,
+  remains unmeasured. Compare cost only after a full post-deployment hour with a comparable workload.
 
 ### Settled GitHub reads
 
@@ -3076,3 +3090,30 @@ Effects. Before each write it checks the current pickup setting and assignee.
 It reads back the issue, assignee and lane on the configured board. Normal Ready
 intake owns delivery, including independent review, current-head checks, harness
 merge and board closeout.
+
+### Informational dependency dashboards
+
+Authenticated GitHub issue inventory carries the dashboard disposition into assignment,
+linked PR discovery, optional planning and delivery intake. Pin Courier’s account and
+the verified repository/issue node bindings identify its informational dashboards
+even after edits. A new bot issue with the Renovate dashboard introduction and
+machine controls waits for an operator to verify its identity. Ordinary dependency
+PRs and source reviews keep their existing ownership and qualification.
+
+Morgan can retire a mistaken, stopped automatic Backlog pickup locally. On the
+project's existing `POST /api/commands` endpoint, send
+`{"action":"inspect-provider-dashboard","key":"GH-N","head":"original-job-uuid"}`.
+Review the repository and issue nodes, stop, project hold, fingerprint and board.
+Submit the returned `dashboardRetirement` unchanged with
+`{"action":"retire-provider-dashboard","key":"GH-N","dashboardRetirement":...}`.
+The ordinary delivery scheduler verifies the original claim, completed worker and
+unchanged clean unpublished checkout, issue owner, field, and related Effects.
+An exact retry returns the original request or revalidates an interrupted request.
+
+The receipt on the cancelled job records the field and revision preserved. A
+previous board dispatch requires an attributable native mutation receipt and a
+matching field revision for settlement. Both historical dashboard pickups lack
+continuous ownership from Backlog. GitHub also lacks a conditional Status write.
+The checkout, findings, accounting and original receipts remain available. The
+dashboard stays open and its assignment, approval checkboxes, comments and current
+board lane remain under their existing owners.

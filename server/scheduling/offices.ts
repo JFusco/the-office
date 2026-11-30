@@ -118,7 +118,8 @@ export class Offices {
             store.recover(this.fenced());
             try { markCaptureStart(store); backfillClaudeCost(store); } catch (error) { store.emit('accounting-unavailable', `Saved Claude cost estimates were not imported: ${String(error).slice(0, 300)}`); } // idempotent
             const engine = new Engine(store, this.capacity, this.ctoCapacity, this.itCapacity, this.knowledgeCapacity, execute, this.githubCalls.governor), conversations = new Conversations(store, engine, root);
-            this.entries.set(project.id, { store, engine, conversations, coordinator: new Coordinator(store, engine, execute) });
+            const timings = project.provider === 'github' ? this.githubCalls.registerPollTimings(project.id, () => store.clock.now().getTime()) : undefined;
+            this.entries.set(project.id, { store, engine, conversations, coordinator: new Coordinator(store, engine, execute, timings) });
         }
         for (const entry of this.entries.values()) {
             for(const runtime of [entry.engine.agents,entry.engine.knowledgeAgents,entry.engine.itAgents,entry.engine.ctoAgents])runtime.knowledgeContext={stores:this.stores(),brain:new CommittedBrain()};
@@ -130,6 +131,7 @@ export class Offices {
             };
             entry.engine.features.ownership = async key => { await this.sessions.refresh(); const owner=this.sessions.forProject(entry.store,key).ownership; return {status:owner.status==='clear'?'clear':owner.status==='owned'?'owned':'unknown',reason:owner.detail}; };
             entry.engine.implementationOwnership = async key => { await this.sessions.refresh(); return this.sessions.forProject(entry.store, key); };
+            entry.coordinator!.deploymentFenced = () => this.fenced();
             entry.coordinator!.sessionBridge = this.sessions;
             entry.coordinator!.dependencyStores = () => this.stores();
             entry.engine.slackIdentityContext = () => [...this.entries.values()].flatMap(({ store }) => (store.state.slackDeliveries || []).filter(d => d.status === 'confirmed' && d.targetType === 'person').map(d => ({ targetId: d.targetId, workspaceId: d.workspaceId, permalink: d.permalink, confirmedAt: d.updatedAt }))).slice(-20);

@@ -25,3 +25,25 @@ test('Backlog assessment is visible but neither scheduled nor claimable until Re
  issue.pickupStatus='Ready';expect(item.claimEligible!()).toBe(true);
  }finally{f.close();}
 });
+
+test('automatic assessment cannot capture or dispatch a saved dashboard episode', async () => {
+ const {observeAssessmentAssignments}=await import('../../../../server/features/handoff/observe-assignments');
+ const {assessmentEpisodes}=await import('../../../../server/features/handoff/disposition-store');
+ const {captureRequests}=await import('../../../../server/features/handoff/capture-store');
+ const {maintainCaptureRequests,scheduledCaptures}=await import('../../../../server/features/handoff/scheduled-captures');
+ const f=handoffFixture('cms-field-vocabulary');
+ try {
+  const issue={key:'GH-150',updated:'today',status:'open',pickupStatus:'Ready',dashboardDisposition:'informational'} as const;
+  f.store.state.coordination!.listener.assigned=[issue as any];
+  observeAssessmentAssignments(f.store,[issue as any],{enabled:true,status:'Ready'} as any);
+  expect(assessmentEpisodes(f.store)).toHaveLength(0);
+  openAssessment(f.store,issue.key,issue.updated,true,f.store.clock.now());
+  maintainCaptureRequests(f.store);
+  const entry={store:f.store} as any;
+  expect(captureRequests(f.store)).toHaveLength(0);
+  expect(scheduledCaptures(entry)).toHaveLength(0);
+  const [row]=scheduledAssessments(entry);
+  expect(row.eligibility.state).toBe('waiting');
+  expect(row.claimEligible!()).toBe(false);
+ } finally {f.close();}
+});

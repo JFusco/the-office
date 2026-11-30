@@ -1,3 +1,4 @@
+import { dashboardBlock } from './dependency-bots/dashboard-identity';
 import { pendingIssueAssignment } from '../../github/pending-issue-assignment';
 import { withGitHubSource } from '../../github/call-scope';
 import type { Coordinator } from '../../scheduling/coordination';
@@ -11,7 +12,7 @@ import type { AssignedIssue, AssignmentReview } from '../../../src/shared';
 export function reviewAdmission(context: Coordinator, review: AssignmentReview, issue: AssignedIssue, pr = 0): Admission | undefined {
     const input = { key: review.key, workRequested: review.workRequested, prerequisites: review.prerequisites ?? [], featureBinding: review.featureBinding };
     const { store, state } = context;
-    const reason = review.prerequisiteError || (!state.enabled || store.state.paused || store.state.draining ? 'Project intake is inactive' : '') ||
+    const reason = dashboardBlock(store.project.repository, issue.key, issue.dashboardDisposition) || review.prerequisiteError || (!state.enabled || store.state.paused || store.state.draining ? 'Project intake is inactive' : '') ||
         (issue.key !== review.key || issue.observationOnly || !issue.assignee ? 'The issue has no current intake assignment' : '') ||
         (review.workRequested === 'automatic' && !automaticLane(context, issue) ? 'The automatic pickup rule changed' : '') ||
         (state.requests?.some(r => r.key === issue.key && ['queued','working'].includes(r.status)) ? 'Another request owns this issue' : '') ||

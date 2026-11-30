@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { Store } from '../../../server/store/store';
 import { InFlightOperations } from '../../../server/office/in-flight-operations';
 import { projectById } from '../../../server/office/projects';
+import { PollTimings } from '../../../server/scheduling/poll-timings';
 import { startServiceTicks } from '../../../server/office/service-ticks';
 import { coordination } from '../../../server/scheduling/coordination';
 import { ITSpecialist } from '../../../server/it/it-specialist';
@@ -24,13 +25,14 @@ function service(until: number, resource: 'any' | 'graphql' = 'any') {
     const open = (id: string) => { const store = new Store(':memory:', projectById(id), root); stores.push(store); store.state.coordination ??= coordination(); return store; };
     const github = open('cms-field-vocabulary'), azure = open('cec');
     const governor = { hold: (resources: readonly string[] = ['core']) => (resource === 'any' || resources.includes(resource)) && Date.now() < until ? { until: new Date(until).toISOString() } : undefined };
-    const offices = { entries: new Map([['cms-field-vocabulary', { store: github, engine: {} }], ['cec', { store: azure, engine: {} }]]), fenced: () => false, pump: async () => {}, tick: async () => {},
+    const pollTimings = new PollTimings(() => Date.now());
+    const offices = { entries: new Map([['cms-field-vocabulary', { store: github, engine: {}, coordinator: { pollTimings } }], ['cec', { store: azure, engine: {} }]]), fenced: () => false, pump: async () => {}, tick: async () => {},
         observeIncidents: () => {}, incidents: { inState: () => [] }, resumes: { read: () => ({ enabled: false, revision: 0, reason: 'never enabled', at: null }) }, operations: new InFlightOperations(),
         githubCalls: { governor, quota: { sample: async () => {} } } };
     const itSpecialist = new ITSpecialist({ entries: new Map(), fenced: offices.fenced } as any, { report: async () => ({ services: [], checkedAt: '', context: '' }) } as any);
     const stop = startServiceTicks({ offices, itSpecialist, loadedRevision: { hash: 'h'.repeat(64), manifest: [] } } as any);
     const refreshes = (store: Store) => (store.state.coordination?.requests || []).filter(r => r.action === 'refresh');
-    return { github, azure, stop, refreshes };
+    return { github, azure, stop, refreshes, pollTimings };
 }
 
 test('while the quota is held a GitHub refresh waits for the first tick after the deadline; other providers are not held', async () => {
@@ -53,4 +55,16 @@ test('a GraphQL-only reserve also holds the GitHub refresh, which reads the PR i
     await vi.advanceTimersByTimeAsync(60_000);
     expect(x.refreshes(x.github)).toHaveLength(1);
     x.stop();
+});
+
+test('records the selected monitor cadence and excludes disabled intervals', async () => {
+    const x = service(T0);
+    try {
+        await vi.advanceTimersByTimeAsync(65_000);
+        x.github.state.github = { status: 'idle', observedAt: '', error: '', issues: [], runs: [], prs: [{ state: 'open' } as any] };
+        await vi.advanceTimersByTimeAsync(60_000);
+        process.env.OFFICE_NO_POLL = '1';
+        await vi.advanceTimersByTimeAsync(65_000);
+        expect(x.pollTimings.report().cadenceMinutes).toEqual({ idle: 65 / 60, active: 1, unknown: 65 / 60 });
+    } finally { x.stop(); }
 });
