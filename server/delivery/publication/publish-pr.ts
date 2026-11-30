@@ -8,6 +8,11 @@ import { lintPRContent, prContent } from './pr-body';
 import { createdContentSha256 } from './created-content';
 import { assertMetadataBinding, metadataAppliesToHead } from './metadata-context';
 import { publishMetadata } from './publish-metadata';
+import { hasForwardReceipt } from './conditional-push';
+import { episodeRefs } from '../recovery/published-target/refs';
+import { assertDraftLane } from '../recovery/unsent-draft/facts';
+import { assertBoundDraft } from '../recovery/unsent-draft/resume';
+import { assertRefreshEvidence } from '../recovery/stale-draft/evidence';
 import { recordedPush } from './record-push';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
 import { readPublication } from './read-command';
@@ -47,12 +52,20 @@ const PUSH_TIMEOUT_MS = 15 * 60 * 1000;
 
 async function pushOnce(store: Store, execute: Execute, jobs: TicketJob[], job: TicketJob, candidate: Candidate, observation?: MarkerObservation): Promise<void> {
     const { head, branch } = candidate;
-    const atHead = async () => await remoteHead(execute, candidate) === head ? { head } : null;
+    const episode = job.unsentDraftRecovery && !job.unsentDraftRecovery.completedAt ? job.publishedTargets?.at(-1) : undefined;
+    const expectedOld = episode?.input.published;
+    const atHead = async () => (!expectedOld || hasForwardReceipt(store,job,head,expectedOld)) && await remoteHead(execute,candidate) === head ? {head} : null;
+    const beforeNative = async () => {
+        await episodeRefs(store,job,execute,head);
+        await assertDraftLane(store,job,execute,true);
+        assertBoundDraft(store,job);
+        assertRefreshEvidence(store,job,true);
+    };
     // An opted-in project refuses a [skip release] package change before any new push intent (#617).
     const marked = await admitMarkedPush(store, execute, job, candidate, observation, () => assertCandidate(store, jobs, job, candidate));
     let guardedOnce = false;
     await harnessEffect(store, job, {
-        key: `push:${head}`, operation: 'git-push', target: `${store.project.repository}:${branch}`, payload: { head, branch },
+        key: `push:${head}`, operation: 'git-push', target: `${store.project.repository}:${branch}`, payload: { head, branch, ...(expectedOld ? {expectedOld} : {}) },
         guard: async () => {
             assertCandidate(store, jobs, job, candidate);
             if (marked) await marked();
@@ -63,7 +76,7 @@ async function pushOnce(store: Store, execute: Execute, jobs: TicketJob[], job: 
         credentialCheck: () => assertPushCredential(store, execute, candidate.worktree),
         dispatch: async () => {
             // Ordinary push of the recorded candidate; never forced.
-            await recordedPush(store, execute, job, candidate, () => assertCandidate(store, jobs, job, candidate), PUSH_TIMEOUT_MS);
+            await recordedPush(store, execute, job, candidate, () => assertCandidate(store, jobs, job, candidate), PUSH_TIMEOUT_MS, expectedOld, beforeNative);
             return retryRead(atHead);
         },
         readBack: atHead,

@@ -8,6 +8,10 @@ export function refreshRequirements(store: Store, job: TicketJob) {
         prerequisites: job.prerequisites, repairReason: job.repairReason, authorization: job.mergeAuthorization });
 }
 
+export function refreshStatus(job: TicketJob) {
+    return job.publishedTargets?.length ? 'integrating-published' : 'resuming-draft';
+}
+
 export function refreshStage(job: TicketJob) {
     return !!job.staleDraftRefresh && !job.staleDraftRefresh.completedAt && !job.staleDraftRefresh.failure &&
         (job.stage === 'update-base' || job.stage === 'review');
@@ -15,6 +19,6 @@ export function refreshStage(job: TicketJob) {
 
 /** A released grant stays in a status no prior scheduler can execute until Sam passes the reviewed merge. */
 export function claimedRefresh(job: TicketJob, id: string) {
-    return refreshStage(job) && job.status === 'resuming-draft' &&
+    return refreshStage(job) && job.status === refreshStatus(job) &&
         (job.stage === 'update-base' ? job.staleDraftRefresh!.writerClaim : job.staleDraftRefresh!.reviewClaim) === id;
 }

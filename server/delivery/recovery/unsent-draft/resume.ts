@@ -1,8 +1,9 @@
+import { sealedHistory } from '../published-target/history';
 import { settleAttemptedReviewMove } from './read-final-move';
 import { checkPublishedRefs } from './published-refs';
 import { recoveredReviewLane } from './review-lane';
 import { activeEffectId } from '../../harness/effect';
-import { refreshRequirements, refreshStage } from '../stale-draft/stage';
+import { refreshRequirements, refreshStage, refreshStatus } from '../stale-draft/stage';
 import { assessDeliveryEligibility, requireDeliveryAuthority } from '../../harness/delivery-authority';
 import { assertMayMutate } from '../../harness/guards';
 import { currentAssignment } from '../../../workers/assignment-context';
@@ -22,12 +23,13 @@ import type { Execute } from '../../publication/original-git';
 import { assertUnsentDraft, UnsentDraftInput, candidatePushes } from './admission';
 import { assertDraftFacts, assertDraftLane } from './facts';
 
-export const resumingDraft = (job: TicketJob) => job.status === 'resuming-draft' && (refreshStage(job) || job.stage === 'draft' && !!job.unsentDraftRecovery && !job.unsentDraftRecovery.completedAt);
+export const resumingDraft = (job: TicketJob) => job.status === refreshStatus(job) && (refreshStage(job) || job.stage === 'draft' && !!job.unsentDraftRecovery && !job.unsentDraftRecovery.completedAt);
 
 export function boundDraftRecord(store: Store, job: TicketJob) {
     const binding = job.unsentDraftRecovery;
     if (!binding || binding.completedAt) return;
     const input = binding.input;
+    if (job.publishedTargets?.length) sealedHistory(store, job);
     const refresh = job.staleDraftRefresh;
     if (refresh && (!refresh.completedAt || refresh.failure || refreshRequirements(store, job) !== refresh.requirements || refresh.integrated !== input.head ||
         !isDeepStrictEqual(input, { ...refresh.input, head: refresh.integrated }) ||
@@ -111,10 +113,10 @@ export async function resumeUnsentDraft(store: Store, key: string, value: unknow
             await assertDraftLane(store, job, execute, true);
         }
         store.transaction(() => {
-            if (job.status === 'resuming-draft' && prior() === saved) return;
+            if (job.status === refreshStatus(job) && prior() === saved) return;
             recheck();
             if (before !== digest(job)) throw new Error('The interrupted draft changed during read-back');
-            job.status = 'resuming-draft';
+            job.status = refreshStatus(job);
             store.emit('unsent-draft-resumed', saved.push ? 'Resume original push read-back.' : 'Original claim retired before a push intent; resume the same bound draft.', 'pm', key);
         });
         return saved;
@@ -138,7 +140,7 @@ export async function resumeUnsentDraft(store: Store, key: string, value: unknow
         job.unsentDraftRecovery = { input, project: store.project.id, repository: store.project.repository, branch: job.branch,
             targetBranch: store.project.target, worktree: job.worktree, loadedHash: identity.hash, card: structuredClone(job.stoppedCard!),
             originalStop: structuredClone(job.stop!), accepted: digest(job.steps.at(-1)), admittedAt: store.clock.now().toISOString() };
-        job.status = 'resuming-draft';
+        job.status = refreshStatus(job);
         job.detail = 'Operator authorized the original stopped-card return and one guarded publication of the accepted base update.';
         store.emit('unsent-draft-admitted', job.detail, 'pm', job.key);
         return job.unsentDraftRecovery;

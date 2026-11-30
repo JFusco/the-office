@@ -1,3 +1,4 @@
+import { PublishedTargetMoved } from '../published-target/refs';
 import { assertRefreshEvidence } from '../stale-draft/evidence';
 import { EffectUncertainError } from '../../../store/effects';
 import { currentAssignment } from '../../../workers/assignment-context';
@@ -24,7 +25,7 @@ export async function guardRecoveredPush(store: Store, job: TicketJob, execute: 
     const ownPrepared = preflight && rows.length === 1 && rows[0].id === id && prior?.status === 'prepared' &&
         prior.work.kind === 'delivery' && prior.work.id === job.id && prior.attemptId === job.id &&
         prior.operation === 'git-push' && prior.target === store.project.repository + ':' + job.branch &&
-        isDeepStrictEqual(prior.payload, { head: input.head, branch: job.branch }) && !prior.dispatchedAt;
+        isDeepStrictEqual(prior.payload, { head: input.head, branch: job.branch, ...(job.publishedTargets?.length ? {expectedOld:input.published} : {}) }) && !prior.dispatchedAt;
     if (binding.push || rows.length && !ownPrepared) throw new Error('This candidate has a prior push intent; retain its original read-back');
     await assertDraftFacts(store, job, input, execute);
     await assertDraftLane(store, job, execute, true);
@@ -72,6 +73,7 @@ export function bindDraftClaim(store: Store, job: TicketJob) {
 export function retainDraftFailure(job: TicketJob, error: unknown, at: string) {
     const saved = job.unsentDraftRecovery;
     if (!saved || saved.completedAt) return;
+    if (error instanceof PublishedTargetMoved && job.publishedTargets?.length) job.publishedTargets.at(-1)!.supersededAt = at;
     saved.failure = { at, detail: String(error).slice(0, 1500),
         ...(error instanceof EffectUncertainError ? { uncertainIntent: error.intentId } : {}) };
     job.stop = structuredClone(saved.originalStop);
