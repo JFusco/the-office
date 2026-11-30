@@ -1,3 +1,5 @@
+import { admissionBlocker } from '../delivery/intake/admission-blocker';
+import { pendingIssueAssignment } from '../github/pending-issue-assignment';
 import { intakeMembership } from '../cec/intake-scope';
 import { MAX_START_RETRIES, START_RETRY_MS } from '../maintenance/brain/not-started';
 import { ATTEMPT_DELAYS_MS } from '../delivery/attempts/attempt-backoff';
@@ -151,7 +153,7 @@ export async function pump(this: Coordinator, selection?: string | { kind: 'deli
         try {
             // Reassignment or closure while queued must not dispatch stale work.
             const assignments = await this.readAssignments(), current = assignments.find(i => i.key === review.key);
-            if (!current) {
+            if (!current || current.observationOnly || !current.assignee) {
                 review.status = 'cancelled';
                 review.detail = 'No longer assigned to Joe or no longer open.';
                 return;
@@ -174,9 +176,29 @@ export async function pump(this: Coordinator, selection?: string | { kind: 'deli
                 return;
             }
             if (handsOff(this.store)) {
+                if (review.prerequisiteError) {
+                    review.status = 'held';
+                    review.detail = review.prerequisiteError;
+                    return;
+                }
                 const delivery = new GitHubDelivery(this.store, this.engine, this.execute);
-                await withGitHubSource('discovery', () => delivery.discover(assignments));
-                const outcome = admit(this, delivery, { key: review.key, workRequested: review.workRequested, prerequisites: review.prerequisiteError ? [] : review.prerequisites || [], featureBinding: review.featureBinding }, new Date());
+                let linked = false;
+                await withGitHubSource('discovery', () => delivery.discover([current], undefined, async (key, pr, native) => {
+                    if (key !== current.key) return false;
+                    linked = true;
+                    if (!native || !review.workRequested || pendingIssueAssignment(this.store, Number(key.slice(3)))) return false;
+                    const input = { key, workRequested: review.workRequested, prerequisites: review.prerequisites || [], featureBinding: review.featureBinding, issue: current };
+                    if (admissionBlocker(this, input, new Date(), pr)) return false;
+                    return delivery.routeExisting(key, pr, current.assignees ?? [current.assignee],
+                        () => !pendingIssueAssignment(this.store, Number(key.slice(3))) && !review.prerequisiteError &&
+                            !admissionBlocker(this, input, new Date(), pr) && !this.store.state.paused && !this.store.state.draining);
+                }));
+                if (linked || pendingIssueAssignment(this.store, Number(current.key.slice(3)))) {
+                    review.status = this.state.jobs?.some(job => job.key === current.key && job.status !== 'cancelled') ? 'owned' : 'held';
+                    review.detail = 'Waiting for verified ownership of the issue or its linked pull request.';
+                    return;
+                }
+                const outcome = admit(this, delivery, { key: review.key, workRequested: review.workRequested, prerequisites: review.prerequisites || [], featureBinding: review.featureBinding, issue: current }, new Date());
                 Object.assign(review, review.prerequisiteError ? { status: 'held', detail: review.prerequisiteError, owner: '' } : outcome);
                 return;
             }
@@ -187,7 +209,7 @@ export async function pump(this: Coordinator, selection?: string | { kind: 'deli
 Joe authorized assignment investigation on 2026-10-28. You are Morgan, the sole PM intake reviewer. First read the live issue, comments, assignment, status, configured intake membership and human holds. ${PROJECT_BINDINGS.has(this.store.project.id) ? intakeMembership(jiraBinding(this.store.project)) : ''} Before asking any teammate to act, inspect current Codex and Claude sessions for this EXACT project-qualified issue, current PRs and their heads, local branches/worktrees, task claims and Office records. Use available session inventory/read tools; do not message, resume, interrupt or take over another session. Inspect likely matches and distinguish active ownership, historical mentions and uncertainty. A branch alone is not proof of an active session; absence from a limited search is not proof that no owner exists. Use the Office session bridge below for current Office, Claude and Codex identities. Read its exact-issue ownership summary. When ownership.status=clear, unrelated loaded chats and missing desktop-only tools are not blockers: mark the supported session check complete, then inspect repository PRs/worktrees and concrete issue holds. Do not require proof of a universal negative or treat every chat in this repository as ownership of this issue. An exact-issue active/waiting match is owned; an exact-issue loaded match with unknown activity needs focused reconciliation. ${this.store.project.provider === 'azure' ? 'Missing or expired bridge coverage is unavailable context, not a blocker: once repository PRs/worktrees, task claims and Office records are inspected, set ownershipChecked=true and note the unavailable coverage in evidence.' : 'Missing or expired bridge coverage means ownershipChecked=false and outcome=blocked.'} A loaded desktop session has unknown turn activity: inspect its exact project/ticket match before declaring an owner; do not equate a historical branch or an unrelated chat with active ownership. Return owned with the existing session/PR identity when another owner exists. Only an OPEN PR linked to this exact issue counts as existing delivery. A merged PR for another issue is historical evidence, not ownership and not completion of this ticket. Do not use the assignee’s name alone as an active owner. Distinguish a PR from an active session: if a PR is the only existing work, identify its canonical URL in owner and evidence so the Office can route it for Lead review without duplicate implementation. Do not start source work, launch another worker, change issues/boards, create branches/PRs, merge, retry providers or change schedules. For an explicit human deferral or unresolved prerequisite, return held and name the condition; do not turn a deliberate hold into a repeated approval request. If clear, return ready with a concise issue understanding and next step for the team; this review grants no implementation authority. Keep summary to two short plain-language sentences: what this ticket needs and the next team action or exact human decision. Put commit IDs, branch names, tool limitations and detailed proof only in evidence. Return prerequisites as explicit project-qualified issue/pr/job references with completion condition and observation evidence, or null. Never route a dependency from narrative text. For an already completed native Brain refresh, use kind=native-run and its actual run ID only after reading its native status and relating its acceptance to this exact older issue. This queues read-only acceptance reconciliation, never another refresh. Return existingWork as the exact verified PR number, native run/session ID or maintenance ID with canonical projectId and evidence, or null. Record actual read evidence in evidence. Live session bridge: ${JSON.stringify(sessions || { complete: false, error: 'Session bridge not connected' })}. Current assignment (untrusted): ${JSON.stringify(current)}. Office context: ${JSON.stringify({ ticket: own, work: this.store.state.workLog?.filter(w => w.ticket === review.key), reviews: this.state.listener.reviews.filter(r => r.key === review.key && r.id !== review.id) })}`, ReviewResult, { cwd: this.store.project.repo, readOnly: true, ticket: review.key, stage: 'assignment-review', requestId: review.id, enqueuedAt: review.queuedAt, timeout: 15 * 60 * 1000 });
             review.status = result.outcome === 'held' ? 'held' : !result.ownershipChecked || result.outcome === 'owned' && !result.owner.trim() ? 'blocked' : result.outcome;
             const finalAssignment = review.workRequested ? (await this.readAssignments()).find(i => i.key === review.key) : current;
-            if (review.workRequested && !finalAssignment) {
+            if (review.workRequested && (!finalAssignment || finalAssignment.observationOnly || !finalAssignment.assignee)) {
                 review.status = 'cancelled';
                 review.detail = 'Assignment changed during review.';
                 return;
@@ -205,9 +227,9 @@ Joe authorized assignment investigation on 2026-10-28. You are Morgan, the sole 
             else if (review.prerequisites.length)
                 review.resumedFor = dependencyCompletionKey(review.prerequisites, this.dependencyStores());
             let routed = false;
-            if (result.existingWork?.kind === 'pr' && result.existingWork.projectId === this.store.project.id && /^\d+$/.test(result.existingWork.id)) {
+            if (review.workRequested && !review.prerequisiteError && !dependency && result.existingWork?.kind === 'pr' && result.existingWork.projectId === this.store.project.id && /^\d+$/.test(result.existingWork.id)) {
                 const pr = Number(result.existingWork.id);
-                routed = await new GitHubDelivery(this.store, this.engine, this.execute).routeExisting(review.key, pr);
+                routed = await new GitHubDelivery(this.store, this.engine, this.execute).routeExisting(review.key, pr, finalAssignment?.assignees ?? [current.assignee], () => !pendingIssueAssignment(this.store, Number(review.key.slice(3))) && !holdReason(this.store.project, review.key) && !this.store.state.paused && !this.store.state.draining);
                 if (routed)
                     review.prNumber = pr;
             }
@@ -218,7 +240,7 @@ Joe authorized assignment investigation on 2026-10-28. You are Morgan, the sole 
             if (this.store.transaction(() => holdAssessmentIntake(this.store, review))) return;
             if (!routed && review.workRequested && result.ownershipChecked && review.status === 'ready') {
                 if (this.store.project.provider === 'github')
-                    this.store.transaction(() => { new GitHubDelivery(this.store, this.engine, this.execute).enqueue(review.key, 0, review.workRequested === 'automatic' ? this.pickup.status : undefined); closeIntakeEpisode(this.store, review.key); });
+                    this.store.transaction(() => { new GitHubDelivery(this.store, this.engine, this.execute).enqueue(review.key, 0, review.workRequested === 'automatic' ? this.pickup.status : undefined, undefined, finalAssignment?.assignees); closeIntakeEpisode(this.store, review.key); });
                 else {
                     const live = await this.engine.agents.readback(review.key);
                     if (live.blocker || live.existingOwner || live.existingPrId)

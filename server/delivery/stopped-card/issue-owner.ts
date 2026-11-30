@@ -1,3 +1,4 @@
+import { matchingOwner } from '../intake/admitted-assignees';
 import type { Store } from '../../store/store';
 import type { TicketJob } from '../../../src/shared';
 import type { Execute } from '../board/project-graphql';
@@ -8,6 +9,6 @@ export async function assertIssueOwner(store: Store, execute: Execute, job: Tick
     const issue = JSON.parse(await execute('gh', ['api', `repos/${repository}/issues/${number}`], { cwd: store.project.repo, readOnly: true }));
     if (issue.number !== number || issue.html_url !== `https://github.com/${repository}/issues/${number}` || issue.pull_request ||
         !['closeout', 'ci-recovery'].includes(job.stage) && issue.state !== 'open' ||
-        !job.existingPR && !issue.assignees?.some((user: { login: string }) => user.login === 'JFusco'))
+        (!job.existingPR || !!job.admittedAssignees) && !matchingOwner(job, issue.assignees))
         throw new Error('Issue no longer belongs to this Office delivery');
 }

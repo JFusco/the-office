@@ -30,7 +30,7 @@ test('a failed PR inventory admits nothing and records the listener error', asyn
 });
 test('a queued manual Start is admitted deterministically by pump without a worker', async () => {
     const f = fakeGitHub(), { c, modelCalls } = coordinator(f);
-    c.readAssignments = async () => [{ ...ready, pickupStatus: 'Backlog' }];
+    c.readAssignments = async () => [{ ...ready, pickupStatus: 'Block' }];
     await c.poll(new Date('2026-10-31T12:01:00Z'));
     expect(c.state.jobs).toHaveLength(0);
     c.requestWork('GH-5');

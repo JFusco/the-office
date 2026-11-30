@@ -1,3 +1,4 @@
+import { matchingOwner } from '../../intake/admitted-assignees';
 import {bindBrainAuditEffects} from '../../../maintenance/brain/brain-audit-effects';
 import {readPriorBrainAudit,assertPriorBrainAudit} from '../../../maintenance/brain/brain-audit-reuse';
 import { createHash, randomUUID } from 'node:crypto';
@@ -90,7 +91,7 @@ export async function recoverImplementation(delivery: GitHubDelivery, key: strin
     };
     assertCurrent(await ownership());
     const issue = await delivery.api(`issues/${Number(key.slice(3))}`);
-    if (issue.state !== 'open' || issue.pull_request || !issue.assignees?.some((person: any) => person.login === 'JFusco'))
+    if (issue.state !== 'open' || issue.pull_request || !matchingOwner(job, issue.assignees))
         throw new Error('Original issue is no longer open and assigned');
     const local = candidate.kind === 'candidate' ? { issue: Number(key.slice(3)), head: candidate.result.commit,
         worktree: candidate.result.worktree, branch: candidate.result.branch, summary: candidate.result.summary } : null;
@@ -136,7 +137,7 @@ Return originalWorkId=${candidate.work.id}, passed only for the proven dispositi
         if (refs) await checkAdoption(delivery, job, local, { target: refs.target, published: '' });
     }
     const fresh = await delivery.api(`issues/${Number(key.slice(3))}`);
-    if (fresh.updated_at !== issue.updated_at || fresh.state !== 'open' || !fresh.assignees?.some((person: any) => person.login === 'JFusco'))
+    if (fresh.updated_at !== issue.updated_at || fresh.state !== 'open' || !matchingOwner(job, fresh.assignees))
         throw new Error('Issue changed during implementation read-back');
     assertCurrent(await ownership());
     const path = resolve(root, `${id}-implementation-readback.json`), at = store.clock.now().toISOString();

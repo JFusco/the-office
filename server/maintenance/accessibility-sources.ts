@@ -1,3 +1,4 @@
+import { humanDefaultAssignee } from '../github/identity/human-default-assignee';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -170,7 +171,7 @@ async function handoffIssue(store: Store, run: MaintenanceRun, finding: Finding,
     const pickup = store.state.coordination?.pickup;
     const lane = pickup?.status ?? defaultPickupStatus(store.project);
     const assignees = (observed: typeof issue): string[] => observed.assignees.map((owner: { login: string }) => owner.login);
-    const assignee = 'JFusco'; // The GitHub assignment poll uses this pickup account.
+    const assignee = humanDefaultAssignee(store); // The GitHub assignment poll uses this pickup account.
     const owner = () => {
         const gate = featureGate(store, key);
         return candidateOwner(store.state, holdsFor(store.project), number)

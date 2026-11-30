@@ -1,10 +1,11 @@
+import { OPERATOR_LOGIN } from '../../../github/identity/office-authors';
 import { readRepo } from '../dependabot/qualify';
 import { findTrackingIssue } from '../dependabot/tracking-issue';
 import { openPulls } from '../shared-pr-inventory';
 import { memoDigest } from './refusal-memo';
 import type { DependencyBot } from './adopt';
 
-const OWNER = { login: 'JFusco', id: 486049 }, ACTIONS = { login: 'github-actions[bot]', id: 41898282 };
+const OWNER = { login: OPERATOR_LOGIN, id: 486049 }, ACTIONS = { login: 'github-actions[bot]', id: 41898282 };
 const branch = /^bot\/wiki-(?:sync\/[1-9]\d*|maintenance)$/;
 const identity = (actual: any, expected: typeof OWNER) => actual?.login === expected.login && actual?.id === expected.id;
 const wikiPath = (path: unknown) => typeof path === 'string' && !path.split('/').some(part => ['.', '..', ''].includes(part)) && (path === 'scripts/wiki/graph/data/graph.json' || path.startsWith('wiki/') && path.endsWith('.md'));

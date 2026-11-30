@@ -1,3 +1,4 @@
+import { matchingOwner } from '../intake/admitted-assignees';
 import { holdReason } from '../../office/project-holds';
 import { deliveryInputSha256 } from '../../github/github-context';
 import { digest } from '../../store/readback-evidence';
@@ -60,7 +61,7 @@ export async function reconcileBoardPreflight(delivery: GitHubDelivery, request:
         if (pr.number !== job.pr || pr.html_url !== job.prUrl || pr.state !== 'open' || pr.merged_at || pr.head?.sha !== job.head || pr.head?.ref !== job.branch ||
             pr.head?.repo?.full_name !== store.project.repository || pr.head.ref === store.project.target || pr.base?.ref !== store.project.target ||
             issue.number !== Number(job.key.slice(3)) || issue.pull_request || issue.state !== 'open' ||
-            issue.html_url !== `https://github.com/${store.project.repository}/issues/${issue.number}` || !issue.assignees?.some((user: any) => user.login === 'JFusco'))
+            issue.html_url !== `https://github.com/${store.project.repository}/issues/${issue.number}` || !matchingOwner(job, issue.assignees))
             throw new Error('Original native PR, issue or candidate head changed');
     };
     assertCurrent(); await ownerGuard(); await providerGuard();

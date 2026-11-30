@@ -27,6 +27,19 @@ function fakeGitHub(options: { addAfterReads?: number; firstLane?: string; failM
     let cardReads = 0, statusReads = 0, card: { id: string; number: number; option?: string } | undefined = options.present ? { id: 'PVTI_card', number: 500, option: 'opt-backlog' } : undefined;
     const execute = (async (program: string, args: string[], opts: { input?: string } = {}) => {
         if (program !== 'gh') throw new Error(`unexpected ${program}`);
+        const repoIssues = 'repos/JFusco/brain/issues';
+        const raw = (issue: typeof issues[number]) => ({ ...issue, number: Number(issue.url.split('/').at(-1)), html_url: issue.url,
+            state: 'open', user: { login: 'JFusco' } });
+        if (args[0] === 'api' && args[1].startsWith(repoIssues + '?')) return JSON.stringify([issues.map(raw)]);
+        if (args[0] === 'api' && args[1].startsWith(repoIssues + '/')) {
+            const issue = issues.find(row => String(raw(row).number) === args[1].split('/')[4]);
+            if (!issue) throw new Error('Unknown test issue');
+            if (args[1].endsWith('/assignees') && args.includes('POST') && !options.dropAssignee) {
+                const { assignees } = JSON.parse(opts.input || '{}') as { assignees: string[] };
+                issue.assignees.push(...assignees.map(login => ({ login })));
+            }
+            return JSON.stringify(raw(issue));
+        }
         if (args[0] === 'issue' && args[1] === 'list') return JSON.stringify(issues);
         if (args[0] === 'issue' && args[1] === 'create') {
             const url = `https://github.com/JFusco/brain/issues/${500 + issues.length}`, assignee = args.indexOf('--assignee');
@@ -94,8 +107,10 @@ test('a promoted lesson issue is assigned to Joe and its automation-added card i
 test('an issue GitHub does not read back as assigned to Joe is never filed, recreated or moved', async () => {
     const { store } = setup(), instruction = promoted(store), gh = fakeGitHub({ dropAssignee: true });
     await expect(fileLessonIssue(store, gh.execute, 'L-ready', noWait)).rejects.toThrow();
-    await expect(fileLessonIssue(store, gh.execute, 'L-ready', noWait)).rejects.toThrow('not yet confirmed');
+    await expect(fileLessonIssue(store, gh.execute, 'L-ready', noWait)).rejects.toThrow('awaiting read-back');
     expect(instruction().status).toBe('proposed');
+    expect(store.getEffect('lesson-issue:L-ready')?.status).toBe('verified');
+    expect(store.getEffect('assign-unowned:JFusco/brain:500')?.status).toBe('uncertain');
     expect(gh.creates).toHaveLength(1);
     expect(gh.moves).toEqual([]);
     gh.issues[0].assignees = [{ login: 'JFusco' }];

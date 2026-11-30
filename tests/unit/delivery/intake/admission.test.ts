@@ -30,7 +30,7 @@ test('an old narrative-only hold is superseded once the card is Ready', () => {
 });
 test('HOLDS, interrupted intake, non-Ready lanes and existing jobs admit nothing', () => {
     const f = fakeGitHub(), c = context(f);
-    admitReadyCards(c, f.delivery, assigned('Backlog'), new Date());
+    admitReadyCards(c, f.delivery, assigned('Block'), new Date());
     expect(c.state.jobs).toHaveLength(0);
     HOLDS['GH-5'] = 'Synthetic human hold';
     try {

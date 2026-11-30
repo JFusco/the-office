@@ -17,6 +17,7 @@ const REPO = 'JFusco/cms-field-vocabulary', DEPENDABOT = 'dependabot[bot]', BODY
  */
 function dependabot(overrides: Record<string, any> = {}, { autoAdopt, card = 'ready' }: { autoAdopt?: AutoAdoptBot[]; card?: string | null } = {}) {
     const f = fakeGitHub();
+    f.store.state.coordination!.enabled = true;
     if (autoAdopt) f.store.project.autoAdopt = autoAdopt;
     else delete f.store.project.autoAdopt;
     // An unset Status is a card with no Status value at all, which the board read reports as nothing.
@@ -205,7 +206,7 @@ test.each([null, 'unset', 'backlog', 'ready'])('by default a qualifying Dependab
     // The issue card is added and put In review; a PR card is moved only when the PR has one.
     expect(f.state.cards.filter(c => c.kind === 'Issue').map(c => c.status)).toEqual(['review']);
     expect(f.state.cards.filter(c => c.kind === 'PullRequest').map(c => c.status)).toEqual(card === null ? [] : ['review']);
-    expect(rest(f)).toEqual([`POST repos/${REPO}/issues`, `PATCH repos/${REPO}/pulls/121`]);
+    expect(rest(f)).toEqual([`POST repos/${REPO}/issues`, `POST repos/${REPO}/issues/5/assignees`, `PATCH repos/${REPO}/pulls/121`]);
     expect(graphqlWrites(f)).toHaveLength(card === null ? 2 : 3);
     const writes = f.state.mutations.length;
     await adopt();
@@ -227,7 +228,7 @@ test('with an explicit empty list the PR waits in Backlog and is adopted once a 
     f.state.cards[0].status = 'ready';
     await adopt();
     expect(f.store.state.coordination!.adoptions).toMatchObject([{ pr: 121, issue: 5, status: 'adopted' }]);
-    expect(rest(f)).toEqual([`POST repos/${REPO}/issues`, `PATCH repos/${REPO}/pulls/121`]);
+    expect(rest(f)).toEqual([`POST repos/${REPO}/issues`, `POST repos/${REPO}/issues/5/assignees`, `PATCH repos/${REPO}/pulls/121`]);
 });
 test('a project that is not hands-off adopts nothing, even in Ready with Dependabot listed', async () => {
     const { f, pr, adopt } = dependabot({}, { autoAdopt: ['dependabot'] });

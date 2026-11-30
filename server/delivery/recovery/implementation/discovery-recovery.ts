@@ -1,3 +1,4 @@
+import { matchingOwner } from '../../intake/admitted-assignees';
 import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, realpathSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve, relative, sep } from 'node:path';
@@ -138,7 +139,7 @@ export async function recoverDiscovery(delivery: GitHubDelivery, request: Harnes
         for (const proof of administrativeProofs) if (!isDeepStrictEqual(diagnosticProof(store, job, proof.path, proof.directory), proof)) throw new Error('Administrative evidence changed');
         for (const artifact of artifacts) if (ownedArtifact(store, artifact.path.split(sep).at(-2)!, artifact.path.split(sep).at(-1)!).sha256 !== artifact.sha256) throw new Error('Discovery evidence changed');
     };
-    if (issue.state !== 'open' || !issue.assignees?.some((person: any) => person.login === 'JFusco') || !board || board.error ||
+    if (issue.state !== 'open' || !matchingOwner(job, issue.assignees) || !board || board.error ||
         !['Ready', 'In progress'].includes(board.items.find(item => item.repository === store.project.repository && item.number === number)?.status || '')) throw new Error('Discovery issue, assignment or lane changed');
     await liveFence(); assertCurrent();
     const before = new Set(store.state.workLog?.map(work => work.id));

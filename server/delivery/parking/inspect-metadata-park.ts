@@ -1,5 +1,5 @@
 import { activeMetadataPark, startMetadataParkReadBack } from './finish-metadata-park';
-import { PICKUP_ASSIGNEE } from './card-resume-route';
+import { admittedOwners, matchingOwner } from '../intake/admitted-assignees';
 import { parkRestoreWords } from './metadata-park-freshness';
 import { parkUpdates, settleParkWrites, unconfirmedWrites, unreadStopWords } from './park-writes';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
@@ -35,8 +35,8 @@ export function recordMetadataParkIssueStop(delivery: GitHubDelivery, job: Ticke
     if (!activeMetadataPark(store, job) || issue.number !== number || issue.html_url !== `https://github.com/${store.project.repository}/issues/${number}` ||
         issue.pull_request || issue.state !== 'open' && issue.state !== 'closed') return;
     const fact = issue.state === 'closed' ? 'the issue is closed'
-        : Array.isArray(issue.assignees) && !issue.assignees.some(user => user?.login === PICKUP_ASSIGNEE)
-            ? `the issue is not assigned to ${PICKUP_ASSIGNEE}, so the assignment poll does not read its card` : '';
+        : Array.isArray(issue.assignees) && !matchingOwner(job, issue.assignees)
+            ? `the issue is not assigned to ${admittedOwners(job).join(' or ')}, so the assignment poll does not read its card` : '';
     if (fact) {
         job.parked!.stopped = parkRestoreWords(fact);
         store.save();

@@ -1,3 +1,4 @@
+import { matchingOwner } from '../intake/admitted-assignees';
 import { scheduleStoppedCards, waitingForCard } from '../stopped-card/schedule';
 import { hasUncertainEffects } from './uncertain-effects';
 import { stoppedBasePackageInstruction } from '../recovery/stopped-base-package';
@@ -99,11 +100,14 @@ export function closeoutReceipt(result: StageResult, action: string, issueUrl: s
 export class GitHubDelivery {
     constructor(public store: Store, public engine: Engine, public execute: typeof command = command) { }
     get jobs() { return this.store.state.coordination!.jobs ??= []; }
-    enqueue(key: string, pr = 0, automaticStatus?: string, admission?: { kind: import('../../../src/contracts/work').DeliveryAdmission['kind']; reference: string }) {
+    enqueue(key: string, pr = 0, automaticStatus?: string, admission?: { kind: import('../../../src/contracts/work').DeliveryAdmission['kind']; reference: string }, assignees?: string[]) {
         assertFeatureGate(this.store, key);
         if (this.jobs.some(j => j.key === key && j.status !== 'cancelled'))
             return;
         const job: TicketJob = { id: crypto.randomUUID(), key, requestedAt: new Date().toISOString(), status: 'queued', stage: pr ? 'prepare-pr' : 'implement', detail: pr ? 'Existing PR routed to Sam; no duplicate development.' : 'Waiting for the Office team.', head: '', worktree: '', branch: '', pr, automaticStatus, prUrl: pr ? `https://github.com/${this.store.project.repository}/pull/${pr}` : '', existingPR: !!pr, steps: [] };
+        const observed = this.store.state.coordination?.listener.assigned.find(issue => issue.key === key);
+        const owners = assignees ?? observed?.assignees ?? (observed?.assignee ? [observed.assignee] : undefined);
+        if (owners) job.admittedAssignees = [...owners];
         if (admission) job.admission = { ...admission, projectId: this.store.project.id, jobId: job.id, key, at: job.requestedAt };
         job.improvementId = this.store.state.knowledge?.improvements?.find(item => item.providerId === key)?.id;
         this.jobs.push(job);
@@ -116,10 +120,10 @@ export class GitHubDelivery {
     /** True only on positive evidence that the job's PR is already merged; any read failure is not evidence. */
     async mergedOutside(job: TicketJob): Promise<boolean> { try { return !!(await this.verifyPR(job, true)).merged_at; } catch { return false; } }
     async preparationChecksPending(job: TicketJob, result: StageResult): Promise<boolean>  { return preparationChecksPending.call(this, job, result); }
-    async discover(assigned: AssignedIssue[], inventory?: import('../intake/shared-pr-inventory').PullInventory) { return discover.call(this, assigned, inventory); }
+    async discover(assigned: AssignedIssue[], inventory?: import('../intake/shared-pr-inventory').PullInventory, permit?: import('../intake/pr-discovery').LinkedPickup) { return discover.call(this, assigned, inventory, permit); }
     async merge(job: TicketJob) { return readiness.merge.call(this, job); }
     async refreshDependencies(inventory?: import('../intake/shared-pr-inventory').PullInventory) { return refreshDependencies.call(this, inventory); }
-    async routeExisting(key: string, pr: number) { return routeExisting.call(this, key, pr); }
+    async routeExisting(key: string, pr: number, owners?: string[], allow?: () => boolean) { return routeExisting.call(this, key, pr, owners, allow); }
     async reconcileWrongLink(key: string) { return reconcileWrongLink.call(this, key); }
     async reconcilePreparation(key: string) { return reconcilePreparation.call(this, key); }
     async reconcileReview(key: string,originalWorkId='') { return reconcileReview.call(this, key, originalWorkId); }
@@ -157,9 +161,9 @@ export class GitHubDelivery {
             await new ProjectProgress(this.store, this.execute).reconcile(job);
             const issue = await this.api(`issues/${Number(job.key.slice(3))}`);
             if (await retireUnstartedDelivery(this, job, issue)) return;
-            if (issue.pull_request || !['closeout', 'ci-recovery'].includes(job.stage) && issue.state !== 'open' || !job.existingPR && !issue.assignees?.some((a: any) => a.login === 'JFusco')) {
+            if (issue.pull_request || !['closeout', 'ci-recovery'].includes(job.stage) && issue.state !== 'open' || (!job.existingPR || !!job.admittedAssignees) && !matchingOwner(job, issue.assignees)) {
                 recordMetadataParkIssueStop(this, job, issue);
-                throw new SourceClosed('Issue is closed or no longer assigned to Joe; delivery stopped');
+                throw new SourceClosed('Issue is closed or no longer assigned to its admitted owners; delivery stopped');
             }
             if (job.stage === 'implement' && job.automaticStatus) {
                 const rule = this.store.state.coordination!.pickup, board = await this.engine.github.board();
@@ -168,7 +172,7 @@ export class GitHubDelivery {
                 const status = board.items.find(i => i.repository === project.repository && i.number === issue.number)?.status;
                 // A hands-off job may continue in In progress only after its own verified move there.
                 const continuing = handsOff(this.store) && /^in progress$/i.test(status || '') && !!job.boardUpdates?.some(update => update.status === 'verified' && /^in progress$/i.test(update.target));
-                if (rule?.enabled === false || rule?.status !== job.automaticStatus || status !== job.automaticStatus && !continuing)
+                if (rule?.enabled === false || (!handsOff(this.store) || !job.admittedAssignees || !['Backlog','Ready'].includes(job.automaticStatus)) && rule?.status !== job.automaticStatus || status !== job.automaticStatus && !continuing)
                     throw new Error('Automatic pickup rule or live board lane changed before implementation');
             }
             if (harnessDelivers(this.store, job) && job.stage === 'implement') {

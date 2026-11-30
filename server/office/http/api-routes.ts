@@ -1,3 +1,6 @@
+import { assignableUsers } from '../../github/identity/assignable-users';
+import { quotaCheck } from '../../github/quota-hold';
+import { command } from '../../workers/process';
 import { currentOutbox } from '../../conversations/current-outbox';
 import { servedOutbox } from '../../conversations/served-outbox';
 import { readNotices } from '../../incidents/incident-notices';
@@ -43,6 +46,10 @@ export async function apiRoute(req: Request, url: URL, context: ServiceContext &
             ? 'Optional chat context is unavailable. Brain/CMS delivery still requires its registered authority and all current work/provider checks. Other workflows retain their existing ownership checks.'
             : 'Ellis checks session visibility; Morgan investigates a persistent inventory failure. This is separate from your login. Implementation ownership remains unverified until the inventory succeeds.';
         return json({ ...report, loadedHash: loadedRevision.hash, readiness: [...offices.entries.values()].map(entry => projectReadiness(entry, offices.projection(entry), Date.now(), offices.sessions.forProject(entry.store))), dailyCTO: offices.control.summaries()[0] || null, services: [...report.services, ...inventory.sources.map((source, index) => ({ id: `sessions:${index}`, name: source.name, status: source.ok && inventory.fresh ? 'connected' : 'unknown', detail: source.detail, checkedAt: inventory.observedAt || '', checkedLabel: 'Last session inventory read', expiresAt: inventory.observedAt ? new Date(Date.parse(inventory.observedAt) + 150000).toISOString() : undefined, nextStep: sessionNextStep }))], it: diagnosticSnapshot(store) });
+    }
+    if (url.pathname === '/api/assignable-users') {
+        if (req.method !== 'GET') return json({ error: 'GET required' }, 405);
+        return json(await assignableUsers(store, coordinator?.execute ?? command, quotaCheck(store.project, engine.quota)));
     }
     if (url.pathname === '/api/projects')
         return json({ projects: offices.summaries() });

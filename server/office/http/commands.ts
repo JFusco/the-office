@@ -26,6 +26,8 @@ import { recoverCTOInput } from '../../conversations/recover-cto-input';
 import { DATA } from '../config';
 import { assertHarnessMayMerge } from '../../delivery/readiness/merge-ceiling';
 import { appTrialComment } from '../../github/identity/app-trial/trial-comment';
+import { saveHumanAssignee } from '../../github/identity/assignable-users';
+import { quotaCheck } from '../../github/quota-hold';
 import { command } from '../../workers/process';
 
 /** POST /api/commands: operator and harness commands for one project. */
@@ -39,7 +41,7 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
         const body = await req.text();
         if (body.length > 4096)
             return json({ error: 'Command is too large' }, 413);
-        const { action, key, scheduled, authorization, pickup, notifications, time, merges, replacementProject, replacementId, messageId, checkpointId, head, timeClassification, timeScope, discovery, closeoutSupervisionProof, lessonId, knowledge, channel, slackSupersession, lessonPromotion, prMetadataRecovery, historyRetirement, implementationContinuation, qaPlanRetry, qaHandoff, appTrial } = JSON.parse(body);
+        const { action, key, scheduled, authorization, pickup, assignee, notifications, time, merges, replacementProject, replacementId, messageId, checkpointId, head, timeClassification, timeScope, discovery, closeoutSupervisionProof, lessonId, knowledge, channel, slackSupersession, lessonPromotion, prMetadataRecovery, historyRetirement, implementationContinuation, qaPlanRetry, qaHandoff, appTrial } = JSON.parse(body);
         if (key && (typeof key !== 'string' || !validTicket(store.project, key)))
             return json({ error: 'Issue key does not belong to this project' }, 400);
         switch (action) {
@@ -136,6 +138,8 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
                 mirrorOfficeKnowledge(offices.control, offices.stores().values());
                 store.emit('office-knowledge-changed', action === 'accept-office-lesson' ? 'Office-wide lesson accepted; every project now sees it.' : action === 'decline-office-lesson' ? 'Office-wide lesson proposal declined.' : 'Office-wide lesson retired.', 'knowledge');
                 break;
+            case 'configure-human-assignee':
+                return json(await saveHumanAssignee(store, coordinator?.execute ?? command, assignee, quotaCheck(store.project, engine.quota)));
             case 'configure-pickup':
                 coordinator!.configurePickup(pickup);
                 break;

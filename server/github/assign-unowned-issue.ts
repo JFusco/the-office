@@ -1,0 +1,78 @@
+import type { Store } from '../store/store';
+import type { Execute } from '../delivery/board/project-graphql';
+import { activeEffectId } from '../delivery/harness/effect';
+import { executeGitHubWrite, reconcileGitHubWrite } from './identity/write-boundary';
+import { humanDefaultAssignee } from './identity/human-default-assignee';
+import { pendingIssueAssignment, previouslyAssigned } from './pending-issue-assignment';
+import { issueAssignees } from './identity/issue-assignees';
+
+interface Assignment { assignees: string[] }
+export const assignmentIntent = (store: Store, number: number) => activeEffectId(store, `assign-unowned:${store.project.repository}:${number}`);
+
+/** One additive assignment for the canonical open issue. An uncertain write is reconciled against its original human. */
+export async function assignUnownedIssue(store: Store, execute: Execute, number: number, guard: () => void, beforeWrite?: () => Promise<void>, authorizedHuman?: string): Promise<string[]> {
+    const repository = store.project.repository, path = `repos/${repository}/issues/${number}`, url = `https://github.com/${repository}/issues/${number}`;
+    const id = assignmentIntent(store, number), prior = store.getEffect<Assignment>(id);
+    const assertCurrent = () => {
+        guard();
+        if (pendingIssueAssignment(store, number, id)) throw new Error('Another issue assignment awaits reconciliation');
+    };
+    const human = prior?.payload.assignees[0] ?? authorizedHuman ?? humanDefaultAssignee(store);
+    const read = async () => {
+        const issue = JSON.parse(await execute('gh', ['api', path], { cwd: store.project.repo, readOnly: true, timeout: 60000 }));
+        const owners = issueAssignees(issue?.assignees);
+        if (!owners || issue.number !== number || issue.html_url !== url || issue.pull_request || issue.state !== 'open')
+            throw new Error('Open issue assignment could not be verified');
+        return { owners, empty: issue.assignees.length === 0 };
+    };
+    const hasHuman = (owners: string[]) => owners.some(login => login.toLowerCase() === human.toLowerCase());
+    assertCurrent();
+    const current = await read();
+    assertCurrent();
+    if (prior?.dispatchedAt) {
+        if (prior.status !== 'verified' && !await reconcileGitHubWrite(store, id, async () => {
+            const { owners } = await read();
+            return { verified: hasHuman(owners), receipt: { assignees: owners } };
+        })) throw new Error('Earlier issue assignment is awaiting read-back');
+        const { owners } = await read();
+        guard();
+        if (!owners.length) throw new Error('The previously assigned issue has no human owner');
+        return owners;
+    }
+    if (current.owners.length) {
+        if (store.getEffect(id)?.status === 'prepared') {
+            store.updateEffect(id, 'prepared', intent => {
+                intent.status = 'rejected';
+                intent.error = 'A human assigned this issue before the Office dispatched its assignment';
+            });
+        }
+        if (pendingIssueAssignment(store, number)) throw new Error('An issue assignment awaits read-back');
+        return current.owners;
+    }
+    if (previouslyAssigned(store, number)) throw new Error('The previously assigned issue has no human owner');
+    if (!current.empty) throw new Error('Issue has an existing non-human assignee');
+    await executeGitHubWrite(store, {
+        id, work: { projectId: store.project.id, kind: 'issue', id: String(number) }, attemptId: id, operation: 'github-issue-assign', target: url, authorization: 'office-harness',
+        payload: { assignees: [human] }, expectedState: { assignees: [] },
+        preflight: async () => {
+            await beforeWrite?.();
+            if (!(await read()).empty || (authorizedHuman ?? humanDefaultAssignee(store)) !== human) throw new Error('Issue assignment changed before dispatch');
+            assertCurrent();
+        },
+        claim: () => {
+            try { assertCurrent(); }
+            catch (error) { return String(error); }
+            if ((authorizedHuman ?? humanDefaultAssignee(store)) !== human) return 'Default assignee changed before dispatch';
+        },
+        dispatch: async payload => {
+            await execute('gh', ['api', path + '/assignees', '--method', 'POST', '--input', '-'],
+                { cwd: store.project.repo, input: JSON.stringify(payload), timeout: 60000 });
+            return { assignees: [human] };
+        },
+        verify: async () => hasHuman((await read()).owners),
+    });
+    const { owners } = await read();
+    guard();
+    if (!hasHuman(owners)) throw new Error('Issue assignment changed before admission');
+    return owners;
+}

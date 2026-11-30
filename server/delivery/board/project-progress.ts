@@ -1,3 +1,4 @@
+import { initialBacklog } from './initial-backlog';
 import { assertDeliveryMayMutate } from '../harness/guards';
 import { laneWrite, moveCardOnce } from './lane-effect';
 import { NOT_AT_TARGET } from '../attempts/draft-retry';
@@ -48,7 +49,7 @@ export class ProjectProgress {
   const written=laneWrite(this.store,job,operation,item.id);
   if(current!==update.option&&written==='verified')
    throw new Error(`Issue card left ${update.target} after this operation's verified move; the harness will not move it again`);
-  if(!['ready','in progress','in review'].includes(currentLane||''))throw new Error('Current board lane is deferred, done or unclassified; preserve the human lane before review');
+  if(!['ready','in progress','in review'].includes(currentLane||'') && !(currentLane==='backlog' && initialBacklog(this.store.project.id, job)))throw new Error('Current board lane is deferred, done or unclassified; preserve the human lane before review');
   guard();
   // The issue card's move is one harness Effect bound to this stage, head and lane: one dispatch, read back, never resent.
   // A write sent earlier under the same operation is reconciled by reading, even when the card already shows the lane.

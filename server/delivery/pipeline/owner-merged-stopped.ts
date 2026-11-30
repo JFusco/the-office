@@ -1,3 +1,4 @@
+import { matchingOwner } from '../intake/admitted-assignees';
 import { isDeepStrictEqual } from 'node:util';
 import { workKey, type EffectIntent, type TicketJob } from '../../../src/shared';
 import { notOwned } from '../candidate/remove-candidate';
@@ -84,7 +85,7 @@ function closeableIssue(delivery: GitHubDelivery, job: TicketJob, issue: any): b
     return issue.number === number && issue.html_url === `https://github.com/${delivery.store.project.repository}/issues/${number}` && !issue.pull_request &&
         (issue.state === 'open' || issue.state === 'closed' && issue.state_reason === 'completed') &&
         // The same source gate `GitHubDelivery.step` applies before closeout.
-        (!!job.existingPR || !!issue.assignees?.some((assignee: any) => assignee.login === 'JFusco'));
+        (!!job.existingPR && !job.admittedAssignees || !!matchingOwner(job, issue.assignees));
 }
 
 async function settle(delivery: GitHubDelivery, job: TicketJob, stores: () => DependencyStores): Promise<void> {

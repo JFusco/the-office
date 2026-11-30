@@ -75,11 +75,12 @@ function setup({ status = 'completed', retrieval = false, wrongAssignee = false,
             expect(args).toEqual(['pr', 'view', '12', '--repo', project.repository, '--json', 'closingIssuesReferences']);
             return JSON.stringify({ closingIssuesReferences });
         }
-        if (args[1] === `repos/${project.repository}/issues/7`) {
-            if (args[3] === 'PATCH') {
+        if (args[1] === `repos/${project.repository}/issues/7` || args[1] === `repos/${project.repository}/issues/7/assignees`) {
+            if (args[1].endsWith('/assignees')) {
+                expect(args[3]).toBe('POST');
                 provider.writes.push('assign');
                 const { assignees } = JSON.parse(options!.input as string);
-                issue.assignees = wrongAssignee ? [] : assignees.map((login: string) => ({ login }));
+                if (!wrongAssignee) issue.assignees.push(...assignees.filter((login: string) => !issue.assignees.some(a => a.login === login)).map((login: string) => ({ login })));
             }
             return JSON.stringify(issue);
         }

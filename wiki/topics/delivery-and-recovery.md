@@ -23,3 +23,5 @@ A completed and verified PR metadata repair can be followed by a new handoff on 
 - [Office process](../../docs/office-process.md)
 - [Wiki sync adoption](../../docs/wiki-sync-adoption.md)
 - [Initial hands-off delivery](https://github.com/JFusco/the-office/pull/1), [Brain hands-off rollout](https://github.com/JFusco/the-office/pull/19), [harness simplification](https://github.com/JFusco/the-office/pull/212), and [harness-owned intake](https://github.com/JFusco/the-office/pull/335)
+
+[Hands-off issue pickup](../journal/2026-11-29-human-assignee-and-pickup.md) retains the verified human assignees on each delivery. An open issue in Ready or Backlog can enter when admission permits it and its ownership is verified. Changing the project default applies to new assignments.

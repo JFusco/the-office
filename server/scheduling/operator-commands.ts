@@ -13,7 +13,7 @@ export function requestWork(this: Coordinator, key: string, binding?: FeatureBin
         if (binding) intakeDisposition(this.store, key, binding);
         if (this.store.state.paused || this.store.state.draining) throw new Error('Resume the project first');
         const issue = this.state.listener.assigned.find(i => i.key === key);
-        if (!issue) throw new Error('Ticket must be open and assigned to Joe in the latest feed');
+        if (!issue || issue.observationOnly || !issue.assignee) throw new Error('Ticket must have a current human assignment before manual Start');
         const existing = this.state.listener.reviews.slice().reverse().find(r => r.key === key);
         if (existing && ['blocked', 'interrupted'].includes(existing.status)) throw new Error('Read back the blocked or interrupted review before starting work');
         if (this.state.jobs?.some(j => j.key === key && j.status !== 'cancelled')) throw new Error('Delivery already exists; read back its current state');

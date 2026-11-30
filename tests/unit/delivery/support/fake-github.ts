@@ -181,6 +181,12 @@ export function fakeGitHub(issueNumber = 5, options: { onDisk?: boolean } = {}) 
             if (path.includes('/comments') && args.includes('-f')) { const comment = { id: 900 + state.comments.length, html_url: `${issueUrl}#issuecomment-${900 + state.comments.length}`, user: { login: 'JFusco' }, body: args[args.indexOf('-f') + 1].slice(5) }; state.comments.push(comment); return JSON.stringify(comment); }
             if (path.includes('issues/comments/')) return JSON.stringify(state.comments.find(c => path.endsWith(`/${c.id}`)));
             if (path.includes(`/issues/${issueNumber}/comments`)) return JSON.stringify([state.comments]);
+            if (path.endsWith(`/issues/${issueNumber}/assignees`) && args.includes('POST')) {
+                const { assignees } = JSON.parse(options.input || '{}') as { assignees: string[] };
+                const current = state.issue.assignees as { login: string }[];
+                current.push(...assignees.filter(login => !current.some(person => person.login === login)).map(login => ({ login })));
+                return JSON.stringify(state.issue);
+            }
             if (path.endsWith(`/issues/${issueNumber}`)) return JSON.stringify(state.issue);
             if (path.includes('/pulls?state=open&base=')) return JSON.stringify([state.prs.filter(pr => pr.state === 'open' && pr.base.ref === decodeURIComponent(path.split('base=')[1].split('&')[0]))]);
             if (path.includes('/pulls?state=open')) return JSON.stringify([state.prs.filter(pr => pr.state === 'open')]);
@@ -189,7 +195,7 @@ export function fakeGitHub(issueNumber = 5, options: { onDisk?: boolean } = {}) 
             if (commits) return JSON.stringify([(state.prCommits[Number(commits[1])] || []).map((login, i) => typeof login !== 'string' ? login : ({ sha: `${i}`.padStart(40, 'c'), author: { login }, committer: { login: login === 'dependabot[bot]' ? 'web-flow' : login }, commit: { verification: { verified: login === 'dependabot[bot]' } } }))]);
             if (path.endsWith('/issues') && args.includes('POST')) {
                 const field = (name: string) => args.find((arg, i) => args[i - 1] === '-f' && arg.startsWith(`${name}=`))!.slice(name.length + 1);
-                Object.assign(state.issue, { title: field('title'), body: field('body'), node_id: `issue-node-${issueNumber}`, user: { login: 'JFusco' }, assignees: [{ login: 'JFusco' }] });
+                Object.assign(state.issue, { title: field('title'), body: field('body'), node_id: `issue-node-${issueNumber}`, user: { login: 'JFusco' }, assignees: args.filter(arg => arg.startsWith('assignees[]=')).map(arg => ({ login: arg.slice('assignees[]='.length) })) });
                 return JSON.stringify(state.issue);
             }
             if (path.includes('/issues?state=all')) return JSON.stringify([state.issue.body ? [state.issue] : []]);
@@ -214,6 +220,11 @@ export function fakeGitHub(issueNumber = 5, options: { onDisk?: boolean } = {}) 
         throw new Error(`Unexpected synthetic command: ${line}`);
     };
     function graphql({ query, variables }: { query: string; variables: any }) {
+        if (query.includes('OfficePickupClosingIssues')) {
+            const pr = state.prs.find(p => p.number === variables.pr);
+            return { data: { repository: { nameWithOwner: REPOSITORY, pullRequest: pr && { number: pr.number, url: pr.html_url,
+                closingIssuesReferences: { nodes: prJson(pr).closingIssuesReferences, pageInfo: { hasNextPage: false } } } } } };
+        }
         if (query.includes('mergeStateStatus')) { const pr = state.prs.find(p => p.number === variables.number); return { data: { repository: { pullRequest: pr && { headRefOid: pr.head.sha, baseRefName: pr.base.ref, mergeStateStatus: pr.mergeStateStatus ?? 'CLEAN', reviewDecision: null, reviewThreads: { nodes: pr.threads ?? [], pageInfo: { hasNextPage: false } } } } } }; }
         if (query.startsWith('mutation')) state.mutations.push({ method: 'GRAPHQL', target: 'project', args: [JSON.stringify(variables)] });
         // The description-history query also reads each edit's editor; the relink query is the one with a top-level editor.

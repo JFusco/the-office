@@ -1,6 +1,7 @@
 import type { EffectIntent } from '../../../src/shared';
 import type { EffectWriter, WriteBinding, WriteQualification } from '../../../src/contracts/write-identity';
 import { Effects, type EffectOperation } from '../../store/effects';
+import { overlappingAssignment } from '../pending-issue-assignment';
 import type { Store } from '../../store/store';
 import type { GitHubAppConfig } from './app-config';
 import { appCredential, operatorRollbackCredential, type WriteCredential } from './child-credentials';
@@ -164,7 +165,7 @@ export async function executeGitHubWrite<T, R>(store: Store, operation: EffectOp
                 if (!operatorChecked) return 'The writer was refused at dispatch: the operator was not verified for the committed rollback';
             }
             // The caller's own synchronous claim check, only after the writer checks above admit the writer.
-            return operation.claim?.(intent);
+            return overlappingAssignment(store, intent) ?? operation.claim?.(intent);
         },
         dispatch: payload => scoped(() => operation.dispatch(payload)),
         verify: (receipt, payload) => scoped(() => operation.verify(receipt, payload)),

@@ -67,6 +67,23 @@ flowchart TD
 
 Morgan first checks the configured project, assignee, intake status, supported
 issue type, existing feature/delivery/PR ownership, holds and prerequisites.
+On a hands-off GitHub project with automatic pickup enabled, Morgan considers
+open issues on the configured board in Ready first, then Backlog. The harness
+keeps existing human assignees. For an eligible unassigned issue, it adds the
+project's default human through an Effect and verifies the assignment on GitHub
+before creating a delivery. An uncertain write waits for read-back. Holds,
+structured prerequisites, existing owners and deliberate stops still apply.
+A return to Backlog after delivery began keeps the issue out of automatic pickup.
+A natively linked PR can settle the owners of an existing delivery once.
+Jobs keep their admitted owners across setting changes.
+
+Other GitHub projects use their selected human and pickup lane. Disabled pickup
+reports assignments and starts no new work. Settings reads the repository's
+assignable users when Default assignee opens and again on save. The initial
+human is `JFusco`. The credential bound to the Effect identifies its writer.
+Merge notifications use the issue's current assignees. Jira keeps its configured
+account and manual intake.
+
 An issue is not admitted merely because it appears in a chat or search result.
 Existing PRs are reconciled before any development is created. Exact bot identity
 and content qualification allow routine Dependabot, Renovate and canonical wiki

@@ -51,6 +51,10 @@ export interface OfficeProject {
     autoAdopt?: ('dependabot' | 'pin-courier' | 'wiki-sync')[];
 }
 export interface AssignedIssue {
+    /** GitHub owners observed together in the complete issue read. */
+    assignees?: string[];
+    /** Visible only to keep an existing delivery under its admitted human after a setting change. */
+    observationOnly?: boolean;
     key: string;
     summary: string;
     url: string;
@@ -201,6 +205,9 @@ export interface ImplementationContinuation {
     maxRounds: 3;
 }
 export interface TicketJob {
+    /** Human GitHub owners at intake. Historical jobs retain the original pickup account. */
+    admittedAssignees?: string[];
+    backlogRetired?: boolean;
     stoppedCard?: import('./contracts/stopped-card').StoppedCard;
     /** Last recorded stop; meaningful only while the job is blocked, interrupted or watching. */
     stop?: import('./contracts/work').StopReason;
@@ -251,6 +258,7 @@ export interface TicketJob {
     };
     ciFollowupKey?: string;
     ciRecoveryAttemptAt?: string;
+    ciRecoveryAssignee?: string;
     ciRecoveryNoWriteProof?: { attemptAt: string; originalWorkerId: string; readerWorkerId: string; evidencePath: string; sha256: string };
     mergeScannerRetry?: { runId: number; attempt: number; head: string; evidencePath: string };
     repairReason?: 'conflicts' | 'ci' | 'source';
@@ -462,6 +470,7 @@ export interface SupersededWikiClose {
 /** A Dependabot alert the harness turned into an issue because no pull request came for it. */
 export interface DependabotAlertIssue { id: string; alert: number; package: string; issue: number; status: 'tracking' | 'tracked' | 'resolved' | 'blocked'; detail: string; at: string }
 export interface Coordination {
+    humanDefaultAssignee?: string;
     /** Stopped work a harness repair in progress covers, by work kind and ID (see RepairWait). Absent when there is none. */
     repairWaits?: Record<string, import('./contracts/work').RepairWait>;
     adoptions?: DependabotAdoption[];

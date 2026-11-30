@@ -16,7 +16,7 @@ export interface FeaturePublisher {
     preflight(item: FeatureManifestItem, operation: FeatureOperation, key: string): Promise<void>;
     dispatch(item: FeatureManifestItem, operation: FeatureOperation, key: string, marker: string): Promise<PublicationReceipt>;
     readBack(intent: Readonly<EffectIntent>): Promise<{ verified: boolean; receipt: PublicationReceipt }>;
-    verify(receipt: PublicationReceipt, operation: FeatureOperation): Promise<boolean>;
+    verify(receipt: PublicationReceipt, operation: FeatureOperation, intent?: Readonly<EffectIntent>): Promise<boolean>;
 }
 /** Stable item create IDs survive reorder and reapproval. Existing intent metadata is immutable. */
 export async function publishFeature(store: Store, feature: Feature, provider: FeaturePublisher) {
@@ -63,13 +63,13 @@ export async function publishFeature(store: Store, feature: Feature, provider: F
             if (existing && ['dispatching', 'uncertain'].includes(existing.status)) {
                 if (!await reconcileGitHubWrite(store, effectId, intent => provider.readBack(intent))) throw new EffectUncertainError(effectId, 'Ticket publication remains uncertain; no resend');
             }
-            const saved = store.getEffect(effectId);
+            const saved = store.getEffect<{ additiveOwners?: boolean }>(effectId);
             if (saved?.status === 'verified') {
                 reserveIdentity(store, featureId, item.id, saved.receipt as PublicationReceipt);
                 continue;
             }
             if (saved && saved.authorization !== approval.digest) throw new Error('Prior undispatched operation needs a reviewed replacement; its authorization cannot be changed');
-            const operationName = 'feature-' + operation.kind, payload = { item, operation, key: mappedItem(item.id).key, marker };
+            const operationName = 'feature-' + operation.kind, payload = { item, operation, key: mappedItem(item.id).key, marker, ...(store.project.provider === 'github' && (!saved || saved.payload.additiveOwners) ? { additiveOwners: true } : {}) };
             // The writer is selected and its credential acquired before the create fence is recorded.
             const selected = await selectGitHubWriter(store, { id: effectId, operation: operationName, target: store.project.repository, payload });
             store.transaction(() => {
@@ -95,7 +95,7 @@ export async function publishFeature(store: Store, feature: Feature, provider: F
                 },
                 dispatch: () => { dispatchAllowed(); return provider.dispatch(item, operation, key, marker); },
                 verify: async receipt => {
-                    if (!await provider.verify(receipt, operation)) return false;
+                    if (!await provider.verify(receipt, operation, store.getEffect(effectId) ?? undefined)) return false;
                     reserveIdentity(store, featureId, item.id, receipt); return true;
                 },
             }, {}, selected); } catch (error) {
