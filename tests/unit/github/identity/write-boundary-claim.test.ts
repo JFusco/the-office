@@ -6,6 +6,22 @@ import { appConfig, closeId, issueUrl, JOB, routeFixture, type RouteFixture } fr
 let f: RouteFixture;
 afterEach(() => f?.cleanup());
 
+test.each(['feature-assign','github-issue-assign'] as const)('a competing %s that appears in preflight prevents the other assignment from sending', async competing => {
+    f = routeFixture();
+    const other = competing === 'feature-assign' ? 'github-issue-assign' : 'feature-assign';
+    const target = (operation: string) => operation === 'feature-assign' ? f.store.project.repository : issueUrl(5);
+    const payload = (operation: string) => operation === 'feature-assign' ? { key: 'GH-5', operation: { kind: 'assign', payload: { assignees: ['bob'] } } } : { assignees: ['alice'] };
+    const work = { projectId: f.store.project.id, kind: 'issue' as const, id: '5' };
+    let writes = 0;
+    await expect(executeGitHubWrite(f.store, { id: 'current', operation: other, work, attemptId: 'one', target: target(other),
+        authorization: 'fixture', payload: payload(other), expectedState: {}, preflight: async () => {
+            f.store.putEffect({ id: 'previous', operation: competing, work, attemptId: 'older', target: target(competing), authorization: 'fixture',
+                payload: payload(competing), expectedState: {}, status: 'uncertain', dispatchedAt: 'sent', createdAt: '', verifiedAt: '', receipt: null, error: '', elapsedMs: null });
+        }, dispatch: async () => { writes++; return {}; }, verify: async () => true })).rejects.toThrow('awaits read-back');
+    expect(writes).toBe(0);
+    expect(f.store.getEffect('current')).toMatchObject({ status: 'rejected', dispatchedAt: '' });
+});
+
 /** One issue close through the boundary, with a caller claim and a preflight hook; counts dispatches and claim calls. */
 function close(issue: number, claim: () => string | undefined, preflight: () => void = () => {}) {
     const calls = { dispatched: 0, claimed: 0 };

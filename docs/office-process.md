@@ -67,6 +67,35 @@ flowchart TD
 
 Morgan first checks the configured project, assignee, intake status, supported
 issue type, existing feature/delivery/PR ownership, holds and prerequisites.
+On a hands-off GitHub project with automatic pickup enabled, Morgan considers
+open issues on the configured board in Ready first, then Backlog. The harness
+keeps existing human assignees. For an eligible unassigned issue, it adds the
+project's default human through an Effect and verifies the assignment on GitHub
+before creating a delivery. An uncertain write waits for read-back. Holds,
+structured prerequisites, existing owners and deliberate stops still apply.
+A return to Backlog after delivery began keeps the issue out of automatic pickup.
+A natively linked PR can settle the owners of an existing delivery once.
+Jobs keep their admitted owners across setting changes. A recovered draft verifies
+those owners again before its next board write and before completing the recovery.
+
+Automatic intake waits while a CMS proposal, Brain native run or Brain blocker
+follow-up can still own the card. A writer that can create an issue first needs
+to identify it. A verified CMS proposal then reserves its own issue until draft
+handoff. New Office CMS proposals and Brain blocker follow-ups pin the human at
+worker dispatch. The harness verifies the returned issue, keeps existing owners
+and assigns an unowned issue through the shared assignment Effect. Saved proposals
+from before this contract grant no new assignment. If a Brain repair assignment
+loses its response, the next eligible poll verifies the original dispatch and
+original pickup lane before handing off the issue. Neither writer runs again. Brain's separately authorized
+native nightly retains its own repository-specific issue policy.
+
+Other GitHub projects use their selected human and pickup lane. Disabled pickup
+reports assignments and starts no new work. Settings reads the repository's
+assignable users when Default assignee opens and again on save. The initial
+human is `JFusco`. The credential bound to the Effect identifies its writer.
+Merge notifications use the issue's current assignees. Jira keeps its configured
+account and manual intake.
+
 An issue is not admitted merely because it appears in a chat or search result.
 Existing PRs are reconciled before any development is created. Exact bot identity
 and content qualification allow routine Dependabot, Renovate and canonical wiki
@@ -812,7 +841,7 @@ written. Immediately before the one body-only PATCH the guard reads the edit his
 revision stops the write even when the text was restored. GitHub's PR update has no comparison against
 the previous body, so a person's edit after that last read can still race the write. An intent already
 dispatched is only read back. A fresh Lead readiness review of the same head must then verify
-`pr-metadata`. A job admitted from an existing PR needs no assignee on its issue here, as in delivery.
+`pr-metadata`. A historical job admitted from an existing PR without a saved owner list keeps its original exemption. New jobs follow the owners they recorded at admission.
 A refused or unprovable attribution is the ordinary human edit below; changes during the reads make the
 decision ineligible.
 
@@ -833,7 +862,7 @@ without hidden comments, markup, credentials or live mentions.
 It parks only while the decision holds: the saved review step and result, the human inputs that review
 read, and the same open, unmerged pull request with the head, branch, title and body it read. It parks
 only when a card can resume it (`server/delivery/parking/card-resume-route.ts`): the open issue assigned
-to the account the assignment poll reads, pickup turned on with a Ready, In progress or In review lane,
+to at least one of the people recorded at admission, pickup turned on with a Ready, In progress or In review lane,
 one lane by the pickup name, one Block lane, one In review lane and one issue card. When a route is
 missing at the start, nothing is written and the job stops with the edit and `review-pr`, naming first
 anything a fresh review also needs, such as the issue card or a single In review lane.

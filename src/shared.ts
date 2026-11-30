@@ -51,6 +51,10 @@ export interface OfficeProject {
     autoAdopt?: ('dependabot' | 'pin-courier' | 'wiki-sync')[];
 }
 export interface AssignedIssue {
+    /** GitHub owners observed together in the complete issue read. */
+    assignees?: string[];
+    /** Visible only to keep an existing delivery under its admitted human after a setting change. */
+    observationOnly?: boolean;
     key: string;
     summary: string;
     url: string;
@@ -203,6 +207,9 @@ export interface ImplementationContinuation {
     maxRounds: 3;
 }
 export interface TicketJob {
+    /** Human GitHub owners at intake. Historical jobs retain the original pickup account. */
+    admittedAssignees?: string[];
+    backlogRetired?: boolean;
     staleDraftRefresh?: import('./contracts/stale-draft').StaleDraftRefresh;
     unsentDraftRecovery?: import('./contracts/unsent-draft').UnsentDraftRecovery;
     stoppedCard?: import('./contracts/stopped-card').StoppedCard;
@@ -255,6 +262,7 @@ export interface TicketJob {
     };
     ciFollowupKey?: string;
     ciRecoveryAttemptAt?: string;
+    ciRecoveryAssignee?: string;
     ciRecoveryNoWriteProof?: { attemptAt: string; originalWorkerId: string; readerWorkerId: string; evidencePath: string; sha256: string };
     mergeScannerRetry?: { runId: number; attempt: number; head: string; evidencePath: string };
     repairReason?: 'conflicts' | 'ci' | 'source';
@@ -466,6 +474,7 @@ export interface SupersededWikiClose {
 /** A Dependabot alert the harness turned into an issue because no pull request came for it. */
 export interface DependabotAlertIssue { id: string; alert: number; package: string; issue: number; status: 'tracking' | 'tracked' | 'resolved' | 'blocked'; detail: string; at: string }
 export interface Coordination {
+    humanDefaultAssignee?: string;
     /** Stopped work a harness repair in progress covers, by work kind and ID (see RepairWait). Absent when there is none. */
     repairWaits?: Record<string, import('./contracts/work').RepairWait>;
     adoptions?: DependabotAdoption[];
@@ -613,7 +622,12 @@ export interface MaintenanceRun {
     candidateStage?: string;
     reconciliation?: ReconciliationRequest;
     timing?: QueueTiming[];
+    /** Proposal step index and assignment authorized before that worker first runs. */
+    proposalAssignments?: { step: number; human: string; sourceIssue: number; verifiedIssue?: number; owners?: string[]; handedOff?: boolean }[];
     blockerFollowup?: {
+        human?: string;
+        verifiedIssue?: number;
+        assignment?: { id: string; lane: string };
         status: 'queued' | 'working' | 'completed' | 'blocked' | 'interrupted';
         detail: string;
         issue?: number;

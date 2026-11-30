@@ -2,7 +2,9 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { centralCompanionHandoff, centralCompanionIssue } from '../../../../../server/delivery/intake/dependency-bots/companion-issue';
 import { ensureTrackingIssue, findTrackingIssue } from '../../../../../server/delivery/intake/dependabot/tracking-issue';
 
-afterEach(() => vi.unstubAllEnvs());
+import { knowledgeStore } from '../../../knowledge/knowledge-fixture';
+const cleanups: (() => void)[] = [];
+afterEach(() => { vi.unstubAllEnvs(); cleanups.splice(0).forEach(close => close()); });
 const repo = 'JFusco/brain';
 const issue = () => ({ number: 81, node_id: 'issue-node', html_url: `https://github.com/${repo}/issues/81`, state: 'open',
     user: { login: 'pin-courier[bot]', id: 351979519 },
@@ -30,7 +32,8 @@ function fixture(rows: any[]) {
         if (args.includes('POST') || args.includes('PATCH')) throw new Error('Unexpected mutation');
         return JSON.stringify(args[1].includes('?') ? [rows] : rows[0]);
     });
-    const store = { project: { repository: repo, repo: '/tmp/unused' } } as any;
+    const { store, close } = knowledgeStore('brain');
+    cleanups.push(close);
     return { execute, store };
 }
 

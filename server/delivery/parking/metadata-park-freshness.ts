@@ -84,7 +84,7 @@ export async function assertParkRoute(delivery: GitHubDelivery, job: TicketJob, 
         : live.pickup.name !== recorded.pickup.name || live.pickup.option !== recorded.pickup.option ? `the pickup lane, which was ${recorded.pickup.name},`
         : live.block.id !== recorded.block.id ? `the ${recorded.block.name} lane` : live.review.id !== recorded.review.id ? `the ${recorded.review.name} lane`
         : live.issue !== recorded.issue ? 'the issue card' : recorded.prs.some(item => !live.prs.includes(item)) ? "the pull request's card"
-        : live.assignee !== recorded.assignee ? 'the assignment' : '';
+        : !job.admittedAssignees && live.assignee !== recorded.assignee ? 'the assignment' : '';
     if (changed) throw new ParkNeedsRestore(`${changed} changed after the park was recorded`);
     return live;
 }

@@ -45,6 +45,7 @@ function setup() {
         if (args[0] === 'pr')
             return JSON.stringify({ closingIssuesReferences: linked ? [{ url }] : [] });
         const path = args[1];
+        if (path === 'graphql' && options?.input?.includes('OfficePickupClosingIssues')) return JSON.stringify({ data: { repository: { nameWithOwner: store.project.repository, pullRequest: { number: pr.number, url: pr.html_url, closingIssuesReferences: { nodes: linked ? [{ number: 999, url }] : [], pageInfo: { hasNextPage: false } } } } } });
         if (path === 'user') return JSON.stringify({ login: 'JFusco' });
         if (path.endsWith('/issues/999'))
             return JSON.stringify({ number: 999, html_url: url, updated_at: '2026-10-28T12:00:00Z', state: issueState, assignees: [{ login: 'JFusco' }] });
@@ -328,17 +329,19 @@ test('PR discovery routes published work without repeating ownership or implemen
     const a = setup();
     a.delivery.jobs.splice(0);
     a.store.state.github = { prs: [{ number: 700, state: 'open' }] } as any;
-    a.store.state.coordination!.listener.reviews = [{ id: 'r', key: 'GH-999', status: 'queued' }] as any;
-    await a.delivery.discover([{ key: 'GH-999', url }] as any);
+    a.store.state.coordination!.enabled = true;
+    a.store.state.coordination!.listener.reviews = [];
+    await a.delivery.discover([{ key: 'GH-999', url, assignees: ['JFusco'], assignee: 'JFusco', pickupStatus: 'Ready' }] as any);
     expect(a.delivery.jobs).toHaveLength(1);
     expect(a.delivery.jobs[0]).toMatchObject({ stage: 'prepare-pr', pr: 700, status: 'queued' });
-    expect(a.store.state.coordination!.listener.reviews[0].status).toBe('owned');
+    expect(a.delivery.jobs[0].admittedAssignees).toEqual(['JFusco']);
     a.delivery.jobs[0].stage = 'lead-pr';
     a.delivery.jobs[0].status = 'blocked';
     a.delivery.jobs[0].detail = 'Error: PR repository or target does not match this project';
-    await a.delivery.discover([{ key: 'GH-999', url }] as any);
+    a.store.state.coordination!.pickup!.enabled = false;
+    await a.delivery.discover([{ key: 'GH-999', url, assignees: ['JFusco'], assignee: 'JFusco', pickupStatus: 'Ready' }] as any);
     expect(a.delivery.jobs).toHaveLength(1);
-    expect(a.delivery.jobs[0].status).toBe('queued');
+    expect(a.delivery.jobs[0].status).toBe('blocked');
 });
 test('failed checks and unresolved threads prevent the Office merge mutation', async () => {
     for (const reason of ['checks', 'threads']) {

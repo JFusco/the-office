@@ -67,6 +67,29 @@ test('tracking-issue discovery lists every author on every page and checks autho
     await expect(findTrackingIssue(f.store, duplicate.execute as never, 40)).rejects.toThrow('has 2 tracking issues');
 });
 
+test.each(['tracking','alert'] as const)('an uncertain %s create cannot be settled by another recognized Office writer', async kind => {
+    f = routeFixture();
+    f.setConfig(appConfig());
+    let sends = 0;
+    const rows: ReturnType<typeof issue>[] = [];
+    const execute = async (_: string, args: string[]) => {
+        if (args.includes('POST')) {
+            sends++;
+            rows.push(issue(22, APP.botLogin, args.find(arg => arg.startsWith('body='))!.slice(5)));
+            throw new Error('Response lost during issue creation');
+        }
+        return JSON.stringify([rows]);
+    };
+    const record = { id: 'uncertain', issue: 0 };
+    const ensure = () => kind === 'tracking' ? ensureTrackingIssue(f.store, execute, record,
+        { number: 40, title: 'fixture', url: 'https://github.com/JFusco/brain/pull/40', head: '', body: '' }, () => {})
+        : ensureAlertIssue(f.store, execute, record, { number: 9, package: 'fixture' } as never, () => {});
+    await expect(ensure()).rejects.toThrow();
+    await expect(ensure()).rejects.toThrow('unverified');
+    expect(sends).toBe(1);
+    expect(f.store.getEffect(kind === 'tracking' ? 'harness:uncertain:issue:40' : 'harness:uncertain:issue')?.status).toBe('uncertain');
+});
+
 function issueCreateHistory() {
     f = routeFixture();
     f.setConfig(appConfig());
@@ -90,7 +113,7 @@ test('alert-issue discovery checks the App assignee and keeps an uncorroborated 
     expect(await findAlertIssue(f.store, listing([issue(4, 'someone', body)]).execute as never, 9)).toBeNull();
 });
 
-test.each(['alert', 'tracking'] as const)('the %s reader corroborates the exact issue created during a rollback', async kind => {
+test.each([{ kind: 'alert', lost: false }, { kind: 'tracking', lost: false }, { kind: 'tracking', lost: true }])('the $kind reader corroborates the exact issue created during rollback (lost response $lost)', async ({ kind, lost }) => {
     issueCreateHistory();
     const rollback = { mode: 'operator', revokes: 'create-proof' } as const;
     f.setConfig(appConfig({ 'issue-create': rollback }));
@@ -100,6 +123,7 @@ test.each(['alert', 'tracking'] as const)('the %s reader corroborates the exact 
         if (args.includes('POST')) {
             writes++;
             created = issue(12, OPERATOR_LOGIN, args.find(arg => arg.startsWith('body='))!.slice(5), { created_at: '2026-11-26T12:00:00Z' });
+            if (lost) throw new Error('Response lost');
             return JSON.stringify(created);
         }
         if (args[1].endsWith('/issues/12')) return JSON.stringify(created);
@@ -110,6 +134,7 @@ test.each(['alert', 'tracking'] as const)('the %s reader corroborates the exact 
     const pr = { number: 40, title: 'Update', url: 'https://github.com/JFusco/brain/pull/40', head: '', body: '' };
     const ensure = () => kind === 'alert' ? ensureAlertIssue(f.store, execute, record, alert, () => {})
         : ensureTrackingIssue(f.store, execute, record, pr, () => {});
+    if (lost) { await expect(ensure()).rejects.toThrow(); f.reopen(); }
     expect((await ensure()).number).toBe(12);
     f.reopen();
     record.issue = 12;

@@ -1,3 +1,7 @@
+import { OPERATOR_LOGIN } from '../../github/identity/office-authors';
+import { issueAssignees } from '../../github/identity/issue-assignees';
+import { assignUnownedIssue } from '../../github/assign-unowned-issue';
+import { HISTORICAL_ASSIGNEE, humanDefaultAssignee } from '../../github/identity/human-default-assignee';
 import { CurrentChecksWait, selectCurrentChecks, checksFailed } from '../readiness/github-check-selection';
 import { conflictOnlyAssessment, readConflictRepairProof } from './conflict-repair';
 import {repeatConflictRepairAdmission} from './conflict-chain';
@@ -94,19 +98,30 @@ export async function recoverMergeCI(this: GitHubDelivery, job: TicketJob) {
     }
     const schema = z.object({ outcome: z.enum(['repair-issue', 'needs-human']), issue: z.number().int().min(0), summary: z.string(), receipts: z.array(z.object({ id: z.string(), action: z.string(), target: z.string(), verified: z.boolean(), uncertain: z.boolean(), detail: z.string() }).strict()) }).strict();
     const priorAttempt = job.ciRecoveryAttemptAt;
+    if (!priorAttempt) job.ciRecoveryAssignee = humanDefaultAssignee(this.store);
     job.ciRecoveryAttemptAt ||= new Date().toISOString();
     this.store.save();
     const marker = `Office CI recovery ${job.id} ${job.mergeCommit}`;
-    const result = await this.engine.agents.run('pm', `Diagnose post-merge CI for ${job.prUrl} at EXACT merge commit ${job.mergeCommit}. Read current AGENTS, actual failed push run/job logs and issue acceptance. Preserve the original failure; do not rerun Actions, edit source, reopen the completed issue or claim the old run passed. This is Joe's authorized hands-off CI repair workflow. Classify source/check defects versus access, billing, environment or provider failures. For source defects, use GitHub Issue Creator at ${GITHUB_ISSUE_SKILL} to create or adopt ONE concrete scoped repair issue in ${this.store.project.repository}, assigned to JFusco, labeled with discovered repository labels, linked to the exact failed runs/merged PR/commit and acceptance checks. Include exact marker ${JSON.stringify(marker)}. Read existing matching issues/comments first to prevent duplicates. Add the verified issue's existing/new card to ${this.store.project.githubProject?.url} in its discovered Ready lane, then read back issue, assignment, body and card. Return repair-issue only after every effect is verified; the normal Office developer/reviewer/QA/merge workflow owns implementation. Do not merge, release, push or bypass protections. If the failure requires credentials, payment, new permissions or an ambiguous/out-of-scope decision, return needs-human with exact next owner and steps, issue=0. Never invent a source edit for an infrastructure failure.
+    const result = await this.engine.agents.run('pm', `Diagnose post-merge CI for ${job.prUrl} at EXACT merge commit ${job.mergeCommit}. Read current AGENTS, actual failed push run/job logs and issue acceptance. Preserve the original failure; do not rerun Actions, edit source, reopen the completed issue or claim the old run passed. This is Joe's authorized hands-off CI repair workflow. Classify source/check defects versus access, billing, environment or provider failures. For source defects, use GitHub Issue Creator at ${GITHUB_ISSUE_SKILL} to create or adopt ONE concrete scoped repair issue in ${this.store.project.repository}, with no assignees (the harness assigns the issue after verifying creation), labeled with discovered repository labels, linked to the exact failed runs/merged PR/commit and acceptance checks. Include exact marker ${JSON.stringify(marker)} on its own line. Read existing matching issues/comments first to prevent duplicates. Add the verified issue's existing/new card to ${this.store.project.githubProject?.url} in its discovered Ready lane, then read back issue, body and card. Return repair-issue only after every effect is verified; the normal Office developer/reviewer/QA/merge workflow owns implementation. Do not merge, release, push or bypass protections. If the failure requires credentials, payment, new permissions or an ambiguous/out-of-scope decision, return needs-human with exact next owner and steps, issue=0. Never invent a source edit for an infrastructure failure.
 ${priorAttempt ? 'READ-BACK ONLY: an earlier recovery attempt exists. Do not create or mutate anything. Reconcile that exact attempt from its saved session and current provider records; adopt only its uniquely verified existing repair issue. An empty search does not prove no issue was created.' : 'The persisted attempt marker precedes the only issue/card creation attempt. Every attempted write needs a verified/uncertain receipt; never retry an uncertain mutation.'}
 Save no source changes. Prior job/evidence: ${JSON.stringify(job)}.`, schema, { readOnly: !!priorAttempt, ticket: job.key, stage: 'ci-recovery', requestId: job.id, timeout: 15 * 60 * 1000 });
-    if (result.outcome !== 'repair-issue' || !result.issue || result.receipts.some(r => r.uncertain || !r.verified))
+    if (result.outcome !== 'repair-issue' || !result.issue || (!!job.ciRecoveryAssignee && !result.receipts.length) || result.receipts.some(r => r.uncertain || !r.verified))
         throw new Error(result.summary || 'CI repair requires a specific human decision or effect read-back');
     const issue = await this.api(`issues/${result.issue}`);
-    if (issue.pull_request || issue.state !== 'open' || !issue.body?.includes(marker) || !issue.assignees?.some((a: any) => a.login === 'JFusco'))
+    const body = String(issue.body || '');
+    const marked = job.ciRecoveryAssignee ? body.split(/\r?\n/).some(line => line.trim() === marker) : body.includes(marker);
+    if (issue.number !== result.issue || issue.html_url !== `https://github.com/${this.store.project.repository}/issues/${result.issue}` || issue.pull_request || issue.state !== 'open' || issue.user?.login !== OPERATOR_LOGIN || !marked || !issueAssignees(issue.assignees))
         throw new Error('CI follow-up issue identity or assignment could not be verified');
+    const guard = () => {
+        if (this.store.state.paused || this.store.state.draining || !this.jobs.includes(job) || job.ciFollowupKey) throw new Error('CI repair routing changed');
+    };
+    const owners = job.ciRecoveryAssignee
+        ? await assignUnownedIssue(this.store, this.execute, result.issue, guard, undefined, job.ciRecoveryAssignee)
+        : issueAssignees(issue.assignees)!;
+    if (!job.ciRecoveryAssignee && !owners.some(login => login.toLowerCase() === HISTORICAL_ASSIGNEE.toLowerCase()))
+        throw new Error('Historical CI repair issue no longer has its original assignment');
     job.ciFollowupKey = `GH-${result.issue}`;
-    this.enqueue(job.ciFollowupKey, 0, undefined, { kind: 'repair-followup', reference: job.id });
+    this.enqueue(job.ciFollowupKey, 0, undefined, { kind: 'repair-followup', reference: job.id }, owners);
     job.status = 'watching';
     job.detail = `Morgan routed the original merge failure to ${job.ciFollowupKey}; the normal team will repair, review, verify and deliver it. Original failed checks remain evidence.`;
     this.store.emit('merge-ci-repair-queued', job.detail, 'pm', job.key);

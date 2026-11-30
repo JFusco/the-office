@@ -1,3 +1,6 @@
+import { assignUnownedIssue, assignmentIntent } from '../../../github/assign-unowned-issue';
+import { separateCreate } from '../../../github/identity/issue-create-assignment';
+import { HISTORICAL_ASSIGNEE, humanDefaultAssignee } from '../../../github/identity/human-default-assignee';
 import { activeEffectId, harnessEffect } from '../../harness/effect';
 import { readBackOrThrow } from '../../harness/read-retry';
 import { resolveLane } from '../../board/move-lane';
@@ -5,7 +8,7 @@ import { cardStatus, projectCards, projectGraphql, setCardStatus, statusField, t
 import { readRepo, type DependabotPR } from './qualify';
 import type { Store } from '../../../store/store';
 import { centralCompanionHandoff, centralCompanionIssue } from '../dependency-bots/companion-issue';
-import { discoveredAuthor, issueCreationAuthor, OPERATOR_LOGIN } from '../../../github/identity/office-authors';
+import { discoveredAuthor, issueCreationAuthor, savedAuthor, OPERATOR_LOGIN } from '../../../github/identity/office-authors';
 
 export interface TrackingIssue { number: number; nodeId: string; url: string }
 
@@ -20,19 +23,30 @@ export const trackingIssueAuthor = (store: Store, issue: number, pr: number, bot
  * The Office's own tracking issue, each fact checked on its own: written by an accepted Office author (the historical
  * operator unless another is given), assigned to Joe, carrying the marker and, when named, on this repository.
  */
-export function ownTracking(i: any, pr: number, bot = 'dependabot', authors: readonly string[] = [OPERATOR_LOGIN], repository?: string): boolean {
-    return !i.pull_request && authors.includes(i.user?.login) && i.assignees?.some((a: any) => a.login === 'JFusco') && String(i.body || '').includes(trackingMarker(pr, bot)) &&
+export function ownTracking(i: any, pr: number, bot = 'dependabot', authors: readonly string[] = [OPERATOR_LOGIN], repository?: string, owners: readonly string[] = [HISTORICAL_ASSIGNEE]): boolean {
+    return !i.pull_request && authors.includes(i.user?.login) && i.assignees?.some((a: any) => owners.some(login => login.toLowerCase() === a.login?.toLowerCase())) && String(i.body || '').includes(trackingMarker(pr, bot)) &&
         (!repository || i.html_url === `https://github.com/${repository}/issues/${i.number}`);
 }
 
-export async function findTrackingIssue(store: Store, execute: Execute, pr: number, known = 0, bot = 'dependabot', scan = !known): Promise<TrackingIssue | null> {
+export async function findTrackingIssue(store: Store, execute: Execute, pr: number, known = 0, bot = 'dependabot', scan = !known, creating?: string): Promise<TrackingIssue | null> {
     const central = bot === 'pin-courier' && centralCompanionHandoff(store.project.repository);
     const author = known ? trackingIssueAuthor(store, known, pr, bot) : undefined;
     // Every author's issues, all pages: no single-creator filter, so a bot-written tracking issue is found too.
     const matches = (i: any) => {
         const login = i?.user?.login;
-        const marked = typeof login === 'string' && ownTracking(i, pr, bot, [login], store.project.repository);
-        const pinned = i?.number === known ? author : marked ? trackingIssueAuthor(store, i.number, pr, bot) : undefined;
+        const marker = !i.pull_request && String(i.body || '').split(/\r?\n/).some((line: string) => line.trim() === trackingMarker(pr, bot)) &&
+            i.html_url === `https://github.com/${store.project.repository}/issues/${i.number}`;
+        if (!marker) return central && centralCompanionIssue(i, store.project.repository, pr);
+        const attempted = creating && store.getEffect(creating);
+        if (attempted && attempted.dispatchedAt && savedAuthor(attempted) !== login) return false;
+        const separated = separateCreate(store, i, issueTarget(store, pr, bot), creating);
+        const original = store.getEffect<{ assignees: string[] }>(assignmentIntent(store, i.number));
+        const recorded = store.state.coordination?.jobs?.find(job => job.key === `GH-${i.number}` && job.pr === pr && job.status !== 'cancelled')?.admittedAssignees;
+        const owners = recorded ?? (original?.status === 'verified' ? original.payload.assignees : [HISTORICAL_ASSIGNEE]);
+        const marked = typeof login === 'string' && (separated && !!creating || ownTracking(i, pr, bot, [login], store.project.repository, owners));
+        if (creating && !marked && discoveredAuthor(store, 'github-issue-create', login, i.created_at) !== 'foreign')
+            throw new Error(`Tracking issue #${i.number} is assigned elsewhere or awaits reconciliation`);
+        const pinned = attempted && attempted.dispatchedAt ? savedAuthor(attempted) : i?.number === known ? author : marked ? trackingIssueAuthor(store, i.number, pr, bot) : undefined;
         if (pinned !== undefined) return marked && login === pinned;
         if (marked) {
             const standing = discoveredAuthor(store, 'github-issue-create', login, i.created_at);
@@ -71,32 +85,46 @@ export function trackingIssueBody(pr: DependabotPR): string {
 export async function ensureTrackingIssue(store: Store, execute: Execute, record: { id: string; issue: number }, pr: DependabotPR, guard: () => void | Promise<void>): Promise<TrackingIssue> {
     const central = pr.bot === 'pin-courier' && centralCompanionHandoff(store.project.repository);
     const effectId = central ? undefined : activeEffectId(store, `harness:${record.id}:issue:${pr.number}`);
-    const prior = effectId ? store.getEffect(effectId) : undefined;
+    const prior = effectId ? store.getEffect<{ pr: number; assignAfterCreate?: boolean; assignee?: string }>(effectId) : undefined;
+    const payload = prior?.payload ?? { pr: pr.number, assignAfterCreate: true, assignee: humanDefaultAssignee(store) };
+    const assign = async (issue: TrackingIssue) => {
+        if (effectId && store.getEffect<{ assignAfterCreate?: boolean }>(effectId)?.payload.assignAfterCreate) {
+            await guard();
+            await assignUnownedIssue(store, execute, issue.number, () => {
+                if (store.state.paused || store.state.draining) throw new Error('Office paused before tracking issue assignment');
+            }, async () => { await guard(); }, payload.assignee);
+        }
+        return issue;
+    };
     const known = record.issue || (prior?.status === 'verified' ? (prior.receipt as TrackingIssue | null)?.number : undefined);
     if (known || !prior?.dispatchedAt) {
-        const existing = await findTrackingIssue(store, execute, pr.number, known, pr.bot);
-        if (existing) return existing;
+        const existing = await findTrackingIssue(store, execute, pr.number, known, pr.bot, !known, effectId);
+        if (existing) {
+            try { return await assign(existing); }
+            catch (error) { throw new Error(`Known tracking issue #${existing.number} awaits verified ownership: ${String(error)}`); }
+        }
         if (known) throw new Error(`Known tracking issue #${known} no longer matches; preserve it for reconciliation`);
     }
     if (!effectId)
         throw new Error(`Pin Courier PR #${pr.number} awaits its central companion issue; Office will not create a competing issue`);
-    const read = () => findTrackingIssue(store, execute, pr.number, (store.getEffect(effectId)?.receipt as TrackingIssue | null)?.number, pr.bot);
-    return harnessEffect(store, record, {
-        key: `issue:${pr.number}`, operation: 'github-issue-create', target: issueTarget(store, pr.number, pr.bot || 'dependabot'), payload: { pr: pr.number }, guard,
+    const read = () => findTrackingIssue(store, execute, pr.number, (store.getEffect(effectId)?.receipt as TrackingIssue | null)?.number, pr.bot, !(store.getEffect(effectId)?.receipt as TrackingIssue | null)?.number, effectId);
+    const createdIssue = await harnessEffect(store, record, {
+        key: `issue:${pr.number}`, operation: 'github-issue-create', target: issueTarget(store, pr.number, pr.bot || 'dependabot'), payload, guard,
         dispatch: async () => {
-            const raw = await execute('gh', ['api', `repos/${store.project.repository}/issues`, '-X', 'POST', '-f', `title=${trackingIssueTitle(pr)}`, '-f', `body=${trackingIssueBody(pr)}`, '-f', 'assignees[]=JFusco'], { cwd: store.project.repo, timeout: 60000 });
+            const raw = await execute('gh', ['api', `repos/${store.project.repository}/issues`, '-X', 'POST', '-f', `title=${trackingIssueTitle(pr)}`, '-f', `body=${trackingIssueBody(pr)}`, ...(payload.assignAfterCreate ? [] : ['-f', `assignees[]=${HISTORICAL_ASSIGNEE}`])], { cwd: store.project.repo, timeout: 60000 });
             const created = raw.trim() ? JSON.parse(raw) : null;
             if (Number.isSafeInteger(created?.number) && created.number > 0 && created.html_url === `https://github.com/${store.project.repository}/issues/${created.number}`)
                 return receipt(created);
             return readBackOrThrow(read, `Tracking issue for ${pr.bot || 'Dependabot'} PR #${pr.number}`);
         },
         verify: async created => {
-            const found = await readBackOrThrow(() => findTrackingIssue(store, execute, pr.number, created.number, pr.bot, true),
+            const found = await readBackOrThrow(() => findTrackingIssue(store, execute, pr.number, created.number, pr.bot, true, effectId),
                 `Tracking issue for ${pr.bot || 'Dependabot'} PR #${pr.number}`);
             return found.nodeId === created.nodeId;
         },
         readBack: read,
     });
+    return assign(createdIssue);
 }
 
 /**

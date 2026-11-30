@@ -8,7 +8,7 @@ import { artifact } from '../../store/readback-evidence';
 import { readBoundedNoFollowSync } from '../../store/owned-artifact';
 import type { Store } from '../../store/store';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
-import { accountRead, publicationReadArgs, readPublication } from './read-command';
+import { accountRead, publicationHasNativeLink, publicationReadArgs, readPublication } from './read-command';
 import { commentAuthor } from '../parking/park-comment';
 import { validCardRead } from './card-read';
 
@@ -72,8 +72,7 @@ export async function linkDraftIssue(delivery: GitHubDelivery, job: TicketJob, i
         if (JSON.stringify(identity) !== JSON.stringify({ id: job.id, key: job.key, pr: job.pr, head: job.head, branch: job.branch, worktree: job.worktree }))
             throw new Error('Draft comment identity changed');
     };
-    const linked = await readPublication(store, execute, job, root, 'issue-links'); guard();
-    if (!linked.closingIssuesReferences?.some((item: any) => item.url === url)) throw new Error('GitHub has not confirmed the native issue-to-PR link');
+    if (!await publicationHasNativeLink(store, execute, job, root, job.pr, url, guard)) throw new Error('GitHub has not confirmed the native issue-to-PR link');
     const key = `draft-link-comment:${job.pr}`, effectId = activeEffectId(store, `harness:${job.id}:${key}`), prior = store.getEffect(effectId);
     // The expected author is the comment Effect's own writer, never a live viewer read (`office-authors.ts`).
     const author = commentAuthor(store, effectId);

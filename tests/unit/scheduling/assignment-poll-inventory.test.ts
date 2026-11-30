@@ -7,6 +7,7 @@ import { trackingMarker } from '../../../server/delivery/intake/dependabot/track
 afterEach(cleanupFakes);
 
 const LIST = `repos/${REPOSITORY}/pulls?state=open&per_page=100`, ASSIGNED = `repos/${REPOSITORY}/issues?state=open&assignee=JFusco&per_page=100`;
+const ALL_OPEN = `repos/${REPOSITORY}/issues?state=open&per_page=100`;
 const ready = { key: 'GH-5', summary: 'Restore', url: `https://github.com/${REPOSITORY}/issues/5`, assignee: 'JFusco', status: 'open', statusId: '', updated: '', type: 'GitHub issue', subtask: false, pickupStatus: 'Ready' };
 const pull = (number: number, extra: Record<string, any>) => ({ number, html_url: `https://github.com/${REPOSITORY}/pull/${number}`, state: 'open', draft: false, merged_at: null,
     user: { login: 'someone' }, title: `PR ${number}`, body: '', head: { sha: HEAD, ref: `branch-${number}`, repo: { full_name: REPOSITORY } }, base: { ref: 'main', sha: BASE, repo: { full_name: REPOSITORY } }, ...extra });
@@ -23,6 +24,7 @@ function poll(options: { pages?: (open: any[]) => unknown; alerts?: any[]; noNat
     const execute = async (program: string, args: string[], rest: any) => {
         calls.push({ source: currentGitHubSource(), line: `${program} ${args.join(' ')}${String(rest?.input || '').includes('mutation') ? ' mutation' : ''}` });
         if (program === 'gh' && options.failOnce?.test(args[1] || '') && !failed) { failed = true; throw new Error('gh exited 1: HTTP 502'); }
+        if (program === 'gh' && args[1] === `repos/${REPOSITORY}/issues?state=open&per_page=100`) return JSON.stringify([[f.state.issue].filter(issue => issue.state === 'open'), []]);
         if (program === 'gh' && args[1] === ASSIGNED)
             return JSON.stringify([[f.state.issue].filter(issue => issue.state === 'open' && issue.assignees?.some((a: any) => a.login === 'JFusco')), []]);
         if (program === 'gh' && args[1] === LIST) {
@@ -30,6 +32,11 @@ function poll(options: { pages?: (open: any[]) => unknown; alerts?: any[]; noNat
             return JSON.stringify(options.pages ? options.pages(open) : [open.slice(0, 1), open.slice(1)]);
         }
         if (program === 'gh' && args[1]?.includes('dependabot/alerts?') && options.alerts) return JSON.stringify([options.alerts]);
+        if (program === 'gh' && options.noNativeLinks && String(rest?.input || '').includes('OfficePickupClosingIssues')) {
+            const { pr } = JSON.parse(rest.input).variables;
+            return JSON.stringify({ data: { repository: { nameWithOwner: REPOSITORY, pullRequest: { number: pr, url: `https://github.com/${REPOSITORY}/pull/${pr}`,
+                closingIssuesReferences: { nodes: [], pageInfo: { hasNextPage: false } } } } } });
+        }
         if (program === 'gh' && args[0] === 'pr' && args[1] === 'view' && options.noNativeLinks) return JSON.stringify({ closingIssuesReferences: [] });
         return (f.execute as any)(program, args, rest);
     };
@@ -41,6 +48,76 @@ function poll(options: { pages?: (open: any[]) => unknown; alerts?: any[]; noNat
     const writes = () => calls.filter(call => /POST|PATCH|DELETE|mutation/.test(call.line));
     return { f, c, calls, traversals, writes };
 }
+
+test('manual GitHub assignment reads retain the historical human default', async () => {
+    const x = poll({ realAssignments: true });
+    x.f.store.project.id = 'manual-project';
+    x.f.state.issue.assignees = [{ login: 'JFusco' }, { login: 'other-human' }];
+    expect(await x.c.readAssignments()).toMatchObject([{ key: 'GH-5', assignee: 'JFusco', pickupStatus: 'Ready' }]);
+    expect(x.calls).toContainEqual(expect.objectContaining({ line: `gh api ${ASSIGNED} --paginate --slurp` }));
+
+    x.f.state.issue.assignees = [{ login: 'other-human' }];
+    expect(await x.c.readAssignments()).toEqual([]);
+    expect(x.writes()).toEqual([]);
+});
+
+test('disabled hands-off pickup retains the human-filtered inventory and cannot start unassigned work', async () => {
+    const x = poll({ realAssignments: true });
+    x.c.state.pickup = { enabled: false, status: 'Ready' };
+    x.f.state.issue.assignees = [];
+    expect(await x.c.readAssignments()).toEqual([]);
+    expect(x.calls.some(call => call.line.startsWith(`gh api ${ASSIGNED}`))).toBe(true);
+    expect(x.calls.some(call => call.line.startsWith(`gh api ${ALL_OPEN}`))).toBe(false);
+    expect(x.writes()).toEqual([]);
+});
+
+test.each(['backlog', 'ready'])('hands-off admission assigns an unowned %s issue once and retains its owners across polls', async lane => {
+    const x = poll({ realAssignments: true });
+    x.f.state.cards[0].status = lane;
+    x.f.state.issue.assignees = [];
+    x.c.state.humanDefaultAssignee = 'alex';
+    await x.c.poll();
+    expect(x.c.state.listener.error).toBe('');
+    expect(x.c.state.jobs).toMatchObject([{ key: 'GH-5', admittedAssignees: ['alex'], status: 'queued' }]);
+    x.c.state.humanDefaultAssignee = 'sam';
+    await x.c.poll();
+    expect(x.c.state.jobs).toHaveLength(1);
+    expect(x.c.state.jobs![0].admittedAssignees).toEqual(['alex']);
+    expect(x.calls.filter(c => c.line.includes('/issues/5/assignees --method POST'))).toHaveLength(1);
+});
+
+test('hands-off Backlog preserves every existing human and admits one job without an assignment write', async () => {
+    const x = poll({ realAssignments: true });
+    x.c.state.humanDefaultAssignee = 'elsewhere';
+    x.f.state.cards[0].status = 'backlog';
+    x.f.state.issue.assignees = [{ login: 'alice' }, { login: 'bob' }];
+    await x.c.poll();
+    await x.c.poll();
+    expect(x.c.state.listener.error).toBe('');
+    expect(x.c.state.jobs).toMatchObject([{ automaticStatus: 'Backlog', admittedAssignees: ['alice','bob'], key: 'GH-5' }]);
+    expect(x.c.state.jobs).toHaveLength(1);
+    expect(x.f.state.issue.assignees).toEqual([{ login: 'alice' }, { login: 'bob' }]);
+    expect(x.writes()).toEqual([]);
+});
+
+test('a human moving an adopted issue to Block cannot start a linked delivery', async () => {
+    const x = poll({ realAssignments: true });
+    x.f.state.cards[0].status = 'block';
+    x.f.state.prs.push(pull(119, { body: 'Closes #5' }));
+    x.c.state.adoptions = [{ id: 'adopted', status: 'adopted', issue: 5, pr: 119, url: '', title: '', detail: '', at: '' }];
+    await x.c.poll();
+    expect(x.c.state.jobs).toEqual([]);
+    expect(x.writes()).toEqual([]);
+});
+
+test('an unrelated body reference cannot start or assign an unowned issue', async () => {
+    const x = poll({ realAssignments: true, noNativeLinks: true });
+    x.f.state.issue.assignees = [];
+    x.f.state.prs.push(pull(119, { body: 'Closes #5' }));
+    await x.c.poll();
+    expect(x.c.state.jobs).toEqual([]);
+    expect(x.writes()).toEqual([]);
+});
 
 test('a write-free poll traverses the open-PR list once for every reader, and they all see page two', async () => {
     const alert = { number: 22, state: 'open', created_at: '2026-01-01T00:00:00Z', dependency: { package: { name: 'eslint', ecosystem: 'npm' } }, security_advisory: { severity: 'low' } };
@@ -108,7 +185,7 @@ test('on a readable configured board, a cardless Dependabot PR is adopted by def
     delete x.f.store.project.autoAdopt;
     await x.c.poll(new Date('2026-10-31T12:01:00Z'));
     expect(x.c.state.listener.error).toBe('');
-    expect(x.calls.filter(call => call.line.startsWith(`gh api ${ASSIGNED}`))).toHaveLength(1);
+    expect(x.calls.filter(call => call.line.startsWith(`gh api ${ALL_OPEN}`))).toHaveLength(1);
     expect(x.c.state.adoptions).toMatchObject([{ pr: 121, issue: 5, status: 'adopted' }]);
     expect(x.f.state.issue.body).toContain(trackingMarker(121));
     expect(x.f.state.prs.find(p => p.number === 121)!.body).toBe('Updates `eslint`\n\nCloses #5\n');
@@ -129,7 +206,7 @@ test('a board read that returns an error stops the poll before bot intake: no ad
     const board = x.f.engine.github.board;
     x.f.engine.github.board = async (...args: Parameters<typeof board>) => ({ ...(await board(...args))!, error: 'Project board read failed: HTTP 502' });
     await x.c.poll(new Date('2026-10-31T12:01:00Z'));
-    expect(x.calls.filter(call => call.line.startsWith(`gh api ${ASSIGNED}`))).toHaveLength(1);
+    expect(x.calls.filter(call => call.line.startsWith(`gh api ${ALL_OPEN}`))).toHaveLength(1);
     expect(x.c.state.listener.error).toContain('Project board read failed: HTTP 502');
     expect(x.calls.filter(call => call.source === 'bot-adoption')).toEqual([]);
     expect(x.c.state.adoptions ?? []).toEqual([]);
@@ -151,4 +228,24 @@ test('a failed first qualification read skips only that Dependabot PR; pin-couri
     expect(x.f.state.prs.find(p => p.number === 314)!.body).toContain('Closes #5');
     expect(x.f.state.prs.find(p => p.number === 121)!.body).toBe('Updates `eslint`');
     expect(x.f.state.mutations.filter(m => m.target.endsWith('/pulls/121'))).toEqual([]);
+});
+
+test.each([false, true])('maintenance owns an unbound issue until handoff, including linked pickup: %s', async linked => {
+    const x = poll({ realAssignments: true });
+    x.f.state.issue.assignees = [];
+    x.f.state.cards[0].status = 'backlog';
+    if (linked) x.f.state.prs.push(pull(119, { body: 'Closes #5' }));
+    const now = x.f.store.clock.now().toISOString();
+    const run: import('../../../src/shared').MaintenanceRun = { id: 'weekly', status: 'working', stage: 'proposal',
+        requestedAt: now, startedAt: now, endedAt: '', weekly: true, error: '', steps: [],
+        proposalAssignments: [{ step: 0, human: 'Alex', sourceIssue: 0 }] };
+    x.f.store.state.maintenance = { runs: [run], lastDaily: '', lastWeekly: '', ledger: '' };
+    await x.c.poll();
+    expect(x.c.state.jobs ?? []).toHaveLength(0);
+    expect(x.writes()).toEqual([]);
+    run.status = 'completed';
+    await x.c.poll();
+    expect(x.c.state.jobs).toHaveLength(1);
+    expect(x.c.state.jobs![0].pr).toBe(linked ? 119 : 0);
+    expect(x.calls.filter(c => c.line.includes('/issues/5/assignees --method POST'))).toHaveLength(1);
 });

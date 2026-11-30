@@ -1,4 +1,5 @@
 import { accessibilitySources, reconcileSourceEffects, reconcileSourceScan, sourceFindings, sourceHandoff, sourceReview } from './accessibility-sources';
+import { assignProposalIssue, handoffProposalIssue, pinProposalAssignment } from './proposal-assignment';
 import { captureMaintenanceStep } from '../knowledge/maintenance-learning';
 import {prepareMaintenanceReadback,maintenanceCoverageSchema,maintenanceCoveragePassed,MAINTENANCE_NATIVE_GUIDANCE} from './maintenance-readback';
 import { supersedablePriorRuns, unverifiedPriorRunNote } from './unverified-prior-runs';
@@ -138,6 +139,7 @@ Return a compact completed/STILL UNFINISHED ledger and candidates=[].`, schema, 
                 }
                 if (this.store.state.paused)
                     throw new Error('Project paused; reconcile any started effects.');
+                if (stage === 'proposal') pinProposalAssignment(this.store, run, cursor - 1, candidates[0]?.issue ?? 0);
                 run.stage = stage;
                 this.store.emit('maintenance-stage', `${stage} · ${this.store.project.name}`, role);
                 const schema = stage === 'source-review' ? SourceReviewSchema : MaintenanceSchema;
@@ -233,7 +235,7 @@ RESULT: outcome passed only after actual stage evidence. Return empty candidates
                             }
                             planReviewDone = true;
                         }
-                        built = await step('developer', 'proposal', `Implement ONLY this evidenced surface as ONE focused proposal. Use the selected approach; no separate plan/review is required unless selected. Inspect source first and use reroute BEFORE any issue creation, branch or code changes if a different route is needed. Read repository instructions and skill, create/reuse one verified issue first, then create/reuse an owned isolated worktree from freshly fetched origin/main. Preserve the primary checkout. Follow canonical issue/branch/wiki requirements and required release:preflight, verify:ci, test:packed and npm pack --dry-run --ignore-scripts checks. Save actual check outputs under the artifact root and return checks tied to the committed head. Lock observations remain proposals. No pushes, PR creation, merge/acceptance/publish yet. Return exactly one candidate with issue and full head. Selected approach: ${JSON.stringify(approach)}. Surface: ${JSON.stringify(candidate)}`, false, [candidate]);
+                        built = await step('developer', 'proposal', `Implement ONLY this evidenced surface as ONE focused proposal. Use the selected approach; no separate plan/review is required unless selected. Inspect source first and use reroute BEFORE any issue creation, branch or code changes if a different route is needed. Read repository instructions and skill, create/reuse one verified issue first. Preserve all assignees and leave a new issue unassigned for the harness. Return a create-issue or adopt-issue receipt targeting the canonical issue URL. Reuse the selected issue when its number is positive. A new issue must include this exact marker on its own line: "Office maintenance proposal ${run.id} step ${cursor}". Then create/reuse an owned isolated worktree from freshly fetched origin/main. Preserve the primary checkout. Follow canonical issue/branch/wiki requirements and required release:preflight, verify:ci, test:packed and npm pack --dry-run --ignore-scripts checks. Save actual check outputs under the artifact root and return checks tied to the committed head. Lock observations remain proposals. No pushes, PR creation, merge/acceptance/publish yet. Return exactly one candidate with issue and full head. Selected approach: ${JSON.stringify(approach)}. Surface: ${JSON.stringify(candidate)}`, false, [candidate]);
                         if (built.outcome === 'reroute') {
                             revise(built, 'developer', 'proposal');
                             continue;
@@ -255,6 +257,7 @@ RESULT: outcome passed only after actual stage evidence. Return empty candidates
                     if (!built.checks?.some(c => (!c.kind || c.kind === 'checks') && c.commit === proposal.head && containedFile(c.path, root)))
                         throw new Error('Actual saved implementation check evidence for this head is missing');
                     await this.verifyCandidate(proposal);
+                    await assignProposalIssue(this.store, this.execute, run, built);
                     captureMaintenanceStep(this.store, run, built);
                     let reviewDone = false, qaDone: WorkApproach['validation'] | null = null;
                     while (true) {
@@ -316,6 +319,7 @@ RESULT: outcome passed only after actual stage evidence. Return empty candidates
                     if (published.outcome === 'reroute')
                         throw new Error('Draft publication must reconcile effects before changing its route');
                     await this.verifyDraft(proposal);
+                    handoffProposalIssue(run, built);
                     captureMaintenanceStep(this.store, run, published);
                 }
                 state.lastWeekly = easternDate();

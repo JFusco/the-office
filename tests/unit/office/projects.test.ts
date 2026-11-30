@@ -130,6 +130,10 @@ test('weekly proposals go through separate developer, lead, QA and draft-publica
         role: string;
         stage: string;
     }[] = [], queue: (string | undefined)[] = [];
+    engine.maintenance = new GitHubMaintenance(store, engine.agents, async (program, args) => {
+        expect([program, ...args]).toEqual(['gh', 'api', `repos/${store.project.repository}/issues/123`]);
+        return JSON.stringify({ number: 123, html_url: `https://github.com/${store.project.repository}/issues/123`, state: 'open', assignees: [{ login: 'Maintainer' }] });
+    });
     engine.maintenance.verifyCandidate = async () => { };
     engine.maintenance.verifyDraft = async () => { };
     const candidate = { issue: 123, worktree: '/private/tmp/unit-owned-worktree', branch: 'codex/123-fixture', head: 'a'.repeat(40), summary: 'Unit fixture only' };

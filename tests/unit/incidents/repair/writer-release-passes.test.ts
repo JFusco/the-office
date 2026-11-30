@@ -36,7 +36,13 @@ test('a release is granted once, spent by exactly one more harness restart, and 
     const delivery = {
         store: w.store, get jobs() { return w.store.state.coordination!.jobs!; },
         // An unpublished candidate: no remote branch and no pull request to read.
-        execute: async (program: string, args: string[]) => answer(program, args) ?? (program === 'git' && args[0] === 'ls-remote' ? '' : fail(`unexpected ${program} ${args.join(' ')}`)),
+        execute: async (program: string, args: string[], options?: { readOnly?: boolean }) => {
+            if (program === 'gh' && args[0] === 'api' && args[1] === `repos/${w.store.project.repository}/issues/1`) {
+                expect(options?.readOnly).toBe(true);
+                return JSON.stringify({ number: 1, html_url: `https://github.com/${w.store.project.repository}/issues/1`, state: 'open', assignees: [{ login: 'JFusco' }] });
+            }
+            return answer(program, args) ?? (program === 'git' && args[0] === 'ls-remote' ? '' : fail(`unexpected ${program} ${args.join(' ')}`));
+        },
         verifyPR: async () => fail('no pull request'),
     } as unknown as GitHubDelivery;
     const job = () => w.jobs()[0], restarted = () => w.store.state.events.filter(event => event.kind === 'writer-restarted');

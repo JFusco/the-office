@@ -1,3 +1,4 @@
+import { matchingOwner } from '../intake/admitted-assignees';
 import { deliveryInputSha256, deliveryResearchContext, deliveryResearchSha256 } from '../../github/github-context';
 import { holdReason } from '../../office/project-holds';
 import { activeEffectId, harnessEffect } from '../harness/effect';
@@ -52,7 +53,7 @@ async function resume(delivery: GitHubDelivery, job: TicketJob): Promise<void> {
         if (pr.number !== job.pr || pr.html_url !== `https://github.com/${store.project.repository}/pull/${prNumber}` || pr.state !== 'open' || pr.merged_at || pr.head?.sha !== head || pr.head?.ref !== job.branch ||
             pr.head?.repo?.full_name !== store.project.repository || pr.head.ref === store.project.target ||
             pr.base?.ref !== store.project.target || issue.number !== Number(job.key.slice(3)) || issue.pull_request || issue.state !== 'open' ||
-            issue.html_url !== `https://github.com/${store.project.repository}/issues/${issue.number}` || !issue.assignees?.some((user: any) => user.login === 'JFusco'))
+            issue.html_url !== `https://github.com/${store.project.repository}/issues/${issue.number}` || !matchingOwner(job, issue.assignees))
             throw new Error('Original native issue, PR or head changed');
         const ownership = JSON.parse(await execute('curl', ['--fail', '--silent', '--show-error',
             `http://127.0.0.1:${process.env.OFFICE_PORT || 4318}/api/sessions?project=${encodeURIComponent(store.project.id)}&ticket=${encodeURIComponent(job.key)}&requestId=${encodeURIComponent(job.id)}`],

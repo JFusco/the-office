@@ -48,6 +48,7 @@ export const WRITE_INVENTORY: readonly InventoryEntry[] = [
     direct('feature-assign', 'rest-add-assignees', 'server/features/publication.ts'),
     direct('improvement-assign', 'rest-add-assignees', 'server/knowledge/admit-improvement.ts'),
     direct('github-issue-assign', 'rest-add-assignees', 'server/maintenance/accessibility-sources.ts'),
+    direct('github-issue-assign', 'rest-add-assignees', 'server/github/assign-unowned-issue.ts'),
     harness('github-issue-close', 'rest-close-issue', 'server/delivery/closeout/closeout.ts'),
     harness('github-issue-close', 'rest-close-issue', 'server/delivery/closeout/superseded-wiki-pr.ts'),
     harness('github-issue-close', 'rest-close-issue', 'server/delivery/intake/dependabot/alert-issue.ts'),

@@ -1,3 +1,4 @@
+import { matchingOwner } from '../../intake/admitted-assignees';
 import { createHash } from 'node:crypto';
 import type { GitHubDelivery } from '../../pipeline/github-delivery';
 
@@ -15,7 +16,7 @@ export async function readValidationProviderContext(delivery: GitHubDelivery, ke
     const issueApiUrl = `https://api.github.com/repos/${store.project.repository}/issues/${number}`;
     const issue = await delivery.api(`issues/${number}`);
     if (!issue || issue.number !== number || issue.html_url !== issueUrl || issue.state !== 'open' || issue.pull_request ||
-        !Array.isArray(issue.assignees) || !issue.assignees.some((person: any) => person?.login === 'JFusco')) throw new Error('Open assigned issue required');
+        !Array.isArray(issue.assignees) || !matchingOwner(store.state.coordination?.jobs?.find(job => job.key === key && job.status !== 'cancelled'), issue.assignees)) throw new Error('Open assigned issue required');
     if (typeof issue.title !== 'string' || issue.body !== null && typeof issue.body !== 'string' ||
         typeof issue.updated_at !== 'string' || !issue.updated_at || !Array.isArray(issue.labels) ||
         issue.labels.some((label: any) => typeof label === 'string' ? !label : !label || typeof label.name !== 'string' || !label.name) ||

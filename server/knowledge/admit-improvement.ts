@@ -78,13 +78,14 @@ export async function admitImprovement(store: Store, id: string, provider: impor
             else {
                 const key = item.providerId || '';
                 // The writer is selected before the publication records this Effect id.
-                const writer = await selectGitHubWriter(store, { id: effectId, operation: `improvement-${operation.kind}`, target: store.project.repository, payload: { item: row, operation, key, marker } });
+                const payload = { item: row, operation, key, marker, ...(store.project.provider === 'github' && (!prior || (prior.payload as { additiveOwners?: boolean }).additiveOwners) ? { additiveOwners: true } : {}) };
+                const writer = await selectGitHubWriter(store, { id: effectId, operation: `improvement-${operation.kind}`, target: store.project.repository, payload });
                 store.transaction(() => { const value = current(); value.status = 'publishing'; if (!value.effectIds.includes(effectId)) value.effectIds.push(effectId); });
                 receipt = await executeGitHubWrite(store, { id: effectId, work: { projectId: store.project.id, kind: 'issue', id }, attemptId: digest, operation: `improvement-${operation.kind}`, target: store.project.repository,
-                    authorization: IMPROVEMENT_POLICY, payload: { item: row, operation, key, marker }, expectedState: { digest, grant },
-                    preflight: async () => { await provider.preflight(row, operation, key); current(); },
+                    authorization: IMPROVEMENT_POLICY, payload, expectedState: { digest, grant },
+                    preflight: async () => { await provider.preflight(row, operation, key, store.getEffect(effectId) ?? undefined); current(); },
                     dispatch: () => { current(); return provider.dispatch(row, operation, key, marker); },
-                    verify: receipt => provider.verify(receipt, operation) }, {}, writer);
+                    verify: receipt => provider.verify(receipt, operation, store.getEffect(effectId) ?? undefined) }, {}, writer);
             }
             store.transaction(() => { const value = current(); if (!receipt.key || !receipt.url || value.providerId && value.providerId !== receipt.key) throw new Error('Improvement identity changed'); value.providerId = receipt.key; value.url = receipt.url; });
         }

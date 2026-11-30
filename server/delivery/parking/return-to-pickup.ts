@@ -1,3 +1,4 @@
+import { openJobOwner } from '../intake/open-job-owner';
 import { holdReason } from '../../office/project-holds';
 import { harnessEffect } from '../harness/effect';
 import { resolveLane } from '../board/move-lane';
@@ -34,6 +35,7 @@ export async function returnCardToPickup(store: Store, execute: Execute, job: Ti
     const guard = async () => {
         if (store.state.paused || store.state.draining || holdReason(store.project, job.key) || job.status !== 'blocked' || !job.parked?.published)
             throw new Error(`${reason.label} stopped: the parked job changed`);
+        if (!await openJobOwner(store, execute, job)) throw new Error(`${reason.label} stopped: the parked issue lost its admitted owners`);
         if (await cardStatus(store, execute, card.id, field.fieldId) !== block.id)
             throw new Error(`${reason.label} stopped: the card left Block`);
     };

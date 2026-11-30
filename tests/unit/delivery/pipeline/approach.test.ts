@@ -1,3 +1,4 @@
+import { GitHubMaintenance } from '../../../../server/maintenance/maintenance';
 import { drainStages, drainMaintenance } from '../../../fixtures/scheduler';
 import { afterEach, expect, test } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -412,6 +413,10 @@ test('CMS agents can omit review and QA assignments, but only with a saved reaso
     mkdirSync(resolve(root, 'handover'));
     writeFileSync(resolve(root, 'handover/policies.json'), JSON.stringify([{ id: 'fixture', prompt: 'Unit fixture only', memory: '' }]));
     const engine = new Engine(store), calls: string[] = [];
+    engine.maintenance = new GitHubMaintenance(store, engine.agents, async (program, args) => {
+        expect([program, ...args]).toEqual(['gh', 'api', `repos/${store.project.repository}/issues/123`]);
+        return JSON.stringify({ number: 123, html_url: `https://github.com/${store.project.repository}/issues/123`, state: 'open', assignees: [{ login: 'Maintainer' }] });
+    });
     engine.maintenance.verifyCandidate = async () => { };
     engine.maintenance.verifyDraft = async () => { };
     const candidate = { issue: 123, worktree: '/private/tmp/fixture-worktree', branch: 'codex/123-fixture', head: sha, summary: 'Synthetic fixture', approach: small };

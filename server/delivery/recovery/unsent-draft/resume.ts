@@ -9,7 +9,8 @@ import { currentAssignment } from '../../../workers/assignment-context';
 import { assertRefreshEvidence } from '../stale-draft/evidence';
 import { unsettledEffects } from '../../../operations/unsettled-effects';
 import { unsettledFor } from '../../attempts/draft-retry';
-import { recordedRecoveryPush } from './receipt';
+import { assertIssueOwner } from '../../stopped-card/issue-owner';
+import { recordedRecoveryPush, settleRecoveryPush } from './receipt';
 import { isDeepStrictEqual } from 'node:util';
 import { DATA, ROOT } from '../../../office/config';
 import { releaseIdentity, type ReleaseIdentity } from '../../../office/release-identity';
@@ -100,6 +101,10 @@ export async function resumeUnsentDraft(store: Store, key: string, value: unknow
         };
         recheck();
         if (attemptedBoard) await checkPublishedRefs(store, job, execute);
+        if (saved.push && (!job.existingPR || job.admittedAssignees)) {
+            await settleRecoveryPush(store, job, execute);
+            await assertIssueOwner(store, execute, job);
+        }
         if (boardLost) await recoveredReviewLane(store, job, execute, recheck, true, false);
         if (!saved.push) {
             await assertDraftFacts(store, job, input, execute);

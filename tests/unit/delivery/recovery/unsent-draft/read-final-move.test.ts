@@ -96,5 +96,17 @@ test.each(['interrupted', 'blocked'] as const)('a %s draft settles only its exis
         expect(job.unsentDraftRecovery?.completedAt).toBeUndefined();
         expect(f.provider.filter(call => call.startsWith('git push '))).toHaveLength(1);
         expect(f.state.mutations.filter(m => m.method==='GRAPHQL' && JSON.parse(m.args[0]).mutation===id)).toHaveLength(1);
+        f.state.targetTip = f.input.target;
+        job.admittedAssignees = ['OwnerOne', 'OwnerTwo'];
+        f.state.issue.assignees = [{login:'Replacement'}];
+        await expect(admitStaleDraft(reopened,job.key,f.input,f.execute,f.release)).rejects.toThrow('Issue no longer belongs');
+        expect(job.status).toBe(stopped);
+        expect(job.boardUpdates).toEqual(saved);
+        expect(reopened.getEffect(id)?.status).toBe('verified');
+        f.state.issue.assignees = [{login:'OwnerTwo'}];
+        await admitStaleDraft(reopened,job.key,f.input,f.execute,f.release);
+        expect(job.status).toBe('resuming-draft');
+        expect(f.provider.filter(call => call.startsWith('git push '))).toHaveLength(1);
+        expect(f.state.mutations.filter(m => m.method==='GRAPHQL' && JSON.parse(m.args[0]).mutation===id)).toHaveLength(1);
     } finally { if (stopped === 'interrupted') reopened.close(); }
 });

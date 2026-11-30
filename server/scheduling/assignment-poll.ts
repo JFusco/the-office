@@ -1,3 +1,4 @@
+import { readBackRepairAssignments } from '../maintenance/brain/repair-assignment-readback';
 import { currentOutbox } from '../conversations/current-outbox';
 import { twgConnection } from '../cec/twg-connection';
 import { validTicket } from '../office/ticket-key';
@@ -5,7 +6,9 @@ import { observeAssessmentAssignments } from '../features/handoff/observe-assign
 import { holdAssessmentIntake } from '../features/handoff/intake-routing';
 import { handsOff } from '../delivery/harness/scope';
 import { reconcileMailbox } from '../cec/reconcile-mailbox';
-import { admitReadyCards } from '../delivery/intake/admission';
+import { admitVerifiedCards } from '../delivery/intake/verified-pickup';
+import { linkedPickup } from '../delivery/intake/linked-pickup';
+import { admittedOwners, matchingOwner } from '../delivery/intake/admitted-assignees';
 import { settleStoppedReviews } from '../delivery/intake/settle-stopped-reviews';
 import { confirmedGone, goneQuery, stoppedReviewKeys } from '../delivery/intake/confirm-gone';
 import { resumeParked } from '../delivery/parking/resume';
@@ -30,6 +33,8 @@ import { GitHubDelivery } from '../delivery/pipeline/github-delivery';
 import type { AssignedIssue } from '../../src/shared';
 import type { Coordinator } from './coordination';
 import { withGitHubSource } from '../github/call-scope';
+import { githubIssueInventory } from './github-issue-inventory';
+import { humanDefaultAssignee } from '../github/identity/human-default-assignee';
 import { backgroundHold, GRAPHQL_WORK, type QuotaHold } from '../github/quota-governor';
 import { heldBy, quotaCheck, type QuotaCheck } from '../github/quota-hold';
 import { pollWhileHeld } from './held-poll';
@@ -38,16 +43,36 @@ import { pollWhileHeld } from './held-poll';
 export async function readAssignments(this: Coordinator, check?: QuotaCheck): Promise<AssignedIssue[]>  {
     if (this.store.project.provider === 'github') {
         check?.();
-        const pages = JSON.parse(await this.execute('gh', ['api', `repos/${this.store.project.repository}/issues?state=open&assignee=JFusco&per_page=100`, '--paginate', '--slurp'], { cwd: this.store.project.repo, timeout: 60000, readOnly: true }));
-        if (!Array.isArray(pages) || pages.some(p => !Array.isArray(p)))
-            throw new Error('Incomplete GitHub assignment response');
+        const automatic = handsOff(this.store) && this.pickup.enabled && this.state.enabled && !this.store.state.paused && !this.store.state.draining;
+        const assignee = automatic ? undefined : humanDefaultAssignee(this.store);
+        const active = this.state.jobs?.filter(job => !['completed','cancelled'].includes(job.status)) || [];
+        const readPages = async (login?: string) => {
+            check?.();
+            const filter = login ? `&assignee=${encodeURIComponent(login)}` : '';
+            return JSON.parse(await this.execute('gh', ['api', `repos/${this.store.project.repository}/issues?state=open${filter}&per_page=100`, '--paginate', '--slurp'], { cwd: this.store.project.repo, timeout: 60000, readOnly: true }));
+        };
+        const pages = await readPages(assignee);
         const board = await this.engine.github.board(check);
         if (!board || board.error)
             throw new Error(board?.error || 'Project board is unavailable');
         check?.();
         if (this.store.state.github)
             this.store.state.github.board = board;
-        return pages.flat().filter((i: any) => !i.pull_request && i.assignees?.some((a: any) => a.login === 'JFusco')).map((i: any) => ({ key: `GH-${i.number}`, summary: i.title, url: i.html_url, assignee: 'JFusco', status: i.state, statusId: '', updated: i.updated_at, type: 'GitHub issue', subtask: false, pickupStatus: board.items.find(card => card.number === i.number && card.repository === this.store.project.repository)?.status || '' }));
+        const rows = githubIssueInventory(pages, board, this.store.project.repository, assignee);
+        if (assignee) {
+            const previousOwners = new Set(active.flatMap(admittedOwners).map(login => login.toLowerCase()));
+            previousOwners.delete(assignee.toLowerCase());
+            for (const owner of previousOwners) {
+                const observations = githubIssueInventory(await readPages(owner), board, this.store.project.repository, owner);
+                for (const row of observations) {
+                    const job = active.find(job => job.key === row.key);
+                    if (job && matchingOwner(job, row.assignees?.map(login => ({ login }))) && !rows.some(other => other.key === row.key))
+                        rows.push({ ...row, observationOnly: true });
+                }
+            }
+        }
+        check?.();
+        return rows;
     }
     const jira = jiraBinding(this.store.project);
     const raw = JSON.parse(await this.execute('twg', ['jira', 'workitem', 'query', '--jql', `project = ${jira.projectKey} AND assignee = "${jira.account}" AND resolution = Unresolved ORDER BY key ASC`, '--fields', 'summary,status,assignee,updated,issuetype', '--first', '100', ...twgConnection(jira), '-o', 'json', '--output-summary', 'none'], { timeout: 60000, readOnly: true }));
@@ -109,6 +134,7 @@ export async function poll(this: Coordinator, now = new Date()): Promise<QuotaHo
         const listener = this.state.listener;
         // Date the completed provider read, before downstream delivery work can make it older.
         const observedAt = this.store.clock.now().toISOString();
+        await readBackRepairAssignments(this.store, this.engine, this.execute, assigned);
         const previous = new Map(listener.assigned.map(i => [i.key, i]));
         observeAssessmentAssignments(this.store, assigned, this.pickup, this.store.clock.now());
         // The read is complete, so a stopped review can be settled against it; nothing else ever looks at one again.
@@ -121,7 +147,7 @@ export async function poll(this: Coordinator, now = new Date()): Promise<QuotaHo
         if (this.store.project.provider === 'azure')
             reconcileMailbox(this.store.state, new Set(assigned.filter(issue => (issue.pickupStatus ?? issue.status) === this.pickup.status).map(issue => issue.key)));
         for (const issue of assigned) {
-            const before = previous.get(issue.key), eligible = this.pickup.enabled && (issue.pickupStatus ?? issue.status) === this.pickup.status;
+            const before = previous.get(issue.key), eligible = !issue.observationOnly && this.pickup.enabled && (issue.pickupStatus ?? issue.status) === this.pickup.status;
             const latest = listener.reviews.slice().reverse().find(r => r.key === issue.key);
             const transitioned = eligible && (!before || (before.pickupStatus ?? before.status) !== this.pickup.status);
             const ticket = this.store.state.tickets.find(t => t.key === issue.key);
@@ -185,17 +211,22 @@ export async function poll(this: Coordinator, now = new Date()): Promise<QuotaHo
             });
             // An alert Dependabot left without a pull request becomes an issue; admission below picks it up like any other.
             await withGitHubSource('alerts', () => trackDependabotAlerts(this.store, this.execute, this.state.jobs!, this.pickup, undefined, inventory));
-            await withGitHubSource('discovery', () => delivery.discover(assigned, inventory));
+            const linked = new Set<string>();
+            await withGitHubSource('discovery', () => delivery.discover(assigned, inventory, linkedPickup(this, delivery, assigned, linked)));
             if (handsOff(this.store)) {
                 await unparkReleasedWaits(this.store, this.execute, this.state.jobs!, this.pickup, now);
                 await unparkSignedIn(this.store, this.execute, this.state.jobs!, this.pickup);
-                resumeParked(this.store, this.state.jobs!, assigned, this.pickup, this.dependencyStores(), now);
+                const owned = assigned.filter(issue => {
+                    const job = this.state.jobs?.find(j => j.key === issue.key && j.status !== 'cancelled');
+                    return !job || !!matchingOwner(job, (issue.assignees ?? [issue.assignee]).map(login => ({ login })));
+                });
+                resumeParked(this.store, this.state.jobs!, owned, this.pickup, this.dependencyStores(), now);
                 requeueParkedCardRefusals(this.store, this.state.jobs!);
                 requeueUndispatchedAssessments(this.store, this.state.jobs!);
                 requeueRefusedQAResults(this.store, this.state.jobs!);
-                await retireBacklogged(this.store, this.execute, this.state.jobs!, assigned);
+                await retireBacklogged(this.store, this.execute, this.state.jobs!, owned);
                 await retryCandidateCleanup(this.store, this.execute, this.state.jobs!);
-                admitReadyCards(this, delivery, assigned, now);
+                await admitVerifiedCards(this, delivery, assigned, now, linked);
             }
             await withGitHubSource('dependency-refresh', () => delivery.refreshDependencies(inventory));
             await withGitHubSource('pr-observation', () => delivery.observe(() => this.dependencyStores()));

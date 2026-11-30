@@ -1,5 +1,6 @@
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { cleanupFakes, fakeGitHub, BASE, HEAD } from '../support/fake-github';
+import { HOLDS } from '../../../../server/office/config';
 import { Coordinator } from '../../../../server/scheduling/coordination';
 afterEach(cleanupFakes);
 
@@ -30,7 +31,7 @@ test('a failed PR inventory admits nothing and records the listener error', asyn
 });
 test('a queued manual Start is admitted deterministically by pump without a worker', async () => {
     const f = fakeGitHub(), { c, modelCalls } = coordinator(f);
-    c.readAssignments = async () => [{ ...ready, pickupStatus: 'Backlog' }];
+    c.readAssignments = async () => [{ ...ready, pickupStatus: 'Block' }];
     await c.poll(new Date('2026-10-31T12:01:00Z'));
     expect(c.state.jobs).toHaveLength(0);
     c.requestWork('GH-5');
@@ -39,6 +40,26 @@ test('a queued manual Start is admitted deterministically by pump without a work
     expect(c.state.jobs).toMatchObject([{ key: 'GH-5', stage: 'implement' }]);
     expect(modelCalls()).toBe(0);
 });
+test('a PR hold added while a queued manual request reads its native link blocks assignment and delivery', async () => {
+    const f = fakeGitHub(), { c } = coordinator(f);
+    c.readAssignments = async () => [{ ...ready, pickupStatus: 'Block' }];
+    await c.poll();
+    c.requestWork('GH-5');
+    const repo = f.store.project.repository;
+    f.state.prs.push({ number: 119, html_url: `https://github.com/${repo}/pull/119`, state: 'open', body: 'Closes #5',
+        head: { sha: HEAD, ref: 'codex/5-x' }, base: { ref: 'main', repo: { full_name: repo } } });
+    const execute = c.execute;
+    vi.spyOn(c, 'execute').mockImplementation(async (bin, args, options) => {
+        if (options?.input?.includes('OfficePickupClosingIssues')) HOLDS['GH-119'] = 'Human hold';
+        return execute(bin, args, options);
+    });
+    try {
+        await c.pump();
+        expect(c.state.jobs).toHaveLength(0);
+        expect(f.state.mutations).toHaveLength(0);
+    } finally { delete HOLDS['GH-119']; }
+});
+
 test('a Dependabot PR moved to Ready is adopted on the poll, then routed to Sam on the next one', async () => {
     const f = fakeGitHub(), { c, modelCalls } = coordinator(f), repo = 'JFusco/cms-field-vocabulary';
     c.readAssignments = async () => [];

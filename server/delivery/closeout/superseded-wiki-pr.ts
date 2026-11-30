@@ -9,6 +9,7 @@ import { readBackOrThrow } from '../harness/read-retry';
 import { harnessStageResult, receipt } from '../harness/stage-result';
 import { moveLane } from '../board/move-lane';
 import { readRepo } from '../intake/dependabot/qualify';
+import { admittedOwners } from '../intake/admitted-assignees';
 import { ownTracking, trackingIssueAuthor } from '../intake/dependabot/tracking-issue';
 import { closesIssue, linkedBody } from '../intake/dependabot/link-pr';
 import { wikiSync } from '../intake/dependency-bots/wiki-sync';
@@ -36,7 +37,7 @@ const prUrl = (close: SupersededWikiClose) => `https://github.com/${close.reposi
 const issueUrl = (close: SupersededWikiClose) => `https://github.com/${close.repository}/issues/${close.issue}`;
 const ownsIssue = (store: Store, issue: any, close: Pick<SupersededWikiClose, 'issue' | 'repository' | 'pr'>) =>
     issue?.number === close.issue && ownTracking(issue, close.pr, 'wiki-sync',
-        [trackingIssueAuthor(store, close.issue, close.pr, 'wiki-sync') ?? OPERATOR_LOGIN], close.repository);
+        [trackingIssueAuthor(store, close.issue, close.pr, 'wiki-sync') ?? OPERATOR_LOGIN], close.repository, admittedOwners(store.state.coordination?.jobs?.find(job => job.pr === close.pr && job.key === `GH-${close.issue}` && job.status !== 'cancelled')));
 const matchesClosedPR = (p: any, close: SupersededWikiClose) =>
     p.number === close.pr && p.html_url === prUrl(close) && p.state === 'closed' && !p.merged_at && !p.merged &&
     p.head?.sha === close.head && p.head.ref === close.branch;

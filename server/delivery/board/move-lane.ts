@@ -1,4 +1,5 @@
 import { ProjectProgress } from './project-progress';
+import { initialBacklog } from './initial-backlog';
 import { initialManualStart } from './manual-start';
 import { harnessParkedCard } from './harness-parked-card';
 import { laneWrite, moveCardOnce, type LaneOperation } from './lane-effect';
@@ -57,7 +58,8 @@ export async function moveLane(store: Store, execute: Execute, job: TicketJob, l
         const currentName = field.options.find(o => o.id === current)?.name?.trim().toLowerCase() || '';
         // Project automation adds new PR cards in its default lane; that is not a human decision.
         const prDefault = card.kind === 'PullRequest' && (!currentName || currentName === 'backlog');
-        const manualStart = card.kind === 'Issue' && currentName === 'backlog' && lane === 'In progress' && initialManualStart(store.project.id, job);
+        const manualStart = card.kind === 'Issue' && currentName === 'backlog' && (lane === 'In progress' && initialManualStart(store.project.id, job) ||
+            (lane === 'In progress' && !job.existingPR || lane === 'In review' && job.existingPR) && initialBacklog(store.project.id, job));
         if (written !== 'unread' && !MOVABLE.has(currentName) && !prDefault && !manualStart && !harnessParkedCard(job, card, current || '', currentName))
             throw new Error(`${card.kind} card is in "${currentName || 'no status'}", a human lane; the harness will not move it to ${option.name}`);
         if (operation) { await moveCardOnce(store, execute, job, card.id, field, option, operation, guard, update); continue; }

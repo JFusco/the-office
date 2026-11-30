@@ -69,8 +69,8 @@ export async function continuePublishedDraft(store: Store, key: string, value: u
     check();
     const before = digest(job);
     await verifyRepairCandidate(store.project, job, execute);
-    await assertIssueOwner(store, execute, job);
     await checkPublishedRefs(store, job, execute, { requireRefreshedBase: true });
+    await assertIssueOwner(store, execute, job);
     await assertDraftLane(store, job, execute, true);
     return store.transaction(() => {
         if (prior()) return saved.continuation;
