@@ -22,12 +22,15 @@ export function confirmedRefusal(login: Subscription, project: string, worker: s
         const file = readBoundedNoFollowSync(path, 8 * 1024 * 1024, {singleLink:true});
         if ('reason' in file) return;
         const rows = file.text.trimEnd().split('\n').map(line => JSON.parse(line));
+        if (rows.some(row => row.isSidechain !== true && row.sessionId && row.sessionId !== worker)) return;
         const owners = rows.filter(row => row.type === 'session-owner');
         if (!owners.length || owners.some(row => row.sessionId !== worker || accountKey(row.accountUuid,row.organizationUuid) !== login.key)) return;
         const responses = rows.filter(row => row.type === 'assistant' && row.isSidechain !== true);
         const last = responses.at(-1);
         if (!last || last.sessionId !== worker || last.cwd !== cwd || last.isApiErrorMessage !== true || last.message?.model !== '<synthetic>' ||
             last.error !== 'rate_limit' || last.apiError !== 'usage_limit_reached' || last.apiErrorStatus !== 429 || last.apiErrorType !== 'rate_limit_error') return;
+        // Earlier useful work can coexist with the refusal. Two native refusals give the unkeyed terminal an ambiguous source.
+        if (responses.slice(0,-1).some(row => row.isApiErrorMessage === true && row.apiError === 'usage_limit_reached')) return;
         const window = last.quotaLimits;
         if (!window || window.status !== 'rejected' || window.isUsingOverage !== false ||
             !['five_hour','seven_day','seven_day_opus'].includes(window.rateLimitType)) return;

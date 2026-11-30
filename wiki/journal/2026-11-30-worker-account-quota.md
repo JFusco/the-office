@@ -15,3 +15,9 @@ Independent plan review added a native session-owner check, a durable wait, same
 of an existing PR and positive writer attribution. The interrupted writer keeps its original
 failure, evidence and budgets. The process and fixtures document when a new run can proceed
 and when existing provider state still needs read-back.
+
+The independent implementation review found races at dispatch, when recording a wait, and
+during recovery. It also found missing login and native draft checks. The resulting fixtures
+switch the account during the last checkout read, cancel a job while its tool inventory is
+loading, and open a PR while a restart is being considered. Each case checks the original
+job's disposition and counts provider launches or external writes.

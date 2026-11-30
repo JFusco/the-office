@@ -47,6 +47,10 @@ test('rejects conflicting members and non-quota, unrelated, stale or nonterminal
     for (const extra of [{...f.owner,accountUuid:crypto.randomUUID()},{...f.denial,isApiErrorMessage:false},{...f.denial,sessionId:crypto.randomUUID()}]) {
         f.save(f.owner,f.denial,extra); expect(f.observe()).toBeUndefined();
     }
+    f.save(f.owner,{...f.denial,quotaLimits:{...f.denial.quotaLimits,rateLimitType:'five_hour'}},f.denial);
+    expect(f.observe()).toBeUndefined();
+    f.save(f.owner,{type:'user',sessionId:crypto.randomUUID()},f.denial);
+    expect(f.observe()).toBeUndefined();
     f.save(f.owner,f.denial);
     f.terminal.api_error='rate_limit_error'; expect(f.observe()).toBeUndefined();
 });

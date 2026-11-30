@@ -338,8 +338,12 @@ export class GitHubDelivery {
         }
         catch (error) {
             if (error instanceof QuotaWait && recordWait) {
-                preserveDisposition = !recordWait(error);
-                return;
+                const disposition = recordWait(error);
+                if (disposition !== 'paused') {
+                    preserveDisposition = disposition === 'displaced';
+                    return;
+                }
+                error = new Error('Office paused before model dispatch. ' + error.message, {cause:error});
             }
             job = this.jobs.find(current => current.id === job.id) || job;
             if (error instanceof FreshMergeReview && job.stage === 'lead-pr' && job.status === 'queued') return;

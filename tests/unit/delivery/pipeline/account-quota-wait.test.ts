@@ -12,11 +12,11 @@ import { cleanupFakes, fakeGitHub } from '../support/fake-github';
 
 afterEach(() => { delete LOCAL_BINDINGS.delivery; vi.restoreAllMocks(); cleanupFakes(); vi.unstubAllEnvs(); });
 const account = 'a'.repeat(64);
-function fixture(stage: 'implement'|'draft') {
+function fixture(stage: 'implement'|'draft', onDisk=false) {
     vi.stubEnv('TMPDIR',realpathSync(tmpdir()));
     const original = policy.projectPolicy;
     vi.spyOn(policy,'projectPolicy').mockImplementation((project,input) => ({...original(project,input),handsOff:stage === 'implement'}));
-    const f=fakeGitHub(251), job=f.candidate({stage});
+    const f=fakeGitHub(251,{onDisk}), job=f.candidate({stage});
     job.approach!.review='none';
     const observations=new QuotaObservations(f.store.db), now=f.store.clock.now();
     const event={worker:crypto.randomUUID(),account,project:'refused-project',replaySafe:true,at:now.toISOString(),
@@ -48,7 +48,7 @@ test('cancelling an implement job during Codex inventory discovery leaves the ca
     expect(job.accountQuotaWait).toBeUndefined();
 });
 
-test.each(['same job','replacement','new stage','new candidate','retired claim','pause'])('native draft quota preflight preserves %s',async scenario => {
+test.each(['same job','replacement','new stage','new candidate','retired claim','recorded interruption'])('native draft quota preflight preserves %s',async scenario => {
     const f=fixture('draft'), {store,job}=f;
     const launches=vi.fn(async()=>{throw new Error('Unexpected provider launch');});
     f.engine.agents=new Agents(store,launches);
@@ -62,7 +62,7 @@ test.each(['same job','replacement','new stage','new candidate','retired claim',
             case 'new stage': job.stage='prepare-pr'; break;
             case 'new candidate': job.branch+='-replaced'; break;
             case 'retired claim': store.finishClaim(currentAssignment()!.claim.id,'completed'); break;
-            case 'pause': store.state.paused=true; job.status='interrupted'; break;
+            case 'recorded interruption': job.status='interrupted'; break;
         }
         if (scenario !== 'same job') {
             const live=f.delivery.jobs.find(j => j.id === job.id)!;
@@ -80,6 +80,35 @@ test.each(['same job','replacement','new stage','new candidate','retired claim',
     } else {
         expect(live.accountQuotaWait).toBeUndefined();
         expect(live).toMatchObject({updatedAt:'2026-11-30T13:00:00.000Z',detail:'Saved owner disposition'});
-        expect(live.status).toBe(scenario === 'replacement' ? 'completed' : scenario === 'pause' ? 'interrupted' : 'working');
+        expect(live.status).toBe(scenario === 'replacement' ? 'completed' : scenario === 'recorded interruption' ? 'interrupted' : 'working');
     }
+});
+
+
+test('pausing the Office during native draft authentication interrupts the original stage before its claim retires',async () => {
+    const f=fixture('draft',true), {store,job}=f;
+    const launches=vi.fn(async()=>{throw new Error('Unexpected provider launch');});
+    f.engine.agents=new Agents(store,launches);
+    let claimId='';
+    f.engine.agents.quota=new QuotaRouting(f.observations,async()=>{
+        await Promise.resolve();
+        claimId=currentAssignment()!.claim.id;
+        f.engine.pause();
+        expect(job.status).toBe('working');
+        return {key:account,projects:f.root};
+    });
+    const original={id:job.id,stage:job.stage,head:job.head,branch:job.branch,worktree:job.worktree,steps:structuredClone(job.steps)};
+    await claimedDelivery(store,job,()=>f.delivery.step(job),false);
+    expect(claimId).toBeTruthy();
+    expect(store.activeClaims().some(c => c.id === claimId)).toBe(false);
+    expect(job).toMatchObject({...original,status:'interrupted',stop:{kind:'paused'}});
+    expect(job.detail).toContain('Office paused before model dispatch');
+    expect(job.accountQuotaWait).toBeUndefined();
+    expect(store.state.workLog?.length ?? 0).toBe(0);
+    f.engine.unpause();
+    expect(store.state.paused).toBe(false);
+    const reopened=f.reopen();
+    expect(reopened.delivery.jobs.find(j => j.id === original.id)).toMatchObject({...original,status:'interrupted',stop:{kind:'paused'}});
+    expect(reopened.store.activeClaims()).toHaveLength(0);
+    expect(launches).not.toHaveBeenCalled();
 });

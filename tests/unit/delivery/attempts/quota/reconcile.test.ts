@@ -105,7 +105,8 @@ test.each(['eligible','unavailable','concurrent dirty checkout','new linked PR']
         LOCAL_BINDINGS.delivery = {...prior,quotaRoutes:[{role:'developer',provider:'codex',model:'gpt-6-astra',effort:'high',stage:'implement'}]};
         const ledger = new QuotaObservations(f.store.db); ledger.record(work.quotaRefusal!);
         f.engine.agents.quota = new QuotaRouting(ledger,async () => ({key:work.quotaRefusal!.account,projects:f.root}));
-        const {answer,git} = salvageGit({head:job.head,branch:job.branch}), original = f.delivery.execute;
+        const acceptedHead = job.head;
+        const {answer,git} = salvageGit({head:acceptedHead,branch:job.branch}), original = f.delivery.execute;
         f.delivery.execute = async (program,args,opts) => {
             if (program === 'codex') {
                 if (scenario === 'unavailable') throw new Error('Missing Codex CLI');
@@ -132,7 +133,7 @@ test.each(['eligible','unavailable','concurrent dirty checkout','new linked PR']
         else if (scenario === 'new linked PR') expect(job).toMatchObject({stage:'prepare-pr',quotaAdoption:{worker:work.id,pr:200}});
         else expect(job.writerRestartReadError).toContain(scenario === 'unavailable' ? 'fallback is unavailable' : 'checkout or its salvage ref changed');
         // The salvage fake also logs its read-only accepted-commit probe as a synchronization point.
-        expect(git.writes.filter(args => args !== 'cat-file -e ' + job.head + '^{commit}')).toEqual([]);
+        expect(git.writes.filter(args => args !== 'cat-file -e ' + acceptedHead + '^{commit}')).toEqual([]);
         expect(f.state.mutations).toEqual([]);
     } finally { if (prior) LOCAL_BINDINGS.delivery=prior; else delete LOCAL_BINDINGS.delivery; }
 });
