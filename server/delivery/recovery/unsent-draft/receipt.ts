@@ -1,3 +1,4 @@
+import { EffectUncertainError } from '../../../store/effects';
 import { isDeepStrictEqual } from 'node:util';
 import type { Store } from '../../../store/store';
 import type { TicketJob } from '../../../../src/shared';
@@ -26,11 +27,17 @@ export async function settleRecoveryPush(store: Store, job: TicketJob, execute: 
     const effect = recordedRecoveryPush(store, job);
     if (!effect) throw new Error('The admitted recovery has no dispatched push');
     if (effect.status !== 'verified') {
-        const verified = await reconcileGitHubWrite(store, effect.id, async () => {
-            const live = await remoteRefs(execute, job, store.project.target);
-            return { verified: live.candidate === job.head, receipt: live.candidate === job.head ? { head: job.head } : null };
-        });
-        if (!verified) throw new Error('Original push still needs read-back; nothing was resent');
+        try {
+            const verified = await reconcileGitHubWrite(store, effect.id, async () => {
+                const live = await remoteRefs(execute, job, store.project.target);
+                return { verified: live.candidate === job.head, receipt: live.candidate === job.head ? { head: job.head } : null };
+            });
+            if (!verified) throw new Error('Original push still needs read-back; nothing was resent');
+        } catch (error) {
+            if (['dispatching', 'uncertain'].includes(store.getEffect(effect.id)?.status || ''))
+                throw new EffectUncertainError(effect.id, String(error));
+            throw error;
+        }
     }
     if (!isDeepStrictEqual(store.getEffect(effect.id)?.receipt, { head: job.head })) throw new Error('The verified original push receipt changed');
 }

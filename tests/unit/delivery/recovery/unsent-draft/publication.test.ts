@@ -89,9 +89,10 @@ test('the original claimed delivery step advances its recovered draft after norm
 
 test('the normal step retains a lost-response stop and settles its exact original push on operator read-back', async () => {
     const f = await returnedDraft();
-    let loseResponse = true;
+    let loseResponse = true, missRead = false;
     const delivery = new GitHubDelivery(f.store, f.engine, async (program, args, opts) => {
         const out = await f.execute(program, args, opts);
+        if (missRead && program === 'git' && args[0] === 'ls-remote') throw new Error('Provider read unavailable');
         if (loseResponse && program === 'git' && args[0] === 'push') throw new Error('Lost response after branch update');
         return out;
     });
@@ -103,6 +104,12 @@ test('the normal step retains a lost-response stop and settles its exact origina
     expect(saved.failure?.uncertainIntent).toBe(saved.push?.id);
     expect(f.store.getEffect(saved.push!.id)?.status).toBe('uncertain');
     loseResponse = false;
+    await f.admit();
+    missRead = true;
+    await step();
+    expect(f.store.getEffect(saved.push!.id)?.status).toBe('uncertain');
+    expect(saved.failure?.uncertainIntent).toBe(saved.push!.id);
+    missRead = false;
     await f.admit();
     await step();
     expect(f.store.getEffect(saved.push!.id)?.status).toBe('verified');
