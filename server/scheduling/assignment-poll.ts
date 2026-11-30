@@ -37,22 +37,24 @@ import { githubIssueInventory } from './github-issue-inventory';
 import { humanDefaultAssignee } from '../github/identity/human-default-assignee';
 import { backgroundHold, GRAPHQL_WORK, type QuotaHold } from '../github/quota-governor';
 import { heldBy, quotaCheck, type QuotaCheck } from '../github/quota-hold';
+import { observePollSource, type PollTrace } from './poll-timings';
 import { pollWhileHeld } from './held-poll';
 
 /** The background poll supplies `check` for the assignment read, each board page and the completed read. */
-export async function readAssignments(this: Coordinator, check?: QuotaCheck): Promise<AssignedIssue[]>  {
+export async function readAssignments(this: Coordinator, check?: QuotaCheck, trace?: PollTrace): Promise<AssignedIssue[]>  {
     if (this.store.project.provider === 'github') {
         check?.();
         const automatic = handsOff(this.store) && this.pickup.enabled && this.state.enabled && !this.store.state.paused && !this.store.state.draining;
         const assignee = automatic ? undefined : humanDefaultAssignee(this.store);
         const active = this.state.jobs?.filter(job => !['completed','cancelled'].includes(job.status)) || [];
-        const readPages = async (login?: string) => {
+        const readPages = (login?: string) => observePollSource(trace, 'issues', async dispatched => {
             check?.();
             const filter = login ? `&assignee=${encodeURIComponent(login)}` : '';
+            dispatched();
             return JSON.parse(await this.execute('gh', ['api', `repos/${this.store.project.repository}/issues?state=open${filter}&per_page=100`, '--paginate', '--slurp'], { cwd: this.store.project.repo, timeout: 60000, readOnly: true }));
-        };
+        });
         const pages = await readPages(assignee);
-        const board = await this.engine.github.board(check);
+        const board = await observePollSource(trace, 'board', dispatched => this.engine.github.board(check, undefined, dispatched));
         if (!board || board.error)
             throw new Error(board?.error || 'Project board is unavailable');
         check?.();
@@ -109,31 +111,38 @@ export async function readGoneTickets(this: Coordinator, keys: string[]): Promis
     }
 }
 /** Returns the GitHub quota hold that deferred this poll's background reads; otherwise nothing. */
-export async function poll(this: Coordinator, now = new Date()): Promise<QuotaHold | undefined> {
-    if (!this.state.enabled || this.store.state.paused || this.polling)
+export async function poll(this: Coordinator, now = new Date(), trace = this.pollTimings?.begin()): Promise<QuotaHold | undefined> {
+    if (!this.state.enabled || this.store.state.paused || this.polling) {
+        trace?.finish('skipped');
         return;
+    }
     this.polling = true;
+    trace?.start();
+    let outcome: 'completed' | 'held' | 'failed' = 'failed';
     try {
         // Under a GitHub quota hold only protected work runs, and no reader error is written (./held-poll.ts). The
         // assignment read and everything that consumes it depend on the GraphQL board, so both resources count.
         const quotaHold = backgroundHold(this.store.project, this.engine.quota, GRAPHQL_WORK);
         if (quotaHold) {
             await pollWhileHeld(this, quotaHold, now);
+            outcome = 'held';
             return quotaHold;
         }
         delete this.state.listener.deferredUntil;
         let assigned: AssignedIssue[];
-        try { assigned = await this.readAssignments(quotaCheck(this.store.project, this.engine.quota)); }
+        try { assigned = await this.readAssignments(quotaCheck(this.store.project, this.engine.quota), trace); }
         catch (error) {
             // A hold reached during the reads defers the poll just as a hold at entry does.
             const hold = heldBy(error);
             if (!hold) throw error;
             await pollWhileHeld(this, hold, now);
+            outcome = 'held';
             return hold;
         }
         const listener = this.state.listener;
         // Date the completed provider read, before downstream delivery work can make it older.
         const observedAt = this.store.clock.now().toISOString();
+        trace?.readComplete();
         await readBackRepairAssignments(this.store, this.engine, this.execute, assigned);
         const previous = new Map(listener.assigned.map(i => [i.key, i]));
         observeAssessmentAssignments(this.store, assigned, this.pickup, this.store.clock.now());
@@ -237,6 +246,7 @@ export async function poll(this: Coordinator, now = new Date()): Promise<QuotaHo
         listener.lastCheckedAt = observedAt;
         listener.error = '';
         this.store.state.outbox = currentOutbox(this.store);
+        outcome = 'completed';
     }
     catch (error) {
         this.state.listener.error = String(error);
@@ -244,6 +254,8 @@ export async function poll(this: Coordinator, now = new Date()): Promise<QuotaHo
     finally {
         this.state.listener.nextCheckAt = new Date(this.store.clock.now().getTime() + 60000).toISOString();
         this.polling = false;
-        this.store.save();
+        try { this.store.save(); }
+        catch (error) { outcome = 'failed'; throw error; }
+        finally { trace?.finish(outcome); }
     }
 }

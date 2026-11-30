@@ -54,11 +54,14 @@ export function startServiceTicks({ offices, itSpecialist, loadedRevision }: Pic
     const lastPoll = new Map<string, number>();
     const tick = setInterval(() => {
         // Checked before lastPoll advances: a fenced interval is deferred to the first tick after release, not lost.
-        if (process.env.OFFICE_NO_POLL === '1' || fenced())
+        if (process.env.OFFICE_NO_POLL === '1' || fenced()) {
+            for (const { coordinator } of offices.entries.values()) coordinator?.pollTimings?.observeCadence('unknown');
             return;
-        for (const [id, { store, engine }] of offices.entries) {
+        }
+        for (const [id, { store, coordinator }] of offices.entries) {
             const active = store.state.tickets.some(t => t.pilot && t.stage !== 'complete');
             const interval = store.project.provider === 'github' ? (store.state.github?.prs.some(p => p.state === 'open') || store.state.coordination?.jobs?.some(j => !['completed', 'cancelled'].includes(j.status)) ? 60000 : 120000) : active ? 30000 : 120000;
+            coordinator?.pollTimings?.observeCadence(interval === 60000 ? 'active' : 'idle');
             if (Date.now() - (lastPoll.get(id) || 0) >= interval) {
                 // Like the fence, a GitHub quota hold defers the refresh to the first tick after it ends. It reads GraphQL.
                 if (backgroundHold(store.project, offices.githubCalls?.governor, GRAPHQL_WORK))

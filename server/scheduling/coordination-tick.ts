@@ -45,8 +45,11 @@ export async function tick(this: Coordinator, now = new Date()) {
             }
     new BrainFollowup(this.store, this.engine, this.execute).queue();
     this.store.save();
-    if (!c.listener.nextCheckAt || now.getTime() >= Date.parse(c.listener.nextCheckAt))
-        enqueueRequest(this.store, 'poll');
+    if (!c.listener.nextCheckAt || now.getTime() >= Date.parse(c.listener.nextCheckAt)) {
+        const due = c.listener.nextCheckAt ? Date.parse(c.listener.nextCheckAt) : now.getTime();
+        const request = enqueueRequest(this.store, 'poll');
+        this.pollTimings?.scheduled(request, due);
+    }
     const stores = this.dependencyStores();
     // Only live work needs dependency observation; finished, cancelled or superseded records never become eligible again.
     const dependencies = [...c.listener.reviews.filter(r => ['queued', 'working', 'held', 'blocked'].includes(r.status)).flatMap(r => r.prerequisites || []), ...(c.jobs || []).filter(j => !['completed', 'cancelled'].includes(j.status)).flatMap(j => j.prerequisites || [])];

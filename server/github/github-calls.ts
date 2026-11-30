@@ -1,3 +1,4 @@
+import { PollTimings } from '../scheduling/poll-timings';
 import { spawnCommand } from '../workers/spawn-command';
 import { bindGitHubRunner, type Runner } from './call-scope';
 import { CallLedger } from './call-ledger';
@@ -11,6 +12,7 @@ import { serviceAppPrincipals, type AppPrincipals } from './identity/app-readine
  * calls by source, the account's sampled rate limits and the quota governor that reads them. Memory only.
  */
 export class GitHubCalls {
+    private readonly timingByProject = new Map<string, PollTimings>();
     readonly ledger: CallLedger;
     readonly quota: RateLimitSamples;
     readonly governor: QuotaGovernor;
@@ -23,11 +25,16 @@ export class GitHubCalls {
         this.governor = new QuotaGovernor(this.quota, now);
         this.run = meteredRunner(raw, this.ledger, this.quota, this.governor);
     }
+    registerPollTimings(project: string, now: () => number) {
+        const timings = new PollTimings(now);
+        this.timingByProject.set(project, timings);
+        return timings;
+    }
     /** Service work (an HTTP request, the timers) with this runner bound for `command('gh', …)`. */
     bind<T>(work: () => T): T { return bindGitHubRunner(this.run, work); }
     /**
      * The `github` block of /api/health. Reads memory only: it never calls a provider. Existing totals and the
      * operator's quota fields are unchanged; `principals` and `app` add the App detail, apart from the operator's login.
      */
-    report() { return { serviceInstanceId: this.serviceInstanceId, ...this.ledger.report(), quota: this.quota.report(), app: this.app.readiness() }; }
+    report() { return { serviceInstanceId: this.serviceInstanceId, ...this.ledger.report(), pollTimings: Array.from(this.timingByProject, ([project, timings]) => ({ project, ...timings.report() })), quota: this.quota.report(), app: this.app.readiness() }; }
 }
