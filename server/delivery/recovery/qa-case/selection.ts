@@ -21,7 +21,6 @@ export function enqueueCaseReadback(store: Store, key: string, original: string,
         const requests = store.state.coordination?.requests || [];
         const jobs = store.state.coordination?.jobs?.filter(j => j.key === key && j.status !== 'cancelled') || [];
         const matches = requests.filter(r => r.action === 'reconcile-validation' && r.key === key && r.head === original);
-        if (matches.length > 1) throw new Error('Several requests match the original validation worker');
         const prior = jobs[0]?.qaCaseReadback;
         if (prior) {
             const first = requests.find(r => r.id === prior.request);
@@ -36,6 +35,7 @@ export function enqueueCaseReadback(store: Store, key: string, original: string,
             }
             return first;
         }
+        if (matches.length > 1) throw new Error('Several requests match the original validation worker');
         const existing = matches[0];
         if (existing) {
             if (!isDeepStrictEqual(existing.qaCaseSelection, selected)) throw new Error('The existing validation selection changed');

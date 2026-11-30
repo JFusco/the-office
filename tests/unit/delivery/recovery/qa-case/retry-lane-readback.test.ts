@@ -50,9 +50,14 @@ test('a reserved reader with the historical Block fingerprint settles after rest
     const first=await f.run();
     expect(first.detail).toContain('interrupted after reservation');
     expect(f.state.calls).toBe(1);
+    // Prior releases could leave a blocked pre-reader request beside the later reserved one.
+    const historical={...structuredClone(first),id:'older-lane-refusal',detail:'Error: Current authorized board lane required'};
+    f.store.state.coordination!.requests!.unshift(historical);
+    f.store.save();
     f.reopen(); f.state.interrupt=false;
     expect((await f.run()).status).toBe('completed');
     expect(f.job.qaCaseReadback?.request).toBe(first.id);
+    expect(f.store.state.coordination!.requests!.find(r=>r.id===historical.id)).toEqual(historical);
     expect(f.state.calls).toBe(1);
 });
 
