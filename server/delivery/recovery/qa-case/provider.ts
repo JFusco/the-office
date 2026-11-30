@@ -32,6 +32,6 @@ export async function caseProvider(delivery: GitHubDelivery, job: TicketJob, req
         throw new Error('The original Office Block Status revision changed');
     const family = (await originalGit(execute,job.worktree)(['rev-list','--parents','-n','1',job.head])).trim().split(/\s+/);
     if (!isDeepStrictEqual(family,[job.head,request.qaCaseSelection!.parent])) throw new Error('The comparison is not the direct parent of the QA candidate');
-    return { version:validationProviderVersion(observed), revision, candidate:await verifyDiagnosisCandidate({store,execute:localGitRunner(execute)},job),
+    return { version:validationProviderVersion(observed), revision, candidate:await verifyDiagnosisCandidate(delivery,job,localGitRunner(execute)),
         scope: {issue:observed.issue,comments:observed.comments}, move:move.id };
 }

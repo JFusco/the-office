@@ -83,7 +83,10 @@ export function attestationFixture(amend?: (result: StageResult) => void) {
             if(args[0]==='branch')return branch;
             if(args[0]==='status'||args[0]==='merge-base')return '';
             if(args[0]==='remote')return 'https://github.com/example/project.git';
-            if(args[0]==='ls-remote')return parent+'\trefs/heads/main'+state.remote;
+            if(args[0]==='ls-remote'){
+                if(options?.env?.GIT_ALLOW_PROTOCOL==='')throw Error('Remote refs require the ordinary read-only transport');
+                return parent+'\trefs/heads/main'+state.remote;
+            }
         }
         if(bin==='gh'&&args[0]==='pr'&&args[1]==='list')return '[]';
         if(bin==='gh'&&args[1]==='graphql')return JSON.stringify({data:{node:{id:'i',fieldValues:{pageInfo:{hasNextPage:false},nodes:[
