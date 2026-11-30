@@ -17,7 +17,8 @@ test('loaded caller and actual option wiring fit the original source budget with
         expect(row.facts.provenance).toBe('current-loaded-source-not-historical-launch');
     }
     expect(rows[0].facts.code).toContain('slackSend: true');
-    expect(rows[2].facts.code).toContain('...launchPolicy');
+    expect(rows[2].facts.code).toContain('...launchPolicy, ...processContext');
+    expect(rows[2].facts.code).toContain('replaceEnv: maintenanceEnvironment(');
     expect(rows[2].facts.code).toContain('env: environment');
     const combined = officeSource();
     expect(INVOCATION_SOURCE_REFS.every(ref => combined.some(row => row.ref === ref))).toBe(true);
