@@ -4,7 +4,9 @@ import { buttonClasses, type ButtonVariant, type ButtonLayout } from './button-s
 export const cx=(...parts:(string|false|null|undefined)[])=>parts.filter(Boolean).join(' ');
 /** Visible keyboard focus for every interactive element. */
 export const focusRing='focus-visible:outline-3 focus-visible:outline-offset-4 focus-visible:outline-focus';
-const behavior='cursor-pointer transition-colors reduce-motion:transition-none disabled:cursor-wait disabled:opacity-50';
+const controlBehavior='cursor-pointer disabled:cursor-wait disabled:opacity-50';
+const behavior=`${controlBehavior} transition-colors reduce-motion:transition-none`;
+export const interactiveInstant=`${controlBehavior} ${focusRing}`;
 /** Shared hover/focus behavior: pointer, the 150ms color transition (off for reduced motion), focus ring and disabled state. */
 export const interactive=`${behavior} ${focusRing}`;
 /** Scene labels sit over the 3D room: their ring uses a darker focus color with 3:1 against the room surfaces. */
