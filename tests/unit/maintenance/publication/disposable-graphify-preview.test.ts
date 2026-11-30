@@ -120,6 +120,9 @@ test.each(['ordinary', 'disposable'] as const)('%s checkout and commit exercise 
     // to this fixture writes a small marker in its own temporary home instead of generating a graph.
     const python = resolve(f.root, 'python'), module = resolve(python, 'graphify'), marker = resolve(f.env.HOME, 'preview-launches');
     mkdirSync(module, { recursive: true });
+    // A hosted checkout has no developer-installed Graphify launcher. Point the native hook at
+    // the system Python, which loads the inert fixture module through PYTHONPATH.
+    writeFileSync(resolve(f.worktree, 'graphify-out/.graphify_python'), '/usr/bin/python3\n');
     writeFileSync(resolve(module, '__init__.py'), '');
     writeFileSync(resolve(module, 'watch.py'), [
         'import os',
@@ -129,8 +132,9 @@ test.each(['ordinary', 'disposable'] as const)('%s checkout and commit exercise 
         '        print("commit" if "changed_paths" in options else "checkout", file=stream)',
     ].join('\n'));
     const invoke = (...args: string[]) => {
-        const result = spawnSync('/usr/bin/git', args, { cwd: f.worktree, encoding: 'utf8', env: { ...f.env, PYTHONPATH: python, PREVIEW_MARKER: marker } });
-        expect(result.status, result.stderr).toBe(0);
+        const env = { ...f.env, PATH: resolve(f.root, 'bin') + ':/usr/bin:/bin', PYTHONPATH: python, PREVIEW_MARKER: marker };
+        const result = spawnSync('/usr/bin/git', args, { cwd: f.worktree, encoding: 'utf8', env });
+        expect(result.status, result.stdout + result.stderr).toBe(0);
         return result.stdout + result.stderr;
     };
     const checkout = invoke('switch', '-qc', 'evidence');
