@@ -1,3 +1,4 @@
+import { assertDraftLane } from '../recovery/unsent-draft/facts';
 import { moveLane } from '../board/move-lane';
 import { harnessStageResult, receipt } from '../harness/stage-result';
 import { assertDeliveryMayMutate } from '../harness/guards';
@@ -24,12 +25,19 @@ export async function harnessDraft(delivery: GitHubDelivery, job: TicketJob, roo
     if (retry?.mode !== 'draft') await draftProvenanceRead(delivery, job, root);
     const publication = await publishCandidate(store, execute, delivery.jobs, job, root, delivery);
     const head = job.head;
-    const lane = await moveLane(store, execute, job, 'In review', () => assertDeliveryMayMutate(store, delivery.jobs, job, head), publication.pr, { id: `draft:${head}:in-review` });
+    const recovery = job.unsentDraftRecovery;
+    const beforeCardWrite = recovery && !recovery.completedAt ? async (item: string, ownId: string) => {
+        if (item === recovery.card.route!.item) await assertDraftLane(store, job, execute, true, ownId);
+    } : undefined;
+    if (beforeCardWrite) await assertDraftLane(store, job, execute, true);
+    const lane = await moveLane(store, execute, job, 'In review', () => assertDeliveryMayMutate(store, delivery.jobs, job, head), publication.pr, { id: `draft:${head}:in-review`, beforeCardWrite });
     const boardUrl = store.project.githubProject?.url || '';
-    return harnessStageResult(job, root, {
+    const result = harnessStageResult(job, root, {
         stage: 'draft', commit: job.head, prId: publication.pr,
         summary: `${publication.created ? 'Opened draft' : 'Updated'} PR #${publication.pr} at ${job.head.slice(0, 7)}${publication.pushed ? ' after one push' : ''}; card ${lane || 'unchanged'}.`,
         receipts: [receipt('draft-pr', 'github-pr-publish', publication.url, `PR #${publication.pr} head ${job.head} read back`), ...(lane ? [receipt('board-status', `board ${lane}`, boardUrl, `${lane} read back`)] : [])],
         evidence: { publication, lane },
     });
+    if (job.unsentDraftRecovery && !job.unsentDraftRecovery.completedAt) job.unsentDraftRecovery.completedAt = store.clock.now().toISOString();
+    return result;
 }

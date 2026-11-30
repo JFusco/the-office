@@ -7,7 +7,7 @@ import type { TicketJob } from '../../../src/shared';
 
 export function stoppedCardEligible(store: Store, job: TicketJob): boolean {
     return !!store.project.githubProject && !store.state.paused && !store.state.draining &&
-        job.status === 'blocked' && !job.parked && !job.dependsOnPR &&
+        job.status === 'blocked' && !(job.unsentDraftRecovery && !job.unsentDraftRecovery.completedAt) && !job.parked && !job.dependsOnPR &&
         !holdReason(store.project, job.key) && !(job.pr && holdReason(store.project, `GH-${job.pr}`)) &&
         !['paused', 'provider-checks'].includes(job.stop?.kind || '') &&
         !!deliveryAdmission(store, job) && !writerRestartPending(store, job) &&

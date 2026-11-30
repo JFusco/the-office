@@ -1,3 +1,4 @@
+import { inspectResumingDraft, bindDraftClaim, retainDraftFailure } from '../recovery/unsent-draft/publication';
 import { scheduleStoppedCards, waitingForCard } from '../stopped-card/schedule';
 import { hasUncertainEffects } from './uncertain-effects';
 import { stoppedBasePackageInstruction } from '../recovery/stopped-base-package';
@@ -139,11 +140,13 @@ export class GitHubDelivery {
         if (waitingForCard(job)) { scheduleStoppedCards(this.store); return; }
         bindDelivery(this.store, job, job.id);
         // The job working, a pending release-marker correction bound to this claim, and the stage event commit together.
-        const unbound = startWorking(this.store, job, () => this.store.emit('github-delivery-stage', `${job.key} · ${job.stage}`, 'pm', job.key));
+        const unbound = startWorking(this.store, job, () => { bindDraftClaim(this.store, job); this.store.emit('github-delivery-stage', `${job.key} · ${job.stage}`, 'pm', job.key); });
         const project = this.store.project, root = resolve(this.store.dataRoot, 'ticket-work', job.id);
         mkdirSync(root, { recursive: true });
         try {
             if (unbound) throw unbound;
+            if (job.unsentDraftRecovery && !job.unsentDraftRecovery.completedAt)
+                await inspectResumingDraft(this.store, job, this.execute);
             assertDeliveryMayMutate(this.store, this.jobs, job, job.head);
             if (job.implementationContinuation && (this.store.state.paused || holdReason(this.store.project, job.key))) throw new Error('Continuation is paused or held');
             if (handsOff(this.store) && holdReason(this.store.project, job.key)) throw new Error(`${job.key} is held: ${holdReason(this.store.project, job.key)}`);
@@ -317,6 +320,7 @@ export class GitHubDelivery {
             job.stop = stopReason(waiting && error instanceof CheckStillFinishing ? new CurrentChecksWait(error.message) : error, this.store.state.paused, this.store.clock.now());
             // A release-marker refusal, or a correction it interrupted, waits on a person and outranks a pause.
             await persistMarkerStop(this, job, error);
+            retainDraftFailure(job, error, this.store.clock.now().toISOString());
             noteDeliveryStop(this.store, job, error, this.store.clock.now());
             this.store.emit(waiting ? 'github-checks-waiting' : 'github-delivery-blocked', shortSummary(job.detail), 'pm', job.key);
         }
