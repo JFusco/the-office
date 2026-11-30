@@ -1,3 +1,5 @@
+import { claudeSessions } from './claude-session-inventory';
+export { claudeSessions } from './claude-session-inventory';
 import { validTicket } from '../office/ticket-key';
 import { completeSessionCoverage, desktopCoverageGap } from './session-coverage';
 import { sessionInventoryFailureDetail } from './session-inventory-failure';
@@ -51,13 +53,6 @@ export async function codexSessions(socketPath=join(homedir(),'.codex/app-server
   return sessions;
  }finally{clearTimeout(timer);socket.terminate();}
 }
-export function claudeSessions(raw:string):LiveSession[]{
- const data=JSON.parse(raw);if(!Array.isArray(data))throw new Error('Claude session inventory is invalid');
- return data.filter(t=>t.state!=='done').map(t=>{
-  if(!t.sessionId||!t.cwd||!['idle','working','running','waiting','busy'].includes(t.status))throw new Error('Claude session activity is unavailable');
-  return {id:t.sessionId,provider:'claude',cwd:t.cwd,title:String(t.name||'Claude session').split('\n')[0].slice(0,160),branch:'',status:t.status==='idle'?'idle':t.status==='waiting'?'waiting':'active',source:'Claude native agents inventory'};
- });
-}
 export function openRollouts(raw:string){
  const found:{pid:number;path:string}[]=[];let pid=0;
  for(const line of raw.split('\n')){if(line[0]==='p')pid=Number(line.slice(1));if(line[0]==='n'&&line.includes('/.codex/sessions/')&&line.endsWith('.jsonl'))found.push({pid,path:line.slice(1)});}
@@ -101,7 +96,7 @@ export class SessionBridge {
   const workers=new Set(this.stores().flatMap(s=>(s.state.workLog||[]).filter(w=>w.status==='running'&&w.processId).map(w=>w.processId!)));
   // Context enrichment returns a new array, so the process accounting report is carried across it.
   const desktop=this.desktop(this.execute,workers).then(async sessions=>Object.assign(await this.context(sessions,projects),(({unaccounted,besideRuntime})=>({unaccounted,besideRuntime}))(sessions as LiveSession[]&Partial<Pick<DesktopSessions,'unaccounted'|'besideRuntime'>>)));
-  const results=await Promise.allSettled([this.native(),this.execute('claude',['agents','--json','--all'],{timeout:60000,readOnly:true}).then(claudeSessions).then(sessions=>this.claudeContext(sessions,projects)),desktop]);
+  const results=await Promise.allSettled([this.native(),this.execute('claude',['agents','--json'],{timeout:60000,readOnly:true}).then(raw => claudeSessions(raw, 'active')).then(sessions=>this.claudeContext(sessions,projects)),desktop]);
   const coverageComplete=completeSessionCoverage(results);
   const names=['Codex live runtime','Claude live sessions','Codex desktop/CLI session identities'];
   const sources=results.map((r,i)=>({name:names[i],ok:r.status==='fulfilled',detail:r.status==='fulfilled'?(i===2?'Loaded identities, current-turn ownership and retained conversation evidence are visible across repositories; missing turn activity remains unknown.':'Live inventory connected.'):sessionInventoryFailureDetail(r.reason)}));
