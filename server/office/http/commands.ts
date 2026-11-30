@@ -1,3 +1,4 @@
+import { enqueueCaseReadback } from '../../delivery/recovery/qa-case/selection';
 import { GitHubDelivery } from '../../delivery/pipeline/github-delivery';
 import { inspectDashboard } from '../../delivery/recovery/dashboard/observation';
 import { enqueueDashboardRetirement } from '../../delivery/recovery/dashboard/retire';
@@ -49,7 +50,7 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
         const body = await req.text();
         if (body.length > 4096)
             return json({ error: 'Command is too large' }, 413);
-        const { action, key, scheduled, authorization, pickup, assignee, notifications, time, merges, replacementProject, replacementId, messageId, checkpointId, head, timeClassification, timeScope, discovery, closeoutSupervisionProof, lessonId, knowledge, channel, slackSupersession, lessonPromotion, prMetadataRecovery, dashboardRetirement, historyRetirement, implementationContinuation, qaPlanRetry, qaHandoff, appTrial, unsentDraft, staleDraft, publishedDraft, publishedTarget } = JSON.parse(body);
+        const { action, key, scheduled, authorization, pickup, assignee, notifications, time, merges, replacementProject, replacementId, messageId, checkpointId, head, timeClassification, timeScope, discovery, closeoutSupervisionProof, qaCaseSelection, lessonId, knowledge, channel, slackSupersession, lessonPromotion, prMetadataRecovery, dashboardRetirement, historyRetirement, implementationContinuation, qaPlanRetry, qaHandoff, appTrial, unsentDraft, staleDraft, publishedDraft, publishedTarget } = JSON.parse(body);
         if (key && (typeof key !== 'string' || !validTicket(store.project, key)))
             return json({ error: 'Issue key does not belong to this project' }, 400);
         switch (action) {
@@ -204,6 +205,8 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
                 return json({ accepted: true, id: request.id }, 202);
             }
             case 'reconcile-validation':
+                if (qaCaseSelection !== undefined) return json({ accepted: true, id: enqueueCaseReadback(store, key, head, qaCaseSelection).id }, 202);
+                return json({ accepted: true, id: enqueueRequest(store, action, key, head || '').id }, 202);
             case 'reconcile-implementation': return json({ accepted: true, id: enqueueRequest(store, action, key, head || '').id }, 202);
             case 'adopt-candidate': return json({ accepted: true, id: enqueueRequest(store, action, key).id }, 202);
             case 'reconcile-scope-repair':

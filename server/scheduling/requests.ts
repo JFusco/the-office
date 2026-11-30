@@ -1,3 +1,4 @@
+import { reconcileQACase } from '../delivery/recovery/qa-case/reconcile';
 import { currentAssignment } from '../workers/assignment-context';
 import { retireDashboard } from '../delivery/recovery/dashboard/retire';
 import { reconcileDiagnosis } from '../delivery/recovery/repair-diagnosis/reconcile-diagnosis';
@@ -131,6 +132,7 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
                     return value;
                 };
                 if (request.action === 'resume-discovery') await recoverDiscovery(delivery, request, ownership as any);
+                else if (request.action === 'reconcile-validation' && request.qaCaseSelection) return await reconcileQACase(delivery,request);
                 else if (request.action === 'reconcile-validation') await reconcileValidation(delivery, request.key, request.head, ownership as any, request.id);
                 else {
                     const saved=delivery.jobs.find(j=>j.key===request.key&&j.status!=='cancelled');

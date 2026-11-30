@@ -986,6 +986,22 @@ result is accepted without another QA run once the candidate is read back as the
 verified; the refused copy is kept in the job's history
 (`server/delivery/recovery/refused-qa-result.ts`, `server/delivery/recovery/reaccept-qa-result.ts`).
 
+For an unpublished hands-off job stopped solely because one passing acceptance case cites a
+direct-parent comparison, Morgan can submit `reconcile-validation` on the original job's
+ticket, with the original QA worker ID as `head` and an explicit `qaCaseSelection`.
+The selection names the candidate `head`, direct `parent`, `caseId`, original
+`resultSha256`, saved `reportSha256`, one `control` and two `checks`. Each artifact
+reference carries its original `id` and the SHA-256 of its retained bytes at read-back.
+
+The Office verifies the original worker, claim, execution receipt and every case in the original report. It checks the clean unpublished
+candidate, original Office-owned Block revision, current issue, human input, Effects and
+repair state. The ordinary QA report must pass every other check. One read-only Riley
+assessment determines whether each candidate log independently proves the original verdict
+and the parent log proves the comparison. An interrupted request can read back its one
+reserved worker. If proof is missing or changes, the original job stays stopped.
+A confirmed assessment and its request settle atomically, retaining the original report,
+evidence and worker attribution. The scheduler owns the subsequent card return and publication.
+
 For Jira/Azure work, a QA stage that stopped in setup (nothing tested, no paid run) is run again
 on resume instead of being reconstructed. A review stage whose worker returned its own verdict
 is likewise run again on resume, since a read-only review repeats nothing. So is plan, implement,
