@@ -1597,6 +1597,14 @@ Counting refuses and reorders nothing; the quota hold below reads its samples an
   counts by configured project ID. Calls without a project scope appear under `office`. It also reports
   the latest core and GraphQL readings and what was used within each reset window seen. It is read from memory, so
   reading it calls no provider. A restart starts a new ledger: the first hour after a deploy is partial.
+- **Merge-notice candidates.** In GitHub health, `mergeNoticeEvidence` shows the issue key, pull number and
+  timestamp of each observation by project. Use it alongside the merge-notices source and endpoint families
+  to explain repeated verification and issue checks. Events record method entry and decisions. Provider pages
+  and opaque calls are counted by the call ledger. The cooldown event gives the actual deadline. A later
+  verification with a matching, expired PR-wide or issue-specific wait contributes one observed expiry recheck.
+  A reopened PR clears its waits. Each project keeps up to 4,096 events and 4,096 remembered deadlines in memory.
+  The rolling hour reports partial coverage after startup or in-window eviction. Deadline evictions can leave
+  a recheck unexplained. Keep unmatched source traffic in the residual.
 - **Assignment poll timing.** In the same health block, `pollTimings` reports each GitHub project's rolling
   hour in process memory. Timestamps are Unix milliseconds. Each poll lists the scheduled deadline when
   observed, the request's first enqueue, the scheduler's claim, the actual start, each issues traversal

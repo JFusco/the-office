@@ -1,3 +1,4 @@
+import { MergeNoticeEvidence } from '../../../server/conversations/merge-notice-evidence';
 import { afterEach, expect, test } from 'vitest';
 import { cleanupFakes, fakeGitHub, HEAD, BASE, REPOSITORY } from '../delivery/support/fake-github';
 import { noticeState } from '../../../server/conversations/notifications';
@@ -52,9 +53,10 @@ function settled() {
     const x = fixture();
     let now = Date.parse('2026-11-25T12:00:00Z');
     x.f.store.clock = { now: () => new Date(now), monotonic: () => now };
-    const pass = () => observeGitHubMergeNotices(x.f.delivery, sharedPullInventory(x.f.delivery));
+    const evidence = new MergeNoticeEvidence(() => now);
+    const pass = () => observeGitHubMergeNotices(x.f.delivery, sharedPullInventory(x.f.delivery), evidence);
     const prReads = () => x.f.state.calls.filter(call => call.endsWith('/pulls/313')).length;
-    return { ...x, job: x.f.delivery.jobs[0], pass, prReads, advance: (ms: number) => { now += ms; } };
+    return { ...x, job: x.f.delivery.jobs[0], evidence, pass, prReads, advance: (ms: number) => { now += ms; } };
 }
 const channel = { enabled: true, channelId: 'C0DELIVER', channelName: 'delivery', workspaceId: 'T123', mentionIds: ['U111'], enabledAt: '2026-11-01T00:00:00Z', version: 'v1' };
 
@@ -67,6 +69,9 @@ test('an open PR in the complete inventory is never read, and is read once merge
     Object.assign(x.pr, { state: 'closed', merged: true, merged_at: '2026-11-03T22:25:40Z' });
     await x.pass();
     expect(x.notices.entries).toMatchObject([{ key: 'GH-5', identity: 'JFusco', status: 'queued' }]);
+    expect(x.evidence.report().events.map(row => row.outcome)).toEqual([
+        'open-inventory', 'open-inventory', 'verify-pr', 'read-issue', 'issue-verified', 'notice-created',
+    ]);
 });
 test('without a complete inventory every candidate takes its live read', async () => {
     const x = settled();
@@ -82,6 +87,8 @@ test.each(['merge SHA', 'merge time'])('a conflicting local %s triggers fresh ve
     await x.pass();
     const first = x.job.noMergeNotice;
     expect(first).toBeDefined();
+    await x.pass();
+    expect(x.evidence.report().events.at(-1)?.outcome).toBe('marker-held');
     x.advance(1000);
     if (conflict === 'merge SHA') {
         x.job.mergeCommit = x.pr.merge_commit_sha = HEAD;
@@ -93,6 +100,8 @@ test.each(['merge SHA', 'merge time'])('a conflicting local %s triggers fresh ve
     }
     await x.pass();
     await x.pass();
+    expect(x.evidence.report().events.filter(row => row.outcome.startsWith('marker-')).map(row => row.outcome))
+        .toEqual(['marker-bound', 'marker-held', 'marker-invalidated', 'marker-bound']);
     expect(x.prReads()).toBe(2);
     expect(x.job.noMergeNotice).toMatchObject({ mergeCommit: x.pr.merge_commit_sha, mergedAt: x.pr.merged_at });
     expect(x.notices.entries).toEqual([]);
@@ -132,6 +141,7 @@ test('a provider failure creates no marker and no wait', async () => {
     x.pr.merged_at = '2026-11-03T21:50:00Z';
     x.f.state.fail = (_program, args) => args[1]?.endsWith('/issues/5') ? 'HTTP 502' : false;
     await x.pass();
+    expect(x.evidence.report().events.at(-1)).toMatchObject({ key: 'GH-5', pr: 313, stage: 'read-issue', outcome: 'failed' });
     expect(x.job.noMergeNotice).toBeUndefined();
     x.f.state.fail = () => false;
     await x.pass();
@@ -187,6 +197,8 @@ test('a merge with nobody to tell waits thirty minutes: a new assignee is told t
     expect(x.prReads()).toBe(1);
     x.advance(30 * 60 * 1000);
     await x.pass();
+    expect(x.evidence.report()).toMatchObject({ observedExpiryRechecks: 1 });
+    expect(x.evidence.report().events.filter(row => row.scope === 'issue').map(row => row.outcome)).toEqual(['cooldown-started', 'cooldown-held']);
     expect(x.prReads()).toBe(2);
     expect(x.notices.entries).toMatchObject([{ identity: 'JFusco', status: 'queued' }]);
 
