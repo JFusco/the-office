@@ -1,3 +1,5 @@
+import { adoptAttributedWriter } from '../delivery/recovery/attributed-writer/adopt';
+import { originalAdoption } from '../delivery/recovery/attributed-writer/receipt';
 import { reconcileQACase } from '../delivery/recovery/qa-case/reconcile';
 import { currentAssignment } from '../workers/assignment-context';
 import { retireDashboard } from '../delivery/recovery/dashboard/retire';
@@ -53,6 +55,8 @@ export function enqueueRequest(store: Store, action: string, key = '', head = ''
         throw new Error('Unknown harness operation');
     if (deterministicActions.has(action))
         lane = 'operations';
+    const adopted = action === 'reconcile-base-update' && originalAdoption(store,{key,head});
+    if (adopted) return adopted;
     const requests = store.state.coordination!.requests ??= [];
     const pendingCleanup = store.state.coordination?.jobs?.some(job => job.key === key && job.closeoutRecovery?.status === 'cleanup-pending');
     const completedDiagnosis = action === 'reconcile-review' && !!head && store.state.coordination?.jobs?.some(job => job.key === key && job.diagnosisReadback?.original === head && job.diagnosisReadback.verdict === 'confirmed');
@@ -221,14 +225,17 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
                 await delivery.queueConflictRepair(request.key);
                 break;
             }
-            case 'reconcile-base-update':
-                if (!await reconcileBoardPreflight(delivery, request, async () => {
+            case 'reconcile-base-update': {
+                const ownership = async () => {
                     await coordinator.sessionBridge?.refresh();
                     const owner = coordinator.sessionBridge?.forProject(store, request.key, request.id);
-                    if (!owner) throw new Error('Board-preflight ownership inventory is unavailable');
+                    if (!owner) throw new Error('Base-update ownership inventory is unavailable');
                     return owner;
-                }) && !await reconcileStoppedBaseUpdate(delivery, request)) await delivery.reconcileBaseUpdate(request.key);
+                };
+                if (!await adoptAttributedWriter(delivery,request,ownership) && !await reconcileBoardPreflight(delivery,request,ownership) &&
+                    !await reconcileStoppedBaseUpdate(delivery, request)) await delivery.reconcileBaseUpdate(request.key);
                 break;
+            }
             case 'cleanup-merged-candidate':
             case 'reconcile-closeout': {
                 const ownership=async()=>{await coordinator.sessionBridge?.refresh();const value=coordinator.sessionBridge?.forProject(store,request.key,request.id);if(!value)throw new Error('Closeout ownership inventory unavailable');return value as any;};

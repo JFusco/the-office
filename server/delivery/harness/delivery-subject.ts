@@ -1,3 +1,4 @@
+import { attributedRequest, original as attributedOriginal } from '../recovery/attributed-writer/original';
 import type { Store } from '../../store/store';
 import type { HarnessRequest, TicketJob, WorkRef } from '../../../src/shared';
 import { digest } from '../../store/readback-evidence';
@@ -41,6 +42,8 @@ export function resolveDeliveryWork(store: Store, work: WorkRef): DeliverySubjec
                     : job.parked?.at === p.parkAt && digest(job.parked) === p.parkSha256);
         }
         else if (request.action === 'reconcile-base-update') bound =
+            attributedRequest(store.project.id, request) && job.id === attributedOriginal.job && original.length === 1 &&
+            original[0].stage === 'github-update-base' && original[0].status === 'completed' && original[0].executionStatus === 'completed' ||
             request.head === job.head && !!job.head && !!job.boardUpdates?.some(u => u.head === request.head && u.stage === 'update-base') ||
             original.length === 1 && original[0].stage === 'github-update-base' && original[0].status === 'interrupted' && !original[0].executionStatus;
         else if (request.action === 'adopt-candidate') {

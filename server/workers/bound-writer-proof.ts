@@ -6,12 +6,13 @@ import type { Store } from '../store/store';
 import { completedExecution } from './worker-completion';
 import { permittedWriterRoute } from './writer-route-config';
 import { boundCheckFiles } from './bound-checks';
+import type { WriterAttribution } from '../telemetry/writer-attribution';
 import type { BoundWriter } from './bound-writer';
 
 /** Persisted native proof remains verifiable after the startup configuration is withdrawn. */
 export function proveBoundWriter(store: Store, job: TicketJob, worker: WorkTime, binding: BoundWriter | undefined,
     provider: { writerRouteSha256?: string; model?: string; effort?: string },
-    saved: { writerRouteSha256?: string; provider?: string; result: StageResult; checks?: unknown }, scope: 'published-target' | 'accessibility') {
+    saved: { writerRouteSha256?: string; provider?: string; result: StageResult; checks?: unknown }, scope: 'published-target' | 'accessibility', attribution?: WriterAttribution) {
     const r = binding?.route;
     if (!binding || !r || !permittedWriterRoute(r) || r.project !== store.project.id || r.repository !== store.project.repository ||
         r.ticket !== job.key || r.job !== job.id || worker.claimId !== binding.claim || worker.provider !== r.provider ||
@@ -23,7 +24,7 @@ export function proveBoundWriter(store: Store, job: TicketJob, worker: WorkTime,
         throw new Error('The developer result has no verified original writer binding');
     const usage = worker.accounting?.usage;
     if (worker.observedModel && worker.observedModel !== r.model || worker.observedEffort && worker.observedEffort !== r.effort ||
-        usage?.observedModels.some(model => model !== r.model) || usage?.observedEfforts.some(effort => effort !== r.effort))
+        (usage?.observedModels.some(model => model !== r.model) || usage?.observedEfforts.some(effort => effort !== r.effort)) && !attribution?.matches(worker,r.model,r.effort))
         throw new Error('Native provider evidence disagrees with the approved writer model or effort');
     const root = resolve(store.dataRoot,'ticket-work',job.id);
     if (scope === 'published-target') {
