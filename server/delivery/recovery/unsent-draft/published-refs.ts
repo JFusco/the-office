@@ -1,3 +1,5 @@
+import { checkEpisodeOwner } from '../published-target/ownership';
+import { PublishedTargetMoved, descendantTarget } from '../published-target/refs';
 import { isDeepStrictEqual } from 'node:util';
 import { resolve } from 'node:path';
 import { assertExistingPublication } from '../../publication/existing-publication';
@@ -30,6 +32,13 @@ export async function checkPublishedRefs(store: Store, job: TicketJob, execute: 
     const observation = pullRequestObservation(store, pr, job);
     const live = await remoteRefs(execute, job, store.project.target);
     const snapshot = observation?.tips.target;
+    if (job.publishedTargets?.length) {
+        await checkEpisodeOwner(store,job,execute);
+        if (observation?.tips.published === input.head && live.candidate === input.head && live.target !== input.target) {
+            await descendantTarget(store,input.target,live.target,execute);
+            throw new PublishedTargetMoved('The authorized target advanced again');
+        }
+    }
     const acceptedBase = snapshot === input.target || !options.requireRefreshedBase && snapshot === input.snapshot;
     if (!acceptedBase || pr.number !== input.pr || observation?.tips.published !== input.head ||
         live.candidate !== input.head || live.target !== input.target)

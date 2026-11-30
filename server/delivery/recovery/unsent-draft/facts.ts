@@ -1,3 +1,4 @@
+import { episodeRefs } from '../published-target/refs';
 import { isDeepStrictEqual } from 'node:util';
 import { resolve } from 'node:path';
 import type { Store } from '../../../store/store';
@@ -54,6 +55,10 @@ export async function draftSnapshot(store: Store, job: TicketJob, input: UnsentD
 
 /** Prove both original parents and current refs before a recovered publication. */
 export async function assertDraftFacts(store: Store, job: TicketJob, input: UnsentDraftBinding, execute: Execute) {
+    if (job.publishedTargets?.length) {
+        await episodeRefs(store,job,execute,input.head);
+        return; // The ordinary publishCandidate marker check and its immutable ref guards still run on this head.
+    }
     const snapshot = await draftSnapshot(store, job, input, execute);
     const read = originalGit(execute, job.worktree);
     const parents = (await read(['show', '-s', '--format=%P', input.head, '--'])).trim();

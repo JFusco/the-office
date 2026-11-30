@@ -24,6 +24,12 @@ export class ReleaseMarkerRefusal extends Error {
     }
 }
 
+// Typed separately so an admitted integration can independently re-read a moved ref.
+export class MarkerRefsMoved extends ReleaseMarkerRefusal {}
+export function markerRefsMoved(diagnostic: string) {
+    return new MarkerRefsMoved(indeterminate(diagnostic).evidence);
+}
+
 /** A proven package change by one or more marked commits, oldest first. */
 export function packageChange(commits: ReleaseMarkerCommit[], disposition: ReleaseMarkerDisposition = 'refusal', extra: Pick<ReleaseMarkerStop, 'correction' | 'diagnostic'> = {}): ReleaseMarkerRefusal {
     const first = commits[0];
