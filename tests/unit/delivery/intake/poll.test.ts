@@ -86,3 +86,37 @@ test('a poll closes a stopped review whose issue is no longer assigned, and leav
     expect([status('GH-7'), status('GH-8')]).toEqual(['cancelled', 'owned']);
     expect(modelCalls()).toBe(0);
 });
+
+test('a dashboard never starts linked or ordinary pickup; the ordinary Ready card still admits during that poll', async () => {
+    const f = fakeGitHub(), { c, modelCalls } = coordinator(f);
+    const key = 'GH-150', dashboard = { ...ready, key, assignee: '', assignees: [], dashboardDisposition: 'informational' as const,
+        url: 'https://github.com/JFusco/cms-field-vocabulary/issues/150' };
+    c.readAssignments = async () => [dashboard, ready];
+    await c.poll(new Date('2026-10-31T12:01:00Z'));
+    expect(c.state.listener.error).toBe('');
+    expect(c.state.jobs?.map(j => j.key)).toEqual([ready.key]);
+    expect(f.store.state.events.some(e => e.kind === 'dashboard-intake-held' && e.ticket === key)).toBe(true);
+    c.enqueue({ ...dashboard, assignee: 'Joe', assignees: ['Joe'] }, 'manual');
+    c.readAssignments = async () => [{ ...dashboard, assignee: 'Joe', assignees: ['Joe'] }];
+    const queued = c.state.listener.reviews.find(review => review.key === key && review.status === 'queued')!;
+    await c.pump({ kind: 'intake', id: queued.id });
+    expect(queued.status).toBe('held');
+    expect(c.state.jobs?.some(job => job.key === key)).toBe(false);
+    expect(modelCalls()).toBe(0);
+});
+
+test('a failed old dashboard assignment read leaves its intent uncertain while ordinary cards continue', async () => {
+    const { assignmentIntent } = await import('../../../../server/github/assign-unowned-issue');
+    const f = fakeGitHub(), { c } = coordinator(f), id = assignmentIntent(f.store, 150);
+    const url = 'https://github.com/JFusco/cms-field-vocabulary/issues/150';
+    f.store.putEffect({ id, work: { projectId: f.store.project.id, kind: 'issue', id: '150' }, operation: 'github-issue-assign',
+        target: url, status: 'uncertain', dispatchedAt: '2026-10-30', payload: { assignees: ['Joe'] } } as any);
+    const dashboard = { ...ready, key: 'GH-150', url, dashboardDisposition: 'informational' as const };
+    c.readAssignments = async () => [dashboard, ready];
+    f.state.fail = (program, args) => program === 'gh' && args[1]?.endsWith('/issues/150') ? 'HTTP 502' : false;
+    await c.poll(new Date('2026-10-31T12:01:00Z'));
+    expect(c.state.listener.error).toBe('');
+    expect(f.store.getEffect(id)?.status).toBe('uncertain');
+    expect(c.state.jobs?.map(row => row.key)).toEqual([ready.key]);
+    expect(f.store.state.events.some(event => event.kind === 'dashboard-readback-held')).toBe(true);
+});

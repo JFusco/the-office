@@ -248,6 +248,7 @@ export interface HarnessRequest {
     /** Set when the Office queued this request as a repair resume (see server/incidents/repair/dispatch-resume.ts). */
     repairResume?: RepairResume;
     historyRetirement?: import('./history-retirement').HistoryRetirementIntent;
+    dashboardRetirement?: import('./dashboard-retirement').DashboardRetirement;
     prMetadataRecovery?: import('./pr-metadata').PRMetadataRecoveryIntent;
     closeoutSupervisionProof?: { path: string; sha256: string };
     timeClassification?: { workIds: string[]; expectedSha256: string; reason: 'recovery-work-is-administrative' };

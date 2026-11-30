@@ -1,3 +1,4 @@
+import { retireDashboard } from '../delivery/recovery/dashboard/retire';
 import { reconcileDiagnosis } from '../delivery/recovery/repair-diagnosis/reconcile-diagnosis';
 import { retireIncompleteHistory } from '../operations/retire-history';
 import { stopReason } from '../delivery/pipeline/stop-reason';
@@ -96,6 +97,7 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
     try {
         const delivery = new GitHubDelivery(store, engine, coordinator?.execute);
         switch (request.action) {
+            case 'retire-provider-dashboard': await retireDashboard(delivery, coordinator, request); break;
             case 'retire-incomplete-history': retireIncompleteHistory(store, request); break;
             case 'reconcile-stopped-card': await runStoppedCardRequest(delivery, request); break;
             case 'reconcile-pr-metadata': await reconcilePRMetadata(delivery, request); break;

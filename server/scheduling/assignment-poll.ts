@@ -1,3 +1,5 @@
+import { dashboardBindings, dashboardBlock } from '../delivery/intake/dependency-bots/dashboard-identity';
+import { observeDashboard } from '../delivery/intake/dependency-bots/observe-dashboard';
 import { readBackRepairAssignments } from '../maintenance/brain/repair-assignment-readback';
 import { currentOutbox } from '../conversations/current-outbox';
 import { twgConnection } from '../cec/twg-connection';
@@ -58,12 +60,22 @@ export async function readAssignments(this: Coordinator, check?: QuotaCheck): Pr
         check?.();
         if (this.store.state.github)
             this.store.state.github.board = board;
-        const rows = githubIssueInventory(pages, board, this.store.project.repository, assignee);
+        const repository = this.store.project.repository;
+        const binding = dashboardBindings.find(row => row.repository === repository);
+        let repositoryNode: string | undefined;
+        if (binding && Array.isArray(pages) && pages.some(page => Array.isArray(page) && page.some(issue => issue?.number === binding.number))) {
+            try {
+                const current = await new GitHubDelivery(this.store, this.engine, this.execute).api('');
+                if (current.full_name === repository) repositoryNode = current.node_id;
+            } catch (error) { if (heldBy(error)) throw error; }
+            check?.();
+        }
+        const rows = githubIssueInventory(pages, board, repository, assignee, repositoryNode);
         if (assignee) {
             const previousOwners = new Set(active.flatMap(admittedOwners).map(login => login.toLowerCase()));
             previousOwners.delete(assignee.toLowerCase());
             for (const owner of previousOwners) {
-                const observations = githubIssueInventory(await readPages(owner), board, this.store.project.repository, owner);
+                const observations = githubIssueInventory(await readPages(owner), board, repository, owner, repositoryNode);
                 for (const row of observations) {
                     const job = active.find(job => job.key === row.key);
                     if (job && matchingOwner(job, row.assignees?.map(login => ({ login }))) && !rows.some(other => other.key === row.key))
@@ -202,6 +214,16 @@ export async function poll(this: Coordinator, now = new Date()): Promise<QuotaHo
         if (this.store.project.provider === 'github') {
             const delivery = new GitHubDelivery(this.store, this.engine, this.execute);
             // One complete open-PR list serves this pass's readers; a PR-body PATCH makes the next reader read it again.
+            for (const issue of assigned) {
+                if (!issue.dashboardDisposition) continue;
+                try { await observeDashboard(delivery, issue); }
+                catch (error) {
+                    if (heldBy(error)) throw error;
+                    const detail = issue.key + ' dashboard assignment awaits original read-back: ' + String(error);
+                    if (!this.store.state.events.some(e => e.kind === 'dashboard-readback-held' && e.message === detail))
+                        this.store.emit('dashboard-readback-held', detail, 'pm', issue.key);
+                }
+            }
             const inventory = sharedPullInventory(delivery);
             // Adoption creates the tracking issue; discovery routes the linked PR once the issue is assigned.
             await withGitHubSource('bot-adoption', async () => {
@@ -217,6 +239,7 @@ export async function poll(this: Coordinator, now = new Date()): Promise<QuotaHo
                 await unparkReleasedWaits(this.store, this.execute, this.state.jobs!, this.pickup, now);
                 await unparkSignedIn(this.store, this.execute, this.state.jobs!, this.pickup);
                 const owned = assigned.filter(issue => {
+                    if (dashboardBlock(this.store.project.repository, issue.key, issue.dashboardDisposition)) return false;
                     const job = this.state.jobs?.find(j => j.key === issue.key && j.status !== 'cancelled');
                     return !job || !!matchingOwner(job, (issue.assignees ?? [issue.assignee]).map(login => ({ login })));
                 });
