@@ -609,3 +609,13 @@ its test in one delivery:
   `queue-repairs.ts` and `stage-prompts.ts` worker rows, and every journal row.
 - Update `tests/unit/github/identity/write-inventory.test.ts` so each new harness module saves its
   adapter and `sharedPublishers(..., true, 'comment')` still lists `server/maintenance/maintenance.ts`.
+
+## CMS independent commit acceptance, version 2
+
+The v2 route evaluates the actual proposed Git commit before the harness can import it. An editor network request and observations of each nested commit hook belong to the original v1 evidence. V2 authoring retains the normal commit hooks. Its merge evidence comes from independent evaluation of the exact candidate with trusted baseline tools and verified offline dependencies. Existing v1 grants and receipts keep their original head, account and scope.
+
+A new CMS v2 enrollment requires the trusted acceptance manifest, its independently qualified tools, the supplying policy, signed package and metadata inventory, and qualified QA and lifecycle boundaries. The editor's distinct policy is `claude-editor-isolated-v2`. Require the real pinned host to demonstrate the expected allowed work and denied network, filesystem and credential access for each role. Any actually required native package build needs its own compatibility observation. The ordinary QA or browser stage selected by the maintenance approach still has its existing role and evidence requirements. Browser QA remains disabled.
+
+The project store owns `maintenance-v2/enrollment.json`, the digest-named verification manifest, qualification receipts, dependency inputs and sealed quarantines. These paths must be inaccessible to the worker. The enrollment names the exact project, repository, verification-policy digest and qualification digest. QA and lifecycle operate on private inputs and outputs. Registry acquisition is a separately authorized operation. A cold or stale dependency bundle produces a supply wait. An issuer changing enrollment, qualifications or supply selection must hold the same project `policy.lock` that orders the final ref dispatch. After a crash, reconcile the actual ref and the original intent before clearing an abandoned fence.
+
+Regression tests with disposable Git repositories and injected authorities cover message selection, stale attempts, expiry and restart. Record the candidate's actual hosted checks, live qualifications and any subsequent operational activation separately.

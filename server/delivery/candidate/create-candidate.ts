@@ -34,7 +34,7 @@ export type CandidateRecord = Pick<TicketJob, 'key' | 'branch' | 'worktree' | 'c
  * Never resets, adopts an unrelated path, or reuses a dirty tree. A maintenance owner runs no dependency
  * install here: its setup runs inside the editor's qualified boundary instead.
  */
-export async function createCandidate(store: Store, execute: Execute, job: CandidateRecord, issue: { number: number; title: string }, assertCurrent: () => void, options: { install?: boolean } = {}): Promise<{ branch: string; worktree: string; base: string; reused: boolean }> {
+export async function createCandidate(store: Store, execute: Execute, job: CandidateRecord, issue: { number: number; title: string }, assertCurrent: () => void, options: { install?: boolean; expectedBase?: string } = {}): Promise<{ branch: string; worktree: string; base: string; reused: boolean }> {
     const repo = store.project.repo, target = store.project.target;
     if (job.worktree && job.branch && !existsSync(job.worktree) && !job.head) {
         assertCurrent();
@@ -47,6 +47,7 @@ export async function createCandidate(store: Store, execute: Execute, job: Candi
         const current = await readCandidate(execute, job.worktree);
         if (current.branch !== job.branch || current.dirty)
             throw new Error('Recorded candidate changed branch or has uncommitted changes; preserve it for reconciliation');
+        if (options.expectedBase && job.candidateBase !== options.expectedBase) throw new Error('The existing candidate base differs from the admitted policy');
         if (job.candidateBase)
             await execute('git', ['merge-base', '--is-ancestor', job.candidateBase, current.head], { cwd: job.worktree, timeout: 30000, readOnly: true });
         return { branch: job.branch, worktree: job.worktree, base: job.candidateBase || '', reused: true };
@@ -56,6 +57,7 @@ export async function createCandidate(store: Store, execute: Execute, job: Candi
         throw new Error('Configured repository origin does not match this project');
     await execute('git', ['fetch', 'origin', target], { cwd: repo, timeout: 120000, readOnly: true });
     const base = (await execute('git', ['rev-parse', `refs/remotes/origin/${target}`], { cwd: repo, timeout: 30000, readOnly: true })).trim();
+    if (options.expectedBase && base !== options.expectedBase) throw new Error('The fetched candidate base differs from the admitted policy');
     if (!/^[a-f0-9]{40}$/.test(base))
         throw new Error('Fetched target identity is unavailable');
     const identity = candidateIdentity(repo, issue.number, issue.title);

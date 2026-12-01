@@ -1,3 +1,4 @@
+import {enrolledMaintenanceStage} from '../workers/maintenance-version';
 import {existsSync,readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
@@ -32,15 +33,18 @@ export function prepareMaintenanceReadback(store:Store,run:MaintenanceRun,roots?
  const rawClaim=claimBody(work.claimId),claim=JSON.parse(rawClaim),readerClaim=context?claimBody(context.claim.id):undefined,readerContext=context?digest(context):undefined;
  if(context&&!isDeepStrictEqual(JSON.parse(readerClaim!),context.claim)||claim.id!==work.claimId||claim.status!=='completed'||!claim.endedAt||claim.lane!=='delivery'||
   claim.work?.projectId!==project.id||claim.work.kind!=='maintenance'||claim.work.id!==run.id)throw new Error('Original maintenance claim binding differs');
- const dir=resolve(store.dataRoot,'sessions',work.id),present=()=>names.filter(n=>existsSync(resolve(dir,n))),selected=present();
- const files=selected.map(n=>artifact(store,resolve(dir,n))),json=(name:string)=>{
+ const dir=resolve(store.dataRoot,'sessions',work.id),evidenceNames=run.publicationVersion===2?[...names,'schema.json','maintenance-qualification.json']:names;
+ const present=()=>evidenceNames.filter(n=>existsSync(resolve(dir,n))),selected=present();
+ const files=selected.map(n=>artifact(store,resolve(dir,n))),read=(name:string)=>{
   const file=files.find(f=>f.path===resolve(dir,name));if(!file)throw new Error(`Required original maintenance ${name} missing`);
-  return JSON.parse(readFileSync(file.path,'utf8'));
- };
+  return readFileSync(file.path,'utf8');
+ },json=(name:string)=>JSON.parse(read(name));
  const assignment=json('assignment.json'),identity=json('assignment-identity.json'),provider=json('provider.json'),caps=json('capabilities.json');
  const profile=workerProfile(work.stage,provider.readOnly);
  // A versioned (#612) worker is bound to its candidate and ran in its own process cwd (a checks runner's scratch); a historical one in the primary checkout.
- const dirs=assignment.maintenancePolicy?versionedWorkerDirectories(store,run,assignment,work.processId?json('maintenance-launch.json'):undefined,!!work.processId):{worktree:project.repo,process:project.repo};
+ if(run.publicationVersion===2&&enrolledMaintenanceStage(work.stage)&&!assignment.maintenancePolicy)throw new Error('The original v2 maintenance assignment has no launch policy');
+ const dirs=assignment.maintenancePolicy?versionedWorkerDirectories(store,run,assignment,work.processId?json('maintenance-launch.json'):undefined,!!work.processId,
+  run.publicationVersion===2?{work,read,schemaPath:resolve(dir,'schema.json')}:undefined):{worktree:project.repo,process:project.repo};
  if(assignment.id!==work.id||assignment.claimId!==work.claimId||assignment.lane!==work.lane||assignment.stage!==work.stage||assignment.role!==work.role||
   !isDeepStrictEqual(assignment.work,claim.work)||assignment.scope?.repository!==project.repository||assignment.scope?.worktree!==dirs.worktree||assignment.scope?.artifacts!==dir||assignment.profile!==profile.name||
   identity.attemptId!==work.id||identity.requestId!==run.id||identity.projectId!==project.id||identity.repository!==project.repository||identity.threadId!==work.sessionId||identity.role!==work.role||

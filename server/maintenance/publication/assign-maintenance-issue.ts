@@ -13,12 +13,13 @@ export async function assignMaintenanceIssue(store: Store, execute: typeof comma
     if (!Number.isSafeInteger(issue.number) || issue.number < 1 || !issue.nodeId || !human || issue.url !== `https://github.com/${store.project.repository}/issues/${issue.number}`)
         throw new Error('Maintenance assignment lacks its canonical issue or authorized human');
     const bound = { ...owner, issue: issue.number };
+    const id = activeEffectId(store, assignmentBase(owner.run.id, owner.subject, issue.number));
     const guard = () => {
-        const refusal = ownershipRefusal(store, bound);
+        const refusal = ownershipRefusal(store, bound, !store.getEffect(id)?.dispatchedAt);
         if (refusal || store.state.draining) throw new Error(refusal || 'Office is draining');
     };
     return assignUnownedIssue(store, execute, issue.number, guard, undefined, human, undefined, {
-        id: activeEffectId(store, assignmentBase(owner.run.id, owner.subject, issue.number)),
+        id,
         work: { projectId: store.project.id, kind: 'maintenance', id: owner.run.id },
         nodeId: issue.nodeId, subject: owner.subject, createAuthor,
     });

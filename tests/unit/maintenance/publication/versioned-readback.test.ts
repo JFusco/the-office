@@ -3,6 +3,10 @@ import { afterEach, expect, test } from 'vitest';
 import type { MaintenanceRun } from '../../../../src/shared';
 import { cleanupFakes, fakeMaintenanceGitHub } from './support/fake-maintenance-github';
 import { versionedWorkerDirectories } from '../../../../server/maintenance/publication/versioned-readback';
+import { policyTemplate } from '../../../../server/workers/qualification/policy-templates';
+import { passingRecord } from '../../workers/qualification/support';
+import { substitute } from '../../../../server/workers/launch-qualification';
+import { digest, sha } from '../../../../server/store/readback-evidence';
 afterEach(cleanupFakes);
 
 const launchRecord = (workerId: string, stage: string, policy: string, cwd: string) => ({
@@ -84,4 +88,32 @@ test('a reader accepts a legacy proposal worktree and requires harness records f
         versionedWorkerDirectories(f.store, { steps: [step] }, assignment, undefined, false);
     expect(directories(proposal)).toEqual({ worktree: cwd, process: cwd });
     expect(() => directories({ ...proposal, publicationVersion: 1 })).toThrow(/outside its harness-bound cwd/);
+});
+
+test('v2 reads a spawned QA assignment only with its original same-stage policy, route and archived invocation', () => {
+    const candidate = { worktree: '/owned/w', branch: 'work', gitDir: '/owned/.git/worktrees/w', gitCommonDir: '/owned/.git' };
+    const f = fakeMaintenanceGitHub(), run: MaintenanceRun = { id: 'original', requestedAt: '', startedAt: '', endedAt: '', status: 'interrupted', weekly: true,
+        stage: 'package-verification', error: '', acceptancePolicy: 'd'.repeat(64), publicationVersion: 2, steps: [],
+        publication: { version: 1, evidence: [], candidates: [{ index: 0, key: 'k', candidate: { ...candidate, at: '', base: 'b'.repeat(40),
+            createdBy: 'maintenance', hooks: { chain: '', hooksPath: '', destinations: [] } } }] } };
+    const stage = 'package-verification', id = 'original-worker', schema = '{}', schemaPath = '/private/sessions/original-worker/schema.json';
+    const policy = { version: 2 as const, kind: 'checks' as const, browser: false, cwd: '/owned/w', id: 'codex-checks', scratch: '/scratch/checks', candidate,
+        enrollment: { projectId: f.store.project.id, runId: run.id, policySha256: run.acceptancePolicy! } };
+    const assignment = { id, stage, role: 'qa' as const, maintenancePolicy: policy };
+    const archived = passingRecord(policyTemplate(policy.id), [stage]), qualification = JSON.stringify(archived);
+    const route = { model: 'fixture-model', effort: 'medium' };
+    const work = { id, stage, requestId: run.id, role: 'qa' as const, provider: 'codex', requestedModel: route.model, requestedEffort: route.effort };
+    const args = archived.arguments.map(arg => substitute(arg, { ...route, session: id, schemaPath, cwd: policy.cwd, scratch: policy.scratch }));
+    const record = { ...launchRecord(id, stage, policy.id, policy.scratch), recordSha256: sha(qualification), args, executable: archived.executable,
+        v2: { policySha256: digest(policy), schemaSha256: sha(schema), build: 'a'.repeat(64), route } };
+    const original = { work, schemaPath, read: (file: string) => file === 'schema.json' ? schema : qualification };
+    const read = (launch: unknown = record, context = original) => versionedWorkerDirectories(f.store, run, assignment, launch, true, context);
+    expect(read()).toEqual({ worktree: policy.cwd, process: policy.scratch });
+    expect(() => read({ ...record, v2: undefined })).toThrow(/launch proof/);
+    expect(() => read(record, { ...original, work: { ...work, requestedEffort: 'low' } })).toThrow(/launch proof/);
+    expect(() => read({ ...record, stage: 'browser-verification' })).toThrow(/another worker, stage or policy/);
+    expect(() => versionedWorkerDirectories(f.store, run, { ...assignment, maintenancePolicy: { ...policy, version: 1 } }, record, true, original))
+        .toThrow(/policy version or enrollment/);
+    expect(() => versionedWorkerDirectories(f.store, { ...run, publicationVersion: undefined }, assignment, record, true, original))
+        .toThrow(/policy version or enrollment/);
 });

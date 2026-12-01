@@ -628,6 +628,12 @@ export interface MaintenanceResult {
     }[];
 }
 export interface MaintenanceRun {
+    /** Frozen at admission. Older runs retain their original worker and publication policy. */
+    publicationVersion?: 1 | 2;
+    /** SHA-256 of the immutable, trusted verification policy admitted for this v2 run. */
+    acceptancePolicy?: string;
+    /** Independent role-qualification epoch selected alongside the v2 policy. */
+    acceptanceQualification?: string;
     /** Brain's nightly gate as read just before the worker was dispatched; proves a blocked run never started. */
     gateBefore?: { slotDate: string; attempts: number; active: string; completed: string; head: string; changes: string };
     retirement?: import('./contracts/history-retirement').HistoryRetirement;
@@ -678,7 +684,7 @@ export interface MaintenanceRun {
         result: MaintenanceResult;
         at: string;
         /** Harness-written when the step ran under the #612 contract: content only, published by the harness. Absent on older steps. */
-        publicationVersion?: 1;
+        publicationVersion?: 1 | 2;
     }[];
     decisions?: ApproachDecision[];
     /** Candidates left to the delivery pipeline because their issue is held or has an unsettled delivery job. */
@@ -747,6 +753,8 @@ export interface MaintenanceEditorSettlement {
     startedAt: string; returnedAt: string; endedAt: string; reasons: string[];
 }
 export interface MaintenancePublicationCandidate {
+    /** Harness-owned proof and handback history for an enrolled v2 proposal. */
+    acceptance?: import('./contracts/maintenance-acceptance').MaintenanceAcceptance;
     /** The vendor-review candidate's index; stable within the run. */
     index: number;
     /** Stable cross-run identity of the evidenced change (`create-issue.ts`). */

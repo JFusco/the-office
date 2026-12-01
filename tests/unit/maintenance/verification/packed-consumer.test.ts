@@ -1,0 +1,138 @@
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, resolve } from 'node:path';
+import { expect, test } from 'vitest';
+import { type CommandOptions } from '../../../../server/workers/spawn-command';
+import { runCmsPackedConsumer } from '../../../../server/maintenance/verification/packed-consumer';
+import { normalizedCmsPackShim } from '../../../../server/maintenance/verification/packed-artifacts';
+import { cmsPackedScriptDigest, packedPackage, packedProfiles } from '../../../../server/maintenance/verification/packed-script';
+import { digest, type MaintenanceVerificationPolicy, type VerificationCommand } from '../../../../server/maintenance/verification/policy';
+import { fixtureTarball } from '../dependencies/support/fixture-tarball';
+
+const source = readFileSync(new URL('./fixtures/cms-packed-consumer-6b8d2a45.mjs', import.meta.url));
+const packageManifest = { name: packedPackage, version: '1.8.1', packageManager: 'pnpm@11.29.0',
+    publishConfig: { access: 'public', provenance: true }, bin: { [packedPackage]: `bin/${packedPackage}.mjs` } };
+const packageFileNames = ['catalog/catalog.json', 'catalog/profiles/optimizely-saas.sdk-2.json', 'definitions/rendering-operations.json',
+    'profiles/agent/react-nextjs.json', 'schemas/consumer-config.schema.json', 'schemas/selected-contract.schema.json',
+    'sources/evidence-locators.json', 'sources/official-sources.json', 'sources.lock.json'];
+const archiveFiles = Object.fromEntries(packageFileNames.map(path => [path, { bytes: Buffer.from('{}'), mode: 0o644 }]));
+archiveFiles['package.json'] = { bytes: Buffer.from(JSON.stringify(packageManifest)), mode: 0o644 };
+archiveFiles[`bin/${packedPackage}.mjs`] = { bytes: Buffer.from('#!/usr/bin/env node\nconsole.log("inert CLI");\n'), mode: 0o755 };
+const archive = fixtureTarball(archiveFiles);
+const shim = (root: string) => `#!/bin/sh\nexec /usr/bin/node '${root}/bin/${packedPackage}.mjs' "$@"\n# cmd-shim-target=${root}/bin/${packedPackage}.mjs\n`;
+
+function fixture(mode: 'passed' | 'changed-shim' | 'changed-package' | 'import-rejected') {
+    const root = mkdtempSync(resolve(realpathSync(tmpdir()), 'cms-packed-adapter-'));
+    const paths = { project: resolve(root, 'project'), scratch: resolve(root, 'scratch'), home: resolve(root, 'home'),
+        message: resolve(root, 'message'), npmUserConfig: resolve(root, 'npm-user'), npmGlobalConfig: resolve(root, 'npm-global') };
+    for (const dir of [paths.project, paths.scratch, paths.home]) mkdirSync(dir, { mode: 0o700 });
+    writeFileSync(resolve(paths.project, 'package.json'), JSON.stringify(packageManifest));
+    const compiler = resolve(paths.project, 'node_modules/.bin/tsc');
+    mkdirSync(dirname(compiler), { recursive: true });
+    writeFileSync(compiler, 'inert compiler', { mode: 0o700 });
+    const baseline = resolve(root, 'frozen-verify-packed-consumer.mjs');
+    writeFileSync(baseline, source);
+    const tool = (name: string) => ({ program: `/pinned/${name}`, args: [] });
+    const pins = { script: baseline, npm: tool('npm'), pnpm: tool('pnpm'), tar: tool('tar'), compiler: 'node_modules/.bin/tsc' as const,
+        shims: Object.fromEntries(packedProfiles.map(profile => [profile,
+            digest(normalizedCmsPackShim(shim('/sample/consumer/node_modules/cms-field-vocabulary'), '/sample/consumer/node_modules/cms-field-vocabulary', '/sample/consumer'))])) as Record<typeof packedProfiles[number], string> };
+    const policy = { readRoots: ['/pinned'], git: { path: '/pinned/git' }, sandbox: { path: '/pinned/sandbox' },
+        executables: ['node', 'npm', 'pnpm', 'tar'].map(name => ({ path: `/pinned/${name}` })), trustedFiles: [{ path: baseline }],
+    } as MaintenanceVerificationPolicy;
+    const step = { id: 'packed-consumer', program: '/pinned/node', args: [baseline], timeoutMs: 20_000, packedConsumer: pins };
+    const calls: string[] = [], scopes: { cwd: string; exec: string; writes: string }[] = [];
+    const run = async (program: string, args: string[], options?: CommandOptions) => {
+        const cwd = options!.cwd!, command = args.slice(3);
+        const profile = args[1];
+        const exec = /\(allow process-exec (.*?)\)\(allow file-read-metadata/u.exec(profile)?.[1] || '';
+        const writes = /\(allow file-write\* (.*?) \(literal "\/dev\/null"\)\)/u.exec(profile)?.[1] || '';
+        expect(profile).toContain('(deny default)');
+        expect(profile).toContain('(deny network*)');
+        expect(profile).not.toContain('(allow default)');
+        expect(options?.replaceEnv).not.toHaveProperty('CODEX_HOME');
+        scopes.push({ cwd, exec, writes });
+        if (program === '/pinned/npm') {
+            expect(command.slice(0, 3)).toEqual(['pack', '--ignore-scripts', '--pack-destination']);
+            calls.push('pack');
+            writeFileSync(resolve(command[3], `${packedPackage}-1.8.1.tgz`), archive);
+            return `${packedPackage}-1.8.1.tgz\n`;
+        }
+        if (program === '/pinned/tar') {
+            calls.push(command[0]);
+            if (command[0] === '-tzf') return Object.keys(archiveFiles).map(path => `package/${path}`).join('\n');
+            if (command[0] === '-xOf') return JSON.stringify(packageManifest);
+            return 'inert packed contents';
+        }
+        if (program === '/pinned/pnpm') {
+            const name = cwd.split('/').at(-1);
+            calls.push(`install:${name}`);
+            expect(command).toEqual(['install', '--offline', '--ignore-scripts', '--no-frozen-lockfile']);
+            expect(options?.replaceEnv?.npm_config_store_dir).toMatch(new RegExp(`store-${name}$`));
+            const install = resolve(cwd, 'node_modules', packedPackage);
+            for (const [name, file] of Object.entries(archiveFiles)) {
+                const path = resolve(install, name);
+                mkdirSync(dirname(path), { recursive: true });
+                writeFileSync(path, file.bytes, { mode: file.mode });
+                chmodSync(path, file.mode);
+            }
+            const bin = resolve(cwd, 'node_modules/.bin', packedPackage);
+            mkdirSync(dirname(bin), { recursive: true });
+            writeFileSync(bin, shim(install) + (mode === 'changed-shim' ? '# different inert wrapper\n' : ''), { mode: 0o755 });
+            if (mode === 'changed-package') writeFileSync(resolve(install, `bin/${packedPackage}.mjs`), 'different inert executable');
+            return 'installed\n';
+        }
+        if (program === '/pinned/node') {
+            calls.push(command[0] === '--eval' ? 'commonjs' : 'module');
+            if (mode === 'import-rejected') throw new Error('inert baseline import rejected');
+            return 'import checked\n';
+        }
+        if (program === compiler) { calls.push('types'); return 'types checked\n'; }
+        const name = cwd.split('/').at(-1);
+        expect(program).toBe(resolve(cwd, 'node_modules/.bin', packedPackage));
+        expect(exec).toContain(`(literal ${JSON.stringify(program)})`);
+        expect(exec).not.toContain('(subpath');
+        expect(writes).not.toContain('node_modules');
+        calls.push(`${name}:${command[0]}${command.includes('--if-needed') ? ':if-needed' : ''}`);
+        if (command[0] === 'sync' && !command.includes('--if-needed')) {
+            const generated = resolve(cwd, 'generated', packedPackage);
+            mkdirSync(generated, { recursive: true });
+            writeFileSync(resolve(generated, 'fields.json'), '{"canonicalId":"inert-field"}');
+        }
+        if (command[0] === 'resolve') writeFileSync(resolve(cwd, 'resolved-field.json'), '{"canonicalId":"inert-field"}');
+        return 'CLI checked\n';
+    };
+    return { root, paths, step, policy, baseline, compiler, calls, scopes,
+        run: () => runCmsPackedConsumer(run, policy, step as VerificationCommand, paths, [compiler]),
+        clean: () => rmSync(root, { recursive: true, force: true }) };
+}
+
+test('the exact authored CMS baseline retains every packaged check and allows only the proven stock-shim path after each sealed install', async () => {
+    expect(digest(source)).toBe(cmsPackedScriptDigest);
+    const f = fixture('passed');
+    try {
+        const result = await f.run();
+        expect(f.calls).toEqual(['pack', '-tzf', '-xOzf', '-xOf', ...packedProfiles.flatMap(profile => [
+            `install:${profile}`, `${profile}:sync`, `${profile}:sync:if-needed`, `${profile}:check`,
+        ]), 'module', 'commonjs', 'types', 'generic:resolve']);
+        expect(result.stdout).toContain('PASS packed cms-field-vocabulary@1.8.1 synced all profiles and resolved inert-field.');
+        expect(result.stages).toMatchObject({ archiveSha256: digest(archive), consumers: packedProfiles.map(profile => ({ profile })) });
+        expect(readdirSync(resolve(f.root, 'packed-verification'))).toEqual([]);
+    } finally { f.clean(); }
+});
+
+test('a changed stock shim, changed installed package or failed authored check earns no packed completion', async () => {
+    for (const mode of ['changed-shim', 'changed-package', 'import-rejected'] as const) {
+        const f = fixture(mode);
+        try {
+            await expect(f.run()).rejects.toThrow(mode === 'changed-shim' ? /shim identity/ : mode === 'changed-package' ? /differs|differ/ : /import rejected/);
+            expect(f.calls).not.toContain('generic:resolve');
+            if (mode !== 'import-rejected') expect(f.calls).not.toContain('ai-orchestration:sync');
+        } finally { f.clean(); }
+    }
+    const f = fixture('passed');
+    try {
+        writeFileSync(f.baseline, 'different inert source');
+        await expect(f.run()).rejects.toThrow(/source differs/);
+        expect(f.calls).toEqual([]);
+    } finally { f.clean(); }
+});

@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 import { DEVELOPER_EFFORT, DEVELOPER_MODEL } from './claude';
+import { ISOLATED_EDITOR_V2 } from './maintenance-launch';
 import type { LaunchTemplate } from './maintenance-template';
 
 /** Host paths a maintenance worker never reads or writes: Office data and the operator's provider credentials. */
@@ -77,7 +78,8 @@ export function claudeEditorTemplate(roots: ProtectedRoots, registry: readonly s
  * denied path contains an allowed one. The harness hands the owned branch back afterwards; the editor never reaches the
  * real repository. The same network, tool and credential rules as the shared editor apply.
  */
-export function claudeIsolatedEditorTemplate(roots: ProtectedRoots, registry: readonly string[]): LaunchTemplate {
+export function claudeIsolatedEditorTemplate(roots: ProtectedRoots, registry: readonly string[], version: 1 | 2 = 1): LaunchTemplate {
+    if (version === 2 && registry.length) throw new Error('The v2 editor has no worker network allowance');
     const writable = ['{cwd}', '{scratch}', '{gitDir}'];
     const source = ['{sourceGitDir}', '{sourceWorktree}'];
     // Anything that would point Git elsewhere is denied too: the common-directory and worktree pointers, per-worktree
@@ -95,7 +97,7 @@ export function claudeIsolatedEditorTemplate(roots: ProtectedRoots, registry: re
         },
     };
     return {
-        provider: 'claude', policy: 'claude-editor-isolated',
+        provider: 'claude', policy: version === 2 ? ISOLATED_EDITOR_V2 : 'claude-editor-isolated',
         arguments: [...common(settings), '--tools', 'Read,Glob,Grep,Bash', '--allowedTools', 'Read,Glob,Grep,Bash',
             '--disallowedTools', 'mcp__*,Edit,Write,NotebookEdit,WebFetch,WebSearch,Task', '--permission-mode', 'default', '--permission-prompts', 'none'],
         settings, tools: ['Read', 'Glob', 'Grep', 'Bash'],

@@ -15,7 +15,11 @@ export function maintenanceIdentityText(identity: { session: string; projectId: 
 export function maintenancePolicyText(policy: MaintenanceLaunchPolicy, scratch?: string): string {
     const authority = 'Nothing you run can push, open or edit a pull request, create, edit, assign or comment on an issue, move a board card or reach GitHub: the harness publishes after the stage owner accepts your structured result.';
     if (policy.kind === 'reader') return `LAUNCH POLICY (reader): read only within ${policy.cwd}. ${authority}`;
-    if (policy.kind === 'editor') return `LAUNCH POLICY (editor): edit, commit and run checks only through Bash inside ${policy.cwd} on branch ${policy.candidate!.branch}. Save check outputs as regular files under ${scratch}. Dependency setup and checks run inside the sandbox; only the registry ${(policy.registry || []).join(', ')} is reachable. Hooks stay enabled; never change Git configuration, hooks, other branches or worktrees. ${authority}`;
+    if (policy.kind === 'editor') {
+        const inputs = policy.version === 2 ? 'No worker network is available. Use the harness-supplied offline inputs for dependency setup and checks.'
+            : `Dependency setup and checks run inside the sandbox; only the registry ${(policy.registry || []).join(', ')} is reachable.`;
+        return `LAUNCH POLICY (editor): edit, commit and run checks only through Bash inside ${policy.cwd} on branch ${policy.candidate!.branch}. Save check outputs as regular files under ${scratch}. ${inputs} Hooks stay enabled; never change Git configuration, hooks, other branches or worktrees. ${authority}`;
+    }
     return `LAUNCH POLICY (checks): read the bound candidate ${policy.cwd} without changing it; write outputs only under ${scratch}.${policy.browser ? ' The isolated test browser and its local fixture are available for the selected browser validation.' : ' No network is available.'} ${authority}`;
 }
 

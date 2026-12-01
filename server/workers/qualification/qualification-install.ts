@@ -1,7 +1,8 @@
 import { mkdirSync, renameSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { controlCoverage, currentPin, HOST_ENVIRONMENT, MANAGED_CONFIGURATION, managedConfigurationMismatch, qualificationFile, QualificationRecord, templateMismatch, unregisteredExecutable, type QualificationEnvironment } from '../launch-qualification';
+import { controlCoverage, currentPin, HOST_ENVIRONMENT, MANAGED_CONFIGURATION, managedConfigurationMismatch, qualificationBuildMismatch, qualificationFile, QualificationRecord, templateMismatch, unregisteredExecutable, type QualificationEnvironment } from '../launch-qualification';
+import { ISOLATED_EDITOR_V2 } from '../maintenance-launch';
 import { REQUIRED_CONTROLS } from './required-controls';
 import { unenforceableRefusal } from './unenforceable-policies';
 import type { LaunchTemplate } from '../maintenance-template';
@@ -13,6 +14,7 @@ export function recordSkeleton(template: LaunchTemplate, stages: string[], envir
     try { realpath = environment.realpath(pin.path); } catch { /* Not installed: the install will refuse. */ }
     return {
         version: 1 as const, policy: template.policy, provider: template.provider, stages, host: environment.host(),
+        ...(template.policy === ISOLATED_EDITOR_V2 ? { build: environment.build?.() ?? '' } : {}),
         executable: { path: pin.path, realpath, version: pin.version, sha256: realpath ? environment.sha256(realpath) : null },
         arguments: template.arguments, settings: template.settings,
         managedConfiguration: MANAGED_CONFIGURATION[template.provider].map(path => ({ path, sha256: environment.sha256(path) })),
@@ -33,6 +35,8 @@ export function installRefusal(input: unknown, template: LaunchTemplate, environ
     const parsed = QualificationRecord.safeParse(input);
     if (!parsed.success) return `the record is malformed: ${parsed.error.issues[0]?.message ?? 'invalid'}`;
     const record = parsed.data, pin = currentPin(template.provider);
+    const build = qualificationBuildMismatch(template.policy, record.build, environment);
+    if (build) return build;
     const stale = templateMismatch(record, template);
     if (stale) return stale;
     if (record.executable.path !== pin.path || record.executable.version !== pin.version) return 'the record does not bind the current pin';

@@ -1,9 +1,10 @@
-import { checkedEffect, type HarnessEffect } from '../../delivery/harness/effect';
+import { activeEffectId, checkedEffect, type HarnessEffect } from '../../delivery/harness/effect';
 import { currentAssignment } from '../../workers/assignment-context';
 import { holdsFor } from '../../office/project-holds';
 import { candidateOwner } from '../candidate-ownership';
 import type { Store } from '../../store/store';
 import type { MaintenanceRun } from '../../../src/shared';
+import type { LaunchQualificationRefusal } from '../../workers/launch-qualification';
 
 /**
  * Who a fresh maintenance write belongs to. CMS publication runs under its maintenance claim; a Brain repair
@@ -19,6 +20,10 @@ export interface MaintenanceOwner {
     issue?: number;
     /** The current phase and any caller-specific binding (head, branch, deferral); a reason when it no longer holds. */
     current: () => string | undefined;
+    /** Recheck the qualified target before a fresh pre-candidate write. Historical attempts need only read-back. */
+    beforeFresh?: () => Promise<void>;
+    /** Exact chain and acceptance recheck for a fresh v2 Effect only. */
+    qualification?: () => LaunchQualificationRefusal | undefined;
 }
 
 /** The Effect id base of one maintenance operation: stable per run, subject and operation, never per attempt. */
@@ -28,7 +33,7 @@ export const maintenanceEffectBase = (runId: string, subject: string, operation:
  * Why the persisted running claim, run, phase, holds or competing ownership no longer authorize this write, or
  * undefined. Synchronous: it also runs inside the transaction that claims the prepared intent.
  */
-export function ownershipRefusal(store: Store, owner: MaintenanceOwner): string | undefined {
+function currentRefusal(store: Store, owner: MaintenanceOwner): string | undefined {
     const assignment = currentAssignment(), claim = assignment?.claim;
     if (!claim || claim.status !== 'running' || claim.work.projectId !== store.project.id)
         return 'No running scheduler claim of this project owns the maintenance write';
@@ -49,7 +54,22 @@ export function ownershipRefusal(store: Store, owner: MaintenanceOwner): string 
     return owner.current();
 }
 
-const assertOwned = (store: Store, owner: MaintenanceOwner) => { const refusal = ownershipRefusal(store, owner); if (refusal) throw new Error(refusal); };
+function publicationRefusal(owner: MaintenanceOwner): LaunchQualificationRefusal | undefined {
+    if (owner.run.publicationVersion === undefined || owner.run.publicationVersion === 1) return;
+    if (!owner.qualification) throw new Error('Fresh v2 maintenance writes require a selected chain and qualification check');
+    return owner.qualification();
+}
+
+export function ownershipRefusal(store: Store, owner: MaintenanceOwner, fresh = true): string | undefined {
+    return currentRefusal(store, owner) ?? (fresh ? publicationRefusal(owner)?.message : undefined);
+}
+
+function assertOwned(store: Store, owner: MaintenanceOwner, fresh: boolean) {
+    const refusal = currentRefusal(store, owner);
+    if (refusal) throw new Error(refusal);
+    const qualification = fresh ? publicationRefusal(owner) : undefined;
+    if (qualification) throw qualification;
+}
 
 /**
  * One maintenance write through Effects, under the fixed GitHub adapter the caller supplies: an attempted intent is
@@ -60,8 +80,9 @@ const assertOwned = (store: Store, owner: MaintenanceOwner) => { const refusal =
 export async function maintenanceEffect<R>(store: Store, owner: MaintenanceOwner, effect: HarnessEffect<R>): Promise<R> {
     if (effect.notLanded) throw new Error('A maintenance write is never resent; it declares no not-landed read');
     const base = maintenanceEffectBase(owner.run.id, owner.subject, effect.key);
+    const fresh = !store.getEffect(activeEffectId(store, base))?.dispatchedAt;
     return checkedEffect(store, {
         base, work: { projectId: store.project.id, kind: 'maintenance', id: owner.run.id }, attemptId: owner.run.id,
         claim: () => ownershipRefusal(store, owner),
-    }, { ...effect, guard: async () => { assertOwned(store, owner); await effect.guard(); assertOwned(store, owner); } });
+    }, { ...effect, guard: async () => { assertOwned(store, owner, fresh); if (fresh) await owner.beforeFresh?.(); await effect.guard(); assertOwned(store, owner, fresh); } });
 }

@@ -1,3 +1,4 @@
+import { resumeVerifiedSupplyWait } from '../acceptance/resume-verification';
 import { captureMaintenanceStep } from '../../knowledge/maintenance-learning';
 import { harnessOnlyStop, reconcilePublication, runEffects, versionedMaintenanceRun } from './reconcile-publication';
 import { assertReconcileAuthority } from './reconcile-authority';
@@ -34,6 +35,7 @@ export async function reconcileVersionedRun(store: Store, run: MaintenanceRun, e
         return run;
     }
     if (!harnessOnlyStop(store, run)) return undefined;
+    if (resumeVerifiedSupplyWait(store, run)) return run;
     const effects = runEffects(store, run.id).filter(effect => effect.dispatchedAt || effect.status === 'verified');
     const result: MaintenanceResult = { outcome: 'passed', summary: 'Harness-only stop settled from the run\'s own Effects; no worker execution was in doubt.', ledger: '', blocker: '', candidates: [],
         receipts: effects.map(effect => ({ id: effect.id, action: effect.operation, target: effect.target, verified: effect.status === 'verified', uncertain: false, detail: JSON.stringify(effect.receipt) })) };

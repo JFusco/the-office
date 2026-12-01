@@ -1,0 +1,13 @@
+---
+topics: [delivery-and-recovery]
+plans: [2026-11-30-verify-the-exact-cms-maintenance-proposal-before-handback-345ea27c62.md]
+issues: ['https://github.com/JFusco/the-office/issues/612']
+---
+
+# Independent CMS commit acceptance
+
+A maintenance editor can produce a local commit and still leave the harness unable to attribute every detached hook outcome. Joe selected a versioned contract that keeps ordinary authoring and independently validates the immutable proposal before handback. The contractual object is one child commit of the admitted source revision, including its actual message. Equal trees can carry different messages and must receive distinct decisions.
+
+The independent verifier uses the approved baseline and its own confined checkout. Dependency preparation binds the committed manifests and lockfile to verified contents and current registry metadata. A waiting attempt retains its own settlement and source revision. After a crash, the harness reads the actual branch, index and worktree before deciding whether another operation is eligible. The original v1 receipts remain historical evidence for their recorded roles.
+
+The [draft implementation](https://github.com/JFusco/the-office/pull/772) has an independent code review and isolated regressions. Deployment and role qualification receipts are tracked separately.

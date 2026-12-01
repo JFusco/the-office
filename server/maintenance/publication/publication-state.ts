@@ -3,7 +3,7 @@ import type { MaintenancePublication, MaintenancePublicationCandidate, Maintenan
 type Step = MaintenanceRun['steps'][number];
 
 /** A step saved under the #612 contract: its worker wrote content only, and the harness publishes it. */
-export const versionedStep = (step: Step | undefined): boolean => step?.publicationVersion === 1;
+export const versionedStep = (step: Step | undefined): boolean => step?.publicationVersion === 1 || step?.publicationVersion === 2;
 
 /** The run's harness-owned publication progress, created on first use. Kept outside every `step.result`. */
 export function publicationOf(run: MaintenanceRun): MaintenancePublication {

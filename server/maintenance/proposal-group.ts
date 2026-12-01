@@ -1,3 +1,4 @@
+import { versionedStep } from './publication/publication-state';
 import type { MaintenanceGroupRecord, MaintenanceRun } from '../../src/shared';
 import { groupRecord } from './publication/group-record';
 
@@ -16,7 +17,7 @@ export function latestProposalGroup(run: Pick<MaintenanceRun, 'steps'>, issue: n
 }
 
 /** Whether the group's proposal ran under the #612 contract; such a group is published by the harness and proven by its record. */
-export const versionedGroup = (run: Pick<MaintenanceRun, 'steps'>, group: { proposal: number }) => run.steps[group.proposal]?.publicationVersion === 1;
+export const versionedGroup = (run: Pick<MaintenanceRun, 'steps'>, group: { proposal: number }) => versionedStep(run.steps[group.proposal]);
 
 /**
  * The completion record a versioned group needs before promotion or cleanup may rely on it; undefined for a partial

@@ -1,3 +1,4 @@
+import { v2CandidateRefusal } from '../acceptance/handback';
 import { containedFile } from '../../cec/workflow';
 import { retainedChecks } from './retain-evidence';
 import { versionedAt } from './weekly-context';
@@ -12,6 +13,11 @@ const binding = (proposal: Candidate) => ({ issue: proposal.issue, branch: propo
  * on replay); a historical step's saved path in the run's directory, as before.
  */
 export function implementationChecked(group: CandidateGroup, built: MaintenanceResult, proposal: Candidate, root: string): boolean {
+    if (group.ctx.run.publicationVersion === 2) {
+        const progress = group.progress;
+        return !!progress && progress.editor?.imported === proposal.head && progress.candidate?.branch === proposal.branch &&
+            !v2CandidateRefusal(group.ctx.store, group.ctx.run, progress.key, proposal.issue);
+    }
     return group.versioned ? retainedChecks(group.ctx.store, group.ctx.run, group.proposalStep, binding(proposal)).some(check => check.kind === 'checks')
         : !!built.checks?.some(check => (!check.kind || check.kind === 'checks') && check.commit === proposal.head && containedFile(check.path, root));
 }

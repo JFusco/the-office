@@ -65,3 +65,5 @@ A confirmed Claude subscription refusal can route an ordinary hands-off develope
 configured Codex writer. The original claim, candidate, independent reviews, restart allowance
 and publication evidence belong to the job throughout the switch. A stopped writer with a
 verified linked PR continues through the existing-PR path on that job.
+
+CMS maintenance v2 [validates the exact proposed commit before handback](../journal/2026-11-30-independent-cms-commit-acceptance.md). Dependency preparation and independent QA have their own authority and recorded evidence. The original editor keeps its ordinary Git authoring role, and each candidate remains tied to the worker, commit, source revision and policy that produced its outcome.

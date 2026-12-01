@@ -4,6 +4,8 @@ import { hostname, release } from 'node:os';
 import { resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
+import { runtimeRevision } from '../office/revision';
+import { ISOLATED_EDITOR_V2 } from './maintenance-launch';
 import { REQUIRED_CONTROLS, type ControlRequirement } from './qualification/required-controls';
 import { unenforceableRefusal } from './qualification/unenforceable-policies';
 import type { LaunchTemplate } from './maintenance-template';
@@ -73,6 +75,8 @@ export const QualificationRecord = z.object({
     version: z.literal(1),
     policy: z.string().min(1),
     provider: z.enum(['claude', 'codex']),
+    /** Exact Office runtime hash, mandatory for the independent v2 editor qualification. */
+    build: Sha.optional(),
     stages: z.array(z.string().min(1)).min(1),
     host: z.object({ hostname: z.string().min(1), platform: z.string().min(1), arch: z.string().min(1), release: z.string().min(1) }).strict(),
     executable: z.object({ path: z.string().min(1), realpath: z.string().min(1), version: z.string().min(1), sha256: Sha }).strict(),
@@ -112,6 +116,7 @@ export interface QualificationEnvironment {
     realpath: (path: string) => string;
     sha256: (path: string) => string | null;
     read: (path: string) => string | null;
+    build?: () => string;
     /** Tests only: the unenforceable policies to apply instead of `UNENFORCEABLE_POLICIES`. Production never sets it. */
     unenforceable?: Readonly<Record<string, string>>;
 }
@@ -122,20 +127,31 @@ const fileDigest = (path: string): string | null => {
         throw error;
     }
 };
+let runningBuild: string | undefined;
 export const HOST_ENVIRONMENT: QualificationEnvironment = {
     host: () => ({ hostname: hostname(), platform: process.platform, arch: process.arch, release: release() }),
     realpath: path => realpathSync(path),
     sha256: fileDigest,
     read: path => existsSync(path) ? readFileSync(path, 'utf8') : null,
+    build: () => runningBuild ??= runtimeRevision().hash,
 };
 
+/** The v2 record cannot survive a different runtime or an unavailable runtime identity. */
+export function qualificationBuildMismatch(policy: string, build: string | undefined, environment: QualificationEnvironment): string | undefined {
+    if (policy !== ISOLATED_EDITOR_V2) return;
+    try {
+        if (build && build === environment.build?.()) return;
+    } catch { /* an unreadable runtime is unqualified */ }
+    return 'the record does not bind this exact Office runtime build';
+}
+
 /** The record for a policy, or why there is none usable. Never throws for a missing or malformed file. */
-export function readQualification(dataRoot: string, policy: string, environment: QualificationEnvironment = HOST_ENVIRONMENT): { record: QualificationRecord; sha256: string } | { missing: string } {
+export function readQualification(dataRoot: string, policy: string, environment: QualificationEnvironment = HOST_ENVIRONMENT): { record: QualificationRecord; sha256: string; text: string } | { missing: string } {
     const text = environment.read(qualificationFile(dataRoot, policy));
     if (text === null) return { missing: 'no qualification record is installed' };
     try {
         const record = QualificationRecord.parse(JSON.parse(text));
-        return { record, sha256: createHash('sha256').update(text).digest('hex') };
+        return { record, sha256: createHash('sha256').update(text).digest('hex'), text };
     } catch { return { missing: 'the qualification record is malformed' }; }
 }
 
@@ -177,6 +193,8 @@ export function managedConfigurationMismatch(record: QualificationRecord, enviro
 /** The host-level parts of a record that do not depend on one assignment: pin, binary, host, managed configuration and controls. */
 function hostMismatch(record: QualificationRecord, policy: string, stage: string | undefined, environment: QualificationEnvironment): string | undefined {
     if (record.policy !== policy) return `the record qualifies ${record.policy}`;
+    const build = qualificationBuildMismatch(policy, record.build, environment);
+    if (build) return build;
     if (stage !== undefined && !record.stages.includes(stage)) return `stage ${stage} is not covered by this qualification (partial qualification)`;
     const pin = currentPin(record.provider);
     if (record.executable.path !== pin.path || record.executable.version !== pin.version) return `the record binds ${record.executable.path} ${record.executable.version}, not the current pin ${pin.path} ${pin.version} (stale)`;
@@ -217,7 +235,7 @@ export interface LaunchCheck {
     bindings: LaunchBindings;
     harness: HarnessBindings;
 }
-export interface QualifiedLaunch { policy: string; recordSha256: string; executable: QualificationRecord['executable'] }
+export interface QualifiedLaunch { policy: string; recordSha256: string; executable: QualificationRecord['executable']; recordText: string }
 
 function bindingMismatch(check: LaunchCheck, environment: QualificationEnvironment): string | undefined {
     const { bindings, harness } = check;
@@ -253,7 +271,7 @@ export function assertQualifiedLaunch(check: LaunchCheck, environment: Qualifica
     const args = record.arguments.map(arg => substitute(arg, check.bindings));
     if (!isDeepStrictEqual(args, [...check.args])) refuse('the ordered arguments differ from the qualified invocation');
     if (!isDeepStrictEqual(substituteDeep(record.settings, check.bindings), check.settings)) refuse('the effective settings differ from the qualified invocation');
-    return { policy: record.policy, recordSha256: found.sha256, executable: record.executable };
+    return { policy: record.policy, recordSha256: found.sha256, executable: record.executable, recordText: found.text };
 }
 
 /**

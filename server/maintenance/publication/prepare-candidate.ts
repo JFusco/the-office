@@ -21,12 +21,15 @@ const git = async (execute: Execute, cwd: string, ...args: string[]) => (await e
  * from the untouched fetched target.
  */
 export async function prepareMaintenanceCandidate(store: Store, execute: Execute, progress: MaintenancePublicationCandidate,
-    issue: { number: number; title: string }, assertCurrent: () => void): Promise<MaintenanceCandidateBinding> {
-    if (progress.candidate) return verifyRecordedCandidate(execute, progress);
+    issue: { number: number; title: string }, assertCurrent: () => void, expectedBase?: string): Promise<MaintenanceCandidateBinding> {
+    if (progress.candidate) {
+        if (expectedBase && progress.candidate.base !== expectedBase) throw new MaintenanceStop('authority', 'The recorded candidate base differs from the admitted policy');
+        return verifyRecordedCandidate(execute, progress);
+    }
     if (!progress.worktreeIntent) await assertNoEarlierCandidate(store, execute, progress, issue);
     const intent = progress.worktreeIntent ??= { key: `GH-${issue.number}`, branch: '', worktree: '', head: '' };
     if (intent.key !== `GH-${issue.number}`) throw new Error('The recorded worktree intent belongs to another issue; reconcile it');
-    const made = await createCandidate(store, execute, intent, issue, () => { assertCurrent(); store.save(); }, { install: false });
+    const made = await createCandidate(store, execute, intent, issue, () => { assertCurrent(); store.save(); }, { install: false, expectedBase });
     const worktree = realpathSync(made.worktree);
     const head = await git(execute, worktree, 'rev-parse', 'HEAD'), branch = await git(execute, worktree, 'branch', '--show-current');
     const dirty = await git(execute, worktree, 'status', '--porcelain=v1', '--untracked-files=all');

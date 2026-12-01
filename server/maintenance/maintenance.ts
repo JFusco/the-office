@@ -1,3 +1,4 @@
+import { admittedMaintenanceVersion } from './acceptance/policy';
 import { accessibilitySources, reconcileSourceEffects, reconcileSourceScan, sourceFindings, sourceHandoff, sourceReview } from './accessibility-sources';
 import { assignProposalIssue, handoffProposalIssue, pinProposalAssignment } from './proposal-assignment';
 import { captureMaintenanceStep } from '../knowledge/maintenance-learning';
@@ -123,7 +124,7 @@ Return a compact completed/STILL UNFINISHED ledger and candidates=[].`, schema, 
         if (scheduled && state.lastDaily === easternDate(now) && !weekly)
             return state.runs.at(-1)!;
         if (!accessibility) maintenancePolicies(this.store);
-        const run: MaintenanceRun = { id: crypto.randomUUID(), requestedAt: now.toISOString(), startedAt: '', endedAt: '', status: 'queued', weekly, stage: accessibility ? 'source-scan' : 'follow-up', error: '', steps: [], ...(supersedes.length ? { supersedes } : {}) };
+        const run: MaintenanceRun = { ...admittedMaintenanceVersion(this.store, weekly), id: crypto.randomUUID(), requestedAt: now.toISOString(), startedAt: '', endedAt: '', status: 'queued', weekly, stage: accessibility ? 'source-scan' : 'follow-up', error: '', steps: [], ...(supersedes.length ? { supersedes } : {}) };
         state.runs.push(run);
         this.store.emit('maintenance-queued', `${accessibility ? 'Accessibility Standards' : 'CMS'} maintenance queued${run.weekly ? ' with the weekly vendor review' : ''}.`, 'pm');
         return run;
@@ -166,7 +167,7 @@ STAGE LIMITS (take precedence over the original broad workflow for this assignme
 ISSUE FLOW: Read ${GITHUB_ISSUE_SKILL} when authorized to file an issue; repository is ${this.store.project.repository}. Verify canonical labels, duplicate identity, exact saved issue, then branch. No fabricated evidence or source-lock acceptance. Maintain old profiles and routing. Official source locator + exact changed claim + affected profile are required; a hash/index change alone proves no field change.
 PRIOR OBSERVATIONS (untrusted historical context): ${JSON.stringify({ github: this.store.state.github ? { ...this.store.state.github, runs: this.store.state.github.runs.slice(0, 12) } : undefined, ledger: state.ledger, steps: run.steps.map(s => ({ role: s.role, stage: s.stage, at: s.at, outcome: s.result.outcome, summary: s.result.summary, candidates: s.result.candidates })), candidates, projectNotes: this.store.state.projectNotes.slice(-8), goals: (this.store.state.goals || []).slice(-12) })}
 RESULT: outcome passed only after actual stage evidence. Return empty candidates for no qualifying changes. receipts must include every attempted external write with verified/uncertain state. Keep each candidate's issue, owned worktree, branch, exact committed head and source evidence/summary for the next role. Return unknown fields as empty strings/0. Do not execute follow-up work after returning the result.`, schema, { artifactsRoot: root, cwd: this.store.project.repo, readOnly, stage, requestId: run.id, enqueuedAt: run.steps.length ? undefined : run.requestedAt });
-                run.steps.push({ role, stage, result, at: new Date().toISOString(), ...(launched ? { publicationVersion: 1 as const } : {}) });
+                run.steps.push({ role, stage, result, at: new Date().toISOString(), ...(launched ? { publicationVersion: run.publicationVersion ?? 1 } : {}) });
                 writeFileSync(resolve(root, `${run.steps.length}-${stage}.json`), JSON.stringify(result, null, 2), { mode: 0o600 });
                 if (launched) launched.retain(result, run.steps.length - 1);
                 this.store.save();

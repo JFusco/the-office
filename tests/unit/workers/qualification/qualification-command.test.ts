@@ -4,7 +4,7 @@ import { REQUIRED_CONTROLS } from '../../../../server/workers/qualification/requ
 
 test('the command knows every policy, its provider and every stage it qualifies', () => {
     expect(Object.keys(POLICIES).sort()).toEqual(Object.keys(REQUIRED_CONTROLS).sort());
-    expect(Object.values(POLICIES).flatMap(policy => policy.stages).sort()).toEqual(['browser-verification', 'draft-pr', 'maintenance-blocker', 'package-verification', 'proposal', 'proposal', 'proposal-issue', 'proposal-plan', 'proposal-plan-review', 'proposal-review', 'vendor-review']);
+    expect(Object.values(POLICIES).flatMap(policy => policy.stages).sort()).toEqual(['browser-verification', 'draft-pr', 'maintenance-blocker', 'package-verification', 'proposal', 'proposal', 'proposal', 'proposal-issue', 'proposal-plan', 'proposal-plan-review', 'proposal-review', 'vendor-review']);
 });
 
 test('install names its policy: a held or unenforceable one is refused before the record file is opened, and the record must name the same policy', async () => {

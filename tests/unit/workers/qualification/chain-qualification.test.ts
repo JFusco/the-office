@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from 'vitest';
 import { chainQualified } from '../../../../server/workers/qualification/chain-qualification';
+import { chainNeeds, ISOLATED_EDITOR_V2 } from '../../../../server/workers/maintenance-launch';
 import { policyTemplate } from '../../../../server/workers/qualification/policy-templates';
 import { dataRoot, fakeEnvironment, install, passingRecord } from './support';
 
@@ -32,4 +33,24 @@ test('the template part is judged against the protected roots the runtime launch
     install(root, passingRecord(policyTemplate('claude-editor', roots), ['proposal']), 'claude-editor');
     expect(chainQualified(root, [{ policy: 'claude-editor', stage: 'proposal' }], fakeEnvironment(RESTORED), roots)).toBeUndefined();
     expect(chainQualified(root, [{ policy: 'claude-editor', stage: 'proposal' }], fakeEnvironment(RESTORED), { officeData: '/other/data', home: '/home/joe' })?.mismatch).toMatch(/arguments differ .*\(stale\)/);
+});
+test('v2 requires its own offline editor, matching build, and every selected optional stage', () => {
+    const root = dataRoot(cleanup), build = 'a'.repeat(64);
+    const environment = { ...fakeEnvironment({ unenforceable: {} }), build: () => build };
+    const approach = { plan: 'reviewed', review: 'independent', validation: 'independent-checks' };
+    const needs = chainNeeds(approach, 2), legacy = chainNeeds(approach);
+    for (const need of legacy) {
+        const stages = legacy.filter(entry => entry.policy === need.policy).map(entry => entry.stage);
+        install(root, passingRecord(policyTemplate(need.policy), stages), need.policy);
+    }
+    expect(chainQualified(root, needs, environment)).toMatchObject({ qualification: ISOLATED_EDITOR_V2, mismatch: /no qualification record/ });
+    const editor = passingRecord(policyTemplate(ISOLATED_EDITOR_V2), ['proposal']);
+    expect(editor.network).toEqual({ allowed: [] });
+    install(root, { ...editor, build: 'b'.repeat(64) }, ISOLATED_EDITOR_V2);
+    expect(chainQualified(root, needs, environment)).toMatchObject({ qualification: ISOLATED_EDITOR_V2, mismatch: /exact Office runtime build/ });
+    install(root, { ...editor, build }, ISOLATED_EDITOR_V2);
+    expect(chainQualified(root, needs, environment)).toBeUndefined();
+    expect(chainQualified(root, needs, { ...environment, unenforceable: undefined })).toMatchObject({ qualification: ISOLATED_EDITOR_V2, mismatch: /^held:/ });
+    expect(chainQualified(root, chainNeeds({ ...approach, validation: 'browser' }, 2), environment))
+        .toMatchObject({ qualification: 'codex-checks-browser', stage: 'browser-verification' });
 });

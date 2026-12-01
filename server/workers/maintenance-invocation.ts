@@ -7,9 +7,9 @@ import { CLONE_REDIRECTS, policyId, type MaintenanceLaunchPolicy } from './maint
 import type { LaunchTemplate } from './maintenance-template';
 
 /** The template a provider and policy launch with. A Claude checks or Codex editor launch does not exist. */
-export function templateFor(provider: MaintenanceProvider, policy: Pick<MaintenanceLaunchPolicy, 'kind' | 'browser' | 'registry' | 'isolation'>, roots: ProtectedRoots): LaunchTemplate {
+export function templateFor(provider: MaintenanceProvider, policy: Pick<MaintenanceLaunchPolicy, 'kind' | 'browser' | 'registry' | 'isolation'> & { version?: number }, roots: ProtectedRoots): LaunchTemplate {
     if (provider === 'claude' && policy.kind === 'reader') return claudeReaderTemplate();
-    if (provider === 'claude' && policy.kind === 'editor' && policy.isolation === 'private') return claudeIsolatedEditorTemplate(roots, policy.registry ?? []);
+    if (provider === 'claude' && policy.kind === 'editor' && policy.isolation === 'private') return claudeIsolatedEditorTemplate(roots, policy.registry ?? [], policy.version === 2 ? 2 : 1);
     if (provider === 'claude' && policy.kind === 'editor') return claudeEditorTemplate(roots, policy.registry ?? []);
     if (provider === 'codex' && policy.kind === 'reader') return codexReaderTemplate();
     if (provider === 'codex' && policy.kind === 'checks') return codexChecksTemplate(!!policy.browser);
@@ -85,6 +85,8 @@ function isolatedShape(input: InvocationInput, candidate: NonNullable<Maintenanc
 /** The harness's own bindings, checked for shape before they are compared with the qualified template. */
 function harnessBindings(input: InvocationInput): HarnessBindings {
     const { policy } = input;
+    if (policy.version === 2 && policy.kind === 'editor' && (policy.isolation !== 'private' || !Array.isArray(policy.registry) || policy.registry.length))
+        throw new Error('The v2 editor requires its standalone offline policy');
     if (!isAbsolute(policy.cwd) || resolve(policy.cwd) !== policy.cwd) throw new Error('A maintenance launch needs an absolute harness-bound cwd');
     const needsScratch = policy.kind !== 'reader';
     if (needsScratch) {

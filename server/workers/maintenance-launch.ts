@@ -8,6 +8,8 @@ import type { MaintenanceProvider } from './launch-qualification';
  * candidate and writes only its private output. None can publish.
  */
 export type MaintenancePolicyKind = 'reader' | 'editor' | 'checks';
+export const ISOLATED_EDITOR_V2 = 'claude-editor-isolated-v2';
+export interface MaintenanceEnrollment { projectId: string; runId: string; policySha256: string }
 
 export interface MaintenanceCandidateBinding {
     /** The owned linked worktree (realpath). */
@@ -20,7 +22,10 @@ export interface MaintenanceCandidateBinding {
 }
 
 export interface MaintenanceLaunchPolicy {
-    version: 1;
+    version: 1 | 2;
+    enrollment?: MaintenanceEnrollment;
+    /** Version 2 editor only, opened by the harness for this private clone before it can launch. */
+    attemptId?: string;
     kind: MaintenancePolicyKind;
     /** Checks only: browser validation was selected, so the isolated browser and its fixture are permitted. */
     browser?: boolean;
@@ -43,8 +48,9 @@ export interface MaintenanceLaunchPolicy {
 export const providerFor = (role: Role): MaintenanceProvider => role === 'developer' ? 'claude' : 'codex';
 
 /** The qualification a policy needs: one record per provider and policy kind (browser checks qualify separately). */
-export function policyId(provider: MaintenanceProvider, policy: Pick<MaintenanceLaunchPolicy, 'kind' | 'browser' | 'isolation'>): string {
-    return `${provider}-${policy.kind}${policy.kind === 'checks' && policy.browser ? '-browser' : ''}${policy.kind === 'editor' && policy.isolation === 'private' ? '-isolated' : ''}`;
+export function policyId(provider: MaintenanceProvider, policy: Pick<MaintenanceLaunchPolicy, 'kind' | 'browser' | 'isolation'> & { version?: number }): string {
+    const id = `${provider}-${policy.kind}${policy.kind === 'checks' && policy.browser ? '-browser' : ''}${policy.kind === 'editor' && policy.isolation === 'private' ? '-isolated' : ''}`;
+    return policy.version === 2 && policy.kind === 'editor' ? `${id}-v2` : id;
 }
 
 /**
@@ -62,6 +68,8 @@ export const editorPolicy = (candidate: MaintenanceCandidateBinding, registry = 
 /** The editor bound to its private clone (`candidate`), handing back to the real candidate `source`. */
 export const isolatedEditorPolicy = (candidate: MaintenanceCandidateBinding, source: { gitCommonDir: string; worktree: string }, registry = DEFAULT_REGISTRY): MaintenanceLaunchPolicy =>
     ({ version: 1, kind: 'editor', isolation: 'private', cwd: candidate.worktree, candidate, source: { ...source }, registry: [...registry] });
+export const offlineEditorPolicy = (policy: MaintenanceLaunchPolicy, enrollment: MaintenanceEnrollment, attemptId: string): MaintenanceLaunchPolicy =>
+    ({ ...policy, version: 2, enrollment, attemptId, registry: [] });
 export const checksPolicy = (candidate: MaintenanceCandidateBinding, browser: boolean): MaintenanceLaunchPolicy =>
     ({ version: 1, kind: 'checks', browser, cwd: candidate.worktree, candidate });
 
@@ -73,8 +81,10 @@ export const WEEKLY_CHAIN: readonly { policy: string; stage: string }[] = [
     { policy: 'claude-reader', stage: 'draft-pr' },
 ];
 /** Policies a candidate's selected approach adds to the chain. */
-export function chainNeeds(approach: { plan: string; review: string; validation: string }): { policy: string; stage: string }[] {
-    return [...WEEKLY_CHAIN,
+export function chainNeeds(approach: { plan: string; review: string; validation: string }, version: 1 | 2 = 1): { policy: string; stage: string }[] {
+    const required = version === 1 ? WEEKLY_CHAIN : WEEKLY_CHAIN.map(need =>
+        need.stage === 'proposal' ? { ...need, policy: ISOLATED_EDITOR_V2 } : need);
+    return [...required,
         ...(approach.plan !== 'none' ? [{ policy: 'claude-reader', stage: 'proposal-plan' }] : []),
         ...(approach.plan === 'reviewed' ? [{ policy: 'codex-reader', stage: 'proposal-plan-review' }] : []),
         ...(approach.review !== 'none' ? [{ policy: 'codex-reader', stage: 'proposal-review' }] : []),

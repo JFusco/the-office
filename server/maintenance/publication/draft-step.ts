@@ -1,13 +1,11 @@
 import { z } from 'zod';
 import { DATA } from '../../office/config';
-import { chainQualified } from '../../workers/qualification/chain-qualification';
-import { chainNeeds } from '../../workers/maintenance-launch';
 import { allocateScratch } from './versioned-launch';
 import { confinedRunner } from './confined-runner';
 import { publishMaintenanceDraft } from './publish-draft';
 import { MaintenanceStop } from './maintenance-stop';
 import { DRAFT_CONTENT_INSTRUCTIONS } from './versioned-instructions';
-import { cmsOwner, versionedAt } from './weekly-context';
+import { cmsOwner, versionedAt, weeklyChainRefusal } from './weekly-context';
 import { readerSpec } from './group-launches';
 import type { CandidateGroup } from './candidate-group';
 import type { VersionedSpec } from './versioned-stage';
@@ -50,9 +48,10 @@ export async function publishVersionedDraft(group: CandidateGroup, published: Ma
     // The confined runner and its scratch exist only once lint actually runs.
     let runner: typeof ctx.execute | undefined;
     const confined: typeof ctx.execute = (program, args, options) => (runner ??= confinedRunner(ctx.execute, allocateScratch(), DATA))(program, args, options);
-    await publishMaintenanceDraft(ctx.store, ctx.execute, cmsOwner(ctx, group.progress.key, proposal.issue), group.progress, { title: content.title, body: content.body, head: proposal.head, draftStep: position }, {
+    const subject = group.progress.key;
+    await publishMaintenanceDraft(ctx.store, ctx.execute, cmsOwner(ctx, subject, proposal.issue, { approach, requireAcceptance: true }), group.progress, { title: content.title, body: content.body, head: proposal.head, draftStep: position }, {
         confined, assertCandidate,
-        qualified: () => chainQualified(ctx.store.dataRoot, chainNeeds(approach), ctx.qualification),
+        qualified: () => weeklyChainRefusal(ctx, approach, { subject, issue: proposal.issue }),
         lintIsolation: ctx.lintIsolation,
     });
     return true;

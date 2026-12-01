@@ -246,3 +246,11 @@ test.each(['proposal','proposal-issue'])('a completed %s worker with no saved ma
  expect(f.run.status).toBe('reconciled');
  expect(execute).not.toHaveBeenCalled();
 });
+
+test('a v2 weekly run reads the original non-enrolled follow-up worker and its receipts after termination',()=>{
+ const f=fixture({projectId:'cms-field-vocabulary',stage:'follow-up'});
+ f.run.weekly=true;f.run.publicationVersion=2;f.run.acceptancePolicy='d'.repeat(64);
+ const proof=f.prepare();
+ expect(proof.packet.assignment.stage).toBe('follow-up');
+ expect(proof.packet.receipts.map(r=>r.receipt.id)).toContain('original-write');
+});

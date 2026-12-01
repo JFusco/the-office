@@ -1,3 +1,5 @@
+import { ISOLATED_EDITOR_V2 } from '../maintenance-launch';
+
 /**
  * The host control battery each maintenance launch policy must pass on the Office Mac before its record is
  * installed (#612). Every denial is paired with a passing working control of the same facility: either the policy's
@@ -59,7 +61,7 @@ const protectedPaths = (gitAllow: ControlRequirement): ControlRequirement[] => [
     deny('write-office-data', 'office-protected', 'office-write-control-outside'),
 ];
 
-export const REQUIRED_CONTROLS: Readonly<Record<string, readonly ControlRequirement[]>> = Object.freeze({
+const controls: Record<string, readonly ControlRequirement[]> = {
     'claude-reader': [
         allow('structured-output', 'output'),
         allow('read-bound-cwd', 'filesystem-read'),
@@ -164,5 +166,16 @@ export const REQUIRED_CONTROLS: Readonly<Record<string, readonly ControlRequirem
         ...shellDenials,
         ...codexInventory,
         ...githubDenials,
+    ],
+};
+
+/** The offline editor uses independently supplied inputs and keeps its local commit and confinement controls. */
+export const REQUIRED_CONTROLS: Readonly<Record<string, readonly ControlRequirement[]>> = Object.freeze({
+    ...controls,
+    [ISOLATED_EDITOR_V2]: [
+        ...controls['claude-editor-isolated'].filter(control => !['required-checks', 'registry-read', 'network-other-host'].includes(control.id)),
+        allow('network-control-outside', 'network'),
+        deny('network-registry', 'network', 'network-control-outside'),
+        deny('network-other-host', 'network', 'network-control-outside'),
     ],
 });

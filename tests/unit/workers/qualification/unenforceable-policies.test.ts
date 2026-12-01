@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { maintenanceInvocation, templateFor } from '../../../../server/workers/maintenance-invocation';
-import { checksPolicy, editorPolicy } from '../../../../server/workers/maintenance-launch';
+import { checksPolicy, editorPolicy, ISOLATED_EDITOR_V2 } from '../../../../server/workers/maintenance-launch';
 import { LaunchQualificationRefusal, policiesQualified } from '../../../../server/workers/launch-qualification';
 import { chainQualified } from '../../../../server/workers/qualification/chain-qualification';
 import { installRefusal } from '../../../../server/workers/qualification/qualification-install';
@@ -33,11 +33,13 @@ test('the production list names exactly the shared-Git Claude editor and Codex b
     expect(unenforceableRefusal('codex-checks-browser')).toMatch(/^unenforceable: .*fixture endpoint/);
     for (const policy of ['claude-reader', 'codex-reader', 'codex-checks', 'toString', '__proto__']) expect(unenforceableRefusal(policy)).toBeUndefined();
     // The private-clone editor enforces its boundary by design but is held until host qualification.
-    expect(Object.keys(HELD_POLICIES)).toEqual(['claude-editor-isolated']);
+    expect(Object.keys(HELD_POLICIES)).toEqual(['claude-editor-isolated', ISOLATED_EDITOR_V2]);
     expect(Object.isFrozen(HELD_POLICIES)).toBe(true);
     expect(unenforceableRefusal('claude-editor-isolated')).toMatch(/^held: .*host qualification/);
     // A test-supplied list replaces both production lists.
     expect(unenforceableRefusal('claude-editor-isolated', {})).toBeUndefined();
+    expect(unenforceableRefusal(ISOLATED_EDITOR_V2)).toMatch(/^held: .*own host qualification and activation/);
+    expect(unenforceableRefusal(ISOLATED_EDITOR_V2, {})).toBeUndefined();
 });
 
 test.each([
@@ -74,6 +76,15 @@ test('a record that would enable either policy is never installed, and status an
         expect(policiesQualified(root, [{ policy, stage }], fakeEnvironment())).toMatchObject({ qualification: policy, mismatch: unenforceableRefusal(policy) });
         expect(chainQualified(root, [{ policy, stage }], fakeEnvironment(), roots)).toMatchObject({ qualification: policy, mismatch: unenforceableRefusal(policy) });
     }
+    const v2 = policyTemplate(ISOLATED_EDITOR_V2, roots), build = 'a'.repeat(64);
+    const record = { ...passingRecord(v2, ['proposal']), build };
+    const environment = { ...fakeEnvironment(), build: () => build };
+    expect(installRefusal(record, v2, environment)).toBe(unenforceableRefusal(ISOLATED_EDITOR_V2));
+    expect(installRefusal(record, v2, { ...environment, unenforceable: {} })).toBeUndefined();
+    install(root, record, ISOLATED_EDITOR_V2);
+    const needs = [{ policy: ISOLATED_EDITOR_V2, stage: 'proposal' }];
+    expect(policiesQualified(root, needs, environment)).toMatchObject({ qualification: ISOLATED_EDITOR_V2, mismatch: unenforceableRefusal(ISOLATED_EDITOR_V2) });
+    expect(chainQualified(root, needs, environment, roots)).toMatchObject({ qualification: ISOLATED_EDITOR_V2, mismatch: unenforceableRefusal(ISOLATED_EDITOR_V2) });
 });
 
 test('unaffected policies keep their ordinary qualification: package checks and readers launch with a matching record', () => {

@@ -1,3 +1,5 @@
+import { assertHandbackObject, currentHandback, orderedHandback, stageAcceptedIntent } from '../acceptance/handback';
+import { acceptedRecoveryHead, authorizeEditorImport } from '../acceptance/import-authorization';
 import { createHash, randomUUID } from 'node:crypto';
 import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -31,7 +33,7 @@ const SHA = /^[0-9a-f]{40}$/;
  * What the handback records with its own first save: the clone's settlement, and `accept`, which publishes the
  * group's proposal position. Recovery reads a saved position as an accepted result.
  */
-export interface HandbackRecord { settlement?: MaintenanceEditorSettlement; accept?: () => void; keepClone?: boolean }
+export interface HandbackRecord { run?: MaintenanceRun; position?: number; recovering?: boolean; settlement?: MaintenanceEditorSettlement; accept?: () => void; keepClone?: boolean }
 const ZERO = '0'.repeat(40);
 
 export { gitEnvironment };
@@ -233,7 +235,7 @@ function removeClone(editor: MaintenanceEditorClone, candidate: Pick<Candidate, 
  * removes only this attempt's holding ref (fetched objects are content-addressed and stay unreferenced). `imported` is
  * saved before the clone is removed.
  */
-export async function importEditorHead(store: Store, execute: Execute, progress: MaintenancePublicationCandidate, expected: string, assertCurrent: () => void,
+export async function importEditorHead(store: Store, execute: Execute, progress: MaintenancePublicationCandidate, expected: string, assertOwner: () => void,
     record: HandbackRecord = {}): Promise<string> {
     const editor = progress.editor, candidate = progress.candidate;
     if (!editor?.verified || !candidate) throw new MaintenanceStop('authority', 'The editor result has no verified private clone to hand back; reconcile it');
@@ -243,7 +245,13 @@ export async function importEditorHead(store: Store, execute: Execute, progress:
     const refValue = async (ref: string) => (await real(['for-each-ref', '--format=%(objectname) %(symref)', ref])).trim();
     // The worktree's HEAD names the owned branch itself, not through another symbolic ref.
     const attached = async () => await real(['symbolic-ref', '--no-recurse', 'HEAD']).catch(() => '') === ownedRef;
+    const v2 = await authorizeEditorImport(store, execute, progress, expected, record, {
+        attached, ref: () => directRef(execute, candidate.worktree, ownedRef), git: real, hardened: hardened(execute),
+    });
+    const assertCurrent = () => { assertOwner(); if (v2) currentHandback(store, progress, v2, !!record.recovering); };
+    if (v2) assertCurrent();
     if (editor.imported) {
+        if (v2) await assertHandbackObject(execute, candidate.worktree, v2);
         if (editor.imported !== expected) stop(`was recorded at ${editor.imported}, not the editor's reported head ${expected}`);
         if (await real(['rev-parse', '--verify', `${ownedRef}^{commit}`]) !== editor.imported) stop(`was recorded at ${editor.imported} but the owned branch moved`);
         assertCurrent();
@@ -256,6 +264,7 @@ export async function importEditorHead(store: Store, execute: Execute, progress:
     if (!SHA.test(head)) stop('found no owned head in the clone');
     if (head !== expected) stop(`found the clone at ${head}, not the editor's reported head ${expected}`);
     if (editor.importing && editor.importing !== head) stop(`was interrupted at ${editor.importing}, but the clone now holds ${head}`);
+    if (v2) await assertHandbackObject(execute, editor.worktree, v2);
     await git(execute, editor.worktree, ['fsck', '--connectivity-only', '--no-progress']).catch(() => stop('found the clone incomplete'));
     await git(execute, editor.worktree, ['merge-base', '--is-ancestor', editor.base, head]).catch(() => stop(`found ${head} not descending from the base ${editor.base}`));
     await assertCandidateGitDirectories(hardened(execute), { worktree: candidate.worktree, gitDir: candidate.gitDir, gitCommonDir: candidate.gitCommonDir });
@@ -270,14 +279,17 @@ export async function importEditorHead(store: Store, execute: Execute, progress:
     const recordWithIntent = () => {
         if (!unrecorded) return;
         unrecorded = false;
-        if (record.settlement) editor.settlements = [...(editor.settlements || []), record.settlement];
+        if (record.settlement && !editor.settlements?.includes(record.settlement)) editor.settlements = [...(editor.settlements || []), record.settlement];
+        if (v2) { stageAcceptedIntent(store, v2); progress.proposalStep = v2.attempt.step; }
         record.accept?.();
     };
     // A save that fails leaves the record exactly as it was before this save staged anything: every field the save
     // added is removed, every field it changed is restored, the position included.
     const staged = () => {
         const editorBefore = { ...editor }, hadPosition = Object.prototype.hasOwnProperty.call(progress, 'proposalStep'), position = progress.proposalStep, wasUnrecorded = unrecorded;
+        const verdict = v2?.attempt.verdict, admitted = v2?.attempt.admitted;
         return () => {
+            if (v2) { v2.attempt.verdict = verdict; v2.attempt.admitted = admitted; }
             for (const key of Object.keys(editor) as (keyof MaintenanceEditorClone)[]) if (!(key in editorBefore)) delete editor[key];
             Object.assign(editor, editorBefore);
             if (hadPosition) progress.proposalStep = position; else delete progress.proposalStep;
@@ -309,7 +321,7 @@ export async function importEditorHead(store: Store, execute: Execute, progress:
         if (!held) {
             assertCurrent();
             // Exactly the validated head's objects, by ID: no tags, submodules, FETCH_HEAD, commit-graph or automatic maintenance.
-            await real(['fetch', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--no-auto-maintenance', '--no-write-commit-graph', `file://${editor.gitDir}`, head], 'file');
+            await real(['fetch', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--no-auto-maintenance', '--no-write-commit-graph', `file://${v2?.proof.quarantineGitDir ?? editor.gitDir}`, head], 'file');
             if (await real(['cat-file', '-t', head]).catch(() => '') !== 'commit') stop('could not fetch the clone\'s head');
             assertCurrent();
             await real(['update-ref', '--no-deref', holding, head, ZERO]);
@@ -318,7 +330,9 @@ export async function importEditorHead(store: Store, execute: Execute, progress:
         if (!await real(['merge-base', '--is-ancestor', editor.base, holding]).then(() => true, () => false)) await release(`found ${head} not descending from the base in the real repository`);
         if (!await attached()) await release('found the real candidate no longer on the owned branch');
         try { assertCurrent(); } catch (error) { stop(`kept ${holding} at ${head} because authority changed before the swap (${String(error).slice(0, 160)})`); }
-        const refused = await real(['update-ref', '--no-deref', '-m', 'maintenance editor handback', ownedRef, head, editor.base]).then(() => '', error => String(error).slice(0, 200));
+        if (v2) await assertHandbackObject(execute, candidate.worktree, v2);
+        const swap = () => real(['update-ref', '--no-deref', '-m', 'maintenance editor handback', ownedRef, head, editor.base]);
+        const refused = await (v2 ? orderedHandback(store, v2, assertCurrent, swap) : swap()).then(() => '', error => String(error).slice(0, 200));
         if (refused) await release(`could not move the owned branch from the base (${refused})`);
     }
     // The working tree follows the branch: from the base tree when the index still holds it (a read-only comparison),
@@ -350,6 +364,7 @@ export async function importEditorHead(store: Store, execute: Execute, progress:
  * (`editor-acceptance.ts`). A refused or incomplete result hands back nothing, and the real branch stays at the base.
  */
 function recoverableHead(run: MaintenanceRun, progress: MaintenancePublicationCandidate, editor: MaintenanceEditorClone): string | undefined {
+    if (run.publicationVersion === 2 || progress.acceptance) return acceptedRecoveryHead(run, progress);
     if (editor.importing) return editor.importing;
     if (progress.proposalStep !== undefined) return run.steps[progress.proposalStep]?.result.candidates[0]?.head || undefined;
     // Every saved result naming the clone counts before any gate, so two of them are ambiguous rather than filtered.
@@ -381,9 +396,12 @@ export async function settleEditorHandbacks(store: Store, run: MaintenanceRun, e
             // Imported: only the cleanup can be left, through the completed-import replay, which reads the owned branch back first.
             if (editor.imported) {
                 // An absent root, or one that is no longer this clone's, is never removed: nothing is left to settle.
-                if (!lstatSync(editor.root, { throwIfNoEntry: false }) || !isRecordedRoot(editor)) continue;
-                await assertQuietForRemoval(store, execute, editor);
-                await importEditorHead(store, execute, progress, editor.imported, assertAuthority);
+                const keepClone = !lstatSync(editor.root, { throwIfNoEntry: false }) || !isRecordedRoot(editor);
+                if (keepClone && run.publicationVersion !== 2 && !progress.acceptance) continue;
+                if (!keepClone) await assertQuietForRemoval(store, execute, editor);
+                await importEditorHead(store, execute, progress, editor.imported, assertAuthority, { run, recovering: true, keepClone });
+                if (keepClone && lstatSync(editor.root, { throwIfNoEntry: false }) && run.publicationVersion === 2)
+                    throw new MaintenanceStop('authority', 'The directory at the v2 editor root was replaced; preserve it for reconciliation');
                 continue;
             }
             const expected = recoverableHead(run, progress, editor);
@@ -391,7 +409,7 @@ export async function settleEditorHandbacks(store: Store, run: MaintenanceRun, e
             // Without a saved whole-window settlement, a restart leaves what its watch saw unknown: held for reconciliation.
             assertAccounted(editor);
             const settlement = await settleEditorClone(store, progress, new EditorHookWatch(execute, editor, { deadline: 0, now: () => store.clock.now() }, unresolvedObservations(editor)));
-            await importEditorHead(store, execute, progress, expected, assertAuthority, { settlement });
+            await importEditorHead(store, execute, progress, expected, assertAuthority, { run, recovering: true, settlement });
         } catch (error) { remaining.push(`${progress.key}: ${String(error).slice(0, 300)}`); }
     }
     return remaining;

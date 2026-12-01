@@ -3,7 +3,7 @@ import { versionedAssignment } from './versioned-assignment';
 import { assertInterval, observeTargets, type IntervalTargets } from './worker-interval';
 import { MaintenanceStop } from './maintenance-stop';
 import { maintenancePolicyEvidence } from '../../github/github-context';
-import type { VersionedLaunch } from './versioned-launch';
+import { withVersionedPolicy, type VersionedLaunch } from './versioned-launch';
 import type { Agents } from '../../workers/agents';
 import type { command } from '../../workers/process';
 import type { Store } from '../../store/store';
@@ -13,6 +13,8 @@ import type { MaintenancePublicationCandidate, MaintenanceResult, MaintenanceRun
 export interface VersionedSpec {
     /** Allocated only when the step actually launches, never on replay. */
     launch: () => VersionedLaunch;
+    /** The v2 editor's already persisted attempt, before a provider starts. */
+    editorAttemptId?: string;
     schema?: z.ZodType<MaintenanceResult>;
     packet?: unknown;
     /** The owned branch, its PRs and the keyed issue, observed before and after the worker. */
@@ -47,14 +49,14 @@ export function assertNoAmbiguousAttempt(store: Pick<Store, 'state'>, run: Maint
 export async function launchVersionedStep(store: Store, agents: Pick<Agents, 'run'>, execute: typeof command, run: MaintenanceRun,
     input: { role: Role; stage: string; instructions: string; candidates: MaintenanceResult['candidates']; requestedAt?: string },
     spec: VersionedSpec, schema: z.ZodType<MaintenanceResult>): Promise<VersionedLaunched> {
-    const launch = spec.launch();
+    const launch = withVersionedPolicy(store, run, input.stage, input.role, spec.launch(), spec.editorAttemptId);
     const before = spec.observe ? await observeTargets(store, execute, spec.observe.targets) : undefined;
     const task = versionedAssignment(store, { run, stage: input.stage, instructions: `${input.instructions}${spec.instructionsSuffix ?? ''}`, candidates: input.candidates, policies: maintenancePolicyEvidence(store), packet: spec.packet, scratch: launch.scratch });
     await spec.watch?.start();
     let result: MaintenanceResult;
     try {
         result = await agents.run(input.role, task, spec.schema ?? schema, { cwd: launch.policy.cwd, readOnly: launch.readOnly, stage: input.stage, requestId: run.id,
-            enqueuedAt: input.requestedAt, maintenance: { policy: launch.policy, scratch: launch.scratch } });
+            enqueuedAt: input.requestedAt, maintenance: { policy: launch.policy, scratch: launch.scratch, ...(launch.assertCurrent ? { assertCurrent: launch.assertCurrent } : {}) } });
     } finally { spec.watch?.returned(); }
     if (spec.observe && before) assertInterval(store, run, spec.observe.progress, input.stage, before, await observeTargets(store, execute, spec.observe.targets));
     return { result, scratch: launch.scratch };

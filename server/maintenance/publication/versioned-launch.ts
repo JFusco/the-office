@@ -1,9 +1,40 @@
+import { admittedCandidateBase } from '../acceptance/candidate-base';
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
-import { checksPolicy, isolatedEditorPolicy, readerPolicy, type MaintenanceCandidateBinding, type MaintenanceLaunchPolicy } from '../../workers/maintenance-launch';
+import { checksPolicy, isolatedEditorPolicy, offlineEditorPolicy, readerPolicy, type MaintenanceCandidateBinding, type MaintenanceLaunchPolicy } from '../../workers/maintenance-launch';
+import { maintenanceEnrollment, maintenanceVersionMatches } from '../../workers/maintenance-version';
+import { LaunchQualificationRefusal } from '../../workers/launch-qualification';
+import { v2ChainRefusal } from '../acceptance/policy';
+import { currentEditorAttempt } from '../acceptance/attempt';
+import type { MaintenanceRun, Role } from '../../../src/shared';
+import type { Store } from '../../store/store';
 
-export interface VersionedLaunch { policy: MaintenanceLaunchPolicy; scratch?: string; readOnly: boolean }
+export interface VersionedLaunch { policy: MaintenanceLaunchPolicy; scratch?: string; readOnly: boolean; assertCurrent?: () => void }
+
+/** Preserve v1 launch policies and stamp v2 stages from the persisted CMS enrollment. */
+export function withVersionedPolicy(store: Store, run: MaintenanceRun, stage: string, role: Role, launch: VersionedLaunch, editorAttemptId?: string): VersionedLaunch {
+    if (run.publicationVersion === undefined || run.publicationVersion === 1) return launch;
+    const enrollment = maintenanceEnrollment(store.project.id, run);
+    if (!enrollment) throw new LaunchQualificationRefusal(stage, 'maintenance-v2-route', 'the CMS run has no bound v2 enrollment');
+    const policy = launch.policy.kind === 'editor' ? offlineEditorPolicy(launch.policy, enrollment, editorAttemptId ?? '') : { ...launch.policy, version: 2 as const, enrollment };
+    if (!maintenanceVersionMatches(store.project.id, run, stage, role, policy))
+        throw new LaunchQualificationRefusal(stage, 'maintenance-v2-route', 'the stage, role and policy do not match the selected v2 route');
+    const assertCurrent = () => {
+        const owner = store.state.maintenance?.runs.filter(entry => entry.id === run.id);
+        const refusal = store.state.paused || run.status !== 'working' || owner?.length !== 1 || owner[0] !== run
+            ? 'the enrolled run is no longer working' : v2ChainRefusal(store, run);
+        if (refusal) throw new LaunchQualificationRefusal(stage, 'maintenance-v2-acceptance', refusal);
+        if (policy.kind === 'editor') {
+            const matches = run.publication?.candidates.filter(candidate => candidate.editor?.worktree === policy.cwd &&
+                candidate.acceptance?.currentAttempt === policy.attemptId) ?? [];
+            if (matches.length !== 1 || matches[0].candidate?.base !== admittedCandidateBase(store, run) || currentEditorAttempt(store, run, matches[0], run.steps.length).workerId)
+                throw new LaunchQualificationRefusal(stage, 'maintenance-v2-route', 'the exact v2 editor attempt no longer admits a fresh launch');
+        }
+    };
+    assertCurrent();
+    return { ...launch, policy, assertCurrent };
+}
 
 /** A fresh private scratch for one editor or checks assignment, outside Office data and every checkout. */
 export function allocateScratch(root = resolve(tmpdir(), 'office-maintenance')): string {

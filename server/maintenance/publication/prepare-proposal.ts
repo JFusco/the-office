@@ -1,3 +1,4 @@
+import { admittedCandidateBase } from '../acceptance/candidate-base';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { ApproachSchema } from '../../delivery/pipeline/approach';
@@ -8,7 +9,7 @@ import { ensureProposalOwnership } from './proposal-ownership';
 import { ensureMaintenanceIssue, type VerifiedIssue } from './create-issue';
 import { prepareMaintenanceCandidate } from './prepare-candidate';
 import { candidateProgress, ensureCandidateProgress } from './publication-state';
-import { stageLaunch } from './versioned-launch';
+import { stageLaunch, withVersionedPolicy } from './versioned-launch';
 import { versionedAssignment } from './versioned-assignment';
 import type { MaintenanceOwner } from './maintenance-effect';
 import type { MaintenanceCandidateBinding } from '../../workers/maintenance-launch';
@@ -64,11 +65,12 @@ export async function prepareProposal(ctx: ProposalContext): Promise<ProposalPha
     let progress = candidateProgress(run, index);
     if (!progress?.issueDecision) {
         const human = humanDefaultAssignee(store);
-        const launch = stageLaunch('proposal-issue', store.project.repo);
+        const launch = withVersionedPolicy(store, run, 'proposal-issue', 'developer', stageLaunch('proposal-issue', store.project.repo));
         const instructions = `${ISSUE_INSTRUCTIONS} Selected approach: ${JSON.stringify(ctx.approach)}. Surface: ${JSON.stringify(ctx.surface)}`;
         // Parsed again here: a decision drives harness writes, so nothing but the strict shape is acted on.
         const result = ProposalIssueSchema.parse(await ctx.agents.run('developer', versionedAssignment(store, { run, stage: 'proposal-issue', instructions, candidates: [ctx.surface], policies: ctx.policies, packet: { evidence: ctx.evidence } }),
-            ProposalIssueSchema, { readOnly: true, stage: 'proposal-issue', requestId: run.id, cwd: launch.policy.cwd, maintenance: { policy: launch.policy } }));
+            ProposalIssueSchema, { readOnly: true, stage: 'proposal-issue', requestId: run.id, cwd: launch.policy.cwd, maintenance: { policy: launch.policy,
+                ...(launch.assertCurrent ? { assertCurrent: launch.assertCurrent } : {}) } }));
         if (result.outcome === 'reroute') {
             if (!result.approach) throw new Error('An approach handoff must precede effects and include a reason');
             return { kind: 'reroute', result: asResult(result) };
@@ -108,6 +110,6 @@ export async function prepareProposal(ctx: ProposalContext): Promise<ProposalPha
             return bound.current();
         } }, recorded, progress.key);
     }
-    const binding = await prepareMaintenanceCandidate(store, ctx.execute, progress, { number: progress.issue.number, title: progress.issue.title }, ctx.assertCurrent);
+    const binding = await prepareMaintenanceCandidate(store, ctx.execute, progress, { number: progress.issue.number, title: progress.issue.title }, ctx.assertCurrent, admittedCandidateBase(store, run));
     return { kind: 'ready', binding, issue: progress.issue };
 }

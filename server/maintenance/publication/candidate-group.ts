@@ -1,7 +1,9 @@
+import { openEditorAttempt, bindEditorOutput } from '../acceptance/attempt';
+import { retainedAttempt } from '../acceptance/receipt';
+import { prepareEditorDependencies } from '../dependencies/proposal-supply';
 import { lstatSync, realpathSync } from 'node:fs';
 import { maintenancePolicyEvidence } from '../../github/github-context';
-import { chainQualified } from '../../workers/qualification/chain-qualification';
-import { chainNeeds, type MaintenanceCandidateBinding } from '../../workers/maintenance-launch';
+import type { MaintenanceCandidateBinding } from '../../workers/maintenance-launch';
 import { assertNoAmbiguousAttempt } from './versioned-stage';
 import { importEditorHead, prepareEditorClone } from './editor-clone';
 import { assertAccounted, assertQuietForRemoval, EditorHookWatch, launchWatch, settleEditorClone, takeWatch, unresolvedObservations } from './editor-settlement';
@@ -12,7 +14,7 @@ import { candidateProgress, ensureCandidateProgress } from './publication-state'
 import { retainCheckEvidence } from './retain-evidence';
 import { stageLaunch } from './versioned-launch';
 import { editorInstructions, legacyBinding } from './versioned-instructions';
-import { cmsOwner, versionedAt, type WeeklyContext } from './weekly-context';
+import { cmsOwner, versionedAt, weeklyChainRefusal, type WeeklyContext } from './weekly-context';
 import type { VersionedSpec } from './versioned-stage';
 import type { MaintenanceEditorSettlement, MaintenancePublicationCandidate, MaintenanceResult, WorkApproach } from '../../../src/shared';
 
@@ -59,20 +61,28 @@ export class CandidateGroup {
         if (!progress?.issueDecision) assertNoAmbiguousAttempt(store, run, 'proposal-issue', decided);
         const assertCurrent = () => { if (store.state.paused || run.status !== 'working') throw new Error('Maintenance authority changed before the candidate was created'); };
         const phase = await prepareProposal({ store, execute, agents, run, index, surface: this.surface, approach, evidence: this.evidence,
-            policies: maintenancePolicyEvidence(store), owner: (subject, issue) => cmsOwner(this.ctx, subject, issue), skip, assertCurrent,
-            qualified: () => chainQualified(store.dataRoot, chainNeeds(approach), this.ctx.qualification) ?? this.ctx.lintIsolation() });
+            policies: maintenancePolicyEvidence(store), owner: (subject, issue) => cmsOwner(this.ctx, subject, issue, { approach }), skip, assertCurrent,
+            qualified: () => weeklyChainRefusal(this.ctx, approach) ?? this.ctx.lintIsolation() });
         if (phase.kind === 'skipped') return { skipped: true };
         if (phase.kind === 'reroute') return { skipped: false, instructions: '', spec: { launch: () => { throw new Error('A precomputed reroute launches nothing'); }, precomputed: phase.result } };
         const ready = phase.binding, issue = phase.issue;
         this.binding = ready;
         // The editor works only in its standalone private clone; the real candidate stays the observed target.
         const owned = candidateProgress(run, index)!, clone = await prepareEditorClone(store, execute, owned, assertCurrent);
+        const attempt = run.publicationVersion === 2 ? openEditorAttempt(store, run, owned, this.ctx.at()) : undefined;
+        if (attempt) await prepareEditorDependencies(store, owned.editor!, attempt.policyDigest, execute);
         const watch = launchWatch(store, execute, owned.editor!, { now: () => store.clock.now() });
-        return { skipped: false, instructions: editorInstructions(clone, issue, approach, this.surface), spec: {
+        return { skipped: false, instructions: editorInstructions(clone, issue, approach, this.surface, run.publicationVersion), spec: {
+            ...(attempt ? { editorAttemptId: attempt.id } : {}),
             watch,
             launch: () => stageLaunch('proposal', store.project.repo, clone, false, undefined, owned.editor!.source),
             observe: { targets: { ...ready, issue: issue.number }, progress: candidateProgress(run, index)! },
-            retain: (result, position, workerId, scratch) => retainCheckEvidence(store, run, { step: position, stage: 'proposal', workerId, issue: issue.number, branch: ready.branch, head: result.candidates[0]?.head || '', scratch, checks: result.checks || [] }),
+            retain: (result, position, workerId, scratch) => {
+                const head = result.candidates[0]?.head || '';
+                const retained = retainCheckEvidence(store, run, { step: position, stage: 'proposal', workerId, issue: issue.number, branch: ready.branch, head, scratch, checks: result.checks || [] });
+                if (attempt) bindEditorOutput(store, attempt, workerId, head);
+                return retained;
+            },
         } };
     }
 
@@ -116,6 +126,7 @@ export class CandidateGroup {
         this.proposalStep = this.ctx.at() - 1;
         this.versioned = versionedAt(this.ctx, this.proposalStep);
         const proposal = structuredClone(built.candidates[0]);
+        if (run.publicationVersion === 2 && !this.versioned) throw new MaintenanceStop('authority', 'The v2 proposal has no versioned editor result');
         if (!this.versioned) return proposal;
         const progress = candidateProgress(run, this.index);
         if (!progress?.issue || !progress.candidate) throw new Error('A versioned proposal lacks its verified issue and owned candidate');
@@ -123,6 +134,7 @@ export class CandidateGroup {
         const worktree = progress.editor ? proposal.worktree === progress.editor.worktree : realpathSync(proposal.worktree) === progress.candidate.worktree;
         if (proposal.issue !== progress.issue.number || proposal.branch !== progress.candidate.branch || !worktree)
             throw new Error('The editor returned a different issue, branch or worktree than the harness prepared');
+        if (run.publicationVersion === 2) retainedAttempt(this.ctx.store, run, progress, this.proposalStep, proposal.head);
         // Every later stage works on the real candidate the clone hands back to.
         proposal.worktree = progress.candidate.worktree;
         if (progress.proposalStep !== undefined && progress.proposalStep !== this.proposalStep) throw new Error('The saved proposal position changed; reconcile the original run');
@@ -148,7 +160,7 @@ export class CandidateGroup {
         if (!this.settled) throw new MaintenanceStop('authority', `The editor clone ${editor.root} was not settled before its handback; preserve it for reconciliation`);
         const position = this.proposalStep;
         await importEditorHead(store, this.ctx.execute, progress, proposal.head, () => { if (store.state.paused || run.status !== 'working') throw new Error('Maintenance authority changed before the editor handback'); },
-            { settlement: this.settlement, accept: () => { progress.proposalStep = position; }, keepClone: this.keepClone });
+            { run, position, settlement: this.settlement, accept: () => { progress.proposalStep = position; }, keepClone: this.keepClone });
     }
 
     /** A historical group's verified candidate, carried forward into its remaining versioned readers and checks. */

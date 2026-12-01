@@ -3452,3 +3452,13 @@ continuous ownership from Backlog. GitHub also lacks a conditional Status write.
 The checkout, findings, accounting and original receipts remain available. The
 dashboard stays open and its assignment, approval checkboxes, comments and current
 board lane remain under their existing owners.
+
+### Independent acceptance of a CMS editor commit
+
+A new weekly CMS run can select publication policy v2 through a separately qualified, project-owned enrollment. The run pins its policy at admission. Previously saved maintenance work keeps its original route and evidence. The v2 editor commits in its private standalone clone with the ordinary Git and Husky authoring rules. It receives verified dependencies and has no package network access. The disposable Graphify preview follows the existing project rule.
+
+Before the real candidate branch moves, independent QA reads the actual commit, its tree, its original message and its single parent. That parent must be the admitted base. QA checks the staged change and the committed result against the trusted baseline policy in its own confined working copy. A validator that would fix the proposal requires a new editor commit. Dependency preparation binds the committed manifests and lock to verified package contents and current registry metadata. A separately qualified offline lifecycle role is responsible for any permitted native build.
+
+The harness saves the independent pass and import intent together. The expected branch can move only for the current attempt under current policy. After an interruption, read-back records the actual branch, index and worktree. A withdrawn policy holds further mutations and preserves the observed result. The issue, push, draft PR and link continue through the existing Effects. The v2 acceptance record supplies the exact proposal for fresh post-handback writes. An uncertain prior write is settled through its original read-back.
+
+The draft implementation requires separate role and host qualification before activation. See the [maintenance qualification record](maintenance-launch-qualification.md).

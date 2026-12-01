@@ -1,3 +1,5 @@
+import { ISOLATED_EDITOR_V2 } from '../maintenance-launch';
+
 /**
  * Maintenance launch policies this build cannot enforce, so no record can admit them (#612, D1 at `0ff32fc0`). Each
  * one fails closed before any provider starts, before a chain's first publication Effect, at `status` and at
@@ -20,6 +22,7 @@ export const UNENFORCEABLE_POLICIES: Readonly<Record<string, string>> = Object.f
  */
 export const HELD_POLICIES: Readonly<Record<string, string>> = Object.freeze({
     'claude-editor-isolated': 'the private-clone Claude editor is held until host qualification observes its controls',
+    [ISOLATED_EDITOR_V2]: 'the offline private-clone editor is held until its own host qualification and activation',
 });
 
 /**

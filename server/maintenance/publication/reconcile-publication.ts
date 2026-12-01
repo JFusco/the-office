@@ -1,3 +1,4 @@
+import { versionedStep } from './publication-state';
 import { reconcileGitHubWrite } from '../../github/identity/write-boundary';
 import { savedAuthor } from '../../github/identity/office-authors';
 import { readRepo } from '../../delivery/intake/dependabot/qualify';
@@ -84,7 +85,7 @@ export async function reconcilePublication(store: Store, run: MaintenanceRun, ex
     return { settled: !remaining.length, remaining };
 }
 
-export const versionedMaintenanceRun = (run: MaintenanceRun) => !!(run.stop || run.publication || run.steps.some(step => step.publicationVersion === 1));
+export const versionedMaintenanceRun = (run: MaintenanceRun) => !!(run.publicationVersion === 2 || run.stop || run.publication || run.steps.some(versionedStep));
 
 /** Provider completion alone does not establish that the run saved a worker's result. */
 export function unresolvedMaintenanceWorkers(store: Store, run: MaintenanceRun) {
@@ -96,7 +97,7 @@ export function unresolvedMaintenanceWorkers(store: Store, run: MaintenanceRun) 
         if (step.stage === 'maintenance-readback') continue;
         const savedAt = Date.parse(step.at);
         const matching = [...pending].filter(work => work.role === step.role && (work.stage === step.stage
-            || work.stage === 'proposal-issue' && step.stage === 'proposal' && step.publicationVersion === 1 && step.result.outcome === 'reroute')
+            || work.stage === 'proposal-issue' && step.stage === 'proposal' && versionedStep(step) && step.result.outcome === 'reroute')
             && work.executionStatus === 'completed' && Date.parse(work.startedAt) >= since && Date.parse(work.endedAt) <= savedAt);
         // Each step can account for one worker from its interval. Ambiguous matches still need native evidence.
         if (matching.length === 1) pending.delete(matching[0]);
