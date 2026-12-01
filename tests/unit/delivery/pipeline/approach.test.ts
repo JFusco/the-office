@@ -1,5 +1,4 @@
-import { GitHubMaintenance } from '../../../../server/maintenance/maintenance';
-import { drainStages, drainMaintenance } from '../../../fixtures/scheduler';
+import { drainStages } from '../../../fixtures/scheduler';
 import { afterEach, expect, test } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -404,29 +403,6 @@ test('publisher is never dispatched without a matching verified draft PR identit
         expect(t.activity).toBe('blocked');
         expect(t.blocker).toMatch(/draft PR|reconciliation/);
     }
-});
-test('CMS agents can omit review and QA assignments, but only with a saved reason and actual candidate checks', async () => {
-    const root = mkdtempSync(resolve(tmpdir(), 'office-approach-cms-'));
-    roots.push(root);
-    const store = new Store(':memory:', projectById('cms-field-vocabulary'), root);
-    stores.push(store);
-    mkdirSync(resolve(root, 'handover'));
-    writeFileSync(resolve(root, 'handover/policies.json'), JSON.stringify([{ id: 'fixture', prompt: 'Unit fixture only', memory: '' }]));
-    const engine = new Engine(store), calls: string[] = [];
-    engine.maintenance = new GitHubMaintenance(store, engine.agents, async (program, args) => {
-        expect([program, ...args]).toEqual(['gh', 'api', `repos/${store.project.repository}/issues/123`]);
-        return JSON.stringify({ number: 123, html_url: `https://github.com/${store.project.repository}/issues/123`, state: 'open', assignees: [{ login: 'Maintainer' }] });
-    });
-    engine.maintenance.verifyCandidate = async () => { };
-    engine.maintenance.verifyDraft = async () => { };
-    const candidate = { issue: 123, worktree: '/private/tmp/fixture-worktree', branch: 'codex/123-fixture', head: sha, summary: 'Synthetic fixture', approach: small };
-    engine.agents.run = async (_role, _task, _schema, opts) => { const stage = opts!.stage!; calls.push(stage); const path = resolve(root, 'runs', opts!.requestId!, 'checks.txt'); writeFileSync(path, 'Synthetic fixture; no actual package checks'); return { outcome: 'passed', summary: 'Fixture', ledger: 'Fixture', blocker: '', receipts: [], checks: [{ path, commit: sha, summary: 'Fixture' }], candidates: ['vendor-review', 'proposal'].includes(stage) ? [candidate] : [] } as any; };
-    const run = engine.maintenance.request();
-    run.weekly = true;
-    await drainMaintenance(engine.maintenance);
-    expect(run.status).toBe('completed');
-    expect(calls).toEqual(['follow-up', 'vendor-review', 'proposal', 'draft-pr']);
-    expect(run.decisions?.[0].approach).toEqual(small);
 });
 test('a first focused review is not a reduction from an invented full review; skips retain failure guards', () => {
     const job: any = { stage: 'lead-pr', steps: [{ stage: 'prepare-pr', result: output({ findings: [{ id: 'source-acceptance', status: 'open' } as any] }) }] };

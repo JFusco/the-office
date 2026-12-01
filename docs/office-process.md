@@ -78,13 +78,18 @@ A natively linked PR can settle the owners of an existing delivery once.
 Jobs keep their admitted owners across setting changes. A recovered draft verifies
 those owners again before its next board write and before completing the recovery.
 
-Automatic intake waits while a CMS proposal, Brain native run or Brain blocker
-follow-up can still own the card. A writer that can create an issue first needs
-to identify it. A verified CMS proposal then reserves its own issue until draft
-handoff. New Office CMS proposals and Brain blocker follow-ups pin the human at
-worker dispatch. The harness verifies the returned issue, keeps existing owners
-and assigns an unowned issue through the shared assignment Effect. Saved proposals
-from before this contract grant no new assignment. If a Brain repair assignment
+Weekly CMS maintenance ends at an issue. Vendor review returns the exact official passage,
+affected profile, proposed change, required checks and source-lock decision for each finding.
+The Office saves those drafts and looks for the same finding across open and closed issues.
+Ambiguous or closed matches go in the ledger. A new issue goes through Effects and is read
+back under its saved writer. Automatic intake waits for the handoff. Ordinary board pickup
+preserves human owners and handles assignment, implementation, review, push and PR creation.
+An interrupted handoff resumes its saved findings after read-back. Older proposal writers
+retain their original issue, PR and recovery records. Daily CMS board follow-up is separate.
+
+Automatic intake also waits while a Brain native run or blocker follow-up owns the card.
+Brain blocker follow-ups pin the human at dispatch. The harness verifies the returned issue,
+preserves existing owners and assigns an unowned issue through the shared assignment Effect. If a Brain repair assignment
 loses its response, the next eligible poll verifies the original dispatch and
 original pickup lane before handing off the issue. Neither writer runs again. Brain's separately authorized
 native nightly retains its own repository-specific issue policy.
@@ -471,14 +476,9 @@ before merge, such as of a reviewed source observation, on the cited evidence; a
 a required approval on the pull request still binds
 (`server/delivery/readiness/delegated-acceptance-note.ts`).
 
-On a hands-off project the harness marks a maintenance proposal's draft pull request ready itself.
-A maintenance run publishes its draft only after the review and verification its approach selected
-ran on the head its proposal step built, and it checks the draft against that head; so once the run
-has completed, a draft whose issue and head match that built head counts as verified. The prepare
-stage then marks it ready through its effect, and a job parked at the readiness review on such a
-draft is sent back to that stage on its next observation, once per head. A run still in flight is
-left alone, because it re-reads its draft on every step. The readiness review and merge
-authorization are unchanged (`server/delivery/publication/maintenance-verified-draft.ts`).
+For drafts published by the older CMS maintenance workflow, the harness still verifies the
+historical run, issue, and reviewed head before marking the draft ready. Existing recovery
+jobs retain their own evidence and merge authority.
 
 ### Release-marker check
 

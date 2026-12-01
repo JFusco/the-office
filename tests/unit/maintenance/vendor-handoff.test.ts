@@ -1,0 +1,46 @@
+import { afterEach, expect, test } from 'vitest';
+import { writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { vendorFixture } from '../../fixtures/cms-vendor';
+import { claimedDelivery } from '../../fixtures/delivery-claim';
+import { cleanupFakes, editDescription, HEAD } from '../delivery/support/fake-github';
+import { admitReadyCards } from '../../../server/delivery/intake/admission';
+import { publishCandidate } from '../../../server/delivery/publication/publish-pr';
+import { bindMetadata } from '../../../server/delivery/publication/metadata-context';
+import { staleOwnDescription } from '../../../server/delivery/publication/stale-own-description';
+afterEach(cleanupFakes);
+
+test('weekly handoff reaches one ordinary delivery, whose description remains bound to its original commit', async () => {
+    const f = vendorFixture(), state = f.store.state.coordination!;
+    const ctx = { store: f.store, state, pickup: state.pickup!, dependencyStores: () => new Map([[f.store.project.id, f.store]]) };
+    const poll = () => admitReadyCards(ctx, f.delivery, [{ ...f.store.state.tickets[0], key: 'GH-5', pickupStatus: 'Ready' }], new Date());
+    f.hooks.afterPost = () => { poll(); expect(f.delivery.jobs).toHaveLength(0); };
+    f.run.status = 'queued';
+    await f.maintenance.pump(f.run.id);
+    expect(f.run.error).toBe('');
+    expect(f.run.status).toBe('completed');
+    expect(f.store.state.maintenance!.ledger).toContain(f.issueUrl);
+    expect(f.state.prs).toEqual([]);
+    poll(); poll();
+    expect(f.delivery.jobs).toHaveLength(1);
+    const admitted = f.delivery.jobs[0];
+    const job = f.candidate({ stage: 'draft' });
+    expect(job.id).toBe(admitted.id);
+    const root = f.artifactRoot(job);
+    writeFileSync(resolve(root, 'pr.json'), JSON.stringify({ title: 'docs(cms): describe limits', body: '## Summary\nField limits.\n## Linked issue\nCloses #5\n' }));
+    const publication = await claimedDelivery(f.store, job, () => publishCandidate(f.store, f.execute, f.delivery.jobs, job, root));
+    expect(publication).toMatchObject({ created: true, pushed: true });
+    const pr = f.state.prs[0];
+    job.head = f.state.local.head = pr.head.sha = 'c'.repeat(40);
+    job.pr = pr.number;
+    job.prUrl = pr.html_url;
+    job.stage = 'lead-pr';
+    f.store.state.coordination!.enabled = true;
+    writeFileSync(resolve(job.worktree, 'package.json'), JSON.stringify({ packageManager: 'pnpm@10.34.9' }));
+    f.delivery.execute = async (program, args, opts) => program === 'pnpm' && args[0] === '--version' ? '10.34.9' : f.execute(program, args, opts);
+    const decide = () => claimedDelivery(f.store, job, () => staleOwnDescription(f.delivery, job, [],
+        bindMetadata(f.delivery, job, pr, ['pr-metadata'], 'lead-pr'), pr));
+    expect(await decide()).toMatchObject({ stale: true, proof: { head: HEAD, source: { kind: 'effect' } } });
+    editDescription(pr, 'A maintainer edited this description.');
+    expect(await decide()).toMatchObject({ stale: false });
+});

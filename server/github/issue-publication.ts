@@ -113,13 +113,17 @@ export class GitHubIssuePublisher implements FeaturePublisher {
         const board = item.operations.filter(o => o.kind === 'board').at(-1);
         return await this.verify(receipt, finalContent) && await this.verify(receipt, assignment) && (!board || await this.verify(receipt, board));
     }
+    /** Complete issue inventory for create preflight and recovery, including closed matches. */
+    async allIssues() {
+        const pages = JSON.parse(await this.execute('gh', ['api', 'repos/' + this.store.project.repository + '/issues?state=all&per_page=100', '--paginate', '--slurp'], { readOnly: true, timeout: 60000 }));
+        if (!Array.isArray(pages) || !pages.length || pages.some(page => !Array.isArray(page))) throw new Error('Incomplete GitHub issue coverage');
+        return pages.flat().filter(issue => !issue.pull_request);
+    }
     async readBack(intent: Readonly<EffectIntent>) {
         const payload = intent.payload as { operation: FeatureOperation; key: string; marker: string };
         let key = payload.key;
         if (payload.operation.kind === 'create') {
-            const pages = JSON.parse(await this.execute('gh', ['api', 'repos/' + this.store.project.repository + '/issues?state=all&per_page=100', '--paginate', '--slurp'], { readOnly: true, timeout: 60000 }));
-            if (!Array.isArray(pages) || !pages.length || pages.some(page => !Array.isArray(page))) throw new Error('Incomplete GitHub issue coverage');
-            const matches = pages.flat().filter((i: any) => !i.pull_request && String(i.body).split(/\r?\n/).some(line => line.trim() === payload.marker));
+            const matches = (await this.allIssues()).filter(i => String(i.body).split(/\r?\n/).some(line => line.trim() === payload.marker));
             const saved = intent.receipt as PublicationReceipt | null;
             if (matches.length !== 1) return { verified: false, receipt: { key: '', url: '' } };
             key = 'GH-' + matches[0].number;

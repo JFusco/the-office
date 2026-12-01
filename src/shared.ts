@@ -628,6 +628,8 @@ export interface MaintenanceResult {
     }[];
 }
 export interface MaintenanceRun {
+    /** Next weekly finding to hand off; zero pending means the issue create has no verified number yet. */
+    issueHandoff?: { next: number; pending?: number };
     /** Brain's nightly gate as read just before the worker was dispatched; proves a blocked run never started. */
     gateBefore?: { slotDate: string; attempts: number; active: string; completed: string; head: string; changes: string };
     retirement?: import('./contracts/history-retirement').HistoryRetirement;

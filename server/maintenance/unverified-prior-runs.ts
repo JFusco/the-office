@@ -9,6 +9,7 @@ import type { MaintenanceRun } from '../../src/shared';
  */
 export function supersedablePriorRuns(store: Pick<Store, 'project'>, runs: MaintenanceRun[], scheduled: boolean): string[] | null {
     const unverified = runs.filter(run => ['blocked', 'interrupted'].includes(run.status));
+    if (unverified.some(run => !run.retirement && run.stage === 'issue-handoff')) return null;
     if (!unverified.length) return [];
     if (unverified.some(run => !run.retirement) && (!scheduled || !handsOff(store))) return null;
     // A run an earlier run already superseded is not superseded again; it stays with that earlier record.

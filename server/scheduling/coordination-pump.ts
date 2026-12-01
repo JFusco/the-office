@@ -86,6 +86,10 @@ export async function pump(this: Coordinator, selection?: string | { kind: 'deli
             this.store.save();
             try {
                 await this.engine.maintenance.reconcile(recovery.id);
+                if (recovery.issueHandoff && recovery.status === 'queued') {
+                    retry.nextAt = '';
+                    return;
+                }
                 if (recovery.status !== 'reconciled')
                     throw new Error(recovery.error || 'Original effects remain uncertain');
                 retry.nextAt = '';
