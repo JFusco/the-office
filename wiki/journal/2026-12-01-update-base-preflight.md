@@ -1,7 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-12-01-retry-a-proven-update-base-preflight-read-09d98cd4b7.md]
-issue: 'https://github.com/JFusco/the-office/issues/974'
+issue: 'https://github.com/jfusco/the-office/issues/974'
+issues: ['https://github.com/jfusco/the-office/issues/974']
 ---
 
 # One read retry before a base-update writer starts
