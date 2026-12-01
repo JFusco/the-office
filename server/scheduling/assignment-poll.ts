@@ -262,7 +262,7 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
             }
             await withGitHubSource('dependency-refresh', () => delivery.refreshDependencies(inventory));
             await withGitHubSource('pr-observation', () => delivery.observe(() => this.dependencyStores()));
-            await withGitHubSource('merge-notices', () => observeGitHubMergeNotices(delivery, inventory));
+            await withGitHubSource('merge-notices', () => observeGitHubMergeNotices(delivery, inventory, this.mergeNoticeEvidence));
         }
         for (const review of listener.reviews) if (review.status === 'queued') holdAssessmentIntake(this.store, review);
         listener.assigned = assigned;
