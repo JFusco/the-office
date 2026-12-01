@@ -1,3 +1,4 @@
+import { resumedBaseSupply } from '../acceptance/base-supply-wait';
 import { resumeVerifiedSupplyWait } from '../acceptance/resume-verification';
 import { captureMaintenanceStep } from '../../knowledge/maintenance-learning';
 import { harnessOnlyStop, reconcilePublication, runEffects, versionedMaintenanceRun } from './reconcile-publication';
@@ -34,6 +35,8 @@ export async function reconcileVersionedRun(store: Store, run: MaintenanceRun, e
         store.save();
         return run;
     }
+    // Settle other candidates before requeuing a pre-launch base supply wait.
+    if (resumedBaseSupply(store, run)) return run;
     if (!harnessOnlyStop(store, run)) return undefined;
     if (resumeVerifiedSupplyWait(store, run)) return run;
     const effects = runEffects(store, run.id).filter(effect => effect.dispatchedAt || effect.status === 'verified');

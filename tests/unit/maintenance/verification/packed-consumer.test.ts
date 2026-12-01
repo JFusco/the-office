@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { expect, test } from 'vitest';
@@ -21,8 +21,33 @@ archiveFiles[`bin/${packedPackage}.mjs`] = { bytes: Buffer.from('#!/usr/bin/env 
 const archive = fixtureTarball(archiveFiles);
 const shim = (root: string) => `#!/bin/sh\nexec /usr/bin/node '${root}/bin/${packedPackage}.mjs' "$@"\n# cmd-shim-target=${root}/bin/${packedPackage}.mjs\n`;
 
+function simulateResolvedWrite(cwd: string, writes: string): void {
+    const name = 'resolved-field.json';
+    const output = resolve(cwd, name);
+    const prefix = resolve(cwd, `.${name}.stage-`);
+    const regex = /\(regex \(string-append "\^" \(regex-quote ("[^"]*")\) "([^"]*)" \(regex-quote ("[^"]*")\) "\)\?\$"\)\)/u.exec(writes);
+    expect(regex?.[1]).toBe(JSON.stringify(prefix));
+    expect(regex?.[3]).toBe(JSON.stringify(name));
+    expect(writes).toContain(`(literal ${JSON.stringify(output)})`);
+    expect(writes).not.toContain(`(subpath ${JSON.stringify(cwd)})`);
+    const quote = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const stagePath = new RegExp(`^${quote(JSON.parse(regex![1]))}${regex![2]}${quote(JSON.parse(regex![3]))})?$`, 'u');
+    const allowed = (path: string) => path === output || stagePath.test(path);
+    const fakeStage = `${prefix}ABC123`;
+    for (const denied of [cwd, `${prefix}ABC1234`, `${fakeStage}-other`, resolve(fakeStage, 'selected-contract.json'),
+        resolve(fakeStage, 'other', name), resolve(cwd, 'other.json'), resolve(cwd, 'node_modules', name),
+        resolve(dirname(cwd), 'cos', `.${name}.stage-ABC123`, name)]) expect(allowed(denied)).toBe(false);
+
+    const stage = mkdtempSync(prefix);
+    const staged = resolve(stage, name);
+    expect([stage, staged, output].every(allowed)).toBe(true);
+    writeFileSync(staged, '{"canonicalId":"inert-field"}', { flag: 'wx' });
+    renameSync(staged, output);
+    rmSync(stage, { recursive: true, force: true });
+}
+
 function fixture(mode: 'passed' | 'changed-shim' | 'changed-package' | 'import-rejected') {
-    const root = mkdtempSync(resolve(realpathSync(tmpdir()), 'cms-packed-adapter-'));
+    const root = mkdtempSync(resolve(realpathSync(tmpdir()), 'cms-packed-adapter.(test)+-'));
     const paths = { project: resolve(root, 'project'), scratch: resolve(root, 'scratch'), home: resolve(root, 'home'),
         message: resolve(root, 'message'), npmUserConfig: resolve(root, 'npm-user'), npmGlobalConfig: resolve(root, 'npm-global') };
     for (const dir of [paths.project, paths.scratch, paths.home]) mkdirSync(dir, { mode: 0o700 });
@@ -98,7 +123,8 @@ function fixture(mode: 'passed' | 'changed-shim' | 'changed-package' | 'import-r
             mkdirSync(generated, { recursive: true });
             writeFileSync(resolve(generated, 'fields.json'), '{"canonicalId":"inert-field"}');
         }
-        if (command[0] === 'resolve') writeFileSync(resolve(cwd, 'resolved-field.json'), '{"canonicalId":"inert-field"}');
+        if (command[0] === 'resolve') simulateResolvedWrite(cwd, writes);
+        else expect(writes).not.toContain('.resolved-field.json.stage-');
         return 'CLI checked\n';
     };
     return { root, paths, step, policy, baseline, compiler, calls, scopes,

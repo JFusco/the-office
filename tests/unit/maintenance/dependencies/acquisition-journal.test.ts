@@ -5,7 +5,7 @@ import { Store } from '../../../../server/store/store';
 import { readDependencyRequest } from '../../../../server/maintenance/dependencies/acquisition-journal';
 import { DependencySupplyWait, dependencyHash } from '../../../../server/maintenance/dependencies/dependency-policy';
 import type { BoundedRegistryTransport } from '../../../../server/maintenance/dependencies/dependency-supply';
-import { acquireRequestedDependencies, prepareProposalDependencies } from '../../../../server/maintenance/dependencies/proposal-supply';
+import { acquireRequestedDependencies, assertEditorSupplyAvailable, prepareProposalDependencies } from '../../../../server/maintenance/dependencies/proposal-supply';
 import { authorityFixture, supplyFixture, writeFixture } from './supply-fixture';
 
 let f: ReturnType<typeof supplyFixture>, a: ReturnType<typeof authorityFixture>;
@@ -88,4 +88,17 @@ it('durably requests replacement of expired supply and observes withdrawal betwe
     const retry = approve(id, 'replacement grant');
     await expect(acquireRequestedDependencies(second, a.acceptance, id, retry, { get }, async () => f.trust)).rejects.toMatchObject({ code: 'acquisition' });
     expect(get).toHaveBeenCalledTimes(1);
+});
+
+
+it('reads the exact original pre-editor request and selected signed base bundle after reopening, without materialization', async () => {
+    const id = await request(reopen());
+    const store = reopen();
+    expect(() => assertEditorSupplyAvailable(store, a.acceptance, a.head, id)).toThrow();
+    a.selectBundle();
+    expect(() => assertEditorSupplyAvailable(store, a.acceptance, a.head, id)).not.toThrow();
+    expect(() => assertEditorSupplyAvailable(store, a.acceptance, 'd'.repeat(40), id)).toThrow(/admitted base/);
+    expect(() => assertEditorSupplyAvailable(store, dependencyHash('replacement-policy'), a.head, id)).toThrow();
+    f.setTime('2030-01-03T10:02:00.000Z');
+    expect(() => assertEditorSupplyAvailable(store, a.acceptance, a.head, id)).toThrow();
 });

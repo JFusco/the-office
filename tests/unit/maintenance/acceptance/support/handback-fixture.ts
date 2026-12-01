@@ -24,7 +24,7 @@ export function handbackFixture(clean: (() => void)[]) {
     const base = git(repo, 'rev-parse', 'HEAD'), branch = 'codex/21-fixture';
     git(repo, 'worktree', 'add', '-qb', branch, candidateDir, base);
     const project = { ...projectById('cms-field-vocabulary'), repo }, path = join(root, 'office.sqlite');
-    const reopen = () => { const s = new Store(path, project, data); clean.push(() => s.close()); return s; };
+    const reopen = () => { const s = new Store(path, project, data); clean.push(() => { if (s.db.isOpen) s.close(); }); return s; };
     const store = reopen(); store.state.paused = false;
     const candidate: Candidate = { index: 0, key: 'fix-21',
         issue: { number: 21, nodeId: 'I21', title: 'fixture', url: '', effectId: 'fixture', adopted: true, at: '' },

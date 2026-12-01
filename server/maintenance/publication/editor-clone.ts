@@ -404,6 +404,11 @@ export async function settleEditorHandbacks(store: Store, run: MaintenanceRun, e
                     throw new MaintenanceStop('authority', 'The directory at the v2 editor root was replaced; preserve it for reconciliation');
                 continue;
             }
+            const ledger = progress.acceptance;
+            const attempt = ledger?.attempts.find(a => a.id === ledger.currentAttempt);
+            // No returned head exists for this position. The recovery path checks the original supply request and worker history.
+            if (run.publicationVersion === 2 && attempt?.baseSupply?.state === 'waiting' &&
+                !attempt.head && !attempt.admitted && !editor.importing) continue;
             const expected = recoverableHead(run, progress, editor);
             if (!expected) continue;
             // Without a saved whole-window settlement, a restart leaves what its watch saw unknown: held for reconciliation.

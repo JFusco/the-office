@@ -1,6 +1,6 @@
 import { openEditorAttempt, bindEditorOutput } from '../acceptance/attempt';
 import { retainedAttempt } from '../acceptance/receipt';
-import { prepareEditorDependencies } from '../dependencies/proposal-supply';
+import { prepareEditorSupply } from '../acceptance/base-supply-wait';
 import { lstatSync, realpathSync } from 'node:fs';
 import { maintenancePolicyEvidence } from '../../github/github-context';
 import type { MaintenanceCandidateBinding } from '../../workers/maintenance-launch';
@@ -70,7 +70,7 @@ export class CandidateGroup {
         // The editor works only in its standalone private clone; the real candidate stays the observed target.
         const owned = candidateProgress(run, index)!, clone = await prepareEditorClone(store, execute, owned, assertCurrent);
         const attempt = run.publicationVersion === 2 ? openEditorAttempt(store, run, owned, this.ctx.at()) : undefined;
-        if (attempt) await prepareEditorDependencies(store, owned.editor!, attempt.policyDigest, execute);
+        if (attempt) await prepareEditorSupply(store, run, owned, attempt, execute);
         const watch = launchWatch(store, execute, owned.editor!, { now: () => store.clock.now() });
         return { skipped: false, instructions: editorInstructions(clone, issue, approach, this.surface, run.publicationVersion), spec: {
             ...(attempt ? { editorAttemptId: attempt.id } : {}),

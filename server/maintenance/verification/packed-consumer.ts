@@ -11,8 +11,9 @@ type Execute = typeof spawnCommand;
 type PackedPolicy = NonNullable<VerificationCommand['packedConsumer']>;
 const installedCommand = (cwd: string) => resolve(cwd, 'node_modules', '.bin', packedPackage);
 const config = 'cms-field-vocabulary.config.json';
+const resolvedOutput = 'resolved-field.json';
 const same = (actual: string[], exact: string[]) => JSON.stringify(actual) === JSON.stringify(exact);
-const quietRun = { mounted: [] as string[], outputs: [] as string[], files: [] as string[] };
+const quietRun = { mounted: [] as string[], outputs: [] as string[] };
 
 interface RunState { archive?: PackedArchive; manifestChecked: boolean; nodeEvaluations: number; compiled: boolean;
     installs: Map<PackedProfile, PackedConsumerSeal>; consumed: Map<PackedProfile, number> }
@@ -46,11 +47,11 @@ export async function runCmsPackedConsumer(execute: Execute, policy: Maintenance
     const commandEvidence: { step: string; resultDigest: string }[] = [];
     let combined = '', diagnostic = '';
     const run = async (request: PackedCommand, tool: { program: string; args: string[] }, kind: string,
-        grants: { mounted: string[]; outputs: string[]; files: string[] }, added: string[] = [], pnpmStore?: string) => {
+        grants: { mounted: string[]; outputs: string[]; stagedOutput?: string }, added: string[] = [], pnpmStore?: string) => {
         const workspace = dirname(request.cache), temporary = resolve(workspace, 'tool-temp');
         mkdirSync(temporary, { recursive: true, mode: 0o700 });
         const profile = verificationProfile(policy, [request.cwd, paths.home, ...grants.mounted], [temporary, ...grants.outputs],
-            [paths.npmUserConfig, paths.npmGlobalConfig], [...dependencyTools, ...added], [], grants.files);
+            [paths.npmUserConfig, paths.npmGlobalConfig], [...dependencyTools, ...added], [], [], grants.stagedOutput);
         const remaining = Math.floor(deadline - performance.now());
         if (remaining < 1) throw new Error('The confined packed check exceeded its deadline');
         const result = await execute(tool.program, ['-p', profile, tool.program, ...tool.args, ...request.args], {
@@ -83,7 +84,7 @@ export async function runCmsPackedConsumer(execute: Execute, policy: Maintenance
                 !same(request.args, ['pack', '--ignore-scripts', '--pack-destination', pack]))
                 throw new Error('The packed check requested an unapproved archive build');
             mkdirSync(request.cache, { mode: 0o700 });
-            const result = await run(request, approvedNpm, 'pack', { mounted: [], outputs: [pack, request.cache], files: [] });
+            const result = await run(request, approvedNpm, 'pack', { mounted: [], outputs: [pack, request.cache] });
             state.archive = bindPackedArchive(pack, result);
             return result;
         }
@@ -112,7 +113,7 @@ export async function runCmsPackedConsumer(execute: Execute, policy: Maintenance
                 throw new Error('The packed consumer install order or authority is unavailable');
             const store = resolve(workspace, `store-${profile}`);
             mkdirSync(store, { mode: 0o700 });
-            const result = await run(request, approvedPnpm, `install-${profile}`, { mounted: [pack], outputs: [cwd, store, request.cache], files: [] }, [], store);
+            const result = await run(request, approvedPnpm, `install-${profile}`, { mounted: [pack], outputs: [cwd, store, request.cache] }, [], store);
             state.installs.set(profile, sealPackedConsumer(cwd, archive, pins.shims[profile]));
             return result;
         }
@@ -123,12 +124,12 @@ export async function runCmsPackedConsumer(execute: Execute, policy: Maintenance
             const ordinary = count < 3 && same(request.args, supported[count]);
             const final = profile === 'generic' && count === 3 && state.compiled && request.args.length === 7 &&
                 !!request.args[4] && request.args[4].length <= 1024 && !/[\x00-\x1f]/.test(request.args[4]) &&
-                same(request.args, ['resolve', '--config', config, '--field-id', request.args[4], '--output', 'resolved-field.json']);
+                same(request.args, ['resolve', '--config', config, '--field-id', request.args[4], '--output', resolvedOutput]);
             if ((!ordinary && !final) || !request.offline || request.capture) throw new Error('The installed packed CLI command differs from the authored check');
             const writeRoots = ordinary && count < 2 ? [resolve(cwd, 'generated')] : [];
-            const files = final ? [resolve(cwd, 'resolved-field.json')] : [];
+            const stagedOutput = final ? resolve(cwd, resolvedOutput) : undefined;
             const result = await run(request, { program: sealed.shim, args: [] }, `${profile}-${request.args[0]}`,
-                { mounted: [], outputs: writeRoots, files }, [sealed.shim, sealed.executable]);
+                { mounted: [], outputs: writeRoots, stagedOutput }, [sealed.shim, sealed.executable]);
             readback(profile, cwd);
             state.consumed.set(profile, count + 1);
             return result;

@@ -12,6 +12,8 @@ export interface MaintenanceAcceptanceAttempt {
     step: number;
     policyDigest: string;
     openedAt: string;
+    /** Exact cold-base request recorded before the first editor dispatch. */
+    baseSupply?: { requestId: string; at: string; state: 'waiting' | 'queued' | 'prepared' };
     workerId?: string;
     head?: string;
     /** Exact returned proposal waiting only for deterministic independent checks. */

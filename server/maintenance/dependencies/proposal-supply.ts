@@ -301,6 +301,20 @@ async function prepareDependencies(store: SupplyStore, target: SupplyTarget, acc
     return supply;
 }
 
+/** Read back the original never-launched editor's request without creating or materializing another request. */
+export function assertEditorSupplyAvailable(store: SupplyStore, acceptancePolicyDigest: string, base: string, requestId: string) {
+    const state = readSupplyAuthority(store, acceptancePolicyDigest);
+    const request = readDependencyRequest(state.root, requestId);
+    const b = request.binding;
+    const inputs = bindDependencyInputs(request.files, state.policy);
+    if (b.project !== store.project.id || b.base !== base || b.head !== base || !dependencyCommit.test(b.tree) ||
+        b.acceptancePolicyDigest !== acceptancePolicyDigest || b.policyDigest !== state.selection.policyDigest ||
+        b.materializationPolicyDigest !== state.selection.materializationPolicyDigest || b.inputsDigest !== inputs.digest)
+        return supplyWait('policy', 'The cold editor request no longer matches its admitted base and policy');
+    const { snapshot } = verifySelectedBundle(state, inputs);
+    assertSupplyDispatchCurrent(store, supplyBinding(state.selection, snapshot));
+}
+
 export function prepareEditorDependencies(store: SupplyStore, editor: MaintenanceEditorClone, acceptancePolicyDigest: string, execute: typeof command) {
     if (!editor.verified || editor.worktree !== resolve(editor.root, 'repo'))
         return supplyWait('integrity', 'Supply preparation requires the verified private editor clone');

@@ -1,4 +1,4 @@
-import { dirname, delimiter, resolve } from 'node:path';
+import { basename, dirname, delimiter, resolve } from 'node:path';
 import type { spawnCommand } from '../../workers/spawn-command';
 import type { LifecycleDiagnostic } from '../../workers/lifecycle/contract';
 import type { VerificationNativeInput } from './native-output';
@@ -12,12 +12,23 @@ export interface VerificationPaths {
 
 const filters = (name: string, paths: readonly string[]) => paths.map(path => `(${name} ${JSON.stringify(path)})`).join(' ');
 
+/** The packed resolver creates a mkdtemp sibling, renames its single file and removes the stage. */
+function stagedOutputFilter(output: string): string {
+    const name = basename(output);
+    const prefix = resolve(dirname(output), `.${name}.stage-`);
+    const suffix = '[A-Za-z0-9]'.repeat(6);
+    return `(regex (string-append "^" (regex-quote ${JSON.stringify(prefix)}) "${suffix}(/" (regex-quote ${JSON.stringify(name)}) ")?$"))`;
+}
+
 export function verificationProfile(policy: MaintenanceVerificationPolicy,
     reads: readonly string[], writes: readonly string[], readFiles: readonly string[] = [],
-    extraExecutables: readonly string[] = [], immutable: readonly string[] = [], writeFiles: readonly string[] = []): string {
+    extraExecutables: readonly string[] = [], immutable: readonly string[] = [], writeFiles: readonly string[] = [],
+    stagedOutput?: string): string {
     const readRoots = [...new Set([...policy.readRoots, ...reads, ...writes])];
     const executable = [...new Set([policy.git.path, ...policy.executables.map(pin => pin.path), ...extraExecutables])];
-    const files = [...new Set([...executable, ...policy.trustedFiles.map(pin => pin.path), ...readFiles, ...writeFiles, '/dev/null', '/dev/random', '/dev/urandom'])];
+    const outputFiles = stagedOutput ? [...writeFiles, stagedOutput] : writeFiles;
+    const stage = stagedOutput ? ` ${stagedOutputFilter(stagedOutput)}` : '';
+    const files = [...new Set([...executable, ...policy.trustedFiles.map(pin => pin.path), ...readFiles, ...outputFiles, '/dev/null', '/dev/random', '/dev/urandom'])];
     const ancestors = new Set<string>();
     for (const path of [...readRoots, ...files]) {
         for (let parent = dirname(path); !ancestors.has(parent); parent = dirname(parent)) ancestors.add(parent);
@@ -27,7 +38,7 @@ export function verificationProfile(policy: MaintenanceVerificationPolicy,
         `(allow process-exec ${filters('literal', executable)})`,
         `(allow file-read-metadata ${filters('literal', [...ancestors])})`,
         `(allow file-read* ${filters('subpath', readRoots)} ${filters('literal', files)})`,
-        `(allow file-write* ${filters('subpath', writes)} ${filters('literal', writeFiles)} (literal "/dev/null"))`,
+        `(allow file-write* ${filters('subpath', writes)} ${filters('literal', outputFiles)}${stage} (literal "/dev/null"))`,
         immutable.length ? `(deny file-write* ${filters('subpath', immutable)})` : '',
         '(deny network*)',
     ].join('');

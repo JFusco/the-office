@@ -3,6 +3,7 @@ import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, posix, relative, resolve, sep } from 'node:path';
 import { z } from 'zod';
+import { stockTypeScriptShimPath, stockTypeScriptTarget, verifyStockTypeScriptShim } from './stock-dependency-shim';
 
 export const objectId = z.string().regex(/^[a-f0-9]{40}$/);
 export const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
@@ -42,6 +43,11 @@ export function privateFile(path: string, limit: number): Buffer {
 }
 
 const Pin = z.object({ path: z.string(), sha256 }).strict();
+const executableMode = z.number().int().min(0).max(0o777).refine(mode => (mode & 0o100) !== 0);
+const StockTypeScriptShim = z.object({ kind: z.literal('pnpm-stock-tsc'), path: z.literal(stockTypeScriptShimPath), sha256,
+    mode: executableMode, target: z.object({ path: z.string().refine(stockTypeScriptTarget), sha256, mode: executableMode }).strict(),
+}).strict();
+const DependencyExecutable = z.union([Pin, StockTypeScriptShim]);
 const PackedTool = z.object({ program: z.string(), args: z.array(z.string().max(8192)).max(16) }).strict();
 const PackedConsumer = z.object({ script: z.string(), npm: PackedTool, pnpm: PackedTool, tar: PackedTool,
     compiler: z.literal('node_modules/.bin/tsc'),
@@ -59,7 +65,7 @@ const Policy = z.object({
     executables: z.array(Pin).min(1).max(256), trustedFiles: z.array(Pin).min(1).max(4096),
     readRoots: z.array(z.string()).min(1).max(96),
     baselineFiles: z.array(z.object({ path: z.string(), sha256 }).strict()).min(1).max(4096),
-    dependencyExecutables: z.array(z.object({ path: z.string(), sha256 }).strict()).max(256).default([]),
+    dependencyExecutables: z.array(DependencyExecutable).max(256).default([]),
     baselineSymlinks: z.array(BaselineLink).max(64).optional(),
     lintStaged: Step, commitMessage: Step, checks: z.array(Step).min(1).max(64),
 }).strict();
@@ -115,6 +121,8 @@ export function readVerificationPolicy(dataRoot: string, policyDigest: string, b
                 [packed.npm, packed.pnpm, packed.tar].some(tool => !executables.has(tool.program)));
         }) ||
         policy.dependencyExecutables.some(pin => !pathInTree(pin.path) || !pin.path.startsWith('node_modules/')) ||
+        policy.dependencyExecutables.some(pin => 'kind' in pin &&
+            policy.dependencyExecutables.some(other => other !== pin && (other.path === pin.path || other.path === pin.target.path))) ||
         steps.some(step => (step.writablePaths || []).some(path => !pathInTree(path) || path.split('/')[0] === 'node_modules' ||
             controls.some(control => path === control || control.startsWith(`${path}/`) || path.startsWith(`${control}/`)))) ||
         policy.commitMessage.args.filter(arg => arg === '{message}').length !== 1 ||
@@ -129,7 +137,8 @@ export function readVerificationPolicy(dataRoot: string, policyDigest: string, b
 /** Candidate dependencies can supply only the exact executable payloads explicitly pinned by baseline policy. */
 export function dependencyExecutables(policy: MaintenanceVerificationPolicy, project: string): string[] {
     const modules = resolve(project, 'node_modules');
-    return policy.dependencyExecutables.map(pin => {
+    const paths = policy.dependencyExecutables.map(pin => {
+        if ('kind' in pin) return verifyStockTypeScriptShim(project, pin);
         const path = realpathSync(resolve(project, pin.path));
         const stat = lstatSync(path);
         if (!contains(modules, path) || !stat.isFile() || stat.size > 512 * 1024 * 1024 || !(stat.mode & 0o111) ||
@@ -137,4 +146,10 @@ export function dependencyExecutables(policy: MaintenanceVerificationPolicy, pro
             throw new Error('A verified dependency executable changed or resolved outside its private workspace');
         return path;
     });
+    for (const [index, pin] of policy.dependencyExecutables.entries()) {
+        if ('kind' in pin && paths.some((path, other) => other !== index &&
+            (path === paths[index] || path === resolve(project, pin.target.path))))
+            throw new Error('A declared stock pnpm shim has an ambiguous executable pin');
+    }
+    return paths;
 }
