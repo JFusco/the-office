@@ -2,6 +2,7 @@ import type { BasePreflightRead, TicketJob } from '../../../src/shared';
 import type { Store } from '../../store/store';
 import { currentAssignment } from '../../workers/assignment-context';
 import type { Execute } from '../board/project-graphql';
+import { basePreflightClaim } from './base-preflight-claim';
 import { activeRetry } from './retry-binding';
 import { basePreflightBlock, basePreflightIdentity, ordinaryBaseUpdate } from './base-preflight-admission';
 
@@ -11,7 +12,9 @@ export function basePreflightReads(store: Store, job: TicketJob, execute: Execut
     const identity = ordinaryBaseUpdate(store, job) && claim?.stage === 'update-base' && claim.work.kind === 'delivery'
         && claim.work.projectId === store.project.id && claim.work.id === job.id && !job.boardUpdates?.some(u => u.status !== 'verified')
         ? basePreflightIdentity(store, job) : undefined;
-    const retry = activeRetry(job)?.preflight;
+    const binding = activeRetry(job);
+    const ownsRetry = binding?.mode === 'base-preflight' ? basePreflightClaim(store, job, binding) : undefined;
+    const retry = binding?.preflight;
     let wrote = false;
     let failure: { error: unknown; proof: BasePreflightRead } | undefined;
     const read = async <T>(kind: BasePreflightRead['kind'], fn: () => Promise<T>, item?: string): Promise<T> => {
@@ -31,10 +34,11 @@ export function basePreflightReads(store: Store, job: TicketJob, execute: Execut
         && store.activeClaims().some(c => c.id === claim?.id && c.status === 'running');
     return {
         read, lane,
-        displaced: (error: unknown) => (!!retry || !!failure && failure.error === error) && !ownsJob(),
+        displaced: (error: unknown) => ownsRetry ? !ownsRetry() : !!failure && failure.error === error && !ownsJob(),
         evidence: (error: unknown) => failure && failure.error === error && basePreflightIdentity(store, job) === identity ? failure.proof : undefined,
         guard() {
-            if (!retry) return;
+            if (!ownsRetry) return;
+            if (!ownsRetry() || !retry) throw new Error('The claimed base-update retry changed before dispatch');
             const reason = basePreflightBlock(store, job, retry);
             if (reason) throw new Error(reason);
         },

@@ -1,4 +1,5 @@
 import { exhaustBasePreflight } from './base-preflight-read';
+import { basePreflightClaim, liveBasePreflightClaim } from './base-preflight-claim';
 import { recheckBasePreflight } from './recheck-base-preflight';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -54,12 +55,14 @@ export async function enterBoundRetry(delivery: GitHubDelivery, job: TicketJob, 
         store.save();
     };
     const recheck = () => { const decision = deliveryRetryDecision(store, job, now()); return decision.state === 'pending' ? null : decision.reason; };
+    if (binding.mode === 'base-preflight' && !liveBasePreflightClaim(store, job)) return;
     const before = recheck();
     if (before) return withdraw(before);
     if (dependencyEligibility(job.prerequisites || [], stores(), now())) return;
     binding.claim = currentAssignment()?.claim.id;
     job.status = 'working';
     store.save();
+    const ownsRetry = binding.mode === 'base-preflight' ? basePreflightClaim(store, job, binding) : undefined;
     const root = resolve(store.dataRoot, 'ticket-work', job.id), head = job.head;
     mkdirSync(root, { recursive: true });
     const guard = () => assertDeliveryMayMutate(store, delivery.jobs, job, head);
@@ -74,9 +77,11 @@ export async function enterBoundRetry(delivery: GitHubDelivery, job: TicketJob, 
             if (live.state !== 'open' || live.head?.sha !== binding.head || binding.branch && live.head?.ref !== binding.branch)
                 return withdraw('The pull request changed after its retry was planned; ordinary PR observation takes its new head');
         } else if (job.worktree) await verifyRepairCandidate(store.project, job, delivery.execute);
+        if (ownsRetry && !ownsRetry()) return;
         const after = recheck();
         if (after) return withdraw(after);
         await withGitHubSource('dependency-refresh', () => delivery.refreshDependencies());
+        if (ownsRetry && !ownsRetry()) return;
         const refreshed = recheck();
         if (refreshed) return withdraw(refreshed);
         parentPrerequisite(delivery, job);
@@ -91,6 +96,11 @@ export async function enterBoundRetry(delivery: GitHubDelivery, job: TicketJob, 
             return;
         }
     } catch (error) {
+        if (ownsRetry) {
+            if (!ownsRetry()) return;
+            const refusal = recheck();
+            if (refusal) return withdraw(refusal);
+        }
         job.status = store.state.paused ? 'interrupted' : 'blocked';
         job.detail = String(error);
         job.stop = stopReason(error, store.state.paused, now());
