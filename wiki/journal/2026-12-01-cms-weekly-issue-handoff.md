@@ -1,6 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-12-01-end-weekly-cms-maintenance-at-a-verified-issue-a3ae3360f6.md]
+issue: 'https://github.com/jfusco/the-office/issues/967'
+issues: ['https://github.com/jfusco/the-office/issues/967']
 ---
 
 # Weekly CMS maintenance hands vendor findings to delivery
