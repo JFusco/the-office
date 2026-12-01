@@ -454,7 +454,10 @@ A conflict that develops after the readiness review stopped (`blocked` or `inter
   unmerged, non-draft PR that still conflicts on the same SHA and branch, with its native issue
   link, and queuing still runs every check after that read.
 - **Eligible head.** The head must be one the team reviewed, or an accepted refresh head.
-- **Budget.** The three-base-update limit still applies, counting every saved base update.
+- **Budget.** The reviewed PR can refresh up to three times. An unpublished source repair costs no refresh
+  when its typed request, writer result and next review agree on the candidate and named findings,
+  and the first publication has a verified harness receipt for this PR. All other saved base updates
+  count toward the limit.
 - **Exclusions.** Any of these keeps the job out, before and after the read: a park, holds,
   pause or drain, prerequisites, a metadata repair bound to the head, an unfinished CI repair,
   a stopped-base record, a stop that needs its own reconciliation (`uncertain-effect`,

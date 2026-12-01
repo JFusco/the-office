@@ -1,3 +1,4 @@
+import { unpublishedSourceRepairs } from '../support/unpublished-source-repairs';
 import { claimedDelivery } from '../../../fixtures/delivery-claim';
 import { afterEach, expect, test } from 'vitest';
 import { writeFileSync } from 'node:fs';
@@ -12,8 +13,8 @@ afterEach(cleanupFakes);
 const MERGED = 'd'.repeat(40);
 const result = (job: any, commit: string, extra: Partial<StageResult> = {}): StageResult => ({ outcome: 'passed', summary: 'ok', commit, blocker: '', evidence: [], findings: [], receipts: [], previewUrl: '', worktree: job.worktree, branch: job.branch, prId: 200, qaRunDir: '', paidRuns: 0, ...extra });
 /** A hands-off job whose team-reviewed PR #200 became conflicting while it waited at the guarded merge. */
-function conflicted() {
-    const f = fakeGitHub(), job = f.candidate({ stage: 'merge', status: 'blocked', pr: 200, prUrl: 'https://github.com/JFusco/cms-field-vocabulary/pull/200', detail: 'Error: PR readiness or reviewed commit changed; Sam must reassess' });
+function conflicted(onDisk = false) {
+    const f = fakeGitHub(5, { onDisk }), job = f.candidate({ stage: 'merge', status: 'blocked', pr: 200, prUrl: 'https://github.com/JFusco/cms-field-vocabulary/pull/200', detail: 'Error: PR readiness or reviewed commit changed; Sam must reassess' });
     f.store.state.coordination!.merges = { enabled: true, authorizedAt: '2026-10-28T00:00:00Z' };
     f.state.cards[0].status = 'review';f.state.remote[job.branch] = HEAD;
     job.steps.push({ stage: 'review', result: result(job, HEAD) });
@@ -39,6 +40,8 @@ test('mergeable or still-computing PRs, holds, pauses, merge attempts, unreviewe
     const cases: [string, (x: ReturnType<typeof conflicted>) => void][] = [
         ['mergeable', x => { x.pr.mergeable = true; }],
         ['computing', x => { x.pr.mergeable = null; }],
+        ['branch moved', x => { x.pr.head.ref = 'another-owner'; }],
+        ['active delivery claim', x => { x.f.store.claimWork({ projectId: x.f.store.project.id, kind: 'delivery', id: x.job.id }, 'other owner', 'merge', 'delivery'); }],
         ['head moved', x => { x.pr.head.sha = 'c'.repeat(40); }],
         ['held', x => { HOLDS[x.job.key] = 'Synthetic hold'; }],
         ['paused', x => { x.f.store.state.paused = true; }],
@@ -169,4 +172,52 @@ test('a conflict the refresh cannot take (base-update cap reached) blocks with i
     expect(job).toMatchObject({ stage: 'lead-pr', status: 'blocked' });
     expect(job.detail).toContain('Repeated base changes need Morgan reconciliation');
     expect(job.steps.some(s => s.stage === 'conflict-readback')).toBe(false);
+});
+
+test.each([0, 2, 3])('reopens the original source-repaired job with %i published refreshes already spent', async spent => {
+    const { f, job, pr } = conflicted(true);
+    job.steps = unpublishedSourceRepairs(job);
+    job.repairCycle = { owner: 'developer', attempts: 3, pendingFindingIds: [], phase: 'verify', sourceStage: 'review',
+        sourceHead: job.steps[5].result.commit, findingAttempts: { 'private-relative-default': 3, 'filesystem-source-bypasses': 3 }, approachRevision: 1 };
+    job.approach!.validation = 'independent-checks';
+    for (let i = 0; i < spent; i++) {
+        job.head = String(i + 4).repeat(40);
+        job.steps.push({ stage: 'update-base', result: result(job, job.head) }, { stage: 'lead-pr', result: result(job, job.head) });
+    }
+    if (spent) job.reviewContext = { head: job.head, target: 'main', baseSha: BASE, prUpdatedAt: pr.updated_at, issueUpdatedAt: f.state.issue.updated_at, step: job.steps.length - 1 };
+    pr.head.sha = job.head;
+    pr.base.sha = f.state.targetTip = 'f'.repeat(40);
+    const steps = structuredClone(job.steps), cycle = structuredClone(job.repairCycle);
+    f.store.putEffect({ id: 'prior-publish', work: { kind: 'delivery', projectId: f.store.project.id, id: job.id },
+        attemptId: job.id, operation: 'github-pr-publish', target: job.prUrl, authorization: 'fixture', payload: {}, expectedState: {},
+        status: 'verified', createdAt: '', dispatchedAt: 'before', verifiedAt: 'before', receipt: { pr: job.pr }, error: '', elapsedMs: 0 });
+    f.store.save();
+    const first = f.reopen();
+    await first.delivery.observe();
+    await first.delivery.observe();
+    const restart = f.reopen();
+    await restart.delivery.observe();
+    const restored = restart.delivery.jobs.find(j => j.id === job.id)!;
+    expect(restored).toMatchObject({ pr: job.pr, head: job.head, branch: job.branch, worktree: job.worktree,
+        stage: spent < 3 ? 'update-base' : 'lead-pr', status: 'queued' });
+    expect(restored.steps).toEqual(steps);
+    expect(restored.repairCycle).toEqual(cycle);
+    expect(restart.store.state.events.filter(e => e.kind === 'pr-conflict-refresh-queued')).toHaveLength(spent < 3 ? 1 : 0);
+    expect(restart.store.getEffect('prior-publish')?.status).toBe('verified');
+    expect(f.state.mutations).toHaveLength(0);
+});
+
+test('a moved issue assignee still stops the writer after a source-repaired job qualifies', async () => {
+    const { f, job } = conflicted();
+    job.steps = unpublishedSourceRepairs(job);
+    job.admittedAssignees = ['JFusco'];
+    await f.delivery.observe();
+    expect(job.stage).toBe('update-base');
+    f.state.issue.assignees = [{ login: 'new-owner' }];
+    let writers = 0;
+    f.engine.agents.run = (async () => { writers++; throw new Error('unexpected writer'); }) as any;
+    await claimedDelivery(f.store, job, () => f.delivery.step(job));
+    expect(job.detail).toContain('no longer assigned');
+    expect(writers).toBe(0);
+    expect(f.state.mutations).toHaveLength(0);
 });

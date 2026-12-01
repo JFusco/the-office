@@ -67,3 +67,5 @@ verified linked PR continues through the existing-PR path on that job.
 A typed nonblocking review note can accompany the reserved metadata finding after a head change.
 On that path a repository body or title lint rejection admits the repair. The stale-description
 decision still requires the Office's saved history. [Advisory metadata findings](../journal/2026-12-01-advisory-metadata-findings.md)
+
+The three-refresh limit for a reviewed PR charges every base update except a proven unpublished source repair on that candidate. The original job supplies the named request, writer dispositions, next review and first publication receipt. [Counting conflict refreshes after source repair](../journal/2026-12-01-published-conflict-refresh-budget.md)
