@@ -1,4 +1,5 @@
 import { RollupMap, StartupDirectoryRead, validateHostControls } from './host-controls';
+import { CmsAggregate, cmsAggregateLeaves } from './cms-aggregate';
 import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -68,6 +69,7 @@ const Policy = z.object({
     baselineFiles: z.array(z.object({ path: z.string(), sha256 }).strict()).min(1).max(4096),
     dependencyExecutables: z.array(DependencyExecutable).max(256).default([]),
     baselineSymlinks: z.array(BaselineLink).max(64).optional(), startupDirectoryRead: StartupDirectoryRead.optional(),
+    cmsAggregate: CmsAggregate.optional(),
     lintStaged: Step, commitMessage: Step, checks: z.array(Step).min(1).max(64),
 }).strict();
 export type BaselineVerificationLink = z.infer<typeof BaselineLink>;
@@ -132,6 +134,7 @@ export function readVerificationPolicy(dataRoot: string, policyDigest: string, b
         links.some(link => !internalLinkDestination(link.path, link.target)) || new Set(controls).size !== controls.length)
         throw new Error('Maintenance verification steps are not a single trusted check graph');
     validateHostControls(policy);
+    cmsAggregateLeaves(policy);
     recheckTools(policy);
     return policy;
 }

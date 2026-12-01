@@ -5,17 +5,21 @@ import { z } from 'zod';
 import { rollupSupplyPath } from '../dependencies/rollup-supply-file';
 import { protectedBytes } from '../dependencies/protected-files';
 import type { MaintenanceVerificationPolicy, VerificationCommand } from './policy';
+import type { StockNodeStartup } from './stock-node-startup';
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const startupTool = z.object({ path: z.string(), sha256: hash }).strict();
-export const StartupDirectoryRead = z.object({ tools: z.array(startupTool).min(1).max(2) }).strict();
+export const StartupDirectoryRead = z.object({
+    tools: z.array(startupTool).min(1).max(2),
+    stockNodeWrappers: z.array(z.enum(['cms-cli', 'tsc'])).min(1).max(2).optional(),
+}).strict();
 export const RollupMap = z.object({
     lockIntegrity: z.string().regex(/^sha512-[A-Za-z0-9+/]{86}==$/), sha256: hash, sha512: z.string().regex(/^[a-f0-9]{128}$/),
     size: z.number().int().positive().max(32 * 1024 * 1024), archiveMode: z.literal(0o644), installedMode: z.literal(0o600),
 }).strict();
 
 export { rollupSupplyPath as installedRollupModule };
-export interface HostProfilePhase { entrypoint: string; dependencyRoot?: string; stepId?: string; mappedFile?: string }
+export interface HostProfilePhase { entrypoint: string; dependencyRoot?: string; stepId?: string; mappedFile?: string; stockStartup?: StockNodeStartup }
 
 /** Both permissions are granted by the protected policy. Neither is inferred from a successful rehearsal. */
 export function validateHostControls(policy: MaintenanceVerificationPolicy): void {
@@ -25,6 +29,11 @@ export function validateHostControls(policy: MaintenanceVerificationPolicy): voi
         tools.some(t => !pins.some(p => p.path === t.path && p.sha256 === t.sha256) ||
             !(t.path === policy.git.path || basename(t.path) === 'node')))
         throw new Error('Root directory startup access requires an exact pinned Node or Git entrypoint');
+    const wrappers = policy.startupDirectoryRead?.stockNodeWrappers;
+    if (wrappers && (new Set(wrappers).size !== wrappers.length || tools.filter(t => basename(t.path) === 'node').length !== 1 ||
+        !policy.checks.some(step => step.packedConsumer && tools.some(t => t.path === step.program && basename(t.path) === 'node')) ||
+        (wrappers.includes('tsc') && !policy.dependencyExecutables.some(p => 'kind' in p && p.kind === 'pnpm-stock-tsc'))))
+        throw new Error('Stock wrapper startup requires the packed consumer and its unique pinned Node binding');
     const mapped = policy.checks.filter(s => s.rollupMap);
     if (policy.commitMessage.rollupMap || policy.lintStaged.rollupMap || mapped.length > 1)
         throw new Error('Rollup mapping requires exactly its designated build');
@@ -39,7 +48,10 @@ export function validateHostControls(policy: MaintenanceVerificationPolicy): voi
 /** Seatbelt rules apply to the launched process tree for its duration. A literal / cannot grant reads of its children. */
 export function hostProfileRules(policy: MaintenanceVerificationPolicy, phase?: HostProfilePhase, executables: readonly string[] = []): string {
     if (!phase) return '';
-    const root = policy.startupDirectoryRead?.tools.some(t => t.path === phase.entrypoint)
+    const startup = phase.stockStartup;
+    if (startup && (startup.wrapper !== phase.entrypoint || !policy.startupDirectoryRead?.stockNodeWrappers?.includes(startup.kind)))
+        throw new Error('Startup evidence belongs to another wrapper or policy');
+    const root = policy.startupDirectoryRead?.tools.some(t => t.path === (startup?.node ?? phase.entrypoint))
         ? '(allow file-read-data (literal "/"))' : '';
     if (!policy.checks.some(step => step.rollupMap) || !phase.dependencyRoot) {
         if (phase.mappedFile) throw new Error('No protected Rollup mapping applies to this phase');

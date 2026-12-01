@@ -6,6 +6,7 @@ import { bindPackedArchive, sealPackedConsumer, type PackedArchive, type PackedC
 import { packedPackage, packedPath, packedProfiles, readPackedFile, runPinnedPackedScript, type PackedCommand,
     type PackedProfile } from './packed-script';
 import { contains, digest, type MaintenanceVerificationPolicy, type VerificationCommand } from './policy';
+import { bindStockNodeStartup } from './stock-node-startup';
 
 type Execute = typeof spawnCommand;
 type PackedPolicy = NonNullable<VerificationCommand['packedConsumer']>;
@@ -48,17 +49,20 @@ export async function runCmsPackedConsumer(execute: Execute, policy: Maintenance
     const commandEvidence: { step: string; resultDigest: string }[] = [];
     let combined = '', diagnostic = '';
     const run = async (request: PackedCommand, tool: { program: string; args: string[] }, kind: string,
-        grants: { mounted: string[]; outputs: string[]; stagedOutput?: string }, added: string[] = [], pnpmStore?: string) => {
+        grants: { mounted: string[]; outputs: string[]; stagedOutput?: string }, added: string[] = [], pnpmStore?: string,
+        wrapper?: Parameters<typeof bindStockNodeStartup>[1]) => {
         const workspace = dirname(request.cache), temporary = resolve(workspace, 'tool-temp');
         mkdirSync(temporary, { recursive: true, mode: 0o700 });
+        const environment = verificationEnvironment(policy, { home: paths.home, scratch: temporary });
+        const stockStartup = wrapper && bindStockNodeStartup(policy, wrapper, tool.program, step.program, environment.PATH);
         const profile = verificationProfile(policy, [request.cwd, paths.home, ...grants.mounted], [temporary, ...grants.outputs],
             [paths.npmUserConfig, paths.npmGlobalConfig], [...dependencyTools, ...added], [], [], grants.stagedOutput,
-            { entrypoint: tool.program, dependencyRoot: resolve(paths.project, 'node_modules') });
+            { entrypoint: tool.program, dependencyRoot: resolve(paths.project, 'node_modules'), stockStartup });
         const remaining = Math.floor(deadline - performance.now());
         if (remaining < 1) throw new Error('The confined packed check exceeded its deadline');
         const result = await execute(tool.program, ['-p', profile, tool.program, ...tool.args, ...request.args], {
             executablePath: policy.sandbox.path, cwd: request.cwd, timeout: remaining,
-            replaceEnv: { ...verificationEnvironment(policy, { home: paths.home, scratch: temporary }),
+            replaceEnv: { ...environment,
                 npm_config_userconfig: paths.npmUserConfig, npm_config_globalconfig: paths.npmGlobalConfig,
                 npm_config_audit: 'false', npm_config_fund: 'false', npm_config_cache: request.cache,
                 ...(pnpmStore ? { PNPM_CONFIG_STORE_DIR: pnpmStore, PNPM_CONFIG_PACKAGE_IMPORT_METHOD: 'copy', PNPM_CONFIG_IGNORE_PNPMFILE: 'true' } : {}),
@@ -132,7 +136,8 @@ export async function runCmsPackedConsumer(execute: Execute, policy: Maintenance
             const writeRoots = ordinary && count < 2 ? [resolve(cwd, 'generated')] : [];
             const stagedOutput = final ? resolve(cwd, resolvedOutput) : undefined;
             const result = await run(request, { program: sealed.shim, args: [] }, `${profile}-${request.args[0]}`,
-                { mounted: [], outputs: writeRoots, stagedOutput }, [sealed.shim, sealed.executable]);
+                { mounted: [], outputs: writeRoots, stagedOutput }, [sealed.shim, sealed.executable], undefined,
+                { kind: 'cms-cli', cwd, seal: sealed, approvedShim: pins.shims[profile] });
             readback(profile, cwd);
             state.consumed.set(profile, count + 1);
             return result;
@@ -155,7 +160,8 @@ export async function runCmsPackedConsumer(execute: Execute, policy: Maintenance
         // Preserve the installed caller path and confirm the approved physical tool independently.
         if (!dependencyTools.includes(realpathSync(compiler)))
             throw new Error('Packed consumer compiler no longer resolves to its pinned executable');
-        const result = await run(request, { program: compiler, args: [] }, 'generic-types', { ...quietRun, mounted: [paths.project] }, [compiler]);
+        const result = await run(request, { program: compiler, args: [] }, 'generic-types', { ...quietRun, mounted: [paths.project] },
+            [compiler], undefined, { kind: 'tsc', project: paths.project });
         state.compiled = true;
         return result;
     });

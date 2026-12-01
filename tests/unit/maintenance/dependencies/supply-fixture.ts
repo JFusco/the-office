@@ -70,7 +70,7 @@ export function supplyFixture(packageFixture?: { name: string; version: string; 
     const storeRoot = resolve(provisional, 'store');
     for (const file of Object.values(indexedFiles)) {
         const contentKey = createHash('sha512').update(file.bytes).digest('hex');
-        const executable = 'mode' in file && !!(file.mode & 0o111);
+        const executable = 'mode' in file && !!((file.mode ?? 0o644) & 0o111);
         const path = resolve(storeRoot, 'v11', 'files', contentKey.slice(0, 2), contentKey.slice(2) + (executable ? '-exec' : ''));
         writeFixture(path, file.bytes);
         if (executable) chmodSync(path, 0o700);

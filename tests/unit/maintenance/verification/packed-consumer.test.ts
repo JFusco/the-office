@@ -52,7 +52,7 @@ function simulateResolvedWrite(cwd: string, writes: string): void {
 }
 
 function fixture(mode: 'passed' | 'changed-shim' | 'changed-package' | 'import-rejected' |
-    'changed-nested-shim' | 'unknown-generated' | 'hardlinked-package' | 'changed-mode') {
+    'changed-nested-shim' | 'unknown-generated' | 'hardlinked-package' | 'changed-mode', cmsStartup = false) {
     const root = mkdtempSync(resolve(realpathSync(tmpdir()), 'cms-packed-adapter.(test)+-'));
     const paths = { project: resolve(root, 'project'), scratch: resolve(root, 'scratch'), home: resolve(root, 'home'),
         message: resolve(root, 'message'), npmUserConfig: resolve(root, 'npm-user'), npmGlobalConfig: resolve(root, 'npm-global') };
@@ -68,14 +68,31 @@ function fixture(mode: 'passed' | 'changed-shim' | 'changed-package' | 'import-r
     const approvedShim = digest(normalizedCmsPackShim(shim(sampleInstall, resolve(sample, 'node_modules/.bin')), sampleInstall, sample));
     const pins = { script: baseline, npm: tool('npm'), pnpm: tool('pnpm'), tar: tool('tar'), compiler: 'node_modules/.bin/tsc' as const,
         shims: { 'ai-orchestration': approvedShim, cos: approvedShim, generic: approvedShim } };
-    const policy = { readRoots: ['/pinned'], git: { path: '/pinned/git' }, sandbox: { path: '/pinned/sandbox' },
-        executables: ['node', 'npm', 'pnpm', 'tar'].map(name => ({ path: `/pinned/${name}` })), trustedFiles: [{ path: baseline }],
-    } as MaintenanceVerificationPolicy;
-    const step = { id: 'packed-consumer', program: '/pinned/node', args: [baseline], timeoutMs: 20_000, packedConsumer: pins };
+    const toolPin = (path: string) => ({ path, sha256: digest(path) });
+    const validation = { id: 'lint', program: '/pinned/node', args: [], timeoutMs: 1000 };
+    const policy: MaintenanceVerificationPolicy = { version: 1, base: 'a'.repeat(40), baselineFiles: [], dependencyExecutables: [],
+        lintStaged: validation, commitMessage: { ...validation, id: 'message' }, checks: [], readRoots: ['/pinned'],
+        git: toolPin('/pinned/git'), sandbox: toolPin('/pinned/sandbox'), executables: ['node', 'npm', 'pnpm', 'tar'].map(name => toolPin('/pinned/' + name)),
+        trustedFiles: [{ path: baseline, sha256: digest(source) }],
+    };
+    const program = cmsStartup ? resolve(root, 'tools/node') : '/pinned/node';
+    if (cmsStartup) {
+        mkdirSync(dirname(program));
+        writeFileSync(program, 'inert node', { mode: 0o700 });
+        const pin = { path: program, sha256: digest('inert node') };
+        policy.executables = [pin, ...policy.executables.filter(p => p.path !== '/pinned/node')];
+        policy.git = { path: resolve(dirname(program), 'git'), sha256: digest('git') };
+        policy.startupDirectoryRead = { tools: [pin], stockNodeWrappers: ['cms-cli'] };
+    }
+    const step = { id: 'packed-consumer', program, args: [baseline], timeoutMs: 20_000, packedConsumer: pins };
     const calls: string[] = [], scopes: { cwd: string; exec: string; writes: string }[] = [];
     const run = async (program: string, args: string[], options?: CommandOptions) => {
         const cwd = options!.cwd!, command = args.slice(3);
         const profile = args[1];
+        if (cmsStartup) {
+            const cmsCommand = program === resolve(cwd, 'node_modules/.bin', packedPackage);
+            expect(profile.includes('(allow file-read-data (literal "/"))')).toBe(cmsCommand || program === step.program);
+        }
         const exec = /\(allow process-exec (.*?)\)\(allow file-read-metadata/u.exec(profile)?.[1] || '';
         const writes = /\(allow file-write\* (.*?) \(literal "\/dev\/null"\)\)/u.exec(profile)?.[1] || '';
         expect(profile).toContain('(deny default)');
@@ -122,7 +139,7 @@ function fixture(mode: 'passed' | 'changed-shim' | 'changed-package' | 'import-r
             if (mode === 'changed-package') writeFileSync(resolve(install, `bin/${packedPackage}.mjs`), 'different inert executable');
             return 'installed\n';
         }
-        if (program === '/pinned/node') {
+        if (program === step.program) {
             calls.push(command[0] === '--eval' ? 'commonjs' : 'module');
             if (mode === 'import-rejected') throw new Error('inert baseline import rejected');
             return 'import checked\n';
@@ -161,6 +178,12 @@ test('the exact authored CMS baseline retains every packaged check and allows on
             consumers: packedProfiles.map(profile => ({ profile, nestedShimSha256: expect.stringMatching(/^[a-f0-9]{64}$/) })) });
         expect(readdirSync(resolve(f.root, 'packed-verification'))).toEqual([]);
     } finally { f.clean(); }
+});
+
+test('only the dispatched sealed CMS launchers inherit the selected wrapper startup permission', async () => {
+    const f = fixture('passed', true);
+    try { await f.run(); expect(f.calls.at(-1)).toBe('generic:resolve'); }
+    finally { f.clean(); }
 });
 
 test('a changed stock shim, changed installed package or failed authored check earns no packed completion', async () => {

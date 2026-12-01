@@ -4,6 +4,7 @@ import { dirname, resolve } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { dependencyExecutables, digest, type MaintenanceVerificationPolicy } from '../../../../server/maintenance/verification/policy';
 import { stockTypeScriptShimPath, type StockDependencyShimPin } from '../../../../server/maintenance/verification/stock-dependency-shim';
+import { bindStockNodeStartup } from '../../../../server/maintenance/verification/stock-node-startup';
 
 let root: string;
 const targetPath = 'node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/bin/tsc';
@@ -121,6 +122,21 @@ it('holds a second explicit executable grant that resolves to the compiler behin
     symlinkSync(target, resolve(project, alias));
     expect(() => dependencyExecutables(policy(pin, { path: alias, sha256: digest(compiler) }), project))
         .toThrow(/ambiguous executable pin/);
+});
+
+it('admits the stock tsc startup only with its protected compiler identity and the selected Node', () => {
+    const { project, pin, wrapper, target } = prepare();
+    const bins = resolve(root, 'tools'), node = resolve(bins, 'node'), nodePin = { path: node, sha256: digest('inert node') };
+    physicalFile(node, 'inert node', 0o700);
+    const manifest = policy(pin);
+    manifest.executables = [nodePin];
+    manifest.startupDirectoryRead = { tools: [nodePin], stockNodeWrappers: ['tsc'] };
+    const bind = () => bindStockNodeStartup(manifest, { kind: 'tsc', project }, wrapper, node, bins);
+    expect(bind()).toEqual({ kind: 'tsc', wrapper, node });
+    physicalFile(target, 'changed compiler', pin.target.mode);
+    expect(bind).toThrow();
+    manifest.dependencyExecutables = [{ path: pin.path, sha256: pin.sha256 }];
+    expect(bind).toThrow();
 });
 
 it.each([

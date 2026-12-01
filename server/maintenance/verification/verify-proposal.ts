@@ -1,20 +1,23 @@
 import { assertRollupSupplyFile } from '../dependencies/proposal-supply';
 import { installedRollupMap } from './host-controls';
 import { lstatSync, mkdtempSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import type { MaintenanceRun } from '../../../src/shared';
 import type { Store } from '../../store/store';
 import { spawnCommand } from '../../workers/spawn-command';
 import { prepareProposalDependencies } from '../dependencies/proposal-supply';
 import { DependencySupplyWait } from '../dependencies/dependency-policy';
 import { openVerificationAttempt } from './attempt';
+import { cmsAggregateLeaves } from './cms-aggregate';
+import { cmsAggregateContext } from './cms-aggregate-context';
+import { readCmsAggregateLeaf, runCmsAggregateLeaf } from './cms-aggregate-evidence';
 import { bindVerificationNativeInput, verifyNativeConsumerDeclaration } from './native-output';
 import { ProposalVerificationHold, ProposalVerificationRejected } from './disposition';
 import { runVerificationCommand, type VerificationPaths } from './confinement';
 import { captureProposal, parseProposalCommit, prepareVerificationCheckout, runVerificationGit, text,
     type GitRunner, type GitScope } from './git';
 import { runCmsPackedConsumer } from './packed-consumer';
-import { dependencyExecutables, digest, plainPath, readVerificationPolicy, recheckTools, type VerificationCommand } from './policy';
+import { dependencyExecutables, digest, plainPath, privateFile, readVerificationPolicy, recheckTools, type VerificationCommand } from './policy';
 import { parseProposalTree, proposalDelta, verifyBaselineControls, verifyBaselineLinks, verifyProposalFiles } from './proposal-tree';
 import { MAX_CHECK_OUTPUT, MAX_TOTAL_OUTPUT, readBoundVerificationReceipt, sealFile, sealVerificationReceipt,
     verificationRoot, type BoundMaintenanceVerification, type VerificationCheck,
@@ -107,9 +110,13 @@ export async function verifyMaintenanceProposal(input: BoundMaintenanceProposalI
         const supply = await materialize(store, { base, head, tree: proposal.tree, projectRoot: paths.project, privateRoot: paths.supply }, policyDigest, execute);
         if (supply.acceptancePolicyDigest !== policyDigest) throw new Error('Maintenance verification materialized dependencies for another acceptance policy');
         const nativeInput = bindVerificationNativeInput(policy, supply, paths);
+        const aggregate = cmsAggregateLeaves(policy);
+        const aggregateContext = aggregate.size ? cmsAggregateContext(policy, paths).contextSha256 : '';
+        if (nativeInput && aggregate.has(nativeInput.checkId))
+            throw new ProposalVerificationHold('reconcile', 'CMS aggregate leaves cannot consume an additional native lifecycle output');
         const checks: VerificationCheck[] = [];
         let totalOutput = 0;
-        const runCheck = async (step: VerificationCommand, lintFiles?: string[]) => {
+        const executeCheck = async (step: VerificationCommand, lintFiles?: string[], runner = execute) => {
             recheckTools(policy);
             const tools = dependencyExecutables(policy, paths.project);
             if (step.packedConsumer && nativeInput?.checkId === step.id)
@@ -118,15 +125,27 @@ export async function verifyMaintenanceProposal(input: BoundMaintenanceProposalI
                 assertRollupSupplyFile(store, supply, step.rollupMap).path) : undefined;
             const mappedFile = checkedMap();
             const result = step.packedConsumer
-                ? await runCmsPackedConsumer(execute, policy, step, paths, tools)
-                : await runVerificationCommand(execute, policy, step, paths, tools, lintFiles, nativeInput, mappedFile);
+                ? await runCmsPackedConsumer(runner, policy, step, paths, tools)
+                : await runVerificationCommand(runner, policy, step, paths, tools, lintFiles, nativeInput, mappedFile);
             if (mappedFile) checkedMap();
+            return result;
+        };
+        const saveCheck = (id: string, result: unknown, accepted: boolean) => {
             const output = Buffer.from(`${JSON.stringify(result)}\n`);
             totalOutput += output.length;
             if (output.length > MAX_CHECK_OUTPUT || totalOutput > MAX_TOTAL_OUTPUT)
                 throw new Error('Independent maintenance check output exceeded its evidence bound');
-            sealFile(resolve(quarantine.checks, `${step.id}.json`), output);
-            checks.push({ id: step.id, outputSha256: digest(output) });
+            sealFile(resolve(quarantine.checks, `${id}.json`), output);
+            if (accepted) checks.push({ id, outputSha256: digest(output) });
+        };
+        const runCheck = async (step: VerificationCommand, lintFiles?: string[]) => {
+            const leaf = aggregate.get(step.id);
+            if (leaf) {
+                await runCmsAggregateLeaf(leaf, policy, paths, aggregateContext, execute,
+                    runner => executeCheck(step, lintFiles, runner), (record, accepted) => saveCheck(step.id, record, accepted));
+                return;
+            }
+            saveCheck(step.id, await executeCheck(step, lintFiles), true);
         };
         await verifyCheckout(head);
         await runCheck(policy.commitMessage);
@@ -145,6 +164,8 @@ export async function verifyMaintenanceProposal(input: BoundMaintenanceProposalI
             await runCheck(step);
             await verifyCheckout(head);
         }
+        if (aggregate.size && cmsAggregateContext(policy, paths).contextSha256 !== aggregateContext)
+            throw new Error('The CMS aggregate checkout or pnpm context changed after its leaf checks');
         recheckTools(policy);
         const artifactSha256 = sealVerificationReceipt(quarantine.receipt, { ...identity, ...proposal, runId: run.id,
             supply, version: 1, outcome: 'passed', deltaSha256: digest(JSON.stringify(delta)), checks });
@@ -190,6 +211,18 @@ export async function readBoundVerification(store: Pick<Store, 'dataRoot' | 'pro
             digest(JSON.stringify(proposalDelta(base, files))) !== receipt.deltaSha256 ||
             JSON.stringify(requiredChecks) !== JSON.stringify(receipt.checks.map(check => check.id)))
             throw new Error('Maintenance quarantine and trusted check bindings changed');
+        const aggregate = cmsAggregateLeaves(policy);
+        let aggregateContext: string | undefined;
+        for (const check of receipt.checks) {
+            const leaf = aggregate.get(check.id);
+            if (!leaf) continue;
+            const output = privateFile(resolve(dirname(receipt.quarantineGitDir), 'checks', `${check.id}.json`), MAX_CHECK_OUTPUT);
+            if (digest(output) !== check.outputSha256) throw new Error('CMS aggregate leaf output changed during read-back');
+            const current = JSON.stringify(readCmsAggregateLeaf(leaf, output));
+            if (aggregateContext !== undefined && aggregateContext !== current)
+                throw new Error('CMS aggregate leaf evidence does not name one checkout and context');
+            aggregateContext = current;
+        }
         return receipt;
     } finally {
         rmSync(paths.work, { recursive: true, force: true });

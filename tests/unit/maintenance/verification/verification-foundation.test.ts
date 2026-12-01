@@ -50,9 +50,12 @@ test('the tree comparison uses raw bytes and refuses unsupported entries, symlin
     } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-const policy = { git: { path: '/tool/bin/git' }, sandbox: { path: '/tool/sandbox' },
-    executables: [{ path: '/tool/bin/validator' }], trustedFiles: [{ path: '/sealed/config.cjs' }], readRoots: ['/runtime']
-} as MaintenanceVerificationPolicy;
+const pin = (path: string) => ({ path, sha256: 'a'.repeat(64) });
+const validation = { id: 'lint', program: '/tool/bin/validator', args: [], timeoutMs: 1000 };
+const policy: MaintenanceVerificationPolicy = { version: 1, base: 'a'.repeat(40), baselineFiles: [], dependencyExecutables: [],
+    lintStaged: validation, commitMessage: { ...validation, id: 'message' }, checks: [], git: pin('/tool/bin/git'), sandbox: pin('/tool/sandbox'),
+    executables: [pin('/tool/bin/validator')], trustedFiles: [pin('/sealed/config.cjs')], readRoots: ['/runtime']
+};
 
 test('QA uses default-deny network and filesystem rules, separate empty config paths and no ambient environment', async () => {
     const paths = { project: '/private/proposal', scratch: '/private/scratch', home: '/private/home',
