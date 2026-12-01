@@ -980,13 +980,19 @@ again once; the board move comes before any source work, so nothing is repeated
 
 A hands-off readiness review that blocks on the pull request's title or body (the reserved
 `pr-metadata` finding, no resolution) is read once (`server/delivery/publication/metadata-admission.ts`).
-The harness takes the edit over on one of two routes. On the content route the finding is the only one
-open and the repository's own PR lint rejects the live content. On the stale own-description route
-(`server/delivery/publication/stale-own-description.ts`) the lint accepts it, or every other open
-finding is an advisory the passed review or validation of this head left open (`metadataCarriedAdvisoryIds`
-in `server/delivery/findings/review-advisories.ts`, read from the saved steps, never from wording; no
-lint runs for a mixed result), and the harness proves the live description is its own, written for an
-earlier head of this pull request and unedited since:
+The harness can take over when the reserved finding alone fails the content check. When other findings
+are open, each companion must be marked `advisory: true` and the repository's body or title
+linter must reject the live content. This applies after
+a head change. QA-raised findings, findings in refused QA results and pending repair IDs stay
+protected. A passing QA result can carry an open note from the passing review of its own head.
+The harness rechecks ownership before binding only `pr-metadata`. Historical findings keep their
+original shape.
+
+The stale own-description route (`server/delivery/publication/stale-own-description.ts`) reads all
+open companions. Each must be an advisory the passed review or validation of the current head left
+open (`metadataCarriedAdvisoryIds` in `server/delivery/findings/review-advisories.ts`). The harness
+also proves the live description is its own, written for an earlier head of this pull request and
+unedited since.
 
 - The pull request's description history is read whole (`description-history.ts`); a partial or
   malformed answer is a read error, never a negative answer.

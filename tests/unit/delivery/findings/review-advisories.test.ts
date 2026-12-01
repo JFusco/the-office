@@ -13,7 +13,7 @@ test('what the passed review of this head left open stays advisory at the QA gat
     expect(f.gap()).toBe('');
     expect(f.qa.findings).toHaveLength(2);
     for (const [name, change] of [
-        ['a finding QA raised itself', (g: ReturnType<typeof refused>) => { g.qa.findings.push(finding('qa-found', 'open')); }],
+        ['a finding QA raised itself', (g: ReturnType<typeof refused>) => { g.qa.findings.push({ ...finding('qa-found', 'open'), advisory: true }); }],
         ['a finding QA left fixed, not verified', (g: ReturnType<typeof refused>) => { g.qa.findings[0].status = 'fixed'; }],
         ['a review that did not pass', (g: ReturnType<typeof refused>) => { g.review.outcome = 'failed'; }],
         ['a review of another head', (g: ReturnType<typeof refused>) => { g.review.commit = newHead; }],
