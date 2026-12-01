@@ -1,3 +1,4 @@
+import { ownerCompletionDetail } from '../../src/work/owner-completion-detail';
 import { settledSlackReadback } from './slack/settled-readback';
 import { repairFreeze } from '../incidents/repair/repair-freeze';
 import { defaultPickupStatus } from '../delivery/intake/default-pickup';
@@ -128,7 +129,7 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: im
             item(`ticket-job:${j.id}`, `${j.key} needs a decision on the board`, `${j.parked.reason}\nMove the card back to Ready to resume ${j.parked.stage}.`, 'pm', j.key, j.prUrl);
         // A stop the Office retries by itself is not Joe's, from the moment it happens; retries are not planned while paused.
         else if (['blocked', 'interrupted'].includes(j.status) && !retrying(j) && !awaitingRepair('delivery', j.id))
-            item(`ticket-job:${j.id}`, `Read back ${j.key} delivery`, `${j.detail}${retryReason(j)}`, 'pm', j.key, j.prUrl);
+            item(`ticket-job:${j.id}`, `Read back ${j.key} delivery`, `${ownerCompletionDetail(j)}${retryReason(j)}`, 'pm', j.key, j.prUrl);
     }
     for (const j of state.coordination?.jobs || [])
         if (j.candidateCleanup?.status === 'pending')

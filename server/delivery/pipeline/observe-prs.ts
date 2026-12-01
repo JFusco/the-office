@@ -4,6 +4,7 @@ import { checksReadAgain, resumeReviewedMerge } from '../readiness/github-check-
 import { refreshMergeReview } from '../readiness/refresh-merge-review';
 import { applyReviewWait, readReviewWait } from '../readiness/review-wait';
 import { returnDraftToPromotion } from '../publication/maintenance-verified-draft';
+import { retireStartedImplementations } from '../recovery/owner-completion/observe';
 import { retireInactiveDeliveries } from '../recovery/retire-unstarted-delivery';
 import { retireExternalDeliveries } from '../recovery/retire-external-delivery';
 import { settleOwnerMergedStopped } from './owner-merged-stopped';
@@ -24,6 +25,7 @@ export async function observe(this: GitHubDelivery, dependencyStores?: () => Dep
     await settleOwnerMergedStopped(this, dependencyStores);
     await resumeProviderReviews(this);
     await observeMetadataParks(this);
+    await retireStartedImplementations(this, dependencyStores);
     await restartStoppedWriters(this);
     await refreshStoppedConflicts(this);
     for (const job of this.jobs.filter(j => j.status === 'watching' || j.stage === 'merge' && ['blocked', 'interrupted'].includes(j.status))) {

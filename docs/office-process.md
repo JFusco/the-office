@@ -852,6 +852,15 @@ such jobs before a rollback.
 
 ## Recovery and human involvement — shared across roles
 
+### Owner delivery after a stopped implementation
+
+On observation, the Office can retire an original stopped implementation when the project owner merged the pull request that closed its issue. GitHub’s latest close event, the PR’s native closing link, its target and merge commit, and an admitted human assignee must agree. The Office checks for a competing owner, recovery, hold or Office merge before recording the retirement.
+
+Every original implementation claim must match one ended writer. This reader accepts a saved no-tool quota refusal bound to its native session, assignment, candidate and terminal receipt. Each earlier restart must have left the checkout at its original base. A live process, partial output, unresolved Effect, changed candidate or missing historical proof leaves the job stopped. The PM queue and outbox identify the missing evidence alongside the original stop.
+
+Successful read-back cancels the local job once and retains its checkout, attempts and closing evidence. The observer sends no provider writes and claims no Office review or CI outcome.
+
+
 | Observation | Next action | Boundary |
 |---|---|---|
 | Known safe read stale / timed out | Refresh the unfinished read within the existing persisted budget; check freshness at use | Do not restart the job, extend freshness or reset counters |

@@ -69,3 +69,5 @@ On that path a repository body or title lint rejection admits the repair. The st
 decision still requires the Office's saved history. [Advisory metadata findings](../journal/2026-12-01-advisory-metadata-findings.md)
 
 The three-refresh limit for a reviewed PR charges every base update except a proven unpublished source repair on that candidate. The original job supplies the named request, writer dispositions, next review and first publication receipt. [Counting conflict refreshes after source repair](../journal/2026-12-01-published-conflict-refresh-budget.md)
+
+A stopped original implementation can retire after native proof of owner delivery and individual proof that every writer refused before tools. The checkout, original stop and worker history are retained. See [the owner completion change](../journal/2026-12-01-owner-completion.md).
