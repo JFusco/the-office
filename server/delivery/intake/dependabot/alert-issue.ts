@@ -120,10 +120,7 @@ export async function ensurePickupCard(store: Store, execute: Execute, record: {
     });
     const current = await cardStatus(store, execute, item.id, field.fieldId), lane = field.options.find(o => o.id === current)?.name.trim().toLowerCase() || '';
     if (current === option.id || lane && lane !== 'backlog') return;
-    if (existing && preserveExistingBacklog && lane === 'backlog') {
-        const add = store.getEffect(activeEffectId(store, `harness:${record.id}:card:${issue.number}`));
-        if (add?.status !== 'verified' || (add.receipt as { id?: string } | null)?.id !== item.id) return;
-    }
+    if (existing && preserveExistingBacklog && lane === 'backlog') return;
     const inLane = async () => await cardStatus(store, execute, item.id, field.fieldId) === option.id ? { lane: option.name } : null;
     await harnessEffect(store, record, {
         key: `card-status:${item.id}`, operation: 'github-project-status', target: item.id, payload: { lane: option.name }, guard,

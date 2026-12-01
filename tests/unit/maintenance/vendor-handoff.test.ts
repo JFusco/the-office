@@ -72,3 +72,19 @@ test('an unidentified legacy writer prevents creation and retains the pending fi
     expect(f.run.issueHandoff?.next).toBe(0);
     expect(f.posts()).toBe(0);
 });
+
+test('a resumed handoff preserves a Backlog card even when its own add receipt exists', async () => {
+    const f = vendorFixture();
+    f.state.cards.length = 0;
+    f.run.status = 'queued';
+    await f.maintenance.pump(f.run.id);
+    expect(f.state.cards[0].status).toBe('ready');
+    const writes = f.state.mutations.length;
+    f.state.cards[0].status = 'backlog';
+    f.run.issueHandoff = { next: 0, pending: 5 };
+    f.run.status = 'queued';
+    await f.maintenance.pump(f.run.id);
+    expect(f.run.status).toBe('completed');
+    expect(f.state.cards[0].status).toBe('backlog');
+    expect(f.state.mutations).toHaveLength(writes);
+});
