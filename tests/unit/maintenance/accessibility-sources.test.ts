@@ -1,8 +1,12 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { z } from 'zod';
+import { assertStrictOutputSchema } from '../../../server/workers/structured-output';
+import { execFileSync } from 'node:child_process';
+import { constants, createCipheriv, createHash, generateKeyPairSync, publicEncrypt, randomBytes } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { backup } from 'node:sqlite';
 import { savePickup } from '../../../server/delivery/intake/pickup';
 import { Store } from '../../../server/store/store';
@@ -11,6 +15,9 @@ import { projectPolicy } from '../../../server/office/project-policy';
 import { GitHubMaintenance } from '../../../server/maintenance/maintenance';
 import { coordination } from '../../../server/scheduling/coordination';
 import type { command } from '../../../server/workers/process';
+import { observationMarker, type ManifestRow, type ScanOrigin } from '../../../server/maintenance/source-observation';
+import { sha } from '../../../server/store/readback-evidence';
+import { reconcileSourceEffects, sourceHandoff } from '../../../server/maintenance/accessibility-sources';
 import { savedState } from '../store/saved-state-fixture';
 
 const project = {
@@ -19,22 +26,106 @@ const project = {
     githubProject: { owner: 'JFusco', number: 11, url: 'https://github.com/users/JFusco/projects/11' },
 };
 const source = 'https://www.w3.org/TR/WCAG22/';
+const wcagSource = source;
 const issueUrl = `https://github.com/${project.repository}/issues/7`;
 const roots: { store: Store; path: string }[] = [];
 afterEach(() => roots.splice(0).forEach(({ store, path }) => { store.close(); rmSync(path, { recursive: true, force: true }); }));
 
-function setup({ status = 'completed', retrieval = false, wrongAssignee = false, boardDrift = false } = {}) {
+function setup({ status = 'completed', retrieval = false, wrongAssignee = false, boardDrift = false, absentReviewed = false,
+    equalPassage = false, legacy = false, rolling = false, captured = false, repeated = false, wireProducer = '', apg = false } = {}) {
     const path = mkdtempSync(join(tmpdir(), 'office-accessibility-'));
     const store = new Store(':memory:', { ...project, repo: path }, path);
     roots.push({ store, path });
     store.state.paused = false;
     const createdAt = new Date(Date.now() - 60_000).toISOString();
-    const sha256 = 'c'.repeat(64);
-    const digest = createHash('sha256').update(JSON.stringify([source, retrieval ? 'retrieval' : sha256, []])).digest('hex');
-    const marker = `<!-- official-source:${digest} -->`;
+    const source = apg ? 'https://www.w3.org/WAI/ARIA/apg/patterns/' : wcagSource;
+    const locators: Record<string, string[]> = { focus: ['pattern.dialog'] };
+    if (apg) locators.second = ['pattern.tabs'];
+    const evidenceText = { reviewed: 'Before focus', observed: equalPassage ? 'Before focus then new notes' : repeated ? 'After focus After focus' : 'After focus' };
+    const capturedHTML = wireProducer
+        ? '<p>😀 lead</p><h2 id="focus">Target</h2><p>Before</p><h3>Nested</h3><p>Kept</p><h2>Peer</h2><p>Tail</p>'
+        : '<p id="focus">After focus</p>';
+    if (apg) evidenceText.reviewed = evidenceText.observed = 'First link Second link';
+    const origin = { run: 17, attempt: wireProducer ? 2 : 1, revision: 'b'.repeat(40) };
+    const producerEvidence = wireProducer ? JSON.parse(execFileSync('python3', ['-B', '-c', `
+import json, runpy, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+observe = runpy.run_path(str(Path(sys.argv[1]) / 'source-scan.py'))['observe']
+url, locators, html = json.load(sys.stdin)
+observe.__globals__['fetch_html'] = lambda url: (html, url)
+first = observe((url, locators), True, True)
+observe.__globals__['fetch_html'] = lambda url: (html.replace('Before', 'Later'), url)
+later = observe((url, locators), True, True)
+assert first[0]['sha256'] != later[0]['sha256']
+print(json.dumps(first))
+`, join(wireProducer, 'scripts')], { encoding: 'utf8', input: JSON.stringify([source, locators, capturedHTML]) })) : null;
+    const version = (side: 'reviewed' | 'observed') => {
+        const text = evidenceText[side];
+        const passage = apg ? 'First link' : side === 'observed' ? equalPassage ? 'Before focus' : 'After focus' : text;
+        const links = apg ? [source + (side === 'reviewed' ? 'before/' : 'after/'), source + 'second/'] : [];
+        return { edition: rolling && side === 'observed' ? null
+            : `https://www.w3.org/TR/2024/REC-${apg ? 'patterns' : 'WCAG22'}-${side === 'reviewed' ? '20240101' : '20241212'}/`,
+            sha256: sha(text), representation: sha(captured && side === 'observed' ? capturedHTML : `synthetic ${side}`), links,
+            linkAssociations: apg ? [[sha('First link'), links[0]], [sha('Second link'), links[1]]] : [],
+            passages: { focus: { ids: locators.focus, start: 0, end: passage.length, sha256: sha(passage) },
+                ...(apg ? { second: { ids: locators.second, start: 11, end: text.length, sha256: sha('Second link') } } : {}) } };
+    };
+    const observedVersion: ReturnType<typeof version> = producerEvidence?.[1] ?? version('observed');
+    const baseline = version('reviewed').sha256;
+    const sha256 = observedVersion.sha256;
+    const reviewed = { origin: { ...origin, run: 16 }, locators, document: version('reviewed') };
+    let sealed: string | undefined;
+    const row: ManifestRow['observation'] = { url: source, status: retrieval ? 'unavailable' : apg ? 'current' : 'changed', baseline, locators,
+        ...(retrieval ? { error: 'HTTP 503' } : { sha256, missing_anchors: [] }),
+        ...(apg ? { structural_change: sha('synthetic link destination changed') } : {}) };
+    let wireZip: Buffer | undefined;
+    if (wireProducer) {
+        const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+        const capture = join(path, 'standards-capture.private.json');
+        const recipient = join(path, 'recipient.pem');
+        writeFileSync(join(path, 'accessibility-source-evidence.pem'), privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 });
+        writeFileSync(recipient, publicKey.export({ type: 'spki', format: 'pem' }));
+        writeFileSync(capture, JSON.stringify({ origin, documents: [producerEvidence[2]] }));
+        execFileSync(process.execPath, [join(wireProducer, 'scripts/seal-source-capture.mjs'), capture, recipient, join(path, 'standards-capture.sealed')], {
+            env: { ...process.env, GITHUB_RUN_ID: String(origin.run), GITHUB_RUN_ATTEMPT: String(origin.attempt), GITHUB_SHA: origin.revision },
+        });
+        writeFileSync(join(path, 'standards-evidence.json'), JSON.stringify({ version: 1, origin, mode: 'full', sealedCapture: true,
+            documents: [{ observation: row, observed: observedVersion, reviewed: null, expectedLinks: null }] }));
+        writeFileSync(join(path, 'standards-scan.json'), JSON.stringify({ mode: 'full', documents: [row] }));
+        const zipFile = join(path, 'producer.zip');
+        execFileSync('zip', ['-q', zipFile, 'standards-capture.sealed', 'standards-evidence.json', 'standards-scan.json'], { cwd: path });
+        wireZip = readFileSync(zipFile);
+    } else if (captured) {
+        const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+        writeFileSync(join(path, 'accessibility-source-evidence.pem'), privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 });
+        const key = randomBytes(32);
+        const nonce = randomBytes(12);
+        const cipher = createCipheriv('aes-256-gcm', key, nonce);
+        cipher.setAAD(Buffer.from(JSON.stringify([origin.run, origin.attempt, origin.revision])));
+        const bytes = gzipSync(JSON.stringify({ origin, documents: [{ url: source, representation: sha(capturedHTML), html: capturedHTML }] }));
+        const ciphertext = Buffer.concat([cipher.update(bytes), cipher.final()]);
+        sealed = JSON.stringify({
+            version: 1, key: publicEncrypt({ key: publicKey, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: 'sha256' }, key).toString('base64'),
+            nonce: nonce.toString('base64'), tag: cipher.getAuthTag().toString('base64'), ciphertext: ciphertext.toString('base64'),
+        });
+    }
+    const zip = wireZip ?? Buffer.from('synthetic evidence ZIP output');
+    const binding = { ...origin, artifact: 44, sha256: createHash('sha256').update(zip).digest('hex') };
+    const artifact = { id: 44, name: `standards-evidence-${origin.attempt}`, expired: false, digest: 'sha256:' + binding.sha256,
+        workflow_run: { id: 17, head_sha: origin.revision, head_branch: 'main' }, size_in_bytes: zip.length };
+    const marker = observationMarker(row);
     const issue = {
         number: 7, node_id: 'source-issue-7', state: 'open', html_url: issueUrl, title: 'Review official source',
-        body: `${retrieval ? 'unavailable' : 'changed'} observation for ${source}.\n${marker}`,
+        body: [
+            `${row.status === 'current' ? 'changed' : row.status} observation for ${source}.`, `Reviewed digest: ${baseline}`,
+            `Observed digest: ${retrieval ? 'unavailable' : sha256}`, `Retrieval error: ${'error' in row ? row.error : 'none'}`,
+            'Missing anchors: none recorded',
+            ...(row.structural_change ? [`Structural observation: ${row.structural_change}`] : []),
+            ...Object.entries(locators).map(([fragment, ids]) => `- ${source}#${fragment} — ${ids.join(', ')}`),
+            '[Scan evidence](https://github.com/JFusco/accessibility-standards/actions/runs/17).',
+            ...legacy ? [] : [`<!-- source-evidence:${JSON.stringify(binding)} -->`], marker,
+        ].join('\n'),
         user: { login: 'github-actions[bot]', id: 41898282 },
         labels: [], assignees: [] as { login: string }[],
     };
@@ -43,24 +134,120 @@ function setup({ status = 'completed', retrieval = false, wrongAssignee = false,
     const closingIssuesReferences: { url: string }[] = [];
     const provider = {
         scanStatus: status, card: '', lane: '', writes: [] as string[], laneReadsSinceWrite: 0,
+        accepted: !absentReviewed, tamperArchive: false, liveRun: 17, scanMode: 'full', liveTextChanged: false, publisherReads: 0,
+        targetRevision: origin.revision, removedRegistration: false, expired: new Set<number>(),
         afterAssignment: () => {}, beforeDownload: (): void | Promise<void> => {}, beforePullList: () => {}, beforeBoardRead: () => {},
     };
+    const time = (order: number) => new Date(Date.parse(createdAt) + order * 1000).toISOString();
+    const baseRow = { observation: row, observed: retrieval ? null : observedVersion, reviewed: provider.accepted ? reviewed : null,
+        expectedLinks: apg ? observedVersion.links : null } as ManifestRow;
+    type ScanFixture = { id: number; scan: ScanOrigin; mode: 'index' | 'full'; rows: ManifestRow[]; order: number; started: number };
+    const history = new Map<number, ScanFixture>();
+    const addScan = (run: number, mode: 'index' | 'full', rows: ManifestRow[], order: number, {
+        attempt = 1, started = order, revision = origin.revision,
+    } = {}) => {
+        const id = run * 10 + attempt;
+        const scan = { run, attempt, revision };
+        const entry = { id, scan, mode, rows, order, started };
+        history.set(id, entry);
+        return { ...scan, artifact: id, sha256: sha(JSON.stringify(entry)) };
+    };
+    const archiveFile = new Map<string, ScanFixture>();
     const downloads: string[] = [];
     const execute = vi.fn<typeof command>(async (name, args, options) => {
+        if (name === 'curl') {
+            if (args.at(-1) !== source && !args.at(-1)?.startsWith(`https://www.w3.org/TR/2024/REC-${apg ? 'patterns' : 'WCAG22'}-`))
+                throw new Error('Unexpected publisher fetch');
+            provider.publisherReads++;
+            const observed = args.at(-1) === source && provider.liveTextChanged ? 'changed-live' : 'observed';
+            writeFileSync(options!.stdoutPath!, args.at(-1)!.endsWith('20240101/') ? 'reviewed' : observed);
+            return '';
+        }
+        if (name === 'python3') {
+            const read = readFileSync(JSON.parse(options!.input!).path, 'utf8');
+            if (read.startsWith('<')) return execFileSync(name, ['-I', '-S', '-B', resolve('server/maintenance/read-accessibility-document.py')], {
+                input: options!.input!, encoding: 'utf8',
+            });
+            const side = read === 'reviewed' ? 'reviewed' : 'observed';
+            const { edition: _edition, ...document } = version(side);
+            if (read === 'changed-live') return JSON.stringify({ document, text: 'New live version' });
+            return JSON.stringify({ document, text: evidenceText[side] });
+        }
+        if (name === 'unzip') {
+            if (wireZip) {
+                const output = execFileSync(name, args);
+                if (options?.stdoutPath) { writeFileSync(options.stdoutPath, output); return ''; }
+                return output.toString();
+            }
+            const historical = archiveFile.get(args[1]);
+            if (historical) return JSON.stringify({ version: 1, origin: historical.scan, mode: historical.mode, documents: historical.rows });
+            if (args.at(-1) === 'standards-scan.json') return JSON.stringify({ mode: provider.scanMode, documents: [row] });
+            if (args.at(-1) === 'standards-capture.sealed') {
+                writeFileSync(options!.stdoutPath!, sealed!);
+                return '';
+            }
+            return JSON.stringify({ version: 1, origin, mode: 'full', ...(captured ? { sealedCapture: true } : {}), documents: [
+                { ...baseRow, reviewed: provider.accepted ? reviewed : null },
+            ] });
+        }
         expect(name).toBe('gh');
         if (args[0] === 'run' && args[1] === 'list') {
-            expect(args.slice(2, 10)).toEqual(['--repo', project.repository, '--workflow', 'standards-freshness.yml', '--branch', 'main', '--limit', '1']);
-            return JSON.stringify([{ status: provider.scanStatus, conclusion: 'success', event: 'schedule', databaseId: 17, headSha: 'b'.repeat(40), createdAt }]);
+            expect(args.slice(2, 9)).toEqual(['--repo', project.repository, '--workflow', 'standards-freshness.yml', '--branch', 'main', '--limit']);
+            const entries = [{ status: provider.scanStatus, conclusion: 'success', event: 'schedule', databaseId: 17,
+                attempt: origin.attempt, headSha: origin.revision, createdAt, updatedAt: createdAt }];
+            for (const { scan, order, started } of history.values()) {
+                const sameRun = entries.findIndex(item => item.databaseId === scan.run);
+                if (sameRun >= 0 && entries[sameRun].attempt >= scan.attempt) continue;
+                if (sameRun >= 0) entries.splice(sameRun, 1);
+                entries.push({ status: 'completed', conclusion: 'success', event: 'schedule', databaseId: scan.run,
+                    attempt: scan.attempt, headSha: scan.revision, createdAt: time(order), updatedAt: time(started) });
+            }
+            entries.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+            return JSON.stringify(args.includes('1') ? entries.filter(item => item.databaseId === provider.liveRun) : entries);
         }
         if (args[0] === 'run' && args[1] === 'download') {
             downloads.push(args[2]);
-            expect(args).toEqual(['run', 'download', '17', '--repo', project.repository, '--name', 'standards-observations', '--dir', expect.any(String)]);
+            expect(args).toEqual(['run', 'download', String(provider.liveRun), '--repo', project.repository, '--name', 'standards-observations', '--dir', expect.any(String)]);
             await provider.beforeDownload();
-            writeFileSync(join(args.at(-1)!, 'standards-scan.json'), JSON.stringify({ mode: 'full', documents: [
-                { url: source, status: retrieval ? 'unavailable' : 'changed', baseline: 'a'.repeat(64),
-                    locators: { focus: ['pattern.dialog'] }, ...(retrieval ? { error: '503' } : { sha256, missing_anchors: [] }) },
-            ] }));
+            const entry = [...history.values()].find(item => item.scan.run === provider.liveRun);
+            const report = entry ? { mode: entry.mode, documents: entry.rows.map(item => item.observation) }
+                : { mode: provider.scanMode, documents: [row] };
+            writeFileSync(join(args.at(-1)!, 'standards-scan.json'), JSON.stringify(report));
             return '';
+        }
+        const endpoint = args[1];
+        const attemptEndpoint = /\/actions\/runs\/(\d+)\/attempts\/(\d+)$/.exec(endpoint);
+        const lookupEndpoint = /\/actions\/runs\/(\d+)\/artifacts\?name=standards-evidence-(\d+)&/.exec(endpoint);
+        const artifactEndpoint = /\/actions\/artifacts\/(\d+)(\/zip)?$/.exec(endpoint);
+        if (attemptEndpoint) {
+            const [, id, attempt] = attemptEndpoint.map(Number);
+            const entry = [...history.values()].find(item => item.scan.run === id && item.scan.attempt === attempt);
+            return JSON.stringify({ id, path: '.github/workflows/standards-freshness.yml', event: 'schedule', status: 'completed',
+                conclusion: 'success', head_branch: 'main', head_sha: entry?.scan.revision ?? origin.revision, run_attempt: attempt,
+                run_started_at: time(entry?.started ?? 0), head_repository: { full_name: project.repository } });
+        }
+        if (lookupEndpoint || artifactEndpoint) {
+            const entry = lookupEndpoint
+                ? [...history.values()].find(item => item.scan.run === Number(lookupEndpoint[1]) && item.scan.attempt === Number(lookupEndpoint[2]))
+                : history.get(Number(artifactEndpoint![1]));
+            const bytes = entry ? Buffer.from(JSON.stringify(entry)) : zip;
+            const metadata = entry ? { id: entry.id, name: `standards-evidence-${entry.scan.attempt}`,
+                digest: 'sha256:' + createHash('sha256').update(bytes).digest('hex'), size_in_bytes: bytes.length,
+                workflow_run: { id: entry.scan.run, head_sha: entry.scan.revision, head_branch: 'main' } } : artifact;
+            const current = { ...metadata, expired: provider.expired.has(metadata.id) };
+            if (lookupEndpoint) return JSON.stringify({ total_count: legacy ? 0 : 1, artifacts: legacy ? [] : [current] });
+            if (!artifactEndpoint![2]) return JSON.stringify(current);
+            writeFileSync(options!.stdoutPath!, provider.tamperArchive ? Buffer.concat([bytes, Buffer.from(' extra')]) : bytes);
+            if (entry) archiveFile.set(options!.stdoutPath!, entry);
+            return '';
+        }
+        if (endpoint === `repos/${project.repository}/git/ref/heads/main`)
+            return JSON.stringify({ object: { sha: provider.targetRevision } });
+        if (endpoint.includes('/compare/')) return JSON.stringify({ status: 'ahead', files: provider.removedRegistration
+            ? [{ filename: 'src/contracts/removed.ts' }] : [] });
+        if (args[1].startsWith(`repos/${project.repository}/contents/sources/`)) {
+            const value = args[1].includes('reviewed-evidence.json') ? provider.accepted ? { [source]: reviewed } : {} : { [source]: baseline };
+            return JSON.stringify({ encoding: 'base64', content: Buffer.from(JSON.stringify(value)).toString('base64') });
         }
         if (args[1] === `repos/${project.repository}/issues?state=all&per_page=100`) {
             expect(args.slice(2)).toEqual(['--paginate', '--slurp']);
@@ -126,12 +313,28 @@ function setup({ status = 'completed', retrieval = false, wrongAssignee = false,
     const assessment = {
         outcome: 'passed', checks: [], receipts: [], candidates: [], ledger: 'Matched the existing scanner issue.',
         approach: null, summary: '', blocker: '',
-        findings: [{ issue: 7, source, marker, disposition: retrieval ? 'retain-baseline' : 'contract-change',
-            evidence: retrieval ? 'HTTP 503. Retain the reviewed baseline.' : 'WCAG 2.2 focus changes pattern.dialog.' }],
+        findings: [{ issue: 7, source, marker, disposition: retrieval ? 'retain-baseline' : absentReviewed || legacy ? 'leave-unchanged' : equalPassage ? 'baseline-update' : 'contract-change',
+            evidenceId: '' as string | undefined, affected: locators,
+            noImpact: equalPassage ? { reviewedDigest: baseline, observedDigest: sha256,
+                rationale: 'The focus passage is identical. The new text is an unrelated note.' } : undefined,
+            evidence: retrieval ? 'HTTP 503. Retain the reviewed baseline.' : equalPassage ? 'Only the appendix changed.' : 'WCAG 2.2 focus changes pattern.dialog.' }],
     };
-    const runAgent = vi.fn(async () => assessment);
+    const runAgent = vi.fn(async (_role: string, prompt: string, schema: z.ZodType) => {
+        assertStrictOutputSchema(z.toJSONSchema(schema, { target: 'draft-7' }));
+        const input = JSON.parse(prompt.split('\n').at(-1)!);
+        const result = structuredClone(assessment);
+        for (const finding of result.findings) {
+            if (finding.evidenceId === '')
+                finding.evidenceId = input.observations.find((item: { issue: number }) => item.issue === finding.issue)?.id ?? 'f'.repeat(64);
+        }
+        return schema.parse({ ...result, findings: result.findings.map(finding => ({ ...finding,
+            affected: Object.entries(finding.affected).map(([fragment, ids]) => ({ fragment, ids })),
+            noImpact: finding.noImpact ?? null,
+        })) });
+    });
     const maintenance = new GitHubMaintenance(store, { active: new Set(), run: runAgent } as any, execute);
-    return { store, execute, runAgent, maintenance, issue, issues, pulls, closingIssuesReferences, provider, downloads, assessment };
+    return { store, execute, runAgent, maintenance, issue, issues, pulls, closingIssuesReferences, provider, downloads, assessment, baseline,
+        baseRow, addScan, binding };
 }
 
 test('the reported registration resolves to a daily hands-off 4 p.m. checkpoint and harness merge', () => {
@@ -436,4 +639,415 @@ test('a worker failure before a step was saved still requires original worker re
     await expect(maintenance.reconcile(run.id)).rejects.toThrow('Terminated original maintenance and scheduler-owned reader required');
     expect(() => maintenance.request()).toThrow('Prior project maintenance');
     expect(runAgent).toHaveBeenCalledTimes(1);
+});
+
+test('a verified document difference outside the exact passage can route a no-impact baseline review', async () => {
+    const { maintenance, provider, store } = setup({ equalPassage: true });
+    const run = maintenance.request();
+    await maintenance.pump(run.id);
+    const packet = JSON.parse(readFileSync(join(store.dataRoot, 'runs', run.id, 'source-comparisons.json'), 'utf8'));
+    expect(packet.issues[0].comparison.scopes).toEqual([
+        { fragment: 'focus', ids: ['pattern.dialog'], reviewed: 'Before focus', observed: 'Before focus', changed: false },
+    ]);
+    await maintenance.pump(run.id);
+    expect(run.status).toBe('completed');
+    expect(provider.writes).toEqual(['assign', 'add-card', 'move-card']);
+    expect(run.steps.at(-1)?.result.ledger).toContain('baseline-update');
+});
+
+test('an unchanged scoped passage cannot route a contract change', async () => {
+    const { maintenance, provider, assessment } = setup({ equalPassage: true });
+    assessment.findings[0].disposition = 'contract-change';
+    const run = maintenance.request();
+    await maintenance.pump(run.id);
+    await maintenance.pump(run.id);
+    expect(run.error).toContain('no eligible verified source comparison');
+    expect(provider.writes).toEqual([]);
+});
+
+test('repeat observations keep their original Office records and preserve the surviving observed passage', async () => {
+    const { maintenance, provider, store, issue, runAgent, baseline } = setup({ absentReviewed: true });
+    const body = issue.body;
+    const first = maintenance.request();
+    await maintenance.pump(first.id);
+    await maintenance.pump(first.id);
+    const firstPath = join(store.dataRoot, 'runs', first.id, 'source-comparisons.json');
+    const saved = readFileSync(firstPath, 'utf8');
+    const firstPacket = JSON.parse(saved);
+    expect(firstPacket.issues[0].comparison).toMatchObject({
+        reviewed: null, scopes: [{ reviewed: null, observed: 'After focus', changed: false }],
+        gaps: [{ side: 'reviewed', fragment: 'focus' }],
+    });
+    const second = maintenance.request();
+    await maintenance.pump(second.id);
+    const input = JSON.parse(runAgent.mock.calls.at(-1)![1].split('\n').at(-1)!);
+    await maintenance.pump(second.id);
+    expect(second.status).toBe('completed');
+    expect(second.id).not.toBe(first.id);
+    expect(second.sourceComparison?.sha256).not.toBe(first.sourceComparison?.sha256);
+    expect(second.sourceComparison?.gaps).toEqual(first.sourceComparison?.gaps);
+    expect(input.observations[0].gaps).toEqual([
+        expect.objectContaining({ previousOfficeRun: first.id, key: first.sourceComparison?.gaps[0] }),
+    ]);
+    expect(readFileSync(firstPath, 'utf8')).toBe(saved);
+    expect(issue.body).toBe(body);
+    expect(issue.body).toContain(baseline);
+    expect(provider.writes).toEqual([]);
+});
+
+test('a legacy digest-only issue retains its scan identity and authorizes no new source action', async () => {
+    const { maintenance, provider, store } = setup({ legacy: true });
+    const run = maintenance.request();
+    await maintenance.pump(run.id);
+    await maintenance.pump(run.id);
+    const packet = JSON.parse(readFileSync(join(store.dataRoot, 'runs', run.id, 'source-comparisons.json'), 'utf8'));
+    expect(packet.issues[0]).toMatchObject({ scan: null, originalRun: 17, comparison: { reviewed: null, observed: null } });
+    expect(run.status).toBe('completed');
+    expect(provider.writes).toEqual([]);
+});
+
+test.each(['archive', 'private packet'])('tampered %s cannot authorize new Effects', async target => {
+    const { maintenance, provider, store, runAgent } = setup();
+    provider.tamperArchive = target === 'archive';
+    const run = maintenance.request();
+    await maintenance.pump(run.id);
+    if (target === 'private packet') {
+        const path = join(store.dataRoot, 'runs', run.id, 'source-comparisons.json');
+        writeFileSync(path, readFileSync(path, 'utf8') + '\n');
+        await maintenance.pump(run.id);
+        expect(run.error).toContain('saved private accessibility comparison cannot be verified');
+    } else {
+        expect(run.error).toContain('ZIP digest did not match');
+        expect(runAgent).not.toHaveBeenCalled();
+        expect(readdirSync(join(store.dataRoot, 'runs', run.id))).toEqual([]);
+    }
+    expect(provider.writes).toEqual([]);
+});
+
+test('a superseded reviewed binding stops before assignment', async () => {
+    const { maintenance, provider } = setup();
+    const run = maintenance.request();
+    await maintenance.pump(run.id);
+    provider.accepted = false;
+    await maintenance.pump(run.id);
+    expect(run.error).toContain('accepted source baseline or locator coverage changed');
+    expect(provider.writes).toEqual([]);
+});
+
+test('an issue scope edit after verified assignment preserves the receipt and stops remaining writes', async () => {
+    const { maintenance, provider, issue } = setup();
+    provider.afterAssignment = () => { issue.body = issue.body.replace('pattern.dialog', 'pattern.other'); };
+    const run = maintenance.request();
+    await maintenance.pump(run.id);
+    await maintenance.pump(run.id);
+    expect(run.error).toContain('source issue evidence changed before handoff');
+    expect(provider.writes).toEqual(['assign']);
+    expect(run.steps.at(-1)?.result.receipts).toEqual([expect.objectContaining({ action: 'github-issue-assign', verified: true })]);
+});
+
+test.each([false, true])('status Effect readback accepts literal legacy and revised findings (revised=%s)', async revised => {
+    const { maintenance, store, execute, provider, assessment } = setup();
+    const run = maintenance.request();
+    const oldAssessment = {
+        outcome: 'passed' as const, summary: '', ledger: '', blocker: '', receipts: [], candidates: [],
+        findings: [{ issue: 7, source, marker: assessment.findings[0].marker, disposition: 'contract-change',
+            evidence: 'Historical review prose', ...(revised ? { evidenceId: 'd'.repeat(64), affected: { focus: ['pattern.dialog'] } } : {}) }],
+    };
+    run.steps.push({ role: 'pm', stage: 'source-review', at: run.requestedAt, result: oldAssessment });
+    const id = 'saved-accessibility-card-status';
+    store.putEffect({ id, work: { projectId: store.project.id, kind: 'delivery', id: run.id }, attemptId: run.id,
+        operation: 'github-project-status', target: 'card-7', authorization: 'office-harness', payload: { lane: 'Ready' },
+        expectedState: {}, status: 'uncertain', createdAt: run.requestedAt, dispatchedAt: run.requestedAt,
+        verifiedAt: '', error: '', receipt: null, elapsedMs: null });
+    provider.card = 'card-7';
+    provider.lane = 'ready';
+    await reconcileSourceEffects(store, run, execute);
+    expect(store.getEffect(id)?.status).toBe('verified');
+    await expect(sourceHandoff(store, run, oldAssessment, execute)).rejects.toThrow('no eligible verified source comparison');
+    expect(provider.writes).toEqual([]);
+});
+
+test('an exact privately retained rolling observation survives a different live response', async () => {
+    const { maintenance, provider, store } = setup({ absentReviewed: true, rolling: true });
+    const first = maintenance.request();
+    await maintenance.pump(first.id);
+    await maintenance.pump(first.id);
+    expect(first.status).toBe('completed');
+    expect(provider.publisherReads).toBe(1);
+    provider.liveTextChanged = true;
+    const second = maintenance.request();
+    await maintenance.pump(second.id);
+    await maintenance.pump(second.id);
+    const packet = JSON.parse(readFileSync(join(store.dataRoot, 'runs', second.id, 'source-comparisons.json'), 'utf8'));
+    expect(packet.issues[0].comparison.scopes[0]).toMatchObject({ reviewed: null, observed: 'After focus' });
+    expect(provider.publisherReads).toBe(1);
+    expect(second.sourceComparison?.gaps).toEqual(first.sourceComparison?.gaps);
+    expect(provider.writes).toEqual([]);
+});
+
+test('a different live response cannot stand in for an observation that was never privately retained', async () => {
+    const { maintenance, provider, store } = setup({ absentReviewed: true, rolling: true });
+    provider.liveTextChanged = true;
+    const run = maintenance.request();
+    await maintenance.pump(run.id);
+    await maintenance.pump(run.id);
+    const packet = JSON.parse(readFileSync(join(store.dataRoot, 'runs', run.id, 'source-comparisons.json'), 'utf8'));
+    expect(packet.issues[0].comparison.gaps).toEqual(expect.arrayContaining([
+        expect.objectContaining({ side: 'observed', reason: 'The live publisher response did not reproduce the observed version' }),
+    ]));
+    expect(provider.writes).toEqual([]);
+});
+
+test('scan A verifies through its sealed archive when the rolling publisher already serves scan B', async () => {
+    const { maintenance, provider, store } = setup({ absentReviewed: true, rolling: true, captured: true });
+    provider.liveTextChanged = true;
+    const run = maintenance.request();
+    await maintenance.pump(run.id);
+    await maintenance.pump(run.id);
+    const packet = JSON.parse(readFileSync(join(store.dataRoot, 'runs', run.id, 'source-comparisons.json'), 'utf8'));
+    expect(packet.issues[0]).toMatchObject({
+        scan: { run: 17, attempt: 1, artifact: 44 },
+        comparison: { scopes: [{ reviewed: null, observed: 'After focus' }], observed: { proof: 'sealed-capture' }, gaps: [{ side: 'reviewed' }] },
+    });
+    expect(provider.publisherReads).toBe(0);
+    expect(provider.writes).toEqual([]);
+    expect(run.status).toBe('completed');
+});
+
+test('prose without a review-version no-impact decision cannot route a baseline update', async () => {
+    const { maintenance, provider, assessment } = setup({ equalPassage: true });
+    assessment.findings[0].noImpact = undefined;
+    assessment.findings[0].evidence = 'The focus contract changed.';
+    const run = maintenance.request();
+    await maintenance.pump(run.id);
+    await maintenance.pump(run.id);
+    expect(run.error).toContain('no eligible verified source comparison');
+    expect(provider.writes).toEqual([]);
+});
+
+test('a legacy report and its bound manifest must agree before a claimed coverage omission can authorize work', async () => {
+    const { maintenance, provider, runAgent } = setup();
+    provider.scanMode = 'index';
+    const run = maintenance.request();
+    await maintenance.pump(run.id);
+    expect(run.error).toContain('report and manifest disagree');
+    expect(runAgent).not.toHaveBeenCalled();
+    expect(provider.writes).toEqual([]);
+});
+
+const wireProducer = process.env.OFFICE_SOURCE_WIRE_PRODUCER || '';
+test.skipIf(!wireProducer)('the producer ZIP goes through maintenance with the exact scan-A passage and historical gap', async () => {
+    const { maintenance, provider, store } = setup({ absentReviewed: true, rolling: true, wireProducer });
+    provider.liveTextChanged = true;
+    const run = maintenance.request();
+    await maintenance.pump(run.id);
+    await maintenance.pump(run.id);
+    const root = join(store.dataRoot, 'runs', run.id);
+    const packet = JSON.parse(readFileSync(join(root, 'source-comparisons.json'), 'utf8'));
+    expect(packet.issues[0]).toMatchObject({
+        scan: { run: 17, attempt: 2, artifact: 44 },
+        comparison: { scopes: [{ reviewed: null, observed: 'Target Before Nested Kept' }],
+            observed: { proof: 'sealed-capture' }, gaps: [{ side: 'reviewed' }] },
+    });
+    expect(readdirSync(root).sort()).toEqual(['1-source-review.json', 'source-comparisons.json']);
+    expect(provider.publisherReads).toBe(0);
+    expect(provider.writes).toEqual([]);
+    expect(run.status).toBe('completed');
+});
+
+function rebind(body: string, binding: ReturnType<ReturnType<typeof setup>['addScan']>) {
+    return body.replace(/\/actions\/runs\/\d+\)/, `/actions/runs/${binding.run})`)
+        .replace(/<!-- source-evidence:.* -->/, `<!-- source-evidence:${JSON.stringify(binding)} -->`);
+}
+
+const unrelatedIndex = (row: ManifestRow): ManifestRow => ({
+    ...row, observation: { ...row.observation, url: 'https://www.w3.org/TR/unrelated/' },
+});
+
+const reversion = (row: ManifestRow): ManifestRow => ({
+    ...row, observed: row.reviewed!.document,
+    observation: { ...row.observation, status: 'current', sha256: row.reviewed!.document.sha256 },
+});
+
+function readPacket(store: Store, id: string) {
+    return JSON.parse(readFileSync(join(store.dataRoot, 'runs', id, 'source-comparisons.json'), 'utf8'));
+}
+
+test.each([false, true])('an index omission rechecks the historical scan inventory (registration removed=%s)', async removed => {
+    const { maintenance, provider, execute, baseRow, addScan, binding } = setup();
+    const revision = 'c'.repeat(40);
+    addScan(18, 'index', [unrelatedIndex(baseRow)], 10, { revision });
+    provider.liveRun = 18;
+    provider.targetRevision = revision;
+    provider.removedRegistration = removed;
+    const run = maintenance.request();
+    await maintenance.pump(run.id);
+    await maintenance.pump(run.id);
+    expect(execute.mock.calls.some(([, args]) => args[1]?.endsWith(`compare/${binding.revision}...${revision}`))).toBe(true);
+    if (removed) expect(run.error).toContain('contract inventory changed');
+    else expect(run.status).toBe('completed');
+    expect(provider.writes).toEqual(removed ? [] : ['assign', 'add-card', 'move-card']);
+});
+
+test('an older-created run rerun after the bound observation can establish a reversion', async () => {
+    const { maintenance, provider, store, baseRow, addScan, execute } = setup();
+    addScan(16, 'full', [baseRow], -10);
+    const rerun = addScan(16, 'full', [reversion(baseRow)], -10, { attempt: 2, started: 5 });
+    addScan(18, 'index', [unrelatedIndex(baseRow)], 10);
+    provider.liveRun = 18;
+    const run = maintenance.request();
+    await maintenance.pump(run.id);
+    expect(readPacket(store, run.id).issues[0].ineligible).toContain('reported a reversion');
+    await maintenance.pump(run.id);
+    expect(provider.writes).toEqual([]);
+    expect(execute.mock.calls.some(([, args]) => args[1]?.endsWith(`actions/artifacts/${rerun.artifact}/zip`))).toBe(true);
+});
+
+test.each(['same', 'superseded', 'reverted'])('an expired historical archive can use its private packet (current state %s)', async state => {
+    const { maintenance, provider, store, assessment, baseRow, addScan, binding } = setup();
+    assessment.findings[0].disposition = 'leave-unchanged';
+    const first = maintenance.request();
+    await maintenance.pump(first.id);
+    await maintenance.pump(first.id);
+    expect(first.status).toBe('completed');
+    provider.expired.add(binding.artifact);
+    if (state === 'reverted') addScan(18, 'full', [reversion(baseRow)], 5);
+    addScan(19, 'index', [unrelatedIndex(baseRow)], 10);
+    provider.liveRun = 19;
+    if (state === 'superseded') provider.accepted = false;
+    assessment.findings[0].disposition = 'contract-change';
+    const second = maintenance.request();
+    await maintenance.pump(second.id);
+    const saved = readPacket(store, second.id).issues[0];
+    expect(saved.comparison.scopes[0]).toMatchObject({ reviewed: 'Before focus', observed: 'After focus' });
+    expect(saved.scan).toEqual(binding);
+    expect(readdirSync(join(store.dataRoot, 'runs', second.id)).sort()).toEqual(['1-source-review.json', 'source-comparisons.json']);
+    await maintenance.pump(second.id);
+    if (state === 'same') expect(second.status).toBe('completed');
+    if (state === 'superseded') expect(second.error).toContain('accepted source baseline or locator coverage changed');
+    if (state === 'reverted') expect(saved.ineligible).toContain('reported a reversion');
+    expect(provider.writes).toEqual(state === 'same' ? ['assign', 'add-card', 'move-card'] : []);
+});
+
+test.each(['legacy', 'edited'])('retain-baseline requires a matching verified failure and its issue body (%s)', async scenario => {
+    const { maintenance, provider, store, issue, execute, assessment } = setup({ retrieval: true });
+    const run = maintenance.request();
+    if (scenario === 'legacy') {
+        const { issue, source, marker, evidence } = assessment.findings[0];
+        const previousAssessment = { ...assessment, outcome: 'passed' as const,
+            findings: [{ issue, source, marker, disposition: 'retain-baseline', evidence }] };
+        await expect(sourceHandoff(store, run, previousAssessment, execute))
+            .rejects.toThrow('no verified retrieval-failure observation');
+    } else {
+        await maintenance.pump(run.id);
+        issue.body = issue.body.replace('HTTP 503', 'HTTP 504');
+        await maintenance.pump(run.id);
+        expect(run.error).toContain('source issue evidence changed before handoff');
+    }
+    expect(provider.writes).toEqual([]);
+    expect(store.state.maintenance?.ledger).not.toContain('retain-baseline');
+});
+
+test('an omitted scope stays eligible after the review, but a covering reversion stops the next write', async () => {
+    const { maintenance, provider, baseRow, addScan } = setup();
+    const run = maintenance.request();
+    await maintenance.pump(run.id);
+    addScan(18, 'index', [unrelatedIndex(baseRow)], 5);
+    provider.liveRun = 18;
+    provider.afterAssignment = () => {
+        addScan(19, 'full', [reversion(baseRow)], 10);
+        provider.liveRun = 19;
+    };
+    await maintenance.pump(run.id);
+    expect(run.error).toContain('reported a reversion');
+    expect(provider.writes).toEqual(['assign']);
+    expect(run.steps.at(-1)?.result.receipts).toEqual([expect.objectContaining({ action: 'github-issue-assign', verified: true })]);
+});
+
+test.each([false, true])('an enriched issue preserves the separately verified original archive scope (expired=%s)', async expired => {
+    const { maintenance, provider, store, issue, baseRow, addScan } = setup();
+    const originalRow = { ...baseRow, observation: { ...baseRow.observation, locators: { '': ['example.index'] } } };
+    const original = addScan(16, 'index', [originalRow], -5);
+    if (expired) provider.expired.add(original.artifact);
+    issue.body += `\n[Original scan evidence](https://github.com/${project.repository}/actions/runs/16).`
+        + `\n<!-- original-source-evidence:${JSON.stringify(original)} -->`;
+    const run = maintenance.request();
+    await maintenance.pump(run.id);
+    expect(readPacket(store, run.id).issues[0]).toMatchObject({
+        originalRun: 16, originalScan: original, locators: { focus: ['pattern.dialog'] },
+        originalCoverage: expired ? { row: null, reason: expect.stringContaining('archive expired') }
+            : { row: { locators: { '': ['example.index'] } }, reason: null },
+    });
+});
+
+test.each([false, true])('document-wide coverage requires the same independently verified representation pair (match=%s)', async match => {
+    const { maintenance, provider, issue, store, baseRow, addScan } = setup({ equalPassage: true });
+    const bound = addScan(18, 'index', [baseRow], 5);
+    const observed = { ...baseRow.observed!, representation: match ? baseRow.observed!.representation : 'f'.repeat(64) };
+    addScan(19, 'full', [{ ...baseRow, observed }], 10);
+    issue.body = rebind(issue.body, bound);
+    provider.liveRun = 19;
+    const run = maintenance.request();
+    await maintenance.pump(run.id);
+    expect(readPacket(store, run.id).issues[0].baselineIneligible).toBe(match ? null : 'The recorded observation does not cover a coherent document-wide representation pair');
+    await maintenance.pump(run.id);
+    expect(provider.writes).toEqual(match ? ['assign', 'add-card', 'move-card'] : []);
+});
+
+test('a repeated passage cannot be reused at unverified bounds', async () => {
+    const { maintenance, provider, issue, store, baseRow, addScan, assessment } = setup({ repeated: true, rolling: true });
+    assessment.findings[0].disposition = 'leave-unchanged';
+    const first = maintenance.request();
+    await maintenance.pump(first.id);
+    await maintenance.pump(first.id);
+    expect(readPacket(store, first.id).issues[0].comparison.scopes[0].observed).toBe('After focus');
+    const shifted = structuredClone(baseRow);
+    shifted.observed!.passages.focus.start += 'After focus '.length;
+    shifted.observed!.passages.focus.end += 'After focus '.length;
+    issue.body = rebind(issue.body, addScan(18, 'full', [shifted], 5));
+    provider.liveRun = 18;
+    provider.liveTextChanged = true;
+    assessment.findings[0].disposition = 'contract-change';
+    const second = maintenance.request();
+    await maintenance.pump(second.id);
+    await maintenance.pump(second.id);
+    expect(readPacket(store, second.id).issues[0].comparison.scopes[0].observed).toBeNull();
+    expect(provider.writes).toEqual([]);
+});
+
+test.each([false, true])('passage recovery searches past 30 unrelated retained packets (valid digest=%s)', async valid => {
+    const { maintenance, provider, store } = setup({ absentReviewed: true, rolling: true });
+    const first = maintenance.request();
+    await maintenance.pump(first.id);
+    await maintenance.pump(first.id);
+    const original = readPacket(store, first.id);
+    expect(original.issues[0].comparison.scopes[0].observed).toBe('After focus');
+    for (let index = 0; index < 30; index++) {
+        const officeRun = `unrelated-${index}`;
+        const path = join(store.dataRoot, 'runs', officeRun);
+        mkdirSync(path);
+        const content = JSON.stringify({ ...original, officeRun, issues: [{ ...original.issues[0], source: `https://www.w3.org/TR/unrelated-${index}/` }] });
+        writeFileSync(join(path, 'source-comparisons.json'), content);
+        store.state.maintenance!.runs.push({ ...first, id: officeRun, sourceComparison: { sha256: sha(content), gaps: [] } });
+    }
+    if (!valid) writeFileSync(join(store.dataRoot, 'runs', first.id, 'source-comparisons.json'), JSON.stringify(original) + '\n');
+    provider.liveTextChanged = true;
+    const second = maintenance.request();
+    await maintenance.pump(second.id);
+    const { observed, scopes } = readPacket(store, second.id).issues[0].comparison;
+    expect(scopes[0].observed).toBe(valid ? 'After focus' : null);
+    expect(observed.proof).toBe(valid ? 'private-run-copy' : undefined);
+});
+
+test('a changed APG link elsewhere cannot route a contract change for an unchanged fragment', async () => {
+    const { maintenance, provider, store, assessment } = setup({ apg: true });
+    assessment.findings[0].affected = { second: ['pattern.tabs'] };
+    const run = maintenance.request();
+    await maintenance.pump(run.id);
+    const comparison = readPacket(store, run.id).issues[0].comparison;
+    expect(comparison.links.associationsChanged).toBe(true);
+    expect(comparison.scopes).toContainEqual({ fragment: 'second', ids: ['pattern.tabs'], reviewed: 'Second link', observed: 'Second link', changed: false });
+    await maintenance.pump(run.id);
+    expect(run.error).toContain('no eligible verified source comparison');
+    expect(provider.writes).toEqual([]);
 });
