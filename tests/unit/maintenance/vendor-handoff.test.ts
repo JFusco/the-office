@@ -13,7 +13,12 @@ afterEach(cleanupFakes);
 test('weekly handoff reaches one ordinary delivery, whose description remains bound to its original commit', async () => {
     const f = vendorFixture(), state = f.store.state.coordination!;
     const ctx = { store: f.store, state, pickup: state.pickup!, dependencyStores: () => new Map([[f.store.project.id, f.store]]) };
-    const poll = () => admitReadyCards(ctx, f.delivery, [{ ...f.store.state.tickets[0], key: 'GH-5', pickupStatus: 'Ready' }], new Date());
+    f.state.cards.length = 0;
+    const poll = () => {
+        const card = f.state.cards.find(row => row.kind === 'Issue' && row.number === 5);
+        const lane = f.state.lanes.find(row => row.id === card?.status);
+        if (lane) admitReadyCards(ctx, f.delivery, [{ ...f.store.state.tickets[0], key: 'GH-5', pickupStatus: lane.name }], new Date());
+    };
     f.hooks.afterPost = () => { poll(); expect(f.delivery.jobs).toHaveLength(0); };
     f.run.status = 'queued';
     await f.maintenance.pump(f.run.id);
@@ -21,6 +26,7 @@ test('weekly handoff reaches one ordinary delivery, whose description remains bo
     expect(f.run.status).toBe('completed');
     expect(f.store.state.maintenance!.ledger).toContain(f.issueUrl);
     expect(f.state.prs).toEqual([]);
+    expect(f.state.cards).toEqual([expect.objectContaining({ number: 5, status: 'ready' })]);
     poll(); poll();
     expect(f.delivery.jobs).toHaveLength(1);
     const admitted = f.delivery.jobs[0];
@@ -43,4 +49,26 @@ test('weekly handoff reaches one ordinary delivery, whose description remains bo
     expect(await decide()).toMatchObject({ stale: true, proof: { head: HEAD, source: { kind: 'effect' } } });
     editDescription(pr, 'A maintainer edited this description.');
     expect(await decide()).toMatchObject({ stale: false });
+});
+
+test('a model-suggested issue number must match the finding even when delivery owns that number', async () => {
+    const f = vendorFixture();
+    f.review.findings = [{ ...f.review.findings[0], issue: 5 }];
+    f.delivery.enqueue('GH-5');
+    f.state.issue.body = 'Unrelated request with separate evidence.';
+    f.run.status = 'queued';
+    await f.maintenance.pump(f.run.id);
+    expect(f.store.state.maintenance!.ledger).toContain('Ambiguous CMS issue match');
+    expect(f.posts()).toBe(0);
+    expect(f.delivery.jobs).toHaveLength(1);
+});
+
+test('an unidentified legacy writer prevents creation and retains the pending finding for read-back', async () => {
+    const f = vendorFixture();
+    f.store.state.maintenance!.runs.push({ ...f.run, id: 'legacy', stage: 'proposal', issueHandoff: undefined, status: 'blocked', steps: [] });
+    f.run.status = 'queued';
+    await f.maintenance.pump(f.run.id);
+    expect(f.run.error).toContain('legacy still has an unidentified issue');
+    expect(f.run.issueHandoff?.next).toBe(0);
+    expect(f.posts()).toBe(0);
 });

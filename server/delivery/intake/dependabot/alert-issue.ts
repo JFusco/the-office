@@ -103,13 +103,14 @@ export async function ensureAlertIssue(store: Store, execute: Execute, record: {
  * Puts the issue's card in the pickup lane so the Office works it like any other ticket. Only a card
  * that is absent or still in Backlog is moved; any other lane is a person's or the harness's own choice.
  */
-export async function ensurePickupCard(store: Store, execute: Execute, record: { id: string }, issue: AlertIssue, pickupLane: string, guard: Guard, preserveBacklog = false): Promise<void> {
+export async function ensurePickupCard(store: Store, execute: Execute, record: { id: string }, issue: AlertIssue, pickupLane: string, guard: Guard, preserveExistingBacklog = false): Promise<void> {
     if (!store.project.githubProject) return;
     const field = await statusField(store, execute), lanes = field.options.filter(o => o.name.trim().toLowerCase() === pickupLane.trim().toLowerCase());
     if (lanes.length !== 1) throw new Error(`Project board needs exactly one "${pickupLane}" Status option; found ${lanes.length}`);
     const option = lanes[0];
     const card = async () => (await projectCards(store, execute, field.projectId, [{ kind: 'Issue', number: issue.number }]))[0] || null;
-    const item = await card() ?? await harnessEffect(store, record, {
+    const existing = await card();
+    const item = existing ?? await harnessEffect(store, record, {
         key: `card:${issue.number}`, operation: 'github-project-add', target: `${field.projectId}:issue-${issue.number}`, payload: { issue: issue.number }, guard,
         dispatch: async () => {
             await projectGraphql(store, execute, 'mutation($project:ID!,$content:ID!){addProjectV2ItemById(input:{projectId:$project,contentId:$content}){item{id}}}', { project: field.projectId, content: issue.nodeId }, false);
@@ -118,7 +119,11 @@ export async function ensurePickupCard(store: Store, execute: Execute, record: {
         readBack: card,
     });
     const current = await cardStatus(store, execute, item.id, field.fieldId), lane = field.options.find(o => o.id === current)?.name.trim().toLowerCase() || '';
-    if (current === option.id || lane && (preserveBacklog || lane !== 'backlog')) return;
+    if (current === option.id || lane && lane !== 'backlog') return;
+    if (existing && preserveExistingBacklog && lane === 'backlog') {
+        const add = store.getEffect(activeEffectId(store, `harness:${record.id}:card:${issue.number}`));
+        if (add?.status !== 'verified' || (add.receipt as { id?: string } | null)?.id !== item.id) return;
+    }
     const inLane = async () => await cardStatus(store, execute, item.id, field.fieldId) === option.id ? { lane: option.name } : null;
     await harnessEffect(store, record, {
         key: `card-status:${item.id}`, operation: 'github-project-status', target: item.id, payload: { lane: option.name }, guard,

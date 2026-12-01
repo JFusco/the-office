@@ -13,8 +13,6 @@ import { closingPull } from './accessibility-sources';
 async function handoffFinding(store: Store, run: MaintenanceRun, finding: VendorFinding, execute: typeof command): Promise<string> {
     const owner = (number: number) => candidateOwner(store.state, holdsFor(store.project), number)
         || maintenanceIntakeOwner(store, 'GH-' + number, run.id);
-    const existing = owner(finding.issue);
-    if (existing) return existing;
     const result = await resolveVendorIssue(store, run, finding, execute);
     if (!result.issue) return result.detail;
     const { issue } = result;

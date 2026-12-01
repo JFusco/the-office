@@ -27,7 +27,11 @@ test('later reviews reuse the issue and record a closed match or conflicting evi
     const f = vendorFixture();
     const resolve = () => resolveVendorIssue(f.store, f.run, finding, f.execute);
     expect((await resolve()).issue?.number).toBe(5);
-    expect((await resolveVendorIssue(f.store, { ...f.run, id: 'next-week' }, { ...finding, title: 'New wording' }, f.execute)).issue?.number).toBe(5);
+    const nextWeek = { ...f.run, id: 'next-week' };
+    const titleTwin: typeof f.execute = async (program, args, opts) => args[1]?.includes('/issues?state=all')
+        ? JSON.stringify([[f.state.issue, { ...f.state.issue, number: 6, body: 'Different profile', title: 'New wording' }]])
+        : f.execute(program, args, opts);
+    expect((await resolveVendorIssue(f.store, nextWeek, { ...finding, title: 'New wording' }, titleTwin)).issue?.number).toBe(5);
     f.state.issue.state = 'closed';
     expect((await resolve()).detail).toContain('closed');
     f.state.issue.body = 'This ticket now covers another change.';

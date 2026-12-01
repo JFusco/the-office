@@ -7,6 +7,7 @@ import type { Store } from '../store/store';
 import type { MaintenanceRun } from '../../src/shared';
 import type { FeatureManifestItem, FeatureOperation } from '../../src/contracts/features';
 import type { PublicationReceipt } from '../features/publication';
+import { maintenanceIntakeOwner } from './intake-owner';
 import { vendorIssueDraft, type VendorFinding } from './vendor-finding';
 
 interface Issue { number: number; node_id: string; html_url: string; state: string; title: string; body: string | null; pull_request?: unknown }
@@ -25,7 +26,7 @@ export async function resolveVendorIssue(store: Store, run: MaintenanceRun, find
     const evidence = (issue: Issue) => (issue.body || '').replace(/^> ?/gm, '').replace(/\s+/g, ' ');
     const contains = (issue: Issue, values: string[]) => values.every(value => evidence(issue).includes(value.replace(/\s+/g, ' ')));
     const matches = (issues: Issue[]) => issues.filter(issue => issue.number === known || issue.number === finding.issue ||
-        issue.body?.split(/\r?\n/).includes(marker) || issue.title === finding.title ||
+        issue.body?.split(/\r?\n/).includes(marker) ||
         contains(issue, [finding.sourceId, finding.passage, finding.profile]));
     const found = matches(await publisher.allIssues());
     const url = (number: number) => `https://github.com/${store.project.repository}/issues/${number}`;
@@ -51,6 +52,9 @@ export async function resolveVendorIssue(store: Store, run: MaintenanceRun, find
             if (run.status !== 'working' || store.state.paused) throw new Error('CMS handoff is no longer active');
         },
         claim: () => {
+            // A legacy writer may already have filed this finding without recording its issue number.
+            const owner = maintenanceIntakeOwner(store, 'GH-0', run.id);
+            if (owner) return 'Maintenance run ' + owner + ' still has an unidentified issue';
             run.issueHandoff!.pending = 0;
             store.save();
             return undefined;
