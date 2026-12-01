@@ -62,8 +62,16 @@ test('repository lint rejection admits only the reserved ID after a head change 
 test.each<[string, (f: ReturnType<typeof movedHead>) => void]>([
     ['untyped', f => { delete f.lead.findings[1].advisory; }],
     ['explicit false', f => { f.companion.advisory = false; }],
+    ['blank ID', f => { f.companion.id = ' '; }],
+    ['review closed then open', f => { f.job.steps[0].result.findings.unshift({ ...note, status: 'verified' }); }],
+    ['review open then closed', f => { f.job.steps[0].result.findings.push({ ...note, status: 'verified' }); }],
+    ['duplicate open QA entries', f => { f.job.steps[1].result.findings.push({ ...note }); }],
     ['QA raised it first', f => { f.job.steps.unshift(structuredClone(f.job.steps[1])); }],
     ['refused QA', f => { f.job.steps[1].stage = 'refused-qa-result'; }],
+    ['QA gate refused the original validation', f => {
+        f.job.qaGateRefusal = { step: 1, inputSha256: deliveryInputSha256(f.store, f.job.key), at: f.store.clock.now().toISOString() };
+        f.job.steps.splice(2, 0, structuredClone(f.job.steps[1]));
+    }],
     ['QA on another head', f => { f.job.steps[1].result.commit = f.job.head; }],
     ['failed validation', f => { f.job.steps[1].result.outcome = 'failed'; }],
     ['closed before QA', f => { f.job.steps.splice(1, 0, { stage: 'update-base', result: result('update-base', { findings: [{ ...note, status: 'fixed' }] }) }); }],
@@ -74,6 +82,14 @@ test.each<[string, (f: ReturnType<typeof movedHead>) => void]>([
     expect(await f.evaluate()).toMatchObject({ route: 'human-edit', why: 'other-findings', others: [f.companion] });
     expect(f.lints()).toBe(0);
     expect(f.job.prMetadataRepair).toBeUndefined();
+});
+
+test('duplicate entries for an unrelated ID leave the review note eligible', async () => {
+    const f = movedHead();
+    for (const step of f.job.steps.slice(0, 2))
+        step.result.findings.push({ ...note, id: 'other', status: 'verified' }, { ...note, id: 'other' });
+    expect(await f.evaluate()).toEqual({ route: 'takeover' });
+    expect(f.lints()).toBe(1);
 });
 
 test('a typed companion grants neither stale-description proof nor authority from Office issue-link checks', async () => {

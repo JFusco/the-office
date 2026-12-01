@@ -35,15 +35,27 @@ test.each([
     }
 });
 
-test('pre-release-wait results and version 1 QA reports retain the native finding keys', () => {
+test('pre-release-wait results retain the native finding keys', () => {
     const { resolution: _resolution, ...legacy } = { ...base, findings: [note] };
-    const qa = {
+    for (const saved of [legacy, { ...legacy, resolution: { kind: 'provider-wait', findingIds: ['note'], evidenceIds: ['check'] } }])
+        expect(ResultSchema.parse(saved)).toStrictEqual(saved);
+});
+
+test('typed findings require a version 2 QA report while historical findings accept either version', () => {
+    const oldReport = {
         version: 1, stage: 'github-validate', ticket: 'GH-5', commit: base.commit, validation: 'independent-checks',
         setup: { status: 'ready', summary: 'Ready', owner: 'QA', nextAction: 'Run checks', url: '', actor: '', resources: [] },
         cases: [{ id: 'A', check: 'Check schema', kind: 'acceptance', status: 'passed', expected: 'Equal', observed: 'Equal', evidenceIds: [] }],
         nextOwner: 'Lead', nextAction: 'Review result',
     };
-    for (const saved of [legacy, { ...legacy, resolution: { kind: 'provider-wait', findingIds: ['note'], evidenceIds: ['check'] } },
-        { ...legacy, resolution: null, qa }, { ...legacy, resolution: null, qa, knowledgeCitations }])
-        expect(ResultSchema.parse(saved)).toStrictEqual(saved);
+    const currentReport = { ...oldReport, version: 2, cases: oldReport.cases.map(item => ({ ...item, criterionId: null })) };
+    for (const fields of [{}, { knowledgeCitations }]) {
+        for (const qa of [oldReport, currentReport]) {
+            const saved = { ...base, ...fields, findings: [note], qa };
+            expect(ResultSchema.parse(saved)).toStrictEqual(saved);
+        }
+        const typed = { ...base, ...fields, findings: [{ ...note, advisory: true }], qa: currentReport };
+        expect(ResultSchema.parse(typed)).toStrictEqual(typed);
+        expect(ResultSchema.safeParse({ ...typed, qa: oldReport }).success).toBe(false);
+    }
 });

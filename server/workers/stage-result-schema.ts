@@ -51,8 +51,9 @@ export type ReleaseMarkerCorrectionResult = z.infer<typeof ReleaseMarkerCorrecti
 const SavedResult = ReleaseWaitResult.extend({
     findings: z.union([CurrentResultSchema.shape.findings, HistoricalFinding.array()]),
 });
-const SavedQAResult = SavedResult.extend({ qa: OfficeQAReportSchema.nullable() });
+const HistoricalQAResult = ReleaseWaitResult.extend({ qa: OfficeQAReportSchema.nullable() });
 export const ResultSchema = z.union([
-    SavedQAResult.extend(citationFields), SavedResult.extend(citationFields), SavedQAResult, SavedResult,
+    KnowledgeQAResultSchema, OfficeQAResultSchema, HistoricalQAResult.extend(citationFields), HistoricalQAResult,
+    SavedResult.extend(citationFields), SavedResult,
     FreshResultSchema, LegacyResultSchema, SavedResult.extend(correctionFields),
 ]);
