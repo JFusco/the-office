@@ -1,3 +1,4 @@
+import { MergeNoticeEvidence } from '../conversations/merge-notice-evidence';
 import { PollTimings } from '../scheduling/poll-timings';
 import { spawnCommand } from '../workers/spawn-command';
 import { bindGitHubRunner, type Runner } from './call-scope';
@@ -13,6 +14,7 @@ import { serviceAppPrincipals, type AppPrincipals } from './identity/app-readine
  */
 export class GitHubCalls {
     private readonly timingByProject = new Map<string, PollTimings>();
+    private readonly noticeByProject = new Map<string, MergeNoticeEvidence>();
     readonly ledger: CallLedger;
     readonly quota: RateLimitSamples;
     readonly governor: QuotaGovernor;
@@ -30,11 +32,23 @@ export class GitHubCalls {
         this.timingByProject.set(project, timings);
         return timings;
     }
+    registerMergeNoticeEvidence(project: string, now: () => number) {
+        const evidence = new MergeNoticeEvidence(now);
+        this.noticeByProject.set(project, evidence);
+        return evidence;
+    }
     /** Service work (an HTTP request, the timers) with this runner bound for `command('gh', …)`. */
     bind<T>(work: () => T): T { return bindGitHubRunner(this.run, work); }
     /**
      * The `github` block of /api/health. Reads memory only: it never calls a provider. Existing totals and the
      * operator's quota fields are unchanged; `principals` and `app` add the App detail, apart from the operator's login.
      */
-    report() { return { serviceInstanceId: this.serviceInstanceId, ...this.ledger.report(), pollTimings: Array.from(this.timingByProject, ([project, timings]) => ({ project, ...timings.report() })), quota: this.quota.report(), app: this.app.readiness() }; }
+    report() {
+        return {
+            serviceInstanceId: this.serviceInstanceId, ...this.ledger.report(),
+            pollTimings: Array.from(this.timingByProject, ([project, timings]) => ({ project, ...timings.report() })),
+            mergeNoticeEvidence: Array.from(this.noticeByProject, ([project, evidence]) => ({ project, ...evidence.report() })),
+            quota: this.quota.report(), app: this.app.readiness(),
+        };
+    }
 }

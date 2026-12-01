@@ -26,8 +26,13 @@ jobs:
     name: verification scope
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     outputs:
       code: ${{ steps.changes.outputs.code }}
+      reused: ${{ steps.evidence.outputs.reused }}
     steps:
       # Pull requests test the merge result (the default ref), since PRs merge automatically.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -58,11 +63,26 @@ jobs:
             esac
           done < "$RUNNER_TEMP/quality-paths"
           echo "code=$code" >> "$GITHUB_OUTPUT"
+      - name: Check for matching full verification
+        id: evidence
+        if: steps.changes.outputs.code == 'true' && github.event_name != 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          selector=scripts/ci/reuse-quality.mjs
+          if [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] &&
+             [[ "$(git ls-tree "$BASE_SHA" -- "$selector" | cut -d' ' -f1)" == 100644 ]] &&
+             git diff --quiet "$BASE_SHA" HEAD -- "$selector" .github/workflows/quality.yml; then
+            node "$selector" || echo 'reused=false' >> "$GITHUB_OUTPUT"
+          else
+            echo "Full CI selected for a new or changed verification definition."
+          fi
 
   build:
     name: build
     needs: scope
-    if: needs.scope.outputs.code == 'true'
+    if: needs.scope.outputs.code == 'true' && needs.scope.outputs.reused != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -90,12 +110,13 @@ jobs:
       - &install
         name: Install frozen dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
-      - run: pnpm build
+      - name: Run pnpm build${{ github.event_name == 'pull_request' && format(' for PR {0} at {1}', github.event.pull_request.number, github.sha) || '' }}
+        run: pnpm build
 
   unit-tests:
     name: unit tests (macOS)
     needs: scope
-    if: needs.scope.outputs.code == 'true'
+    if: needs.scope.outputs.code == 'true' && needs.scope.outputs.reused != 'true'
     # The unit suite exercises macOS service and Keychain behavior.
     runs-on: macos-15
     timeout-minutes: 30
@@ -109,7 +130,8 @@ jobs:
       # The startup test serves the production HTML from dist/.
       - name: Build the startup test UI
         run: pnpm exec vite build
-      - run: pnpm test
+      - name: Run pnpm test${{ github.event_name == 'pull_request' && format(' for PR {0} at {1}', github.event.pull_request.number, github.sha) || '' }}
+        run: pnpm test
 
   quality:
     name: quality
@@ -122,12 +144,13 @@ jobs:
         env:
           SCOPE_RESULT: ${{ needs.scope.result }}
           CODE_CHANGED: ${{ needs.scope.outputs.code }}
+          REUSED: ${{ needs.scope.outputs.reused }}
           BUILD_RESULT: ${{ needs.build.result }}
           TEST_RESULT: ${{ needs.unit-tests.result }}
         run: |
           if [ "$SCOPE_RESULT" = 'success' ]; then
-            case "$CODE_CHANGED:$BUILD_RESULT:$TEST_RESULT" in
-              true:success:success|false:skipped:skipped) exit 0 ;;
+            case "$CODE_CHANGED:$REUSED:$BUILD_RESULT:$TEST_RESULT" in
+              true:true:skipped:skipped|true:*:success:success|false:*:skipped:skipped) exit 0 ;;
             esac
           fi
           echo "Quality incomplete: scope=$SCOPE_RESULT code=$CODE_CHANGED build=$BUILD_RESULT tests=$TEST_RESULT"

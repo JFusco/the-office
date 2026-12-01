@@ -83,7 +83,7 @@ test('Harper works on CEC too: office proposals, AGENTS.md filing and the weekly
   // CEC is not a GitHub project: the suggestion can be declined but not filed.
   await page.getByRole('button',{name:/^Back to /}).click();
   await page.getByRole('button',{name:/^Suggested changes/}).click();
-  await expect(drawer.getByRole('button', { name: /^File AGENTS.md issue/ })).toHaveCount(0);
+  await expect(drawer.getByRole('button', { name: /^File issue/ })).toHaveCount(0);
   await drawer.getByRole('button', { name: 'Decline AGENTS.md suggestion: Use the shared fixture data' }).click();
   await expect(drawer.getByRole('button', { name: /^Decline AGENTS.md suggestion/ })).toHaveCount(0);
   await page.getByRole('button',{name:'Back to Lessons'}).click();
@@ -114,7 +114,7 @@ test('a GitHub AGENTS.md suggestion files with one click and links the issue', a
   const drawer = page.getByRole('complementary', { name: 'Knowledge engineer' });
   await page.getByRole('button',{name:/^Lessons/}).click();
   await page.getByRole('button',{name:/^Suggested changes/}).click();
-  await drawer.getByRole('button', { name: 'File AGENTS.md issue: Regenerate the catalog before committing' }).click();
+  await drawer.getByRole('button', { name: 'File issue: Regenerate the catalog before committing' }).click();
   await expect(drawer.getByRole('link', { name: /Issue filed/ })).toHaveAttribute('href', 'https://github.com/JFusco/brain/issues/999');
   await page.getByRole('button',{name:'Back to Lessons',exact:true}).click();
   await expect(drawer.getByRole('button',{name:'Suggested changes 0 to review',exact:true})).toBeVisible();
@@ -158,4 +158,143 @@ test('Harper shows active guidance, original failure history, uncertain publicat
   await expect(drawer.getByText('The original create must not be resent')).toBeVisible();
   await drawer.getByText('Original history (1)').click();
   await expect(drawer.getByText('Original failure: response lost')).toBeVisible();
+});
+
+test('filing a lesson shows submission, durable progress, and the confirmed issue link', async ({ page, request }) => {
+  const project = 'brain';
+  const original = await (await request.get('/api/office?project=brain')).json();
+  const suggestion = { ...lesson('file-feedback', 'Check the release notes'), repositoryInstruction: { status: 'proposed' } };
+  const publish = (status?: 'working' | 'completed' | 'blocked', id = 'file-request') => request.post('/__fixture/snapshot?project=brain', { data: {
+    agents: [...original.agents.filter((agent: { id: string }) => agent.id !== 'knowledge'),
+      { id: 'knowledge', name: 'Harper', title: 'Knowledge engineer', activity: 'idle', task: 'Ready', ticket: '', sessionId: '', lastSeen: at }],
+    knowledge: { enabled: true, consumed: [], pending: [], retrospectives: [], lessons: [
+      status === 'completed' ? { ...suggestion, repositoryInstruction: { status: 'filed', issueUrl: 'https://github.com/JFusco/brain/issues/999' } } : suggestion,
+    ] },
+    coordination: { ...original.coordination, requests: status ? [
+      { id, action: 'file-lesson-issue', key: '', head: suggestion.id, requestedAt: at, status, detail: 'GitHub could not be reached. Try again.', lane: 'operations' },
+    ] : [] },
+  } });
+  expect((await publish()).ok()).toBe(true);
+  let release!: () => void;
+  const holding = new Promise<void>(resolve => { release = resolve; });
+  let writes = 0;
+  await page.route('**/api/commands?project=brain', async route => {
+    const id = ++writes === 1 ? 'file-request' : 'file-retry';
+    await holding;
+    await route.fulfill({ status: 202, json: { accepted: true, id } });
+  });
+  await page.goto('/');
+  await page.getByLabel('Office project').selectOption(project);
+  const openSuggestions = async () => {
+    await page.getByRole('button', { name: /^Visit Harper,/ }).click();
+    await page.getByRole('button', { name: /^Lessons/ }).click();
+    await page.getByRole('button', { name: /^Suggested changes/ }).click();
+  };
+  await openSuggestions();
+  const shown = page.locator('[data-inspector-scroll]');
+  await shown.getByRole('button', { name: 'File issue: Check the release notes' }).press('Enter');
+  const submitting = shown.getByRole('button', { name: 'Submitting issue…: Check the release notes' });
+  await expect(submitting).toHaveAttribute('aria-busy', 'true');
+  await expect(submitting.locator('[data-office-loader]')).toBeVisible();
+  await submitting.press('Enter');
+  await expect(shown.getByRole('button', { name: /^Decline AGENTS.md suggestion/ })).toBeDisabled();
+  release();
+  await expect(shown.getByRole('button', { name: 'Queued to file issue…: Check the release notes' })).toBeDisabled();
+  expect(writes).toBe(1);
+  await page.keyboard.press('Escape');
+  await openSuggestions();
+  await expect(shown.getByRole('button', { name: 'Queued to file issue…: Check the release notes' })).toBeDisabled();
+  const decline = shown.getByRole('button', { name: /^Decline AGENTS.md suggestion/ });
+  await expect(decline).toBeDisabled();
+  expect((await publish('blocked')).ok()).toBe(true);
+  await expect(shown.getByRole('alert')).toContainText('GitHub could not be reached.');
+  const file = shown.getByRole('button', { name: 'File issue: Check the release notes' });
+  await expect(file).toBeEnabled();
+  await expect(decline).toBeEnabled();
+  await file.press('Enter');
+  await expect(shown.getByRole('button', { name: 'Queued to file issue…: Check the release notes' })).toBeDisabled();
+  await expect(shown.getByRole('alert')).toHaveCount(0);
+  expect(writes).toBe(2);
+  expect((await publish('working', 'file-retry')).ok()).toBe(true);
+  const working = shown.getByRole('button', { name: 'Filing issue…: Check the release notes' });
+  await expect(working).toBeDisabled();
+  await expect(shown.getByRole('link', { name: /Issue filed/ })).toHaveCount(0);
+
+  await page.keyboard.press('Escape');
+  await openSuggestions();
+  await expect(working).toBeDisabled();
+  await working.focus();
+  expect((await publish('completed', 'file-retry')).ok()).toBe(true);
+  const link = shown.getByRole('link', { name: /Issue filed/ });
+  await expect(link).toHaveAttribute('href', 'https://github.com/JFusco/brain/issues/999');
+  await expect(link).toBeFocused();
+  await expect(shown.getByRole('status').filter({ hasText: 'Issue filed.' })).toBeAttached();
+});
+
+test('accepting a shared lesson shows progress, a failed attempt, and a verified confirmation', async ({ page, request }) => {
+  const snapshot = await (await request.get('/api/office')).json();
+  const proposal = { id: 'accept-feedback', projectId: 'cec', rollupId: 'r1', kind: 'process', statement: 'Check the approved examples', detail: '', stages: ['implement'], status: 'proposed', createdAt: at };
+  const second = { ...proposal, id: 'accept-other', statement: 'Follow the current checklist' };
+  const third = { ...proposal, id: 'accept-later', statement: 'Check the next handoff' };
+  const publish = (state: 'pending' | 'accepted' | 'declined') => request.post('/__fixture/snapshot?project=cec', { data: {
+    agents: [...snapshot.agents.filter((agent: { id: string }) => agent.id !== 'knowledge'),
+      { id: 'knowledge', name: 'Harper', title: 'Knowledge engineer', activity: 'idle', task: 'Ready', ticket: '', sessionId: '', lastSeen: at }],
+    knowledge: { enabled: true, consumed: [], pending: [], retrospectives: [], lessons: [] },
+    officeKnowledge: state === 'pending'
+      ? { proposals: [proposal, second, third], lessons: [] }
+      : { proposals: [{ ...proposal, status: 'accepted' }, { ...second, status: state === 'declined' ? 'declined' : 'proposed' }, third],
+          lessons: [{ ...lesson(proposal.id, proposal.statement), scope: 'office', tier: 'guidance', revision: 1, paths: [] }] },
+  } });
+  expect((await publish('pending')).ok()).toBe(true);
+  let release!: () => void;
+  const holding = new Promise<void>(resolve => { release = resolve; });
+  let releaseLast!: () => void;
+  const holdingLast = new Promise<void>(resolve => { releaseLast = resolve; });
+  let writes = 0;
+  await page.route('**/api/commands', async route => {
+    expect(route.request().postDataJSON().action).toBe('accept-office-lesson');
+    if (++writes === 1) {
+      await holding;
+      await route.fulfill({ status: 409, json: { error: 'The Office could not record this decision. Try again.' } });
+    } else {
+      if (writes === 3) await holdingLast;
+      await route.fulfill({ status: 202, json: { accepted: true } });
+    }
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: /^Visit Harper,/ }).click();
+  await page.getByRole('button', { name: /^Lessons/ }).click();
+  await page.getByRole('button', { name: /^Shared lessons/ }).click();
+  const shown = page.locator('[data-inspector-scroll]');
+  const accept = shown.getByRole('button', { name: 'Accept office-wide lesson: Check the approved examples' });
+  const acceptOther = shown.getByRole('button', { name: 'Accept office-wide lesson: Follow the current checklist' });
+  await accept.click();
+  const accepting = shown.getByRole('button', { name: 'Accepting lesson…: Check the approved examples' });
+  await expect(accepting.locator('[data-office-loader]')).toBeVisible();
+  await expect(accepting).toBeDisabled();
+  await expect(acceptOther).toBeDisabled();
+  release();
+  await expect(shown.getByRole('alert')).toContainText('Try again.');
+  await expect(accept).toBeEnabled();
+  await expect(acceptOther).toBeEnabled();
+  await accept.click();
+  await expect(shown.getByRole('button', { name: 'Updating shared lessons…: Check the approved examples' })).toBeDisabled();
+  await expect(acceptOther).toBeDisabled();
+  await expect(shown.getByText('Shared lesson accepted and available to every project.')).toHaveCount(0);
+  expect((await publish('accepted')).ok()).toBe(true);
+  await expect(shown.getByText('Shared lesson accepted and available to every project.')).toBeVisible();
+  await expect(shown.getByRole('button', { name: 'Retire office-wide lesson: Check the approved examples' })).toBeVisible();
+  expect(writes).toBe(2);
+
+  await expect(acceptOther).toBeEnabled();
+  await acceptOther.click();
+  await expect(shown.getByRole('button', { name: 'Accepting lesson…: Follow the current checklist' })).toBeDisabled();
+  await expect(shown.getByText('Shared lesson accepted and available to every project.')).toHaveCount(0);
+  expect((await publish('declined')).ok()).toBe(true);
+  await expect(shown.getByText('This shared lesson was already declined.')).toBeVisible();
+  const acceptLater = shown.getByRole('button', { name: 'Accept office-wide lesson: Check the next handoff' });
+  await expect(acceptLater).toBeDisabled();
+  releaseLast();
+  await expect(acceptLater).toBeEnabled();
+  expect(writes).toBe(3);
 });

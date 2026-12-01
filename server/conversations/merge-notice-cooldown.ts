@@ -17,11 +17,12 @@ export function coolingDown(store: Store, pr: number, policy: string, issueKey?:
 }
 
 /** Start the wait for this PR, and drop waits that have run out. */
-export function coolDown(store: Store, pr: number, policy: string, issueKey?: string): void {
+export function coolDown(store: Store, pr: number, policy: string, issueKey?: string): number {
     const now = store.clock.now().getTime(), project = waits.get(store) ?? new Map<string, { until: number; policy: string }>();
     for (const [key, wait] of project) if (wait.until <= now) project.delete(key);
     project.set(waitKey(pr, issueKey), { until: now + MERGE_NOTICE_RECHECK_MS, policy });
     waits.set(store, project);
+    return now + MERGE_NOTICE_RECHECK_MS;
 }
 
 /** The PR was seen open again (reopened): its next close or merge is read at once. */

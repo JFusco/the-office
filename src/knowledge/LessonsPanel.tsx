@@ -1,12 +1,13 @@
 import { DrawerTopic } from '../office/drawer/DrawerTopic';
 import { subjectLabel, withoutIdentifiers } from '../office/without-identifiers';
 import { LessonCard, LessonShape } from './LessonCard';
+import { LessonReviewActions } from './LessonReviewActions';
+import { useLessonReviewState } from './LessonReviewState';
 import { BlockerFollowups } from './BlockerFollowups';
 import { LearningCoverage } from './LearningCoverage';
 import { useId, useState } from 'react';
 import type { OfficeSnapshot } from '../shared';
-import { ExternalLink } from '../ui/icons';
-import { Button, Card, CheckField, Count, Section, SectionTitle, Tag, TextLink, cx, eyebrow, interactive, mutedCopy } from '../ui';
+import { Button, Card, CheckField, Count, Section, SectionTitle, Tag, cx, eyebrow, interactive, mutedCopy } from '../ui';
 import { SaveFeedback } from '../office/SaveFeedback';
 import { useProjectSetting } from '../office/settings/useProjectSetting';
 import { lessonsView, ROLLUP_ROWS, TRIGGER_LABEL } from './lessons-view';
@@ -22,6 +23,17 @@ export function LessonsPanel({ snapshot, refresh, titled = true }: { snapshot: O
   const [draft, setDraft] = useState<boolean | null>(null), enabled = draft ?? view.enabled, headingId = useId();
   const { save, pending, message, error, disabled } = useProjectSetting({ projectId: snapshot.project?.id || '', demo: snapshot.mode === 'demo' || !snapshot.knowledge, refresh, success: 'Saved.' });
   const [feedbackPage, setFeedbackPage] = useState('');
+  const projectId = snapshot.project?.id || '';
+  const reviews = useLessonReviewState();
+  const attemptedProposal = reviews.attemptedAcceptance(projectId);
+  const accepted = view.officeLessons.some(lesson => lesson.id === attemptedProposal);
+  const decision = (snapshot.officeKnowledge?.proposals || snapshot.knowledge?.officeProposals)?.find(proposal => proposal.id === attemptedProposal);
+  const acceptanceFeedback = accepted ? 'Shared lesson accepted and available to every project.'
+    : decision?.status === 'declined' ? 'This shared lesson was already declined.'
+    : decision?.status === 'accepted' ? 'The accepted lesson is no longer active.' : '';
+  const acceptance = attemptedProposal ? reviews.submission(projectId, 'accept-office-lesson', attemptedProposal) : undefined;
+  // A second acceptance cannot replace the feedback for a decision that is still being recorded.
+  const acceptancePending = acceptance?.phase === 'submitting' || (acceptance?.phase === 'accepted' && !acceptanceFeedback);
   const feedback = (page: string) => feedbackPage === page && <SaveFeedback message={message} error={error} pending={pending}/>;
   const act = (button: HTMLButtonElement, page: string, action: string, lessonId: string) => {
     setFeedbackPage(page);
@@ -53,18 +65,33 @@ export function LessonsPanel({ snapshot, refresh, titled = true }: { snapshot: O
       detail={view.projectSuggestionsToReview ? <Tag tone="waiting">{view.projectSuggestionsToReview} to review</Tag> : '0 to review'}><Section data-lessons-agents>
       <SectionTitle tabIndex={-1} className="mb-2">Durable improvement suggestions <Count>{view.projectSuggestionsToReview}</Count></SectionTitle>
       <p className={cx(mutedCopy, 'mb-2')}>Suggestions for {project}. Review the appropriate destination: concise repository guidance, documentation, a regression test or an existing harness operation. Filing opens a normal GitHub issue, so the change goes through ordinary delivery and review.</p>
-      {view.agentsSuggestions.map(lesson => <LessonCard key={lesson.id} lesson={lesson}
-        actions={lesson.repositoryInstruction?.status === 'proposed' ? <>{github ? <Button variant="primary" disabled={disabled} onClick={event => act(event.currentTarget, 'Suggested changes', 'file-lesson-issue', lesson.id)} aria-label={`File AGENTS.md issue: ${lesson.statement}`}>File issue</Button> : null}<Button disabled={disabled} onClick={event => act(event.currentTarget, 'Suggested changes', 'decline-lesson-issue', lesson.id)} aria-label={`Decline AGENTS.md suggestion: ${lesson.statement}`}>Decline</Button></> : undefined}
-        footer={lesson.repositoryInstruction?.status === 'filed' && lesson.repositoryInstruction.issueUrl ? <TextLink href={lesson.repositoryInstruction.issueUrl} target="_blank" rel="noreferrer">Issue filed<ExternalLink size={11} /></TextLink> : !github ? 'Add it to the repository instructions yourself; issues are filed for GitHub projects only.' : undefined} />)}
+      {view.agentsSuggestions.map(lesson => {
+        const instruction = lesson.repositoryInstruction;
+        const proposed = instruction?.status === 'proposed';
+        const issueUrl = instruction?.status === 'filed' ? instruction.issueUrl : undefined;
+        return <LessonCard key={lesson.id} lesson={lesson}
+          actions={issueUrl || github && proposed
+            ? <LessonReviewActions action="file-lesson-issue" lessonId={lesson.id} statement={lesson.statement} projectId={projectId}
+                requests={snapshot.coordination?.requests} disabled={disabled} issueUrl={issueUrl} refresh={refresh}
+                onDecline={button => act(button, 'Suggested changes', 'decline-lesson-issue', lesson.id)} />
+            : proposed ? <Button disabled={disabled} onClick={event => act(event.currentTarget, 'Suggested changes', 'decline-lesson-issue', lesson.id)}
+                aria-label={`Decline AGENTS.md suggestion: ${lesson.statement}`}>Decline</Button> : undefined}
+          footer={!github && !issueUrl ? 'Add it to the repository instructions yourself; issues are filed for GitHub projects only.' : undefined} />;
+      })}
     {feedback('Suggested changes')}</Section></DrawerTopic>
     <DrawerTopic title="Shared lessons" detail={view.officeProposals.length ? <Tag tone="waiting">{view.officeProposals.length} to review for promotion</Tag> : view.officeLessons.length}><Section data-lessons-office>
       <SectionTitle tabIndex={-1} className="mb-2">Office-wide lessons <Count>{view.officeLessons.length}</Count></SectionTitle>
       <p className={cx(mutedCopy, 'mb-2')}>Accepted lessons are shared by every project. Promotion proposals shown here come from {project}. {harper} proposes one when a project learns a lesson another project already holds, or from the weekly roll-up; nothing becomes office-wide until you accept it.</p>
+      <p role="status" className={cx(mutedCopy, acceptanceFeedback ? 'mb-control-gap' : 'sr-only')}>{acceptanceFeedback}</p>
       {view.officeProposals.map(proposal => <Card as="article" key={proposal.id}>
         <div className="flex flex-wrap items-center gap-1.5"><Tag>proposed</Tag><Tag>{proposal.kind}</Tag><span className={cx(eyebrow, 'text-9')}>from {proposal.projectId}</span></div>
         <LessonShape lesson={proposal} />
         {proposal.detail ? <p className={mutedCopy}>{proposal.detail}</p> : null}
-        <div className="flex flex-wrap gap-2"><Button variant="primary" disabled={disabled} onClick={event => act(event.currentTarget, 'Shared lessons', 'accept-office-lesson', proposal.id)} aria-label={`Accept office-wide lesson: ${proposal.statement}`}>Accept</Button><Button disabled={disabled} onClick={event => act(event.currentTarget, 'Shared lessons', 'decline-office-lesson', proposal.id)} aria-label={`Decline office-wide lesson: ${proposal.statement}`}>Decline</Button></div>
+        <div className="flex flex-wrap gap-control-gap">
+          <LessonReviewActions action="accept-office-lesson" lessonId={proposal.id} statement={proposal.statement} projectId={projectId}
+            disabled={disabled || (acceptancePending && proposal.id !== attemptedProposal)} refresh={refresh}
+            onDecline={button => act(button, 'Shared lessons', 'decline-office-lesson', proposal.id)} />
+        </div>
       </Card>)}
       {view.officeLessons.map(lesson => <LessonCard key={lesson.id} lesson={lesson} actions={<Button disabled={disabled} onClick={event => act(event.currentTarget, 'Shared lessons', 'retire-office-lesson', lesson.id)} aria-label={`Retire office-wide lesson: ${lesson.statement}`}>Retire</Button>} />)}
       {!view.officeProposals.length && !view.officeLessons.length ? <p className={mutedCopy}>None yet.</p> : null}

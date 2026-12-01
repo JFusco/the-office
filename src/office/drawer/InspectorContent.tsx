@@ -168,15 +168,8 @@ function SelectedTicket({ selection, snapshot, reduced, act, onSelect, pmName }:
 
   if (!ticket && !queue) return <p className={mutedCopy}>This ticket is no longer in the queue.</p>;
 
-  return (
-    <div className={github ? 'flex min-w-0 flex-col gap-4' : undefined} data-github-ticket={github || undefined}>
-      <TicketHeading ticket={key} url={ticket?.url || queue?.issue?.url || ''}
-        label={ticket && !github ? 'View in Jira' : ticket || queue?.issue ? 'View GitHub issue' : ''} />
-      <PanelTitle className={github ? 'max-w-full break-words' : 'mt-3 mb-4'}>{ticket?.summary || queue?.title}</PanelTitle>
-      <TicketTimeline ticket={ticket || { key }} snapshot={snapshot} job={job} reduced={reduced} />
-      {ticket
-        ? <TicketDetail ticket={ticket} snapshot={snapshot} job={job} act={act} onOpen={id => onSelect({ kind: 'ticket', id })} />
-        : <QueueTicketDetail job={job} />}
+  const topics = (
+    <>
       {github && job && <GitHubJobTopics job={job} />}
       {(ticket || !!artifacts?.size) && (
         <DrawerTopic initial={initialEvidence.current} onOpen={() => { initialEvidence.current = false; }} title="Evidence"
@@ -190,6 +183,19 @@ function SelectedTicket({ selection, snapshot, reduced, act, onSelect, pmName }:
         onOpen={() => onSelect({ kind: 'features', id: existingFeature.id })} />}
       {(ticket || job) && <DrawerRow title={`Discuss ${key} with ${pmName}`}
         onOpen={() => onSelect({ kind: 'chat', ticket: key })} />}
+    </>
+  );
+
+  return (
+    <div className={github ? 'flex min-w-0 flex-col gap-4' : undefined} data-github-ticket={github || undefined}>
+      <TicketHeading ticket={key} url={ticket?.url || queue?.issue?.url || ''}
+        label={ticket && !github ? 'View in Jira' : ticket || queue?.issue ? 'View GitHub issue' : ''} />
+      <PanelTitle className={github ? 'max-w-full break-words' : 'mt-3 mb-4'}>{ticket?.summary || queue?.title}</PanelTitle>
+      <TicketTimeline ticket={ticket || { key }} snapshot={snapshot} job={job} reduced={reduced} />
+      {ticket
+        ? <TicketDetail ticket={ticket} snapshot={snapshot} job={job} act={act} onOpen={id => onSelect({ kind: 'ticket', id })} />
+        : <QueueTicketDetail job={job} />}
+      {github ? <nav aria-label="Ticket topics" className="empty:hidden">{topics}</nav> : topics}
     </div>
   );
 }
