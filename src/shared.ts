@@ -91,6 +91,13 @@ export interface ReadRetry {
     /** Delivery jobs only: a planned retry the harness took back, why, and the stop it was for; that stop is a person's. */
     withdrawn?: { at: string; reason: string; stop: string };
 }
+export interface BasePreflightRead {
+    /** Original delivery claim and digest of its job, candidate and admitted owners. */
+    claim: string;
+    identity: string;
+    kind: 'issue' | 'pr' | 'board';
+    item?: string;
+}
 /** What one planned delivery retry is bound to: the job, its stop, its work and why it was admitted. */
 export interface DeliveryRetryBinding {
     job: string;
@@ -101,8 +108,9 @@ export interface DeliveryRetryBinding {
     pr: number;
     branch: string;
     worktree: string;
-    /** `read`: a review stage; `draft`: an ordinary draft publication; `board`: a draft whose saved card moves are only read back. */
-    mode: 'read' | 'draft' | 'board';
+    /** `read`: a review stage; `draft`: an ordinary draft publication; `board`: a draft whose saved card moves are only read back. A base preflight revalidates an owned PR before ordinary admission. */
+    mode: 'read' | 'draft' | 'board' | 'base-preflight';
+    preflight?: BasePreflightRead;
     reason: string;
     /** Board recovery only: the saved card moves it reads back, by identity. */
     updates?: { item: string; field: string; option: string; at: string }[];

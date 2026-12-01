@@ -935,6 +935,14 @@ IT's pass and the `reconcile-read-retries` command alike).
   saved move is verified), and after the cards are
   verified it only reads the branch, PR, link and both cards back and adopts them; anything else goes to
   Joe with zero pushes, creates, edits or card moves. No limit is based on a saved draft's age.
+- **Published base updates.** A hands-off `update-base` claim can retry one transient issue, PR or board
+  read after 30 seconds. The stop identifies the original worker-free claim and its candidate. Board reads
+  qualify only before the first attempted card write in that claim. Unmarked historical stops keep their
+  existing recovery route. The bound retry checks admission, holds, outstanding work and writes, then
+  reads the isolated checkout, published ref, native PR link and current issue owners. A failed board
+  preflight also reads the current cards. Success returns to ordinary stage admission under the same
+  claim. Another transient preflight failure exhausts the read allowance. Writer restart counts, salvage
+  refs and repair releases stay with the writer that earned them.
 - **Schedule.** The three short counted waits (30 s, 2 min, 5 min), then for a GitHub server error
   (500, 502, 503, 504) that keeps failing, counted waits of 15, 30 and 60 minutes; an attempt is spent
   when the job is queued, and a further failure after the last one exhausts the allowance. Intake,

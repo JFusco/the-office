@@ -1,3 +1,5 @@
+import { basePreflightBlock } from './base-preflight-admission';
+import { ATTEMPT_DELAYS_MS } from './attempt-backoff';
 import { unsettledEffects } from '../../operations/unsettled-effects';
 import type { UnsettledEffects } from '../../operations/stale-records';
 import { incompleteReadOutput, temporaryReadFailure } from '../../scheduling/temporary-read';
@@ -48,6 +50,8 @@ export function deliveryRetryDecision(store: RetryStore, job: TicketJob, now: Da
     const prior = job.retry, retry = inScope(prior, job) ? prior : undefined;
     // The same stop with its stage, head or candidate changed underneath: the planned retry is stale and the stop a
     // person's. Only a genuinely new stop at another stage or head gets a fresh allowance.
+    if (retry?.binding?.mode === 'base-preflight' && retry.exhausted && retry.latest?.at === job.stop?.at && job.stop?.kind === 'transient')
+        return { ...base, state: 'exhausted', mode: 'base-preflight', reason: 'Base-update preflight read retry exhausted' };
     const stale = prior?.binding && prior.binding.stop === base.stop ? bindingChanged(job, prior.binding) : null;
     if (stale) return { ...base, state: 'ineligible', reason: stale };
     if (prior?.withdrawn && prior.withdrawn.stop === base.stop) return { ...base, state: 'ineligible', reason: prior.withdrawn.reason };
@@ -70,11 +74,18 @@ export function deliveryRetryDecision(store: RetryStore, job: TicketJob, now: Da
         const admission = draftRetryAdmission(store as Store, job, unsettled, detail);
         if ('refused' in admission) return veto(admission.refused);
         ({ mode, diagnostic, reason, updates } = admission);
-    } else return none('Only review stages and a hands-off draft are retried here');
+    } else if (job.stage === 'update-base' && job.stop?.kind === 'transient' && job.stop.basePreflight && temporaryReadFailure(detail)) {
+        if (bound && JSON.stringify(retry!.binding!.preflight) !== JSON.stringify(job.stop.basePreflight))
+            return veto('The original base-update preflight evidence changed');
+        const refusal = basePreflightBlock(store as Store, job, job.stop.basePreflight, unsettled);
+        if (refusal) return veto(refusal);
+        if (quotaStop(detail, retry)) return veto('A provider quota refusal keeps its own deadline');
+        mode = 'base-preflight'; diagnostic = detail; reason = 'published base-update preflight read';
+    } else return none('No eligible delivery read on this stage');
     if (bound) {
         if (retry!.binding!.mode !== mode) return { ...base, state: 'ineligible', reason: `The ${retry!.binding!.mode} retry no longer matches this ${mode} stop` };
     }
-    const policy = deliveryPolicy(diagnostic, retry);
+    const policy: DeliveryPolicy = mode === 'base-preflight' ? { kind: 'counted', delays: ATTEMPT_DELAYS_MS, limit: 1 } : deliveryPolicy(diagnostic, retry);
     if (retry?.exhausted) return { ...base, state: 'exhausted', reason: 'The retry allowance for this stage and head is spent', mode, diagnostic, policy };
     if (policy.kind === 'quota') {
         const since = retry?.quota?.since ?? (Number.isFinite(Date.parse(base.stop)) ? base.stop : base.at);
