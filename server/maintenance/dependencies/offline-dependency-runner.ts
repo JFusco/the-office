@@ -3,6 +3,7 @@ import { basename, dirname, resolve } from 'node:path';
 import type { command } from '../../workers/process';
 import { canonicalDependencyJSON, dependencyHash, hashFields, sha256Pattern, supplyWait } from './dependency-policy';
 import { plainDirectory, protectedFileDigest } from './protected-files';
+import { materializerAncestors, verifyMaterializerAncestors } from './materializer-ancestors';
 
 export interface PinnedSupplyFile { path: string; sha256: string }
 export interface OfflineDependencyQualification {
@@ -22,6 +23,7 @@ export interface OfflineDependencyQualification {
     controlScope: 'default-deny-offline-no-credentials';
     /** Literal "/" names are visible to this stock install and its descendants. */
     startupDirectoryRead?: 'literal-root-names-process-tree';
+    startupAncestorMetadata?: 'literal-physical-ancestors';
 }
 
 export const pinnedSupplyFile = (file: PinnedSupplyFile, node?: PinnedSupplyFile) => {
@@ -44,6 +46,9 @@ export function checkOfflineQualification(value: OfflineDependencyQualification,
     if (value.startupDirectoryRead !== undefined && (value.startupDirectoryRead !== 'literal-root-names-process-tree' ||
         role !== 'materialize' || basename(value.node.path) !== 'node' || basename(value.pnpm.path) !== 'pnpm.mjs'))
         return supplyWait('policy', 'Root listing needs the explicitly qualified stock pnpm and Node materializer');
+    if (value.startupAncestorMetadata !== undefined && (value.startupAncestorMetadata !== 'literal-physical-ancestors' ||
+        !value.startupDirectoryRead || value.readRoots.length))
+        return supplyWait('policy', 'Stock install ancestor metadata requires individually pinned tools without tool read subtrees');
     for (const root of value.readRoots) {
         if (resolve(root) === '/') return supplyWait('policy', 'The filesystem root cannot be a dependency read subtree');
         plainDirectory(root);
@@ -76,17 +81,24 @@ export function materializeCommandRequest(qualification: OfflineDependencyQualif
         command: stockMaterializeCommand(qualification.pnpm.path, store, cache) };
 }
 
-function offlinePlan(qualification: OfflineDependencyQualification, request: OfflineDependencyCommand) {
+function offlinePlan(qualification: OfflineDependencyQualification, request: OfflineDependencyCommand, verifyPhysical = false) {
     const filePaths = [qualification.node, qualification.pnpm, ...qualification.executables, ...qualification.toolFiles].map(file => file.path);
     const listing = qualification.startupDirectoryRead;
     if (listing !== undefined && (listing !== 'literal-root-names-process-tree' || qualification.role !== 'materialize' ||
         request.read.length !== 2 || hashFields(request.command) !== hashFields(stockMaterializeCommand(qualification.pnpm.path, request.read[0], request.read[1]))))
         return supplyWait('policy', 'The startup listing requires the exact stock offline install');
+    const ancestors = qualification.startupAncestorMetadata ? materializerAncestors(
+        [...request.read, ...request.write], [...filePaths, request.config, request.globalConfig, '/dev/null']) : [];
+    if (qualification.startupAncestorMetadata && (!listing || qualification.readRoots.length ||
+        qualification.startupAncestorMetadata !== 'literal-physical-ancestors'))
+        return supplyWait('policy', 'Ancestor metadata cannot accompany read subtrees for host tools');
+    if (verifyPhysical) verifyMaterializerAncestors(ancestors);
     const profile = [
         '(version 1)', '(deny default)', '(deny network*)', '(allow process-fork)', '(allow sysctl-read)',
         `(allow process-exec ${clauses('literal', [qualification.node.path, ...qualification.executables.map(file => file.path)])})`,
         `(allow file-read* ${clauses('subpath', [...qualification.readRoots, ...request.read, ...request.write])} ${clauses('literal', [...filePaths, request.config, request.globalConfig, '/dev/null'])})`,
         ...(listing ? ['(allow file-read-data (literal "/"))'] : []),
+        ...(ancestors.length ? [`(allow file-read-metadata ${clauses('literal', ancestors)})`] : []),
         `(allow file-write* ${clauses('subpath', request.write)} (literal "/dev/null"))`,
     ].join('\n');
     const replaceEnv = {
@@ -99,7 +111,7 @@ function offlinePlan(qualification: OfflineDependencyQualification, request: Off
 }
 
 export function materializationIsolationDigest(qualification: OfflineDependencyQualification, workspace: string, session: string) {
-    return hashFields([qualification, offlinePlan(qualification, materializeCommandRequest(qualification, workspace, session))]);
+    return hashFields([qualification, offlinePlan(qualification, materializeCommandRequest(qualification, workspace, session), true)]);
 }
 
 /** File and runtime pins plus the exact shared command/profile/environment constructor, parameterized by private roots. */
@@ -120,7 +132,7 @@ export function offlineRuntimeClosureDigest(qualification: OfflineDependencyQual
 
 /** No inherited sockets/config/credentials. Use the stock sandbox profile only when the exact role is qualified. */
 export async function runOfflineDependencyCommand(execute: typeof command, qualification: OfflineDependencyQualification, request: OfflineDependencyCommand) {
-    const plan = offlinePlan(qualification, request);
+    const plan = offlinePlan(qualification, request, true);
     try {
         const output = await execute('sandbox-exec', plan.args, plan.options);
         return { outputDigest: dependencyHash(output), isolationDigest: hashFields([qualification, plan]) };

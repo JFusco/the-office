@@ -1,5 +1,6 @@
 import { hostProfileRules, type HostProfilePhase } from './host-controls';
 import { cmsTestOpenSslRules } from './cms-test-openssl';
+import { cmsTestShellSelectorRules } from './cms-test-shell-selector';
 import { basename, dirname, delimiter, resolve } from 'node:path';
 import type { spawnCommand } from '../../workers/spawn-command';
 import type { LifecycleDiagnostic } from '../../workers/lifecycle/contract';
@@ -44,6 +45,7 @@ export function verificationProfile(policy: MaintenanceVerificationPolicy,
         immutable.length ? `(deny file-write* ${filters('subpath', immutable)})` : '',
         hostProfileRules(policy, phase, executable),
         cmsTestOpenSslRules(policy, phase),
+        cmsTestShellSelectorRules(policy, phase),
         '(deny network*)',
     ].join('');
 }

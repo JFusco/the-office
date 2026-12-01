@@ -660,3 +660,15 @@ and ancestor ownership, file mode, size and digest at use and on receipt read-ba
 The test process tree can read that single file and the metadata of its ancestors.
 Qualification pairs a successful read with refusal of a protected sibling and records the
 authored test result separately from successful Node startup.
+
+The fixture's `startupAncestorMetadata` option uses individually pinned tool files with an
+empty tool-read-root list. It enumerates and verifies their physical ancestors and those
+of private stock-install inputs. It grants metadata only at those literal directories.
+The operator checks the selected profile and command before dispatch and retains their
+digests. The earlier draft with recursive OS library/share reads is retired.
+
+The authored CMS test can separately select `cmsTestShellSelector`. Its normal shell
+reads the stock macOS selector link at `/private/var/select/sh`. The verifier rechecks
+the root-owned link, its exact target, physical parents and both existing executable
+pins before granting that literal read. Qualification retains the release notification
+test's two receipt assertions, its absent publication sentinel and an inert sibling check.

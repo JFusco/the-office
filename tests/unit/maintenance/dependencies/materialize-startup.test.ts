@@ -62,6 +62,25 @@ it('requires a current role-specific receipt for Node startup, inherited listing
     }
 });
 
+it('renders the narrower stock plan with only exact tool files and verified ancestor metadata', async () => {
+    const qualification = { ...withListing(), readRoots: [], startupAncestorMetadata: 'literal-physical-ancestors' as const };
+    const policy = { ...f.runPolicy, qualification };
+    const execute = vi.fn<typeof command>().mockImplementation(async (_program, args, opts) => {
+        expect(args[1]).toContain('(allow file-read-metadata (literal "/")');
+        expect(args[1]).toContain(`(literal "${resolve(f.root, 'tools')}")`);
+        expect(args[1]).not.toContain(`(subpath "${resolve(f.root, 'tools')}")`);
+        expect(args[1]).not.toMatch(/\(subpath "\/(System\/Library|usr\/(lib|share))"\)/);
+        writeFixture(resolve(opts!.cwd!, 'node_modules/fixture/index.js'), 'installed');
+        return 'done';
+    });
+    const receipt = await materializeDependencies(execute, f.bundle, f.inputs, f.authority, policy, f.workspace, f.privateRoot);
+    verifyMaterialization(receipt, policy, f.workspace, f.privateRoot, receipt.snapshot, f.inputs, f.authority);
+    expect(() => verifyMaterialization(receipt, { ...policy, qualification: { ...qualification, startupAncestorMetadata: undefined } },
+        f.workspace, f.privateRoot, receipt.snapshot, f.inputs, f.authority)).toThrow(/install isolation/);
+    expect(() => checkOfflineQualification({ ...qualification, readRoots: ['/usr/share'] }, 'materialize',
+        f.policyDigest, f.authority.now().getTime())).toThrow(/without tool read subtrees/);
+});
+
 it('excludes root subtrees, other entrypoints and lifecycle commands', () => {
     const q = withListing(), now = f.authority.now().getTime();
     expect(() => checkOfflineQualification({ ...q, readRoots: ['/'] }, 'materialize', f.policyDigest, now)).toThrow(/subtree/);
