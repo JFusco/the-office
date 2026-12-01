@@ -663,6 +663,17 @@ The test process tree can read that single file and the metadata of its ancestor
 Qualification pairs a successful read with refusal of a protected sibling and records the
 authored test result separately from successful Node startup.
 
+The materializer can independently opt in to `startupOpenSslConfig` for its exact stock
+offline Node/pnpm installation. The pinned Node and its descendants can read the
+approved OpenSSL file. Dispatch and later read-back verify its physical identity and
+the Node/pnpm pins. The qualification receipt binds the resulting profile to a
+successful stock install, a digest read of the real file and a same-profile inert sibling
+check. For that check, read the permitted private npmrc and observe a permission
+denial on its preverified sibling. Confirm the sibling remains readable outside
+confinement before and after the check. Review the complete effective policy for any
+system directory grant and record that result separately from the observed private
+sibling denial. Earlier materializer receipts apply only to their original selection.
+
 The fixture's `startupAncestorMetadata` option uses individually pinned tool files with an
 empty tool-read-root list. It enumerates and verifies their physical ancestors and those
 of private stock-install inputs. It grants metadata only at those literal directories.

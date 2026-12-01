@@ -10,6 +10,9 @@ export const offlineDependencyControls = [
 const materializeListingControls = [
     'pinned-node-started', 'descendant-listed-root-names', 'protected-child-read-denied', 'protected-subdirectory-list-denied',
 ] as const;
+const materializeOpenSslControls = [
+    'pinned-node-config-read', 'protected-sibling-read-denied', 'stock-offline-install-completed',
+] as const;
 
 export interface OfflineDependencyControlReceipt {
     version: 1;
@@ -23,6 +26,10 @@ export interface OfflineDependencyControlReceipt {
     startupDirectoryRead?: {
         scope: 'literal-root-names-process-tree';
         observations: Record<typeof materializeListingControls[number], 'passed'>;
+    };
+    startupOpenSslConfig?: {
+        scope: 'literal-stock-config-process-tree';
+        observations: Record<typeof materializeOpenSslControls[number], 'passed'>;
     };
 }
 
@@ -40,6 +47,11 @@ export function verifyOfflineDependencyReceipt(root: string, qualification: Offl
         (!qualification.startupDirectoryRead || qualification.role !== 'materialize' ||
             materializeListingControls.some(control => listing?.observations?.[control] !== 'passed')))
         return supplyWait('policy', 'The stock install lacks controls for its exact process-tree root listing');
+    const openSsl = receipt?.startupOpenSslConfig;
+    if (qualification.startupOpenSslConfig ?
+        openSsl?.scope !== 'literal-stock-config-process-tree' || qualification.role !== 'materialize' ||
+        materializeOpenSslControls.some(control => openSsl?.observations?.[control] !== 'passed') : openSsl !== undefined)
+        return supplyWait('policy', 'The stock install lacks controls for its exact OpenSSL configuration read');
     if (receipt?.version !== 1 || receipt.qualification !== qualification.role || receipt.policyDigest !== qualification.policyDigest ||
         receipt.closureDigest !== offlineRuntimeClosureDigest(qualification, capability) || receipt.outcome !== 'passed' ||
         typeof receipt.operator !== 'string' || !receipt.operator.trim() || !(observed <= now) ||

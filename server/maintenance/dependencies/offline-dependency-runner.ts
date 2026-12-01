@@ -2,8 +2,9 @@ import { arch, hostname, platform, release } from 'node:os';
 import { basename, dirname, resolve } from 'node:path';
 import type { command } from '../../workers/process';
 import { canonicalDependencyJSON, dependencyHash, hashFields, sha256Pattern, supplyWait } from './dependency-policy';
-import { plainDirectory, protectedFileDigest } from './protected-files';
+import { pathsDisjoint, plainDirectory, protectedFileDigest } from './protected-files';
 import { materializerAncestors, verifyMaterializerAncestors } from './materializer-ancestors';
+import { materializerOpenSslConfig, materializerOpenSslRules, type stockMaterializerOpenSslConfig } from './materializer-openssl';
 
 export interface PinnedSupplyFile { path: string; sha256: string }
 export interface OfflineDependencyQualification {
@@ -24,6 +25,7 @@ export interface OfflineDependencyQualification {
     /** Literal "/" names are visible to this stock install and its descendants. */
     startupDirectoryRead?: 'literal-root-names-process-tree';
     startupAncestorMetadata?: 'literal-physical-ancestors';
+    startupOpenSslConfig?: typeof stockMaterializerOpenSslConfig;
 }
 
 export const pinnedSupplyFile = (file: PinnedSupplyFile, node?: PinnedSupplyFile) => {
@@ -49,6 +51,7 @@ export function checkOfflineQualification(value: OfflineDependencyQualification,
     if (value.startupAncestorMetadata !== undefined && (value.startupAncestorMetadata !== 'literal-physical-ancestors' ||
         !value.startupDirectoryRead || value.readRoots.length))
         return supplyWait('policy', 'Stock install ancestor metadata requires individually pinned tools without tool read subtrees');
+    materializerOpenSslConfig(value, readToolBytes);
     for (const root of value.readRoots) {
         if (resolve(root) === '/') return supplyWait('policy', 'The filesystem root cannot be a dependency read subtree');
         plainDirectory(root);
@@ -87,6 +90,18 @@ function offlinePlan(qualification: OfflineDependencyQualification, request: Off
     if (listing !== undefined && (listing !== 'literal-root-names-process-tree' || qualification.role !== 'materialize' ||
         request.read.length !== 2 || hashFields(request.command) !== hashFields(stockMaterializeCommand(qualification.pnpm.path, request.read[0], request.read[1]))))
         return supplyWait('policy', 'The startup listing requires the exact stock offline install');
+    const openSslConfig = materializerOpenSslConfig(qualification);
+    if (openSslConfig) {
+        if (request.read.length !== 2 || hashFields(request.command) !== hashFields(stockMaterializeCommand(qualification.pnpm.path, request.read[0], request.read[1])) ||
+            [...request.read, ...request.write].some(path => !pathsDisjoint(path, openSslConfig)) ||
+            [request.config, request.globalConfig].includes(openSslConfig))
+            return supplyWait('policy', 'OpenSSL configuration is limited to the exact stock offline install');
+        if (verifyPhysical) {
+            materializerOpenSslConfig(qualification, true);
+            pinnedSupplyFile(qualification.node, qualification.node);
+            pinnedSupplyFile(qualification.pnpm);
+        }
+    }
     const ancestors = qualification.startupAncestorMetadata ? materializerAncestors(
         [...request.read, ...request.write], [...filePaths, request.config, request.globalConfig, '/dev/null']) : [];
     if (qualification.startupAncestorMetadata && (!listing || qualification.readRoots.length ||
@@ -99,6 +114,7 @@ function offlinePlan(qualification: OfflineDependencyQualification, request: Off
         `(allow file-read* ${clauses('subpath', [...qualification.readRoots, ...request.read, ...request.write])} ${clauses('literal', [...filePaths, request.config, request.globalConfig, '/dev/null'])})`,
         ...(listing ? ['(allow file-read-data (literal "/"))'] : []),
         ...(ancestors.length ? [`(allow file-read-metadata ${clauses('literal', ancestors)})`] : []),
+        ...(openSslConfig ? [materializerOpenSslRules()] : []),
         `(allow file-write* ${clauses('subpath', request.write)} (literal "/dev/null"))`,
     ].join('\n');
     const replaceEnv = {

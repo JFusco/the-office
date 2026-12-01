@@ -98,7 +98,8 @@ function readSupplyAuthority(store: SupplyStore, acceptancePolicyDigest: string,
         checkOfflineQualification(qualification, role, selection.policyDigest, now, false);
         const protectedRoots = [store.dataRoot, store.project.repo, homedir()].map(path => resolve(path));
         const pins = [qualification.sandbox, qualification.node, qualification.pnpm, ...qualification.executables, ...qualification.toolFiles];
-        if ([...qualification.readRoots, ...pins.map(pin => pin.path)].some(path =>
+        const openSsl = qualification.startupOpenSslConfig;
+        if ([...qualification.readRoots, ...pins.map(pin => pin.path), ...(openSsl ? [openSsl.path] : [])].some(path =>
             protectedRoots.some(protectedRoot => !pathsDisjoint(path, protectedRoot))))
             return supplyWait('policy', 'An offline dependency read or executable path overlaps a protected environment');
         verifyOfflineDependencyReceipt(root, qualification, capability, now);
