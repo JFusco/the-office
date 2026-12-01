@@ -1,8 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-11-30-account-quota-routing-for-office-delivery-e9a965571a.md]
-issue: 'https://github.com/JFusco/the-office/issues/931'
-issues: ['https://github.com/JFusco/the-office/issues/931']
+issue: 'https://github.com/jfusco/the-office/issues/931'
+issues: ['https://github.com/jfusco/the-office/issues/931']
 ---
 
 # Route eligible developer work after an account quota refusal
