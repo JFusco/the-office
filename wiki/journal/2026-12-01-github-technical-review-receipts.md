@@ -3,6 +3,8 @@ title: Record GitHub technical review inputs and decisions
 date: 2026-12-01
 topics: [delivery-and-recovery]
 plans: [2026-12-01-record-the-inputs-and-verdict-for-a-github-technical-review-b0d878b631.md]
+issue: 'https://github.com/jfusco/the-office/issues/999'
+issues: ['https://github.com/jfusco/the-office/issues/999']
 ---
 
 [Office issue 999](https://github.com/JFusco/the-office/issues/999) adds a receipt for the ordinary handoff from an accepted implementation result to independent GitHub technical review. The receipt binds the writer, candidate, instructions, exact issued schema, evidence, and review verdict. It records whether the delivery advanced, declined the verdict, or retained it after fresher input superseded it.
