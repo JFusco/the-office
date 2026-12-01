@@ -1,3 +1,5 @@
+import { assertRollupSupplyFile } from '../dependencies/proposal-supply';
+import { installedRollupMap } from './host-controls';
 import { lstatSync, mkdtempSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { MaintenanceRun } from '../../../src/shared';
@@ -112,9 +114,13 @@ export async function verifyMaintenanceProposal(input: BoundMaintenanceProposalI
             const tools = dependencyExecutables(policy, paths.project);
             if (step.packedConsumer && nativeInput?.checkId === step.id)
                 throw new ProposalVerificationHold('reconcile', 'The packed check has no approved native lifecycle consumer route');
+            const checkedMap = () => step.rollupMap ? installedRollupMap(paths.project, step,
+                assertRollupSupplyFile(store, supply, step.rollupMap).path) : undefined;
+            const mappedFile = checkedMap();
             const result = step.packedConsumer
                 ? await runCmsPackedConsumer(execute, policy, step, paths, tools)
-                : await runVerificationCommand(execute, policy, step, paths, tools, lintFiles, nativeInput);
+                : await runVerificationCommand(execute, policy, step, paths, tools, lintFiles, nativeInput, mappedFile);
+            if (mappedFile) checkedMap();
             const output = Buffer.from(`${JSON.stringify(result)}\n`);
             totalOutput += output.length;
             if (output.length > MAX_CHECK_OUTPUT || totalOutput > MAX_TOTAL_OUTPUT)

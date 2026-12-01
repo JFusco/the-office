@@ -44,6 +44,7 @@ export async function runCmsPackedConsumer(execute: Execute, policy: Maintenance
     mkdirSync(packedScratch, { mode: 0o700 });
     const deadline = performance.now() + step.timeoutMs;
     const state: RunState = { manifestChecked: false, nodeEvaluations: 0, compiled: false, installs: new Map(), consumed: new Map() };
+    const installUmask = process.umask();
     const commandEvidence: { step: string; resultDigest: string }[] = [];
     let combined = '', diagnostic = '';
     const run = async (request: PackedCommand, tool: { program: string; args: string[] }, kind: string,
@@ -51,7 +52,8 @@ export async function runCmsPackedConsumer(execute: Execute, policy: Maintenance
         const workspace = dirname(request.cache), temporary = resolve(workspace, 'tool-temp');
         mkdirSync(temporary, { recursive: true, mode: 0o700 });
         const profile = verificationProfile(policy, [request.cwd, paths.home, ...grants.mounted], [temporary, ...grants.outputs],
-            [paths.npmUserConfig, paths.npmGlobalConfig], [...dependencyTools, ...added], [], [], grants.stagedOutput);
+            [paths.npmUserConfig, paths.npmGlobalConfig], [...dependencyTools, ...added], [], [], grants.stagedOutput,
+            { entrypoint: tool.program, dependencyRoot: resolve(paths.project, 'node_modules') });
         const remaining = Math.floor(deadline - performance.now());
         if (remaining < 1) throw new Error('The confined packed check exceeded its deadline');
         const result = await execute(tool.program, ['-p', profile, tool.program, ...tool.args, ...request.args], {
@@ -59,7 +61,7 @@ export async function runCmsPackedConsumer(execute: Execute, policy: Maintenance
             replaceEnv: { ...verificationEnvironment(policy, { home: paths.home, scratch: temporary }),
                 npm_config_userconfig: paths.npmUserConfig, npm_config_globalconfig: paths.npmGlobalConfig,
                 npm_config_audit: 'false', npm_config_fund: 'false', npm_config_cache: request.cache,
-                ...(pnpmStore ? { npm_config_store_dir: pnpmStore, npm_config_package_import_method: 'copy', npm_config_ignore_pnpmfile: 'true' } : {}),
+                ...(pnpmStore ? { PNPM_CONFIG_STORE_DIR: pnpmStore, PNPM_CONFIG_PACKAGE_IMPORT_METHOD: 'copy', PNPM_CONFIG_IGNORE_PNPMFILE: 'true' } : {}),
             },
             onOutput: (stream, chunk) => { if (stream === 'stderr' && diagnostic.length < 128_000) diagnostic += chunk; },
         });
@@ -71,7 +73,7 @@ export async function runCmsPackedConsumer(execute: Execute, policy: Maintenance
     const readback = (profile: PackedProfile, cwd: string) => {
         const recorded = state.installs.get(profile);
         if (!recorded || !state.archive) throw new Error('Packed consumer has no completed protected install');
-        const current = sealPackedConsumer(cwd, state.archive, pins.shims[profile]);
+        const current = sealPackedConsumer(cwd, state.archive, pins.shims[profile], installUmask);
         if (JSON.stringify(current) !== JSON.stringify(recorded)) throw new Error('The sealed installed consumer changed');
         return current;
     };
@@ -113,8 +115,9 @@ export async function runCmsPackedConsumer(execute: Execute, policy: Maintenance
                 throw new Error('The packed consumer install order or authority is unavailable');
             const store = resolve(workspace, `store-${profile}`);
             mkdirSync(store, { mode: 0o700 });
+            if (process.umask() !== installUmask) throw new Error('The packed verification inherited file mode changed');
             const result = await run(request, approvedPnpm, `install-${profile}`, { mounted: [pack], outputs: [cwd, store, request.cache] }, [], store);
-            state.installs.set(profile, sealPackedConsumer(cwd, archive, pins.shims[profile]));
+            state.installs.set(profile, sealPackedConsumer(cwd, archive, pins.shims[profile], installUmask));
             return result;
         }
         const sealed = readback(profile, cwd), node = { program: step.program, args: [] };
@@ -161,7 +164,7 @@ export async function runCmsPackedConsumer(execute: Execute, policy: Maintenance
         throw new Error('The authored packed consumer did not complete every required stage');
     return { stdout: combined + finalOutput, stderr: diagnostic, stages: { archiveSha256: state.archive.sha256, steps: commandEvidence,
         consumers: packedProfiles.map(profile => {
-            const { shimSha256, contentSha256 } = state.installs.get(profile)!;
-            return { profile, shimSha256, contentSha256 };
+            const { shimSha256, contentSha256, nestedShimSha256 } = state.installs.get(profile)!;
+            return { profile, shimSha256, contentSha256, nestedShimSha256 };
         }) } };
 }

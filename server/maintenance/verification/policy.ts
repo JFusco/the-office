@@ -1,9 +1,10 @@
+import { RollupMap, StartupDirectoryRead, validateHostControls } from './host-controls';
 import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, posix, relative, resolve, sep } from 'node:path';
 import { z } from 'zod';
-import { stockTypeScriptShimPath, stockTypeScriptTarget, verifyStockTypeScriptShim } from './stock-dependency-shim';
+import { isStockDependencyShimBinding, stockDependencyShimKinds, stockTypeScriptShimPath, verifyStockDependencyShim } from './stock-dependency-shim';
 
 export const objectId = z.string().regex(/^[a-f0-9]{40}$/);
 export const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
@@ -44,20 +45,20 @@ export function privateFile(path: string, limit: number): Buffer {
 
 const Pin = z.object({ path: z.string(), sha256 }).strict();
 const executableMode = z.number().int().min(0).max(0o777).refine(mode => (mode & 0o100) !== 0);
-const StockTypeScriptShim = z.object({ kind: z.literal('pnpm-stock-tsc'), path: z.literal(stockTypeScriptShimPath), sha256,
-    mode: executableMode, target: z.object({ path: z.string().refine(stockTypeScriptTarget), sha256, mode: executableMode }).strict(),
-}).strict();
-const DependencyExecutable = z.union([Pin, StockTypeScriptShim]);
+const StockDependencyShim = z.object({ kind: z.enum(stockDependencyShimKinds), path: z.string(), sha256,
+    mode: executableMode, target: z.object({ path: z.string(), sha256, mode: executableMode }).strict(),
+}).strict().refine(isStockDependencyShimBinding);
+const DependencyExecutable = z.union([Pin, StockDependencyShim]);
 const PackedTool = z.object({ program: z.string(), args: z.array(z.string().max(8192)).max(16) }).strict();
 const PackedConsumer = z.object({ script: z.string(), npm: PackedTool, pnpm: PackedTool, tar: PackedTool,
-    compiler: z.literal('node_modules/.bin/tsc'),
+    compiler: z.literal(stockTypeScriptShimPath),
     shims: z.object({ 'ai-orchestration': sha256, cos: sha256, generic: sha256 }).strict(),
 }).strict();
 const Step = z.object({ id: z.string().regex(/^[a-z0-9-]{1,50}$/), program: z.string(),
     args: z.array(z.string().max(8192)).max(128), timeoutMs: z.number().int().positive().max(30 * 60 * 1000),
     rejection: z.object({ exitCode: z.number().int().min(1).max(125), diagnostic: z.string().min(1).max(128) }).strict().optional(),
     writablePaths: z.array(z.string()).max(64).optional(),
-    packedConsumer: PackedConsumer.optional(),
+    packedConsumer: PackedConsumer.optional(), rollupMap: RollupMap.optional(),
 }).strict();
 const BaselineLink = z.object({ path: z.string(), object: objectId, target: z.string().min(1).max(1024) }).strict();
 const Policy = z.object({
@@ -66,7 +67,7 @@ const Policy = z.object({
     readRoots: z.array(z.string()).min(1).max(96),
     baselineFiles: z.array(z.object({ path: z.string(), sha256 }).strict()).min(1).max(4096),
     dependencyExecutables: z.array(DependencyExecutable).max(256).default([]),
-    baselineSymlinks: z.array(BaselineLink).max(64).optional(),
+    baselineSymlinks: z.array(BaselineLink).max(64).optional(), startupDirectoryRead: StartupDirectoryRead.optional(),
     lintStaged: Step, commitMessage: Step, checks: z.array(Step).min(1).max(64),
 }).strict();
 export type BaselineVerificationLink = z.infer<typeof BaselineLink>;
@@ -130,6 +131,7 @@ export function readVerificationPolicy(dataRoot: string, policyDigest: string, b
         policy.baselineFiles.some(file => !pathInTree(file.path)) ||
         links.some(link => !internalLinkDestination(link.path, link.target)) || new Set(controls).size !== controls.length)
         throw new Error('Maintenance verification steps are not a single trusted check graph');
+    validateHostControls(policy);
     recheckTools(policy);
     return policy;
 }
@@ -138,7 +140,7 @@ export function readVerificationPolicy(dataRoot: string, policyDigest: string, b
 export function dependencyExecutables(policy: MaintenanceVerificationPolicy, project: string): string[] {
     const modules = resolve(project, 'node_modules');
     const paths = policy.dependencyExecutables.map(pin => {
-        if ('kind' in pin) return verifyStockTypeScriptShim(project, pin);
+        if ('kind' in pin) return verifyStockDependencyShim(project, pin);
         const path = realpathSync(resolve(project, pin.path));
         const stat = lstatSync(path);
         if (!contains(modules, path) || !stat.isFile() || stat.size > 512 * 1024 * 1024 || !(stat.mode & 0o111) ||

@@ -17,7 +17,7 @@ const FIXED_GIT_OPTIONS = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.autocrl
 
 /** Keep object and NUL-delimited path bytes intact. Even source-repository transport uses the same no-network profile. */
 export const runVerificationGit: GitRunner = (policy, scope, args) => new Promise((done, fail) => {
-    const profile = verificationProfile(policy, [...scope.reads, scope.cwd], [scope.home, scope.scratch, ...scope.writes]);
+    const profile = verificationProfile(policy, [...scope.reads, scope.cwd], [scope.home, scope.scratch, ...scope.writes], [], [], [], [], undefined, { entrypoint: policy.git.path, dependencyRoot: resolve(scope.cwd, 'node_modules') });
     execFile(policy.sandbox.path, ['-p', profile, policy.git.path, ...FIXED_GIT_OPTIONS, ...args], {
         cwd: scope.cwd, env: verificationEnvironment(policy, scope, scope.fileTransport),
         encoding: 'buffer', maxBuffer: MAX_GIT_OUTPUT, timeout: 90_000,

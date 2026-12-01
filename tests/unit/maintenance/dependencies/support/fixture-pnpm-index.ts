@@ -17,8 +17,8 @@ function integer(value: number) {
 }
 
 /** Emits the inline record markers and file fields used by pnpm 11's stock msgpackr SQLite rows. */
-export function fixturePnpmIndex(files: FixtureIndexedFiles, options: { prebuilt?: boolean; build?: boolean } = {}) {
-    const manifest = Buffer.concat([record(0x41, ['version', 'name']), text('1.0.0'), text('fixture')]);
+export function fixturePnpmIndex(files: FixtureIndexedFiles, options: { prebuilt?: boolean; build?: boolean; packageName?: string; version?: string } = {}) {
+    const manifest = Buffer.concat([record(0x41, ['version', 'name']), text(options.version ?? '1.0.0'), text(options.packageName ?? 'fixture')]);
     const fileParts = Object.entries(files).flatMap(([path, file], i) => [
         text(path), i ? Buffer.from([0x42]) : record(0x42, ['checkedAt', 'digest', 'mode', 'size']),
         integer(1000), text(sha512(file.bytes)), integer(file.mode ?? 0o644), integer(file.bytes.length),

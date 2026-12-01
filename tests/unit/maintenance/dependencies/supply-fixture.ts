@@ -21,23 +21,27 @@ export function writeFixture(path: string, bytes: string | Uint8Array) {
     writeFileSync(path, bytes, { mode: 0o600 });
 }
 
-export function supplyFixture() {
+export function supplyFixture(packageFixture?: { name: string; version: string; file: string; target: { os: string; arch: string } }) {
     const root = mkdtempSync(resolve(realpathSync(tmpdir()), 'office-supply-'));
     const dataRoot = resolve(root, 'office-data');
     const authorityRoot = resolve(dataRoot, 'maintenance-v2', 'dependencies');
-    const content = Buffer.from('module.exports = 1;\n');
+    const packageName = packageFixture?.name ?? 'fixture', version = packageFixture?.version ?? '1.0.0';
+    const content = Buffer.from(packageFixture ? 'An inert fixture data member.\n' : 'module.exports = 1;\n');
     const indexedFiles = {
-        'package.json': { bytes: Buffer.from('{"name":"fixture","version":"1.0.0"}') },
-        'index.js': { bytes: content, mode: 0o755 },
+        'package.json': { bytes: Buffer.from(JSON.stringify({ name: packageName, version })) },
+        [packageFixture?.file ?? 'index.js']: { bytes: content, mode: packageFixture ? 0o644 : 0o755 },
     };
     const payload = fixtureTarball(indexedFiles);
     const integrity = `sha512-${createHash('sha512').update(payload).digest('base64')}`;
+    const yamlKey = (value: string) => value.startsWith('@') ? `'${value}'` : value;
+    const packageKey = `${packageName}@${version}`, packageTarget = packageFixture?.target;
     const files = {
-        'package.json': JSON.stringify({ packageManager: `pnpm@${pnpmVersion}`, dependencies: { fixture: '1.0.0' } }),
+        'package.json': JSON.stringify({ packageManager: `pnpm@${pnpmVersion}`, dependencies: { [packageName]: version } }),
         'pnpm-lock.yaml': [
-            "lockfileVersion: '9.0'", 'importers:', '  .:', '    dependencies:', '      fixture:', "        specifier: '1.0.0'",
-            "        version: '1.0.0'", 'packages:', '  fixture@1.0.0:', '    resolution:', `      integrity: ${integrity}`,
-            'snapshots:', '  fixture@1.0.0: {}', '',
+            "lockfileVersion: '9.0'", 'importers:', '  .:', '    dependencies:', `      ${yamlKey(packageName)}:`, `        specifier: '${version}'`,
+            `        version: '${version}'`, 'packages:', `  ${yamlKey(packageKey)}:`, '    resolution:', `      integrity: ${integrity}`,
+            ...(packageTarget ? [`    os: [${packageTarget.os}]`, `    cpu: [${packageTarget.arch}]`] : []),
+            'snapshots:', `  ${yamlKey(packageKey)}: {}`, '',
         ].join('\n'),
     };
     const { privateKey, publicKey } = generateKeyPairSync('ed25519');
@@ -48,14 +52,14 @@ export function supplyFixture() {
         trustPolicyDigest: dependencyHash(npmConfig), evidencePublicKey: publicKey.export({ format: 'pem', type: 'spki' }).toString(),
         supplyAuthority: 'fixture-signer', maxMetadataAgeMs: 60_000, minimumPackageAgeMs: 86_400_000,
         maxTarballBytes: 8192, maxMetadataBytes: 8192, expiresAt: '2030-01-04T10:00:00.000Z',
-        platform: { os: platform(), arch: arch(), node: process.version.slice(1), pnpm: pnpmVersion },
+        platform: { os: packageTarget?.os ?? platform(), arch: packageTarget?.arch ?? arch(), node: process.version.slice(1), pnpm: pnpmVersion },
         configurationDigest: dependencyConfigurationDigest(files),
     };
     const policyBody = JSON.stringify(policy), policyDigest = dependencyHash(policyBody);
     const inputs = bindDependencyInputs(files, policy), pkg = inputs.packages[0];
     const metadata = Buffer.from(JSON.stringify({ name: pkg.name,
-        versions: { '1.0.0': { name: pkg.name, version: pkg.version, dist: { tarball: pkg.tarballUrl, integrity } } },
-        time: { '1.0.0': publishedAt } }));
+        versions: { [version]: { name: pkg.name, version: pkg.version, dist: { tarball: pkg.tarballUrl, integrity } } },
+        time: { [version]: publishedAt } }));
     const response = (url: string, bytes: Uint8Array) => ({
         requestUrl: url, finalUrl: url, status: 200, tlsVerified: true, authority: policy.registryAuthority, fetchedAt: at, sha256: dependencyHash(bytes),
     });
@@ -73,9 +77,9 @@ export function supplyFixture() {
     }
     const db = new DatabaseSync(resolve(storeRoot, 'v11', 'index.db'));
     db.exec('CREATE TABLE package_index (key TEXT PRIMARY KEY, data BLOB NOT NULL) WITHOUT ROWID');
-    db.prepare('INSERT INTO package_index (key,data) VALUES (?, ?)').run(`${integrity}\t${pkg.key}`, fixturePnpmIndex(indexedFiles));
+    db.prepare('INSERT INTO package_index (key,data) VALUES (?, ?)').run(`${integrity}\t${pkg.key}`, fixturePnpmIndex(indexedFiles, { packageName, version }));
     db.close();
-    const metadataPath = 'v12/metadata/https%3A+registry.npmjs.org/fixture.jsonl';
+    const metadataPath = `v12/metadata/https%3A+registry.npmjs.org/${pkg.name}.jsonl`;
     writeFixture(resolve(provisional, 'cache', metadataPath), Buffer.concat([Buffer.from('{}\n'), metadata]));
     const capture = packageEvidenceDirectory(provisional, pkg.key);
     writeFixture(resolve(capture, 'packument.json'), metadata);

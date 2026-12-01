@@ -1,3 +1,4 @@
+import { hostProfileRules, type HostProfilePhase } from './host-controls';
 import { basename, dirname, delimiter, resolve } from 'node:path';
 import type { spawnCommand } from '../../workers/spawn-command';
 import type { LifecycleDiagnostic } from '../../workers/lifecycle/contract';
@@ -23,7 +24,7 @@ function stagedOutputFilter(output: string): string {
 export function verificationProfile(policy: MaintenanceVerificationPolicy,
     reads: readonly string[], writes: readonly string[], readFiles: readonly string[] = [],
     extraExecutables: readonly string[] = [], immutable: readonly string[] = [], writeFiles: readonly string[] = [],
-    stagedOutput?: string): string {
+    stagedOutput?: string, phase?: HostProfilePhase): string {
     const readRoots = [...new Set([...policy.readRoots, ...reads, ...writes])];
     const executable = [...new Set([policy.git.path, ...policy.executables.map(pin => pin.path), ...extraExecutables])];
     const outputFiles = stagedOutput ? [...writeFiles, stagedOutput] : writeFiles;
@@ -40,6 +41,7 @@ export function verificationProfile(policy: MaintenanceVerificationPolicy,
         `(allow file-read* ${filters('subpath', readRoots)} ${filters('literal', files)})`,
         `(allow file-write* ${filters('subpath', writes)} ${filters('literal', outputFiles)}${stage} (literal "/dev/null"))`,
         immutable.length ? `(deny file-write* ${filters('subpath', immutable)})` : '',
+        hostProfileRules(policy, phase, executable),
         '(deny network*)',
     ].join('');
 }
@@ -56,7 +58,7 @@ export function verificationEnvironment(policy: MaintenanceVerificationPolicy, p
 
 /** Runs only the command admitted by the protected manifest. The default-deny profile is never replaced by a fallback. */
 export async function runVerificationCommand(execute: Execute, policy: MaintenanceVerificationPolicy, step: VerificationCommand,
-    paths: VerificationPaths, verifiedExecutables: readonly string[] = [], lintFiles?: readonly string[], native?: VerificationNativeInput): Promise<{ stdout: string; stderr: string }> {
+    paths: VerificationPaths, verifiedExecutables: readonly string[] = [], lintFiles?: readonly string[], native?: VerificationNativeInput, mappedFile?: string): Promise<{ stdout: string; stderr: string }> {
     const insert: Record<string, string> = { '{project}': paths.project, '{scratch}': paths.scratch, '{message}': paths.message };
     const nativeInput = native?.checkId === step.id ? native : undefined;
     nativeInput?.assertCurrent();
@@ -65,7 +67,8 @@ export async function runVerificationCommand(execute: Execute, policy: Maintenan
     if (lintFiles) output.push(resolve(paths.project, '.git'));
     const profile = verificationProfile(policy, [paths.project, paths.home], output,
         [paths.message, paths.npmUserConfig, paths.npmGlobalConfig, ...(nativeInput ? [nativeInput.path] : [])], verifiedExecutables, [resolve(paths.project, 'node_modules')],
-        lintFiles?.map(path => resolve(paths.project, path)));
+        lintFiles?.map(path => resolve(paths.project, path)), undefined,
+        { entrypoint: step.program, dependencyRoot: resolve(paths.project, 'node_modules'), stepId: step.id, mappedFile });
     let stderr = '', diagnosticOutput = '';
     const observation: { lifecycle?: LifecycleDiagnostic } = {};
     try {

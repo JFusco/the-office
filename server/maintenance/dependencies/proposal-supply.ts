@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import type { MaintenanceEditorClone } from '../../../src/shared';
 import type { Store } from '../../store/store';
 import type { command } from '../../workers/process';
+import { readRollupSupplyFile, type RollupSupplyFilePin } from './rollup-supply-file';
 import { readAcquisitionApproval } from './acquisition-approval';
 import { dependencyAcquisitionJournal, readDependencyRequest, recordDependencyRequest } from './acquisition-journal';
 import { assertBundleSealApproval, dependencyBundleDigest, revalidateDependencyBundle, type DependencyBundle, type VerifiedDependencySnapshot } from './dependency-bundle';
@@ -185,8 +186,7 @@ export function assertSupplyDispatchCurrent(store: SupplyStore, evidence: Supply
     return earliest;
 }
 
-/** Used synchronously at the acceptance boundary, including after an interrupted QA run. */
-export function assertSupplyCurrent(store: SupplyStore, evidence: SupplyEvidence): void {
+function readCurrentSupply(store: SupplyStore, evidence: SupplyEvidence) {
     const state = readSupplyAuthority(store, evidence.acceptancePolicyDigest);
     const bundle = readBundle(state, evidence.inputsDigest);
     const inputs = bindDependencyInputs(bundleInputs(bundle), state.policy);
@@ -202,6 +202,20 @@ export function assertSupplyCurrent(store: SupplyStore, evidence: SupplyEvidence
         proof.native.consumer?.checkId !== native.permit.consumer.checkId || proof.native.consumer.argument !== native.permit.consumer.argument ||
         proof.native.digest !== native.permit.outputDigest || ![proof.native.outputDigest, proof.native.isolationDigest].every(digest)))
         return supplyWait('lifecycle', 'The native lifecycle proof no longer matches the current separate permit');
+    return { state, bundle, inputs };
+}
+
+/** Used synchronously at the acceptance boundary, including after an interrupted QA run. */
+export function assertSupplyCurrent(store: SupplyStore, evidence: SupplyEvidence): void {
+    readCurrentSupply(store, evidence);
+}
+
+/** Reverify the selected signed archive, complete stock index/CAS and exact admitted native file. */
+export function assertRollupSupplyFile(store: SupplyStore, evidence: SupplyEvidence, pin: RollupSupplyFilePin) {
+    const { state, bundle, inputs } = readCurrentSupply(store, evidence);
+    const file = readRollupSupplyFile(bundle, inputs, state.policy, pin);
+    assertSupplyDispatchCurrent(store, evidence);
+    return file;
 }
 
 function verifySelectedBundle(state: SupplyAuthority, inputs: ReturnType<typeof bindDependencyInputs>) {
