@@ -10,7 +10,7 @@ import type { Store } from '../../../store/store';
 import type { TicketJob } from '../../../../src/shared';
 
 /** Identify the one final mutation across retries and settle only its own provider-correlated revision. */
-export async function readFinalMove(store: Store, job: TicketJob, operation: string, target: StatusTarget, execute: Execute) {
+export async function readFinalMove(store: Store, job: TicketJob, operation: string, target: StatusTarget, execute: Execute, beforeSettlement?: () => Promise<void>) {
     const key = laneEffectKey({ id: operation }, target.item), base = `harness:${job.id}:${key}`;
     const attempts = store.db.prepare(`SELECT id FROM effects WHERE id = ? OR instr(id, ?) = 1`)
         .all(base, base + ':retry-') as { id: string }[];
@@ -30,6 +30,12 @@ export async function readFinalMove(store: Store, job: TicketJob, operation: str
             const live = await statusRevision(store, execute, target.item, target.field);
             const verified = isDeepStrictEqual(saved.receipt, receipt) && hasStatusWriteReceipt(receipt, target, effect.id) &&
                 live.option === target.option && live.revision === receipt.revision;
+            if (verified && beforeSettlement) {
+                await beforeSettlement();
+                const current = store.getEffect(effect.id);
+                if (current?.status !== 'verified' && !isDeepStrictEqual(current, saved))
+                    throw new Error('The original final board intent changed during read-back');
+            }
             return { verified, receipt };
         });
         if (!settled || !isDeepStrictEqual(store.getEffect(effect.id)?.receipt, receipt))

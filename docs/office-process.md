@@ -666,6 +666,28 @@ result from its retired original claim after restart. A guarded refusal recorded
 was invoked retires that exact intent. An unobserved native outcome stays uncertain. A changed owner or field stops advancement. The issue's
 In review move and Sam's subsequent readiness verdict remain ordinary separate stages.
 
+**Inspecting a retained candidate after a writer exits.** Morgan can post
+`{"action":"inspect-retained-candidate","key":"GH-189","retainedCandidate":{"job":"<original-job-uuid>","head":"<full-local-sha>"}}`
+to the project's `/api/commands` endpoint. The assessment shows the earlier verified push,
+the observed local merge and parents, the admitted and live target tips, and the original
+claim and worker. Requested settings and observed settings have their own fields. An
+unknown observation appears as null.
+
+An `original-writer` disposition identifies the native result and exact-head checks Alex
+still owes. A `writer-readback` disposition leaves an unaccepted native result with Morgan
+for verification through the original acceptance path. An `independent-review` disposition
+identifies a sealed writer result for Sam to review at the retained head. A spent review
+claim stays with its original read-back. A changed ref or owner keeps the job parked.
+For an implementation stopped at the original proposal check, Alex must supply the original
+proposal even when other PRs cover part of the issue.
+
+Inspection can record ordinary local provider-read attempts and settle the original
+final In review Effect when the accepted integration, independent review, verified push,
+original draft claim and native mutation receipt still match the live refs, owner and field
+revision. The board row and stopped job remain with the original draft owner.
+Other pending Effects identify the originating read-back still needed. Each disposition
+leaves the original job, claims, steps and publication authority in place.
+
 ### Claude subscription quota
 
 A first-party Claude developer run can report that its subscription has reached a usage limit.

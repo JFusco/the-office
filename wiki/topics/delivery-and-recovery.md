@@ -71,3 +71,5 @@ decision still requires the Office's saved history. [Advisory metadata findings]
 The three-refresh limit for a reviewed PR charges every base update except a proven unpublished source repair on that candidate. The original job supplies the named request, writer dispositions, next review and first publication receipt. [Counting conflict refreshes after source repair](../journal/2026-12-01-published-conflict-refresh-budget.md)
 
 A stopped original implementation can retire after native proof of owner delivery and individual proof that every writer refused before tools. The checkout, original stop and worker history are retained. See [the owner completion change](../journal/2026-12-01-owner-completion.md).
+
+Morgan can inspect an interrupted integration's verified push, retained local merge and original worker separately. A failed writer owes native evidence, and a sealed writer result still requires Sam's exact-head review. [Retained candidate assessment](../journal/2026-12-01-retained-candidate-assessment.md)
