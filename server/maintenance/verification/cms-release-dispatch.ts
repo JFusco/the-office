@@ -19,10 +19,22 @@ export const cmsDispatchInputs = {
     ...Object.fromEntries(Object.entries(files).map(([name, sha256]) => [directory + '/' + name, sha256])),
 };
 
-/** Only the authored test leaf in this admitted CMS revision runs these three tracked commands. */
+const dispatchInputsByBase = new Map<string, Readonly<Record<string, string>>>([
+    [cmsDispatchBase, cmsDispatchInputs],
+    ['6c1bf0ec620f5a366e6c301d81ff0f6a3ad99429', {
+        ...cmsDispatchInputs,
+        'tests/release-policy.test.mjs': '4cd2bd93dbdc025759f628bc8f2348c31d8e28e12fce5b9cfede8b8b1fb2a727',
+    }],
+]);
+
+export function cmsDispatchInputsForBase(base: string) {
+    return dispatchInputsByBase.get(base);
+}
+
+/** Only the authored test leaf in an admitted CMS revision runs these three tracked commands. */
 export function cmsReleaseDispatchTools(policy: MaintenanceVerificationPolicy, leaf: CmsLeaf | undefined,
     project: string, searchPath: string): string[] {
-    if (policy.base !== cmsDispatchBase || leaf?.script !== 'test') return [];
+    if (!cmsDispatchInputsForBase(policy.base) || leaf?.script !== 'test') return [];
     const root = resolve(project, directory);
     if (realpathSync(root) !== root || readdirSync(root).sort().join('\0') !== Object.keys(files).sort().join('\0'))
         throw new Error('CMS dispatch fixture directory differs from the reviewed checkout');

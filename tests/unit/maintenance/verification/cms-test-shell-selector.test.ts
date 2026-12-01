@@ -1,7 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { cmsDispatchBase, cmsDispatchInputs } from '../../../../server/maintenance/verification/cms-release-dispatch';
 import { CmsTestShellSelector, cmsTestShellSelectorRules, recheckCmsTestShellSelector } from '../../../../server/maintenance/verification/cms-test-shell-selector';
-import { fixturePolicy } from './cms-aggregate-support';
+import { dispatchFixturePolicy, dispatchRevisions } from './cms-aggregate-support';
 
 const host = vi.hoisted(() => ({
     link: '/private/var/select/sh', target: '/bin/bash', altered: '', writableParent: false, linked: false,
@@ -23,11 +22,8 @@ vi.mock('../../../../server/maintenance/dependencies/protected-files', async ori
     protectedFileDigest: (path: string) => path === host.altered ? '' : path === '/bin/sh' ? host.shellSha256 : host.targetSha256,
 }));
 beforeEach(() => { Object.assign(host, { target: '/bin/bash', altered: '', writableParent: false, linked: false }); });
-function fixture() {
-    const policy = fixturePolicy('verify:ci');
-    policy.base = cmsDispatchBase;
-    policy.baselineFiles = policy.baselineFiles.filter(p => !Object.hasOwn(cmsDispatchInputs, p.path))
-        .concat(Object.entries(cmsDispatchInputs).map(([path, sha256]) => ({ path, sha256 })));
+function fixture(revision = dispatchRevisions[0]) {
+    const policy = dispatchFixturePolicy(revision);
     for (const pin of policy.executables) {
         if (pin.path === '/bin/sh') pin.sha256 = host.shellSha256;
         if (pin.path === '/bin/bash') pin.sha256 = host.targetSha256;
@@ -37,8 +33,8 @@ function fixture() {
     const step = policy.checks.find(s => s.id === 'test')!;
     return { policy, pin, phase: { entrypoint: step.program, args: step.args, stepId: step.id } };
 }
-it('grants the selected read only for the exact CMS command and adds no executable or subtree', () => {
-    const { policy, phase, pin } = fixture();
+it.each(dispatchRevisions)('grants only the selected read for the exact CMS command at $base', revision => {
+    const { policy, phase, pin } = fixture(revision);
     expect(cmsTestShellSelectorRules(policy, phase)).toBe('');
     policy.cmsTestShellSelector = pin;
     const rule = cmsTestShellSelectorRules(policy, phase);

@@ -1,7 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { cmsDispatchBase, cmsDispatchInputs } from '../../../../server/maintenance/verification/cms-release-dispatch';
 import { cmsTestOpenSslRules, recheckCmsTestOpenSsl } from '../../../../server/maintenance/verification/cms-test-openssl';
-import { fixturePolicy } from './cms-aggregate-support';
+import { dispatchFixturePolicy, dispatchRevisions } from './cms-aggregate-support';
 
 const host = vi.hoisted(() => ({
     file: '/System/Library/OpenSSL/openssl.cnf',
@@ -20,19 +19,16 @@ vi.mock('../../../../server/maintenance/dependencies/protected-files', async imp
     protectedFileDigest: (path: string, limit: number) => path === host.file && limit === 9390 ? host.digest : '',
 }));
 beforeEach(() => { Object.assign(host, { digest: host.reviewed, writableParent: false, redirected: false, linked: false }); });
-function fixture() {
-    const policy = fixturePolicy('verify:ci');
-    policy.base = cmsDispatchBase;
-    policy.baselineFiles = policy.baselineFiles.filter(p => !Object.hasOwn(cmsDispatchInputs, p.path))
-        .concat(Object.entries(cmsDispatchInputs).map(([path, sha256]) => ({ path, sha256 })));
+function fixture(revision = dispatchRevisions[0]) {
+    const policy = dispatchFixturePolicy(revision);
     const test = policy.checks.find(step => step.id === 'test')!;
     const phase = { entrypoint: test.program, args: test.args, stepId: test.id };
     return { policy, phase, pin: { path: host.file as '/System/Library/OpenSSL/openssl.cnf',
         sha256: host.reviewed as '87d46eaa3376f42435f09976bd866461d4661753470423aa785f0942916db3fa',
         node: policy.executables.find(p => p.path === test.program)! } };
 }
-it('adds only ancestor metadata and exact read data to the selected authored test', () => {
-    const { policy, phase, pin } = fixture();
+it.each(dispatchRevisions)('adds only ancestor metadata and exact read data to the authored test at $base', revision => {
+    const { policy, phase, pin } = fixture(revision);
     expect(cmsTestOpenSslRules(policy, phase)).toBe('');
     policy.cmsTestOpenSsl = pin;
     const rule = cmsTestOpenSslRules(policy, phase);

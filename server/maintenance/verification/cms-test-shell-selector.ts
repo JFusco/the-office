@@ -2,7 +2,7 @@ import { lstatSync, readlinkSync, realpathSync } from 'node:fs';
 import { z } from 'zod';
 import { protectedFileDigest } from '../dependencies/protected-files';
 import { cmsAggregateLeaves } from './cms-aggregate';
-import { cmsDispatchBase } from './cms-release-dispatch';
+import { cmsDispatchInputsForBase } from './cms-release-dispatch';
 import type { HostProfilePhase } from './host-controls';
 import type { MaintenanceVerificationPolicy } from './policy';
 
@@ -21,7 +21,7 @@ export function recheckCmsTestShellSelector(policy: MaintenanceVerificationPolic
     const pin = policy.cmsTestShellSelector;
     if (!pin) return;
     const leaf = [...cmsAggregateLeaves(policy).values()].find(item => item.script === 'test');
-    if (!CmsTestShellSelector.safeParse(pin).success || policy.base !== cmsDispatchBase || !leaf ||
+    if (!CmsTestShellSelector.safeParse(pin).success || !cmsDispatchInputsForBase(policy.base) || !leaf ||
         policy.readRoots.some(root => root === '/' || selector === root || selector.startsWith(root + '/')) ||
         [...policy.executables, ...policy.trustedFiles].some(p => p.path === selector))
         throw new Error('Shell selector requires the landed CMS test and a phase-only read');

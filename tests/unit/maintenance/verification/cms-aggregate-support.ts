@@ -2,6 +2,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSyn
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { cmsAggregateContext } from '../../../../server/maintenance/verification/cms-aggregate-context';
+import { cmsDispatchInputs } from '../../../../server/maintenance/verification/cms-release-dispatch';
 import type { VerificationPaths } from '../../../../server/maintenance/verification/confinement';
 import { digest, type MaintenanceVerificationPolicy, type VerificationCommand } from '../../../../server/maintenance/verification/policy';
 
@@ -52,6 +53,20 @@ export function fixturePolicy(parent: 'verify:ci' | 'verify:push'): MaintenanceV
         lintStaged: check('lint-staged'), commitMessage: check('commit-message'), checks,
         cmsAggregate: { parent, leafChecks: checks.map(s => s.id) },
     };
+}
+
+export const dispatchRevisions = [
+    { base: 'ac40a34517b62e25d73efed348d9d79a22ba608b', testDigest: '32e7d76ff70bb877ae1fcccb419d881cfda76eb468332ec505dc18e2918e11d9' },
+    { base: '6c1bf0ec620f5a366e6c301d81ff0f6a3ad99429', testDigest: '4cd2bd93dbdc025759f628bc8f2348c31d8e28e12fce5b9cfede8b8b1fb2a727' },
+];
+
+export function dispatchFixturePolicy(revision = dispatchRevisions[0]) {
+    const policy = fixturePolicy('verify:ci');
+    policy.base = revision.base;
+    const inputs = { ...cmsDispatchInputs, 'tests/release-policy.test.mjs': revision.testDigest };
+    policy.baselineFiles = policy.baselineFiles.filter(pin => !Object.hasOwn(inputs, pin.path))
+        .concat(Object.entries(inputs).map(([path, sha256]) => ({ path, sha256 })));
+    return policy;
 }
 
 export function fixturePaths() {

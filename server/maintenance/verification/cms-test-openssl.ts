@@ -2,7 +2,7 @@ import { lstatSync, realpathSync } from 'node:fs';
 import { z } from 'zod';
 import { protectedFileDigest } from '../dependencies/protected-files';
 import { cmsAggregateLeaves } from './cms-aggregate';
-import { cmsDispatchBase } from './cms-release-dispatch';
+import { cmsDispatchInputsForBase } from './cms-release-dispatch';
 import type { MaintenanceVerificationPolicy } from './policy';
 
 const file = '/System/Library/OpenSSL/openssl.cnf';
@@ -18,7 +18,7 @@ export function recheckCmsTestOpenSsl(policy: MaintenanceVerificationPolicy) {
     const pin = policy.cmsTestOpenSsl;
     if (!pin) return;
     const leaf = [...cmsAggregateLeaves(policy).values()].find(item => item.script === 'test');
-    if (!CmsTestOpenSsl.safeParse(pin).success || policy.base !== cmsDispatchBase || !leaf ||
+    if (!CmsTestOpenSsl.safeParse(pin).success || !cmsDispatchInputsForBase(policy.base) || !leaf ||
         leaf.step.program !== pin.node.path || !policy.executables.some(p => p.path === pin.node.path && p.sha256 === pin.node.sha256) ||
         policy.readRoots.some(root => root === '/' || file === root || file.startsWith(root + '/')) ||
         [...policy.trustedFiles, ...policy.executables].some(p => p.path === file))

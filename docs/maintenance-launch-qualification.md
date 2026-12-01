@@ -637,7 +637,9 @@ CMS revision `ac40a345` keeps the notification test's three mock commands in
 their CommonJS declaration, the test and its notification script. Only the
 authored `test` leaf can execute the three regular files at their exact
 checkout paths. Verify both the failed notification and successful replay,
-their single receipts, and the absence of a publication attempt. The earlier
+their single receipts, and the absence of a publication attempt. The reviewed
+successor `6c1bf0ec` pins a new test digest. Its mock courier uses isolated
+Git configuration and both receipts must name the exact checkout HEAD. The earlier
 `6b8d2a45` policy retains its original bindings.
 
 The separate dependency policy opts in to the exact CommonJS marker with
@@ -654,7 +656,7 @@ original install command and compare the saved isolation digest against the sele
 The materializer streams Node's SHA-256 with a 256 MiB limit. Its other tool pins retain
 the 128 MiB limit. Package inventory limits are independent of tool size.
 
-For landed CMS `ac40a345`, `cmsTestOpenSsl` can select the pinned stock macOS OpenSSL
+For landed CMS `ac40a345` and `6c1bf0ec`, `cmsTestOpenSsl` can select the pinned stock macOS OpenSSL
 configuration for the authored test. The verifier checks the physical root-owned path
 and ancestor ownership, file mode, size and digest at use and on receipt read-back.
 The test process tree can read that single file and the metadata of its ancestors.

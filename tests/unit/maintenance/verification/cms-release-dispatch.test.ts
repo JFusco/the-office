@@ -2,14 +2,14 @@ import { chmodSync, linkSync, mkdirSync, rmSync, symlinkSync, writeFileSync } fr
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { cmsAggregateLeaves } from '../../../../server/maintenance/verification/cms-aggregate';
-import { cmsDispatchBase, cmsDispatchInputs, cmsReleaseDispatchTools } from '../../../../server/maintenance/verification/cms-release-dispatch';
-import { fixturePaths, fixturePolicy } from './cms-aggregate-support';
+import { cmsReleaseDispatchTools } from '../../../../server/maintenance/verification/cms-release-dispatch';
+import { dispatchFixturePolicy, dispatchRevisions, fixturePaths, fixturePolicy } from './cms-aggregate-support';
 
 let work: ReturnType<typeof fixturePaths>;
 beforeEach(() => { work = fixturePaths(); });
 afterEach(() => work.clean());
 
-function fixture() {
+function fixture(revision = dispatchRevisions[0]) {
     const project = work.paths.project, root = resolve(project, 'tests/fixtures/release-dispatch');
     const bin = resolve(work.paths.home, 'bin'), node = resolve(bin, 'node');
     mkdirSync(root, { recursive: true });
@@ -22,10 +22,7 @@ function fixture() {
     for (const name of ['npm', 'pnpm']) put(name,
         "#!/usr/bin/env node\nrequire('node:fs').writeFileSync(process.env.FAKE_PUBLICATION, 'attempted');\nprocess.exit(97);\n");
     writeFileSync(resolve(root, 'package.json'), '{\n  "type": "commonjs"\n}\n', { mode: 0o600 });
-    const policy = fixturePolicy('verify:ci');
-    policy.base = cmsDispatchBase;
-    policy.baselineFiles = policy.baselineFiles.filter(p => !Object.hasOwn(cmsDispatchInputs, p.path))
-        .concat(Object.entries(cmsDispatchInputs).map(([path, sha256]) => ({ path, sha256 })));
+    const policy = dispatchFixturePolicy(revision);
     const entry = resolve(work.paths.home, 'pnpm/bin/pnpm.mjs');
     for (const step of policy.checks) {
         step.program = node;
@@ -38,11 +35,27 @@ function fixture() {
     return { project, root, policy, run };
 }
 
-it('grants only the three literal tracked executables to the admitted test leaf', () => {
-    const f = fixture();
+it.each(dispatchRevisions)('grants only the three literal tracked executables to the test leaf at $base', revision => {
+    const f = fixture(revision);
     expect(f.run()).toEqual(['gh', 'npm', 'pnpm'].map(name => resolve(f.root, name)));
     for (const id of ['types-build', 'release-preflight', 'other']) expect(f.run(id)).toEqual([]);
     f.policy.base = fixturePolicy('verify:ci').base;
+    expect(f.run()).toEqual([]);
+});
+
+it.each(dispatchRevisions)('binds the exact release-policy test to $base', revision => {
+    const policy = dispatchFixturePolicy(revision);
+    const pin = policy.baselineFiles.find(file => file.path === 'tests/release-policy.test.mjs')!;
+    pin.sha256 = dispatchRevisions.find(other => other.base !== revision.base)!.testDigest;
+    expect(() => cmsAggregateLeaves(policy)).toThrow(/exact baseline/);
+    policy.baselineFiles = policy.baselineFiles.filter(file => file !== pin);
+    expect(() => cmsAggregateLeaves(policy)).toThrow(/exact baseline/);
+});
+
+it('requires a reviewed revision even when every file pin matches', () => {
+    const f = fixture(dispatchRevisions[1]);
+    f.policy.base = 'f'.repeat(40);
+    expect(() => cmsAggregateLeaves(f.policy)).toThrow(/exact baseline/);
     expect(f.run()).toEqual([]);
 });
 
