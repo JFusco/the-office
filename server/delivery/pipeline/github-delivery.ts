@@ -77,6 +77,7 @@ import { queueConflictRepair, queueCIRepair, recoverMergeCI, queueSourceRepair }
 import { trackAdoptedReview } from '../readiness/track-adopted-review';
 import { continuationGuard } from '../recovery/implementation/continuation-guard';
 import { preparationChecksPending } from '../readiness/preparation-checks';
+import { basePreflightReads, exhaustBasePreflight } from '../attempts/base-preflight-read';
 import { stagePrompt } from './stage-prompts';
 import { deliveryTask } from './delivery-task';
 import { acceptStageResult } from './accept-stage-result';
@@ -156,6 +157,7 @@ export class GitHubDelivery {
         mkdirSync(root, { recursive: true });
         let recordWait: ReturnType<typeof accountQuotaWait> | undefined;
         let preserveDisposition = false;
+        const preflight = basePreflightReads(this.store, job, this.execute);
         try {
             if (unbound) throw unbound;
             if (refreshing) {
@@ -176,7 +178,7 @@ export class GitHubDelivery {
             if (await runStoppedBaseReview(this, job)) return;
             await inspectMetadataPark(this, job);
             await new ProjectProgress(this.store, this.execute).reconcile(job);
-            const issue = await this.api(`issues/${Number(job.key.slice(3))}`);
+            const issue = await preflight.read('issue', () => this.api(`issues/${Number(job.key.slice(3))}`));
             if (await retireUnstartedDelivery(this, job, issue)) return;
             if (issue.pull_request || !['closeout', 'ci-recovery'].includes(job.stage) && issue.state !== 'open' || (!job.existingPR || !!job.admittedAssignees) && !matchingOwner(job, issue.assignees)) {
                 recordMetadataParkIssueStop(this, job, issue);
@@ -201,13 +203,15 @@ export class GitHubDelivery {
                 await moveLane(this.store, this.execute, job, 'In progress', assertCurrent);
             }
             if (!refreshing && job.stage === 'update-base' && job.pr) {
-                const current = await this.verifyPR(job, true);
+                const current = await preflight.read('pr', () => this.verifyPR(job, true));
                 const expectedRemote = job.repairCycle?.phase === 'repair' ? job.repairCycle.publishedHead : job.head;
                 if (current.state !== 'open' || current.head.sha !== expectedRemote || current.head.ref !== job.branch)
                     throw new Error('Published repair identity or draft state changed; reconcile before source work');
             }
-            if (!refreshing && harnessDelivers(this.store, job) && job.stage === 'update-base')
-                await moveLane(this.store, this.execute, job, 'In progress', () => assertDeliveryMayMutate(this.store, this.jobs, job, job.head));
+            if (!refreshing && harnessDelivers(this.store, job) && job.stage === 'update-base') {
+                const head = job.head;
+                await moveLane(this.store, preflight.lane, job, 'In progress', () => { preflight.guard(); assertDeliveryMayMutate(this.store, this.jobs, job, head); });
+            }
             if (job.stage === 'draft' && job.approach) {
                 const next = nextJobStage({ ...job, stage: 'validate' });
                 if (next !== 'draft') {
@@ -321,6 +325,7 @@ export class GitHubDelivery {
             if (refreshing) await verifyRefreshStage(this, job);
             let result: StageResult | null = correction?.result ?? harnessResult;
             if (!result) {
+                preflight.guard();
                 if (role === 'developer') recordWait = accountQuotaWait(this.store,job);
                 result = await this.engine.agents.run(role, deliveryTask({ store: this.store, project, job, root, issue, instructions, policyInstruction, discoveryNote, technicalPhase, recoveredFindingIds }), ResultSchema, { officeQA: job.stage === 'validate', artifactsRoot: root, cwd: job.worktree || project.repo, readOnly: ['review', 'lead-pr'].includes(job.stage), ticket: job.key, stage: `github-${job.stage}`, requestId: job.id, enqueuedAt: job.requestedAt, timeout: qaTimeLimit(job.stage === 'validate', job.approach) ?? 60 * 60 * 1000, inactivityTimeout: STAGE_STALL_LIMIT_MS });
                 recordWait = undefined;
@@ -337,6 +342,7 @@ export class GitHubDelivery {
             retireRefusedQA(job);
         }
         catch (error) {
+            if (preflight.displaced(error)) { preserveDisposition = true; return; }
             if (error instanceof QuotaWait && recordWait) {
                 const disposition = recordWait(error);
                 if (!(disposition instanceof Error)) {
@@ -353,6 +359,11 @@ export class GitHubDelivery {
             // Only a job kept watching is labelled a provider wait; the same read anywhere else is a stop like any other.
             job.stop = stopReason(waiting && error instanceof CheckStillFinishing ? new CurrentChecksWait(error.message) : error, this.store.state.paused, this.store.clock.now());
             // A release-marker refusal, or a correction it interrupted, waits on a person and outranks a pause.
+            const proof = preflight.evidence(error);
+            if (proof && job.stop.kind === 'transient') {
+                job.stop.basePreflight = proof;
+                if (job.retry?.binding?.claim === proof.claim) exhaustBasePreflight(job);
+            }
             await persistMarkerStop(this, job, error);
             stopRefresh(job, error, this.store.clock.now().toISOString());
             retainDraftFailure(job, error, this.store.clock.now().toISOString());

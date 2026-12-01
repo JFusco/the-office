@@ -1,3 +1,5 @@
+import { exhaustBasePreflight } from './base-preflight-read';
+import { recheckBasePreflight } from './recheck-base-preflight';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { withGitHubSource } from '../../github/call-scope';
@@ -21,7 +23,7 @@ import type { TicketJob } from '../../../src/shared';
 /** A model-free stage an automatic retry entered may not fall through to a model worker. */
 export function assertNoModelFallback(job: TicketJob): void {
     const retry = activeRetry(job);
-    if (retry && retry.mode !== 'read') throw new Error(`Automatic ${retry.mode === 'board' ? 'card read-back' : 'publication'} retry found no harness route for ${job.stage}; no model worker was started`);
+    if (retry && retry.mode !== 'read' && !(retry.mode === 'base-preflight' && retry.preflight && job.stage === 'update-base')) throw new Error(`Automatic ${retry.mode === 'board' ? 'card read-back' : 'publication'} retry found no harness route for ${job.stage}; no model worker was started`);
 }
 
 /** The pull request a job adds as a prerequisite once its refresh finds a live parent, as `migrateSnapshot` adds it. */
@@ -64,7 +66,8 @@ export async function enterBoundRetry(delivery: GitHubDelivery, job: TicketJob, 
     try {
         if (harnessDelivers(store, job)) requireDeliveryAuthority(store, job);
         // A board recovery whose moves are all verified already has no card to read: its provenance read is its first.
-        if (binding.mode === 'board') { if (!await readBackSavedDraftUpdates(store, delivery.execute, job, root, binding, guard, job.pr || savedPublication(store, job))) await draftProvenanceRead(delivery, job, root); }
+        if (binding.mode === 'base-preflight') await recheckBasePreflight(delivery, job, binding.preflight!);
+        else if (binding.mode === 'board') { if (!await readBackSavedDraftUpdates(store, delivery.execute, job, root, binding, guard, job.pr || savedPublication(store, job))) await draftProvenanceRead(delivery, job, root); }
         else if (binding.mode === 'draft') await draftProvenanceRead(delivery, job, root);
         else if (job.existingPR && !job.worktree) {
             const live = await delivery.verifyPR(job);
@@ -91,6 +94,7 @@ export async function enterBoundRetry(delivery: GitHubDelivery, job: TicketJob, 
         job.status = store.state.paused ? 'interrupted' : 'blocked';
         job.detail = String(error);
         job.stop = stopReason(error, store.state.paused, now());
+        if (binding.mode === 'base-preflight') exhaustBasePreflight(job);
         noteDeliveryStop(store, job, error, now());
         job.updatedAt = now().toISOString();
         store.emit('github-delivery-blocked', shortSummary(job.detail), 'pm', job.key);

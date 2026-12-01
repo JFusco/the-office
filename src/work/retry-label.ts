@@ -16,7 +16,7 @@ export function retryPlan(retry: ReadRetry | undefined): RetryPlan | undefined {
 
 /** What the retry does: a draft publishes only through its existing writes, a board recovery only reads its cards back. */
 export function retryWork(mode: DeliveryRetryBinding['mode'] | undefined): string {
-    return mode === 'draft' ? 'publication retry' : mode === 'board' ? 'card read-back' : 'read retry';
+    return mode === 'base-preflight' ? 'base-update preflight read retry' : mode === 'draft' ? 'publication retry' : mode === 'board' ? 'card read-back' : 'read retry';
 }
 
 /** One sentence for Team Updates, the job detail and IT: the applicable count, or the quota deadline and cap with no count. */

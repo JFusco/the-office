@@ -47,6 +47,8 @@ export type StopKind = 'provider-checks' | 'pr-not-ready' | 'source-closed' | 'u
 export interface StopReason {
     kind: StopKind;
     at: string;
+    /** Present only when the original update-base claim witnessed a pre-dispatch provider read fail. */
+    basePreflight?: import('../shared').BasePreflightRead;
     /** The typed evidence of a `release-marker` stop; older stops omit it. */
     releaseMarker?: import('./release-marker').ReleaseMarkerStop;
 }

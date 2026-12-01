@@ -21,7 +21,7 @@ export function scopedRetry(job: TicketJob): ReadRetry {
 
 /** What a planned retry is bound to, as the job stands at its stop. */
 export function bindRetry(job: TicketJob, mode: DeliveryRetryBinding['mode'], reason: string, updates?: DeliveryRetryBinding['updates']): DeliveryRetryBinding {
-    return { job: job.id, stop: job.stop?.at ?? '', stage: job.stage, head: job.head, pr: job.pr, branch: job.branch, worktree: job.worktree, mode, reason, ...(updates ? { updates } : {}) };
+    return { job: job.id, stop: job.stop?.at ?? '', stage: job.stage, head: job.head, pr: job.pr, branch: job.branch, worktree: job.worktree, mode, reason, ...(mode === 'base-preflight' ? { preflight: structuredClone(job.stop!.basePreflight!) } : {}), ...(updates ? { updates } : {}) };
 }
 
 /** Why the job no longer matches the stop and work its retry was planned for, or null when it still does. */
