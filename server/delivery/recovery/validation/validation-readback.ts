@@ -1,3 +1,6 @@
+import { usesTechnicalReviewCredit } from '../../pipeline/technical-review/review-credit';
+import { readReviewAttempt } from '../../pipeline/technical-review/receipt-store';
+import { byteDigest } from '../../pipeline/technical-review/artifacts';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -48,14 +51,20 @@ export function validationReadbackCandidate(store: Store, job: TicketJob) {
         const result = ResultSchema.parse({ prerequisites: null, approach: null, ...raw, evidence: raw.evidence?.map((e: unknown) => ({ url: '', ...(e as object) })) });
         if (result.outcome !== 'passed' || result.commit !== job.head || result.worktree !== job.worktree || result.branch !== job.branch || result.prId !== 0 || result.paidRuns !== 0 ||
             result.prerequisites?.length || result.findings.some(f => f.status !== 'verified') || result.receipts.some(r => !r.verified || r.uncertain) || !recoveredFindingsResolved(job, 'validate', result)) return;
-        const review = job.steps.filter(step => step.stage === 'review').at(-1);
-        const lead = store.state.workLog?.filter(w => w.requestId === job.id && w.stage === 'github-review').at(-1);
+        const pilot = usesTechnicalReviewCredit(job);
+        const credit = pilot ? job.technicalReviewCredit : undefined;
+        const receipt = credit && readReviewAttempt(store.db, store.project.id, credit.attempt);
+        if (pilot && (!receipt?.completion || receipt.job !== job.id || receipt.decision?.reason !== 'accepted-technical-review' ||
+            credit?.writerSha256 !== job.technicalReviewWriter?.resultSha256)) return;
+        const review = credit ? job.steps[credit.step] : job.steps.filter(step => step.stage === 'review').at(-1);
+        const lead = credit ? store.state.workLog?.find(w => w.id === credit.attempt) : store.state.workLog?.filter(w => w.requestId === job.id && w.stage === 'github-review').at(-1);
         if (!review || review.result.outcome !== 'passed' || review.result.commit !== job.head || review.result.findings.some(f => f.status === 'open') ||
             !lead || lead.role !== 'lead' || lead.status !== 'completed' || !lead.sessionId || !lead.endedAt || Date.parse(lead.endedAt) > Date.parse(work.startedAt)) return;
         const leadFiles = ['provider.json', 'result.json'].map(name => artifact(store, resolve(store.dataRoot, 'sessions', lead.id, name)));
         const [lp, lr] = leadFiles.map(file => JSON.parse(readFileSync(file.path, 'utf8')));
         if (lp.readOnly !== true || lp.project !== store.project.id || lp.repository !== store.project.repository || lp.role !== 'lead' || lp.provider !== lead.provider ||
-            lr.session !== lead.sessionId || lr.result?.outcome !== 'passed' || lr.result.commit !== job.head || !isDeepStrictEqual(lr.result.findings, review.result.findings)) return;
+            lr.session !== lead.sessionId || lr.result?.outcome !== 'passed' || lr.result.commit !== job.head || (receipt ? receipt.completion?.session !== lead.sessionId || receipt.completion.resultSha256 !== byteDigest(readFileSync(leadFiles[1].path)) :
+                !isDeepStrictEqual(lr.result.findings, review.result.findings))) return;
         const checks = result.evidence.filter(e => e.kind === 'checks' && e.commit === job.head);
         if (!checks.length) return;
         for (const check of checks) {

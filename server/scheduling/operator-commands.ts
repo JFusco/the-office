@@ -57,7 +57,7 @@ export function updateCandidateBase(this: Coordinator, key: string) {
 export function recheckCandidate(this: Coordinator, key: string) {
     const job = this.state.jobs!.find(j => j.key === key && j.stage === 'review' && ['blocked', 'interrupted'].includes(j.status));
     if (!job) throw new Error('A certain inactive read-only candidate review is required');
-    this.store.emit('candidate-review-recheck', requeueCandidateReview(job), 'lead', key);
+    this.store.emit('candidate-review-recheck', requeueCandidateReview(job, this.store), 'lead', key);
 }
 
 export function recheckPR(this: Coordinator, key: string) {

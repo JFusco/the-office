@@ -1,3 +1,4 @@
+import { creditedTechnicalReview } from './technical-review/review-credit';
 import { assertStoppedBaseApproach } from '../recovery/stopped-base-gates';
 import { assertFeatureApproach } from '../../features/delivery-binding';
 import { needsDecision } from '../parking/needs-decision';
@@ -131,6 +132,14 @@ export function reviewInstructions(mode: WorkApproach['review'] = 'full') {
 }
 /** What the approach guard below throws when it refuses a reduced approach. */
 export const APPROACH_GUARD_REJECTION = 'Reconcile failed work, findings and uncertain effects before reducing review or verification';
+
+export function assertRecoveredImplementationApproach(job: TicketJob, next: WorkApproach) {
+    if ((job.implementationRecovery || job.discoveryRecovery || job.savedPrerequisiteHandoff) &&
+        (next.review === 'none' || job.approach?.review === 'full' && next.review !== 'full' ||
+            next.validation === 'developer-checks' || job.approach?.validation === 'browser' && next.validation !== 'browser'))
+        throw new Error('Recovered implementation requires retained independent review and QA');
+}
+
 /** `advisoryFindings`: hands-off projects let a passed outcome decide; open findings on it are not a veto.
  * `incoming`: the result being accepted. A passed implement supersedes an earlier implement that was blocked on a
  * structured wait or decision (`needsDecision`), not a defect; every other earlier result keeps guarding. */
@@ -153,7 +162,7 @@ export function recordJobApproach(job: TicketJob, approach: WorkApproach, role: 
 export function nextJobStage(job: TicketJob): TicketJob['stage'] {
     const a = job.approach;
     if (['implement', 'scope-repair', 'update-base', 'review', 'validate'].includes(job.stage)) {
-        const review = job.steps.filter(s => s.stage === 'review').at(-1)?.result;
+        const review = creditedTechnicalReview(job);
         const reviewed = review?.outcome === 'passed' && review.commit === job.head && (a?.review !== 'full' || review.approach?.review === 'full');
         if (a?.review !== 'none' && !reviewed)
             return 'review';

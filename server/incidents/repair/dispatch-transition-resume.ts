@@ -17,7 +17,7 @@ import { PENDING, Undone, WAIT_ENDED, type AdmissionRefusal } from './undo-admis
 /** The routes whose handler changes the job at once rather than queueing a request: the same transition an operator's recheck or requeue makes. */
 const TRANSITIONS: Readonly<Record<string, (store: Store, job: TicketJob) => string>> = {
     'review-pr': requeuePRReview,
-    'review-candidate': (_store, job) => requeueCandidateReview(job),
+    'review-candidate': (store, job) => requeueCandidateReview(job, store),
     'requeue-implement': requeueImplement,
 };
 

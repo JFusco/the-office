@@ -93,7 +93,8 @@ export function scheduledWork(entry: OfficeEntry, stores: DependencyStores, now 
     }, stage: string, at: string, rank: number, execute: () => Promise<unknown>, condition?: WorkEligibility | null, timing?: ScheduledWork['timing']) => {
         const status = record.status, own = condition || recordEligibility(status, record);
         items.push({ store, work: { projectId: store.project.id, kind, id: record.id }, stage, rank, enqueuedAt: record.stageEnqueuedAt || at, afterStage: () => {
-                if (record.status === 'queued')
+                const pilotReview = kind === 'delivery' && stage === 'review' && 'technicalReviewWriter' in record && record.technicalReviewWriter;
+                if (record.status === 'queued' && !pilotReview)
                     record.stageEnqueuedAt = store.clock.now().toISOString();
             }, timing, saveTiming: measurement => (record.timing ??= []).push(measurement),
             // A pause holds back only work that could still run or wait; finished work keeps its own terminal reading.

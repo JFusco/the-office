@@ -1,3 +1,9 @@
+import { assertTechnicalReviewRecheckSafe } from './technical-review/recheck-safety';
+import { currentAssignment as currentReviewAssignment } from '../../workers/assignment-context';
+import { publishTechnicalReviewPark } from '../parking/technical-review-park';
+import { runTechnicalReview } from './technical-review/run-review';
+import { ordinaryWriter, WriterHandoffDisplaced } from './technical-review/writer-handoff';
+import { creditedTechnicalReview } from './technical-review/review-credit';
 import { accountQuotaWait } from './account-quota-wait';
 import { QuotaWait } from '../../workers/quota/routing';
 import { readFinishedWorker } from '../recovery/published-target/read-worker';
@@ -158,8 +164,12 @@ export class GitHubDelivery {
         let recordWait: ReturnType<typeof accountQuotaWait> | undefined;
         let preserveDisposition = false;
         const preflight = basePreflightReads(this.store, job, this.execute);
+        const writerClaim = job.stage === 'implement' && ordinaryWriter(this.store, job) ? currentReviewAssignment()?.claim : undefined;
+        const writerDisplaced = () => writerClaim && (this.jobs.find(current => current.id === job.id) !== job ||
+            !this.store.activeClaims().some(claim => claim.id === writerClaim.id));
         try {
             if (unbound) throw unbound;
+            assertTechnicalReviewRecheckSafe(this.store, job);
             if (refreshing) {
                 if (await readFinishedWorker(this, job)) return;
                 bindRefreshClaim(this, job);
@@ -184,6 +194,7 @@ export class GitHubDelivery {
                 recordMetadataParkIssueStop(this, job, issue);
                 throw new SourceClosed('Issue is closed or no longer assigned to its admitted owners; delivery stopped');
             }
+            if (await publishTechnicalReviewPark(this, job)) return;
             if (job.stage === 'implement' && job.automaticStatus) {
                 const rule = this.store.state.coordination!.pickup, board = await this.engine.github.board();
                 if (!board || board.error)
@@ -288,7 +299,9 @@ export class GitHubDelivery {
                 await verifyInitialDraftConflictPreparation(this,job,current.draft===true);
                 this.store.save();
             }
-            const readyChecks = maintenanceVerifiedDraft(this.store, job) || ['review', 'validate'].every(stage => (stage === 'review' && job.approach?.review === 'none' || stage === 'validate' && job.approach?.validation === 'developer-checks') || job.steps.some(s => s.stage === stage && s.result.outcome === 'passed' && s.result.commit === job.head && !findingsBlock(this.store, s.result.findings, f => f.status === 'open')));
+            const readyChecks = maintenanceVerifiedDraft(this.store, job) || ['review', 'validate'].every(stage => (stage === 'review' && job.approach?.review === 'none' || stage === 'validate' && job.approach?.validation === 'developer-checks') || (stage === 'review' && job.technicalReviewWriter?.candidate.head === job.head
+                ? (() => { const review = creditedTechnicalReview(job); return review?.outcome === 'passed' && !findingsBlock(this.store, review.findings, f => f.status === 'open'); })()
+                : job.steps.some(s => s.stage === stage && s.result.outcome === 'passed' && s.result.commit === job.head && !findingsBlock(this.store, s.result.findings, f => f.status === 'open'))));
             let instructions = technicalPhase ? implementationContinuationInstruction(job, continuation!.notes) : stagePrompt({ store: this.store, project, job, root, issue, readyChecks });
             const beforeWorkers = new Set((this.store.state.workLog || []).map(work => work.id));
             this.store.state.lastHandoff = { at: new Date().toISOString(), from: 'pm', to: role, ticket: job.key };
@@ -324,11 +337,24 @@ export class GitHubDelivery {
             if (correction?.kind === 'settled') return;
             if (refreshing) await verifyRefreshStage(this, job);
             let result: StageResult | null = correction?.result ?? harnessResult;
+            if (!result && job.stage === 'review' && job.technicalReviewWriter && ordinaryWriter(this.store, job) &&
+                job.technicalReviewWriter.candidate.head === job.head) {
+                preflight.guard();
+                preserveDisposition = true;
+                await runTechnicalReview(this, job, root, beforeWorkers, reviewInputs =>
+                    deliveryTask({ store: this.store, project, job, root, issue, instructions, policyInstruction, discoveryNote,
+                        technicalPhase, recoveredFindingIds, reviewInputs }), 60 * 60 * 1000, STAGE_STALL_LIMIT_MS);
+                return;
+            }
             if (!result) {
                 preflight.guard();
                 if (role === 'developer') recordWait = accountQuotaWait(this.store,job);
-                result = await this.engine.agents.run(role, deliveryTask({ store: this.store, project, job, root, issue, instructions, policyInstruction, discoveryNote, technicalPhase, recoveredFindingIds }), ResultSchema, { officeQA: job.stage === 'validate', artifactsRoot: root, cwd: job.worktree || project.repo, readOnly: ['review', 'lead-pr'].includes(job.stage), ticket: job.key, stage: `github-${job.stage}`, requestId: job.id, enqueuedAt: job.requestedAt, timeout: qaTimeLimit(job.stage === 'validate', job.approach) ?? 60 * 60 * 1000, inactivityTimeout: STAGE_STALL_LIMIT_MS });
+                result = await this.engine.agents.run(role, deliveryTask({ store: this.store, project, job, root, issue, instructions, policyInstruction, discoveryNote, technicalPhase, recoveredFindingIds }), ResultSchema, { technicalReviewWriter: job.stage === 'implement' && ordinaryWriter(this.store, job), officeQA: job.stage === 'validate', artifactsRoot: root, cwd: job.worktree || project.repo, readOnly: ['review', 'lead-pr'].includes(job.stage), ticket: job.key, stage: `github-${job.stage}`, requestId: job.id, enqueuedAt: job.requestedAt, timeout: qaTimeLimit(job.stage === 'validate', job.approach) ?? 60 * 60 * 1000, inactivityTimeout: STAGE_STALL_LIMIT_MS });
                 recordWait = undefined;
+            }
+            if (writerDisplaced()) {
+                preserveDisposition = true;
+                return;
             }
             if (job.stage === 'validate' && !harnessResult) saveQAReport(result, officeQADirectory(root, 'validate', job.steps.filter(s => s.stage === 'validate').length), root);
             try { assertDeliveryMayMutate(this.store, this.jobs, job, expectedHead); }
@@ -342,6 +368,15 @@ export class GitHubDelivery {
             retireRefusedQA(job);
         }
         catch (error) {
+            if (writerDisplaced()) {
+                preserveDisposition = true;
+                return;
+            }
+            if (error instanceof WriterHandoffDisplaced && job.stage === 'implement' && this.store.activeClaims().some(claim => claim.id === writerClaim?.id && claim.status === 'stopping')) {
+                const step = job.steps.at(-1);
+                if (step?.stage === 'implement') step.stage = 'superseded-stage-result';
+            }
+            if (preserveDisposition) throw error;
             if (preflight.displaced(error)) { preserveDisposition = true; return; }
             if (error instanceof QuotaWait && recordWait) {
                 const disposition = recordWait(error);

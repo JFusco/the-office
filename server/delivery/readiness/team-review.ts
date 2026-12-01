@@ -1,3 +1,4 @@
+import { creditedTechnicalReview } from '../pipeline/technical-review/review-credit';
 import { harnessDelivers } from '../harness/scope';
 import type { Store } from '../../store/store';
 import type { StageResult, TicketJob } from '../../../src/shared';
@@ -11,7 +12,7 @@ import type { StageResult, TicketJob } from '../../../src/shared';
 export function teamReviewedHead(store: Pick<Store, 'project'>, job: TicketJob): StageResult | null {
     if (!harnessDelivers(store, job) || !job.head) return null;
     const latest = (stage: string) => job.steps.filter(step => step.stage === stage).at(-1)?.result;
-    const review = latest('review');
+    const review = creditedTechnicalReview(job);
     if (review?.outcome !== 'passed' || review.commit !== job.head) return null;
     if (job.approach?.validation !== 'developer-checks') {
         const validation = latest('validate');

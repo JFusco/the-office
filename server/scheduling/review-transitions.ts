@@ -1,3 +1,4 @@
+import { assertTechnicalReviewRecheckSafe } from '../delivery/pipeline/technical-review/recheck-safety';
 import type { TicketJob } from '../../src/shared';
 import { hasUncertainEffects } from '../delivery/pipeline/uncertain-effects';
 import { assertHarnessMayMerge } from '../delivery/readiness/merge-ceiling';
@@ -8,8 +9,12 @@ import type { Store } from '../store/store';
  * whose steps left an uncertain effect. Returns the detail it set. Throws, changing nothing, for any
  * other job. Emits nothing: the operator's command and the Office's repair resume each say who acted.
  */
-export function requeueCandidateReview(job: TicketJob): string {
-    if (job.stage !== 'review' || !['blocked', 'interrupted'].includes(job.status) || job.steps.some(s => hasUncertainEffects(s.stage, s.result)))
+export function requeueCandidateReview(job: TicketJob, store?: Store): string {
+    if (job.technicalReviewWriter && !store) throw new Error('The originating store is required to recheck this technical review');
+    if (store) assertTechnicalReviewRecheckSafe(store, job);
+    if (job.parked?.technicalReview?.supersededAt)
+        throw new Error('Return the issue card to the authorized pickup lane to request a fresh review');
+    if (job.parked?.published && job.parked.technicalReview || job.stage !== 'review' || !['blocked', 'interrupted'].includes(job.status) || job.steps.some(s => hasUncertainEffects(s.stage, s.result)))
         throw new Error('A certain inactive read-only candidate review is required');
     job.status = 'queued';
     job.detail = 'Independent candidate review requeued; prior provider failures retained. No source work replayed.';

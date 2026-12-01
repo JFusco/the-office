@@ -43,6 +43,14 @@ try{
     const search=async(query:string)=>{const r=await fetch(`${base}${scoped(`/api/knowledge/search?q=${encodeURIComponent(query)}`)}`);if(!r.ok)throw new Error(`Knowledge search failed: ${r.status}`);return r.json();};
     console.log(JSON.stringify(await lessonBrainAudit([...(state.knowledge?.lessons||[]),...(state.knowledge?.officeLessons||[])],search),null,2));
   }
+  else if(cmd==='review-receipt'){
+    const [{projectById,projectData},{inspectTechnicalReviews}]=await Promise.all([import('./office/projects'),import('./delivery/pipeline/technical-review/inspect-review')]);
+    const value=(flag:string)=>{const index=args.indexOf(flag);return index<0?undefined:args[index+1];};
+    const job=value('--job'),attempt=value('--attempt'),configured=projectById(project);
+    if(configured.provider!=='github'||!job||job.startsWith('--')||args.includes('--private-inputs')&&!attempt)
+      throw new Error('Usage: pnpm office review-receipt --project PROJECT --job JOB [--attempt ATTEMPT] [--private-inputs]');
+    console.log(JSON.stringify(inspectTechnicalReviews(projectData(configured),project,job,attempt,args.includes('--private-inputs')),null,2));
+  }
   else if(cmd==='baseline'){
     // Read-only counts from every project's saved state; needs no running service.
     // Loaded on demand: the store reader pulls in node:sqlite, which other commands never need.

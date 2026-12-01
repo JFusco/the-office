@@ -1,0 +1,52 @@
+import type { DatabaseSync } from 'node:sqlite';
+import type { ReviewArtifact, ReviewCompletion, ReviewDecision } from './assignment';
+
+export interface ReviewAttempt {
+    project: string;
+    id: string;
+    job: string;
+    claim: string;
+    created_at: string;
+    manifest: ReviewArtifact | null;
+    completion: ReviewCompletion | null;
+    decision: ReviewDecision | null;
+}
+
+const table = 'technical_review_attempts';
+type RawAttempt = Omit<ReviewAttempt, 'manifest' | 'completion' | 'decision'> & Record<'manifest' | 'completion' | 'decision', string | null>;
+function decode(row: RawAttempt): ReviewAttempt {
+    return { ...row, manifest: row.manifest && JSON.parse(row.manifest), completion: row.completion && JSON.parse(row.completion),
+        decision: row.decision && JSON.parse(row.decision) };
+}
+
+export function startReviewAttempt(db: DatabaseSync, input: Pick<ReviewAttempt, 'project' | 'id' | 'job' | 'claim' | 'created_at'>) {
+    db.prepare(`INSERT INTO ${table}(project,id,job,claim,created_at) VALUES (?,?,?,?,?)`)
+        .run(input.project, input.id, input.job, input.claim, input.created_at);
+}
+
+export function readReviewAttempt(db: DatabaseSync, project: string, id: string): ReviewAttempt | undefined {
+    const row = db.prepare(`SELECT * FROM ${table} WHERE project=? AND id=?`).get(project, id) as unknown as RawAttempt | undefined;
+    return row && decode(row);
+}
+
+export function listReviewAttempts(db: DatabaseSync, project: string, job: string): ReviewAttempt[] {
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table)) return [];
+    const rows = db.prepare(`SELECT * FROM ${table} WHERE project=? AND job=? ORDER BY created_at,id`).all(project, job);
+    return (rows as unknown as RawAttempt[]).map(decode);
+}
+
+export function recordReviewManifest(db: DatabaseSync, project: string, id: string, manifest: ReviewArtifact) {
+    if (db.prepare(`UPDATE ${table} SET manifest=? WHERE project=? AND id=? AND manifest IS NULL AND decision IS NULL`)
+        .run(JSON.stringify(manifest), project, id).changes !== 1) throw new Error('Review assignment was already issued or decided');
+}
+
+export function recordReviewCompletion(db: DatabaseSync, project: string, id: string, completion: ReviewCompletion) {
+    if (db.prepare(`UPDATE ${table} SET completion=? WHERE project=? AND id=? AND manifest IS NOT NULL AND completion IS NULL AND decision IS NULL`)
+        .run(JSON.stringify(completion), project, id).changes !== 1) throw new Error('Review completion was already recorded or refused');
+}
+
+export function recordReviewDecision(db: DatabaseSync, attempt: ReviewAttempt, decision: ReviewDecision) {
+    if (!db.isTransaction) throw new Error('Review decisions must share a transaction with the delivery transition');
+    if (db.prepare(`UPDATE ${table} SET decision=? WHERE project=? AND id=? AND decision IS NULL`)
+        .run(JSON.stringify(decision), attempt.project, attempt.id).changes !== 1) throw new Error('Review decision already recorded');
+}

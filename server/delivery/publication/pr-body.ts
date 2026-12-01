@@ -1,3 +1,4 @@
+import { creditedTechnicalReview } from '../pipeline/technical-review/review-credit';
 import { quotaProposal } from './quota-proposal';
 import type { Store } from '../../store/store';
 import { readArtifact } from '../../store/readback-evidence';
@@ -39,8 +40,12 @@ function parseDeveloperPR(text: string): PRContent {
 /** Fallback built only from recorded delivery evidence when the developer did not supply PR content. */
 export function officePRContent(job: TicketJob, issueNumber: number, subject: string): PRContent {
     const implemented = job.steps.filter(step => ['implement', 'scope-repair', 'update-base'].includes(step.stage) && step.result.outcome === 'passed').at(-1)?.result;
-    const verified = job.steps.filter(step => ['review', 'validate'].includes(step.stage) && step.result.outcome === 'passed' && step.result.commit === job.head);
-    const checks = [...new Set([...(job.approach?.checks || []), ...(implemented?.evidence || []).filter(e => e.kind === 'checks').map(e => e.summary)])];
+    const pilot = job.technicalReviewWriter?.candidate.head === job.head;
+    const credited = pilot ? creditedTechnicalReview(job) : undefined;
+    const verified = job.steps.filter(step => ['review', 'validate'].includes(step.stage) &&
+        step.result.outcome === 'passed' && step.result.commit === job.head &&
+        (!pilot || step.stage !== 'review' || step.result === credited));
+    const checks = [...new Set([...((pilot ? implemented?.approach : job.approach)?.checks || []), ...(implemented?.evidence || []).filter(e => e.kind === 'checks').map(e => e.summary)])];
     // Tick a checklist item only when recorded evidence supports it; the repository lint then decides.
     const evidenced = (pattern: RegExp) => checks.some(check => pattern.test(check));
     const reviewed = verified.some(step => step.stage === 'review');

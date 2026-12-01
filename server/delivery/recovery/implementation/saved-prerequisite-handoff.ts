@@ -1,3 +1,4 @@
+import type { prepareWriterHandoff } from '../../pipeline/technical-review/writer-handoff';
 import {randomUUID} from 'node:crypto';
 import {readFileSync,writeFileSync} from 'node:fs';
 import {homedir} from 'node:os';
@@ -75,7 +76,7 @@ export function savedPrerequisiteOriginal(store:Store,job:TicketJob,originalWork
  return {work,proof,result,dependencies,claim,rawClaim:originalClaim[0].body,files:[...proof.files,...native.files,completion,...files],native:{root:nativeRoot,file:native.file},worktree:continuationWorktree(result.worktree)};
 }
 /** Persist only a verified candidate and wait condition; open findings remain independent-review gates. */
-export async function handoffSavedPrerequisites(delivery:GitHubDelivery,job:TicketJob,originalWorkId:string,refresh:()=>Promise<Ownership>=refreshDeliveryOwnership,recoveryIntentId='',nativeRoot?:string){
+export async function handoffSavedPrerequisites(delivery:GitHubDelivery,job:TicketJob,originalWorkId:string,refresh:()=>Promise<Ownership>=refreshDeliveryOwnership,recoveryIntentId='',nativeRoot?:string, writer?: Awaited<ReturnType<typeof prepareWriterHandoff>>){
  const {store}=delivery,context=currentAssignment(),claim=context?.claim;
  // A pending release-marker correction settles first, whether reached from its stage or a scheduler request (#617).
  requireThat(!Object.values(job.releaseMarkerReturns??{}).some(item=>item.status==='pending'),'A pending release-marker correction must settle before a saved-prerequisite handoff');
@@ -120,6 +121,11 @@ export async function handoffSavedPrerequisites(delivery:GitHubDelivery,job:Tick
  // Stop-only release-marker classification of the saved candidate; the transaction below revalidates every proof after it.
  await checkAdoption(delivery,job,{head:original.result.commit,branch:original.result.branch,worktree:original.result.worktree});
  store.transaction(()=>{
+  if (writer && !recoveryIntentId && job.stage === 'implement' && writer.binding.attempt === originalWorkId) {
+   writer.assertCurrent();
+   job.technicalReviewWriter = writer.binding;
+   delete job.technicalReviewCredit;
+  }
   stable(afterOwner);requireThat(isDeepStrictEqual(artifact(store,path),proof),'Saved handoff proof changed');
   job.savedPrerequisiteHandoff={originalWorkId,fromHead:job.head,head:original.result.commit,stage:job.stage as 'implement'|'scope-repair',proofPath:path,proofSha256:proof.sha256,findingIds,at};
   job.head=original.result.commit;job.worktree=original.result.worktree;job.branch=original.result.branch;job.prerequisites=structuredClone(original.dependencies);
