@@ -2,6 +2,7 @@ import { afterEach, expect, test } from 'vitest';
 import { finding, vendorFixture } from '../../fixtures/cms-vendor';
 import { cleanupFakes } from '../delivery/support/fake-github';
 import { maintenanceIntakeOwner } from '../../../server/maintenance/intake-owner';
+import { vendorIssueDraft } from '../../../server/maintenance/vendor-finding';
 import { resolveVendorIssue } from '../../../server/maintenance/vendor-issue';
 afterEach(cleanupFakes);
 
@@ -36,5 +37,18 @@ test('later reviews reuse the issue and record a closed match or conflicting evi
     expect((await resolve()).detail).toContain('closed');
     f.state.issue.body = 'This ticket now covers another change.';
     expect((await resolve()).detail).toContain('Ambiguous');
+    expect(f.posts()).toBe(1);
+});
+
+test('a shorter passage gets its own issue even when an earlier issue quotes it in full', async () => {
+    const f = vendorFixture();
+    const longer = vendorIssueDraft({ ...finding, passage: finding.passage + ' Also colors.' });
+    const other = { ...f.state.issue, number: 6, node_id: 'issue-node-6',
+        html_url: f.state.issue.html_url.replace(/5$/, '6'), body: longer.body };
+    const execute: typeof f.execute = async (program, args, opts) => args[1]?.includes('/issues?state=all')
+        ? JSON.stringify([[other, ...(f.state.issue.body ? [f.state.issue] : [])]])
+        : f.execute(program, args, opts);
+    expect((await resolveVendorIssue(f.store, f.run, finding, execute)).issue?.number).toBe(5);
+    expect((await resolveVendorIssue(f.store, { ...f.run, id: 'next-week' }, finding, execute)).issue?.number).toBe(5);
     expect(f.posts()).toBe(1);
 });
