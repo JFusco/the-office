@@ -60,6 +60,9 @@ it('preflights a separately approved native permit before installing and verifie
     expect(nativeArgs.slice(3)).toEqual([resolve(f.workspace, 'node_modules', 'fixture', 'index.js'),
         resolve(f.privateRoot, 'dependency-materialization', 'native', 'result.txt')]);
     expect(nativeArgs[1]).toContain('(deny network*)');
+    expect(nativeArgs[1]).not.toContain('(allow file-read-data (literal "/")');
+    expect(nativeArgs[1]).not.toContain('/System/Library/OpenSSL/openssl.cnf');
+    // A legacy permit keeps its original confinement and recovery receipt shape.
     verifyMaterialization(receipt, policy, f.workspace, f.privateRoot, receipt.snapshot, f.inputs, f.authority);
 });
 

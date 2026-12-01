@@ -4,24 +4,14 @@ import type { command } from '../../workers/process';
 import { revalidateDependencyBundle, type DependencyBundle, type VerifiedDependencySnapshot } from './dependency-bundle';
 import { dependencyPath, type DependencyInputs } from './dependency-inputs';
 import { currentDependencyPolicy, dependencyHash, hashFields, supplyWait, type DependencyAuthority } from './dependency-policy';
-import { checkOfflineQualification, materializationIsolationDigest, materializeCommandRequest, nativeLifecycleCommand, runOfflineDependencyCommand, type OfflineDependencyQualification } from './offline-dependency-runner';
+import { checkOfflineQualification, materializationIsolationDigest, materializeCommandRequest, nativeLifecycleIsolationDigest, runOfflineDependencyCommand, type OfflineDependencyQualification } from './offline-dependency-runner';
+import { nativeLifecycleRequest, nativePermitBinding, type NativeLifecyclePermit, type NativeOutputConsumer } from './native-lifecycle-request';
+import { requireNativeStartupPermit } from './native-lifecycle-startup';
+import { checkNativeLifecycleRuntime, readNativeLifecycleArchive, verifyNativeLifecycleEntry, verifyNativeLifecycleOutput } from './native-lifecycle-entry';
 import { inspectPnpmStore } from './pnpm-store';
 import { containedBy, inventory, pathsDisjoint, plainDirectory, privateDirectory, protectedBytes } from './protected-files';
 
-export interface NativeOutputConsumer { checkId: string; argument: string }
-
-export interface NativeLifecyclePermit {
-    key: string;
-    integrity: string;
-    packageDirectory: string;
-    entry: string;
-    entryDigest: string;
-    output: string;
-    outputDigest: string;
-    consumer: NativeOutputConsumer;
-    toolchainDigest: string;
-    expiresAt: string;
-}
+export type { NativeLifecyclePermit, NativeOutputConsumer };
 
 export interface DependencyMaterializationPolicy {
     qualification: OfflineDependencyQualification;
@@ -76,25 +66,28 @@ export function currentNativeLifecycle(runPolicy: DependencyMaterializationPolic
         permit.consumer.argument !== `@native/${permit.output}` || hashFields(qualification) !== permit.toolchainDigest)
         return supplyWait('lifecycle', 'The native permit no longer matches this lock, toolchain or exact artifact');
     checkOfflineQualification(qualification, 'native-lifecycle', policyDigest, now);
+    if (qualification.nativeLifecycleStartup)
+        requireNativeStartupPermit(qualification.nativeLifecycleStartup, nativePermitBinding(permit));
     return native;
 }
 
 async function materializeNative(execute: typeof command, native: NonNullable<ReturnType<typeof currentNativeLifecycle>>,
-    modules: string, sessionRoot: string, assertRuntimeCurrent: () => void, runtime: { home: string; tmp: string; config: string; globalConfig: string }) {
-    const { permit, qualification } = native, directory = plainDirectory(resolve(modules, permit.packageDirectory));
-    const entry = resolve(directory, permit.entry);
-    if (!containedBy(modules, entry) || dependencyHash(protectedBytes(entry, artifactLimit)) !== permit.entryDigest)
-        return supplyWait('lifecycle', 'The approved native build entry does not match the verified installed bytes');
-    const outputRoot = resolve(sessionRoot, 'native');
+    modules: string, sessionRoot: string, npmConfigDigest: string, assertRuntimeCurrent: () => void,
+    readCurrent: () => number, archive?: ReturnType<typeof readNativeLifecycleArchive>) {
+    const { permit, qualification } = native;
+    const binding = nativePermitBinding(permit);
+    const launch = { modules, session: sessionRoot, permit: binding, npmConfigDigest, archivePath: archive?.path };
+    const request = nativeLifecycleRequest(launch);
+    const outputRoot = request.write[0], output = request.command[1];
+    verifyNativeLifecycleEntry(modules, binding, archive);
     mkdirSync(outputRoot, { mode: 0o700 });
     const recorded = modulesDigest(modules);
-    // The pinned lifecycle entry receives its one writable output path as the sole positional argument.
-    const output = resolve(outputRoot, permit.output);
     assertRuntimeCurrent();
-    const execution = await runOfflineDependencyCommand(execute, qualification, {
-        ...runtime, cwd: directory, command: nativeLifecycleCommand(entry, output), read: [modules],
-        write: [outputRoot, runtime.home, runtime.tmp],
-    });
+    const execution = await runOfflineDependencyCommand(execute, qualification, request, readCurrent);
+    if (archive) {
+        checkNativeLifecycleRuntime(launch);
+        verifyNativeLifecycleOutput(outputRoot, binding, false);
+    }
     if (modulesDigest(modules) !== recorded ||
         hashFields(inventory(outputRoot, artifactLimit)) !== hashFields([{ path: permit.output, sha256: permit.outputDigest }]))
         return supplyWait('lifecycle', 'The native build changed protected inputs or did not produce its exact private output');
@@ -109,6 +102,9 @@ export async function materializeDependencies(execute: typeof command, bundle: D
     const { policy, now } = currentDependencyPolicy(authority, snapshot.policyDigest);
     checkOfflineQualification(runPolicy.qualification, 'materialize', snapshot.policyDigest, now);
     const native = currentNativeLifecycle(runPolicy, inputs, snapshot.policyDigest, now);
+    const nativeIdentity = native?.qualification.nativeLifecycleStartup ? hashFields(native) : undefined;
+    const archive = native?.qualification.nativeLifecycleStartup ?
+        readNativeLifecycleArchive(bundle, inputs, nativePermitBinding(native.permit), policy.maxTarballBytes) : undefined;
     if (dependencyHash(runPolicy.npmConfig) !== policy.trustPolicyDigest)
         return supplyWait('policy', 'The stock pnpm configuration differs from the approved trust policy');
     privateDirectory(privateRoot);
@@ -132,16 +128,25 @@ export async function materializeDependencies(execute: typeof command, bundle: D
     if (storeBefore.indexDigest !== snapshot.indexDigest || storeBefore.contentDigest !== snapshot.contentDigest || cacheBefore !== snapshot.metadataDigest)
         return supplyWait('integrity', 'The private offline store or metadata copy differs from the verified source');
 
-    const runtime = { home, tmp, config, globalConfig };
     currentDependencyPolicy(authority, snapshot.policyDigest);
     assertRuntimeCurrent();
     const execution = await runOfflineDependencyCommand(execute, runPolicy.qualification,
         materializeCommandRequest(runPolicy.qualification, workspace, sessionRoot));
     const current = currentDependencyPolicy(authority, snapshot.policyDigest);
     const admitted = native ? currentNativeLifecycle(runPolicy, inputs, snapshot.policyDigest, current.now) : undefined;
-    const nativeProof = admitted ? await materializeNative(execute, admitted, modules, sessionRoot, assertRuntimeCurrent, runtime) : undefined;
+    if (nativeIdentity && nativeIdentity !== hashFields(admitted))
+        return supplyWait('lifecycle', 'The native startup permit or runtime changed during dependency installation');
+    const nativeProof = admitted ? await materializeNative(execute, admitted, modules, sessionRoot, policy.trustPolicyDigest,
+        assertRuntimeCurrent, () => {
+            assertRuntimeCurrent();
+            return currentDependencyPolicy(authority, snapshot.policyDigest).now;
+        }, archive) : undefined;
     const readBack = revalidateDependencyBundle(bundle, inputs, authority);
-    if (admitted) currentNativeLifecycle(runPolicy, inputs, snapshot.policyDigest, currentDependencyPolicy(authority, snapshot.policyDigest).now);
+    if (admitted) {
+        const rechecked = currentNativeLifecycle(runPolicy, inputs, snapshot.policyDigest, currentDependencyPolicy(authority, snapshot.policyDigest).now);
+        if (nativeIdentity && nativeIdentity !== hashFields(rechecked))
+            return supplyWait('lifecycle', 'The native startup permit or runtime changed during lifecycle execution');
+    }
     if (readBack.bundleDigest !== snapshot.bundleDigest ||
         hashFields(inspectPnpmStore(store, inputs.packages)) !== hashFields(storeBefore) ||
         hashFields(inventory(cache, policy.maxMetadataBytes)) !== cacheBefore)
@@ -152,7 +157,8 @@ export async function materializeDependencies(execute: typeof command, bundle: D
 
 /** Only a completed, still-current private materialization may be reused. Interrupted attempts stay held. */
 export function verifyMaterialization(receipt: DependencyMaterializationReceipt, runPolicy: DependencyMaterializationPolicy, workspace: string,
-    privateRoot: string, snapshot: VerifiedDependencySnapshot, inputs: DependencyInputs, authority: DependencyAuthority): void {
+    privateRoot: string, snapshot: VerifiedDependencySnapshot, inputs: DependencyInputs, authority: DependencyAuthority,
+    bundle?: DependencyBundle, assertRuntimeCurrent: () => void = () => {}): void {
     const fields = Object.keys(receipt.snapshot) as (keyof VerifiedDependencySnapshot)[];
     const { policy, now } = currentDependencyPolicy(authority, snapshot.policyDigest);
     const native = currentNativeLifecycle(runPolicy, inputs, snapshot.policyDigest, now);
@@ -171,4 +177,17 @@ export function verifyMaterialization(receipt: DependencyMaterializationReceipt,
         receipt.native.consumer.argument !== native.permit.consumer.argument || receipt.native.output !== resolve(session, 'native', native.permit.output) || receipt.native.digest !== native.permit.outputDigest ||
         dependencyHash(protectedBytes(receipt.native.output, artifactLimit)) !== native.permit.outputDigest))
         return supplyWait('lifecycle', 'The separate private build no longer matches its recorded output');
+    if (native?.qualification.nativeLifecycleStartup) {
+        if (!bundle || revalidateDependencyBundle(bundle, inputs, authority).bundleDigest !== snapshot.bundleDigest || !receipt.native)
+            return supplyWait('lifecycle', 'Recovered native startup requires the same verified signed archive');
+        const permit = nativePermitBinding(native.permit), modules = resolve(workspace, 'node_modules');
+        const archive = readNativeLifecycleArchive(bundle, inputs, permit, policy.maxTarballBytes);
+        const launch = { modules, session, permit, npmConfigDigest: policy.trustPolicyDigest, archivePath: archive.path };
+        const isolation = nativeLifecycleIsolationDigest(native.qualification, launch, () => {
+            assertRuntimeCurrent();
+            return currentDependencyPolicy(authority, snapshot.policyDigest).now;
+        });
+        if (receipt.native.isolationDigest !== isolation)
+            return supplyWait('lifecycle', 'The recovered native output or isolation differs from its exact approved invocation');
+    }
 }

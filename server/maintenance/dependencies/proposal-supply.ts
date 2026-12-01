@@ -15,6 +15,7 @@ import { acquireDependencyBundle, acquisitionIdentity } from './dependency-suppl
 import { dependencyCommit, readDependencyTree } from './dependency-tree';
 import { currentNativeLifecycle, materializeDependencies, verifyMaterialization, type DependencyMaterializationPolicy,
     type DependencyMaterializationReceipt, type NativeOutputConsumer } from './materialize-dependencies';
+import { nativePermitBinding } from './native-lifecycle-request';
 import { checkOfflineQualification, type OfflineDependencyQualification } from './offline-dependency-runner';
 import { verifyOfflineDependencyReceipt } from './qualification-receipt';
 import { inventory, pathsDisjoint, privateDirectory, protectedBytes } from './protected-files';
@@ -98,7 +99,7 @@ function readSupplyAuthority(store: SupplyStore, acceptancePolicyDigest: string,
         checkOfflineQualification(qualification, role, selection.policyDigest, now, false);
         const protectedRoots = [store.dataRoot, store.project.repo, homedir()].map(path => resolve(path));
         const pins = [qualification.sandbox, qualification.node, qualification.pnpm, ...qualification.executables, ...qualification.toolFiles];
-        const openSsl = qualification.startupOpenSslConfig;
+        const openSsl = qualification.startupOpenSslConfig ?? qualification.nativeLifecycleStartup?.openSslConfig;
         if ([...qualification.readRoots, ...pins.map(pin => pin.path), ...(openSsl ? [openSsl.path] : [])].some(path =>
             protectedRoots.some(protectedRoot => !pathsDisjoint(path, protectedRoot))))
             return supplyWait('policy', 'An offline dependency read or executable path overlaps a protected environment');
@@ -109,8 +110,9 @@ function readSupplyAuthority(store: SupplyStore, acceptancePolicyDigest: string,
     if (native) {
         if (!native.qualification || !(now < Date.parse(native.permit.expiresAt)))
             return supplyWait('lifecycle', 'The separate native lifecycle qualification or permit is no longer current');
-        const { toolchainDigest: _toolchain, ...permit } = native.permit;
-        verifyBoundary(native.qualification, 'native-lifecycle', { npmConfigDigest: dependencyHash(materialization.npmConfig), permit });
+        verifyBoundary(native.qualification, 'native-lifecycle', {
+            npmConfigDigest: dependencyHash(materialization.npmConfig), permit: nativePermitBinding(native.permit),
+        });
     }
     return { root, selection, policy, authority, materialization };
 }
@@ -294,10 +296,13 @@ async function prepareDependencies(store: SupplyStore, target: SupplyTarget, acc
     if (lstatSync(path, { throwIfNoEntry: false })) {
         const saved = trustedRecord<PreparedReceipt>(path);
         if (saved.version !== 1 || saved.head !== target.head || saved.tree !== tree ||
-            saved.supply?.materializationProof?.isolationDigest !== saved.output?.isolationDigest)
+            saved.supply?.materializationProof?.isolationDigest !== saved.output?.isolationDigest ||
+            state.materialization.native?.qualification.nativeLifecycleStartup &&
+            saved.supply?.materializationProof?.native?.isolationDigest !== saved.output?.native?.isolationDigest)
             return supplyWait('materialization', 'The private preparation is already bound to another candidate');
         assertSupplyCurrent(store, saved.supply);
-        verifyMaterialization(saved.output, state.materialization, target.projectRoot, target.privateRoot, binding, inputs, state.authority);
+        verifyMaterialization(saved.output, state.materialization, target.projectRoot, target.privateRoot, binding, inputs, state.authority, bundle,
+            () => assertSupplyDispatchCurrent(store, binding));
         return saved.supply;
     }
     const output = await materializeDependencies(execute, bundle, inputs, state.authority, state.materialization, target.projectRoot, target.privateRoot,

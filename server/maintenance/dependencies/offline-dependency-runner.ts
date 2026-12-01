@@ -5,6 +5,11 @@ import { canonicalDependencyJSON, dependencyHash, hashFields, sha256Pattern, sup
 import { pathsDisjoint, plainDirectory, protectedFileDigest } from './protected-files';
 import { materializerAncestors, verifyMaterializerAncestors } from './materializer-ancestors';
 import { materializerOpenSslConfig, materializerOpenSslRules, type stockMaterializerOpenSslConfig } from './materializer-openssl';
+import { nativeLifecycleCommand, nativeLifecycleRequest, type NativeLifecycleBinding, type NativeLifecycleLaunch } from './native-lifecycle-request';
+import { checkNativeLifecycleStartup, checkNativeStartupExpiry, nativeStartupMetadata, type NativeLifecycleStartup } from './native-lifecycle-startup';
+import { checkNativeLifecycleDispatch, checkNativeLifecycleRecovery } from './native-lifecycle-entry';
+
+export { nativeLifecycleCommand };
 
 export interface PinnedSupplyFile { path: string; sha256: string }
 export interface OfflineDependencyQualification {
@@ -26,6 +31,7 @@ export interface OfflineDependencyQualification {
     startupDirectoryRead?: 'literal-root-names-process-tree';
     startupAncestorMetadata?: 'literal-physical-ancestors';
     startupOpenSslConfig?: typeof stockMaterializerOpenSslConfig;
+    nativeLifecycleStartup?: NativeLifecycleStartup;
 }
 
 export const pinnedSupplyFile = (file: PinnedSupplyFile, node?: PinnedSupplyFile) => {
@@ -52,6 +58,7 @@ export function checkOfflineQualification(value: OfflineDependencyQualification,
         !value.startupDirectoryRead || value.readRoots.length))
         return supplyWait('policy', 'Stock install ancestor metadata requires individually pinned tools without tool read subtrees');
     materializerOpenSslConfig(value, readToolBytes);
+    checkNativeLifecycleStartup(value, readToolBytes);
     for (const root of value.readRoots) {
         if (resolve(root) === '/') return supplyWait('policy', 'The filesystem root cannot be a dependency read subtree');
         plainDirectory(root);
@@ -64,16 +71,16 @@ export function checkOfflineQualification(value: OfflineDependencyQualification,
 
 const clauses = (kind: 'literal' | 'subpath', paths: readonly string[]) => paths.map(path => `(${kind} ${JSON.stringify(path)})`).join(' ');
 
-interface OfflineDependencyCommand {
+export interface OfflineDependencyCommand {
     cwd: string; command: readonly string[]; read: string[]; write: string[];
     home: string; tmp: string; config: string; globalConfig: string;
+    nativeLifecycle?: NativeLifecycleLaunch;
 }
 
 export function stockMaterializeCommand(pnpm: string, store: string, cache: string) {
     return [pnpm, 'install', '--offline', '--frozen-lockfile', '--frozen-store',
         '--ignore-scripts', '--package-import-method=copy', `--store-dir=${store}`, `--cache-dir=${cache}`];
 }
-export const nativeLifecycleCommand = (entry: string, output: string) => [entry, output];
 
 /** The install and its later read-back use the same workspace, private paths and stock argument order. */
 export function materializeCommandRequest(qualification: OfflineDependencyQualification, workspace: string, session: string) {
@@ -102,17 +109,27 @@ function offlinePlan(qualification: OfflineDependencyQualification, request: Off
             pinnedSupplyFile(qualification.pnpm);
         }
     }
-    const ancestors = qualification.startupAncestorMetadata ? materializerAncestors(
-        [...request.read, ...request.write], [...filePaths, request.config, request.globalConfig, '/dev/null']) : [];
+    const files = [...filePaths, request.config, request.globalConfig, '/dev/null'];
+    const native = checkNativeLifecycleStartup(qualification);
+    const ancestors = native ? nativeStartupMetadata(native, request, files) : qualification.startupAncestorMetadata ?
+        materializerAncestors([...request.read, ...request.write], files) : [];
     if (qualification.startupAncestorMetadata && (!listing || qualification.readRoots.length ||
         qualification.startupAncestorMetadata !== 'literal-physical-ancestors'))
         return supplyWait('policy', 'Ancestor metadata cannot accompany read subtrees for host tools');
-    if (verifyPhysical) verifyMaterializerAncestors(ancestors);
+    if (verifyPhysical) {
+        if (native) {
+            checkNativeLifecycleStartup(qualification, true);
+            pinnedSupplyFile(qualification.sandbox);
+            pinnedSupplyFile(qualification.node, qualification.node);
+        }
+        verifyMaterializerAncestors(native ? ancestors.slice(0, -1) : ancestors);
+    }
     const profile = [
         '(version 1)', '(deny default)', '(deny network*)', '(allow process-fork)', '(allow sysctl-read)',
         `(allow process-exec ${clauses('literal', [qualification.node.path, ...qualification.executables.map(file => file.path)])})`,
-        `(allow file-read* ${clauses('subpath', [...qualification.readRoots, ...request.read, ...request.write])} ${clauses('literal', [...filePaths, request.config, request.globalConfig, '/dev/null'])})`,
-        ...(listing ? ['(allow file-read-data (literal "/"))'] : []),
+        `(allow file-read* ${clauses('subpath', [...qualification.readRoots, ...request.read, ...request.write])} ${clauses('literal', files)})`,
+        ...(native ? [`(allow file-read-data ${clauses('literal', ['/', native.openSslConfig.path])})`] :
+            listing ? ['(allow file-read-data (literal "/"))'] : []),
         ...(ancestors.length ? [`(allow file-read-metadata ${clauses('literal', ancestors)})`] : []),
         ...(openSslConfig ? [materializerOpenSslRules()] : []),
         `(allow file-write* ${clauses('subpath', request.write)} (literal "/dev/null"))`,
@@ -130,30 +147,62 @@ export function materializationIsolationDigest(qualification: OfflineDependencyQ
     return hashFields([qualification, offlinePlan(qualification, materializeCommandRequest(qualification, workspace, session), true)]);
 }
 
+function recheckNativeAuthority(qualification: OfflineDependencyQualification, binding: NativeLifecycleLaunch, readCurrent?: () => number) {
+    if (!readCurrent) return supplyWait('lifecycle', 'The native startup requires current protected authority');
+    checkNativeStartupExpiry(qualification, binding.permit, readCurrent());
+}
+
+export function nativeLifecycleIsolationDigest(qualification: OfflineDependencyQualification, binding: NativeLifecycleLaunch, readCurrent?: () => number) {
+    if (qualification.nativeLifecycleStartup) recheckNativeAuthority(qualification, binding, readCurrent);
+    const plan = offlinePlan(qualification, nativeLifecycleRequest(binding), true);
+    if (qualification.nativeLifecycleStartup) {
+        checkNativeLifecycleRecovery(binding);
+        recheckNativeAuthority(qualification, binding, readCurrent);
+    }
+    return hashFields([qualification, plan]);
+}
+
+function nativeClosureRequest(capability: unknown, modules: string) {
+    const { permit, npmConfigDigest } = (capability ?? {}) as { permit?: NativeLifecycleBinding; npmConfigDigest?: string };
+    if (!permit || typeof permit.key !== 'string')
+        return supplyWait('lifecycle', 'The native startup closure requires its approved permit');
+    const archivePath = permit.archiveSource?.kind === 'protected-fixture' ? permit.archiveSource.path :
+        resolve('/fixture/bundle/fetches', hashFields(permit.key), 'package.tgz');
+    return nativeLifecycleRequest({ modules, session: '/fixture/native-session', permit, npmConfigDigest, archivePath });
+}
+
 /** File and runtime pins plus the exact shared command/profile/environment constructor, parameterized by private roots. */
 export function offlineRuntimeClosureDigest(qualification: OfflineDependencyQualification, capability: unknown): string {
     const { controlReceipt: _receipt, ...pins } = qualification;
     const materialize = qualification.role === 'materialize';
     const home = '/fixture/home', tmp = '/fixture/tmp', modules = '/fixture/node_modules', output = '/fixture/output';
     const store = '/fixture/store', cache = '/fixture/cache';
-    const plan = offlinePlan(qualification, {
+    const request = qualification.nativeLifecycleStartup ? nativeClosureRequest(capability, modules) : {
         cwd: materialize ? '/fixture/workspace' : `${modules}/package`, home, tmp,
         config: '/fixture/pinned.npmrc', globalConfig: '/fixture/empty.npmrc',
         read: materialize ? [store, cache] : [modules], write: [materialize ? '/fixture/workspace' : output, home, tmp],
         command: materialize ? stockMaterializeCommand(qualification.pnpm.path, store, cache)
             : nativeLifecycleCommand(`${modules}/package/entry.js`, `${output}/receipt`),
-    });
+    };
+    const plan = offlinePlan(qualification, request);
     return dependencyHash(canonicalDependencyJSON([pins, capability, 'sandbox-exec', plan]));
 }
 
 /** No inherited sockets/config/credentials. Use the stock sandbox profile only when the exact role is qualified. */
-export async function runOfflineDependencyCommand(execute: typeof command, qualification: OfflineDependencyQualification, request: OfflineDependencyCommand) {
+export async function runOfflineDependencyCommand(execute: typeof command, qualification: OfflineDependencyQualification,
+    request: OfflineDependencyCommand, readCurrent?: () => number) {
+    const native = qualification.nativeLifecycleStartup ? request.nativeLifecycle : undefined;
+    if (native) recheckNativeAuthority(qualification, native, readCurrent);
     const plan = offlinePlan(qualification, request, true);
-    try {
-        const output = await execute('sandbox-exec', plan.args, plan.options);
-        return { outputDigest: dependencyHash(output), isolationDigest: hashFields([qualification, plan]) };
-    } catch {
+    if (native) checkNativeLifecycleDispatch(native);
+    const nativeIsolation = native ? hashFields([qualification, plan]) : undefined;
+    if (native) recheckNativeAuthority(qualification, native, readCurrent);
+    let output: string;
+    try { output = await execute('sandbox-exec', plan.args, plan.options); }
+    catch {
         return supplyWait(qualification.role === 'native-lifecycle' ? 'lifecycle' : 'materialization',
             'The qualified bounded offline operation did not complete successfully');
     }
+    if (native) recheckNativeAuthority(qualification, native, readCurrent);
+    return { outputDigest: dependencyHash(output), isolationDigest: nativeIsolation ?? hashFields([qualification, plan]) };
 }

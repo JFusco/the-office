@@ -685,3 +685,22 @@ reads the stock macOS selector link at `/private/var/select/sh`. The verifier re
 the root-owned link, its exact target, physical parents and both existing executable
 pins before granting that literal read. Qualification retains the release notification
 test's two receipt assertions, its absent publication sentinel and an inert sibling check.
+
+The separately qualified native role can select `nativeLifecycleStartup` for its exact
+Node and native permit. It admits literal root directory reads, the pinned stock OpenSSL
+file and metadata for named physical ancestors. The protected policy binds the archive
+integrity, regular member identity, installed package manifest and entry, private output,
+and named consumer. It retains the original Node entry and sole output argument, with
+network denial and the existing confined write roots. The permit hash excludes its
+toolchain digest. The receipt binds that permit and the complete role and runtime closure.
+
+Dispatch rechecks the private runtime configuration, entry bytes and empty output
+directory, then reads protected authority and expiry immediately before invocation.
+An independent fixture permit binds its own physical archive and digest. That archive
+stays outside the child profile and is never accepted as signed project dependency supply.
+The launcher verifies the approved archive member and installed package manifest in both
+routes. Recovery reads the package, restored entry and sole output and recomputes
+the native invocation isolation, including its runtime and actual private paths. A mismatch
+holds the receipt without restarting the child. Earlier receipts remain valid only for
+their own policies and rights. CMS continues to select no native build or permit. The
+separate inert qualification must use its own approved host, package, policy and controls.
