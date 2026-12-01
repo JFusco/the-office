@@ -29,6 +29,13 @@ export interface DeliveryAuthorityInput {
     context?: { project: string; key: string; complete: boolean; fresh: boolean; ownership?: { status: string }; [key: string]: unknown };
 }
 
+/** The original attempts still requiring read-back, with accepted and salvaged history excluded. */
+export function incompleteDeliveryWriters(store: Store, job: TicketJob, own?: WorkTime[]) {
+    return (store.state.workLog || []).filter(w => w.requestId === job.id && ['github-implement', 'github-update-base', 'github-scope-repair'].includes(w.stage) &&
+            ['interrupted', 'failed'].includes(w.status) && !(own?.length === 1 && own[0] === w && w.executionStatus === 'completed') &&
+            w.failure?.dispatched !== false && !job.steps.some(s => s.workerId === w.id) && !writerRestarted(job, w.id) && !adoptedQuotaWriter(job,w) && !(w.id === job.stoppedBaseUpdate?.originalWorkId && stoppedBaseReassessmentReady(store, { key: job.key, head: w.id })));
+}
+
 /** Eligibility is a queue decision only. It never grants an IT/observer a mutation. */
 export function assessDeliveryEligibility(store: Store, job: TicketJob, input: DeliveryAuthorityInput = {}) {
     const assignment = currentAssignment(), blockers: string[] = [], conflicts: string[] = [];
@@ -63,9 +70,7 @@ export function assessDeliveryEligibility(store: Store, job: TicketJob, input: D
             ? store.state.workLog?.filter(w => w.quotaWriter && w.claimId === assignment.claim.id) : undefined;
         if (pendingQuotaWriter(store,job,own?.length === 1 ? own[0].id : undefined))
             blockers.push('Original quota writer needs result readback');
-        if (store.state.workLog?.some(w => w.requestId === job.id && ['github-implement', 'github-update-base', 'github-scope-repair'].includes(w.stage) &&
-            ['interrupted', 'failed'].includes(w.status) && !(own?.length === 1 && own[0] === w && w.executionStatus === 'completed') &&
-            w.failure?.dispatched !== false && !job.steps.some(s => s.workerId === w.id) && !writerRestarted(job, w.id) && !adoptedQuotaWriter(job,w) && !(w.id === job.stoppedBaseUpdate?.originalWorkId && stoppedBaseReassessmentReady(store, { key: job.key, head: w.id })))) blockers.push('Original incomplete worker needs readback');
+        if (incompleteDeliveryWriters(store, job, own).length) blockers.push('Original incomplete worker needs readback');
     }
     if (job.steps.at(-1)?.stage === 'superseded-stage-result') blockers.push('Superseded stage result needs reconciliation');
     blockers.push(...conflicts);

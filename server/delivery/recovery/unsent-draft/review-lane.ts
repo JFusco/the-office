@@ -9,7 +9,7 @@ import type { TicketJob } from '../../../../src/shared';
 import { draftLaneReceipt } from './facts';
 
 /** Before advancing, recognize only the still-current return or this draft's verified final Status revision. */
-export async function recoveredReviewLane(store: Store, job: TicketJob, execute: Execute, guard: () => void, finished = false, creditRow = true) {
+export async function recoveredReviewLane(store: Store, job: TicketJob, execute: Execute, guard: () => void, finished = false, creditRow = true, beforeSettlement?: () => Promise<void>) {
     const original = draftLaneReceipt(store, job, true), route = { ...original.route };
     const { option: source, revision } = original, head = job.head;
     if (!store.project.githubProject) throw new Error('The approved issue card has no configured project board');
@@ -24,7 +24,7 @@ export async function recoveredReviewLane(store: Store, job: TicketJob, execute:
     const current = draftLaneReceipt(store, job, true);
     if (job.head !== head || !isDeepStrictEqual(current, { route, option: source, revision }))
         throw new Error('The original lane receipt or candidate changed during read-back');
-    const receipt = await readFinalMove(store, job, id, target, execute);
+    const receipt = await readFinalMove(store, job, id, target, execute, beforeSettlement);
     if (!receipt) {
         assertFieldSettled(store, route, '');
         if (live.option !== source || live.revision !== revision) throw new Error('A person changed the stopped issue card');
