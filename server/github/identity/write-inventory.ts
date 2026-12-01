@@ -86,9 +86,8 @@ export const WRITE_INVENTORY: readonly InventoryEntry[] = [
     journal('graphql-update-single-select', 'server/delivery/board/project-progress.ts'),
     journal('graphql-update-number', 'server/time/time-ledger.ts'),
     // Model workers that still publish directly with the operator's login until D4 transfers them.
-    worker('rest-create-issue', 'server/maintenance/maintenance.ts', 'all'),
-    worker('git-push', 'server/maintenance/maintenance.ts', 'all'),
-    worker('rest-create-pull', 'server/maintenance/maintenance.ts', 'all'),
+    harness('github-issue-create', 'rest-create-issue', 'server/maintenance/vendor-issue.ts'),
+    worker('graphql-update-single-select', 'server/maintenance/maintenance.ts', 'all'),
     worker('rest-issue-comment', 'server/maintenance/maintenance.ts', 'all'),
     worker('rest-create-issue', 'server/maintenance/brain/brain-maintenance.ts', 'all'),
     worker('rest-add-assignees', 'server/maintenance/brain/brain-maintenance.ts', 'all'),

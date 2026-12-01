@@ -1,5 +1,7 @@
 # GitHub delivery and recovery
 
+Weekly CMS maintenance hands evidenced vendor changes to ordinary delivery as verified issues. The delivery job publishes the draft and records the description for its commit. [Weekly CMS handoff](../journal/2026-12-01-cms-weekly-issue-handoff.md)
+
 The Office gives models implementation and review decisions. The harness owns candidate worktrees, GitHub and board mutations, merge readiness, and closeout. Durable Effects preserve mutation intent and reconcile uncertain outcomes through provider read-back.
 
 The initial hands-off rollout introduced this division for Brain. Later changes extended retry and recovery without giving abandoned model runs authority to publish. The simplification in PR #212 and deterministic intake in PR #335 consolidated work around the ordinary delivery path. Approved prerequisites are evaluated as structured gates. A reviewed PR that starts to conflict after its readiness review stopped is refreshed by the harness on the next observation, under the same eligible-head rule, budget and exclusions as any conflict refresh, with the stopped verdict kept in the job's steps ([journal](../journal/2026-11-26-refresh-stopped-review-conflicts.md)). A stopped job those refresh rules refuse on local state alone costs that sweep no GitHub read ([journal](../journal/2026-11-26-stopped-sweep-local-eligibility.md)). A verified saved writer that declares prerequisites is adopted without a replay when its paid-run count is `0` or not reported (`null`); a reported positive count prevents adoption.

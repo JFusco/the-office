@@ -9,7 +9,7 @@ import { projectById } from '../../../server/office/projects';
 const cleanup: (() => void)[] = [];
 afterEach(() => cleanup.splice(0).forEach(fn => fn()));
 const passed = { outcome: 'passed', approach: null, checks: [], summary: 'Follow-up read back.', ledger: 'Retained follow-up ledger.', blocker: '', receipts: [], candidates: [] };
-const candidate = { issue: 0, worktree: '', branch: '', head: '', summary: 'Propose a blocks refinement', approach: { plan: 'none', review: 'focused', validation: 'developer-checks', checks: ['pnpm run verify:ci'], reason: 'Bounded additive refinement.' } };
+const finding = { issue: 0, sourceId: 'vendor', sourceUrl: 'https://example.org/docs', profile: 'blocks', locator: 'fields', passage: 'New type', change: 'Document new type', checks: ['Verify'], lockDecision: 'Review lock', title: '[Task] Document blocks', labels: ['documentation'] };
 
 function weeklyRun(vendorReview: Record<string, unknown>) {
     const root = mkdtempSync(resolve(tmpdir(), 'office-vendor-partial-')), store = new Store(':memory:', projectById('cms-field-vocabulary'), root);
@@ -22,23 +22,23 @@ function weeklyRun(vendorReview: Record<string, unknown>) {
     const stages: string[] = [];
     const agents: any = { active: new Set(), run: async (_role: string, _task: string, _schema: unknown, opts: { stage: string }) => {
         stages.push(opts.stage);
-        if (opts.stage === 'vendor-review') return structuredClone(vendorReview);
+        if (opts.stage === 'vendor-review') return { findings: [], ...structuredClone(vendorReview) };
         throw new Error(`synthetic stop at ${opts.stage}`);
     } };
-    return { store, run, stages, maintenance: new GitHubMaintenance(store, agents) };
+    return { store, run, stages, maintenance: new GitHubMaintenance(store, agents, async () => { throw new Error('Synthetic issue inventory unavailable'); }) };
 }
 
-test('a blocked vendor review with candidates persists, yields to the scheduler, then proceeds to the proposal', async () => {
-    const { store, run, stages, maintenance } = weeklyRun({ ...passed, outcome: 'blocked', ledger: '', blocker: 'Retrieve the November 4 description.', candidates: [candidate] });
+test('a blocked vendor review with candidates persists, yields to the scheduler, then hands the saved finding to the Office', async () => {
+    const { store, run, stages, maintenance } = weeklyRun({ ...passed, outcome: 'blocked', ledger: '', blocker: 'Retrieve the November 4 description.', findings: [finding] });
     await maintenance.pump(run.id);
     expect(run.status).toBe('queued');
     expect(run.error).toBe('');
     expect(run.steps.map((s: any) => s.stage)).toEqual(['follow-up', 'vendor-review']);
     expect(store.state.maintenance!.ledger).toMatch(/^Retained follow-up ledger\.\nOPEN OBSERVATION \(vendor-review \d{4}-\d{2}-\d{2}, retained, not blocking\): Retrieve the November 4 description\.$/);
     await maintenance.pump(run.id);
-    expect(stages).toEqual(['vendor-review', 'proposal']);
+    expect(stages).toEqual(['vendor-review']);
     expect(run.status).toBe('blocked');
-    expect(run.error).toContain('synthetic stop at proposal');
+    expect(run.error).toContain('Synthetic issue inventory unavailable');
     expect(store.state.maintenance!.lastWeekly).toBe('');
 });
 
@@ -52,7 +52,7 @@ test('a blocked vendor review without candidates still stops the run', async () 
 });
 
 test('a blocked vendor review that reports a write receipt is never treated as partial', async () => {
-    const { run, stages, maintenance } = weeklyRun({ ...passed, outcome: 'blocked', blocker: 'Unexpected write.', candidates: [candidate], receipts: [{ id: 'w', action: 'issue-comment', target: 'x', verified: true, uncertain: false, detail: '' }] });
+    const { run, stages, maintenance } = weeklyRun({ ...passed, outcome: 'blocked', blocker: 'Unexpected write.', findings: [finding], receipts: [{ id: 'w', action: 'issue-comment', target: 'x', verified: true, uncertain: false, detail: '' }] });
     await maintenance.pump(run.id);
     expect(stages).toEqual(['vendor-review']);
     expect(run.status).toBe('blocked');

@@ -33,21 +33,24 @@ function cmsOwns(run: MaintenanceRun, issue: number): boolean {
     return binding ? !binding.handedOff : group.end === run.steps.length;
 }
 
-export function maintenanceIntakeOwner(store: Store, key: string): string | undefined {
+export function maintenanceIntakeOwner(store: Store, key: string, exceptRun?: string): string | undefined {
     const project = store.project.id, issue = Number(key.slice(3));
     if (project !== 'brain' && project !== 'cms-field-vocabulary') return;
     for (const run of store.state.maintenance?.runs ?? []) {
+        if (run.id === exceptRun) continue;
+        const pending = run.issueHandoff?.pending;
+        if (project === 'cms-field-vocabulary' && pending !== undefined && (!pending || pending === issue) && !run.retirement)
+            return run.id;
         const followup = run.blockerFollowup;
         if (project === 'brain' && followup && ['working', 'blocked', 'interrupted'].includes(followup.status)) {
             const result = run.steps.filter(step => step.stage === 'maintenance-blocker').at(-1)?.result;
             const declined = followup.status === 'blocked' && !followup.issue && result?.outcome === 'blocked' && result.receipts.length === 0;
             if (!declined && (!followup.verifiedIssue || followup.verifiedIssue === issue)) return run.id;
         }
-        if (run.retirement) continue;
+        if (run.retirement || run.status === 'completed' || run.status === 'reconciled') continue;
+        if (project === 'cms-field-vocabulary' && cmsOwns(run, issue)) return run.id;
         if (run.status !== 'working' && maintenanceSuperseded(store.state, run) &&
             !run.steps.some(step => step.result.receipts?.some(receipt => receipt.uncertain || !receipt.verified))) continue;
-        if (run.status === 'completed' || run.status === 'reconciled') continue;
         if (project === 'brain' && run.stage === 'brain-maintenance' && run.startedAt) return run.id;
-        if (project === 'cms-field-vocabulary' && cmsOwns(run, issue)) return run.id;
     }
 }

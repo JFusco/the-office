@@ -125,26 +125,20 @@ test('an uncertain maintenance effect stops later roles and is not automatically
     expect(calls).toHaveLength(1);
     expect(store.state.maintenance?.lastDaily).toBe('');
 });
-test('weekly proposals go through separate developer, lead, QA and draft-publication assignments', async () => {
-    const store = setup(), engine = new Engine(store), calls: {
-        role: string;
-        stage: string;
-    }[] = [], queue: (string | undefined)[] = [];
-    engine.maintenance = new GitHubMaintenance(store, engine.agents, async (program, args) => {
-        expect([program, ...args]).toEqual(['gh', 'api', `repos/${store.project.repository}/issues/123`]);
-        return JSON.stringify({ number: 123, html_url: `https://github.com/${store.project.repository}/issues/123`, state: 'open', assignees: [{ login: 'Maintainer' }] });
-    });
-    engine.maintenance.verifyCandidate = async () => { };
-    engine.maintenance.verifyDraft = async () => { };
-    const candidate = { issue: 123, worktree: '/private/tmp/unit-owned-worktree', branch: 'codex/123-fixture', head: 'a'.repeat(40), summary: 'Unit fixture only' };
-    engine.agents.run = async (role, _task, _schema, opts) => { calls.push({ role, stage: opts!.stage! }); queue.push(opts?.enqueuedAt); const path = resolve(store.dataRoot, 'runs', opts!.requestId!, 'fixture-checks.txt'); writeFileSync(path, 'Synthetic verification fixture, not a real test run.'); return { ...result, checks: [{ path, commit: candidate.head, summary: 'Unit fixture only' }], candidates: ['vendor-review', 'proposal'].includes(opts!.stage!) ? [candidate] : [] } as any; };
+test('weekly discovery returns to the scheduler before the Office hands off its saved findings', async () => {
+    const store = setup(), engine = new Engine(store);
+    const calls: string[] = [];
+    engine.agents.run = async (_role, _task, _schema, opts) => {
+        calls.push(opts!.stage!);
+        if (opts!.stage === 'vendor-review') expect(opts?.readOnly).toBe(true);
+        return { ...result, findings: [] } as any;
+    };
     const run = engine.maintenance.request();
     run.weekly = true;
     await drainMaintenance(engine.maintenance);
     expect(run.status).toBe('completed');
-    expect(calls).toEqual([{ role: 'pm', stage: 'follow-up' }, { role: 'pm', stage: 'vendor-review' }, { role: 'developer', stage: 'proposal' }, { role: 'lead', stage: 'proposal-review' }, { role: 'qa', stage: 'package-verification' }, { role: 'developer', stage: 'draft-pr' }]);
+    expect(calls).toEqual(['follow-up', 'vendor-review']);
     expect(store.state.maintenance?.lastWeekly).not.toBe('');
-    expect(queue).toEqual([run.requestedAt, undefined, undefined, undefined, undefined, undefined]);
 });
 test('candidate isolation uses the Git worktree root and accepts a nested isolated worktree', async () => {
     const store = setup(), primary = resolve(store.dataRoot, 'primary');

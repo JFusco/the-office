@@ -55,7 +55,7 @@ export async function pump(this: Conversations, id?: string) {
             // turn discussing it before dispatching the same reconciliation.
             const run = await this.engine.maintenance.reconcile(message.actionId.slice(12));
             const result = run.steps.at(-1)?.result;
-            this.record({ ...message, id: crypto.randomUUID(), from: 'pm', to: 'pm', body: run.status === 'reconciled' ? `Original maintenance effects reconciled. ${result?.summary || ''} Unfinished work remains in the ledger; this does not claim checkpoint completion.` : `Maintenance still needs follow-up. ${run.error}`, status: 'answered', createdAt: new Date().toISOString(), recipients: [], receipts: result?.receipts || [], recheck: false, error: '', question: '' });
+            this.record({ ...message, id: crypto.randomUUID(), from: 'pm', to: 'pm', body: run.issueHandoff && run.status === 'queued' ? 'Issue handoff read back. The saved vendor findings are queued to continue.' : run.status === 'reconciled' ? `Original maintenance effects reconciled. ${result?.summary || ''} Unfinished work remains in the ledger; this does not claim checkpoint completion.` : `Maintenance still needs follow-up. ${run.error}`, status: 'answered', createdAt: new Date().toISOString(), recipients: [], receipts: result?.receipts || [], recheck: false, error: '', question: '' });
             message.status = 'answered';
             this.store.emit('message-answered', 'Morgan read back the original maintenance run.', 'pm');
             return;

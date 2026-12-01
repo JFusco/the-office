@@ -103,6 +103,10 @@ export async function reconcileSourceEffects(store: Store, run: MaintenanceRun, 
     if (!pending.length) return;
     for (const effect of pending) {
         const verified = await reconcileGitHubWrite<unknown>(store, effect.id, async () => {
+            if (effect.operation === 'github-issue-create' && run.issueHandoff) {
+                const marker = (effect.payload as { marker: string }).marker;
+                return new GitHubIssuePublisher(store, { id: run.id, marker: () => marker }, execute).readBack(effect);
+            }
             if (effect.operation === 'github-issue-assign') {
                 const number = Number(effect.target.split('/').at(-1));
                 const issue = await new GitHubOperations(store, execute).issue(number);
@@ -122,8 +126,9 @@ export async function reconcileSourceEffects(store: Store, run: MaintenanceRun, 
             }
             if (effect.operation === 'github-project-status') {
                 const assessment = run.steps.find(step => step.stage === 'source-review')?.result;
-                const findings = sourceFindings.parse(assessment && 'findings' in assessment ? assessment.findings : undefined);
-                const cards = await projectCards(store, execute, field.projectId, findings.filter(actionable).map(finding => ({ kind: 'Issue', number: finding.issue })));
+                const issues = run.issueHandoff?.pending ? [run.issueHandoff.pending] :
+                    sourceFindings.parse(assessment && 'findings' in assessment ? assessment.findings : undefined).filter(actionable).map(finding => finding.issue);
+                const cards = await projectCards(store, execute, field.projectId, issues.map(number => ({ kind: 'Issue', number })));
                 const { lane } = effect.payload as { lane: string };
                 const options = field.options.filter(option => option.name === lane);
                 return {
@@ -138,7 +143,7 @@ export async function reconcileSourceEffects(store: Store, run: MaintenanceRun, 
     }
 }
 
-async function closingPull(store: Store, execute: typeof command, number: number, url: string): Promise<number | undefined> {
+export async function closingPull(store: Store, execute: typeof command, number: number, url: string): Promise<number | undefined> {
     const { repository, target } = store.project;
     const pulls = await readRepo(store, execute, 'pulls?state=open&per_page=100', true) as {
         number: number; body: string | null; base?: { ref: string; repo?: { full_name: string } };
