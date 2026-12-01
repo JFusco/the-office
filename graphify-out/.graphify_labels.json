@@ -26,7 +26,6 @@
   "98": "builder_init.py",
   "102": "pr-observation-graphql.ts",
   "103": "archive-plan.cjs",
-  "105": "extract-worker.mjs",
   "113": "audit-plan-candidates.cjs",
   "114": "routing.cjs",
   "115": "session-bridge.ts",
