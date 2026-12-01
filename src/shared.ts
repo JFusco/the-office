@@ -271,6 +271,7 @@ export interface TicketJob {
     writerRestartDeclined?: { workId: string; reason: string; at: string };
     /** Why the last pre-restart read of the branch or PR failed; cleared when the read succeeds. */
     writerRestartReadError?: string;
+    ownerCompletionWait?: { stopAt: string; detail: string };
     candidateRecovery?: {
         head: string;
         findingIds: string[];

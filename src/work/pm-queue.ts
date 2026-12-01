@@ -1,3 +1,4 @@
+import { ownerCompletionDetail } from './owner-completion-detail';
 import { subjectLabel, withoutIdentifiers } from '../office/without-identifiers';
 import type { OfficeSnapshot, AssignmentReview } from '../shared';
 import { deliveryLabel, shortSummary, readinessWait, maintenanceIssue, parkedProviderWait } from './work-summary';
@@ -38,7 +39,7 @@ export function pmQueueItems(snapshot: OfficeSnapshot) {
         const retry = job.retry?.nextAt, wait = job.status === 'watching' && !job.mergeCommit ? readinessWait(job) : undefined;
         const unmet = job.prerequisites?.some(dependency => !(snapshot.teamQueue || []).some(row =>
             row.project === dependency.target.projectId && (row.job.id === dependency.target.id || row.job.key === dependency.target.id) && row.job.status === 'completed'));
-        rows.push({ id: `delivery:${job.id}`, project, projectName, key: job.key, title: reviews.get(identity)?.review.summary || (project === snapshot.project?.id ? snapshot.tickets.find(t => t.key === job.key)?.summary : '') || `PR #${job.pr} delivery`, phase: wait ? wait.phase : retry ? `Read retry scheduled · ${new Date(retry).toLocaleTimeString()}` : deliveryLabel(job), detail: wait ? `${wait.summary} ${wait.next}` : job.status === 'working' ? `The team is working on ${deliveryLabel(job).replace(/^Working on /, '')}.` : shortSummary(job.detail), at: job.requestedAt, pr: job.pr, prUrl: job.prUrl, paused: paused(project), blockedBy: job.ciFollowupKey ? [job.ciFollowupKey] : job.dependsOnPR ? [(snapshot.teamQueue || []).find(row => row.project === project && row.job.pr === job.dependsOnPR)?.job.key || ''].filter(Boolean) : [], waitingOnPrerequisite: !!(job.dependsOnPR || unmet), group: unmet ? 'waiting' : wait ? 'stopped' : retry ? 'queued' : ['working', 'watching'].includes(job.status) ? 'active' : job.status === 'queued' ? 'queued' : 'stopped' });
+        rows.push({ id: `delivery:${job.id}`, project, projectName, key: job.key, title: reviews.get(identity)?.review.summary || (project === snapshot.project?.id ? snapshot.tickets.find(t => t.key === job.key)?.summary : '') || `PR #${job.pr} delivery`, phase: wait ? wait.phase : retry ? `Read retry scheduled · ${new Date(retry).toLocaleTimeString()}` : deliveryLabel(job), detail: wait ? `${wait.summary} ${wait.next}` : job.status === 'working' ? `The team is working on ${deliveryLabel(job).replace(/^Working on /, '')}.` : shortSummary(ownerCompletionDetail(job)), at: job.requestedAt, pr: job.pr, prUrl: job.prUrl, paused: paused(project), blockedBy: job.ciFollowupKey ? [job.ciFollowupKey] : job.dependsOnPR ? [(snapshot.teamQueue || []).find(row => row.project === project && row.job.pr === job.dependsOnPR)?.job.key || ''].filter(Boolean) : [], waitingOnPrerequisite: !!(job.dependsOnPR || unmet), group: unmet ? 'waiting' : wait ? 'stopped' : retry ? 'queued' : ['working', 'watching'].includes(job.status) ? 'active' : job.status === 'queued' ? 'queued' : 'stopped' });
     }
     for (const [identity, { project, projectName, review: r }] of reviews) {
         // Delivery owns the current state, including completed delivery. An old intake
@@ -83,7 +84,7 @@ export function pmQueueItems(snapshot: OfficeSnapshot) {
                 (delivery.prerequisites?.length && item.eligibility.state === 'waiting' && item.eligibility.nextCheckAt));
         if (['blocked', 'waiting'].includes(item.eligibility.state)) {
             const job = kind === 'delivery' ? jobs.get(`${row.project}:${row.key}`)?.job : undefined;
-            const blocker = job && ['blocked', 'interrupted'].includes(job.status) ? job.parked?.reason || job.detail : row.detail;
+            const blocker = job && ['blocked', 'interrupted'].includes(job.status) ? job.parked?.reason || ownerCompletionDetail(job) : row.detail;
             row.detail = withoutIdentifiers(`${blocker || item.eligibility.reason}\n${item.eligibility.reason}. Next owner: ${item.eligibility.owner}`);
         }
     }
