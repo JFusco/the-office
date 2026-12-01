@@ -42,3 +42,12 @@ test('a missing closing reference, a renamed heading or an unticked item each fa
     const unticked = completed().replace(`- [x] ${REQUIRED_CHECKS[2]}`, `- [ ] ${REQUIRED_CHECKS[2]}`);
     expect(validatePullRequestBody(unticked)).toEqual([`Complete required checklist item: ${REQUIRED_CHECKS[2]}`]);
 });
+
+test('only the CI item accepts the explicit pending hosted check', () => {
+    const ci = '`pnpm run verify:ci` passes.';
+    const pending = completed().replace('- [x] ' + ci, '- [ ] ' + ci + ' Pending hosted PR Quality.');
+    expect(validatePullRequestBody(pending)).toEqual([]);
+    expect(validatePullRequestBody(completed().replace('- [x] ' + ci, '- [ ] ' + ci))).toHaveLength(1);
+    expect(validatePullRequestBody(pending.replace('- [x] Scope matches the linked issue.',
+        '- [ ] Scope matches the linked issue. Pending hosted PR Quality.'))).toHaveLength(1);
+});

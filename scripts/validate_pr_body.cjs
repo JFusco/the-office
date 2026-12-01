@@ -12,12 +12,15 @@ const REQUIRED_SECTIONS = [
   "Checklist"
 ];
 
+const CI_CHECK = "`pnpm run verify:ci` passes.";
+const PENDING_HOSTED_CI = "- [ ] " + CI_CHECK + " Pending hosted PR Quality.";
+
 const REQUIRED_CHECKS = [
   "Scope matches the linked issue.",
   "Tests and documentation are updated.",
   "`docs/office-process.md` is updated when stage order, ownership, recovery or publication boundaries change.",
   "No secrets, generated local artifacts, or unrelated changes are included.",
-  "`pnpm run verify:ci` passes."
+  CI_CHECK
 ];
 
 function withoutComments(value) {
@@ -68,6 +71,7 @@ function validatePullRequestBody(body) {
 
   const checklist = withoutComments(parsed.values.get("Checklist") || "");
   for (const item of REQUIRED_CHECKS) {
+    if (item === CI_CHECK && checklist.split(/\r?\n/).some(line => line.trim() === PENDING_HOSTED_CI)) continue;
     const escaped = item.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     if (!new RegExp(`^\\s*[-*]\\s+\\[[xX]\\]\\s+${escaped}\\s*$`, "m").test(checklist)) {
       errors.push(`Complete required checklist item: ${item}`);

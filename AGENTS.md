@@ -247,7 +247,8 @@ For repository changes that include delivery, complete this sequence:
    `.github/pull_request_template.md` body. Keep its level-two headings exactly
    once and in order; replace every placeholder with meaningful content,
    include `Closes #<issue-number>`, record verification and risk/rollback,
-   and complete every required checkbox. Run `pnpm run lint:pr < body.md`
+   and complete every required checkbox. When PR Quality supplies the full gate,
+   use the template’s pending wording on the CI item and update it once green. Run `pnpm run lint:pr < body.md`
    before opening the PR and read the saved PR back afterward. CI validates the
    body again.
 7. Put a review on record, watch CI and fix failures. Once every check passes,
@@ -266,6 +267,15 @@ including explicit refspecs and multi-ref pushes. CI repeats the PR body, PR tit
 and commit-range checks (`.github/workflows/commitlint.yml`) and runs
 `pnpm run verify:ci` (`.github/workflows/quality.yml`). `--no-verify` is not a routine
 delivery workaround.
+
+Quality classifies the full PR merge result. When a previously successful full
+Quality run on the same branch covered an identical tree, or the only changes
+since that run are ordinary edits to the generated wiki graph/connections and
+added or edited PR journal Markdown, Quality can cite that run and skip the build
+and macOS suite. The same comparison applies to the landed merge on main.
+The ordinary PR wiki integrity and commit checks still run.
+Use normal PR checks for those refreshes. Manual Quality dispatch always runs
+the full suite. Missing evidence or other changes select full CI.
 
 ## Graphify repository workflow
 
