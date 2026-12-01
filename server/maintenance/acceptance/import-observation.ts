@@ -6,7 +6,11 @@ import { acceptanceHold } from './attempt';
 export function boundRun(store: Store, progress: MaintenancePublicationCandidate, supplied?: MaintenanceRun) {
     const runs = store.state.maintenance?.runs.filter(run => run.publication?.candidates.includes(progress)) || [];
     const owner = supplied ?? runs[0];
-    if (!progress.acceptance && owner?.publicationVersion !== 2) return;
+    if (!progress.acceptance && owner?.publicationVersion !== 2) {
+        if (progress.editor?.watchVersion === 2 || progress.editor?.sampledWatch)
+            return acceptanceHold('The sampled editor handback has lost its acceptance owner');
+        return;
+    }
     if (!owner || owner.publicationVersion !== 2 || runs.length !== 1 || runs[0] !== owner || progress.acceptance?.version !== 2)
         return acceptanceHold('The v2 editor handback does not belong to one saved run and current attempt');
     return owner;

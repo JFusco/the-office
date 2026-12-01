@@ -67,3 +67,5 @@ and publication evidence belong to the job throughout the switch. A stopped writ
 verified linked PR continues through the existing-PR path on that job.
 
 CMS maintenance v2 [validates the exact proposed commit before handback](../journal/2026-11-30-independent-cms-commit-acceptance.md). Dependency preparation and independent QA have their own authority and recorded evidence. The original editor keeps its ordinary Git authoring role, and each candidate remains tied to the worker, commit, source revision and policy that produced its outcome.
+
+CMS v2 can bind handback and clone removal to a protected journal of scheduled holder observations. A failed observation stays with the original attempt through restart. [Scheduled editor process observations](../journal/2026-12-01-scheduled-editor-process-observations.md)

@@ -39,6 +39,8 @@ export async function handbackProof(store: Store, run: MaintenanceRun, candidate
     if (recovery && !pendingVerification(attempt) && (attempt.verdict?.outcome !== 'passed' || attempt.admitted?.head !== head))
         return acceptanceHold('Recovery lacks independently verified v2 acceptance and the exact import intent');
     const stamp = assertAcceptancePolicy(store, run);
+    if ((attempt.watchVersion === 2) !== (stamp.editorWatch?.mode === 'scheduled-metadata-v2'))
+        return acceptanceHold('The editor attempt has a different watch from the protected verification policy');
     const proof = await verifyEditorAttempt(store, run, candidate, attempt, execute);
     // A late verification applies only to its original attempt, including a passing result which lost authority.
     if (candidate.acceptance?.currentAttempt !== attempt.id) {

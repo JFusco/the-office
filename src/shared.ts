@@ -724,7 +724,8 @@ export interface MaintenanceEditorClone {
      * recovered or removed automatically only when a saved whole-window settlement accounts for its watch. Absent on
      * clones made before, which keep their historical handling.
      */
-    watchVersion?: 1;
+    watchVersion?: 1 | 2;
+    sampledWatch?: import('./contracts/maintenance-watch').SampledWatchBinding;
 }
 /**
  * A process the harness saw running a committed hook's detached program in the clone. Its exact arguments are a Python
@@ -742,6 +743,7 @@ export interface MaintenanceEditorHookObservation { hook: string; payloadSha256:
  * settled by the deadline. A worker's own report never counts.
  */
 export interface MaintenanceEditorSettlement {
+    sampledWatch?: import('./contracts/maintenance-watch').SampledWatchReceipt;
     outcome: 'completed' | 'not-observed' | 'inconclusive' | 'timed-out'; settled: boolean; window: 'whole' | 'partial';
     /**
      * `complete` only when the watch could see everything that ran in the clone: a whole window, every committed hook

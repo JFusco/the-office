@@ -53,7 +53,7 @@ import { persistReaderAnalysis } from './reader-analysis';
 import { handoffGuidance } from './handoff-guidance';
 import { parseWorkerResult } from './parse-result';
 import { HOST_ENVIRONMENT, type QualificationEnvironment } from './launch-qualification';
-import { maintenanceAssignment, qualifiedLaunch, recheckQualifiedLaunch, refuseUnenforceable, type MaintenanceLaunchInput } from './maintenance-runtime';
+import { maintenanceAssignment, maintenanceEditorObserver, qualifiedLaunch, recheckQualifiedLaunch, refuseUnenforceable, type MaintenanceLaunchInput } from './maintenance-runtime';
 import { assertMaintenanceVersion } from './maintenance-version';
 import { maintenanceEnvironment } from './maintenance-environment';
 import { MAINTENANCE_IMPLEMENTER_TEXT, MAINTENANCE_OWNERSHIP_TEXT, maintenanceIdentityText, maintenancePolicyText } from './maintenance-assignment-text';
@@ -282,7 +282,8 @@ export class WorkerRuntime {
             guardPendingWriter();
             if (selected) requireCurrentQuota(selected,this.quota!,this.store);
             if (launchInput && invocation) recheckQualifiedLaunch(launchInput, invocation);
-            const raw = await this.execute(claude ? 'claude' : 'codex', args, { ...launchPolicy, ...processContext, input: invocation ? assignment : opts.slackSend ? `${assignment}
+            const editorNativeObservation = !opts.readOnly && maintenanceEditorObserver(maintenance, invocation || undefined, opts.stage, role, id);
+            const raw = await this.execute(claude ? 'claude' : 'codex', args, { ...launchPolicy, ...processContext, ...(editorNativeObservation ? { editorNativeObservation } : {}), input: invocation ? assignment : opts.slackSend ? `${assignment}
 EXECUTION: Filesystem remains read-only. The sole permitted external mutation is the exact one Slack message authorized above, using the connected Slack send tool. No other writes, retries, or configuration changes.` : opts.readOnly && !claude ? `${assignment}
 ${READ_ONLY_EXECUTION} ${opts.stage === 'github-lead-pr' ? 'For GitHub readiness, use the verified native policy packet in this handoff. When it proves the target is unprotected and no rulesets exist, an earlier connector denial for the unused administrative protection endpoint is retained as a diagnostic; it does not invalidate the successful permitted policy reads. Missing required policy evidence still blocks.' : 'A provider permission denial remains a blocker.'}` : assignment, timeout: opts.timeout ?? 45 * 60 * 1000, inactivityTimeout: opts.inactivityTimeout, interruptFirst: claude, signal: controller.signal, onLifecycle: diagnostic => { if (!retainLifecycle(dir, diagnostic)) this.store.emit('worker-diagnostic-unavailable', 'Worker lifecycle diagnostic could not be retained; execution outcome unchanged.', role, opts.ticket); }, onStragglersTerminated: group => this.store.emit('activity', `Stopped leftover helper processes (group ${group}) after a clean exit.`, role, opts.ticket), onSpawn: pid => { this.store.checkpointWork(id, this.store.clock.monotonic() - started, { processId: pid }); }, onLine: line => {
                     try {

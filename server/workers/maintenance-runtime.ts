@@ -4,14 +4,28 @@ import { digest, sha } from '../store/readback-evidence';
 import { DEVELOPER_EFFORT, DEVELOPER_MODEL } from './claude';
 import { maintenanceInvocation, type MaintenanceInvocation } from './maintenance-invocation';
 import { maintenanceRoots } from './qualification/policy-templates';
-import { policyId, type MaintenanceLaunchPolicy } from './maintenance-launch';
+import { ISOLATED_EDITOR_V2, policyId, type MaintenanceLaunchPolicy } from './maintenance-launch';
 import { LaunchQualificationRefusal, type QualificationEnvironment } from './launch-qualification';
 import { unenforceableRefusal } from './qualification/unenforceable-policies';
 import { V2LaunchProof } from './maintenance-launch-proof';
 import type { Store } from '../store/store';
+import type { Role } from '../../src/shared';
+import type { EditorNativeCommandBinding, EditorNativeObserver } from './editor-native-observation';
 
 /** What a #612 maintenance launch adds to `WorkerRuntime.run`: its explicit policy and, for an editor or checks worker, its fresh private scratch. */
-export interface MaintenanceLaunchInput { policy: MaintenanceLaunchPolicy; scratch?: string; assertCurrent?: () => void }
+export interface MaintenanceLaunchInput {
+    policy: MaintenanceLaunchPolicy;
+    scratch?: string;
+    assertCurrent?: () => void;
+    nativeObserver?: EditorNativeObserver;
+}
+
+/** The admitted editor invocation alone carries the in-memory supervisor into the native command. */
+export function maintenanceEditorObserver(maintenance: MaintenanceLaunchInput | undefined, invocation: Pick<MaintenanceInvocation, 'policyId'> | undefined,
+    stage: string | undefined, role: Role, workerId: string): EditorNativeCommandBinding | undefined {
+    if (!maintenance?.nativeObserver || invocation?.policyId !== ISOLATED_EDITOR_V2 || stage !== 'proposal' || role !== 'developer') return undefined;
+    return { workerId, observer: maintenance.nativeObserver };
+}
 
 /** The policy a maintenance worker's `assignment.json` records beside its historical capability profile. */
 export const maintenanceAssignment = (maintenance: MaintenanceLaunchInput | undefined, claude: boolean) =>

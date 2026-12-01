@@ -51,6 +51,7 @@ function injectedQA(input: BoundMaintenanceProposalInput): BoundMaintenanceVerif
 }
 beforeEach(() => {
     proofs.clear(); vi.resetAllMocks(); seams.verify.mockImplementation(injectedQA);
+    seams.policy.mockReturnValue({});
     seams.receipt.mockImplementation((_store, binding) => {
         const result = proofs.get(binding.attemptId);
         if (result?.artifactSha256 !== binding.artifactSha256) throw new Error('Missing acceptance proof');
@@ -158,7 +159,7 @@ test('an imported flag with no proof or with withdrawn authority cannot remove t
     expect(saved.editor?.imported).toBe(proposal.head);
     expect(await settleEditorHandbacks(reopened, run, f.execute, () => {})).toEqual([expect.stringMatching(/withdrawn/)]);
     expect(saved.acceptance?.attempts[0].observations?.at(-1)).toMatchObject({ ref: proposal.head, index: 'matches', worktree: 'clean' });
-    seams.policy.mockReset(); seams.fence.mockReset(); proofs.clear();
+    seams.policy.mockReset().mockReturnValue({}); seams.fence.mockReset(); proofs.clear();
     expect(await settleEditorHandbacks(reopened, run, f.execute, () => {})).toEqual([expect.stringMatching(/Missing acceptance proof/)]);
     expect(existsSync(proposal.clone.worktree)).toBe(true);
     expect(v2CandidateRefusal(reopened, run, saved.key, 21)).toMatch(/Missing acceptance proof/);

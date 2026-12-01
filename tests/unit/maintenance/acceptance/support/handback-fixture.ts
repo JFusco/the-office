@@ -33,9 +33,9 @@ export function handbackFixture(clean: (() => void)[]) {
     const run: MaintenanceRun = { id: 'run-weekly', publicationVersion: 2, acceptancePolicy: 'a'.repeat(64), weekly: true, stage: 'proposal', requestedAt: '',
         startedAt: '', endedAt: '', status: 'working', error: '', steps: [], publication: { version: 1, candidates: [candidate], evidence: [] } };
     store.state.maintenance = { runs: [run], ledger: '', lastDaily: '', lastWeekly: '' };
-    const proposal = async (message: string) => {
+    const proposal = async (message: string, watchVersion: 1 | 2 = 1) => {
         delete candidate.editor;
-        const clone = await prepareEditorClone(store, execute, candidate, () => {}, parent);
+        const clone = await prepareEditorClone(store, execute, candidate, () => {}, parent, home, watchVersion);
         const step = run.steps.length, attempt = openEditorAttempt(store, run, candidate, step);
         writeFileSync(join(clone.worktree, 'source.ts'), 'changed source\n'); writeFileSync(join(clone.worktree, 'pnpm-lock.yaml'), 'fixture: new\n');
         git(clone.worktree, 'add', '.'); git(clone.worktree, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', message);

@@ -71,6 +71,8 @@ const Policy = z.object({
     baselineFiles: z.array(z.object({ path: z.string(), sha256 }).strict()).min(1).max(4096),
     dependencyExecutables: z.array(DependencyExecutable).max(256).default([]),
     baselineSymlinks: z.array(BaselineLink).max(64).optional(), startupDirectoryRead: StartupDirectoryRead.optional(),
+    editorWatch: z.object({ mode: z.literal('scheduled-metadata-v2'), interpreterSha256: sha256,
+        frameworkSha256: sha256, selectSha256: sha256, kernelVersionSha256: sha256, productBuild: z.literal('24D70') }).strict().optional(),
     cmsAggregate: CmsAggregate.optional(), cmsTestOpenSsl: CmsTestOpenSsl.optional(), cmsTestShellSelector: CmsTestShellSelector.optional(),
     lintStaged: Step, commitMessage: Step, checks: z.array(Step).min(1).max(64),
 }).strict();

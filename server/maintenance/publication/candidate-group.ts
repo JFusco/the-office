@@ -1,4 +1,5 @@
 import { openEditorAttempt, bindEditorOutput } from '../acceptance/attempt';
+import { readVerificationPolicy } from '../verification/policy';
 import { retainedAttempt } from '../acceptance/receipt';
 import { prepareEditorSupply } from '../acceptance/base-supply-wait';
 import { lstatSync, realpathSync } from 'node:fs';
@@ -6,7 +7,7 @@ import { maintenancePolicyEvidence } from '../../github/github-context';
 import type { MaintenanceCandidateBinding } from '../../workers/maintenance-launch';
 import { assertNoAmbiguousAttempt } from './versioned-stage';
 import { importEditorHead, prepareEditorClone } from './editor-clone';
-import { assertAccounted, assertQuietForRemoval, EditorHookWatch, launchWatch, settleEditorClone, takeWatch, unresolvedObservations } from './editor-settlement';
+import { assertAccounted, assertQuietForRemoval, recoveryWatch, launchWatch, settleEditorClone, takeWatch } from './editor-settlement';
 import { MaintenanceStop } from './maintenance-stop';
 import { isRecordedRoot } from './clone-root';
 import { prepareProposal } from './prepare-proposal';
@@ -68,7 +69,10 @@ export class CandidateGroup {
         const ready = phase.binding, issue = phase.issue;
         this.binding = ready;
         // The editor works only in its standalone private clone; the real candidate stays the observed target.
-        const owned = candidateProgress(run, index)!, clone = await prepareEditorClone(store, execute, owned, assertCurrent);
+        const owned = candidateProgress(run, index)!;
+        const metadata = run.publicationVersion === 2 && readVerificationPolicy(store.dataRoot, run.acceptancePolicy!, owned.candidate!.base,
+            [store.project.repo]).editorWatch?.mode === 'scheduled-metadata-v2';
+        const clone = await prepareEditorClone(store, execute, owned, assertCurrent, undefined, undefined, metadata ? 2 : 1);
         const attempt = run.publicationVersion === 2 ? openEditorAttempt(store, run, owned, this.ctx.at()) : undefined;
         if (attempt) await prepareEditorSupply(store, run, owned, attempt, execute);
         const watch = launchWatch(store, execute, owned.editor!, { now: () => store.clock.now() });
@@ -100,14 +104,14 @@ export class CandidateGroup {
         // nothing: the replay reads the owned branch back and keeps whatever is at the root for a later quiet scan.
         if (editor.imported) {
             if (!lstatSync(editor.root, { throwIfNoEntry: false }) || !isRecordedRoot(editor)) { this.keepClone = true; return; }
-            await assertQuietForRemoval(store, execute, editor);
+            if (editor.watchVersion !== 2) await assertQuietForRemoval(store, execute, editor);
             return;
         }
         // Without this service's launch watch (a restart since the editor ran), what it saw is unknown unless a saved
         // whole-window settlement accounts for it: held for reconciliation; otherwise one scan, as recovery settles.
         const launched = takeWatch(store, editor);
         if (!launched) assertAccounted(editor);
-        this.settlement = await settleEditorClone(store, progress, launched ?? new EditorHookWatch(execute, editor, { deadline: 0, now: () => store.clock.now() }, unresolvedObservations(editor)));
+        this.settlement = await settleEditorClone(store, progress, launched ?? recoveryWatch(store, execute, editor));
     }
 
     /** An editor reroute after the harness filed the issue or prepared the branch is a changed decision for a person. */

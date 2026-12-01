@@ -2,6 +2,9 @@ import { createHash } from 'node:crypto';
 import { closeSync, constants, fstatSync, ftruncateSync, lstatSync, openSync, readFileSync, writeSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { MaintenanceStop } from './maintenance-stop';
+import { SampledEditorWatch } from './sampled-editor-watch';
+import { sampledWitnessFactory } from './sampled-witness-policy';
+import { accountedSamples, latestAccountedSample, verifySampleBytes } from './sampled-settlement-readback';
 import { isRecordedRoot } from './clone-root';
 import { committedPayloads, type DetachedPayload } from './hook-payloads';
 import { instanceOf, readHolders, readProcessMeta, readProgramMatch, type ProcessMeta } from './clone-process-scan';
@@ -354,15 +357,24 @@ export class EditorHookWatch {
  * The watches this service started, per store and clone identity, so a handback after the scheduler's yield settles
  * on the watch that saw the editor's whole run. A restarted service has none, and settles with a partial window.
  */
-const watches = new WeakMap<object, Map<string, EditorHookWatch>>();
-export function launchWatch(store: Store, execute: Execute, editor: Pick<MaintenanceEditorClone, 'identity' | 'root' | 'worktree' | 'base'>, timing: Partial<WatchTiming> = {}): EditorHookWatch {
-    const watch = new EditorHookWatch(execute, editor, timing), held = watches.get(store) ?? new Map<string, EditorHookWatch>();
+type EditorWatch = { native?: import('../../workers/editor-native-observation').EditorNativeObserver; start(): Promise<void>; returned(success?: boolean): void; settle(): Promise<MaintenanceEditorSettlement> };
+type WatchClone = Pick<MaintenanceEditorClone, 'identity' | 'root' | 'worktree' | 'base' | 'watchVersion' | 'sampledWatch'>;
+const watches = new WeakMap<object, Map<string, EditorWatch>>();
+export function launchWatch(store: Store, execute: Execute, editor: WatchClone, timing: Partial<WatchTiming> = {}): EditorWatch {
+    if (editor.watchVersion !== undefined && editor.watchVersion !== 1 && editor.watchVersion !== 2)
+        throw new MaintenanceStop('authority', 'The editor watch version is unsupported');
+    const watch = editor.watchVersion === 2
+        ? new SampledEditorWatch(execute, editor, timing, sampledWitnessFactory(store, editor))
+        : new EditorHookWatch(execute, editor, timing);
+    const held = watches.get(store) ?? new Map<string, EditorWatch>();
+    if (editor.watchVersion === 2 && held.has(editor.identity))
+        throw new MaintenanceStop('authority', 'The sampled editor already has a launch watch');
     held.set(editor.identity, watch);
     watches.set(store, held);
     return watch;
 }
 /** This service's watch of the clone, taken once: a later settlement of the same clone starts a fresh, partial one. */
-export function takeWatch(store: Store, editor: Pick<MaintenanceEditorClone, 'identity'>): EditorHookWatch | undefined {
+export function takeWatch(store: Store, editor: Pick<MaintenanceEditorClone, 'identity'>): EditorWatch | undefined {
     const held = watches.get(store), watch = held?.get(editor.identity);
     held?.delete(editor.identity);
     return watch;
@@ -428,10 +440,17 @@ export function unresolvedObservations(editor: Pick<MaintenanceEditorClone, 'roo
  * the handback saves it with its own intent (`importing`). Not settled by the deadline: the record is saved and an
  * `authority` stop keeps the clone.
  */
-export async function settleEditorClone(store: Store, progress: MaintenancePublicationCandidate, watch: EditorHookWatch): Promise<MaintenanceEditorSettlement | undefined> {
+export async function settleEditorClone(store: Store, progress: MaintenancePublicationCandidate, watch: EditorWatch): Promise<MaintenanceEditorSettlement | undefined> {
     const editor = progress.editor;
     if (!editor?.verified || editor.imported) return undefined;
     const settlement = await watch.settle();
+    if (editor.watchVersion === 2 && settlement.settled) {
+        verifySampleBytes(editor, settlement);
+        if (settlement.window === 'partial') {
+            editor.settlements = [...(editor.settlements || []), settlement];
+            store.save();
+        }
+    }
     if (settlement.settled) return settlement;
     editor.settlements = [...(editor.settlements || []), settlement];
     store.save();
@@ -446,8 +465,17 @@ export async function settleEditorClone(store: Store, progress: MaintenancePubli
  * cannot show that nothing it missed still runs, and no later scan can either. The programs a complete record lists
  * are followed until they clear. A clone made before the watch existed keeps its historical handling.
  */
-export function watchAccounted(editor: Pick<MaintenanceEditorClone, 'watchVersion' | 'settlements'>): boolean {
-    return editor.watchVersion === undefined || (editor.settlements || []).some(settlement => settlement.window === 'whole' && settlement.coverage === 'complete');
+export function watchAccounted(editor: Pick<MaintenanceEditorClone, 'watchVersion' | 'settlements' | 'sampledWatch'>): boolean {
+    if (editor.watchVersion === 2) return accountedSamples(editor);
+    return !editor.sampledWatch && (editor.watchVersion === undefined || (editor.watchVersion === 1 &&
+        (editor.settlements || []).some(settlement => !settlement.sampledWatch && settlement.window === 'whole' && settlement.coverage === 'complete')));
+}
+
+export function recoveryWatch(store: Store, execute: Execute, editor: MaintenanceEditorClone): EditorWatch {
+    const timing = { deadline: 0, now: () => store.clock.now() };
+    if (editor.watchVersion === 2)
+        return new SampledEditorWatch(execute, editor, timing, sampledWitnessFactory(store, editor), latestAccountedSample(editor));
+    return new EditorHookWatch(execute, editor, timing, unresolvedObservations(editor));
 }
 /** An `authority` stop that holds the clone for reconciliation when its watch is not accounted for. */
 export function assertAccounted(editor: MaintenanceEditorClone): void {
@@ -463,8 +491,9 @@ export function assertAccounted(editor: MaintenanceEditorClone): void {
  */
 export async function assertQuietForRemoval(store: Store, execute: Execute, editor: MaintenanceEditorClone): Promise<void> {
     assertAccounted(editor);
-    const quiet = await new EditorHookWatch(execute, editor, { deadline: 0, now: () => store.clock.now() }, unresolvedObservations(editor)).settle();
-    if (!quiet.settled) {
+    const quiet = await recoveryWatch(store, execute, editor).settle();
+    if (editor.watchVersion === 2 && quiet.settled) verifySampleBytes(editor, quiet);
+    if (!quiet.settled || editor.watchVersion === 2) {
         // The import is already saved, so this record publishes no position; it says why the removal waits.
         editor.settlements = [...(editor.settlements || []), quiet];
         store.save();

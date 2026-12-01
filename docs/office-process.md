@@ -597,7 +597,12 @@ with read-back, and records what it published and for which head (`server/mainte
   keeps the run stopped. After a restart, an isolated editor's private clone is handed back or removed
   automatically only when its own watch's saved whole-window settlement has complete coverage
   (`editor-settlement.ts`). Otherwise the clone, the real branch and any holding ref are held for
-  reconciliation. A clone made before the watch keeps its historical handling. A stop the harness made with no worker execution in doubt is then settled from
+  reconciliation. The protected CMS v2 verifier policy can select a scheduled metadata watch for a new editor attempt.
+  That watch binds every sampled clone holder to a process-exit obligation and records completed samples in a sealed
+  journal. A saved whole-run receipt binds the original attempt, clone, policy, returned worker and proposed commit.
+  Recovery reads that receipt and checks the clone again before the branch swap and removal. An incomplete sample,
+  unexplained post-return holder or missing original proof leaves the clone held. A clone made before the watch keeps
+  its historical handling. A stop the harness made with no worker execution in doubt is then settled from
   those Effects. A spawned worker without a saved step or issue decision requires read-back of its native session,
   even if the provider completed. For a versioned worker that read-back binds the retained launch record to the
   worker, stage, policy and process directory. Checks runners use their recorded scratch as the process directory

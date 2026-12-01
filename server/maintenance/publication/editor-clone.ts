@@ -11,7 +11,7 @@ import { gitEnvironment } from './clone-git-environment';
 import { provisionGraphifyPreview, verifyGraphifyPreview } from './disposable-graphify-preview';
 import { identityFile, isRecordedRoot, ownsRoot } from './clone-root';
 import { HUSKY_HOOKS_PATH, huskyDispatchersDigest, huskyInitPresent, provisionHuskyDispatchers } from './editor-hooks';
-import { assertAccounted, assertQuietForRemoval, EditorHookWatch, settleEditorClone, unresolvedObservations } from './editor-settlement';
+import { assertAccounted, assertQuietForRemoval, recoveryWatch, settleEditorClone } from './editor-settlement';
 import type { command } from '../../workers/process';
 import type { Store } from '../../store/store';
 import { CLONE_REDIRECTS, type MaintenanceCandidateBinding } from '../../workers/maintenance-launch';
@@ -100,10 +100,14 @@ export const editorCloneRoot = (root = resolve(tmpdir(), 'office-maintenance')) 
  * unverified intent left anything behind, otherwise made now. Returns the clone's binding.
  */
 export async function prepareEditorClone(store: Store, execute: Execute, progress: MaintenancePublicationCandidate, assertCurrent: () => void,
-    parent = editorCloneRoot(), home = process.env.HOME): Promise<MaintenanceCandidateBinding> {
+    parent = editorCloneRoot(), home = process.env.HOME, watchVersion: 1 | 2 = 1): Promise<MaintenanceCandidateBinding> {
     const candidate = progress.candidate;
     if (!candidate) throw new Error('The editor clone needs the harness-prepared candidate');
-    if (progress.editor?.verified) return verifyEditorClone(execute, progress.editor, candidate, { atBase: true, home });
+    if (progress.editor?.verified) {
+        if ((progress.editor.watchVersion ?? 1) !== watchVersion)
+            throw new MaintenanceStop('authority', 'The selected watch differs from the watch recorded when the editor clone was created');
+        return verifyEditorClone(execute, progress.editor, candidate, { atBase: true, home });
+    }
     if (progress.editor) {
         // An intent without a verified clone: anything it left is preserved for reconciliation, never reused.
         if (lstatSync(progress.editor.root, { throwIfNoEntry: false }))
@@ -113,7 +117,7 @@ export async function prepareEditorClone(store: Store, execute: Execute, progres
     // The root is named and recorded before it exists, then created exclusively.
     const root = resolve(realpathSync(parent), `editor-${randomUUID()}`), worktree = resolve(root, 'repo'), gitDir = resolve(worktree, '.git');
     progress.editor = { root, identity: randomUUID(), worktree, gitDir, branch: candidate.branch, base: candidate.base, source: { gitCommonDir: candidate.gitCommonDir, worktree: candidate.worktree },
-        configSha256: '', hooksSha256: '', verified: false, watchVersion: 1, at: store.clock.now().toISOString() };
+        configSha256: '', hooksSha256: '', verified: false, watchVersion, at: store.clock.now().toISOString() };
     assertCurrent();
     store.save();
     mkdirSync(root, { mode: 0o700 });
@@ -256,7 +260,13 @@ export async function importEditorHead(store: Store, execute: Execute, progress:
         if (await real(['rev-parse', '--verify', `${ownedRef}^{commit}`]) !== editor.imported) stop(`was recorded at ${editor.imported} but the owned branch moved`);
         assertCurrent();
         // Left in place when the caller found its root no longer the clone's: a later quiet scan decides its removal.
-        if (!record.keepClone) removeClone(editor, candidate);
+        if (!record.keepClone) {
+            if (editor.watchVersion === 2 && lstatSync(editor.root, { throwIfNoEntry: false })) {
+                await assertQuietForRemoval(store, execute, editor);
+                assertCurrent();
+            }
+            removeClone(editor, candidate);
+        }
         return editor.imported;
     }
     await verifyEditorClone(execute, editor, candidate, { atBase: false });
@@ -328,6 +338,7 @@ export async function importEditorHead(store: Store, execute: Execute, progress:
         }
         // Checked again in the real repository, which holds no editor-written replacement or graft.
         if (!await real(['merge-base', '--is-ancestor', editor.base, holding]).then(() => true, () => false)) await release(`found ${head} not descending from the base in the real repository`);
+        if (editor.watchVersion === 2) await assertQuietForRemoval(store, execute, editor);
         if (!await attached()) await release('found the real candidate no longer on the owned branch');
         try { assertCurrent(); } catch (error) { stop(`kept ${holding} at ${head} because authority changed before the swap (${String(error).slice(0, 160)})`); }
         if (v2) await assertHandbackObject(execute, candidate.worktree, v2);
@@ -353,6 +364,10 @@ export async function importEditorHead(store: Store, execute: Execute, progress:
     delete editor.importing;
     try { store.save(); } catch (error) { unstage(); throw error; }
     assertCurrent();
+    if (editor.watchVersion === 2) {
+        await assertQuietForRemoval(store, execute, editor);
+        assertCurrent();
+    }
     removeClone(editor, candidate);
     return head;
 }
@@ -398,7 +413,7 @@ export async function settleEditorHandbacks(store: Store, run: MaintenanceRun, e
                 // An absent root, or one that is no longer this clone's, is never removed: nothing is left to settle.
                 const keepClone = !lstatSync(editor.root, { throwIfNoEntry: false }) || !isRecordedRoot(editor);
                 if (keepClone && run.publicationVersion !== 2 && !progress.acceptance) continue;
-                if (!keepClone) await assertQuietForRemoval(store, execute, editor);
+                if (!keepClone && editor.watchVersion !== 2) await assertQuietForRemoval(store, execute, editor);
                 await importEditorHead(store, execute, progress, editor.imported, assertAuthority, { run, recovering: true, keepClone });
                 if (keepClone && lstatSync(editor.root, { throwIfNoEntry: false }) && run.publicationVersion === 2)
                     throw new MaintenanceStop('authority', 'The directory at the v2 editor root was replaced; preserve it for reconciliation');
@@ -413,7 +428,7 @@ export async function settleEditorHandbacks(store: Store, run: MaintenanceRun, e
             if (!expected) continue;
             // Without a saved whole-window settlement, a restart leaves what its watch saw unknown: held for reconciliation.
             assertAccounted(editor);
-            const settlement = await settleEditorClone(store, progress, new EditorHookWatch(execute, editor, { deadline: 0, now: () => store.clock.now() }, unresolvedObservations(editor)));
+            const settlement = await settleEditorClone(store, progress, recoveryWatch(store, execute, editor));
             await importEditorHead(store, execute, progress, expected, assertAuthority, { run, recovering: true, settlement });
         } catch (error) { remaining.push(`${progress.key}: ${String(error).slice(0, 300)}`); }
     }

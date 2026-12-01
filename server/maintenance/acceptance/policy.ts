@@ -37,10 +37,10 @@ export function assertAcceptancePolicy(store: Store, run: MaintenanceRun, enviro
     if (run.publicationVersion !== 2 || selected.policyDigest !== run.acceptancePolicy || selected.qualificationDigest !== run.acceptanceQualification) return acceptanceHold('The CMS v2 policy changed since admission');
     const bytes = protectedInput(store.dataRoot, ['verification', selected.policyDigest + '.json'], selected.policyDigest);
     const base = z.object({ base: z.string().regex(/^[a-f0-9]{40}$/) }).parse(JSON.parse(bytes.toString())).base;
-    readVerificationPolicy(store.dataRoot, selected.policyDigest, base, [store.project.repo]);
+    const policy = readVerificationPolicy(store.dataRoot, selected.policyDigest, base, [store.project.repo]);
     const supply = assertDependencyPolicyCurrent(store, selected.policyDigest);
     const times = assertRoleQualification(store, selected, environment, supply.nativeRequired);
-    return { ...selected, ...times, supply };
+    return { ...selected, ...times, supply, editorWatch: policy.editorWatch };
 }
 
 export type PolicyStamp = ReturnType<typeof assertAcceptancePolicy>;

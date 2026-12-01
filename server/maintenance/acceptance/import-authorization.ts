@@ -5,7 +5,7 @@ import { assertCandidateGitDirectories } from '../publication/worker-interval';
 import { acceptanceHold } from './attempt';
 import { ProposalVerificationHold } from '../verification/verify-proposal';
 import { retainedAttempt } from './receipt';
-import { checkpointVerification, pendingVerification, recordSupplyWait } from './verification-checkpoint';
+import { assertSampledCheckpoint, checkpointVerification, pendingVerification, recordSupplyWait } from './verification-checkpoint';
 import { assertHandbackOwner, handbackProof } from './handback';
 import { boundRun, observeImport } from './import-observation';
 
@@ -34,6 +34,7 @@ export async function authorizeEditorImport(store: Store, execute: typeof comman
     const position = record.position ?? candidate.proposalStep ?? (current && pendingVerification(current) ? current.step : undefined);
     if (position === undefined) return acceptanceHold('The v2 attempt has no saved proposal position for this import');
     const attempt = retainedAttempt(store, run, candidate, position, head);
+    assertSampledCheckpoint(candidate, attempt, !!record.recovering || !!editor.importing || !!editor.imported);
     if (!record.recovering && !attempt.admitted) checkpointVerification(store, candidate, attempt, record.settlement);
     try { return await handbackProof(store, run, candidate, position, head, execute, !!record.recovering); }
     catch (error) {

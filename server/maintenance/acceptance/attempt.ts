@@ -17,7 +17,8 @@ function identity(store: Store, run: MaintenanceRun, candidate: Candidate, step:
         editor.source.worktree !== owned.worktree || editor.source.gitCommonDir !== owned.gitCommonDir)
         return acceptanceHold('The v2 attempt lacks its admitted run, issue, policy or owned clone');
     return { runId: run.id, project: store.project.id, candidateKey: candidate.key, index: candidate.index,
-        issue: issue.number, branch: owned.branch, base: owned.base, cloneId: editor.identity, step, policyDigest: run.acceptancePolicy! };
+        issue: issue.number, branch: owned.branch, base: owned.base, cloneId: editor.identity, step, policyDigest: run.acceptancePolicy!,
+        watchVersion: editor.watchVersion === 2 ? 2 as const : undefined };
 }
 
 /** Re-entry after a saved admission reuses that assignment. A new clone creates a distinct historical record. */
@@ -27,8 +28,11 @@ export function openEditorAttempt(store: Store, run: MaintenanceRun, candidate: 
     if (saved && (!current || saved.version !== 2)) return acceptanceHold('The v2 attempt ledger cannot identify its current assignment');
     if (current?.cloneId === binding.cloneId) return currentEditorAttempt(store, run, candidate, step);
     const attempt: MaintenanceAcceptanceAttempt = { ...binding, id: randomUUID(), openedAt: store.clock.now().toISOString() };
+    const editor = candidate.editor!;
+    if (editor.sampledWatch) return acceptanceHold('The editor clone already has a sampled watch assignment');
+    if (attempt.watchVersion === 2) editor.sampledWatch = { attemptId: attempt.id, cloneId: editor.identity, policyDigest: attempt.policyDigest };
     candidate.acceptance = { version: 2, currentAttempt: attempt.id, attempts: [...(saved?.attempts || []), attempt] };
-    try { store.save(); } catch (error) { candidate.acceptance = saved; throw error; }
+    try { store.save(); } catch (error) { candidate.acceptance = saved; delete editor.sampledWatch; throw error; }
     return attempt;
 }
 
@@ -39,6 +43,10 @@ export function currentEditorAttempt(store: Store, run: MaintenanceRun, candidat
     const [attempt] = matching;
     for (const key of Object.keys(binding) as (keyof typeof binding)[])
         if (attempt[key] !== binding[key]) return acceptanceHold('The editor attempt no longer matches its admitted assignment');
+    const watch = candidate.editor?.sampledWatch;
+    if (attempt.watchVersion === 2 ? !watch || watch.attemptId !== attempt.id || watch.cloneId !== binding.cloneId ||
+        watch.policyDigest !== binding.policyDigest : watch !== undefined)
+        return acceptanceHold('The editor watch no longer matches its admitted assignment');
     return attempt;
 }
 

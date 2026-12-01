@@ -8,6 +8,7 @@ import { exitFailure } from './exit-failure';
 import { CommandFailure, workerFailure } from './process';
 import { spawn } from 'node:child_process';
 import { childEnvironment } from './child-environment';
+import { monitorEditorNativeCommand, type EditorNativeCommandBinding } from './editor-native-observation';
 export type CommandOptions = {
     cwd?: string;
     /**
@@ -40,6 +41,8 @@ export type CommandOptions = {
     readOnly?: boolean;
     input?: string;
     onSpawn?: (pid: number) => void;
+    /** In-memory observer for the admitted v2 maintenance editor command only. */
+    editorNativeObservation?: EditorNativeCommandBinding;
     onLine?: (line: string) => void;
     /** Raw output chunks, for callers that retain complete transcripts. */
     onOutput?: (stream: 'stdout' | 'stderr', chunk: string) => void;
@@ -94,6 +97,8 @@ export async function spawnCommand(program: string, args: string[], options: Com
     return new Promise<string>((resolve, reject) => {
         const child = spawn(options.executablePath ?? program, args, { cwd: options.cwd, env: childEnvironment(options, replaced), stdio: ['pipe', 'pipe', 'pipe'], detached: true });
         const lifecycle = child.pid && options.onLifecycle ? lifecycleRecorder(child.pid, options.lifecycleInventory) : undefined;
+        const editor = monitorEditorNativeCommand(options.editorNativeObservation, child.pid);
+        if (editor) child.once('spawn', editor.spawned);
         let out = '', err = '', line = '', failure: Error | undefined, killTimer: ReturnType<typeof setTimeout> | undefined, interruptTimer: ReturnType<typeof setTimeout> | undefined;
         const alive = () => { if (!child.pid) return false; const probe = probeProcessGroup(child.pid); lifecycle?.probe(probe); return probe.state !== 'absent'; };
         const signalGroup = (phase: 'term' | 'kill', signal: 'SIGTERM' | 'SIGKILL') => {
@@ -139,7 +144,7 @@ export async function spawnCommand(program: string, args: string[], options: Com
         });
         child.stderr.on('data', (data: Buffer) => { const s = data.toString(); options.onOutput?.('stderr', s); err = (err + s).slice(-12000); });
         // A leader that exits on the interrupt may leave helpers holding its pipes; do not give them the rest of the grace period.
-        child.on('exit', (code, signal) => { lifecycle?.exit(code, signal); if (failure && interruptTimer && !killTimer) terminate(); });
+        child.on('exit', (code, signal) => { editor?.exited(code, signal); lifecycle?.exit(code, signal); if (failure && interruptTimer && !killTimer) terminate(); });
         child.on('error', stop);
         child.on('close', async (code, signal) => {
             lifecycle?.close(code, signal); if (line && !failure) lifecycle?.line(line);
@@ -151,7 +156,8 @@ export async function spawnCommand(program: string, args: string[], options: Com
             while (alive() && !failure && performance.now() < grace)
                 await new Promise(done => setTimeout(done, 25));
             let stragglersTerminated = false;
-            if (alive()) {
+            const groupNeededCleanup = alive();
+            if (groupNeededCleanup) {
                 if (!failure && options.readOnly)
                     terminate(); // Readers may clean up helpers without changing their exit disposition.
                 else if (!failure && code === 0 && options.terminateStragglers) {
@@ -173,11 +179,14 @@ export async function spawnCommand(program: string, args: string[], options: Com
             if (stragglersTerminated && !failure && child.pid)
                 try { options.onStragglersTerminated?.(child.pid); } catch { }
             const finalFailure = failure || (code === 0 ? undefined : exitFailure(program, workerFailure(program, code, out, err), !!options.readOnly));
+            const observed = editor?.drained(!finalFailure && code === 0 && signal === null && !groupNeededCleanup);
             try {
                 const diagnostic = await lifecycle?.finish(finalFailure instanceof CommandFailure ? finalFailure.category : finalFailure ? 'other' : undefined);
                 if (diagnostic) options.onLifecycle?.(diagnostic);
             } catch { /* Diagnostic capture/persistence never changes the frozen execution disposition. */ }
-            if (finalFailure) reject(finalFailure); else resolve(out);
+            if (finalFailure) reject(finalFailure);
+            else if (observed === false) reject(new CommandFailure('The maintenance editor process observation failed; retain the attempt for reconciliation', 'uncertain-effect', true));
+            else resolve(out);
         });
         child.stdin.on('error', () => { });
         try {

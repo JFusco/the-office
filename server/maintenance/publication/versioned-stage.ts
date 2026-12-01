@@ -26,7 +26,7 @@ export interface VersionedSpec {
     /** Stage wording the versioned contract adds to the ordinary instructions. */
     instructionsSuffix?: string;
     /** The harness's process watch of an editor clone (`editor-settlement.ts`): started right before the worker, told when it returns. */
-    watch?: { start(): Promise<void>; returned(): void };
+    watch?: { native?: import('../../workers/editor-native-observation').EditorNativeObserver; start(): Promise<void>; returned(success?: boolean): void };
 }
 export interface VersionedLaunched { result: MaintenanceResult; scratch?: string }
 
@@ -54,10 +54,12 @@ export async function launchVersionedStep(store: Store, agents: Pick<Agents, 'ru
     const task = versionedAssignment(store, { run, stage: input.stage, instructions: `${input.instructions}${spec.instructionsSuffix ?? ''}`, candidates: input.candidates, policies: maintenancePolicyEvidence(store), packet: spec.packet, scratch: launch.scratch });
     await spec.watch?.start();
     let result: MaintenanceResult;
+    let completed = false;
     try {
         result = await agents.run(input.role, task, spec.schema ?? schema, { cwd: launch.policy.cwd, readOnly: launch.readOnly, stage: input.stage, requestId: run.id,
-            enqueuedAt: input.requestedAt, maintenance: { policy: launch.policy, scratch: launch.scratch, ...(launch.assertCurrent ? { assertCurrent: launch.assertCurrent } : {}) } });
-    } finally { spec.watch?.returned(); }
+            enqueuedAt: input.requestedAt, maintenance: { policy: launch.policy, scratch: launch.scratch, ...(spec.watch?.native ? { nativeObserver: spec.watch.native } : {}), ...(launch.assertCurrent ? { assertCurrent: launch.assertCurrent } : {}) } });
+        completed = result.outcome === 'passed';
+    } finally { spec.watch?.returned(completed); }
     if (spec.observe && before) assertInterval(store, run, spec.observe.progress, input.stage, before, await observeTargets(store, execute, spec.observe.targets));
     return { result, scratch: launch.scratch };
 }

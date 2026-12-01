@@ -185,6 +185,39 @@ These rules take precedence over every step below.
     the clone's Git. Recovery settles with one scan, before a handback or a clone removal. It follows every program
     the checkpoint or an earlier settlement saw running and never saw end, wherever that program now works. A removal
     held by such a program saves its record.
+  - **Scheduled metadata watch for CMS v2.** A protected verifier manifest selects
+    `editorWatch.mode = scheduled-metadata-v2` for new attempts. The manifest binds the exact interpreter,
+    framework, native event module, macOS product build and full kernel version. Each observer rechecks these
+    pins on startup. The mode requires independent qualification on that host and Office build.
+
+    Before the worker launches, the supervisor records a baseline on the verified clone. At least one complete
+    observation must fall entirely between native spawn and leader exit. The nominal interval is two seconds,
+    each read has a ten-second budget, and each bracket must finish in thirty seconds. From arm through final
+    settlement, a gap of more than thirty-two seconds between completed observations makes coverage incomplete.
+    Each scheduled observation enumerates the user's clone working directories and registers candidate holders for exit.
+    The authoritative working-directory read runs inside the active registration, bracketed by process-table
+    reads. After the witness replies, a PID-scoped stock `ps` read must see the directly spawned group
+    leader running or sleeping. The supervisor crosses a fresh event-loop turn and checks that the original
+    child's exit is still pending. This orders the inventory before an observed live leader on the qualified
+    Node 24.14.0 / libuv 1.51.0 runtime, where the ordinary worker loop alone reaps its direct child and
+    delivers the entire batch of exit callbacks before another turn. A missing, exiting or ambiguous leader
+    permanently invalidates the observation, including any unresolved sightings. Preparation scans spanning
+    worker spawn get the same check. A new or ambiguous holder during the cwd read makes the sample incomplete. The registration follows
+    the same process across exec, reparenting and changes of working directory. Every sampled holder needs a
+    positive exit for its own registration, including a long-lived provider. A suppressed or missing exit leaves
+    an outstanding obligation. Numeric PIDs are held in memory. The journal uses opaque generation keys and
+    the original Office worker ID. A process previously observed in the clone that moved elsewhere still owes
+    its own exit. Seeing it working in the clone after the native editor exits permanently prevents clearance,
+    since the watch cannot identify a particular hook. A quiet result credits no hook execution or exit status.
+
+    The append-only journal records the beginning and end of every required sample outside the worker's writable
+    checkout. A running observation that spans the native exit is incomplete. The observer continues through
+    pipe and process-group drain and the worker's successful return. It must finish its final inventory, discharge
+    every obligation and close cleanly. Any unexplained clone holder sighted after return, including during
+    preparation for the authoritative read, leaves the attempt incomplete. A later empty scan cannot clear it.
+    Recovery needs the original complete receipt and an unbroken sequence of guards on the same attempt.
+    The real candidate swap and clone removal each require a fresh guard. Existing stock records retain their
+    original interpretation.
   - **The handback.**
     - It needs the editor's reported head to be complete on the clone's objects and to descend from the base, read
       as committed.

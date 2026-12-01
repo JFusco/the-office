@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { z } from 'zod';
@@ -10,12 +10,16 @@ import { projectById } from '../../../server/office/projects';
 import { WorkerRuntime } from '../../../server/workers/worker-runtime';
 import { DEVELOPER_MODEL } from '../../../server/workers/claude';
 import { templateFor } from '../../../server/workers/maintenance-invocation';
-import { readerPolicy } from '../../../server/workers/maintenance-launch';
+import { ISOLATED_EDITOR_V2, isolatedEditorPolicy, offlineEditorPolicy, readerPolicy } from '../../../server/workers/maintenance-launch';
+import { maintenanceEnrollment } from '../../../server/workers/maintenance-version';
+import { maintenanceRoots } from '../../../server/workers/qualification/policy-templates';
 import { currentPin, LaunchQualificationRefusal } from '../../../server/workers/launch-qualification';
 import { fakeEnvironment, install, passingRecord, DIGEST } from './qualification/support';
 import type { CommandOptions } from '../../../server/workers/spawn-command';
 import { isDeepStrictEqual } from 'node:util';
 import { CommandFailure } from '../../../server/workers/process';
+import type { EditorNativeObserver } from '../../../server/workers/editor-native-observation';
+import type { MaintenanceRun } from '../../../src/shared';
 
 const cleanup: (() => void)[] = [];
 afterEach(() => cleanup.splice(0).forEach(fn => fn()));
@@ -38,9 +42,64 @@ function setup(record = true) {
     });
     const runtime = new WorkerRuntime(store, execute as any);
     runtime.qualification = fakeEnvironment();
-    const run = () => runtime.run('developer', 'CMS maintenance · draft-pr\nWrite the draft content.', schema, { stage: 'draft-pr', readOnly: true, requestId: 'run-1', maintenance: { policy: readerPolicy(store.project.repo) } });
+    const run = (nativeObserver?: EditorNativeObserver) => runtime.run('developer', 'CMS maintenance · draft-pr\nWrite the draft content.', schema, { stage: 'draft-pr', readOnly: true, requestId: 'run-1', maintenance: { policy: readerPolicy(store.project.repo), nativeObserver } });
     return { store, calls, execute, run, runtime };
 }
+
+test('only the admitted v2 editor command receives the observer, with ordinary process and execution accounting', async () => {
+    const f = setup(false);
+    const fixture = mkdtempSync(resolve(tmpdir(), 'office-editor-native-observation-'));
+    cleanup.push(() => rmSync(fixture, { recursive: true, force: true }));
+    const worktree = resolve(fixture, 'clone'), gitDir = resolve(worktree, '.git');
+    const source = resolve(fixture, 'source'), sourceGitDir = resolve(source, '.git');
+    const scratch = resolve(fixture, 'scratch');
+    mkdirSync(gitDir, { recursive: true });
+    mkdirSync(sourceGitDir, { recursive: true });
+    mkdirSync(scratch, { mode: 0o700 });
+    const run: MaintenanceRun = {
+        id: 'editor-run', publicationVersion: 2, acceptancePolicy: 'a'.repeat(64), requestedAt: '', startedAt: '',
+        endedAt: '', status: 'working', weekly: true, stage: 'proposal', error: '', steps: [],
+    };
+    f.store.state.maintenance = { runs: [run], lastDaily: '', lastWeekly: '', ledger: '' };
+    const policy = offlineEditorPolicy(isolatedEditorPolicy({ worktree, gitDir, gitCommonDir: gitDir, branch: 'fixture' },
+        { worktree: source, gitCommonDir: sourceGitDir }), maintenanceEnrollment(f.store.project.id, run)!, 'editor-attempt');
+    const build = 'b'.repeat(64);
+    const template = templateFor('claude', policy, maintenanceRoots());
+    install(f.store.dataRoot, { ...passingRecord(template, ['proposal']), build }, ISOLATED_EDITOR_V2);
+    f.runtime.qualification = { ...fakeEnvironment({ unenforceable: {} }), build: () => build };
+    const observer = { spawned: vi.fn(), exited: vi.fn(), drained: vi.fn() };
+    const worker = f.execute.getMockImplementation()!;
+    const accountReads: CommandOptions[] = [];
+    f.runtime.quota = new QuotaRouting(new QuotaObservations(f.store.db), async (execute, cwd) => {
+        const key = await execute('claude', ['auth', 'status', '--json'], { cwd, readOnly: true });
+        return { key, projects: f.store.dataRoot };
+    });
+    f.execute.mockImplementation(async (program, args, options: CommandOptions) => {
+        if (args[0] === 'auth') { accountReads.push(options); return 'c'.repeat(64); }
+        options.onSpawn?.(841);
+        return worker(program, args, options);
+    });
+
+    await expect(f.runtime.run('developer', 'CMS maintenance · proposal', schema, {
+        stage: 'proposal', requestId: run.id, maintenance: { policy, scratch, assertCurrent: () => {}, nativeObserver: observer },
+    })).resolves.toMatchObject({ outcome: 'passed' });
+    const work = f.store.state.workLog!.at(-1)!;
+    expect(accountReads.length).toBeGreaterThan(0);
+    expect(accountReads.every(options => options.editorNativeObservation === undefined)).toBe(true);
+    expect(f.calls).toHaveLength(1);
+    expect(f.calls[0].options.editorNativeObservation).toEqual({ workerId: work.id, observer });
+    expect(work).toMatchObject({ processId: 841, executionStatus: 'completed' });
+    expect(existsSync(resolve(f.store.dataRoot, 'sessions', work.id, 'execution-completion.json'))).toBe(true);
+    const assignmentText = readFileSync(resolve(f.store.dataRoot, 'sessions', work.id, 'assignment.json'), 'utf8');
+    expect(assignmentText).not.toContain('nativeObserver');
+});
+
+test('a qualified legacy reader does not forward an extra observer', async () => {
+    const f = setup();
+    const observer = { spawned: vi.fn(), exited: vi.fn(), drained: vi.fn() };
+    await expect(f.run(observer)).resolves.toMatchObject({ outcome: 'passed' });
+    expect(f.calls[0].options).not.toHaveProperty('editorNativeObservation');
+});
 
 test('a qualified maintenance reader waits on its own account and keeps its pinned route after the wait', async () => {
     const f = setup();

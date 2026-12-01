@@ -41,15 +41,22 @@ test('a clone watch starts right before the worker and is told when it returns, 
     const run: any = { id: 'r', requestedAt: '2026-11-28T00:00:00Z', steps: [] };
     try {
         const order: string[] = [];
-        const watch = { start: async () => { order.push('start'); }, returned: () => { order.push('returned'); } };
+        const native = { spawned: () => { order.push('spawned'); }, exited: () => { order.push('exited'); }, drained: () => { order.push('drained'); } };
+        const watch = { native, start: async () => { order.push('start'); }, returned: (passed: boolean) => { order.push(passed ? 'passed' : 'failed'); } };
         const spec: any = { launch: () => ({ policy: { cwd: root }, readOnly: false, scratch: root }), watch };
         const input = { role: 'developer' as const, stage: 'proposal', instructions: '', candidates: [] };
-        const agents: any = { run: async () => { order.push('worker'); return { outcome: 'passed' }; } };
+        const agents: any = { run: async (_role: string, _task: string, _schema: unknown, opts: { maintenance: { nativeObserver: typeof native } }) => {
+            const observer = opts.maintenance.nativeObserver;
+            expect(observer).toBe(native);
+            observer.spawned(); observer.exited(); observer.drained();
+            order.push('result');
+            return { outcome: 'passed' };
+        } };
         await launchVersionedStep(store, agents, (async () => '') as any, run, input, spec, {} as any);
-        expect(order).toEqual(['start', 'worker', 'returned']);
+        expect(order).toEqual(['start', 'spawned', 'exited', 'drained', 'result', 'passed']);
         order.length = 0;
         const failing: any = { run: async () => { order.push('worker'); throw new Error('worker failed'); } };
         await expect(launchVersionedStep(store, failing, (async () => '') as any, run, input, spec, {} as any)).rejects.toThrow(/worker failed/);
-        expect(order).toEqual(['start', 'worker', 'returned']);
+        expect(order).toEqual(['start', 'worker', 'failed']);
     } finally { store.close(); rmSync(root, { recursive: true, force: true }); }
 });
