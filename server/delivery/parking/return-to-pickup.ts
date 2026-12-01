@@ -1,3 +1,5 @@
+import { activeEffectId } from '../harness/effect';
+import { commentAuthor, readParkComment } from './park-comment';
 import { openJobOwner } from '../intake/open-job-owner';
 import { holdReason } from '../../office/project-holds';
 import { harnessEffect } from '../harness/effect';
@@ -27,13 +29,15 @@ function unreadLaneWrite(store: Store, base: string): boolean {
  */
 export async function returnCardToPickup(store: Store, execute: Execute, job: TicketJob, lane: string, reason: PickupReturn): Promise<string | null> {
     const repository = store.project.repository, issueNumber = Number(job.key.slice(3)), attempt = job.steps.length;
+    const technical = job.parked?.technicalReview;
+    const authorizedLane = technical?.pickup ?? lane;
     const field = await statusField(store, execute), block = resolveLane(field, 'Block');
-    const pickup = field.options.filter(option => option.name.trim().toLowerCase() === lane.trim().toLowerCase());
+    const pickup = field.options.filter(option => option.name.trim().toLowerCase() === authorizedLane.trim().toLowerCase());
     if (pickup.length !== 1) throw new Error(`Project board needs exactly one "${lane}" Status option; found ${pickup.length}`);
     const card = (await projectCards(store, execute, field.projectId, [{ kind: 'Issue', number: issueNumber }]))[0];
     if (!card) throw new Error('Issue has no card on its configured board');
     const guard = async () => {
-        if (store.state.paused || store.state.draining || holdReason(store.project, job.key) || job.status !== 'blocked' || !job.parked?.published)
+        if (technical && authorizedLane !== lane || store.state.paused || store.state.draining || holdReason(store.project, job.key) || job.status !== 'blocked' || !job.parked?.published)
             throw new Error(`${reason.label} stopped: the parked job changed`);
         if (!await openJobOwner(store, execute, job)) throw new Error(`${reason.label} stopped: the parked issue lost its admitted owners`);
         if (await cardStatus(store, execute, card.id, field.fieldId) !== block.id)
@@ -43,14 +47,20 @@ export async function returnCardToPickup(store: Store, execute: Execute, job: Ti
     const reconciling = unreadLaneWrite(store, `harness:${job.id}:${reason.slug}-lane:${attempt}`);
     if (!reconciling && await cardStatus(store, execute, card.id, field.fieldId) !== block.id) return null;
     const marker = `Office ${reason.slug} ${job.id}:${attempt}`;
+    const key = `${reason.slug}-comment:${attempt}`;
+    const id = activeEffectId(store, `harness:${job.id}:${key}`);
+    const stored = store.getEffect<{ marker: string; body?: string; author?: string }>(id);
+    const body = technical && stored?.payload.body || `${marker}: ${reason.body(pickup[0].name)}`;
+    const author = technical ? stored?.payload.author || commentAuthor(store, id) : '';
     const findComment = async () => {
+        if (technical) return readParkComment(store, execute, { issue: issueNumber, marker, body, author }, store.getEffect(id)?.receipt);
         const pages = JSON.parse(await execute('gh', ['api', `repos/${repository}/issues/${issueNumber}/comments?per_page=100`, '--paginate', '--slurp'], { cwd: store.project.repo, timeout: 60000, readOnly: true }));
         const comment = pages.flat().find((item: any) => item.body?.includes(marker));
         return comment ? { id: comment.id as number, url: comment.html_url as string } : null;
     };
-    const body = `${marker}: ${reason.body(pickup[0].name)}`;
-    if (!reconciling && !await findComment())
-        await harnessEffect(store, job, { key: `${reason.slug}-comment:${attempt}`, operation: 'github-issue-comment', target: `https://github.com/${repository}/issues/${issueNumber}`, payload: { marker }, guard,
+    if (!reconciling && (technical && !!stored?.dispatchedAt && stored.status !== 'verified' || !await findComment()))
+        await harnessEffect(store, job, { key, operation: 'github-issue-comment', target: `https://github.com/${repository}/issues/${issueNumber}`,
+            payload: technical ? { marker, body, author } : { marker }, guard,
             dispatch: async () => { await execute('gh', ['api', `repos/${repository}/issues/${issueNumber}/comments`, '-f', `body=${body}`], { cwd: store.project.repo, timeout: 60000 }); return findComment(); },
             readBack: findComment });
     const readLane = async () => await cardStatus(store, execute, card.id, field.fieldId) === pickup[0].id ? { lane: pickup[0].name } : null;

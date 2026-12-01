@@ -7,9 +7,9 @@ import { completedExecution } from '../../workers/worker-completion';
 import { continuationWorkerProof } from '../recovery/implementation/continuation-evidence';
 
 /** A review selected by the ordinary team route belongs to its own lead session and scheduler claim. */
-export function quotaWriterReview(store: Store, job: TicketJob, result: StageResult, previous: Set<string>) {
+export function quotaWriterReview(store: Store, job: TicketJob, result: StageResult, previous: Set<string>, boundWriter?: TicketJob['steps'][number]) {
     if (!['review','lead-pr'].includes(job.stage)) return;
-    const accepted = job.steps.filter(s => ['implement','update-base'].includes(s.stage) &&
+    const accepted = boundWriter ?? job.steps.filter(s => ['implement','update-base'].includes(s.stage) &&
         s.result.outcome === 'passed' && s.result.commit === job.head).at(-1);
     if (!accepted?.quotaWriter) return;
     const log = store.state.workLog ?? [];

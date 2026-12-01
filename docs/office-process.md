@@ -259,6 +259,43 @@ developer's note that its verification was unfinished once the review has settle
 QA disposition. A refusal names the findings that are missing
 (`server/cec/qa/retest-dispositions.ts`).
 
+### GitHub technical review receipts
+
+An ordinary implementation handback in a hands-off GitHub project binds the
+accepted writer result to the candidate that entered technical review. The Lead
+receives the frozen ticket body and comments, authenticated Office instructions,
+the exact CLI schema, and private copies of the supplied evidence. The reviewer
+reports a verdict and the supplied input IDs it relied on. The Office checks
+those citations, the candidate, ownership, current instructions and artifact
+integrity before crediting the verdict. It saves the decision and any delivery
+transition together in the project's SQLite store. GitHub and Git observations
+precede the local transaction and carry their recorded freshness.
+
+Inspect a delivery by its internal job ID using
+`pnpm office review-receipt --project PROJECT --job JOB`. Add
+`--attempt ATTEMPT --private-inputs` to view verified private material from a
+closed attempt, subject to the project's current knowledge visibility. The
+command reads the saved project store and its private files. Its default output
+shows the verdict, decision, transition, input inventory and current artifact
+integrity. A completed attempt with no decision remains inspectable as
+undecided. Reviews made before this receipt format retain their historical
+records. The pilot records the candidate and supplied inputs. Independent
+observations during review belong to the reviewer's result.
+
+A decision requiring human input queues the existing issue and board operations
+under their separate Effect identities. On a resumed publication pass, the
+Office uses the saved decision and reconciles dispatched writes against their
+original receipts. If instructions change after Block is verified and before
+the comment is sent, the Office records the park as superseded. A return to
+the authorized pickup lane queues a fresh review on the same candidate.
+
+Offline tests apply Draft-07 Ajv to the schema the CLI received. Office parses
+the decoded response with Zod. Codex may wrap complete JSON in a presentation
+fence, which the runtime removes before parsing. Older stored results use their
+historical Zod variants. The nullable `paidRuns` field carries through the
+ordinary writer handoff, with zero still required by the existing routes that
+need a confirmed zero count.
+
 ## Publication and closeout
 
 ```mermaid

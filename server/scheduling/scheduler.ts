@@ -197,8 +197,10 @@ export class Scheduler {
                 }
                 finally {
                     store.transaction(() => {
-                        item.afterStage?.();
-                        if (!store.activeClaims().some(c => c.id === held.id && c.status === 'stopping')) store.finishClaim(held.id, 'completed');
+                        if (store.activeClaims().some(c => c.id === held.id && c.status === 'running')) {
+                            item.afterStage?.();
+                            store.finishClaim(held.id, 'completed');
+                        }
                         scheduling.lastProgressAt = this.clock.now().toISOString();
                         store.save();
                     });

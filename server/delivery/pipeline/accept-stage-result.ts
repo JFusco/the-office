@@ -1,3 +1,4 @@
+import { prepareWriterHandoff } from './technical-review/writer-handoff';
 import { quotaWriterReview } from './quota-writer-review';
 import { currentBoundWorker, readBoundResult } from '../attempts/bound-result';
 import { stoppedBaseStageProof } from '../recovery/stopped-base-validation';
@@ -27,7 +28,7 @@ import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Store } from '../../store/store';
 import type { TicketJob, StageResult, Role } from '../../../src/shared';
-import { recordJobApproach, acceptConflictRepair } from './approach';
+import { recordJobApproach, acceptConflictRepair, assertRecoveredImplementationApproach } from './approach';
 import { containedFile } from '../../cec/workflow';
 import { implementationContinuationDecision, negativeTechnicalReview } from '../recovery/implementation/implementation-continuation';
 import { recordTechnicalBudget } from '../../knowledge/record-trigger';
@@ -125,11 +126,7 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
                     review: result.approach.review === 'full' || job.approach?.review === 'full' ? 'full' : 'focused',
                     validation: result.approach.validation === 'browser' || job.approach?.validation === 'browser' ? 'browser' : 'independent-checks' };
             }
-            else if ((job.implementationRecovery || job.discoveryRecovery || job.savedPrerequisiteHandoff) && (result.approach.review === 'none' ||
-                job.approach?.review === 'full' && result.approach.review !== 'full' ||
-                result.approach.validation === 'developer-checks' ||
-                job.approach?.validation === 'browser' && result.approach.validation !== 'browser'))
-                throw new Error('Recovered implementation requires retained independent review and QA');
+            else assertRecoveredImplementationApproach(job, result.approach);
             recordJobApproach(job, result.approach, role, failedWorker, handsOff(this.store), result);
         }
         catch (error) {
@@ -201,7 +198,11 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
     if(savedPrerequisiteJobEligible(this.store,job)&&result.outcome==='passed'&&result.prerequisites?.length){
         const workers=(this.store.state.workLog||[]).filter(w=>!beforeWorkers.has(w.id)&&w.requestId===job.id&&w.stage===`github-${job.stage}`);
         if(workers.length!==1)throw new Error('One actual original writer required for prerequisite handoff');
-        if(workers[0].provider==='claude'){await handoffSavedPrerequisites(this,job,workers[0].id);return;}
+        if (workers[0].provider === 'claude') {
+            const writer = await prepareWriterHandoff(this, job, result, job.steps.length - 1, beforeWorkers, inputSha256, candidateAtStart);
+            await handoffSavedPrerequisites(this, job, workers[0].id, undefined, undefined, undefined, writer);
+            return;
+        }
     }
     if (continuation) {
         const evidence = result.evidence.filter(e => e.commit === result.commit && containedFile(e.path, root) && (job.stage === 'review' ? e.kind === 'review' : e.kind === 'checks'));
@@ -363,6 +364,24 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
         if (context.markerCorrection) { await assertMappedCheckout(this.execute, job, result, context.markerCorrection); acceptCorrection(this.store, job, result, role, context.markerCorrection, deliveryNextStage, learn); return; }
         if (await checkWriterAdoption(this, context)) await revalidateWriterAdoption(this, context);
         if (boundWorker) await readBoundResult(this,job,result,boundWorker,false);
+        const writer = job.stage === 'implement'
+            ? await prepareWriterHandoff(this, job, result, job.steps.length - 1, beforeWorkers, inputSha256, candidateAtStart)
+            : undefined;
+        if (writer) {
+            this.store.transaction(() => {
+                writer.assertCurrent();
+                job.head = result.commit;
+                job.worktree = result.worktree;
+                job.branch = result.branch;
+                job.technicalReviewWriter = writer.binding;
+                delete job.technicalReviewCredit;
+                learn();
+                job.stage = deliveryNextStage(job);
+                job.status = 'queued';
+                job.detail = result.summary;
+            });
+            return;
+        }
         job.head = result.commit;
         job.worktree = result.worktree;
         job.branch = result.branch;

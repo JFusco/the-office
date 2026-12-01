@@ -45,11 +45,15 @@ export class ProjectProgress {
   if(!item)throw new Error('Issue has no existing card on its configured board; no card was created');
   const update:BoardUpdate={stage:job.stage,head:job.head,project:project.id,item:item.id,field:field.id,option:options[0].id,target:options[0].name,at:new Date().toISOString(),status:'verified',detail:'In review lane already verified.'};
   const current=await this.value(item.id,field.id),currentLane=field.options.find((o:any)=>o.id===current)?.name?.toLowerCase();
-  const operation={id:`${job.stage}:${job.head}:in-review`};
+  const resumption=job.stage==='review'&&job.technicalReviewResume?.head===job.head?job.technicalReviewResume.attempt:'';
+  const repair=job.stage==='review'&&job.technicalReviewWriter&&job.repairCycle?.phase==='review'?job.repairCycle.attempts:0;
+  const operation={id:`${job.stage}:${job.head}:in-review${resumption?':park:'+resumption:''}${repair?':repair:'+repair:''}`};
   const written=laneWrite(this.store,job,operation,item.id);
   if(current!==update.option&&written==='verified')
    throw new Error(`Issue card left ${update.target} after this operation's verified move; the harness will not move it again`);
-  if(!['ready','in progress','in review'].includes(currentLane||'') && !(currentLane==='backlog' && initialBacklog(this.store.project.id, job)))throw new Error('Current board lane is deferred, done or unclassified; preserve the human lane before review');
+  const pickup=this.store.state.coordination?.pickup;
+  const resumedFromBacklog=!!resumption&&pickup?.enabled&&pickup.status==='Backlog'&&job.technicalReviewResume?.pickup===pickup.status;
+  if(!['ready','in progress','in review'].includes(currentLane||'') && !(currentLane==='backlog' && (resumedFromBacklog||initialBacklog(this.store.project.id, job))))throw new Error('Current board lane is deferred, done or unclassified; preserve the human lane before review');
   guard();
   // The issue card's move is one harness Effect bound to this stage, head and lane: one dispatch, read back, never resent.
   // A write sent earlier under the same operation is reconciled by reading, even when the card already shows the lane.

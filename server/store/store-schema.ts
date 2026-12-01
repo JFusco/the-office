@@ -1,6 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite';
 export function initializeStoreSchema(db: DatabaseSync): void {
     db.exec(`
+    CREATE TABLE IF NOT EXISTS technical_review_attempts (
+        project TEXT NOT NULL, id TEXT NOT NULL, job TEXT NOT NULL, claim TEXT NOT NULL, created_at TEXT NOT NULL,
+        manifest TEXT, completion TEXT, decision TEXT, PRIMARY KEY(project,id)
+    );
+    CREATE INDEX IF NOT EXISTS technical_review_job ON technical_review_attempts(project,job);
     CREATE TABLE IF NOT EXISTS feature_assessments (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, ticket_key TEXT NOT NULL, body TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS feature_assessment_ticket ON feature_assessments(project_id,ticket_key);
     CREATE TABLE IF NOT EXISTS feature_evidence_captures (project_id TEXT NOT NULL,target TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(project_id,target));

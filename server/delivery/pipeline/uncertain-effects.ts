@@ -7,5 +7,5 @@ import type { StageResult } from '../../../src/shared';
  * holds work back for another reason may hide a record that has one.
  */
 export function hasUncertainEffects(stage: string, result: Pick<StageResult, 'receipts'>): boolean {
-    return result.receipts.some(r => r.uncertain || !r.verified && !(['review', 'lead-pr'].includes(stage) && /^(?:get|read|query|inspect)\b/i.test(r.action)));
+    return result.receipts.some(r => r.uncertain || !r.verified && !(['review', 'lead-pr', 'review-refused'].includes(stage) && /^(?:get|read|query|inspect)\b/i.test(r.action)));
 }

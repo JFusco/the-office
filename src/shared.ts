@@ -216,6 +216,10 @@ export interface ImplementationContinuation {
     maxRounds: 3;
 }
 export interface TicketJob {
+    stageEnqueuedAt?: string;
+    technicalReviewWriter?: import('../server/delivery/pipeline/technical-review/assignment').WriterHandoff;
+    technicalReviewResume?: { attempt: string; head: string; pickup: string };
+    technicalReviewCredit?: { attempt: string; writerSha256: string; step: number };
     accountQuotaWait?: { worker: string; stage: string; until: string; detail: string; unavailable?: boolean };
     /** Human GitHub owners at intake. Historical jobs retain the original pickup account. */
     admittedAssignees?: string[];
@@ -306,6 +310,7 @@ export interface TicketJob {
      * sent-write state a continuation with nothing left to read was last queued for (`continuationQueued`).
      */
     parked?: { stage: string; reason: string; at: string; published: boolean; release?: ReleaseWait; releaseCheckedAt?: string; releaseBaselineAt?: string; releaseFound?: string; instruction?: string; marker?: string;
+        technicalReview?: { attempt: string; step: number; head: string; pickup: string; blockVerified?: boolean; supersededAt?: string };
         metadata?: import('./contracts/metadata-park').MetadataParkBinding; unconfirmed?: { write: string; error: string }[]; stopped?: string; commentReadError?: string; readBackChecked?: number; readBackQueued?: string; continuationQueued?: string };
     /** Unpublished harness-worded parks released for a fresh review, each with when and why (`server/delivery/parking/release-metadata-park.ts`). */
     releasedParks?: (NonNullable<TicketJob['parked']> & { releasedAt: string; releaseReason: string })[];
@@ -742,6 +747,8 @@ export interface DeliveryRepairCycle {
     publishedHead?: string;
 }
 export interface StageResult {
+    citedInputIds?: string[];
+    expectedReviewInputs?: import('../server/delivery/pipeline/technical-review/assignment').DeclaredReviewInput[];
     knowledgeCitations?: import('./contracts/knowledge-outcomes').KnowledgeCitation[];
     qa?: import('./contracts/qa').OfficeQAReport | null;
     resolution?: DeliveryResolution | null;

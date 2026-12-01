@@ -1,3 +1,4 @@
+import { declaredReviewInputSchema } from '../delivery/pipeline/technical-review/assignment';
 import { z } from 'zod';
 import { ApproachSchema } from '../delivery/pipeline/approach';
 import { PrerequisitesSchema } from '../delivery/pipeline/dependencies';
@@ -38,6 +39,14 @@ export const CurrentResultSchema = ReleaseWaitResult.extend({
 export const OfficeQAResultSchema = CurrentResultSchema.extend({ qa: CurrentOfficeQAReportSchema.nullable() });
 const citationFields = { knowledgeCitations: KnowledgeCitationsSchema };
 export const KnowledgeResultSchema = CurrentResultSchema.extend(citationFields);
+export const TechnicalReviewWriterResultSchema = KnowledgeResultSchema.extend({
+    expectedReviewInputs: z.array(declaredReviewInputSchema).max(8),
+});
+
+export const TechnicalReviewResultSchema = KnowledgeResultSchema.extend({
+    citedInputIds: z.array(z.string().min(1).max(200)).max(32),
+});
+
 export const KnowledgeQAResultSchema = OfficeQAResultSchema.extend(citationFields);
 
 // The read-only release-marker correction proposes replacement messages for authorized full SHAs.
@@ -53,6 +62,7 @@ const SavedResult = ReleaseWaitResult.extend({
 });
 const HistoricalQAResult = ReleaseWaitResult.extend({ qa: OfficeQAReportSchema.nullable() });
 export const ResultSchema = z.union([
+    TechnicalReviewResultSchema, TechnicalReviewWriterResultSchema,
     KnowledgeQAResultSchema, OfficeQAResultSchema, HistoricalQAResult.extend(citationFields), HistoricalQAResult,
     SavedResult.extend(citationFields), SavedResult,
     FreshResultSchema, LegacyResultSchema, SavedResult.extend(correctionFields),

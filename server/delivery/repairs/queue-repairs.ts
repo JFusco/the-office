@@ -128,44 +128,53 @@ Save no source changes. Prior job/evidence: ${JSON.stringify(job)}.`, schema, { 
 }
 
 export async function queueSourceRepair(this: GitHubDelivery, job: TicketJob, result: StageResult, root: string) {
-    const repairView = await adoptedReviewCandidate(this, job, result, root);
-    const named = handsOff(this.store), ids = githubRepairEligible(job, repairView, named);
+    const apply = await prepareSourceRepair(this, job, result, root);
+    if (!apply) return false;
+    apply();
+    return true;
+}
+
+export async function prepareSourceRepair(delivery: GitHubDelivery, job: TicketJob, result: StageResult, root: string) {
+    const self = delivery;
+    const repairView = await adoptedReviewCandidate(self, job, result, root);
+    const named = handsOff(self.store), ids = githubRepairEligible(job, repairView, named);
     const publishedAccepted = !!job.pr && job.implementationContinuation?.phase === 'acceptance';
     const nativeAdoptionPending = !!(job.implementationContinuation || job.discoveryRecovery || job.implementationRecovery) && !publishedAccepted;
-    if (!ids || nativeAdoptionPending || holdReason(this.store.project, job.key) || this.jobs.find(current => current.id === job.id) !== job || job.status !== 'working' || this.store.state.paused || job.steps.some(step => hasUncertainEffects(step.stage, step.result))) return false;
-    if (!retainRepairEvidence(repairView, job.stage, root, repairView.worktree, named)) return false;
-    if (job.repairCycle?.pendingFindingIds.some(id => !result.findings.some(f => f.id === id))) return false;
-    if (repairView.worktree === this.store.project.repo || result.paidRuns !== 0) return false;
+    if (!ids || nativeAdoptionPending || holdReason(self.store.project, job.key) || self.jobs.find(current => current.id === job.id) !== job || job.status !== 'working' || self.store.state.paused || job.steps.some(step => hasUncertainEffects(step.stage, step.result))) return;
+    if (!retainRepairEvidence(repairView, job.stage, root, repairView.worktree, named)) return;
+    if (job.repairCycle?.pendingFindingIds.some(id => !result.findings.some(f => f.id === id))) return;
+    if (repairView.worktree === self.store.project.repo || result.paidRuns !== 0) return;
     let publishedHead: string | undefined;
     if (job.pr) {
-        const published = await this.verifyPR(job, true);
+        const published = await self.verifyPR(job, true);
         const lastPublished = job.steps.filter(step => ['lead-pr', 'draft'].includes(step.stage)).at(-1)?.result.commit;
         const expectedRemote = job.stage === 'lead-pr' ? job.head : job.repairCycle?.publishedHead || lastPublished || job.head;
         if (!expectedRemote || published.state !== 'open' || published.merged_at || published.head.sha !== expectedRemote || published.head.ref !== job.branch)
             throw new Error('Published repair PR identity or exact remote head changed; reconcile before source work');
         publishedHead = expectedRemote;
-        await this.execute('git', ['merge-base', '--is-ancestor', publishedHead, result.commit], { cwd: repairView.worktree, timeout: 10000, readOnly: true });
+        await self.execute('git', ['merge-base', '--is-ancestor', publishedHead, result.commit], { cwd: repairView.worktree, timeout: 10000, readOnly: true });
     }
-    await verifyRepairCandidate(this.store.project, { head: result.commit, branch: repairView.branch, worktree: repairView.worktree }, this.execute);
+    await verifyRepairCandidate(self.store.project, { head: result.commit, branch: repairView.branch, worktree: repairView.worktree }, self.execute);
     if (job.head && job.head !== result.commit)
-        await this.execute('git', ['merge-base', '--is-ancestor', job.head, result.commit], { cwd: repairView.worktree, timeout: 10000, readOnly: true });
-    job.head = result.commit; job.worktree = repairView.worktree; job.branch = repairView.branch;
-    job.repairCycle = reserveRepair(job.repairCycle, ids, job.stage, job.head);
-    if (publishedHead) { job.repairCycle.publishedHead = publishedHead; job.repairReason = 'source'; }
-    if (!job.approach || job.approach.review === 'none' || job.approach.validation === 'developer-checks') {
-        recordJobApproach(job, { plan: job.approach?.plan || 'none', review: job.approach?.review === 'full' ? 'full' : 'focused', validation: job.approach?.validation === 'browser' ? 'browser' : 'independent-checks', checks: job.approach?.checks || ['Required current-head repository checks'], reason: 'A concrete source defect requires independent review and verification of the repaired candidate.' }, 'developer');
-    }
-    if (job.repairCycle.phase === 'diagnosis') {
-        enqueueRepairDiagnosis(this.store, job);
-        job.repairCycle.exhaustedApproach ??= approachFingerprint(job.approach);
-        job.status = job.repairCycle.diagnosisAttempted || job.repairCycle.approachRevision ? 'blocked' : 'queued';
-        if (job.status === 'queued') job.stage = 'review';
-        job.detail = job.status === 'queued' ? 'Sam will assess one revised technical approach; Ellis independently checks Office operations. Alex retains delivery ownership and all counters/evidence.' : 'Bounded original and revised repair windows exhausted. Morgan must resolve the diagnosed concrete restriction; original evidence and developer ownership are retained.';
-    } else {
-        // Existing unpublished-candidate writer capability; the scheduler alone claims this follow-on.
-        job.stage = 'update-base'; job.status = 'queued';
-        job.detail = `Alex retains delivery ownership and repairs ${ids.join(', ')} on the same candidate (round ${job.repairCycle.attempts}/6).`;
-    }
-    this.store.emit('delivery-repair-requested', job.detail, 'developer', job.key);
-    return true;
+        await self.execute('git', ['merge-base', '--is-ancestor', job.head, result.commit], { cwd: repairView.worktree, timeout: 10000, readOnly: true });
+    return () => {
+        job.head = result.commit; job.worktree = repairView.worktree; job.branch = repairView.branch;
+        job.repairCycle = reserveRepair(job.repairCycle, ids, job.stage, job.head);
+        if (publishedHead) { job.repairCycle.publishedHead = publishedHead; job.repairReason = 'source'; }
+        if (!job.approach || job.approach.review === 'none' || job.approach.validation === 'developer-checks') {
+            recordJobApproach(job, { plan: job.approach?.plan || 'none', review: job.approach?.review === 'full' ? 'full' : 'focused', validation: job.approach?.validation === 'browser' ? 'browser' : 'independent-checks', checks: job.approach?.checks || ['Required current-head repository checks'], reason: 'A concrete source defect requires independent review and verification of the repaired candidate.' }, 'developer');
+        }
+        if (job.repairCycle.phase === 'diagnosis') {
+            enqueueRepairDiagnosis(self.store, job);
+            job.repairCycle.exhaustedApproach ??= approachFingerprint(job.approach);
+            job.status = job.repairCycle.diagnosisAttempted || job.repairCycle.approachRevision ? 'blocked' : 'queued';
+            if (job.status === 'queued') job.stage = 'review';
+            job.detail = job.status === 'queued' ? 'Sam will assess one revised technical approach; Ellis independently checks Office operations. Alex retains delivery ownership and all counters/evidence.' : 'Bounded original and revised repair windows exhausted. Morgan must resolve the diagnosed concrete restriction; original evidence and developer ownership are retained.';
+        } else {
+            // Existing unpublished-candidate writer capability; the scheduler alone claims this follow-on.
+            job.stage = 'update-base'; job.status = 'queued';
+            job.detail = `Alex retains delivery ownership and repairs ${ids.join(', ')} on the same candidate (round ${job.repairCycle.attempts}/6).`;
+        }
+        self.store.emit('delivery-repair-requested', job.detail, 'developer', job.key);
+    };
 }

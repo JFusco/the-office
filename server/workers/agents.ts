@@ -1,3 +1,4 @@
+import { TechnicalReviewResultSchema, TechnicalReviewWriterResultSchema } from './stage-result-schema';
 import { defaultPickupStatus } from '../delivery/intake/default-pickup';
 import { bindGitHubQA, prepareCECQA } from '../qa/prepare-assignment';
 import { savedStageCompletion } from '../cec/saved-completion';
@@ -60,11 +61,12 @@ export class Agents extends WorkerRuntime {
         return withCECPreflightPRs(this.store, opts.stage, opts.ticket, task, framed => {
             if (!Object.is(schema, ResultSchema)) return super.run(role, framed, schema, opts);
             const citations = lessonPurpose(opts.stage, this.store.project.provider);
-            const output = citations
+            const output = opts.technicalReview ? TechnicalReviewResultSchema : opts.technicalReviewWriter ? TechnicalReviewWriterResultSchema : citations
                 ? (opts.officeQA ? KnowledgeQAResultSchema : KnowledgeResultSchema)
                 : (opts.officeQA ? OfficeQAResultSchema : CurrentResultSchema);
             const resolution = handsOff(this.store) ? HANDS_OFF_RESOLUTION_GUIDANCE : RESOLUTION_GUIDANCE;
-            const guidance = citations ? `\n${knowledgeCitationGuidance}` : '';
+            const guidance = (citations ? `\n${knowledgeCitationGuidance}` : '') +
+                (opts.technicalReviewWriter ? '\nUse expectedReviewInputs for explicitly required original comparison inputs, with one row per side even if missing or partial. Use coverage=missing or coverage=partial when the exact original bytes are unavailable, and producer=null when original ownership is unresolved. Preserve original locations and any established digest, not the digest of a later replacement. Leave the array empty when the issue did not require a comparison.' : '');
             return super.run(role, `${framed}\n${resolution}${guidance}`, output as unknown as z.ZodType<T>, opts);
         }, args => az(azureBinding(this.store.project), args, true, 55000, this.execute));
     }

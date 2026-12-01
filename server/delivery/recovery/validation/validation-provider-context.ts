@@ -9,8 +9,8 @@ function issueScope(issue: any) {
 }
 
 /** Read-only provider observations; no worker, acceptance, mutation or scheduling policy. */
-export async function readValidationProviderContext(delivery: GitHubDelivery, key: string, ownedBlock?: { item: string; name: string }) {
-    const { store, engine } = delivery;
+export async function readGitHubValidationIssue(delivery: GitHubDelivery, key: string) {
+    const { store } = delivery;
     if (store.project.provider !== 'github' || !/^GH-[1-9]\d*$/.test(key)) throw new Error('Qualified GitHub validation target required');
     const number = Number(key.slice(3)), issueUrl = `https://github.com/${store.project.repository}/issues/${number}`;
     const issueApiUrl = `https://api.github.com/repos/${store.project.repository}/issues/${number}`;
@@ -42,11 +42,18 @@ export async function readValidationProviderContext(delivery: GitHubDelivery, ke
         if (entries.length < 100) { complete = true; break; }
     }
     if (!complete) throw new Error('Current issue comment pagination exceeds the bounded packet; none was truncated');
+    return { issue: issueScope(issue), comments };
+}
+
+export async function readValidationProviderContext(delivery: GitHubDelivery, key: string, ownedBlock?: { item: string; name: string }) {
+    const { store, engine } = delivery;
+    const number = Number(key.slice(3));
+    const { issue, comments } = await readGitHubValidationIssue(delivery, key);
     const board = await engine.github.board();
     const cards = board?.items.filter(item => item.repository === store.project.repository && item.number === number) || [];
     if (!board || board.error || cards.length !== 1 || !cards[0].id || (ownedBlock ? cards[0].id !== ownedBlock.item || cards[0].status !== ownedBlock.name : !['Ready', 'In progress', 'In review'].includes(cards[0].status))) throw new Error('Current authorized board lane required');
     const context = { source: 'Office read-only GitHub adapter', projectId: store.project.id, repository: store.project.repository, ticket: key,
-        observedAt: store.clock.now().toISOString(), issue: issueScope(issue), comments, board: { url: store.project.githubProject?.url, item: structuredClone(cards[0]) } };
+        observedAt: store.clock.now().toISOString(), issue, comments, board: { url: store.project.githubProject?.url, item: structuredClone(cards[0]) } };
     if (Buffer.byteLength(JSON.stringify(context), 'utf8') > 1024 * 1024) throw new Error('Current issue comment context exceeds the bounded packet; none was truncated');
     return context;
 }
