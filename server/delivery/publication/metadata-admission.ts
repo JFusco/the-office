@@ -4,6 +4,7 @@ import { deliveryInputSha256 } from '../../github/github-context';
 import { digest } from '../../store/readback-evidence';
 import { harnessDelivers } from '../harness/scope';
 import { assertMetadataBinding, bindMetadata, metadataAdmissionRefusal } from './metadata-context';
+import { onlyMetadataAdvisories } from './metadata-advisories';
 import { metadataWorkspace } from './metadata-workspace';
 import { lintPRContent, PRContentRejected } from './pr-body';
 import { readDescriptionHistory } from './description-history';
@@ -13,7 +14,7 @@ import { staleOwnDescription } from './stale-own-description';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
 
 export const METADATA_FINDING = 'pr-metadata';
-export const METADATA_FINDING_GUIDANCE = 'For a blocking defect confined to the live PR title/body, use the reserved finding ID pr-metadata. When that is the sole restriction, apart from advisories carried from the saved review or validation of this head, return blocked with resolution=null. The harness owns its bounded metadata handoff when the repository content lint rejects the live content, or when it proves the live description is its own, written for an earlier head of this pull request and unedited since; otherwise a person edits the pull request. Do not classify it by prose or send a source worker to edit GitHub metadata. Keep any genuine permission, service, scope, release, human hold or uncertain-effect classification.';
+export const METADATA_FINDING_GUIDANCE = 'For a blocking defect confined to the live PR title/body, use the reserved finding ID pr-metadata. When metadata is the only blocker, return blocked with resolution=null. Carry nonblocking review notes with advisory=true even when update-base moved the head. Keep pr-metadata, QA findings and findings pending repair advisory=false. The harness owns its bounded metadata handoff when the repository content lint rejects the live content, or when it proves the live description is its own, written for an earlier head of this pull request and unedited since; otherwise a person edits the pull request. Do not classify it by prose or send a source worker to edit GitHub metadata. Keep any genuine permission, service, scope, release, human hold or uncertain-effect classification.';
 
 /** An open reserved finding the harness may not take over, bound to the saved review step and the pull request content Sam reviewed. */
 export interface MetadataHumanEdit {
@@ -51,10 +52,10 @@ function unbound(delivery: GitHubDelivery, job: TicketJob, result: StageResult, 
 
 /**
  * Reads a blocked or failed readiness review with an open `pr-metadata` finding, once. The bounded metadata handoff
- * is queued on one of two routes. Content: that finding alone, with the repository's own lint rejecting the live
- * content. Stale own description: the lint accepts it (or the other open findings are all advisories the saved
- * steps carried, and no lint runs), and `stale-own-description.ts` proves the live description is the Office's
- * own, written for an earlier head of this pull request and unedited since; that proof joins the binding.
+ * is queued when the sole finding fails the content check, or when its only open companions are eligible typed
+ * advisories and the repository linter rejects the content. Otherwise stale-own-description.ts checks every
+ * companion against saved history and can prove the Office authored the unedited description for an earlier head.
+ * That independent proof joins the binding.
  * Anything else the harness may not take over is a `human-edit`, only while the pull request still shows, after the
  * last read, the head, title and body Sam's review started from. A same-head edit during the review, the lint or
  * the authorship read makes it `ineligible`. The last read must also show the same open, unmerged pull request,
@@ -85,12 +86,15 @@ export async function evaluatePRMetadata(delivery: GitHubDelivery, job: TicketJo
     if (inputSha256 !== deliveryInputSha256(store, job.key)) return ineligible('human inputs changed since the review');
     const record = bindMetadata(delivery, job, pr, [METADATA_FINDING], 'lead-pr');
     let rejected = false;
-    if (sole) {
+    if (onlyMetadataAdvisories(job, others)) {
         const cwd = await metadataWorkspace(delivery, job, true, record);
         try { await lintPRContent(delivery.execute, cwd, { title: pr.title, body: pr.body, source: 'developer' }, Number(job.key.slice(3))); }
-        catch (error) { if (!(error instanceof PRContentRejected)) throw error; rejected = true; }
+        catch (error) {
+            if (!(error instanceof PRContentRejected)) throw error;
+            rejected = sole || error.source === 'repository-lint';
+        }
     }
-    // A genuine other open finding is refused before any read, so it goes straight to the person.
+    // The authorship check and human handoff both need the full list of companions.
     const stale = rejected ? undefined : await staleOwnDescription(delivery, job, others, record, reviewed);
     assertMetadataBinding(delivery, job, record, 'admission');
     const current = await delivery.verifyPR(job, true);
@@ -108,6 +112,8 @@ export async function evaluatePRMetadata(delivery: GitHubDelivery, job: TicketJo
         assertMetadataBinding(delivery, job, bound, 'admission');
         if (!sameReview() || metadataState() !== priorState)
             return ineligible('the saved review or prior metadata repair changed before admission');
+        if (rejected && !onlyMetadataAdvisories(job, others))
+            return ineligible('a companion finding became protected before metadata admission');
         if (job.prMetadataRepair) (job.prMetadataRepairHistory ??= []).push(job.prMetadataRepair);
         job.prMetadataRepair = bound;
         delete job.reviewContext; delete job.reviewInputSha256; delete job.lastPRFingerprint;

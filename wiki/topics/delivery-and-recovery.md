@@ -61,3 +61,7 @@ A confirmed Claude subscription refusal can route an ordinary hands-off develope
 configured Codex writer. The original claim, candidate, independent reviews, restart allowance
 and publication evidence belong to the job throughout the switch. A stopped writer with a
 verified linked PR continues through the existing-PR path on that job.
+
+A typed nonblocking review note can accompany the reserved metadata finding after a head change.
+On that path a repository body or title lint rejection admits the repair. The stale-description
+decision still requires the Office's saved history. [Advisory metadata findings](../journal/2026-12-01-advisory-metadata-findings.md)

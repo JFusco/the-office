@@ -1,9 +1,12 @@
 import { expect, test } from 'vitest';
 import { RESOLUTION_GUIDANCE } from '../../../../server/workers/agents';
 import { HANDS_OFF_RESOLUTION_GUIDANCE } from '../../../../server/delivery/harness/resolution-guidance';
+import { METADATA_FINDING_GUIDANCE } from '../../../../server/delivery/publication/metadata-admission';
 import { repairDispositions } from '../../../../server/delivery/repairs/delivery-repairs';
 
 test('hands-off reviewers are told to name only blocking findings for repair', () => {
+    expect(HANDS_OFF_RESOLUTION_GUIDANCE).toContain('Set advisory=true only on an open, nonblocking review note');
+    expect(METADATA_FINDING_GUIDANCE).toContain('advisory=true even when update-base moved the head');
     expect(RESOLUTION_GUIDANCE).toContain('with EVERY unresolved finding ID');
     expect(HANDS_OFF_RESOLUTION_GUIDANCE).not.toBe(RESOLUTION_GUIDANCE);
     expect(HANDS_OFF_RESOLUTION_GUIDANCE).toContain('ONLY the IDs of findings that block');

@@ -10,7 +10,9 @@ import { CommandFailure } from '../../workers/process';
 type Execute = typeof command;
 export interface PRContent { title: string; body: string; source: 'developer' | 'office' }
 /** Content rejection is distinct from missing tools, timeouts and unknown command failures. */
-export class PRContentRejected extends Error {}
+export class PRContentRejected extends Error {
+    constructor(message: string, readonly source: 'issue-link' | 'repository-lint') { super(message); }
+}
 
 /** Only native title-rule reports grant content authority; tool/configuration errors do not. */
 function commitlintRejection(stdout: string): boolean {
@@ -79,17 +81,17 @@ export async function prContent(execute: Execute, job: TicketJob, issueNumber: n
 /** Runs the repository's own PR body/title linters when it defines them, so CI does not reject the PR. */
 export async function lintPRContent(execute: Execute, worktree: string, content: PRContent, issueNumber: number): Promise<void> {
     if (!new RegExp(`\\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\\s+#${issueNumber}(?![0-9])`, 'i').test(content.body))
-        throw new PRContentRejected(`PR body needs a native closing reference to this issue: "Closes #${issueNumber}"`);
+        throw new PRContentRejected(`PR body needs a native closing reference to this issue: "Closes #${issueNumber}"`, 'issue-link');
     const others = [...content.body.matchAll(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)/gi)].map(match => Number(match[1])).filter(number => number !== issueNumber);
     if (others.length)
-        throw new PRContentRejected(`PR body would also close unrelated issue(s) ${others.map(n => `#${n}`).join(', ')}`);
+        throw new PRContentRejected(`PR body would also close unrelated issue(s) ${others.map(n => `#${n}`).join(', ')}`, 'issue-link');
     const pkg = existsSync(resolve(worktree, 'package.json')) ? JSON.parse(readFileSync(resolve(worktree, 'package.json'), 'utf8')) : {};
     if (pkg.scripts?.['lint:pr']) {
         try { await execute('pnpm', ['run', '--silent', 'lint:pr'], { cwd: worktree, input: content.body, env: { PR_BODY: content.body }, timeout: 120000, readOnly: true }); }
         catch (error) {
             if (error instanceof CommandFailure && error.category === 'other' &&
                 /^pnpm exited 1: Pull request body does not match the repository contract:\r?\n- /.test(error.message))
-                throw new PRContentRejected(error.message);
+                throw new PRContentRejected(error.message, 'repository-lint');
             throw error;
         }
     }
@@ -103,7 +105,7 @@ export async function lintPRContent(execute: Execute, worktree: string, content:
         } catch (error) {
             if (error instanceof CommandFailure && error.category === 'other' && error.dispatched &&
                 /^pnpm exited 1: /.test(error.message) && !stderr.trim() && commitlintRejection(stdout))
-                throw new PRContentRejected(stdout.trim());
+                throw new PRContentRejected(stdout.trim(), 'repository-lint');
             throw error;
         }
     }

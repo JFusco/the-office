@@ -696,6 +696,8 @@ export interface Evidence {
     observedAt: string;
 }
 export interface Finding {
+    /** Explicit on current worker output. Historical findings omit it. */
+    advisory?: boolean;
     id: string;
     summary: string;
     expected: string;
