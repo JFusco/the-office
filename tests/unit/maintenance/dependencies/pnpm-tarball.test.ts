@@ -16,6 +16,23 @@ function paxRecord(field: string): Buffer {
     return Buffer.concat([bytes(length.toString()), body]);
 }
 
+test('reads the two USTAR timestamps after an empty prefix while retaining exact field validation', () => {
+    function stamped(stamps: string, prefix = '', trailing = 0) {
+        const entry = file('package/readme');
+        entry.write(prefix, 345);
+        entry.write(stamps, 476, 24, 'latin1');
+        entry[500] = trailing;
+        entry.fill(0x20, 148, 156);
+        const sum = entry.subarray(0, 512).reduce((total, value) => total + value, 0);
+        entry.write(sum.toString(8).padStart(6, '0') + '\0 ', 148);
+        return gzipped(entry);
+    }
+    const times = '15036612471\0' + '15036612471\0';
+    expect(inspectPnpmTarball(stamped(times))).toEqual(inspectPnpmTarball(gzipped(file('package/readme'))));
+    for (const entry of [stamped('x' + times.slice(1)), stamped(times, 'another'), stamped(times, '', 1)])
+        expect(() => inspectPnpmTarball(entry)).toThrow(/padding/);
+});
+
 test('reads exact regular file octal modes, byte sizes and lower-case SHA-512 without changing input', () => {
     const source = { 'bin/run.js': { bytes: bytes('#!/usr/bin/env node\n'), mode: 0o755 },
         'lib/empty': { bytes: Buffer.alloc(0) }, 'package.json': { bytes: bytes('{"name":"fixture"}') } };

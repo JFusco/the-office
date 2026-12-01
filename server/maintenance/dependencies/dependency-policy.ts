@@ -2,6 +2,10 @@ import { createHash } from 'node:crypto';
 
 export const npmRegistry = 'https://registry.npmjs.org';
 export const pnpmVersion = '11.29.0';
+export const cmsDispatchMarker = {
+    path: 'tests/fixtures/release-dispatch/package.json',
+    sha256: '8005a3491db7d92f36ac66369861589f9c47123d3a7c71e643fc2c06168cd45a',
+} as const;
 
 export type DependencyWaitCode = 'policy' | 'unsupported-inputs' | 'resolution' | 'miss' | 'expired' |
     'integrity' | 'provenance' | 'acquisition' | 'materialization' | 'lifecycle';
@@ -29,6 +33,8 @@ export interface DependencyPolicy {
     platform: { os: string; arch: string; libc?: string; node: string; pnpm: typeof pnpmVersion };
     /** Digests of workspace and package-manager behavior approved by the project owner. */
     configurationDigest: string;
+    /** The protected CMS fixture declares CommonJS in a non-workspace directory. */
+    cmsReleaseDispatchManifest?: true;
 }
 
 export interface DependencyAuthority {

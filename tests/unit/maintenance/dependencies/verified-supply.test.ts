@@ -14,6 +14,23 @@ beforeEach(() => { f = supplyFixture(); });
 afterEach(() => { rmSync(f.root, { recursive: true, force: true }); });
 
 describe('verified dependency supply', () => {
+    it('binds the opted-in CMS CommonJS marker as data while requiring every other manifest to match an importer', () => {
+        const path = 'tests/fixtures/release-dispatch/package.json';
+        const bytes = '{\n  "type": "commonjs"\n}\n';
+        const files = { ...f.files, [path]: bytes };
+        const policy = { ...f.policy, cmsReleaseDispatchManifest: true as const };
+        const bound = bindDependencyInputs(files, policy);
+        expect(bound.digest).not.toBe(f.inputs.digest);
+        expect(bound.files).toContainEqual({ path, sha256: dependencyHash(bytes) });
+        expect(bound.registryPackages).toEqual(f.inputs.registryPackages);
+        expect(() => bindDependencyInputs(files, f.policy)).toThrow(/workspace manifests/);
+        expect(() => bindDependencyInputs(f.files, policy)).toThrow(/fixture marker/);
+        expect(() => bindDependencyInputs({ ...files, [path]: '{"scripts":{"test":"fixture"}}' }, policy)).toThrow(/fixture marker/);
+        expect(() => bindDependencyInputs({ ...files, 'other/package.json': bytes }, policy)).toThrow(/workspace manifests/);
+        const extraImporter = f.files['pnpm-lock.yaml'].replace('importers:', 'importers:\n  tests/fixtures/release-dispatch: {}');
+        expect(() => bindDependencyInputs({ ...files, 'pnpm-lock.yaml': extraImporter }, policy)).toThrow(/workspace importer/);
+    });
+
     it('binds independent compatible stock index, metadata and package observations and identifies changed committed locks', () => {
         const evidence = revalidateDependencyBundle(f.bundle, f.inputs, f.authority);
         expect(evidence).toMatchObject({ bundleDigest: f.bundleDigest, inputsDigest: f.inputs.digest, expiresAt: '2030-01-03T10:01:00.000Z' });

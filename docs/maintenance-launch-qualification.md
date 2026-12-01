@@ -631,3 +631,17 @@ The designated standalone `pnpm run types:build` may map the single reviewed Rol
 At CMS baseline `6b8d2a45`, the protected verifier can decompose the authored `verify:ci` and nested `verify:push` scripts. Run each original `pnpm run` command in order in one checkout so later checks see the earlier outputs. Stop at the first failed or interrupted command and retain its completed prefix. The receipt identifies each decomposed parent, actual leaf invocation, exit and output. Check the exact scripts, effective pnpm settings and prior installation before dispatch. A change to the graph or its supported execution context requires a new review. Only the `types:build` leaf receives the native mapping.
 
 Use the physical checkout basename `cms-field-vocabulary` for this policy and retain its path in the test receipt. The frozen release-policy test checks the five ordered release-note headings only under that name. During qualification verify that the full authored test ran through the ordinary test command and the release-notes case passed.
+
+CMS revision `ac40a345` keeps the notification test's three mock commands in
+`tests/fixtures/release-dispatch/`. The protected policy pins those files,
+their CommonJS declaration, the test and its notification script. Only the
+authored `test` leaf can execute the three regular files at their exact
+checkout paths. Verify both the failed notification and successful replay,
+their single receipts, and the absence of a publication attempt. The earlier
+`6b8d2a45` policy retains its original bindings.
+
+The separate dependency policy opts in to the exact CommonJS marker with
+`cmsReleaseDispatchManifest`. Its committed bytes remain part of the signed
+dependency input digest. The package has no dependency declarations and the
+lock has no importer for that directory. A missing marker, different bytes,
+or a new importer there requires review.

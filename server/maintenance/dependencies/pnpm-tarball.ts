@@ -87,7 +87,13 @@ function checkHeaderFormat(header: Buffer): void {
 }
 
 function headerPath(header: Buffer): string {
-    const prefix = field(header.subarray(345, 500)), name = field(header.subarray(0, 100));
+    const name = field(header.subarray(0, 100));
+    // Some npm USTAR writers put atime and ctime after an empty 131-byte prefix.
+    // Accept only the two terminated octal fields with zero trailing padding.
+    if (header.subarray(257, 265).equals(ustarMagic) && zero(header.subarray(345, 476)) &&
+        /^[0-7]{11}\0[0-7]{11}\0$/.test(header.toString('latin1', 476, 500)) && zero(header.subarray(500)))
+        return name;
+    const prefix = field(header.subarray(345, 500));
     return prefix ? prefix + '/' + name : name;
 }
 

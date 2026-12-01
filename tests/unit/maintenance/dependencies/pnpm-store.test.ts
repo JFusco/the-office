@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { rmSync } from 'node:fs';
+import { chmodSync, renameSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, expect, it } from 'vitest';
@@ -7,6 +7,7 @@ import { inspectPnpmStore } from '../../../../server/maintenance/dependencies/pn
 import { inspectPnpmTarball } from '../../../../server/maintenance/dependencies/pnpm-tarball';
 import { supplyFixture, writeFixture } from './supply-fixture';
 import { fixturePnpmIndex } from './support/fixture-pnpm-index';
+import { fixtureTarball } from './support/fixture-tarball';
 
 let f: ReturnType<typeof supplyFixture>;
 beforeEach(() => { f = supplyFixture(); });
@@ -41,4 +42,21 @@ it('refuses prebuilt stock rows and extra or actually missing content', () => {
     const missing = createHash('sha512').update(f.content).digest('hex');
     rmSync(resolve(f.bundle.root, 'store/v11/files', missing.slice(0, 2), missing.slice(2) + '-exec'));
     expect(inspect).toThrowError(expect.objectContaining({ code: 'miss' }));
+});
+
+it('reads a stock executable-mode manifest as JSON and reproduces the verified store identity on copy read-back', () => {
+    const manifest = { ...f.indexedFiles['package.json'], mode: 0o755 };
+    const files = { ...f.indexedFiles, 'package.json': manifest };
+    const digest = createHash('sha512').update(manifest.bytes).digest('hex');
+    const store = resolve(f.bundle.root, 'store');
+    const path = resolve(store, 'v11/files', digest.slice(0, 2), digest.slice(2));
+    renameSync(path, path + '-exec');
+    chmodSync(path + '-exec', 0o700);
+    replaceRecord(fixturePnpmIndex(files));
+    const archives = new Map([[f.pkg.key, inspectPnpmTarball(fixtureTarball(files))]]);
+    const admitted = inspectPnpmStore(store, f.inputs.packages, archives);
+    expect(inspectPnpmStore(store, f.inputs.packages)).toEqual(admitted);
+    expect(inspect).toThrow(/index differs/);
+    chmodSync(path + '-exec', 0o600);
+    expect(() => inspectPnpmStore(store, f.inputs.packages, archives)).toThrow(/executable mode/);
 });

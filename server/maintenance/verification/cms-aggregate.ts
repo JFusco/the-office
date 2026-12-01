@@ -1,5 +1,6 @@
 import { basename, dirname, resolve } from 'node:path';
 import { z } from 'zod';
+import { cmsDispatchBase, cmsDispatchInputs } from './cms-release-dispatch';
 import type { MaintenanceVerificationPolicy, VerificationCommand } from './policy';
 
 const cmsBase = '6b8d2a45ec07c90ca1233aeb7f4ea00a15b76342';
@@ -61,10 +62,12 @@ function leafNames(parent: Aggregate['parent']): readonly Script[] {
 export function cmsAggregateLeaves(policy: MaintenanceVerificationPolicy): Map<string, CmsLeaf> {
     const aggregate = policy.cmsAggregate;
     const commands = [policy.commitMessage, policy.lintStaged, ...policy.checks];
-    if (policy.base === cmsBase && commands.some(step => step.args.some(arg => parents.some(parent => arg.includes(parent)))))
+    const supportedBase = policy.base === cmsBase || policy.base === cmsDispatchBase;
+    if (supportedBase && commands.some(step => step.args.some(arg => parents.some(parent => arg.includes(parent)))))
         throw new Error('The pinned CMS aggregate must use declared decomposed leaf checks');
     if (!aggregate) return new Map();
-    if (policy.base !== cmsBase || Object.entries({ ...cmsInputs, ...cmsLeafSources }).some(([path, sha256]) =>
+    const sources = policy.base === cmsDispatchBase ? { ...cmsLeafSources, ...cmsDispatchInputs } : cmsLeafSources;
+    if (!supportedBase || Object.entries({ ...cmsInputs, ...sources }).some(([path, sha256]) =>
         !policy.baselineFiles.some(pin => pin.path === path && pin.sha256 === sha256)))
         throw new Error('The CMS aggregate lacks its exact baseline script and workspace pins');
 

@@ -60,7 +60,9 @@ export function inspectPnpmStore(root: string, packages: readonly LockedDependen
             referenced.set(key, file.size);
         }
         const packageJson = files.get('package.json');
-        if (!packageJson || packageJson.mode & 0o111)
+        // Stock pnpm uses the executable CAS variant for some regular JSON files.
+        // Use that address for read-back. Nothing executes the manifest.
+        if (!packageJson)
             return supplyWait('integrity', 'The frozen pnpm index lacks a regular package manifest');
         const key = contentId(packageJson), bytes = protectedBytes(resolve(cas, key.slice(0, 2), key.slice(2)), 4 * 1024 * 1024);
         if (bytes.length !== packageJson.size || createHash('sha512').update(bytes).digest('hex') !== packageJson.digest)

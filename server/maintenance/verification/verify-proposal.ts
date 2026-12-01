@@ -10,10 +10,11 @@ import { DependencySupplyWait } from '../dependencies/dependency-policy';
 import { openVerificationAttempt } from './attempt';
 import { cmsAggregateLeaves, cmsCheckoutName } from './cms-aggregate';
 import { cmsAggregateContext } from './cms-aggregate-context';
+import { cmsReleaseDispatchTools } from './cms-release-dispatch';
 import { readCmsAggregateLeaf, runCmsAggregateLeaf } from './cms-aggregate-evidence';
 import { bindVerificationNativeInput, verifyNativeConsumerDeclaration } from './native-output';
 import { ProposalVerificationHold, ProposalVerificationRejected } from './disposition';
-import { runVerificationCommand, type VerificationPaths } from './confinement';
+import { runVerificationCommand, verificationEnvironment, type VerificationPaths } from './confinement';
 import { captureProposal, parseProposalCommit, prepareVerificationCheckout, runVerificationGit, text,
     type GitRunner, type GitScope } from './git';
 import { runCmsPackedConsumer } from './packed-consumer';
@@ -120,6 +121,7 @@ export async function verifyMaintenanceProposal(input: BoundMaintenanceProposalI
         const executeCheck = async (step: VerificationCommand, lintFiles?: string[], runner = execute) => {
             recheckTools(policy);
             const tools = dependencyExecutables(policy, paths.project);
+            tools.push(...cmsReleaseDispatchTools(policy, aggregate.get(step.id), paths.project, verificationEnvironment(policy, paths).PATH));
             if (step.packedConsumer && nativeInput?.checkId === step.id)
                 throw new ProposalVerificationHold('reconcile', 'The packed check has no approved native lifecycle consumer route');
             const checkedMap = () => step.rollupMap ? installedRollupMap(paths.project, step,

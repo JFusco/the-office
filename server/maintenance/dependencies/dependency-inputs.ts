@@ -1,5 +1,5 @@
 import { parse } from 'yaml';
-import { dependencyHash, hashFields, pnpmVersion, supplyWait, type DependencyPolicy } from './dependency-policy';
+import { cmsDispatchMarker, dependencyHash, hashFields, pnpmVersion, supplyWait, type DependencyPolicy } from './dependency-policy';
 
 export type DependencyFiles = Readonly<Record<string, string | Uint8Array>>;
 export interface LockedDependency {
@@ -88,11 +88,19 @@ function lockedPackage(key: string, data: unknown, policy: DependencyPolicy) {
     return { package: { key, name, version, integrity, packumentUrl, tarballUrl }, compatible };
 }
 
-function matchingImporters(lock: Record<string, unknown>, files: DependencyFiles) {
+function matchingImporters(lock: Record<string, unknown>, files: DependencyFiles, policy: DependencyPolicy) {
     const importers = record(lock.importers, 'lock importers');
     const manifestPaths = Object.keys(files).filter(path => /(^|\/)package\.json$/.test(path));
-    const wanted = Object.keys(importers).map(path => path === '.' ? 'package.json' : `${path}/package.json`).sort();
-    if (!Object.hasOwn(importers, '.') || hashFields(manifestPaths.sort()) !== hashFields(wanted))
+    const wanted = Object.keys(importers).map(path => path === '.' ? 'package.json' : `${path}/package.json`);
+    if (policy.cmsReleaseDispatchManifest !== undefined) {
+        const bytes = files[cmsDispatchMarker.path];
+        if (policy.cmsReleaseDispatchManifest !== true || !bytes || dependencyHash(bytes) !== cmsDispatchMarker.sha256 ||
+            wanted.includes(cmsDispatchMarker.path))
+            return supplyWait('resolution', 'The approved CMS fixture marker differs or is a workspace importer');
+        // Account for the marker in the file inventory without treating it as an importer.
+        wanted.push(cmsDispatchMarker.path);
+    }
+    if (!Object.hasOwn(importers, '.') || hashFields(manifestPaths.sort()) !== hashFields(wanted.sort()))
         return supplyWait('resolution', 'The frozen lock does not bind all committed workspace manifests');
     for (const [path, raw] of Object.entries(importers)) {
         const manifest = manifestAt(files, path), importer = record(raw, 'lock importer');
@@ -142,7 +150,7 @@ export function bindDependencyInputs(files: DependencyFiles, policy: DependencyP
     try { lock = record(parse(text(files['pnpm-lock.yaml'])), 'pnpm lock'); }
     catch { return supplyWait('resolution', 'A complete committed pnpm lock is required'); }
     if (lock.lockfileVersion !== '9.0') return supplyWait('unsupported-inputs', 'Unsupported pnpm lockfile version');
-    matchingImporters(lock, files);
+    matchingImporters(lock, files, policy);
     verifyPatches(lock, files, workspaceAt(files));
     const resolved = Object.entries(optionalRecord(lock.packages, 'lock packages')).sort(([a], [b]) => a.localeCompare(b))
         .map(([key, entry]) => lockedPackage(key, entry, policy));
