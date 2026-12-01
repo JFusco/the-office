@@ -1,3 +1,4 @@
+import { conflictRefreshesUsed } from './conflict-refresh-budget';
 import { holdReason } from '../../office/project-holds';
 import { harnessDelivers } from '../harness/scope';
 import { teamReviewedHead } from '../readiness/team-review';
@@ -52,7 +53,7 @@ export function refreshEligible(store: Store, job: TicketJob, p: any, claimed = 
         return false;
     if (p.state !== 'open' || p.draft || p.merged_at || p.mergeable !== false || p.head?.sha !== job.head || p.head?.ref !== job.branch || p.base?.ref !== store.project.target)
         return false;
-    if (job.steps.filter(step => step.stage === 'update-base').length >= MAX_BASE_UPDATES)
+    if (conflictRefreshesUsed(job) >= MAX_BASE_UPDATES)
         return false;
     if (job.stage === 'merge')
         return reviewedHead(store, job);

@@ -1,3 +1,4 @@
+import { publishedStep } from '../publication/published-step';
 import { matchingOwner } from '../intake/admitted-assignees';
 import { isDeepStrictEqual } from 'node:util';
 import { workKey, type EffectIntent, type TicketJob } from '../../../src/shared';
@@ -23,15 +24,6 @@ function prerequisitesMet({ store }: GitHubDelivery, job: TicketJob, stores: () 
         !dependencyEligibility(job.prerequisites, current, store.clock.now());
 }
 
-/** A passed harness `draft` step that published exactly this head of this branch and worktree to this PR. */
-function officePublished(job: TicketJob): boolean {
-    return job.steps.some(({ stage, result }) => stage === 'draft' && result.outcome === 'passed' && result.commit === job.head &&
-        result.branch === job.branch && result.worktree === job.worktree && result.prId === job.pr &&
-        result.evidence.some(item => item.environment === 'Office harness' && item.commit === job.head) &&
-        result.receipts.some(receipt => receipt.id === 'draft-pr' && receipt.action === 'github-pr-publish' && receipt.target === job.prUrl &&
-            receipt.verified && !receipt.uncertain && receipt.detail === `PR #${job.pr} head ${job.head} read back`));
-}
-
 /** Every Effect of the job is settled: verified, refused before dispatch, or read back as never landed. No merge was ever sent. */
 function effectsSettled({ store }: GitHubDelivery, job: TicketJob): boolean {
     const effects = (store.db.prepare('SELECT body FROM effects WHERE work_key=?')
@@ -50,7 +42,7 @@ function eligible(delivery: GitHubDelivery, job: TicketJob): boolean {
     const { store } = delivery, repository = store.project.repository;
     return STOPPED.includes(job.status) && STAGES.includes(job.stage) && !!job.pr && /^[a-f0-9]{40}$/.test(job.head) &&
         job.prUrl === `https://github.com/${repository}/pull/${job.pr}` &&
-        harnessDelivers(store, job) && !notOwned(store, job) && officePublished(job) &&
+        harnessDelivers(store, job) && !notOwned(store, job) && job.steps.some(step => publishedStep(job, step, job.head)) &&
         assessDeliveryEligibility(store, job).eligible &&
         !store.activeClaims().some(claim => claim.work.id === job.id || claim.work.id === `ticket:${job.key}`) &&
         !store.state.coordination?.requests?.some(request => request.key === job.key && ['queued', 'working'].includes(request.status)) &&
