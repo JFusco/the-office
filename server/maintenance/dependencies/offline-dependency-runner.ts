@@ -1,8 +1,8 @@
 import { arch, hostname, platform, release } from 'node:os';
-import { dirname } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
 import type { command } from '../../workers/process';
 import { canonicalDependencyJSON, dependencyHash, hashFields, sha256Pattern, supplyWait } from './dependency-policy';
-import { plainDirectory, protectedBytes } from './protected-files';
+import { plainDirectory, protectedFileDigest } from './protected-files';
 
 export interface PinnedSupplyFile { path: string; sha256: string }
 export interface OfflineDependencyQualification {
@@ -20,10 +20,14 @@ export interface OfflineDependencyQualification {
     toolFiles: PinnedSupplyFile[];
     controlReceipt: string;
     controlScope: 'default-deny-offline-no-credentials';
+    /** Literal "/" names are visible to this stock install and its descendants. */
+    startupDirectoryRead?: 'literal-root-names-process-tree';
 }
 
-export const pinnedSupplyFile = (file: PinnedSupplyFile) => {
-    if (!sha256Pattern.test(file.sha256) || dependencyHash(protectedBytes(file.path, 128 * 1024 * 1024)) !== file.sha256)
+export const pinnedSupplyFile = (file: PinnedSupplyFile, node?: PinnedSupplyFile) => {
+    const isNode = file.path === node?.path && file.sha256 === node.sha256;
+    const limit = (isNode ? 256 : 128) * 1024 * 1024;
+    if (!sha256Pattern.test(file.sha256) || protectedFileDigest(file.path, limit) !== file.sha256)
         return supplyWait('policy', 'An offline dependency tool differs from its approved exact pin');
     return file.path;
 };
@@ -37,9 +41,16 @@ export function checkOfflineQualification(value: OfflineDependencyQualification,
         !sha256Pattern.test(value.controlReceipt) || !Array.isArray(value.readRoots) || !Array.isArray(value.executables) ||
         !Array.isArray(value.toolFiles) || !value.sandbox || !value.node || !value.pnpm)
         return supplyWait('policy', 'The exact offline dependency confinement has no current qualification');
-    for (const root of value.readRoots) plainDirectory(root);
+    if (value.startupDirectoryRead !== undefined && (value.startupDirectoryRead !== 'literal-root-names-process-tree' ||
+        role !== 'materialize' || basename(value.node.path) !== 'node' || basename(value.pnpm.path) !== 'pnpm.mjs'))
+        return supplyWait('policy', 'Root listing needs the explicitly qualified stock pnpm and Node materializer');
+    for (const root of value.readRoots) {
+        if (resolve(root) === '/') return supplyWait('policy', 'The filesystem root cannot be a dependency read subtree');
+        plainDirectory(root);
+    }
     if (readToolBytes) {
-        for (const file of [value.sandbox, value.node, value.pnpm, ...value.executables, ...value.toolFiles]) pinnedSupplyFile(file);
+        for (const file of [value.sandbox, value.node, value.pnpm, ...value.executables, ...value.toolFiles])
+            pinnedSupplyFile(file, value.node);
     }
 }
 
@@ -56,12 +67,26 @@ export function stockMaterializeCommand(pnpm: string, store: string, cache: stri
 }
 export const nativeLifecycleCommand = (entry: string, output: string) => [entry, output];
 
+/** The install and its later read-back use the same workspace, private paths and stock argument order. */
+export function materializeCommandRequest(qualification: OfflineDependencyQualification, workspace: string, session: string) {
+    const home = resolve(session, 'home'), tmp = resolve(session, 'tmp');
+    const store = resolve(session, 'store'), cache = resolve(session, 'cache');
+    return { home, tmp, config: resolve(session, 'approved.npmrc'), globalConfig: resolve(session, 'empty.npmrc'),
+        cwd: workspace, read: [store, cache], write: [workspace, home, tmp],
+        command: stockMaterializeCommand(qualification.pnpm.path, store, cache) };
+}
+
 function offlinePlan(qualification: OfflineDependencyQualification, request: OfflineDependencyCommand) {
     const filePaths = [qualification.node, qualification.pnpm, ...qualification.executables, ...qualification.toolFiles].map(file => file.path);
+    const listing = qualification.startupDirectoryRead;
+    if (listing !== undefined && (listing !== 'literal-root-names-process-tree' || qualification.role !== 'materialize' ||
+        request.read.length !== 2 || hashFields(request.command) !== hashFields(stockMaterializeCommand(qualification.pnpm.path, request.read[0], request.read[1]))))
+        return supplyWait('policy', 'The startup listing requires the exact stock offline install');
     const profile = [
         '(version 1)', '(deny default)', '(deny network*)', '(allow process-fork)', '(allow sysctl-read)',
         `(allow process-exec ${clauses('literal', [qualification.node.path, ...qualification.executables.map(file => file.path)])})`,
         `(allow file-read* ${clauses('subpath', [...qualification.readRoots, ...request.read, ...request.write])} ${clauses('literal', [...filePaths, request.config, request.globalConfig, '/dev/null'])})`,
+        ...(listing ? ['(allow file-read-data (literal "/"))'] : []),
         `(allow file-write* ${clauses('subpath', request.write)} (literal "/dev/null"))`,
     ].join('\n');
     const replaceEnv = {
@@ -71,6 +96,10 @@ function offlinePlan(qualification: OfflineDependencyQualification, request: Off
     };
     return { args: ['-p', profile, qualification.node.path, ...request.command],
         options: { executablePath: qualification.sandbox.path, cwd: request.cwd, replaceEnv, timeout: 120_000 } };
+}
+
+export function materializationIsolationDigest(qualification: OfflineDependencyQualification, workspace: string, session: string) {
+    return hashFields([qualification, offlinePlan(qualification, materializeCommandRequest(qualification, workspace, session))]);
 }
 
 /** File and runtime pins plus the exact shared command/profile/environment constructor, parameterized by private roots. */

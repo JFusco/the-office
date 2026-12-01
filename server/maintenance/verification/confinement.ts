@@ -1,4 +1,5 @@
 import { hostProfileRules, type HostProfilePhase } from './host-controls';
+import { cmsTestOpenSslRules } from './cms-test-openssl';
 import { basename, dirname, delimiter, resolve } from 'node:path';
 import type { spawnCommand } from '../../workers/spawn-command';
 import type { LifecycleDiagnostic } from '../../workers/lifecycle/contract';
@@ -42,6 +43,7 @@ export function verificationProfile(policy: MaintenanceVerificationPolicy,
         `(allow file-write* ${filters('subpath', writes)} ${filters('literal', outputFiles)}${stage} (literal "/dev/null"))`,
         immutable.length ? `(deny file-write* ${filters('subpath', immutable)})` : '',
         hostProfileRules(policy, phase, executable),
+        cmsTestOpenSslRules(policy, phase),
         '(deny network*)',
     ].join('');
 }
@@ -68,7 +70,7 @@ export async function runVerificationCommand(execute: Execute, policy: Maintenan
     const profile = verificationProfile(policy, [paths.project, paths.home], output,
         [paths.message, paths.npmUserConfig, paths.npmGlobalConfig, ...(nativeInput ? [nativeInput.path] : [])], verifiedExecutables, [resolve(paths.project, 'node_modules')],
         lintFiles?.map(path => resolve(paths.project, path)), undefined,
-        { entrypoint: step.program, dependencyRoot: resolve(paths.project, 'node_modules'), stepId: step.id, mappedFile });
+        { entrypoint: step.program, args, dependencyRoot: resolve(paths.project, 'node_modules'), stepId: step.id, mappedFile });
     let stderr = '', diagnosticOutput = '';
     const observation: { lifecycle?: LifecycleDiagnostic } = {};
     try {

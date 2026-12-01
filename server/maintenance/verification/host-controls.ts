@@ -19,7 +19,7 @@ export const RollupMap = z.object({
 }).strict();
 
 export { rollupSupplyPath as installedRollupModule };
-export interface HostProfilePhase { entrypoint: string; dependencyRoot?: string; stepId?: string; mappedFile?: string; stockStartup?: StockNodeStartup }
+export interface HostProfilePhase { entrypoint: string; args?: readonly string[]; dependencyRoot?: string; stepId?: string; mappedFile?: string; stockStartup?: StockNodeStartup }
 
 /** Both permissions are granted by the protected policy. Neither is inferred from a successful rehearsal. */
 export function validateHostControls(policy: MaintenanceVerificationPolicy): void {

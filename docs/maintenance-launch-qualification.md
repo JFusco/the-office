@@ -645,3 +645,18 @@ The separate dependency policy opts in to the exact CommonJS marker with
 dependency input digest. The package has no dependency declarations and the
 lock has no importer for that directory. A missing marker, different bytes,
 or a new importer there requires review.
+
+The materializer's optional `startupDirectoryRead` selects a nonrecursive read of names in
+`/` for the pinned Node invocation of stock offline pnpm. The process tree inherits it.
+Its independent receipt records Node startup, a descendant listing the names, and refusal
+of a protected fixture child read and subdirectory listing. On reuse, reconstruct the
+original install command and compare the saved isolation digest against the selected policy.
+The materializer streams Node's SHA-256 with a 256 MiB limit. Its other tool pins retain
+the 128 MiB limit. Package inventory limits are independent of tool size.
+
+For landed CMS `ac40a345`, `cmsTestOpenSsl` can select the pinned stock macOS OpenSSL
+configuration for the authored test. The verifier checks the physical root-owned path
+and ancestor ownership, file mode, size and digest at use and on receipt read-back.
+The test process tree can read that single file and the metadata of its ancestors.
+Qualification pairs a successful read with refusal of a protected sibling and records the
+authored test result separately from successful Node startup.

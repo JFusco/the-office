@@ -1,5 +1,6 @@
 import { RollupMap, StartupDirectoryRead, validateHostControls } from './host-controls';
 import { CmsAggregate, cmsAggregateLeaves } from './cms-aggregate';
+import { CmsTestOpenSsl, recheckCmsTestOpenSsl } from './cms-test-openssl';
 import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -69,7 +70,7 @@ const Policy = z.object({
     baselineFiles: z.array(z.object({ path: z.string(), sha256 }).strict()).min(1).max(4096),
     dependencyExecutables: z.array(DependencyExecutable).max(256).default([]),
     baselineSymlinks: z.array(BaselineLink).max(64).optional(), startupDirectoryRead: StartupDirectoryRead.optional(),
-    cmsAggregate: CmsAggregate.optional(),
+    cmsAggregate: CmsAggregate.optional(), cmsTestOpenSsl: CmsTestOpenSsl.optional(),
     lintStaged: Step, commitMessage: Step, checks: z.array(Step).min(1).max(64),
 }).strict();
 export type BaselineVerificationLink = z.infer<typeof BaselineLink>;
@@ -77,6 +78,7 @@ export type VerificationCommand = z.infer<typeof Step>;
 export type MaintenanceVerificationPolicy = z.infer<typeof Policy>;
 
 export function recheckTools(policy: MaintenanceVerificationPolicy): void {
+    recheckCmsTestOpenSsl(policy);
     for (const pin of [policy.git, policy.sandbox, ...policy.executables, ...policy.trustedFiles]) {
         const stat = lstatSync(pin.path);
         if (!plainPath(pin.path) || !stat.isFile() || stat.size > 512 * 1024 * 1024 || digest(readFileSync(pin.path)) !== pin.sha256)

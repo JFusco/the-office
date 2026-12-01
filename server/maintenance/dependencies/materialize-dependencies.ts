@@ -4,7 +4,7 @@ import type { command } from '../../workers/process';
 import { revalidateDependencyBundle, type DependencyBundle, type VerifiedDependencySnapshot } from './dependency-bundle';
 import { dependencyPath, type DependencyInputs } from './dependency-inputs';
 import { currentDependencyPolicy, dependencyHash, hashFields, supplyWait, type DependencyAuthority } from './dependency-policy';
-import { checkOfflineQualification, nativeLifecycleCommand, runOfflineDependencyCommand, stockMaterializeCommand, type OfflineDependencyQualification } from './offline-dependency-runner';
+import { checkOfflineQualification, materializationIsolationDigest, materializeCommandRequest, nativeLifecycleCommand, runOfflineDependencyCommand, type OfflineDependencyQualification } from './offline-dependency-runner';
 import { inspectPnpmStore } from './pnpm-store';
 import { containedBy, inventory, pathsDisjoint, plainDirectory, privateDirectory, protectedBytes } from './protected-files';
 
@@ -135,10 +135,8 @@ export async function materializeDependencies(execute: typeof command, bundle: D
     const runtime = { home, tmp, config, globalConfig };
     currentDependencyPolicy(authority, snapshot.policyDigest);
     assertRuntimeCurrent();
-    const execution = await runOfflineDependencyCommand(execute, runPolicy.qualification, {
-        ...runtime, cwd: workspace, read: [store, cache], write: [workspace, home, tmp],
-        command: stockMaterializeCommand(runPolicy.qualification.pnpm.path, store, cache),
-    });
+    const execution = await runOfflineDependencyCommand(execute, runPolicy.qualification,
+        materializeCommandRequest(runPolicy.qualification, workspace, sessionRoot));
     const current = currentDependencyPolicy(authority, snapshot.policyDigest);
     const admitted = native ? currentNativeLifecycle(runPolicy, inputs, snapshot.policyDigest, current.now) : undefined;
     const nativeProof = admitted ? await materializeNative(execute, admitted, modules, sessionRoot, assertRuntimeCurrent, runtime) : undefined;
@@ -159,6 +157,9 @@ export function verifyMaterialization(receipt: DependencyMaterializationReceipt,
     const { policy, now } = currentDependencyPolicy(authority, snapshot.policyDigest);
     const native = currentNativeLifecycle(runPolicy, inputs, snapshot.policyDigest, now);
     const session = privateDirectory(resolve(privateRoot, 'dependency-materialization'));
+    checkOfflineQualification(runPolicy.qualification, 'materialize', snapshot.policyDigest, now, false);
+    if (receipt.isolationDigest !== materializationIsolationDigest(runPolicy.qualification, workspace, session))
+        return supplyWait('integrity', 'The saved install isolation differs from the selected stock invocation');
     const contents = inspectPnpmStore(resolve(session, 'store'), inputs.packages);
     if (fields.length !== 7 || fields.some(key => receipt.snapshot[key] !== snapshot[key]) ||
         contents.indexDigest !== snapshot.indexDigest || contents.contentDigest !== snapshot.contentDigest ||

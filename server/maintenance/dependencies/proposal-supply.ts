@@ -292,7 +292,8 @@ async function prepareDependencies(store: SupplyStore, target: SupplyTarget, acc
     const path = resolve(target.privateRoot, 'dependency-preparation.json');
     if (lstatSync(path, { throwIfNoEntry: false })) {
         const saved = trustedRecord<PreparedReceipt>(path);
-        if (saved.version !== 1 || saved.head !== target.head || saved.tree !== tree)
+        if (saved.version !== 1 || saved.head !== target.head || saved.tree !== tree ||
+            saved.supply?.materializationProof?.isolationDigest !== saved.output?.isolationDigest)
             return supplyWait('materialization', 'The private preparation is already bound to another candidate');
         assertSupplyCurrent(store, saved.supply);
         verifyMaterialization(saved.output, state.materialization, target.projectRoot, target.privateRoot, binding, inputs, state.authority);
