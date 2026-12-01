@@ -1,7 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-12-01-preserve-the-published-pr-conflict-allowance-d30ec30a3d.md]
-issue: 'https://github.com/JFusco/the-office/issues/973'
+issue: 'https://github.com/jfusco/the-office/issues/973'
+issues: ['https://github.com/jfusco/the-office/issues/973']
 ---
 
 # Counting conflict refreshes after source repair
