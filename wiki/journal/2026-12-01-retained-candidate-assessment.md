@@ -3,6 +3,8 @@ title: Inspect a retained candidate after a writer exits
 date: 2026-12-01
 topics: [delivery-and-recovery]
 plans: [2026-12-01-assess-a-stopped-writer-s-retained-candidate-b8edfdbb47.md]
+issue: 'https://github.com/jfusco/the-office/issues/976'
+issues: ['https://github.com/jfusco/the-office/issues/976']
 ---
 
 [Office issue 976](https://github.com/JFusco/the-office/issues/976) followed an interrupted CMS integration. The verified push and the unpublished local merge survived the worker failure. The original claim ended, and the failed writer left result-shaped files in its output directory. A separate Accessibility implementation lacked its original proposal.
