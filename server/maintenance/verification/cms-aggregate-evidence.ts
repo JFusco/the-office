@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
+import { basename, resolve } from 'node:path';
 import { z } from 'zod';
 import { LifecycleDiagnostic } from '../../workers/lifecycle/contract';
 import type { spawnCommand } from '../../workers/spawn-command';
-import { parents, type CmsLeaf } from './cms-aggregate';
+import { cmsCheckoutName, parents, type CmsLeaf } from './cms-aggregate';
 import { cmsAggregateContext, skippedCmsScripts } from './cms-aggregate-context';
 import type { VerificationPaths } from './confinement';
 import type { MaintenanceVerificationPolicy } from './policy';
@@ -97,7 +98,8 @@ const AcceptedLeaf = z.object({
 
 export function readCmsAggregateLeaf(leaf: CmsLeaf, bytes: Buffer) {
     const evidence = AcceptedLeaf.parse(JSON.parse(bytes.toString('utf8')));
-    if (evidence.rootParent !== leaf.rootParent || !equal(evidence.parents, leaf.parents) || evidence.script !== leaf.script ||
+    if (resolve(evidence.command.cwd) !== evidence.command.cwd || basename(evidence.command.cwd) !== cmsCheckoutName ||
+        evidence.rootParent !== leaf.rootParent || !equal(evidence.parents, leaf.parents) || evidence.script !== leaf.script ||
         evidence.ordinal !== leaf.ordinal || evidence.count !== leaf.count || evidence.command.program !== leaf.step.program ||
         !equal(evidence.command.args, leaf.step.args) || hash(evidence.result.stdout) !== evidence.stdoutSha256 ||
         hash(evidence.result.stderr) !== evidence.stderrSha256 ||

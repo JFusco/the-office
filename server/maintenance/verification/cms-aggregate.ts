@@ -3,6 +3,8 @@ import { z } from 'zod';
 import type { MaintenanceVerificationPolicy, VerificationCommand } from './policy';
 
 const cmsBase = '6b8d2a45ec07c90ca1233aeb7f4ea00a15b76342';
+// The authored release-note assertions are conditional on this checkout basename.
+export const cmsCheckoutName = 'cms-field-vocabulary';
 export const cmsInputs = {
     'package.json': '9519c0c1200cd0bd3e6b91bf2211031783654a0b93013686a29cf9478234e989',
     'pnpm-workspace.yaml': '2c32cea624f78d9f0e062a993a060cc8047911f269e9fa1fe83fe8d4226ce702',
@@ -14,6 +16,7 @@ const cmsLeafSources = {
     'scripts/check-release-commit.cjs': '24ee1b984dbde74f30278ad81ad4757da903e201bf1f22cf10e0a33472aba11f',
     'scripts/validate.mjs': '2ac828b9d2efa3a0ab0666b489fbca36f3b937ca42d4b1d5aea1f54efe4cbe01',
     'scripts/wiki/check.cjs': '9207e674ebff45423a5135efbe98da2a3180e8ea772c0f7f4c4ee530d6c16105',
+    'tests/release-policy.test.mjs': 'd84c02a290179044588006547a18557ee3b73cd3a51423512a15a08f9f837039',
     'tsconfig.json': '00eed5156e52319f152d89eb5c11f2ef674f7e46082b0cff5fb9c2fee47d2b59',
 } as const;
 export const tsupConfigNames = ['ts', 'cts', 'mts', 'js', 'cjs', 'mjs', 'json'].map(ext => `tsup.config.${ext}`);

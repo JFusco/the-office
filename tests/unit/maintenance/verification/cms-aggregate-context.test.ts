@@ -7,6 +7,17 @@ import { runCmsAggregateLeaf } from '../../../../server/maintenance/verification
 import { runVerificationCommand } from '../../../../server/maintenance/verification/confinement';
 import { fixtureContext, fixturePaths, fixturePolicy, fixturePrebuilt } from './cms-aggregate-support';
 
+test('only the physical CMS checkout name can feed the basename-dependent release notes check', () => {
+    const f = fixturePaths(), policy = fixturePolicy('verify:ci');
+    try {
+        expect(fixtureContext(policy, f.paths).contextSha256).toMatch(/^[a-f0-9]{64}$/);
+        for (const name of ['project', 'other-cms-field-vocabulary']) {
+            expect(() => fixtureContext(policy, { ...f.paths, project: resolve(f.paths.project, '..', name) }))
+                .toThrow(/canonical checkout basename/);
+        }
+    } finally { f.clean(); }
+});
+
 test('refuses altered workspace context or inherited invocation before dispatch', async () => {
     const policy = fixturePolicy('verify:push'), f = fixturePaths();
     const { paths } = f;

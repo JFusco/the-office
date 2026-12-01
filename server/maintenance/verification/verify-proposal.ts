@@ -8,7 +8,7 @@ import { spawnCommand } from '../../workers/spawn-command';
 import { prepareProposalDependencies } from '../dependencies/proposal-supply';
 import { DependencySupplyWait } from '../dependencies/dependency-policy';
 import { openVerificationAttempt } from './attempt';
-import { cmsAggregateLeaves } from './cms-aggregate';
+import { cmsAggregateLeaves, cmsCheckoutName } from './cms-aggregate';
 import { cmsAggregateContext } from './cms-aggregate-context';
 import { readCmsAggregateLeaf, runCmsAggregateLeaf } from './cms-aggregate-evidence';
 import { bindVerificationNativeInput, verifyNativeConsumerDeclaration } from './native-output';
@@ -17,7 +17,8 @@ import { runVerificationCommand, type VerificationPaths } from './confinement';
 import { captureProposal, parseProposalCommit, prepareVerificationCheckout, runVerificationGit, text,
     type GitRunner, type GitScope } from './git';
 import { runCmsPackedConsumer } from './packed-consumer';
-import { dependencyExecutables, digest, plainPath, privateFile, readVerificationPolicy, recheckTools, type VerificationCommand } from './policy';
+import { dependencyExecutables, digest, plainPath, privateFile, readVerificationPolicy, recheckTools,
+    type MaintenanceVerificationPolicy, type VerificationCommand } from './policy';
 import { parseProposalTree, proposalDelta, verifyBaselineControls, verifyBaselineLinks, verifyProposalFiles } from './proposal-tree';
 import { MAX_CHECK_OUTPUT, MAX_TOTAL_OUTPUT, readBoundVerificationReceipt, sealFile, sealVerificationReceipt,
     verificationRoot, type BoundMaintenanceVerification, type VerificationCheck,
@@ -39,9 +40,9 @@ interface VerificationDependencies {
     supply: typeof prepareProposalDependencies;
 }
 
-function temporaryWork(store: Pick<Store, 'dataRoot'>) {
+function temporaryWork(store: Pick<Store, 'dataRoot'>, policy: MaintenanceVerificationPolicy) {
     const work = mkdtempSync(resolve(verificationRoot(store, true), 'verification-work-'));
-    const contents = { work, project: resolve(work, 'project'), scratch: resolve(work, 'scratch'),
+    const contents = { work, project: resolve(work, policy.cmsAggregate ? cmsCheckoutName : 'project'), scratch: resolve(work, 'scratch'),
         home: resolve(work, 'home'), supply: resolve(work, 'supply'), message: resolve(work, 'commit-message'),
         npmUserConfig: resolve(work, 'npm-user.config'), npmGlobalConfig: resolve(work, 'npm-global.config') };
     for (const dir of [contents.project, contents.scratch, contents.home, contents.supply]) mkdirSync(dir, { mode: 0o700 });
@@ -68,7 +69,7 @@ export async function verifyMaintenanceProposal(input: BoundMaintenanceProposalI
     if (attempt.completed !== undefined)
         return readBoundVerification(store, { ...identity, artifactSha256: attempt.completed, runId: run.id }, git);
     const { quarantine } = attempt;
-    const paths = temporaryWork(store);
+    const paths = temporaryWork(store, policy);
     try {
         const readQuarantine = (args: string[]) => git(policy, scope(quarantine.repository, paths, false), args);
         if (!attempt.fresh && text(await readQuarantine(['show-ref', '--verify', '--hash', 'refs/maintenance/proposal'])).trim() !== head)
@@ -194,7 +195,7 @@ export async function readBoundVerification(store: Pick<Store, 'dataRoot' | 'pro
     expected: VerificationReadback, git: GitRunner = runVerificationGit): Promise<BoundMaintenanceVerification> {
     const receipt = readBoundVerificationReceipt(store, expected);
     const policy = readVerificationPolicy(store.dataRoot, receipt.policyDigest, receipt.base, [store.project.repo]);
-    const paths = temporaryWork(store);
+    const paths = temporaryWork(store, policy);
     try {
         const repo = receipt.quarantineGitDir;
         const run = (args: string[]) => git(policy, scope(repo, paths, false), args);

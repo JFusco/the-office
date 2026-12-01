@@ -63,6 +63,12 @@ test('runs original leaves in one checkout, exposes the mapping only to types:bu
         }
         const changed = { ...(records[0] as object), result: { stdout: 'changed stdout', stderr: '' } };
         expect(() => readCmsAggregateLeaf(leafs[0], Buffer.from(JSON.stringify(changed)))).toThrow(/output binding/);
+        const testIndex = expectedCi.indexOf('test');
+        const testRecord = JSON.parse(JSON.stringify(records[testIndex]));
+        expect(testRecord.command.cwd).toBe(paths.project);
+        expect(testRecord.command.args.slice(-2)).toEqual(['run', 'test']);
+        testRecord.command.cwd = resolve(paths.project, '../project');
+        expect(() => readCmsAggregateLeaf(leafs[testIndex], Buffer.from(JSON.stringify(testRecord)))).toThrow(/binding/);
     } finally { f.clean(); }
 });
 

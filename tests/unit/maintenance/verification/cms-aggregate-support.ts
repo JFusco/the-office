@@ -31,6 +31,7 @@ export function fixturePolicy(parent: 'verify:ci' | 'verify:push'): MaintenanceV
         'scripts/check-release-commit.cjs': '24ee1b984dbde74f30278ad81ad4757da903e201bf1f22cf10e0a33472aba11f',
         'scripts/validate.mjs': '2ac828b9d2efa3a0ab0666b489fbca36f3b937ca42d4b1d5aea1f54efe4cbe01',
         'scripts/wiki/check.cjs': '9207e674ebff45423a5135efbe98da2a3180e8ea772c0f7f4c4ee530d6c16105',
+        'tests/release-policy.test.mjs': 'd84c02a290179044588006547a18557ee3b73cd3a51423512a15a08f9f837039',
         'tsconfig.json': '00eed5156e52319f152d89eb5c11f2ef674f7e46082b0cff5fb9c2fee47d2b59',
     };
     const stock = (tool: 'tsup' | 'eslint') => ({
@@ -55,7 +56,7 @@ export function fixturePolicy(parent: 'verify:ci' | 'verify:push'): MaintenanceV
 
 export function fixturePaths() {
     const root = mkdtempSync(resolve(realpathSync(tmpdir()), 'cms-aggregate-'));
-    const paths: VerificationPaths = { project: resolve(root, 'project'), scratch: resolve(root, 'scratch'),
+    const paths: VerificationPaths = { project: resolve(root, 'cms-field-vocabulary'), scratch: resolve(root, 'scratch'),
         home: resolve(root, 'home'), message: resolve(root, 'message'),
         npmUserConfig: resolve(root, 'npm-user.conf'), npmGlobalConfig: resolve(root, 'npm-global.conf') };
     for (const path of [resolve(paths.project, 'node_modules/.pnpm'), paths.scratch, paths.home]) mkdirSync(path, { recursive: true, mode: 0o700 });

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { cmsInputs, cmsScripts, tsupConfigNames } from './cms-aggregate';
+import { basename, dirname, resolve } from 'node:path';
+import { cmsCheckoutName, cmsInputs, cmsScripts, tsupConfigNames } from './cms-aggregate';
 import { verificationEnvironment, type VerificationPaths } from './confinement';
 import type { MaintenanceVerificationPolicy } from './policy';
 
@@ -45,6 +45,8 @@ function assertPrebuiltEsbuild(project: string, lock: Buffer): string {
 export function cmsAggregateContext(policy: MaintenanceVerificationPolicy, paths: VerificationPaths,
     bindPrebuilt = assertPrebuiltEsbuild) {
     const { project, home, scratch, npmUserConfig, npmGlobalConfig } = paths;
+    if (basename(project) !== cmsCheckoutName || realpathSync(project) !== project)
+        throw new Error('The authored CMS release-note assertions require the canonical checkout basename');
     const absent = (root: string, names: readonly string[]) => {
         if (names.some(name => lstatSync(resolve(root, name), { throwIfNoEntry: false })))
             throw new Error('An unsupported pnpm project, loader or user configuration is present');
