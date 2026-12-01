@@ -22,7 +22,7 @@ export async function stoppedWriter() {
         ['board-status','board In review','fixture-board'],['pr-ready','github-pr-ready',target],
         ['fetch-main','git fetch origin main','local origin/main'],['merge-commit','git merge and git commit','local branch']];
     const receipts=operations.map(([id,action,target])=>({id,action,target,verified:true,uncertain:false,detail:'Synthetic historical read-back'}));
-    const findings=['F-sibling-issues','F-interaction-baseline'].map(id=>({id,summary:id,expected:'source review',actual:'advisory',attempts:0,status:'open' as const}));
+    const findings=['F-sibling-issues','F-interaction-baseline'].map(id=>({id,summary:id,expected:'source review',actual:'advisory',advisory:true,attempts:0,status:'open' as const}));
     const f=ordinaryWriterFixture(access23,'',{receipts,findings}), {store,job}=f, home=resolve(f.root,'codex');
     mkdirSync(home);vi.stubEnv('CODEX_HOME',realpathSync(home));
     job.prUrl='https://github.com/'+access23.repository+'/pull/61';
