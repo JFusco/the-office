@@ -52,7 +52,7 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
         const body = await req.text();
         if (body.length > 4096)
             return json({ error: 'Command is too large' }, 413);
-        const { action, key, scheduled, authorization, pickup, assignee, notifications, time, merges, replacementProject, replacementId, messageId, checkpointId, head, timeClassification, timeScope, discovery, closeoutSupervisionProof, qaCaseSelection, lessonId, knowledge, channel, slackSupersession, lessonPromotion, prMetadataRecovery, dashboardRetirement, historyRetirement, implementationContinuation, qaPlanRetry, qaHandoff, appTrial, unsentDraft, staleDraft, publishedDraft, publishedTarget, retainedCandidate, workflowAudit } = JSON.parse(body);
+        const { action, key, scheduled, authorization, pickup, assignee, notifications, time, merges, replacementProject, replacementId, messageId, checkpointId, head, timeClassification, timeScope, discovery, closeoutSupervisionProof, qaCaseSelection, lessonId, knowledge, channel, slackSupersession, lessonPromotion, prMetadataRecovery, dashboardRetirement, historyRetirement, implementationContinuation, qaPlanRetry, qaHandoff, appTrial, unsentDraft, staleDraft, publishedDraft, publishedTarget, retainedCandidate, workflowAudit, supersededBase } = JSON.parse(body);
         if (key && (typeof key !== 'string' || !validTicket(store.project, key)))
             return json({ error: 'Issue key does not belong to this project' }, 400);
         switch (action) {
@@ -60,6 +60,11 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
                 if (url.searchParams.get('project') !== store.project.id || !coordinator)
                     throw new Error('An exact GitHub project is required for stopped workflow audit');
                 return json(await auditStoppedWorkflow(new GitHubDelivery(store, engine, coordinator.execute), key, workflowAudit), 200);
+            case 'inspect-superseded-base': {
+                if (url.searchParams.get('project') !== store.project.id) return json({ kind: 'invalid-request' }, 400);
+                const observation = await offices.inspectSupersededBase(store, key, supersededBase);
+                return json(observation, observation.kind === 'invalid-request' || observation.kind === 'invalid-subject' ? 400 : 200);
+            }
             case 'inspect-retained-candidate':
                 if (!coordinator) throw new Error('Project coordinator unavailable');
                 return json(await inspectRetainedCandidate(new GitHubDelivery(store, engine, coordinator.execute), key, retainedCandidate), 200);

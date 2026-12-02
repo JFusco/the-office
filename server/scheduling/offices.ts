@@ -1,3 +1,4 @@
+import { inspectSupersededBase } from '../delivery/recovery/superseded-base/assess';
 import { writerOutbox } from '../conversations/writer-outbox';
 import { deliveryTeamQueue } from './delivery-team-queue';
 import { QuotaRouting } from '../workers/quota/routing';
@@ -124,6 +125,10 @@ export class Offices {
         return this.questionNotifications;
     }
     dispose() { this.questionNotifications?.dispose(); }
+    /** The inspection uses fixed reads through the raw executor and leaves the request's quota state alone. */
+    inspectSupersededBase(store: Store, key: unknown, packet: unknown) {
+        return inspectSupersededBase(store, key, packet, this.raw);
+    }
     constructor(private readonly raw: typeof spawnCommand = spawnCommand) {
         this.githubCalls = new GitHubCalls(raw, this.serviceInstanceId);
         const execute = this.githubCalls.run;

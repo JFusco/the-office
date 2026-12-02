@@ -753,6 +753,44 @@ revision. The board row and stopped job remain with the original draft owner.
 Other pending Effects identify the originating read-back still needed. Each disposition
 leaves the original job, claims, steps and publication authority in place.
 
+**Inspecting a stopped base update after its target moves.** Morgan can send this
+request to `POST /api/commands?project=<project>`. Use the original job and its latest
+update-base developer worker. Missing completion evidence is reported alongside any
+independently verified stop and provider observations.
+
+```json
+{
+  "action": "inspect-superseded-base",
+  "key": "GH-123",
+  "supersededBase": { "job": "<original-job-uuid>", "worker": "<original-worker-uuid>" }
+}
+```
+
+The assessment binds the original checkout's effective origin to the configured GitHub
+repository. It reads the exact source and target refs in that repository and compares the
+published head with the registered PR. The PR's conflict flag stays with its observed
+source and base SHAs. The current-target conflict result requires those SHAs to match the
+independent refs on both passes. A retargeted PR leaves the configured branch authoritative.
+
+The historical merge lists its ordered parents and the evidence level of its checks.
+A historical report or sealed report preserves the original claimed outcome and, when
+sealed, the verified check file identities. Terminal execution requires the original
+native invocation, a successful finish at that candidate and a terminal log digest that
+matches the completion seal. All levels apply to the historical
+merge and its integration target. For older assignments that predate the input field,
+a matching saved step and verified publication can support a legacy historical binding.
+The report identifies that evidence level. It lists local object availability separately
+from provider ancestry and preserves the saved stop, ownership and existing allowances.
+A spent grant or stale target remains a matter for the original recovery owner.
+
+The command reads immutable Git commits and checkout identity. Its provider transport uses
+the service's raw executor so the observation leaves Office holds and quota accounting
+in place. The report distinguishes provider read failures, unavailable CLI or configuration,
+and an exhausted inspection deadline. Changes to related requests, claims or Effects
+suppress the affected authority observations while preserving independently verified history.
+Repeated observations leave jobs, worktrees, claims, requests, attempts,
+checks and Effects intact. This command grants no writer, publication or recovery authority.
+
 ### Claude subscription quota
 
 A first-party Claude developer run can report that its subscription has reached a usage limit.

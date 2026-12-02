@@ -1,0 +1,68 @@
+import { lstatSync, realpathSync } from 'node:fs';
+import { isAbsolute } from 'node:path';
+import type { OfficeProject, TicketJob } from '../../../../src/shared';
+import { isSha, originalGit, type Execute } from '../../publication/original-git';
+import { boundedOutput } from './bounded-output';
+
+const inheritedOverrides = [
+    'GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_NAMESPACE', 'GIT_INDEX_FILE',
+    'GIT_SHALLOW_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+    'GIT_CONFIG', 'GIT_REPLACE_REF_BASE', 'GIT_QUARANTINE_PATH',
+];
+
+export function checkoutReader(project: OfficeProject, job: TicketJob, execute: Execute) {
+    const git = originalGit((program, args, options) => {
+        const envRemove = [...inheritedOverrides, ...Object.keys(process.env).filter(key =>
+            key.startsWith('GIT_CONFIG_') || key.startsWith('GIT_TRACE'))];
+        return boundedOutput(execute, program, args, { ...options, envRemove }, 128 * 1024);
+    }, job.worktree);
+    const read = (args: string[], input?: string) => git(args, {
+        timeout: 10_000, input, env: { GIT_OPTIONAL_LOCKS: '0' },
+    });
+
+    async function identity() {
+        try {
+            if (!isAbsolute(job.worktree) || realpathSync(job.worktree) !== job.worktree ||
+                realpathSync(project.repo) === job.worktree) return null;
+            const dir = lstatSync(job.worktree);
+            if (!dir.isDirectory()) return null;
+            const root = (await read(['rev-parse', '--show-toplevel'])).trim();
+            const branch = (await read(['symbolic-ref', '--quiet', 'HEAD'])).trim();
+            const head = (await read(['rev-parse', '--verify', 'HEAD'])).trim();
+            const origin = (await read(['remote', 'get-url', '--all', 'origin'])).trim();
+            const repository = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?$/.exec(origin)?.[1];
+            if (root !== job.worktree || branch !== 'refs/heads/' + job.branch || !isSha(head) ||
+                repository?.toLowerCase() !== project.repository.toLowerCase()) return null;
+            return { head, repository: project.repository, device: dir.dev, inode: dir.ino };
+        } catch {
+            return null;
+        }
+    }
+
+    async function object(sha: string): Promise<'present' | 'missing' | 'unavailable'> {
+        if (!isSha(sha)) return 'unavailable';
+        try {
+            const type = (await read(['cat-file', '--batch-check=%(objectname) %(objecttype)'], sha + '\n')).trim();
+            if (type === sha + ' commit') return 'present';
+            if (type === sha + ' missing') return 'missing';
+        } catch { /* A Git failure does not establish absence. */ }
+        return 'unavailable';
+    }
+
+    async function parents(head: string, accepted: string | null) {
+        if (!accepted || await object(head) !== 'present') return null;
+        try {
+            const bytes = await read(['cat-file', 'commit', head]);
+            const headerEnd = bytes.indexOf('\n\n');
+            if (headerEnd < 0) return null;
+            const parents = bytes.slice(0, headerEnd).split('\n')
+                .filter(line => line.startsWith('parent ')).map(line => line.slice(7));
+            if (parents.length === 2 && parents[0] === accepted && isSha(parents[1]) &&
+                await object(parents[0]) === 'present' && await object(parents[1]) === 'present')
+                return { accepted: parents[0], target: parents[1] };
+        } catch { /* Parentage remains unverified. */ }
+        return null;
+    }
+
+    return { identity, object, parents };
+}
