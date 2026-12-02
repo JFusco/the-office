@@ -2,6 +2,8 @@
 title: Assess a stopped base update after the target advances
 topics: [delivery-and-recovery]
 plans: [2026-12-02-office-975-inspect-a-stopped-completed-base-update-f79237bbeb.md]
+issue: 'https://github.com/jfusco/the-office/issues/975'
+issues: ['https://github.com/jfusco/the-office/issues/975']
 ---
 
 # Assess a stopped base update after the target advances
