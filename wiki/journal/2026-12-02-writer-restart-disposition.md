@@ -1,7 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-12-02-project-writer-restart-dispositions-in-the-pm-queue-and-outbox-6a88d188ec.md]
-issue: 'https://github.com/JFusco/the-office/issues/980'
+issue: 'https://github.com/jfusco/the-office/issues/980'
+issues: ['https://github.com/jfusco/the-office/issues/980']
 ---
 
 # Writer restart and account wait in the PM queue and outbox
