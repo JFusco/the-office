@@ -16,7 +16,8 @@ import { records, writeThread } from '../../telemetry/attribution/records';
 
 export async function quotaWriterFixture(scenario: 'proposal' | 'blocked-pr-read' | 'passed-pr-read' | 'historical' = 'proposal') {
     vi.stubEnv('TMPDIR',realpathSync(tmpdir()));
-    const f = fakeGitHub(11,{onDisk:true}), job = f.candidate({stage:'implement',pr:0});
+    const blocked = scenario === 'blocked-pr-read';
+    const f = fakeGitHub(11,{onDisk:true}), job = f.candidate({stage:'implement',pr:0, ...(blocked ? {head: ''} : {})});
     const store=f.store, root=f.artifactRoot(job);
     const id=crypto.randomUUID(), session=crypto.randomUUID(), claim=crypto.randomUUID();
     const startedAt='2026-11-30T13:00:00.000Z', event={worker:crypto.randomUUID(),project:'other',account:'a'.repeat(64),
@@ -29,7 +30,6 @@ export async function quotaWriterFixture(scenario: 'proposal' | 'blocked-pr-read
         ...checkDirectory(store,job.id,id,null,true)};
     const check = resolve(binding.outputs, 'checks.txt');
     const proposal = resolve(binding.outputs, 'pr.json');
-    const blocked = scenario === 'blocked-pr-read';
     const result = freshStageResult(job, blocked ? binding.head : 'e'.repeat(40), check, false);
     writeFileSync(check, 'isolated checks passed');
     if (scenario === 'proposal' || scenario === 'historical') {

@@ -152,13 +152,14 @@ test.each([
     const bytes = filename.endsWith('.json') ? JSON.stringify(pull) : [pull.number, pull.url, pull.state, pull.mergeCommit].join('\t');
     const blocker = 'Merged PR #110 already fixed the dependency at the current base.';
     const prompt = implementInstruction(store.project, job, 34, opts.artifactsRoot);
-    const localGit = (args: string[]) => {
-        expect(['rev-parse', 'remote', 'status', 'branch']).toContain(args[0]);
-        return f.git(args);
+    const unexpectedCommands: string[][] = [];
+    const inspectCheckout = (program: string, args: string[]) => {
+        if (program === 'git' && ['rev-parse', 'remote', 'status', 'branch'].includes(args[0])) return f.git(args);
+        unexpectedCommands.push([program, ...args]);
+        throw new Error('Unexpected command during pre-edit stop: ' + program + ' ' + args.join(' '));
     };
     const runner = vi.fn<typeof command>(async (program, args, invocation) => {
-        if (program === 'git') return localGit(args);
-        expect(program).toBe('codex');
+        if (program !== 'codex') return inspectCheckout(program, args);
         if (args[0] === 'mcp') return '[]';
         const outputs = args[args.indexOf('--add-dir') + 1];
         expect(invocation?.input).toContain('For PR reads and repository checks, save their full output under ' + outputs + '.');
@@ -177,7 +178,7 @@ test.each([
     const agents = new Agents(store, runner);
     const beforeWorkers = new Set(store.state.workLog?.map(work => work.id));
     const {id, stage, head, branch, worktree} = job;
-    f.delivery.execute = async (program, args, options) => program === 'git' ? localGit(args) : f.execute(program, args, options);
+    f.delivery.execute = async (program, args) => inspectCheckout(program, args);
     await claimedDelivery(store, job, async () => {
         const result = await agents.run('developer', prompt, ResultSchema, {...opts, technicalReviewWriter: true});
         if (changed) writeFileSync(result.evidence[0].path, 'replaced after completion');
@@ -187,6 +188,7 @@ test.each([
             .rejects.toThrow(changed ? 'The original exact-head check output changed' : blocker);
     });
     expect(runner.mock.calls.filter(([program, args]) => program === 'codex' && args[0] !== 'mcp')).toHaveLength(1);
+    expect(unexpectedCommands).toEqual([]);
     expect(f.state.mutations).toEqual([]);
     expect(f.git(['status', '--porcelain'])).toBe('');
     expect(f.git(['rev-parse', 'HEAD'])).toBe(base);

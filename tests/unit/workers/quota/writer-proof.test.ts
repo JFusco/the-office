@@ -33,6 +33,11 @@ test.each(['blocked-pr-read', 'passed-pr-read'] as const)('quota writer proof wi
     const saved = {result: f.result, checks: f.checks, provider: 'codex', writerRouteSha256: f.worker.writerRouteSha256};
     const verify = () => proveBoundWriter(f.store, f.job, f.worker, f.binding, provider, saved, proof);
     if (scenario === 'blocked-pr-read') {
+        expect(f.job.head).toBe('');
+        expect(f.result.prId).toBe(0);
+        expect(f.binding.head).toBe(f.job.candidateBase);
+        expect(f.result.commit).toBe(f.job.candidateBase);
+        expect(f.result.evidence[0].commit).toBe(f.job.candidateBase);
         expect(f.checks.map(entry => entry.kind)).toEqual(['pr-read']);
         expect(verify()).toBe(f.binding);
     } else {
