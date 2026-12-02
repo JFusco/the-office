@@ -1,5 +1,5 @@
 import { vendorReadbackDetail, strictVendorRejectionHint } from '../../src/contracts/vendor-review-readback';
-import { vendorReadbackRoute } from './vendor-readback-action';
+import { ORDINARY_VENDOR_WORKER_UNAVAILABLE, vendorReadbackRoute } from './vendor-readback-action';
 import { reconcilePreToolVendorReview } from './pre-tool-vendor-readback';
 import { accessibilitySources, reconcileSourceEffects, reconcileSourceScan, sourceReviewFindings, sourceHandoff, sourceReview } from './accessibility-sources';
 import { handoffVendorFindings } from './vendor-handoff';
@@ -70,7 +70,7 @@ export class GitHubMaintenance {
         if (vendorRoute?.mode === 'scoped')
             throw new Error('This maintenance run requires a human read-back submitted on its original Morgan outbox action.');
         if (vendorRoute?.mode === 'ordinary-unowned')
-            throw new Error('The original vendor review worker is unavailable for maintenance read-back.');
+            throw new Error(ORDINARY_VENDOR_WORKER_UNAVAILABLE);
         if (run.stage === 'issue-handoff' && run.issueHandoff) {
             await reconcileSourceEffects(this.store, run, this.execute);
             this.store.transition('maintenance-reconciled', 'Weekly issue handoff read back. Continuing the saved vendor findings.', () => {

@@ -56,6 +56,7 @@ export async function pump(this: Conversations, id?: string) {
             }
             return;
         }
+        if (this.finishScopedVendorAlias(message)) return;
         if (deferredPickup(this.store.state, message.ticket, defaultPickupStatus(this.store.project)) && /^(assignment:|question:)/.test(message.actionId)) {
             this.record({ ...message, id: crypto.randomUUID(), from: 'pm', to: 'pm', body: `${message.ticket}'s earlier intake follow-up is deferred. No approval or new team work is due. It will wait for the configured pickup status or an explicit Start.`, status: 'answered', createdAt: new Date().toISOString(), recipients: [], receipts: [], recheck: false, error: '', question: '' });
             message.status = 'answered';

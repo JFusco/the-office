@@ -1,4 +1,4 @@
-import { vendorReadbackAction } from '../maintenance/vendor-readback-action';
+import { ORDINARY_VENDOR_WORKER_UNAVAILABLE, vendorReadbackAction, vendorReadbackRoute } from '../maintenance/vendor-readback-action';
 import { finishVendorReadbackAlias } from '../maintenance/pre-tool-vendor-readback';
 import { supersedingDelivery } from './slack/supersession-proof';
 import { projectOutbox } from './outbox';
@@ -84,9 +84,10 @@ export class Conversations {
     async pumpIT(id?: string) { return pumpIT.call(this, id); }
     async pumpKnowledge(id?: string) { return pumpKnowledge.call(this, id); }
     finishScopedVendorAlias(message: TeamMessage) {
-        const run = vendorReadbackAction(this.store.state, message.actionId, message.id);
+        const run = vendorReadbackAction(this.store.state, message.actionId, message.id, true);
         if (!run) return false;
-        finishVendorReadbackAlias(this.store, message, run);
+        const unavailable = vendorReadbackRoute(this.store.state, run)?.mode === 'ordinary-unowned';
+        finishVendorReadbackAlias(this.store, message, run, unavailable ? ORDINARY_VENDOR_WORKER_UNAVAILABLE : undefined);
         return true;
     }
     async pump(id?: string) { return pump.call(this, id); }

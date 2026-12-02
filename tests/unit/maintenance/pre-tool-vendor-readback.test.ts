@@ -401,18 +401,35 @@ test.each(['id', 'claimId', 'sessionId'] as const)('an original worker %s shared
     expect(f.execute).not.toHaveBeenCalled();
 });
 
-test('a saved ordinary vendor result without its worker preserves reporting and grants no read-back', async () => {
+test.each([
+    ['blocked', false], ['blocked', true], ['reroute', false], ['reroute', true],
+] as const)('an ordinary %s without its worker cannot dispatch from the outbox (recheck=%s)', async (outcome, recheck) => {
     const f = fixture(), run = f.currentRun();
     f.store.state.workLog = [f.followUp.worker];
     const blocker = 'The provider returned HTTP 403 for an ordinary read.';
     run.error = 'Vendor review blocked';
     run.steps.push({ role: 'pm', stage: 'vendor-review', at: when(17), result: {
-        ...run.steps[0].result, outcome: 'blocked', blocker, receipts: [],
+        ...run.steps[0].result, outcome, blocker, receipts: [],
     } });
+    f.store.state.maintenance!.runs.push({ ...structuredClone(run), id: 'previous-ordinary-run',
+        requestedAt: new Date(Date.parse(when(0)) - 86400000).toISOString() });
     expect(requiresVendorReadback(f.store.state, run)).toBe(false);
-    expect(currentOutbox(f.store).find(row => row.id === `maintenance:${run.id}`)?.maintenanceReadback).toBeUndefined();
-    const agents = { run: vi.fn() };
-    await expect(new GitHubMaintenance(f.store, agents as never).reconcile(run.id)).rejects.toThrow('original vendor review worker is unavailable');
+    const action = currentOutbox(f.store).find(row => row.id === `maintenance:${run.id}`)!;
+    expect(action.status).toBe('open');
+    expect(action.maintenanceReadback).toBeUndefined();
+    const agents = { active: new Set(), followup: vi.fn(), run: vi.fn() };
+    const maintenance = new GitHubMaintenance(f.store, agents as never, f.execute as typeof process.command);
+    await expect(maintenance.reconcile(run.id)).rejects.toThrow('original vendor review worker is unavailable');
+    const engine = { agents, ctoAgents: { active: new Set() }, busy: false, maintenance } as unknown as Engine;
+    const client = new Conversations(f.store, engine, f.store.dataRoot);
+    const message = client.enqueue({ id: 'f0f3834c-b8b3-4d06-99f5-eb53dddb2840', role: 'pm', actionId: action.id,
+        body: 'Read back this maintenance run.', recheck });
+    await f.owned(message, () => client.pump(message.id));
+    expect(message.status).toBe('answered');
+    expect(f.store.state.messages.find(row => row.requestId === message.id && row.id !== message.id)?.body)
+        .toContain('original vendor review worker is unavailable');
+    expect(currentOutbox(f.store).find(row => row.id === action.id)?.status).toBe('open');
     expect(agents.run).not.toHaveBeenCalled();
+    expect(agents.followup).not.toHaveBeenCalled();
     expect(f.execute).not.toHaveBeenCalled();
 });

@@ -13,10 +13,9 @@ import { bindOriginalMaintenanceWorkers, proveOriginalVendorRejection } from './
 import { bindVendorReadbackOwner, vendorConversationClaim } from './vendor-readback-ownership';
 import { vendorReadbackFiles } from './vendor-readback-files';
 
-export function finishVendorReadbackAlias(store: Store, message: TeamMessage, run: MaintenanceRun) {
+export function finishVendorReadbackAlias(store: Store, message: TeamMessage, run: MaintenanceRun, body = vendorReadbackDetail(run)) {
     store.transition('maintenance-readback-held', 'Morgan kept the maintenance read-back under its original outbox action.', () => {
         message.status = 'answered';
-        const body = vendorReadbackDetail(run);
         store.state.messages.push(localReply(message, body, store.clock.now().toISOString()));
     }, message.to, message.ticket);
 }

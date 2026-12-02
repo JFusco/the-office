@@ -4,6 +4,8 @@ import type { ITInvestigation } from '../../src/contracts/it-investigations';
 import type { MaintenanceRun, OfficeSnapshot } from '../../src/shared';
 import { isCmsVendorStop, strictVendorRejectionHint, vendorCheckpointMirror, vendorRejectionWorker } from '../../src/contracts/vendor-review-readback';
 
+export const ORDINARY_VENDOR_WORKER_UNAVAILABLE = 'The original vendor review worker is unavailable for maintenance read-back.';
+
 type ActionState = Pick<OfficeSnapshot, 'project' | 'messages' | 'maintenance' | 'workLog' | 'knowledge' | 'it' | 'coordination'>;
 
 /** Ordinary read-back requires a positively identified original vendor attempt. */
@@ -53,9 +55,13 @@ export function vendorReadbackInvestigation(state: Pick<ActionState, 'project' |
     return worker && vendorRejectionWorker(state, state.project, worker);
 }
 
-export function vendorReadbackAction(state: ActionState, action: string, messageId?: string) {
+export function vendorReadbackAction(state: ActionState, action: string, messageId?: string, includeUnowned = false) {
     const match = (kind: string, id: string) => {
-        if (kind === 'maintenance') return state.maintenance?.runs.find(run => run.id === id && requiresVendorReadback(state, run));
+        if (kind === 'maintenance') return state.maintenance?.runs.find(run => {
+            if (run.id !== id) return false;
+            const route = vendorReadbackRoute(state, run);
+            return route?.mode === 'scoped' || includeUnowned && route?.mode === 'ordinary-unowned';
+        });
         if (kind === 'checkpoint') {
             const checkpoint = state.coordination?.checkpoints.find(row => row.id === id);
             return checkpoint && state.maintenance?.runs.find(run => requiresVendorReadback(state, run) && vendorCheckpointMirror(run, checkpoint));
