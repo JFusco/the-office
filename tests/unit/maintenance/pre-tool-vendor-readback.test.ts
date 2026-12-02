@@ -1,3 +1,4 @@
+import { queueConversationReadback } from '../../../server/conversations/conversation-recovery';
 import { reconcileBlockerFollowups } from '../../../server/knowledge/blocker-followups';
 import { scheduledRetrospectives } from '../../../server/knowledge/scheduled-retrospectives';
 import { harperFolder, runRetrospective, type KnowledgeRunner } from '../../../server/knowledge/run-retrospective';
@@ -436,7 +437,7 @@ test.each([
     expect(f.execute).not.toHaveBeenCalled();
 });
 
-test.each(['blocked', 'reroute'] as const)('an ordinary %s without its worker cannot dispatch a saved or fresh Harper maintenance handoff', async outcome => {
+test.each(['blocked', 'reroute'] as const)('an ordinary %s without its worker cannot dispatch a fresh or saved handoff or checkpoint reply', async outcome => {
     const f = fixture(), run = f.currentRun(), knowledge = f.store.state.knowledge!;
     knowledge.enabled = true;
     f.store.state.workLog = [f.followUp.worker];
@@ -446,23 +447,44 @@ test.each(['blocked', 'reroute'] as const)('an ordinary %s without its worker ca
     } });
     f.store.state.maintenance!.runs.push({ ...structuredClone(run), id: 'previous-ordinary-run',
         requestedAt: new Date(Date.parse(when(0)) - 86400000).toISOString() });
+    const checkpoint = f.store.state.coordination!.checkpoints[0];
+    checkpoint.detail = run.error;
+    const investigation = { ...diagnosis(f), status: 'blocked' as const };
+    f.store.state.it = { status: 'monitoring', checkedAt: '', nextCheckAt: '', reports: [], recoveries: {}, services: [], investigations: [investigation] };
     reconcileBlockerFollowups(f.store);
     expect(f.store.state.messages).toEqual([]);
     const runner = vi.fn();
     expect(scheduledRetrospectives(f.store, runner).find(item => item.work.id === maintenanceBlockedId(run))?.eligibility.state).toBe('runnable');
     const handoff = knowledge.followups?.find(row => row.source.kind === 'maintenance' && row.source.id === run.id)!;
+    const investigationHandoff = knowledge.followups?.find(row => row.source.kind === 'investigation' && row.source.id === investigation.id)!;
     expect(handoff).toBeDefined();
-    const message = f.request('queued');
-    Object.assign(message, { from: 'knowledge', actionId: `harper:${handoff.id}`, recheck: false });
-    handoff.handoffId = message.id;
+    expect(investigationHandoff).toBeDefined();
     const agents = { active: new Set(), followup: vi.fn(), run: vi.fn() };
     const engine = { agents, ctoAgents: { active: new Set() }, busy: false } as unknown as Engine;
     const client = new Conversations(f.store, engine, f.store.dataRoot);
-    await f.owned(message, () => client.pump(message.id));
-    expect(message.status).toBe('answered');
-    expect(f.store.state.messages.find(row => row.requestId === message.id && row.id !== message.id)?.body)
-        .toContain('original vendor review worker is unavailable');
+    for (const followup of [handoff, investigationHandoff, undefined]) {
+        const message = f.request('queued');
+        Object.assign(message, { from: followup ? 'knowledge' : 'human',
+            actionId: followup ? `harper:${followup.id}` : `checkpoint:${checkpoint.id}`, recheck: false });
+        if (followup) followup.handoffId = message.id;
+        if (followup === investigationHandoff) {
+            investigation.source.id = f.followUp.worker.id;
+            investigation.source.workerIds.push(f.followUp.worker.id);
+            expect(vendorReadbackAction(f.store.state, message.actionId, message.id, true)).toBeUndefined();
+            investigation.source.id = f.vendor.worker.id;
+        }
+        if (!followup) {
+            checkpoint.detail = 'Independent checkpoint stop';
+            expect(vendorReadbackAction(f.store.state, message.actionId, message.id, true)).toBeUndefined();
+            checkpoint.detail = run.error;
+        }
+        await f.owned(message, () => client.pump(message.id));
+        expect(message.status).toBe('answered');
+        expect(f.store.state.messages.find(row => row.requestId === message.id && row.id !== message.id)?.body)
+            .toContain('original vendor review worker is unavailable');
+    }
     expect(currentOutbox(f.store).find(row => row.id === `maintenance:${run.id}`)?.status).toBe('open');
+    expect(() => queueConversationReadback(f.store, f.request('interrupted'))).toThrow('original maintenance action');
     expect(agents.run).not.toHaveBeenCalled();
     expect(agents.followup).not.toHaveBeenCalled();
     expect(f.execute).not.toHaveBeenCalled();

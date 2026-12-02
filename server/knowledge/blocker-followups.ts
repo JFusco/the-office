@@ -1,4 +1,4 @@
-import { vendorReadbackAction, vendorReadbackInvestigation, requiresVendorReadback } from '../maintenance/vendor-readback-action';
+import { vendorReadbackAction, vendorReadbackInvestigation, vendorReadbackInvestigationAlias, requiresVendorReadback } from '../maintenance/vendor-readback-action';
 import { vendorReadbackDetail } from '../../src/contracts/vendor-review-readback';
 import { vendorReadbackConversationHistory } from '../conversations/vendor-readback-history';
 import { freezeReads } from '../incidents/repair/freeze-reads';
@@ -47,7 +47,7 @@ function heldForRepair(store: Store, item: BlockerFollowup): boolean {
 function handoff(store: Store, item: BlockerFollowup, evidence: HandoffEvidence, key: string, original?: TeamMessage) {
     if (original && vendorReadbackAction(store.state, original.actionId, original.id, true) ||
         item.source.kind === 'maintenance' && vendorReadbackAction(store.state, `maintenance:${item.source.id}`, undefined, true) ||
-        item.source.kind === 'investigation' && store.state.it?.investigations?.some(entry => entry.id === item.source.id && vendorReadbackInvestigation(store.state, entry))) return;
+        item.source.kind === 'investigation' && store.state.it?.investigations?.some(entry => entry.id === item.source.id && vendorReadbackInvestigationAlias(store.state, entry, true))) return;
     // Nothing new is due; a follow-up whose earlier hand-offs predate the key waits until one can be recorded.
     if (item.handoffMaterialKey === key || item.handoffMaterialKey === undefined && harperRequests(item, store.state.messages).length) return;
     // While the hand-off is open the last admitted key stands, whatever is observed meanwhile.

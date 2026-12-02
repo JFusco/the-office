@@ -55,33 +55,36 @@ export function vendorReadbackInvestigation(state: Pick<ActionState, 'project' |
     return worker && vendorRejectionWorker(state, state.project, worker);
 }
 
+function localVendorReadback(state: Pick<ActionState, 'project' | 'workLog'>, run: MaintenanceRun, includeUnowned: boolean) {
+    const route = vendorReadbackRoute(state, run);
+    return route?.mode === 'scoped' || includeUnowned && route?.mode === 'ordinary-unowned';
+}
+
+export function vendorReadbackInvestigationAlias(state: Pick<ActionState, 'project' | 'maintenance' | 'workLog'>, investigation: ITInvestigation, includeUnowned = false) {
+    const exact = vendorReadbackInvestigation(state, investigation);
+    if (exact) return exact;
+    const { source } = investigation;
+    // Preserve the independent route when the retained source is a worker in a different stage.
+    if (source.kind !== 'worker' || !source.id || !source.workerIds.includes(source.id)) return undefined;
+    const linked = state.workLog?.filter(worker => worker.id === source.id && worker.requestId === source.requestId);
+    if (linked?.length === 1 && linked[0].stage !== 'vendor-review') return undefined;
+    return state.maintenance?.runs.find(run => run.id === source.requestId && localVendorReadback(state, run, includeUnowned));
+}
+
 export function vendorReadbackAction(state: ActionState, action: string, messageId?: string, includeUnowned = false) {
-    const maintenance = (id: string) => state.maintenance?.runs.find(run => {
-        if (run.id !== id) return false;
-        const route = vendorReadbackRoute(state, run);
-        return route?.mode === 'scoped' || includeUnowned && route?.mode === 'ordinary-unowned';
-    });
+    const maintenance = (id: string) => state.maintenance?.runs.find(run => run.id === id && localVendorReadback(state, run, includeUnowned));
     const match = (kind: string, id: string) => {
         if (kind === 'maintenance') return maintenance(id);
         if (kind === 'checkpoint') {
             const checkpoint = state.coordination?.checkpoints.find(row => row.id === id);
-            return checkpoint && state.maintenance?.runs.find(run => requiresVendorReadback(state, run) && vendorCheckpointMirror(run, checkpoint));
+            return checkpoint && state.maintenance?.runs.find(run => localVendorReadback(state, run, includeUnowned) && vendorCheckpointMirror(run, checkpoint));
         }
         if (kind !== 'harper' || !messageId) return undefined;
         const handoff = state.knowledge?.followups?.find(row => row.id === id && (row.handoffId === messageId || row.handoffIds?.includes(messageId)));
         if (handoff?.source.kind === 'maintenance') return maintenance(handoff.source.id);
         if (handoff?.source.kind !== 'investigation') return undefined;
         const investigation = state.it?.investigations?.find(row => row.id === handoff.source.id && row.source.kind === 'worker');
-        if (!investigation) return undefined;
-        const exact = vendorReadbackInvestigation(state, investigation);
-        if (exact) return exact;
-        const { source } = investigation;
-        // Only this saved worker investigation is an alias of the stopped run. A present
-        // independent attempt retains its own reporting even if it shares the run's request ID.
-        if (!source.id || !source.workerIds.includes(source.id)) return undefined;
-        const linked = state.workLog?.filter(worker => worker.id === source.id && worker.requestId === source.requestId);
-        if (linked?.length === 1 && linked[0].stage !== 'vendor-review') return undefined;
-        return state.maintenance?.runs.find(run => run.id === source.requestId && requiresVendorReadback(state, run));
+        return investigation && vendorReadbackInvestigationAlias(state, investigation, includeUnowned);
     };
     let current = action;
     let owner = messageId;
