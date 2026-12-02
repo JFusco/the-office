@@ -7,6 +7,7 @@ import { liveReach } from './live-reach';
 import { exitFailure } from './exit-failure';
 import { CommandFailure, workerFailure } from './process';
 import { spawn } from 'node:child_process';
+import { closeSync, openSync, writeSync } from 'node:fs';
 import { childEnvironment } from './child-environment';
 export type CommandOptions = {
     cwd?: string;
@@ -33,6 +34,9 @@ export type CommandOptions = {
     interruptGraceMs?: number;
     readOnly?: boolean;
     input?: string;
+    /** Exclusive file for binary stdout from a read-only command. */
+    stdoutPath?: string;
+    stdoutLimit?: number;
     onSpawn?: (pid: number) => void;
     onLine?: (line: string) => void;
     /** Raw output chunks, for callers that retain complete transcripts. */
@@ -85,7 +89,20 @@ export async function spawnCommand(program: string, args: string[], options: Com
     if (live)
         throw new CommandFailure(`${live} is blocked under unit tests; inject a fake command runner`, 'cancelled', false);
     return new Promise<string>((resolve, reject) => {
-        const child = spawn(program, args, { cwd: options.cwd, env: childEnvironment(options, replaced), stdio: ['pipe', 'pipe', 'pipe'], detached: true });
+        if (options.stdoutPath && !options.readOnly)
+            throw new CommandFailure('Binary output files require a read-only command', 'ownership', false);
+        const output = options.stdoutPath ? openSync(options.stdoutPath, 'wx', 0o600) : undefined;
+        const child = (() => {
+            try {
+                return spawn(program, args, { cwd: options.cwd, env: childEnvironment(options, replaced),
+                    stdio: ['pipe', 'pipe', 'pipe'], detached: true });
+            } catch (error) {
+                if (output !== undefined) closeSync(output);
+                throw error;
+            }
+        })();
+        const outputLimit = options.stdoutLimit ?? 16 * 1024 * 1024;
+        let outputSize = 0;
         const lifecycle = child.pid && options.onLifecycle ? lifecycleRecorder(child.pid, options.lifecycleInventory) : undefined;
         let out = '', err = '', line = '', failure: Error | undefined, killTimer: ReturnType<typeof setTimeout> | undefined, interruptTimer: ReturnType<typeof setTimeout> | undefined;
         const alive = () => { if (!child.pid) return false; const probe = probeProcessGroup(child.pid); lifecycle?.probe(probe); return probe.state !== 'absent'; };
@@ -117,7 +134,27 @@ export async function spawnCommand(program: string, args: string[], options: Com
         const inactivity = inactivityWatch(options.inactivityTimeout, () => stop(new CommandFailure(options.readOnly ? `${program} read stopped producing output; saved observations retained; safe to retry the read` : `${program} stopped producing output; inspect the retained worker evidence`, options.readOnly ? 'transient-read' : 'uncertain-effect', true)));
         const abort = () => stop(new CommandFailure('Worker paused; reconcile any external effects before resuming', 'cancelled', true));
         options.signal?.addEventListener('abort', abort, { once: true });
-        child.stdout.on('data', (data: Buffer) => {
+        child.stdout?.on('data', (data: Buffer) => {
+            if (output !== undefined) {
+                inactivity.progress();
+                if (failure) return;
+                outputSize += data.length;
+                if (outputSize > outputLimit) {
+                    stop(new CommandFailure('Binary command output exceeds the read limit', 'transient-read', true));
+                    return;
+                }
+                try {
+                    let offset = 0;
+                    while (offset < data.length) {
+                        const written = writeSync(output, data, offset, data.length - offset, null);
+                        if (!written) throw new Error('Unable to write command output');
+                        offset += written;
+                    }
+                } catch {
+                    stop(new CommandFailure('Unable to save binary command output', 'transient-read', true));
+                }
+                return;
+            }
             const s = data.toString();
             inactivity.progress();
             options.onOutput?.('stdout', s);
@@ -130,11 +167,15 @@ export async function spawnCommand(program: string, args: string[], options: Com
             if (out.length > 16000000)
                 stop(new CommandFailure('Worker output limit exceeded', 'uncertain-effect', true));
         });
-        child.stderr.on('data', (data: Buffer) => { const s = data.toString(); options.onOutput?.('stderr', s); err = (err + s).slice(-12000); });
+        child.stderr!.on('data', (data: Buffer) => { const s = data.toString(); options.onOutput?.('stderr', s); err = (err + s).slice(-12000); });
         // A leader that exits on the interrupt may leave helpers holding its pipes; do not give them the rest of the grace period.
         child.on('exit', (code, signal) => { lifecycle?.exit(code, signal); if (failure && interruptTimer && !killTimer) terminate(); });
         child.on('error', stop);
         child.on('close', async (code, signal) => {
+            if (output !== undefined) {
+                try { closeSync(output); }
+                catch { stop(new CommandFailure('Unable to finish binary command output', 'transient-read', true)); }
+            }
             lifecycle?.close(code, signal); if (line && !failure) lifecycle?.line(line);
             clearTimeout(timer);
             inactivity.clear();
@@ -172,7 +213,7 @@ export async function spawnCommand(program: string, args: string[], options: Com
             } catch { /* Diagnostic capture/persistence never changes the frozen execution disposition. */ }
             if (finalFailure) reject(finalFailure); else resolve(out);
         });
-        child.stdin.on('error', () => { });
+        child.stdin!.on('error', () => { });
         try {
             if (child.pid)
                 options.onSpawn?.(child.pid);
@@ -180,6 +221,6 @@ export async function spawnCommand(program: string, args: string[], options: Com
         catch (error) {
             stop(error instanceof Error ? error : new Error(String(error)));
         }
-        child.stdin.end(options.input || '');
+        child.stdin!.end(options.input || '');
     });
 }

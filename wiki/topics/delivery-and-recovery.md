@@ -75,3 +75,5 @@ The three-refresh limit for a reviewed PR charges every base update except a pro
 A stopped original implementation can retire after native proof of owner delivery and individual proof that every writer refused before tools. The checkout, original stop and worker history are retained. See [the owner completion change](../journal/2026-12-01-owner-completion.md).
 
 Morgan can inspect an interrupted integration's verified push, retained local merge and original worker separately. A failed writer owes native evidence, and a sealed writer result still requires Sam's exact-head review. [Retained candidate assessment](../journal/2026-12-01-retained-candidate-assessment.md)
+
+Accessibility Standards maintenance requires the scanner attempt and the exact bound source passages before routing a contract or baseline change. The Office records missing evidence against each original run and retains the original Effect readback rules. [Accessibility source comparison](../journal/2026-12-01-accessibility-source-comparison.md)

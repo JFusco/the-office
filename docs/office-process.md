@@ -3312,14 +3312,53 @@ Effect, outbox readback can settle an interrupted scan or a recorded scan failur
 as unfinished. It retains the error and allows a deliberate new request. A stopped
 `source-review` uses the original worker readback.
 
-The PM reads the saved report, official passages and existing scanner issues,
-then proposes a disposition for each open scanner issue. Before routing any work,
-the Office matches the workflow bot's login and numeric ID, issue number, exact
-marker and source URL. Coverage includes open issues from earlier scans. A closed
-issue is settled. Retaining the last reviewed baseline requires a retrieval-failure
-marker. A pull request into the configured target owns an issue only when GitHub
-reports its exact closing reference. A same-repository stacked pull request can
-also qualify by its closing directive.
+Before dispatching the PM, the Office matches the trusted scanner issue to the
+archive ID, uploaded ZIP digest, run attempt, checkout revision, official URL
+and locator coverage in its body. It verifies the selected publisher edition,
+representation, normalized text and exact passage with the same extraction
+rules as the scanner. The producer seals the scan-time representation for a
+rolling source with no exact immutable edition. The Office opens it only after
+verifying the original archive and its workflow attempt. If a capture expires,
+a matching private run copy or verified publisher edition can supply its text.
+A different live page leaves that side unavailable when neither source survives.
+
+The release owner provisions the dedicated recipient private key in
+`accessibility-source-evidence.pem` under the Accessibility project data directory.
+The service's user must own the file with mode 0600. Verify the public
+fingerprint against the producer, preserve the previous key and record custody
+before any rotation. The repository's Actions artifacts currently retain
+captures for 90 days. Verify a naturally scheduled capture after deployment
+through the ordinary private comparison. Record the exact archive, attempt and
+`sealed-capture` proof for the verified source. A key-present check or a
+synthetic comparison does not establish production readback.
+
+An older full scan can supply omitted scope while the accepted baseline and
+contract inventory still match. The Office checks intervening attempt execution
+times, including reruns of earlier-created workflows. A covering reversion or
+an interval the Office cannot verify blocks the older proposal.
+
+The Office retains verified text and the comparison in the original maintenance
+run's private artifacts and removes temporary archives and sealed members.
+When a scanner enriches an issue, the packet records the original archive's
+verified scope or the reason it is unavailable. Each run keeps its own scan
+identity. Repeated missing evidence uses a stable reference to the source,
+side, historical version and affected scope. An unavailable passage leaves the
+baseline and that issue in place. A verified retrieval failure has its own
+non-actionable disposition and independent comparisons can still be assessed.
+
+The PM reads the private comparison and cites its exact evidence ID and affected
+scope for each trusted open scanner issue. The next scheduler claim verifies
+the saved packet before admitting any new write. It checks issue authorship by
+login and numeric ID, issue number, marker, URL and current body binding. It
+also checks the accepted baseline and the historical scan's contract inventory
+against the producer target and rechecks scan history before each new write. The original readback
+path for an already-dispatched Effect uses its original operation, target and
+expected state, including for saved assessments from before the comparison
+packet was introduced.
+
+A closed issue is settled. A pull request into the configured target owns an
+issue only when GitHub reports its exact closing reference. A same-repository
+stacked pull request can also qualify by its closing directive.
 
 For eligible contract changes and verified no-impact decisions that require a
 baseline edit, the Office applies assignment and Ready-card changes through

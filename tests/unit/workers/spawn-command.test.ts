@@ -1,3 +1,6 @@
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { GitHubCalls } from '../../../server/github/github-calls';
 import { spawnCommand } from '../../../server/workers/spawn-command';
@@ -24,4 +27,18 @@ test('through a bound Office runner over the real leaf the guard still holds, an
     });
     await expect(calls.run('gh', ['api', 'user'], { readOnly: true })).rejects.toThrow('blocked under unit tests');
     expect(calls.report().totals.invocations).toBe(0);
+});
+
+test('a read-only command retains exact binary stdout to an exclusive file', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'office-command-output-'));
+    try {
+        const path = join(root, 'out.bin');
+        const args = ['-e', 'process.stdout.write(Buffer.from([255, 128, 0, 10]));'];
+        await expect(spawnCommand(process.execPath, args, { stdoutPath: path })).rejects.toThrow('read-only');
+        await expect(spawnCommand(process.execPath, args, { readOnly: true, stdoutPath: path })).resolves.toBe('');
+        expect(readFileSync(path)).toEqual(Buffer.from([255, 128, 0, 10]));
+        await expect(spawnCommand(process.execPath, args, { readOnly: true, stdoutPath: path })).rejects.toThrow('EEXIST');
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
 });

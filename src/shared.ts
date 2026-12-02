@@ -642,6 +642,8 @@ export interface MaintenanceResult {
     }[];
 }
 export interface MaintenanceRun {
+    /** Digest of the private accessibility comparison retained before PM dispatch. */
+    sourceComparison?: { sha256: string; gaps: string[] };
     /** Next weekly finding to hand off; zero pending means the issue create has no verified number yet. */
     issueHandoff?: { next: number; pending?: number };
     /** Brain's nightly gate as read just before the worker was dispatched; proves a blocked run never started. */
