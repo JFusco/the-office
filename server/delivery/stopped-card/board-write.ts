@@ -25,7 +25,7 @@ export function assertFieldSettled(store: Store, route: Route, ownId: string, pr
 
 /** A dispatched move reads only its original item and field, even if the board configuration changed. */
 export async function writeBoard(store: Store, execute: Execute, job: TicketJob, card: StoppedCard, route: Route,
-    returning: boolean, preflight: () => Promise<void>) {
+    returning: boolean, preflight: () => Promise<void>, claim?: () => string | undefined) {
     const option = returning ? route.source : route.block, key = operationKey(card, returning);
     const target = `${route.project}:${route.item}`, payload = { project: route.project, item: route.item, field: route.field, option };
     const prior = priorMove(store, job, card, returning);
@@ -39,6 +39,7 @@ export async function writeBoard(store: Store, execute: Execute, job: TicketJob,
     };
     await harnessEffect(store, job, { key, operation: 'github-project-status', target, payload, board: route.project, field: route.field,
         assertCurrent: () => { if (protectedAlertOriginal(store,job)) throw new Error('Covered original keeps its stopped card.'); },
+        claim,
         guard: async () => {
             await preflight();
             assertFieldSettled(store, route, activeEffectId(store, `harness:${job.id}:${key}`));

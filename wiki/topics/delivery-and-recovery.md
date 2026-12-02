@@ -101,6 +101,13 @@ the saved stop and allowances, and distinguishes local object availability from
 provider ancestry. Running the assessment leaves the original delivery and
 provider state intact. [Superseded base assessment](../journal/2026-12-02-superseded-base-assessment.md)
 
+A completed board preflight can encounter a later ownership stop before its
+writer starts. Morgan binds that stop to its own retired claim, verified Block
+Effect and separately verified PR-card move. One admitted continuation can
+return the issue and reach the original writer on the pinned target. A refusal
+before writer admission restores the same ticket-job decision. The implementation
+and its historical fixture are recorded in [Office #1062](https://github.com/JFusco/the-office/issues/1062).
+
 Bound implementation workers retain an existing PR read as `pr-read` at the local candidate commit. A blocked result can cite that evidence. The harness reads a publication proposal from the owned `pr.json` cited as `pr`. [Existing PR read evidence](../journal/2026-12-02-existing-pr-read-evidence.md)
 
 ## Accessibility workflow cache disposition

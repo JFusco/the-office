@@ -14,6 +14,8 @@ export interface HarnessEffect<R> {
     guard: () => void | Promise<void>;
     /** Synchronous local authority at intent creation and dispatch claim. */
     assertCurrent?: () => void;
+    /** A refusal observed synchronously as Effects claims the prepared intent leaves it unsent. */
+    claim?: () => string | undefined;
     /** Performs the single write and returns its receipt or, by default, the canonical read-back. */
     dispatch: (id: string) => Promise<R>;
     /** When supplied, verifies the provider receipt after Effects has persisted it. */
@@ -92,8 +94,11 @@ export async function harnessEffect<R>(store: Store, job: Pick<TicketJob, 'id'>,
         operation: effect.operation, target: effect.target, authorization: 'office-harness',
         payload: effect.payload, expectedState: { key: effect.key },
         admit: effect.assertCurrent,
-        claim: () => { effect.assertCurrent?.(); return undefined; },
         preflight: async () => { await runGuard(effect.guard, id); },
+        claim: () => {
+            effect.assertCurrent?.();
+            return effect.claim?.();
+        },
         dispatch: () => effect.dispatch(id),
         verify: async receipt => {
             const verified = effect.verify ? await effect.verify(receipt) : receipt !== null && receipt !== undefined;

@@ -10,6 +10,7 @@ import { reconcileStoppedBaseHandoff } from '../delivery/recovery/stopped-base-r
 import { reconcileStoppedBaseUpdate } from '../delivery/recovery/stopped-base-update';
 import { stoppedBaseUpdateResolved } from '../delivery/recovery/stopped-base-disposition';
 import { admitImprovement } from '../knowledge/admit-improvement';
+import { blockedBoardId } from '../delivery/recovery/board-block-history';
 import { boardPreflightCandidate, reconcileBoardPreflight } from '../delivery/recovery/board-preflight';
 import {hasSavedPrerequisiteResult,handoffSavedPrerequisites} from '../delivery/recovery/implementation/saved-prerequisite-handoff';
 import {publishedDraftConflictCandidate,reconcilePublishedDraftConflict} from '../delivery/recovery/preparation/published-draft-conflict';
@@ -50,7 +51,7 @@ import { itRecoveryRequest } from '../it/recovery-request';
 import { ReleaseMarkerRefusal } from '../delivery/publication/release-marker-stop';
 const actions = new Set(['admit-improvement', 'apply-time-scope', 'reconcile-activation', 'repair-pr-conflicts', 'reconcile-scope-repair', 'cleanup-merged-candidate', 'reconcile-validation', 'resume-discovery', 'correct-recovery-time', 'reconcile-implementation', 'refresh', 'poll', 'observe-dependencies', 'check-it', 'reconcile-time', 'reconcile-cost', 'retry-checkpoint', 'reconcile-maintenance', 'reconcile-preparation', 'approve-merge', 'reconcile-review', 'reconcile-base-update', 'reconcile-closeout', 'reconcile-pr-link', 'defer-non-ready', 'adopt-candidate', 'reconcile-native-refresh', 'reconcile-native-delivery', 'reconcile-native-checkpoint', 'check-lesson-issues', 'file-lesson-issue']);
 export const deterministicActions = new Set([ 'retire-incomplete-history', 'admit-improvement', 'apply-time-scope', 'correct-recovery-time', 'refresh', 'poll', 'observe-dependencies', 'reconcile-time', 'reconcile-cost', 'check-lesson-issues', 'file-lesson-issue']);
-export function enqueueRequest(store: Store, action: string, key = '', head = '', lane: HarnessRequest['lane'] = 'delivery', admittedAssignees?: string[]): HarnessRequest {
+export function enqueueRequest(store: Store, action: string, key = '', head = '', lane: HarnessRequest['lane'] = 'delivery', admittedAssignees?: string[], expectedBoardId?: string): HarnessRequest {
     if (!actions.has(action))
         throw new Error('Unknown harness operation');
     if (deterministicActions.has(action))
@@ -60,7 +61,14 @@ export function enqueueRequest(store: Store, action: string, key = '', head = ''
     const requests = store.state.coordination!.requests ??= [];
     const job = action === 'reconcile-base-update' && /^[a-f0-9]{40}$/.test(head)
         ? store.state.coordination?.jobs?.find(candidate => candidate.key === key && candidate.head === head && candidate.status !== 'cancelled') : undefined;
-    const board = job?.boardUpdates?.some(update => update.status !== 'verified') ? boardPreflightCandidate(store, job) : undefined;
+    const episode = job && blockedBoardId(job);
+    if (episode) {
+        const saved = requests.find(r => r.boardPreflightId === episode && r.action === action && r.key === key && r.head === head);
+        if (saved) return saved;
+        if (!expectedBoardId || expectedBoardId !== episode) throw new Error('Morgan must bind the exact stopped-board episode');
+    }
+    const board = job && (episode || job.boardUpdates?.some(update => update.status !== 'verified')) ? boardPreflightCandidate(store, job) : undefined;
+    if (expectedBoardId && board?.id !== expectedBoardId) throw new Error('The original board-preflight admission changed');
     const pendingCleanup = store.state.coordination?.jobs?.some(job => job.key === key && job.closeoutRecovery?.status === 'cleanup-pending');
     const completedDiagnosis = action === 'reconcile-review' && !!head && store.state.coordination?.jobs?.some(job => job.key === key && job.diagnosisReadback?.original === head && job.diagnosisReadback.verdict === 'confirmed');
     const completedIsDuplicate = completedDiagnosis || action === 'reconcile-base-update' && stoppedBaseUpdateResolved(store, { key, head }) || action === 'reconcile-implementation' && !!head && !!store.state.coordination?.jobs?.some(job=>job.key===key&&job.savedPrerequisiteHandoff?.originalWorkId===head) || action === 'reconcile-activation' || action === 'reconcile-validation' || !!head && (['reconcile-preparation','reconcile-scope-repair'].includes(action) || action === 'reconcile-closeout' && !pendingCleanup);
@@ -72,12 +80,17 @@ export function enqueueRequest(store: Store, action: string, key = '', head = ''
         ...(board ? { boardPreflightId: board.id } : {}),
         ...(action === 'reconcile-native-refresh' && admittedAssignees ? { admittedAssignees: [...admittedAssignees] } : {}), requestedAt: store.clock.now().toISOString(), status: 'queued', detail: 'Waiting for scheduler ownership.' };
     // One transaction: the request, its admission row and the event commit together (emit already opened one).
-    store.transaction(() => {
+    return store.transaction(() => {
+        if (episode) {
+            const admitted = requests.find(r => r.boardPreflightId === episode);
+            if (admitted) return admitted;
+            if (!job || boardPreflightCandidate(store, job)?.id !== expectedBoardId) throw new Error('The stopped-board episode changed before admission');
+        }
         requests.push(request);
         recordAdmission(store.db, 'request', request.id, request.requestedAt);
         store.emit('operation-queued', `${action} queued for the harness.`, undefined, key);
+        return request;
     });
-    return request;
 }
 /** A deliberately supplied historical proof belongs to this new exact-original read intent only. */
 export function enqueueCloseoutReconciliation(store:Store,key:string,head:string,input?:unknown){
@@ -111,7 +124,10 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
         switch (request.action) {
             case 'retire-provider-dashboard': await retireDashboard(delivery, coordinator, request); break;
             case 'retire-incomplete-history': retireIncompleteHistory(store, request); break;
-            case 'reconcile-stopped-card': await runStoppedCardRequest(delivery, request); break;
+            case 'reconcile-stopped-card': await runStoppedCardRequest(delivery, request, async () => {
+                await coordinator.sessionBridge?.refresh();
+                return coordinator.sessionBridge?.forProject(store, request.key, request.id);
+            }, () => coordinator.sessionBridge?.forProject(store, request.key, request.id)); break;
             case 'reconcile-pr-metadata': await reconcilePRMetadata(delivery, request); break;
             case 'reconcile-activation': await reconcileActivation(delivery,request.key,request.head); break;
             case 'correct-recovery-time': correctRecoveryClassification(store, request); break;
@@ -238,7 +254,11 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
                     if (!owner) throw new Error('Base-update ownership inventory is unavailable');
                     return owner;
                 };
-                if (request.boardPreflightId) await reconcileBoardPreflight(delivery, request, ownership);
+                const original = delivery.jobs.find(job => job.key === request.key && job.status !== 'cancelled');
+                if (original && blockedBoardId(original) && request.boardPreflightId !== blockedBoardId(original))
+                    throw new Error('The original board recovery cannot authorize this later stop');
+                if (request.boardPreflightId) await reconcileBoardPreflight(delivery, request, ownership,
+                    () => coordinator.sessionBridge?.forProject(store, request.key, request.id));
                 else if (!await adoptAttributedWriter(delivery,request,ownership) && !await reconcileBoardPreflight(delivery,request,ownership) &&
                     !await reconcileStoppedBaseUpdate(delivery, request)) await delivery.reconcileBaseUpdate(request.key);
                 break;

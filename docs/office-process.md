@@ -1237,6 +1237,46 @@ the exact source and target commits, then checks the target again at acceptance.
 A later edit, changed head or uncertain writer stops the same job with the
 reason. Read-back spends no source-repair attempt.
 
+If that recovered update stops on an ownership conflict before its writer starts,
+Morgan can admit one continuation of the original job. The completed board
+request and its scheduler claim must precede the delivery claim containing the
+ownership refusal. That delivery claim must also cover the sibling move from
+dispatch through verification. The stopped issue must match the Office's dispatched and
+verified Block Effect. The PR card must independently match the sibling move
+from the original request, including its mutation reply and full Status revision.
+
+Morgan checks the open conflicting PR, clean checkout, unchanged target and
+source, clear ownership, holds, competing work and outstanding writes. The issue
+timeline must show the original move followed only by the Office Block. The
+existing stopped-card claim owns the return to In progress. Before admitting
+the writer, the delivery claim proves the return Effect, both live revisions
+and all three ordered issue events. The Block and return actors must each match
+the writer of the corresponding Effect, with the historical operator used for
+older Effects. Another move, including a move away and
+back within one second, leaves the decision with Morgan.
+
+A refusal before writer admission restores the original stop and its
+`ticket-job:<job ID>` outbox item. Startup and pre-selection checks also
+preserve that decision if a restart, hold or competing claim interrupts the
+handoff. The ordinary unfenced pump checks for competition before selecting the
+next claim. Startup checks the queued job before retiring competing claims.
+It retires the completed admission's own claim normally. The persisted admission
+claim ID must still identify its original claim row at each fresh handoff.
+Unrelated accounting work can overlap the handoff. The completed request and
+the job must identify the same stopped-card episode at both the fresh return
+and writer admission. If the job loses its proof, Morgan's poll reads the
+episode and refusal from the completed request and honors any repair wait.
+If the return cannot restore the original stop from its evidence,
+the request records its refusal on the job while it still owns the handoff.
+A spent return can read back its existing Effect while another owner is present.
+Releasing the local card after read-back requires clear ownership and the recorded
+claim ID bound to the original admission. The original refusal stays with Morgan.
+A fresh return waits for the first complete session inventory after startup.
+If the service stops during a dispatched return, Morgan retains the
+decision while the existing Effect is read back. The episode stays spent.
+Once the writer is admitted, its original claim, result checks, review and
+publication controls govern the same candidate.
+
 A hands-off readiness review that blocks on the pull request's title or body (the reserved
 `pr-metadata` finding, no resolution) is read once (`server/delivery/publication/metadata-admission.ts`).
 The harness can take over when the reserved finding alone fails the content check. When other findings
