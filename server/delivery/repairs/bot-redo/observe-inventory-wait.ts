@@ -6,7 +6,7 @@ import { targetTip } from '../../closeout/wiki-containment';
 import { adoptionFor, redoFor } from './ledger';
 import { executorActive, requeue } from './reconcile';
 import { confirmedInventoryRun, inventoryEffect, matchesInventoryWait } from './wiki-inventory-binding';
-import { interruptedInventoryClaim, inventoryEffectSnapshot } from './interrupted-inventory-claim';
+import { recoverableInventoryClaim, inventoryEffectSnapshot } from './interrupted-inventory-claim';
 
 /** Snapshot before verifyPR so an unavailable or displaced read cannot turn this wait into a stopped-card episode. */
 export function observeInventoryWait(delivery: GitHubDelivery, job: TicketJob) {
@@ -27,14 +27,15 @@ export function observeInventoryWait(delivery: GitHubDelivery, job: TicketJob) {
         if (!await confirmedInventoryRun(delivery, job, record, redo)) return true;
         const tip = await targetTip(store, delivery.execute);
         if (!current() || !harnessMayMerge(store) || executorActive(delivery, job.pr)) return true;
-        if (status === 'interrupted') {
-            if (base !== tip && assessDeliveryEligibility(store, job).eligible && interruptedInventoryClaim(store, job, wait)) store.transaction(() => {
+        const recover = (status === 'interrupted' || status === 'blocked') && recoverableInventoryClaim(store, job, wait);
+        if (base !== tip) {
+            if (recover && assessDeliveryEligibility(store, job).eligible) store.transaction(() => {
                 delete wait.admitted;
                 job.status = 'watching';
                 job.detail = `Wiki PR #${wait.pr} is still waiting for its inventory base ${base} to match target ${tip}.`;
                 delete job.stop;
             });
-        } else if (status === 'watching' && !admission && base === tip) {
+        } else if (status === 'watching' && !admission || status === 'blocked' && recover) {
             const effects = inventoryEffectSnapshot(store, job);
             if (effects) store.transaction(() => {
                 const detail = `Wiki PR #${wait.pr} inventory now matches target ${tip}; checking full containment.`;

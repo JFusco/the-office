@@ -466,7 +466,7 @@ export interface WikiInventoryWait {
     job: string; adoption: string; pr: number; head: string; effect: string; run: number; attempt: number;
     base: string; target: string;
     /** Equal base and target seen by the observer. The resumed merge claim binds itself before reading the proof. */
-    admitted?: { aligned: string; effects: string; claim?: string };
+    admitted?: { aligned: string; effects: string; claim?: string; hold?: string };
 }
 /**
  * One conflicted head of an adopted bot PR and the bot's own redo for it (`server/delivery/repairs/bot-redo/`). Kept on

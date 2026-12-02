@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from 'vitest';
+import { HOLDS } from '../../../../server/office/config';
 import { cleanupFakes } from '../support/fake-github';
 import { TIP, wikiInventoryFixture } from '../support/wiki-inventory';
 
@@ -23,15 +24,18 @@ test.each(['target', 'attempt'])('a changed %s after admission cannot close the 
 test.each(['success', 'failure'])('a displaced claimed read (%s) preserves the new job disposition', async mode => {
     const f = await wikiInventoryFixture(); await f.mismatch(); f.pr.base.sha = TIP; await f.observe();
     const writes = f.state.mutations.length;
+    const updatedAt = '2026-11-26T08:17:00.000Z', stop = { kind: 'hold' as const, at: updatedAt };
     f.state.fail = (_p, args) => {
         if (args[1]?.includes('/git/trees/')) {
-            f.job.status = 'cancelled'; f.job.detail = 'Retired by its new owner';
+            Object.assign(f.job, { status: 'cancelled', detail: 'Retired by its new owner', updatedAt, stop });
             return mode === 'failure' ? 'Provider unavailable' : false;
         }
         return false;
     };
     await f.pump();
-    expect(f.job).toMatchObject({ status: 'cancelled', detail: 'Retired by its new owner' });
+    expect(f.job).toMatchObject({ status: 'cancelled', detail: 'Retired by its new owner', updatedAt, stop });
+    expect(f.redo().sameHead?.proof).toBeUndefined();
+    expect(f.job.supersededWikiClose).toBeUndefined();
     expect(f.state.mutations).toHaveLength(writes);
 });
 
@@ -104,4 +108,55 @@ test('a settled Effect change invalidates only the unused admission', async () =
     await f.pump();
     expect(f.claims()).toHaveLength(claims + 1);
     expect(f.job.status).toBe('cancelled');
+});
+
+test.each(['aligned', 'divergent', 'changed ledger', 'different stop'])('a hold during a resumed proof (%s)', async mode => {
+    const f = await wikiInventoryFixture(); await f.mismatch();
+    f.pr.base.sha = TIP; await f.observe();
+    const key = f.job.key, previous = HOLDS[key], writes = f.state.mutations.length, count = f.claims().length;
+    f.state.fail = (_p, args) => {
+        if (args[1]?.includes('/git/trees/')) HOLDS[key] = 'Fixture hold during inventory proof';
+        return false;
+    };
+    try {
+        await f.pump();
+        expect(f.job).toMatchObject({ status: 'blocked', stop: { kind: 'hold' } });
+        expect(f.wait()?.admitted).toMatchObject({ claim: f.claims().at(-1), hold: f.job.detail });
+        await f.observe(); await f.pump();
+        expect(f.job.status).toBe('blocked');
+        expect(f.claims()).toHaveLength(count + 1);
+        expect(f.state.mutations).toHaveLength(writes);
+
+        delete HOLDS[key]; f.state.fail = () => false;
+        if (mode === 'divergent') f.pr.base.sha = 'b'.repeat(40);
+        if (mode === 'changed ledger') {
+            const effect = f.store.getEffect(f.redo().effectId!)!;
+            f.store.putEffect({ ...effect, id: 'intervening-settled-write', status: 'verified' });
+        }
+        if (mode === 'different stop') f.job.detail = 'Held by another owner';
+        await Promise.all([f.observe(), f.observe()]);
+        if (mode === 'changed ledger' || mode === 'different stop') {
+            expect(f.job.status).toBe('blocked');
+            expect(f.claims()).toHaveLength(count + 1);
+            expect(f.state.mutations).toHaveLength(writes);
+            return;
+        }
+        if (mode === 'divergent') {
+            expect(f.job.status).toBe('watching');
+            expect(f.wait()?.admitted).toBeUndefined();
+            await f.observe(); await f.pump();
+            expect(f.claims()).toHaveLength(count + 1);
+            f.pr.base.sha = TIP;
+            await f.observe();
+        }
+        expect(f.job.status).toBe('queued');
+        expect(f.state.mutations).toHaveLength(writes);
+        await f.pump();
+        expect(f.claims()).toHaveLength(count + 2);
+        expect(f.job.status).toBe('cancelled');
+        expect(f.pr.state).toBe('closed');
+    } finally {
+        if (previous === undefined) delete HOLDS[key];
+        else HOLDS[key] = previous;
+    }
 });

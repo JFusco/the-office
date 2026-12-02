@@ -423,7 +423,9 @@ export async function continueSupersededWikiPR(delivery: GitHubDelivery, job: Ti
         try { if (!await firstCheck(delivery, job, found.record, found.redo, check)) return true; }
         catch (error) {
             check.assertCurrent();
-            if (!delivery.store.state.paused && (error instanceof RetryableInventoryRefusal || classifyStop(error) === 'transient'))
+            const kind = classifyStop(error, delivery.store.state.paused);
+            if (kind === 'hold') check.recordHold(String(error));
+            else if (!delivery.store.state.paused && (error instanceof RetryableInventoryRefusal || kind === 'transient'))
                 check.releaseForRetry();
             throw error;
         }

@@ -11,11 +11,13 @@ export function inventoryEffectSnapshot(store: Store, job: TicketJob): string | 
     return createHash('sha256').update(JSON.stringify(rows.map(row => row.body))).digest('hex');
 }
 
-export function interruptedInventoryClaim(store: Store, job: TicketJob, wait: WikiInventoryWait) {
+/** An interrupted proof can return to watching. A proof stopped by a hold must have completed its own claim. */
+export function recoverableInventoryClaim(store: Store, job: TicketJob, wait: WikiInventoryWait) {
     const admitted = wait.admitted;
-    if (job.status !== 'interrupted' || !admitted?.claim || !/^[a-f0-9]{40}$/.test(admitted.aligned) ||
+    const held = job.status === 'blocked' && job.stop?.kind === 'hold' && !!admitted?.hold && admitted.hold === job.detail;
+    if (!(held || job.status === 'interrupted') || !admitted?.claim || !/^[a-f0-9]{40}$/.test(admitted.aligned) ||
         admitted.effects !== inventoryEffectSnapshot(store, job)) return false;
     const row = store.db.prepare('SELECT body FROM work_claims WHERE work_key=? ORDER BY rowid DESC LIMIT 1').get(subject(store, job)) as { body: string } | undefined;
     const claim: WorkClaim | undefined = row && JSON.parse(row.body);
-    return claim?.id === admitted.claim && claim.stage === 'merge' && claim.status === 'interrupted';
+    return claim?.id === admitted.claim && claim.stage === 'merge' && claim.status === (held ? 'completed' : 'interrupted');
 }

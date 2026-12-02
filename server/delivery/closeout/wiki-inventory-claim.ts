@@ -1,4 +1,5 @@
 import type { BotRedo, DependabotAdoption, TicketJob } from '../../../src/shared';
+import { holdReason } from '../../office/project-holds';
 import { currentAssignment } from '../../workers/assignment-context';
 import { assertDeliveryMayMutate } from '../harness/guards';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
@@ -39,6 +40,11 @@ export function wikiInventoryClaim(delivery: GitHubDelivery, job: TicketJob, rec
     if (admitted) store.transaction(() => { admitted.claim = claim!.id; });
     return {
         assertCurrent,
+        recordHold(detail: string) {
+            const reason = holdReason(store.project, job.key);
+            if (admitted && admitted.claim === claim!.id && reason && detail === `Error: ${job.key} is held: ${reason}`)
+                store.transaction(() => { admitted.hold = detail; });
+        },
         releaseForRetry() {
             if (wait && admitted?.claim === claim!.id) store.transaction(() => { delete sameHead.inventoryWait; });
         },
