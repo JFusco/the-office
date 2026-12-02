@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { vi } from 'vitest';
+import { afterEach, vi } from 'vitest';
 import { stoppedWriter } from '../attributed-writer/fixture';
 import { reads, refs, type Fixture } from '../superseded-base/fixture';
 import { GitHubDelivery } from '../../../../../server/delivery/pipeline/github-delivery';
@@ -9,10 +9,15 @@ import { admitFreshTarget } from '../../../../../server/delivery/recovery/fresh-
 import * as release from '../../../../../server/office/release-identity';
 import { digest,sha } from '../../../../../server/store/readback-evidence';
 import type { Execute } from '../../../../../server/delivery/publication/original-git';
+import { Store } from '../../../../../server/store/store';
+import { Engine } from '../../../../../server/scheduling/engine';
 import { Agents } from '../../../../../server/workers/agents';
 import { nativeResult } from '../../../workers/bound-writer/fixtures';
 import { freshStageResult } from '../stale-draft/test-result';
 import { claimedDelivery } from '../../../../fixtures/delivery-claim';
+
+const checkpoints: Store[] = [];
+afterEach(() => { for (const store of checkpoints.splice(0)) store.close(); });
 
 export async function freshFixture(independent=false){
     const f=await stoppedWriter();
@@ -43,12 +48,15 @@ export async function freshFixture(independent=false){
     f.store.project.checks=[{name:'tests',command:['pnpm','test']}];
     const live={head:input.retained,source:input.published,target:input.target,card:'block',revision:input.stopAt,owner:'JFusco',
         checks:commands,model:0,push:0,moves:0,omitLast:false,readback:true,prReadsBehind:0,reviewHead:integrated,
-        finished:()=>{},before:(()=>{}) as (program:string,args:string[])=>void};
+        checkPoll: undefined as 'passed' | 'text' | 'different session' | 'nonzero' | 'still running' | 'input' | undefined,
+        mutationId: (id: string) => id,
+        finished:()=>{},before:(()=>{}) as (...args: Parameters<Execute>)=>void};
     const repo=f.store.project.repository,job=f.job;
     const url='https://github.com/'+repo;
     const node=()=>({id:'card',fieldValues:{nodes:[{field:{id:'status'},id:'field-value',updatedAt:live.revision,optionId:live.card}],pageInfo:{hasNextPage:false}}});
     const execute:Execute=async(p,args,opts)=>{
-        live.before(p,args);
+        if (p === 'git' && args[0] === 'push') live.push++;
+        live.before(p,args,opts);
         if (opts?.signal && opts.onOutput && (p==='gh' || opts.env?.GIT_OPTIONAL_LOCKS==='0')){
             return (await reader.execute(p,args,opts)).replaceAll(refs.checked,input.checkedTarget);
         }
@@ -67,7 +75,7 @@ export async function freshFixture(independent=false){
             if(args[0]==='show')return args.includes(input.retained)?input.published+' '+input.checkedTarget:input.retained+' '+input.target;
             if(['cat-file','merge-base','log'].includes(args[0])) return '';
             if(args[0]==='push' && args[2]==='--force-with-lease=refs/heads/'+job.branch+':'+live.source) {
-                live.push++;live.source=integrated;
+                live.source=integrated;
                 return ' \t'+integrated+':refs/heads/'+job.branch+'\t'+input.published.slice(0,7)+'..'+integrated.slice(0,7);
             }
         }
@@ -82,7 +90,7 @@ export async function freshFixture(independent=false){
                 const {query,variables}=JSON.parse(opts!.input!);
                 if(query.startsWith('mutation')) {
                     live.moves++;live.card=variables.option;live.revision=new Date(Date.parse(live.revision)+1000).toISOString();
-                    return JSON.stringify({data:{updateProjectV2ItemFieldValue:{clientMutationId:variables.mutation,projectV2Item:node()}}});
+                    return JSON.stringify({data:{updateProjectV2ItemFieldValue:{clientMutationId:live.mutationId(variables.mutation),projectV2Item:node()}}});
                 }
                 if(query.includes('fields(first'))return JSON.stringify({data:{user:{projectV2:{id:'project',fields:{nodes:[
                     {id:'status',name:'Status',options:f.state.lanes}],pageInfo:{hasNextPage:false}}}}}});
@@ -113,8 +121,24 @@ export async function freshFixture(independent=false){
                     const file=resolve(args[args.indexOf('--add-dir')+1],'check-'+i+'.log'),bytes='passed: '+command;
                     writeFileSync(file,bytes);
                     const cmd="git rev-parse HEAD && "+command+" > '"+file+"' 2>&1 && shasum -a 256 < '"+file+"' && git rev-parse HEAD";
-                    transcript.push({type:'response_item',payload:{type:'function_call',name:'exec_command',call_id:'c'+i,arguments:JSON.stringify({cmd,workdir:job.worktree})}},
-                        {type:'response_item',payload:{type:'function_call_output',call_id:'c'+i,output:JSON.stringify({exit_code:0,output:integrated+'\n'+sha(bytes)+'  -\n'+integrated})}});
+                    const native = (name: string, id: string, input: object, output: string | object) => {
+                        transcript.push({type:'response_item',payload:{type:'function_call',name,call_id:id,arguments:JSON.stringify(input)}},
+                            {type:'response_item',payload:{type:'function_call_output',call_id:id,output:typeof output === 'string' ? output : JSON.stringify(output)}});
+                    };
+                    const exactOutput = integrated + '\n' + sha(bytes) + '  -\n' + integrated;
+                    const commandInput = { cmd, workdir: job.worktree };
+                    if (!live.checkPoll || i !== 0) {
+                        native('exec_command', 'c'+i, commandInput, { exit_code: 0, output: exactOutput });
+                    } else {
+                        const first = integrated + '\n', rest = exactOutput.slice(first.length), session = 314;
+                        const fault = live.checkPoll;
+                        native('exec_command', 'c'+i, commandInput, fault === 'text'
+                            ? 'Wall time: 1.0 seconds\nProcess running with session ID 314\nOutput:\n' + first
+                            : { session_id: session, output: first });
+                        native('write_stdin', 'poll'+i, { session_id: fault === 'different session' ? 159 : session, chars: fault === 'input' ? 'x' : '' },
+                            fault === 'text' ? 'Process exited with code 0\nFinal output:\n' + rest :
+                            fault === 'still running' ? { session_id: session, output: rest } : { exit_code: fault === 'nonzero' ? 1 : 0, output: rest });
+                    }
                     return {...result.evidence[0],id:'check-'+i,path:file,summary:command};
                 });
                 const text=nativeResult({...result,...(schema.properties.knowledgeCitations?{knowledgeCitations:[]}: {})},opts);
@@ -129,9 +153,20 @@ export async function freshFixture(independent=false){
         vi.spyOn(engine.agents,'run').mockImplementation(async (...args)=>{const result=await runtime.run(...args);live.finished();return result;});
     }
     attach();
-    const reopen=()=>{
-        const opened=f.reopen();store=opened.store;engine=opened.engine;current=opened.delivery.jobs.find(j=>j.id===job.id)!;
-        delivery=new GitHubDelivery(store,engine,execute,bridge); attach();
+    const reopen = (checkpoint?: string) => {
+        if (checkpoint) {
+            store = new Store(checkpoint, store.project, store.dataRoot);
+            checkpoints.push(store);
+            store.recover();
+            engine = new Engine(store);
+        } else {
+            const opened = f.reopen();
+            store = opened.store;
+            engine = opened.engine;
+        }
+        current = store.state.coordination!.jobs!.find(j => j.id === job.id)!;
+        delivery = new GitHubDelivery(store, engine, execute, bridge);
+        attach();
     };
     const run=()=>claimedDelivery(store,current,()=>delivery.step(current),false);
     const admit=(identity:()=>release.ReleaseIdentity=()=>serving)=>admitFreshTarget(store,current.key,input,execute,identity,bridge);

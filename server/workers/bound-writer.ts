@@ -4,7 +4,7 @@ import type { QuotaRoute } from './quota/routes';
 import { isDeepStrictEqual } from 'node:util';
 import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
-import type { Role } from '../../src/shared';
+import type { Role, TicketJob } from '../../src/shared';
 import { requireDeliveryAuthority } from '../delivery/harness/delivery-authority';
 import { verifyRepairCandidate } from '../delivery/repairs/delivery-repairs';
 import { checkRefreshClaim } from '../delivery/recovery/stale-draft/claim';
@@ -25,16 +25,25 @@ export interface BoundWriter {
     episode: string | null; target?: string; outputs: string; outputIdentity: string;
 }
 
+export function requireFreshTargetWriterRoute(store: Store, job: Pick<TicketJob, 'id' | 'key' | 'pr'>, published: string) {
+    const route = LOCAL_BINDINGS.delivery?.writerRoutes?.find(r => r.job === job.id || r.project === store.project.id && r.ticket === job.key);
+    if (!permittedWriterRoute(route) || route.project !== store.project.id || route.repository !== store.project.repository ||
+        route.ticket !== job.key || route.job !== job.id || route.stage !== 'update-base' || route.pr !== job.pr || route.acceptedHead !== published)
+        throw new Error('The fresh target requires its configured original writer route');
+    return route;
+}
+
 /** Caller-supplied labels can trigger a refusal. Only the current persisted scheduler claim grants the binding. */
 export function boundWriter(store: Store, role: Role, opts: Options, profile: string, workerId: string, opening: boolean, quota?: QuotaObservation): BoundWriter | undefined {
     const assignment = currentAssignment(), claim = assignment?.claim;
-    const original = LOCAL_BINDINGS.delivery?.writerRoutes?.find(r => r.job === claim?.work.id ||
-        r.job === opts.requestId || r.project === store.project.id && r.ticket === opts.ticket);
-    const fresh = store.state.coordination?.jobs?.find(j => j.id === opts.requestId)?.freshTarget;
+    const freshJob = store.state.coordination?.jobs?.find(j => j.id === opts.requestId);
+    const fresh = freshJob?.freshTarget;
     const freshWriter = fresh?.phase === 'writer' && role === 'developer' && opts.stage === 'github-update-base';
-    if (freshWriter && (!original || !permittedWriterRoute(original) || original.acceptedHead !== fresh.input.published ||
-        fresh.writerClaim !== claim?.id || fresh.currentClaim !== claim?.id))
-        throw new Error('The fresh target requires its configured original writer route and new claim');
+    if (freshWriter && (!claim || fresh.writerClaim !== claim.id || fresh.currentClaim !== claim.id))
+        throw new Error('The fresh target writer requires its own new claim');
+    const original = freshWriter ? requireFreshTargetWriterRoute(store, freshJob!, fresh.input.published) :
+        LOCAL_BINDINGS.delivery?.writerRoutes?.find(r => r.job === claim?.work.id ||
+            r.job === opts.requestId || r.project === store.project.id && r.ticket === opts.ticket);
     const route = original ?? (quota && quotaRoute(store,claim?.work.id,quota));
     if (!route) return;
     if (role !== 'developer' && claim?.stage !== route.stage && opts.stage !== 'github-' + route.stage) return;

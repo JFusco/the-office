@@ -1,5 +1,6 @@
 import { basename } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { requireFreshTargetWriterRoute } from '../../../workers/bound-writer';
 import { WriterAttribution } from '../../../telemetry/writer-attribution';
 import { assertContinuationWorker, continuationWorkerProof } from '../implementation/continuation-evidence';
 import { z } from 'zod';
@@ -60,6 +61,7 @@ export async function admitFreshTarget(store: Store, key: string, value: unknown
             localAuthority(store, job);
             clearSessions(store, job, bridge);
             const serving = release();
+            requireFreshTargetWriterRoute(store, job, input.published);
             if (serving.status !== 'verified' || serving.commit !== input.release || job.stop?.at !== input.stopAt ||
                 digest([job.stop, job.detail]) !== input.stopSha256 || conflictRefreshesUsed(job) >= MAX_BASE_UPDATES)
                 throw new Error('Original stop, release or ordinary budget changed');

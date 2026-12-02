@@ -19,10 +19,15 @@ import { assertDraftLane, draftLaneReceipt } from '../unsent-draft/facts';
 import { clearSessions, freshRequirements, localAuthority, originalEvidence, requiredChecks } from './guards';
 import { originalPush } from './push';
 import { freshSubject } from './eligibility';
+import { claimedFreshTarget } from './stage';
 
 export function checkFreshTarget(delivery: GitHubDelivery, job: TicketJob, allowedEffect?: string) {
     const { store } = delivery, episode = job.freshTarget!, { input } = episode;
-    if (currentAssignment()?.claim.work.kind === 'delivery') requireDeliveryAuthority(store, job);
+    const claim = currentAssignment()?.claim;
+    if (claim?.work.kind === 'delivery') {
+        requireDeliveryAuthority(store, job);
+        if (!claimedFreshTarget(job, claim.id)) throw new Error('The claimed fresh target disposition changed');
+    }
     localAuthority(store, job, allowedEffect);
     clearSessions(store, job, delivery.sessionBridge);
     const live = releaseIdentity({ root: ROOT, dataRoot: DATA, loadedHash: episode.loadedHash });
@@ -100,7 +105,7 @@ export async function verifyFreshTarget(delivery: GitHubDelivery, job: TicketJob
         throw new Error('The new integration must have the exact retained and fresh target parents');
     await git(['cat-file', '-e', input.target + '^{commit}']);
     const refs = await remoteRefs(execute, job, store.project.target);
-    if (refs.target !== input.target || !allowed.includes(refs.candidate)) throw new Error('Live source or target moved');
+    if (refs.target !== input.target || refs.candidate !== (publication === 'original' ? input.published : episode.integrated)) throw new Error('Live source or target moved');
     if (!episode.verifiedPush) {
         if (draftLaneReceipt(store, job, false).revision !== episode.revision) throw new Error('Original Block receipt changed');
         await assertDraftLane(store, job, execute, false);

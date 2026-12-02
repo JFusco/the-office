@@ -9,9 +9,13 @@ import { freshTargetRunnable } from '../../../../../server/delivery/recovery/fre
 import { resumingDraft } from '../../../../../server/delivery/recovery/unsent-draft/resume';
 import { scheduledWork } from '../../../../../server/scheduling/scheduled-work';
 import { scheduleStoppedCards } from '../../../../../server/delivery/stopped-card/schedule';
-import { withAssignment } from '../../../../../server/workers/assignment-context';
+import { currentAssignment, withAssignment } from '../../../../../server/workers/assignment-context';
 import { runStoppedCardRequest } from '../../../../../server/delivery/stopped-card/reconcile';
-import type { EffectIntent,TicketJob } from '../../../../../src/shared';
+import { readFileSync } from 'node:fs';
+import { pushBinding } from '../../../../../server/delivery/recovery/fresh-target/push';
+import { runFreshTargetStage } from '../../../../../server/delivery/recovery/fresh-target/run';
+import { freshReviewMoveId } from '../../../../../server/delivery/publication/draft-stage';
+import type { TicketJob } from '../../../../../src/shared';
 import { stoppedWriterRun } from '../../../../../server/delivery/attempts/restart-writer';
 
 vi.mock(import('../../../../../server/delivery/recovery/attributed-writer/original'),async load=>{
@@ -58,6 +62,7 @@ async function cardRequest(f:Fixture) {
     const claim=f.store.claimWork({projectId:f.store.project.id,kind:'reconciliation',id:request.id},'fixture',request.action,'delivery')!;
     request.status='working';
     try {await withAssignment(claim,'delivery',()=>runStoppedCardRequest(f.delivery,request)); request.status='completed';}
+    catch (error) { request.status = 'blocked'; throw error; }
     finally {f.store.finishClaim(claim.id,'completed');f.store.save();}
 }
 
@@ -99,28 +104,138 @@ test.each(['route','check','review head','card drift'])('holds %s after one ordi
     expect(stoppedWriterRun(f.store,f.job)).toBeUndefined();
 });
 
-test.each(['unchanged','owner','writer'])('reopens the original prepared Effect for first dispatch with %s authority',async drift=>{
-    const f=await freshFixture();await reviewed(f);
-    const id='harness:'+f.job.id+':push:'+f.job.head;
-    let prepared:EffectIntent|undefined,checkpoint:TicketJob|undefined;
-    f.live.before=()=>{
-        const effect=f.store.getEffect(id);
-        if(!prepared && effect?.status==='prepared'){
-            prepared=structuredClone(effect); checkpoint=structuredClone(f.job); throw new Error('snapshot before first dispatch');
+function pushIntents(f: Fixture) {
+    return f.store.db.prepare(`SELECT id FROM effects WHERE json_extract(body,'$.operation')='git-push'
+        AND json_extract(body,'$.target')=? AND json_extract(body,'$.payload.head')=?`)
+        .all(f.store.project.repository + ':' + f.job.branch, f.integrated);
+}
+
+test.each(['before admission', 'during admission'])('refuses a withdrawn writer route %s without reserving an ordinary refresh', async when => {
+    const f = await freshFixture();
+    if (when === 'before admission') delete LOCAL_BINDINGS.delivery;
+    let releaseReads = 0;
+    await expect(f.admit(() => {
+        if (++releaseReads === 2) delete LOCAL_BINDINGS.delivery;
+        return f.serving;
+    })).rejects.toThrow(/configured original writer route/);
+    expect(releaseReads).toBe(when === 'before admission' ? 1 : 2);
+    f.reopen();
+    expect(f.job.freshTargetHold?.reasons.join(' ')).toMatch(/configured original writer route/);
+    expect(f.job.freshTarget).toBeUndefined();
+    expect(conflictRefreshesUsed(f.job)).toBe(0);
+    expect(f.live.model).toBe(0);
+    expect(f.live.push).toBe(0);
+});
+
+test.each(['passed', 'text', 'different session', 'nonzero', 'still running', 'input'] as const)(
+    'checks accept only an exact successful empty-input session poll (%s)', async variant => {
+        const f = await freshFixture();
+        f.live.checkPoll = variant;
+        await f.admit();
+        await f.run();
+        const passing = variant === 'passed' || variant === 'text';
+        const episode = f.job.freshTarget!;
+        expect(episode.phase, episode.failure?.reason).toBe(passing ? 'review' : 'held');
+        if (passing) expect(episode.writer?.native).toBeTruthy();
+        else {
+            expect(episode.failure?.reason).toMatch(/Missing native exact-head command execution/);
+            expect(episode.writer).toBeUndefined();
+        }
+        expect(f.live.model).toBe(1);
+        expect(f.live.push).toBe(0);
+    },
+);
+
+test.each(['cancelled writer', 'superseded review'] as const)('preserves the newer disposition for a %s', async displaced => {
+    const f = await freshFixture();
+    await f.admit();
+    if (displaced === 'superseded review') await f.run();
+    const disposition = {
+        status: displaced === 'cancelled writer' ? 'cancelled' : 'interrupted',
+        stage: 'prepare-pr', detail: 'New operator disposition',
+        stop: { kind: 'unclassified', at: '2099-01-01T00:00:00Z' },
+    } as const;
+    let worker: string | undefined, successor: string | undefined;
+    f.live.finished = () => {
+        const claim = currentAssignment()!.claim;
+        worker = f.store.state.workLog!.find(work => work.claimId === claim.id)?.id;
+        f.store.transaction(() => {
+            Object.assign(f.job, disposition);
+            if (displaced === 'superseded review') {
+                f.store.finishClaim(claim.id, 'interrupted');
+                successor = f.store.claimWork(claim.work, 'successor fixture', disposition.stage, 'delivery')!.id;
+                f.job.freshTarget!.currentClaim = successor;
+            }
+        });
+    };
+    await f.run();
+    f.reopen();
+    expect(f.job).toMatchObject(disposition);
+    if (displaced === 'superseded review') {
+        expect(successor).toBeDefined();
+        expect(f.job.freshTarget?.currentClaim).toBe(successor);
+        expect(f.store.activeClaims().some(claim => claim.id === successor)).toBe(true);
+    } else expect(f.job.freshTarget?.writer).toBeUndefined();
+    expect(worker).toBeDefined();
+    expect(f.store.state.workLog?.find(work => work.id === worker)).toMatchObject({ status: 'completed', executionStatus: 'completed' });
+    const result = JSON.parse(readFileSync(resolve(f.store.dataRoot, 'sessions', worker!, 'result.json'), 'utf8'));
+    expect(result.result.commit).toBe(f.integrated);
+    expect(f.live.push).toBe(0);
+    expect(f.live.moves).toBe(0);
+});
+
+test.each(['unchanged', 'owner', 'writer'])('reopens the original prepared Effect for first dispatch with %s authority', async drift => {
+    const f = await freshFixture();
+    await reviewed(f);
+    const id = 'harness:' + f.job.id + ':push:' + f.job.head;
+    const checkpoint = resolve(f.f.root, 'before-first-push.sqlite');
+    let captured = false;
+    f.live.before = () => {
+        if (!captured && f.store.getEffect(id)?.status === 'prepared') {
+            f.store.db.prepare('VACUUM INTO ?').run(checkpoint);
+            captured = true;
+            throw new Error('interrupted before first dispatch');
         }
     };
-    await f.run(); expect(prepared?.id).toBe(id);expect(f.live.push).toBe(0);
-    const jobs=f.store.state.coordination!.jobs!;
-    jobs[jobs.findIndex(j=>j.id===f.job.id)]=checkpoint!;
-    if(drift==='writer')prepared!.writer={...prepared!.writer,actor:'changed writer'} as never;
-    f.store.putEffect(prepared!);f.store.save();f.reopen();
-    f.live.before=()=>{};
-    if(drift==='owner')f.live.owner='Other';
-    await f.run();await f.run();
-    const records=f.store.db.prepare('SELECT id,status FROM effects WHERE instr(id,?)=1').all(id);
-    expect(records).toHaveLength(1);expect(records[0].id).toBe(id);
-    expect(f.live.push).toBe(drift==='unchanged'?1:0);
-    expect(f.job.freshTarget?.phase,f.job.freshTarget?.failure?.reason).toBe(drift==='unchanged'?'return-card':'held');
+    await f.run();
+    expect(captured).toBe(true);
+    expect(f.live.push).toBe(0);
+    f.reopen(checkpoint);
+    f.live.before = () => {};
+    const effect = f.store.getEffect(id)!;
+    expect(effect).toMatchObject({ id, status: 'prepared', dispatchedAt: '' });
+    expect(f.job.freshTarget?.push).toEqual({ id, claim: f.job.freshTarget?.publicationClaim, prepared: pushBinding(effect) });
+    expect(pushIntents(f)).toEqual([{ id }]);
+    if (drift === 'owner') f.live.owner = 'Other';
+    if (drift === 'writer') f.store.putEffect({ ...effect, writer: { ...effect.writer!, login: 'ChangedWriter' } });
+    await f.run();
+    expect(f.live.push).toBe(drift === 'unchanged' ? 1 : 0);
+    await f.run();
+    expect(f.live.push).toBe(drift === 'unchanged' ? 1 : 0);
+    expect(pushIntents(f)).toEqual([{ id }]);
+    expect(f.job.freshTarget?.phase, f.job.freshTarget?.failure?.reason).toBe(drift === 'unchanged' ? 'return-card' : 'held');
+    if (drift === 'unchanged') expect(f.store.getEffect(id)?.status).toBe('verified');
+});
+
+test('settles the original push after target drift and holds further delivery', async () => {
+    const f = await freshFixture();
+    await reviewed(f);
+    f.live.readback = false;
+    await f.run();
+    const id = f.job.freshTarget!.push!.id;
+    expect(f.store.getEffect(id)?.status).toBe('uncertain');
+    expect(f.job.freshTarget?.forwardResult?.effect).toBe(id);
+    f.live.target = '9'.repeat(40);
+    f.live.readback = true;
+    f.reopen();
+    await f.run();
+    await f.run();
+    expect(f.store.getEffect(id)).toMatchObject({ id, status: 'verified', receipt: { head: f.integrated } });
+    expect(f.job.freshTarget).toMatchObject({ phase: 'held', failure: { reason: expect.stringMatching(/target moved/i) } });
+    expect(f.job.stoppedCard?.phase).toBe('commented');
+    expect(f.live.push).toBe(1);
+    expect(pushIntents(f)).toEqual([{ id }]);
+    expect(f.live.moves).toBe(0);
 });
 
 test('retains a dispatched uncertain push and requires a mutation revision for an uncertain card return',async()=>{
@@ -139,6 +254,95 @@ test('retains a dispatched uncertain push and requires a mutation revision for a
     expect(f.store.getEffect(id)?.status).toBe('uncertain');expect(f.live.moves).toBe(1);
     expect(f.job.stoppedCard?.phase).toBe('commented');expect(f.live.push).toBe(1);
 });
+
+test.each(['different lane', 'same Block lane again', 'after return'] as const)(
+    'preserves a human Status edit during card return (%s)', async edit => {
+        const f = await freshFixture();
+        await reviewed(f);
+        await f.run();
+        const push = f.job.freshTarget!.verifiedPush!;
+        let sawField = false, humanMoved = false;
+        f.live.before = (program, args, options) => {
+            if (program === 'gh' && args[1] === 'graphql' && options?.readOnly && options.input?.includes('updatedAt optionId'))
+                sawField = true;
+            if (program !== 'git' || args[0] !== 'ls-remote' || !sawField || humanMoved ||
+                f.live.moves !== (edit === 'after return' ? 1 : 0)) return;
+            humanMoved = true;
+            if (edit === 'different lane') f.live.card = 'ready';
+            f.live.revision = '2099-01-01T00:00:00Z';
+        };
+        await expect(cardRequest(f)).rejects.toThrow(/card changed|revision changed/i);
+        f.reopen();
+        expect(humanMoved).toBe(true);
+        expect(f.store.getEffect(push)?.status).toBe('verified');
+        expect(f.job.freshTarget?.phase).toBe('held');
+        expect(f.job.stoppedCard?.phase).toBe('commented');
+        expect(f.live.moves).toBe(edit === 'after return' ? 1 : 0);
+        expect(f.live.push).toBe(1);
+    },
+);
+
+test.each(['matching receipt', 'wrong mutation', 'changed revision'] as const)(
+    'reads an outstanding return after target drift with %s', async proof => {
+        const f = await freshFixture();
+        await reviewed(f);
+        await f.run();
+        const episode = f.job.freshTarget!;
+        const id = 'harness:' + f.job.id + ':stopped-card:' + episode.card.id + ':return';
+        if (proof === 'wrong mutation') f.live.mutationId = () => 'unexpected mutation';
+        f.live.before = (program, args, options) => {
+            if (f.live.moves === 1 && program === 'gh' && args[1] === 'graphql' && options?.readOnly)
+                throw new Error('return read-back unavailable');
+        };
+        await expect(cardRequest(f)).rejects.toThrow();
+        expect(f.store.getEffect(id)?.status).toBe('uncertain');
+        if (proof !== 'wrong mutation') expect(f.store.getEffect(id)?.receipt).toMatchObject({ mutation: id });
+        if (proof === 'changed revision') f.live.revision = '2099-01-01T00:00:00Z';
+        f.live.target = '9'.repeat(40);
+        f.live.before = () => {};
+        f.reopen();
+        await expect(cardRequest(f)).rejects.toThrow(proof === 'matching receipt' ? /target moved/i : /unverified/i);
+        await f.run();
+        expect(f.store.getEffect(id)?.status).toBe(proof === 'matching receipt' ? 'verified' : 'uncertain');
+        expect(f.job.freshTarget?.phase).toBe(proof === 'matching receipt' ? 'held' : 'return-card');
+        if (proof === 'matching receipt') expect(f.job.freshTarget?.failure?.reason).toMatch(/target moved/i);
+        expect(f.job.stoppedCard?.phase).toBe('commented');
+        expect(f.live.moves).toBe(1);
+        expect(f.store.getEffect(freshReviewMoveId(f.job))).toBeFalsy();
+    },
+);
+
+test.each(['matching revision', 'changed revision'] as const)(
+    'reopens an uncertain final In review Effect with a %s', async proof => {
+        const f = await freshFixture();
+        await reviewed(f);
+        await f.run();
+        await cardRequest(f);
+        const id = freshReviewMoveId(f.job), draftCount = f.job.steps.filter(step => step.stage === 'draft').length;
+        let failed = false;
+        f.live.before = (program, args, options) => {
+            if (!failed && f.live.moves === 2 && program === 'gh' && args[1] === 'graphql' && options?.readOnly) {
+                failed = true;
+                throw new Error('final read-back unavailable');
+            }
+        };
+        await f.run();
+        expect(failed).toBe(true);
+        expect(f.store.getEffect(id)).toMatchObject({ status: 'uncertain', receipt: { mutation: id } });
+        expect(f.job.freshTarget?.phase, f.job.freshTarget?.failure?.reason).toBe('finish-draft');
+        if (proof === 'changed revision') f.live.revision = '2099-01-01T00:00:00Z';
+        f.reopen();
+        expect(freshTargetRunnable(f.job)).toBe(true);
+        await f.run();
+        const completed = proof === 'matching revision';
+        expect(f.job.freshTarget?.phase, f.job.freshTarget?.failure?.reason).toBe(completed ? 'complete' : 'held');
+        expect(f.store.getEffect(id)?.status).toBe(completed ? 'verified' : 'uncertain');
+        expect(await runFreshTargetStage(f.delivery, f.job)).toBe(!completed);
+        expect(f.job.steps.filter(step => step.stage === 'draft')).toHaveLength(draftCount + Number(completed));
+        expect(f.live.moves).toBe(2);
+        expect(f.live.push).toBe(1);
+    },
+);
 
 test.each(['writer','lead'])('adopts the completed %s on its retired claim after reopen without a second launch',async role=>{
     const f=await freshFixture();await f.admit();
@@ -244,18 +448,30 @@ test('a matching PR and branch head cannot substitute for the original native fo
     expect(f.store.getEffect(episode.push!.id)).toBeFalsy();
 });
 
-test('an already verified push polls the lagging PR without entering another push preflight',async()=>{
-    const f=await freshFixture();await reviewed(f);
-    let checkpoint:TicketJob|undefined;
-    const id='harness:'+f.job.id+':push:'+f.job.head;
-    f.live.before=()=>{
-        if (!checkpoint && f.store.getEffect(id)?.status==='verified') checkpoint=structuredClone(f.job);
+test('polls the PR again after a whole stale read window without dispatching another push', async () => {
+    const f = await freshFixture();
+    await reviewed(f);
+    const id = 'harness:' + f.job.id + ':push:' + f.job.head;
+    let lagged = false;
+    f.live.before = (program, args) => {
+        if (!lagged && program === 'gh' && args[1]?.endsWith('/pulls/61') && f.store.getEffect(id)?.status === 'verified') {
+            f.live.prReadsBehind = 5;
+            lagged = true;
+        }
     };
     await f.run();
-    expect(checkpoint?.freshTarget?.phase).toBe('publish');
-    f.store.state.coordination!.jobs![0]=checkpoint!; f.store.save(); f.reopen();
-    f.live.before=()=>{}; f.live.prReadsBehind=2;
+    expect(lagged).toBe(true);
+    expect(f.live.prReadsBehind).toBe(0);
+    expect(f.job.freshTarget).toMatchObject({ phase: 'publish', failure: { reason: expect.stringContaining('head did not update') } });
+    expect(f.store.getEffect(id)?.status).toBe('verified');
+    expect(f.live.push).toBe(1);
+    expect(f.live.moves).toBe(0);
+    f.reopen();
+    stoppedSelectors(f);
     await f.run();
-    expect(f.job.freshTarget?.phase,f.job.freshTarget?.failure?.reason).toBe('return-card');
-    expect(f.live.push).toBe(1);expect(f.job.freshTarget?.verifiedPush).toBe(id);
+    expect(f.job.freshTarget?.phase, f.job.freshTarget?.failure?.reason).toBe('return-card');
+    expect(f.live.push).toBe(1);
+    expect(f.job.freshTarget?.verifiedPush).toBe(id);
+    expect(pushIntents(f)).toEqual([{ id }]);
+    expect(conflictRefreshesUsed(f.job)).toBe(1);
 });

@@ -6,11 +6,12 @@ import { currentAssignment } from '../../../workers/assignment-context';
 import { requireDeliveryAuthority } from '../../harness/delivery-authority';
 import { retiredStageClaim } from '../published-target/retired-claim';
 import { candidatePushes } from '../unsent-draft/admission';
-import { publishCandidate } from '../../publication/publish-pr';
-import { draftProvenanceRead, harnessDraft } from '../../publication/draft-stage';
+import { FreshTargetPRPending, publishCandidate } from '../../publication/publish-pr';
+import { EffectUncertainError } from '../../../store/effects';
+import { draftProvenanceRead, freshReviewMoveId, harnessDraft } from '../../publication/draft-stage';
 import { nextJobStage } from '../../pipeline/approach';
 import { freshTargetRunnable } from './stage';
-import { preparedPush, verifiedFreshPush } from './push';
+import { preparedPush, reconcileFreshPush, verifiedFreshPush } from './push';
 import { checkFreshTarget, verifyFreshTarget } from './verify';
 import { freshWorker } from './worker';
 import { validateFreshTarget } from './validate';
@@ -24,6 +25,9 @@ export async function runFreshTargetStage(delivery: GitHubDelivery, job: TicketJ
         claim.stage !== job.stage || claim.status !== 'running' || !store.activeClaims().some(c => isDeepStrictEqual(c, claim)))
         throw new Error('The original delivery requires its current scheduled claim');
     const root = resolve(store.dataRoot, 'ticket-work', job.id);
+    const disposition = (owner: TicketJob) => [owner.status, owner.stage, owner.stop, owner.detail];
+    const entered = structuredClone(disposition(job)), previousClaim = episode.currentClaim;
+    let bound = false;
     try {
         const field = phase === 'writer' ? 'writerClaim' : phase === 'review' ? 'reviewClaim' : phase === 'validate' ? 'validationClaim' : 'publicationClaim';
         const first = !episode[field];
@@ -40,15 +44,16 @@ export async function runFreshTargetStage(delivery: GitHubDelivery, job: TicketJ
             }
             requireDeliveryAuthority(store, job);
         });
+        bound = true;
         if (phase === 'writer' || phase === 'review') {
             await freshWorker(delivery, job, claim.id, first);
         } else if (phase === 'validate') {
             await validateFreshTarget(delivery, job, claim.id);
         } else if (phase === 'publish') {
             if (!episode.push) throw new Error('The original push binding is missing');
-            const effect = store.getEffect(episode.push.id);
-            if (!effect?.dispatchedAt) preparedPush(store, job);
-            await verifyFreshTarget(delivery, job, episode.integrated, effect?.dispatchedAt ? 'sent' : 'original', episode.push.id);
+            const sent = await reconcileFreshPush(store, execute, job);
+            if (!sent) preparedPush(store, job);
+            await verifyFreshTarget(delivery, job, episode.integrated, sent ? 'sent' : 'original', episode.push.id);
             await draftProvenanceRead(delivery, job, root);
             await publishCandidate(store, execute, delivery.jobs, job, root, delivery);
             const verified = verifiedFreshPush(store, job);
@@ -65,7 +70,7 @@ export async function runFreshTargetStage(delivery: GitHubDelivery, job: TicketJ
             });
         } else if (phase === 'finish-draft') {
             verifiedFreshPush(store, job);
-            const finalId = 'harness:' + job.id + ':draft:' + job.head + ':in-review:lane:' + episode.card.route!.item;
+            const finalId = freshReviewMoveId(job);
             await verifyFreshTarget(delivery, job, job.head, 'published', finalId);
             const result = await harnessDraft(delivery, job, root);
             store.transaction(() => {
@@ -83,11 +88,20 @@ export async function runFreshTargetStage(delivery: GitHubDelivery, job: TicketJ
     } catch (error) {
         // Store transactions restore their prior snapshot on rollback. Resolve the current row again.
         const owner = delivery.jobs.find(j => j.id === job.id), saved = owner?.freshTarget;
-        if (!owner || !saved || saved.id !== episode.id || saved.phase !== phase) throw error;
+        if (!owner || !saved || saved.id !== episode.id || saved.phase !== phase ||
+            saved.currentClaim !== (bound ? claim.id : previousClaim) ||
+            !isDeepStrictEqual(disposition(owner), entered) ||
+            !store.activeClaims().some(current => isDeepStrictEqual(current, claim))) return true;
         store.transaction(() => {
             saved.failure = { phase, at: store.clock.now().toISOString(), reason: String(error) };
-            const effect = saved.push && store.getEffect(saved.push.id);
-            if (!(phase === 'publish' && effect?.dispatchedAt && ['uncertain', 'dispatching'].includes(effect.status))) {
+            const pending = (id: string) => {
+                const effect = store.getEffect(id);
+                return effect?.dispatchedAt && ['uncertain', 'dispatching'].includes(effect.status);
+            };
+            const readingPush = phase === 'publish' && saved.push && (pending(saved.push.id) || error instanceof FreshTargetPRPending);
+            const readingLane = phase === 'finish-draft' && error instanceof EffectUncertainError &&
+                error.intentId === freshReviewMoveId(owner) && pending(error.intentId);
+            if (!readingPush && !readingLane) {
                 saved.phase = 'held';
                 if (!saved.verifiedPush) {
                     owner.status = saved.originalStatus;

@@ -1,5 +1,5 @@
 import { verifyFreshTarget } from '../recovery/fresh-target/verify';
-import { preparedPush, pushBinding, verifiedFreshPush } from '../recovery/fresh-target/push';
+import { preparedPush, pushBinding, readFreshPush, verifiedFreshPush } from '../recovery/fresh-target/push';
 import { quotaProposal } from './quota-proposal';
 import { MarkerRefsMoved } from './release-marker-stop';
 import { guardRecoveredPush, assertRecoveredPublication } from '../recovery/unsent-draft/publication';
@@ -31,6 +31,8 @@ import { admitMarkedPush, publicationRefs, pullRequestObservation, type MarkerOb
 type Execute = typeof command;
 export interface Publication { pr: number; url: string; pushed: boolean; created: boolean; contentSource?: string }
 
+export class FreshTargetPRPending extends Error {}
+
 type Candidate = Readonly<{ head: string; branch: string; worktree: string }>;
 
 /** Identity captured when publication starts; every write is checked against it, not the live job. */
@@ -61,7 +63,7 @@ async function pushOnce(store: Store, execute: Execute, jobs: TicketJob[], job: 
     const fresh = job.freshTarget?.phase === 'publish' ? job.freshTarget : undefined;
     if (fresh && (!delivery || !fresh.push)) throw new Error('Fresh publication requires the original delivery and Effect');
     const expectedOld = fresh?.input.published ?? episode?.input.published;
-    const atHead = async () => (!expectedOld || hasForwardReceipt(store,job,head,expectedOld)) && await remoteHead(execute,candidate) === head ? {head} : null;
+    const atHead = async () => fresh ? readFreshPush(store, execute, job) : (!expectedOld || hasForwardReceipt(store,job,head,expectedOld)) && await remoteHead(execute,candidate) === head ? {head} : null;
     const beforeNative = async () => {
         if (fresh) return verifyFreshTarget(delivery!,job,head,'original',fresh.push!.id);
         await episodeRefs(store,job,execute,head);
@@ -140,10 +142,7 @@ export async function publishCandidate(store: Store, execute: Execute, jobs: Tic
             throw new Error('The original published head moved before the guarded push');
         const sentFresh = fresh?.phase === 'publish' && fresh.push && store.getEffect(fresh.push.id);
         if (sentFresh && sentFresh.dispatchedAt) {
-            if (sentFresh.status === 'verified') verifiedFreshPush(store,job);
-            else if (['dispatching','uncertain'].includes(sentFresh.status))
-                await pushOnce(store,execute,jobs,job,candidate,undefined,undefined,delivery);
-            else throw new Error('The original conditional push was refused');
+            verifiedFreshPush(store, job);
         } else if (p.head.sha !== head) {
             await execute('git', ['merge-base', '--is-ancestor', p.head.sha, head], { cwd: worktree, timeout: 30000, readOnly: true });
             await pushOnce(store, execute, jobs, job, candidate, pullRequestObservation(store, p, candidate), undefined, delivery);
@@ -151,9 +150,22 @@ export async function publishCandidate(store: Store, execute: Execute, jobs: Tic
         }
         // A push whose response was lost is settled by reading the branch under its own intent; nothing is pushed again.
         else if (pushUnread(store, job, head)) await pushOnce(store, execute, jobs, job, candidate, undefined, undefined, delivery);
-        const updated = await retryRead(async () => { const current = await readPublication(store, execute, job, root, 'pull-request'); return current.head?.sha === head ? current : null; });
-        if (!updated)
-            throw new Error(`PR #${job.pr} head did not update to ${head}`);
+        const updated = await retryRead(async () => {
+            const current = await readPublication(store, execute, job, root, 'pull-request');
+            if (fresh?.phase === 'publish' && (current.state !== 'open' || current.draft !== false ||
+                current.number !== job.pr || current.node_id !== p.node_id || current.html_url !== p.html_url ||
+                current.head?.ref !== branch || current.head?.repo?.full_name !== repository ||
+                current.base?.ref !== target || current.base?.repo?.full_name !== repository ||
+                ![fresh.input.snapshot, fresh.input.target].includes(current.base?.sha) ||
+                ![fresh.input.published, head].includes(current.head?.sha)))
+                throw new Error('The original PR changed while observing its published head');
+            return current.head?.sha === head ? current : null;
+        });
+        if (!updated) {
+            const detail = `PR #${job.pr} head did not update to ${head}`;
+            if (fresh?.phase === 'publish') throw new FreshTargetPRPending(detail);
+            throw new Error(detail);
+        }
         if (job.unsentDraftRecovery && !job.unsentDraftRecovery.completedAt) await assertRecoveredPublication(store, job, execute, updated);
         if (metadata) await publishMetadata(delivery!, job);
         return { pr: job.pr, url: updated.html_url, pushed, created: false };

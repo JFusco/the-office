@@ -1,3 +1,4 @@
+import { EffectUncertainError } from '../../store/effects';
 import { verifiedFreshPush } from '../recovery/fresh-target/push';
 import { checkFreshTarget, verifyFreshTarget } from '../recovery/fresh-target/verify';
 import { checkPublishedRefs } from '../recovery/unsent-draft/published-refs';
@@ -16,6 +17,9 @@ import { activeRetry } from '../attempts/retry-binding';
 import { boardRecoveryDraft } from './board-recovery-draft';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
 import type { StageResult, TicketJob } from '../../../src/shared';
+
+export const freshReviewMoveId = (job: TicketJob) =>
+    'harness:' + job.id + ':draft:' + job.head + ':in-review:lane:' + job.freshTarget!.card.route!.item;
 
 /** The start-of-draft provenance read: the operator's viewer, or a repository read an installation token can answer. */
 export const draftProvenanceRead = (delivery: GitHubDelivery, job: TicketJob, root: string) =>
@@ -44,7 +48,7 @@ export async function harnessDraft(delivery: GitHubDelivery, job: TicketJob, roo
         }
     };
     const fresh=job.freshTarget?.phase==='finish-draft'?job.freshTarget:undefined;
-    const finalId=fresh && 'harness:'+job.id+':draft:'+head+':in-review:lane:'+fresh.card.route!.item;
+    const finalId = fresh && freshReviewMoveId(job);
     const verifyFresh=async(ownId?:string)=>{
         if (!fresh) return;
         if (verifiedFreshPush(store,job)!==fresh.verifiedPush || !fresh.returned) throw new Error('The verified publication or return changed');
@@ -62,7 +66,14 @@ export async function harnessDraft(delivery: GitHubDelivery, job: TicketJob, roo
         settleGuard();
         currentVerdict();
     } : undefined;
-    const admittedLane = beforeCardWrite && await recoveredReviewLane(store, job, execute, settleGuard);
+    const finalEffect = finalId ? store.getEffect(finalId) : undefined;
+    const readLane: typeof execute = finalId && finalEffect?.dispatchedAt && ['dispatching', 'uncertain'].includes(finalEffect.status)
+        ? async (...args) => {
+            try { return await execute(...args); }
+            catch (error) { throw new EffectUncertainError(finalId, String(error)); }
+        }
+        : execute;
+    const admittedLane = beforeCardWrite && await recoveredReviewLane(store, job, readLane, settleGuard);
     currentVerdict();
     const guard = () => assertDeliveryMayMutate(store, delivery.jobs, job, head);
     const boundIssue = admittedLane && { target: admittedLane.target, assertCurrent: settleGuard,

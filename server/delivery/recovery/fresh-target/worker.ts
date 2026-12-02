@@ -48,7 +48,7 @@ export async function freshWorker(delivery: GitHubDelivery, job: TicketJob, clai
         const hits = result.evidence.filter(v => v.kind === 'checks' && v.summary === command && v.commit === result.commit);
         if (hits.length !== 1) throw new Error('A unique sealed output is required for ' + command);
         const file = artifact(store, hits[0].path);
-        if (native && terminalCheckCount(native, job.worktree, result.commit, [file], [command.split(' ')]) !== 1)
+        if (native && terminalCheckCount(native, job.worktree, result.commit, [file], [command.split(' ')], true) !== 1)
             throw new Error('Missing native exact-head command execution for ' + command);
         const admitted = !writer && job.steps[episode.writer!.index].result.evidence.find(item =>
             item.kind === 'checks' && item.summary === command && item.commit === result.commit);

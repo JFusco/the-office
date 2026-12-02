@@ -33,15 +33,13 @@ export async function writeBoard(store: Store, execute: Execute, job: TicketJob,
         prior.work.kind !== 'delivery' || prior.work.projectId !== store.project.id || prior.work.id !== job.id || prior.attemptId !== job.id))
         throw new Error('The stopped card differs from its original board intent');
     if (returning && job.freshTarget?.phase === 'return-card' && job.freshTarget.card.id === card.id) {
-        const id='harness:'+job.id+':'+key;
+        const id = 'harness:' + job.id + ':' + key;
+        if (prior && prior.id !== id) throw new Error('The stopped card return differs from its original Effect');
+        if (prior?.status === 'verified') return;
         const read = async () => {
             const receipt=store.getEffect(id)?.receipt;
             return hasStatusWriteReceipt(receipt,payload,id) && await verifyStatusWrite(store,execute,payload,receipt) ? receipt : null;
         };
-        if (prior?.status==='verified') {
-            if (!await read()) throw new Error('Original return mutation revision changed');
-            return;
-        }
         await harnessEffect(store,job,{key,originalId:id,operation:'github-project-status',target,payload,board:route.project,field:route.field,
             guard:async()=>{ await preflight(); assertFieldSettled(store,route,id); },
             dispatch:()=>writeStatusWithReceipt(store,execute,payload,id),

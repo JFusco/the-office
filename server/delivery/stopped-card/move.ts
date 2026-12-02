@@ -50,15 +50,11 @@ export async function moveStoppedCard(store: Store, execute: Execute, job: Ticke
     await writeBoard(store, execute, job, card, route, returning, async () => {
         guard();
         await assertIssueOwner(store, execute, job);
+        if (returning) await beforeReturn?.();
         const observed = await statusRevision(store, execute, item, route.field);
         guard();
         if (observed.option !== from || observed.revision !== current.revision || !allowed() || config?.number !== store.project.githubProject?.number || config?.owner !== store.project.githubProject?.owner)
             throw new Error('The stopped delivery or its card changed before the board write');
-        if (returning && beforeReturn) {
-            await beforeReturn();
-            guard();
-            if (!allowed()) throw new Error('The delivery changed before its stopped-card return');
-        }
     });
     return true;
 }

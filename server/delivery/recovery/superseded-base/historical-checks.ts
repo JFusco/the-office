@@ -27,19 +27,62 @@ function terminalStdout(raw: unknown) {
 const runnerNames = new Set(['exec_command', 'functions.exec_command']);
 const unavailable = { level: 'unavailable' as EvidenceLevel, count: 0, fingerprint: '' };
 
-/** Only the direct original native call can corroborate a successful, exact-HEAD invocation. */
+const pollNames = new Set(['write_stdin', 'functions.write_stdin']);
+const sessionId = z.union([z.number().int().nonnegative(), z.string().regex(/^\d+$/)]).transform(String);
+const pollInput = z.object({ session_id: sessionId, chars: z.string() });
+const running = z.object({ session_id: sessionId, exit_code: z.null().optional(), output: z.string() });
+const textRunning = /^(?:Chunk ID: [^\n]+\n)?(?:Wall time: [\d.]+ seconds\n)?Process running with session ID (\d+)\n(?:Original token count: \d+\n)?Output:\n([\s\S]*)$/;
+type Native = Pick<ReturnType<typeof offlineNativeEvidence>, 'calls' | 'outputs'>;
+
+function nativeOutput(native: Native, call: Native['calls'][number]) {
+    return (native.outputs?.get(call.id) as { output?: unknown } | undefined)?.output;
+}
+
+function runningOutput(raw: unknown) {
+    let value = raw;
+    if (typeof raw === 'string') {
+        try { value = JSON.parse(raw); }
+        catch {
+            const match = textRunning.exec(raw);
+            return match && { session_id: match[1], output: match[2] };
+        }
+    }
+    const parsed = running.safeParse(value);
+    return parsed.success ? parsed.data : undefined;
+}
+
+function polledStdout(native: Native, launch: number, raw: unknown) {
+    const started = runningOutput(raw);
+    if (!started) return;
+    let output = started.output;
+    for (let index = launch + 1; index < native.calls.length; index++) {
+        const call = native.calls[index], raw = nativeOutput(native, call);
+        if (runnerNames.has(call.name) && runningOutput(raw)?.session_id === started.session_id) return;
+        if (!pollNames.has(call.name) || typeof call.input !== 'string') continue;
+        const poll = pollInput.safeParse(JSON.parse(call.input));
+        if (!poll.success || poll.data.session_id !== started.session_id) continue;
+        if (poll.data.chars !== '') return;
+        const completed = terminalStdout(raw);
+        if (completed !== undefined) return output + completed;
+        const next = runningOutput(raw);
+        if (next?.session_id !== started.session_id) return;
+        output += next.output;
+    }
+}
+
+/** Check the exact command and output. Fresh checks can finish on the launch's own session polls. */
 export function terminalCheckCount(
-    native: Pick<ReturnType<typeof offlineNativeEvidence>, 'calls' | 'outputs'>,
-    worktree: string, commit: string, files: { path: string; sha256: string }[], commands: string[][],
+    native: Native, worktree: string, commit: string, files: { path: string; sha256: string }[], commands: string[][],
+    allowPolls = false,
 ) {
     const byPath = new Set<string>();
-    for (const call of native.calls) {
+    for (const [index, call] of native.calls.entries()) {
         if (!runnerNames.has(call.name) || typeof call.input !== 'string') continue;
         try {
             const input = invocation.parse(JSON.parse(call.input));
             if (input.workdir !== worktree) continue;
-            const raw = (native.outputs?.get(call.id) as { output?: unknown } | undefined)?.output;
-            const output = terminalStdout(raw)?.trim();
+            const raw = nativeOutput(native, call);
+            const output = (terminalStdout(raw) ?? (allowPolls ? polledStdout(native, index, raw) : undefined))?.trim();
             for (const file of files) {
                 const quoted = "'" + file.path.replaceAll("'", "'\\''") + "'";
                 if (output !== commit + '\n' + file.sha256 + '  -\n' + commit) continue;

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { GitHubDelivery } from '../../pipeline/github-delivery';
 import type { TicketJob } from '../../../../src/shared';
 import { hasStatusWriteReceipt, verifyStatusWrite } from '../../board/status-write-receipt';
@@ -15,16 +16,20 @@ export async function returnFreshCard(delivery: GitHubDelivery, job: TicketJob, 
         await verifyFreshTarget(delivery, job, job.head, 'published', id);
         guard();
     };
+    let settled = false;
     try {
-        await verify();
         const moved = await moveStoppedCard(store, execute, job, card, true, guard, () => false, verify);
         const effect = store.getEffect(id), target = { project: route.project, item: route.item, field: route.field, option: route.source };
-        if (!moved || effect?.status !== 'verified' || !effect.dispatchedAt || !hasStatusWriteReceipt(effect.receipt, target, id) ||
-            !await verifyStatusWrite(store, execute, target, effect.receipt)) throw new Error('Original card return is unresolved');
+        if (!moved || effect?.status !== 'verified' || !effect.dispatchedAt || !hasStatusWriteReceipt(effect.receipt, target, id))
+            throw new Error('Original card return is unresolved or its Block revision changed');
+        settled = true;
         await verify();
+        if (!await verifyStatusWrite(store, execute, target, effect.receipt))
+            throw new Error('Original return mutation revision changed before card release');
         store.transaction(() => {
             guard();
             checkFreshTarget(delivery, job, id);
+            if (!isDeepStrictEqual(store.getEffect(id), effect)) throw new Error('Original return Effect changed during card release');
             episode.returned = id;
             episode.phase = 'finish-draft';
             card.phase = 'released';
@@ -32,7 +37,7 @@ export async function returnFreshCard(delivery: GitHubDelivery, job: TicketJob, 
         });
     } catch (error) {
         episode.failure = { phase: episode.phase, at: store.clock.now().toISOString(), reason: String(error) };
-        if (!store.getEffect(id)?.dispatchedAt) episode.phase = 'held';
+        if (settled || !store.getEffect(id)?.dispatchedAt) episode.phase = 'held';
         store.save();
         throw error;
     }
