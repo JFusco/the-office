@@ -1,3 +1,4 @@
+import { pendingCoveredBinding } from '../closeout/covered-alert/pending-binding';
 import { isDeepStrictEqual } from 'node:util';
 import { workKey, type TicketJob } from '../../../src/shared';
 import type { Store } from '../../store/store';
@@ -19,7 +20,7 @@ export function unstartedDelivery(store: Store, job: TicketJob): boolean {
 /** Reads only GitHub; cancelling the duplicate record does not claim Office completion. */
 export async function retireUnstartedDelivery(delivery: GitHubDelivery, job: TicketJob, issue?: any): Promise<boolean> {
     const { store } = delivery;
-    if (store.state.paused || !unstartedDelivery(store, job)) return false;
+    if (store.state.paused || pendingCoveredBinding(store, job) || !unstartedDelivery(store, job)) return false;
     const prior = structuredClone(job);
     issue ??= await delivery.api(`issues/${Number(job.key.slice(3))}`);
     if (issue.state !== 'closed' && !(job.existingPR && job.pr)) return false;
@@ -35,7 +36,7 @@ export async function retireUnstartedDelivery(delivery: GitHubDelivery, job: Tic
             reason = `Linked PR #${job.pr} is merged`;
     }
     if (!reason || delivery.jobs.find(current => current.id === job.id) !== job ||
-        !isDeepStrictEqual(job, prior) || !unstartedDelivery(store, job) || store.state.paused ||
+        !isDeepStrictEqual(job, prior) || pendingCoveredBinding(store, job) || !unstartedDelivery(store, job) || store.state.paused ||
         prior.status !== 'working' && store.activeClaims().some(claim => claim.work.id === job.id))
         return false;
     store.transaction(() => {
