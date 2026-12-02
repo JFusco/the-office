@@ -120,6 +120,34 @@ test('explicit promotion admits ordinary App writes; reloading the same activati
     expect([f.app(), f.operator()]).toEqual([3, 0]);
 });
 
+test('both comment proofs stay blocked while a separate checked route can activate', async () => {
+    f = routeFixture();
+    const issueClose = f.qualify(5);
+    f.setConfig(appConfig({ 'issue-close': issueClose }));
+    await f.close(5);
+    const closeProof = f.store.getEffect(closeId(5))!;
+    const proofEffectIds = ['issue-comment-proof', 'pr-comment-proof'];
+    const issueComment = { id: proofEffectIds[0], adapter: 'github-issue-comment', target: issueUrl(5) };
+    const prComment = { id: proofEffectIds[1], adapter: 'github-pr-comment', target: 'https://github.com/JFusco/brain/pull/6' };
+    for (const { id, adapter, target } of [issueComment, prComment]) {
+        f.store.putEffect({
+            ...closeProof, id, operation: adapter, target,
+            writer: { ...closeProof.writer!, operation: 'comment', binding: { adapter, target } },
+            qualification: { ...closeProof.qualification!, record: `${target}#issuecomment-1`, target, transition: 'comment created' },
+        });
+    }
+    f.setConfig(appConfig({ 'issue-close': { mode: 'office-app', proofEffectIds: [closeId(5)] }, comment: { mode: 'office-app', proofEffectIds } }));
+    await f.close(7);
+    const tokenRequests = f.provider.tokenRequests;
+    expect(resolveWrite(f.store, f.config(), {
+        effectId: 'new-comment', operation: 'comment', binding: { adapter: issueComment.adapter, target: issueComment.target },
+    }, { apply: true })).toEqual({ kind: 'hold', reason: 'server/maintenance/maintenance.ts can still publish this route without the checked claim' });
+    expect(routeState(f.store, 'comment')).toEqual({ kind: 'never-activated' });
+    expect(routeState(f.store, 'issue-close')).toMatchObject({ kind: 'active' });
+    expect(f.provider.tokenRequests).toBe(tokenRequests);
+    expect(f.provider.mutations.map(mutation => mutation.issue)).toEqual([5, 7]);
+});
+
 test('a Status proof cannot activate add-card or a numeric field', () => {
     f = routeFixture();
     const proof = { id: 'status-proof', work: { projectId: 'brain', kind: 'delivery' as const, id: 'job-1' }, attemptId: 'job-1', operation: 'github-project-status', target: 'PVT_1:PVTI_1',
@@ -132,5 +160,7 @@ test('a Status proof cannot activate add-card or a numeric field', () => {
     for (const operation of ['board-add', 'board-field'] as const)
         expect(promoteRoute(f.store, config, operation, { mode: 'office-app', proofEffectIds: ['status-proof'] })).toMatchObject({ ok: false, reason: 'a proof Effect is not a designated App trial of this route' });
     // Even on its own route, no installation grant is established for a user-owned board.
-    expect(promoteRoute(f.store, config, 'board-status', { mode: 'office-app', proofEffectIds: ['status-proof'] })).toMatchObject({ ok: false });
+    expect(promoteRoute(f.store, config, 'board-status', { mode: 'office-app', proofEffectIds: ['status-proof'] }))
+        .toEqual({ ok: false, reason: 'no installation grant is established for this route' });
+    expect(routeState(f.store, 'board-status')).toEqual({ kind: 'never-activated' });
 });
