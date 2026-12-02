@@ -1,3 +1,8 @@
+import { restoreBlockedDecision } from '../recovery/board-block-disposition';
+import { assertBoardAdmissionBinding, assertBoardContinuation, blockedBoardEpisodeId, completedBoardContinuation } from '../recovery/board-block-history';
+import { stopReason } from '../pipeline/stop-reason';
+import { blockedOwnerRefusal, proveBlockedBoard } from '../recovery/board-block-proof';
+import type { BoardPreflightOwnership } from '../recovery/board-preflight-provider';
 import { priorMove } from './board-write';
 import { assertMayMutate } from '../harness/guards';
 import { requireDeliveryAuthority, resolveDeliveryWork } from '../harness/delivery-authority';
@@ -8,9 +13,8 @@ import { moveStoppedCard } from './move';
 import { commentOnStop } from './comment';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
 import type { HarnessRequest, TicketJob } from '../../../src/shared';
-
 /** Reconcile a move already sent even when the job resumed while its receipt was outstanding. */
-export async function reconcileStoppedCard(delivery: GitHubDelivery, job: TicketJob, request: HarnessRequest) {
+export async function reconcileStoppedCard(delivery: GitHubDelivery, job: TicketJob, request: HarnessRequest, ownership?: BoardPreflightOwnership, currentOwner?: () => Awaited<ReturnType<BoardPreflightOwnership>>) {
     const { store, execute } = delivery, card = job.stoppedCard;
     if (!card || card.phase === 'released') return;
     const head = job.head;
@@ -24,6 +28,26 @@ export async function reconcileStoppedCard(delivery: GitHubDelivery, job: Ticket
             throw new Error('The stopped card requires its own delivery claim');
         requireDeliveryAuthority(store, job, { request, stoppedCard: card.id });
     };
+    const continuation = job.baseBoardPreflight?.blockedContinuation, admitted = completedBoardContinuation(store, job);
+    if (continuation && !job.baseBoardPreflight?.acceptedHead && !continuation.writerClaim && job.stage === 'update-base' &&
+        continuation.episode !== card.id) throw new Error('The pending continuation no longer matches the original stopped-card episode');
+    const refusal = admitted?.boardBlockRefusal ?? (continuation?.episode === card.id ? continuation.refusal : undefined);
+    if (refusal || admitted?.boardBlockWriterClaim || continuation?.episode === card.id && continuation.writerClaim) {
+        if (refusal) restoreBlockedDecision(store, job, refusal, 'claim');
+        if (card.phase !== 'commented' || !priorMove(store, job, card, true)?.dispatchedAt) return;
+        guard();
+        // A spent episode can only read its previously dispatched return.
+        await moveStoppedCard(store, execute, job, card, true, guard, () => false);
+        guard();
+        if (!admitted || completedBoardContinuation(store, job) !== admitted)
+            throw new Error('The spent return needs its original completed admission');
+        assertBoardAdmissionBinding(store, job, admitted);
+        const occupied = blockedOwnerRefusal(store, job, currentOwner?.());
+        if (occupied) throw new Error(occupied);
+        card.phase = 'released';
+        store.save();
+        return;
+    }
     const shouldBlock = () => card.stop === stoppedAt(job) && stoppedCardEligible(store, job);
     guard();
     if (card.phase === 'pending' || card.phase === 'reparking') {
@@ -39,14 +63,60 @@ export async function reconcileStoppedCard(delivery: GitHubDelivery, job: Ticket
         store.save();
     }
     if (card.phase === 'commented' && (!['blocked', 'interrupted'].includes(job.status) || priorMove(store, job, card, true)?.dispatchedAt)) {
-        await moveStoppedCard(store, execute, job, card, true, guard, shouldBlock);
+        const saved = job.baseBoardPreflight?.blockedContinuation;
+        if (!priorMove(store, job, card, true)?.dispatchedAt) assertBoardContinuation(store, job);
+        const required = saved?.episode === card.id && !saved.refusal;
+        const verify = async () => {
+            if (!ownership) throw new Error('Fresh original-issue ownership is required for the stopped-card return');
+            await proveBlockedBoard(delivery, job, 'returning', ownership, guard);
+        };
+        const claimReturn = () => {
+            try {
+                if (!admitted || assertBoardContinuation(store, job) !== admitted)
+                    return 'The original admission changed before the stopped-card return';
+            } catch (error) { return String(error); }
+            return blockedOwnerRefusal(store, job, currentOwner?.());
+        };
+        const moved = await moveStoppedCard(store, execute, job, card, true, guard, shouldBlock,
+            required ? verify : undefined, required ? claimReturn : undefined);
+        if (required) {
+            if (!moved || !ownership) throw new Error('The original issue card could not be returned');
+            await proveBlockedBoard(delivery, job, 'returned', ownership, guard);
+        }
         guard();
+        if (admitted || required) {
+            const refusal = claimReturn();
+            if (refusal) throw new Error(refusal);
+        }
         card.phase = 'released';
         store.save();
     }
 }
 
-export async function runStoppedCardRequest(delivery: GitHubDelivery, request: HarnessRequest) {
+export async function runStoppedCardRequest(delivery: GitHubDelivery, request: HarnessRequest, ownership?: BoardPreflightOwnership, currentOwner?: () => Awaited<ReturnType<BoardPreflightOwnership>>) {
     const job = delivery.jobs.find(j => j.key === request.key && j.stoppedCard?.id === request.head);
-    if (job) await reconcileStoppedCard(delivery, job, request);
+    if (!job) return;
+    const { store } = delivery, card = job.stoppedCard, proof = job.baseBoardPreflight;
+    const saved = proof?.blockedContinuation, admitted = completedBoardContinuation(store, job);
+    const episode = admitted?.boardPreflightId ?? blockedBoardEpisodeId(job);
+    try { await reconcileStoppedCard(delivery, job, request, ownership, currentOwner); }
+    catch (error) {
+        const claim = currentAssignment()?.claim;
+        const subject = claim && resolveDeliveryWork(store, claim.work);
+        if (!episode || job.status !== 'queued' || !card || card.phase !== 'commented' || job.stoppedCard !== card ||
+            job.baseBoardPreflight !== proof || proof?.blockedContinuation !== saved || saved?.writerClaim || admitted?.boardBlockWriterClaim ||
+            episode !== (completedBoardContinuation(store, job)?.boardPreflightId ?? blockedBoardEpisodeId(job)) || job.head !== (proof?.head ?? admitted?.head) ||
+            subject?.kind !== 'job' || subject.job !== job || subject.request !== request || request.status !== 'working' ||
+            claim?.stage !== 'reconcile-stopped-card' || !store.activeClaims().some(c => c.id === claim.id && c.status === 'running')) throw error;
+        const reason = String(error);
+        if (!restoreBlockedDecision(store, job, reason, 'claim') && (saved || admitted))
+            store.transition('board-continuation-refused', reason, () => {
+                if (saved) saved.refusal ??= reason;
+                if (admitted) admitted.boardBlockRefusal ??= reason;
+                job.status = 'blocked';
+                job.detail = reason;
+                job.stop ??= stopReason(error, store.state.paused, store.clock.now());
+            }, 'pm', job.key);
+        throw error;
+    }
 }

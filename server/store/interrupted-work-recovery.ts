@@ -1,3 +1,4 @@
+import { restoreBlockedDecision } from '../delivery/recovery/board-block-disposition';
 import { currentOutbox } from '../conversations/current-outbox';
 import { processGroupAlive } from '../workers/process';
 import { recoverFeatures } from '../features/recovery';
@@ -34,7 +35,8 @@ export function recover(this: Store, fenced = false): void  {
                 e.status = 'uncertain';
                 e.detail = 'Time update interrupted; read back the board before continuing. No automatic replay.';
             }
-        for (const j of coordination?.jobs || [])
+        for (const j of coordination?.jobs || []) {
+            if (restoreBlockedDecision(this, j, 'The service stopped before writer admission.', 'startup')) continue;
             if (j.status === 'queued') captureWriterBinding(this, j);
             else if (j.status === 'working') {
                 // A dispatched release-marker correction blocks with its own typed stop; its checkout is read after startup.
@@ -42,6 +44,7 @@ export function recover(this: Store, fenced = false): void  {
                 j.status = 'interrupted';
                 j.detail = 'Delivery interrupted; read back original sessions and remote effects before continuing. No automatic replay.';
             }
+        }
         for (const c of coordination?.checkpoints || [])
             if (c.status === 'working') {
                 const run = this.state.maintenance?.runs.find(run => run.id === c.runId);
