@@ -4093,8 +4093,15 @@
       "label": "Check the exact tracked alert before the first writer",
       "type": "journal",
       "aliases": [],
-      "githubRefs": [],
-      "bytes": 1456,
+      "githubRefs": [
+        {
+          "repository": "jfusco/the-office",
+          "kind": "issue",
+          "number": 1059,
+          "url": "https://github.com/jfusco/the-office/issues/1059"
+        }
+      ],
+      "bytes": 1575,
       "degree": 4,
       "x": -0.860503,
       "y": -0.509445,
