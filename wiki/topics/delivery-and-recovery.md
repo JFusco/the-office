@@ -103,3 +103,10 @@ before writer admission restores the same ticket-job decision. The implementatio
 and its historical fixture are recorded in [Office #1062](https://github.com/JFusco/the-office/issues/1062).
 
 Bound implementation workers retain an existing PR read as `pr-read` at the local candidate commit. A blocked result can cite that evidence. The harness reads a publication proposal from the owned `pr.json` cited as `pr`. [Existing PR read evidence](../journal/2026-12-02-existing-pr-read-evidence.md)
+
+## Accessibility workflow cache disposition
+
+Avery owns the local application of Joe’s December 2 decision for GH-39. The accepted
+audit covers attempt 1 of run `46347775605`. The original reader also fetched logs for
+run `46347855032`, whose cache evidence awaits Avery’s validation. This wider
+uncertainty keeps the original PM and outbox items active. [Decision and verification](../journal/2026-12-02-workflow-cache-disposition.md).
