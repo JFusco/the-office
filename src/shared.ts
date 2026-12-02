@@ -641,6 +641,7 @@ export interface GitHubState {
     board?: GitHubBoard;
 }
 export interface MaintenanceResult {
+    sourceCoverageReport?: import('./contracts/cms-source-coverage').CmsSourceCoverageReport | null;
     outcome: 'passed' | 'blocked' | 'reroute';
     summary: string;
     ledger: string;
@@ -664,6 +665,7 @@ export interface MaintenanceResult {
     }[];
 }
 export interface MaintenanceRun {
+    cmsSourceCoverageMode?: import('./contracts/cms-source-coverage').CmsSourceCoverageMode;
     vendorReadback?: import('./contracts/vendor-review-readback').VendorReadbackDisposition;
     vendorReadbackRefusal?: import('./contracts/vendor-review-readback').VendorReadbackRefusal;
     /** Original ordinary vendor attempt, retained when a read-back replaces the stop detail. */
@@ -1218,6 +1220,7 @@ export interface OfficeSnapshot {
     }[];
     github?: GitHubState;
     maintenance?: {
+        cmsSourceCoverage?: import('./contracts/cms-source-coverage').CmsSourceCoverageView;
         runs: MaintenanceRun[];
         lastDaily: string;
         lastWeekly: string;
