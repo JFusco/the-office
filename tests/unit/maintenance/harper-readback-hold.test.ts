@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import type { ITInvestigation } from '../../../src/contracts/it-investigations';
-import type { TeamMessage, WorkTime } from '../../../src/shared';
+import type { SlackDelivery, TeamMessage, WorkTime } from '../../../src/shared';
 import { currentOutbox } from '../../../server/conversations/current-outbox';
 import { reconcilePreToolVendorReview } from '../../../server/maintenance/pre-tool-vendor-readback';
 import type { command } from '../../../server/workers/process';
@@ -152,6 +152,34 @@ test.each(['sending', 'verifying'] as const)('a %s Slack delivery for a verified
     expect(f.currentRun()).toMatchObject({ status: 'blocked', vendorReadbackRefusal: 'harper-proof' });
     expect(currentOutbox(f.store).find(row => row.id === `maintenance:${run.id}`)).toMatchObject({ status: 'open', detail: harperDetail });
     expect(f.execute).not.toHaveBeenCalled();
+});
+
+test.each(['queued', 'working'] as const)('a %s Slack investigation still owns the sibling reply after delivery confirmation', async status => {
+    const { f, run, second } = fixture();
+    second.reply.receipts[0].verified = true;
+    const history = structuredClone(f.store.state.messages);
+    const delivery: SlackDelivery = {
+        id: 'fixture-slack', requestId: second.reply.id, targetType: 'channel', targetId: '', targetName: '', workspaceId: '', text: '',
+        status: 'uncertain', channelId: '', messageTs: '', permalink: '', sessionId: '', createdAt: when(25), updatedAt: when(25), error: '',
+    };
+    const investigation: ITInvestigation = {
+        id: 'fixture-slack-diagnosis', status, createdAt: when(26), updatedAt: when(26), attempts: 0, nextAt: '', lastError: '',
+        source: { kind: 'slack', id: delivery.id, requestId: delivery.requestId, ticket: '', failureKind: 'unconfirmed-delivery', workerIds: [] },
+    };
+    f.store.state.slackDeliveries = [delivery];
+    f.store.state.it!.investigations!.push(investigation);
+    delivery.status = 'confirmed';
+
+    for (const [investigationStatus, refusal] of [[status, 'ownership'], ['resolved', 'harper-proof']] as const) {
+        investigation.status = investigationStatus;
+        await attempt(f);
+        expect(f.currentRun()).toMatchObject({ status: 'blocked', vendorReadbackRefusal: refusal, error: f.error });
+        expect(f.currentRun().vendorReadback).toBeUndefined();
+        expect(currentOutbox(f.store).find(row => row.id === `maintenance:${run.id}`)?.status).toBe('open');
+        for (const message of history) expect(f.store.state.messages.find(row => row.id === message.id)).toEqual(message);
+        expect(f.execute).not.toHaveBeenCalled();
+        f.store.finishClaim(f.store.activeClaims()[0].id, 'completed');
+    }
 });
 
 test.each(['uncertain receipt', 'unrelated receipt', 'different action', 'different session', 'missing source worker',

@@ -61,8 +61,9 @@ export function bindVendorReadbackOwner(store: Store, run: MaintenanceRun, messa
             store.activeClaims().some(row => row.id !== claim.id && (ownerIds.has(row.work.id) || row.work.kind === 'conversation' &&
                 store.state.messages.some(item => item.id === row.work.id && related(item)))) ||
             store.state.coordination?.requests?.some(row => ['working', 'queued'].includes(row.status) && ownerIds.has(row.key)) ||
-            store.state.it?.investigations?.some(row => ['queued', 'working'].includes(row.status) && row.source.kind === 'worker' &&
-                (row.source.requestId === run.id || harperProofHold && ownerIds.has(row.source.requestId) || row.source.workerIds.some(id => ownerIds.has(id)))) ||
+            store.state.it?.investigations?.some(row => ['queued', 'working'].includes(row.status) && (
+                harperProofHold && ownerIds.has(row.source.requestId) ||
+                row.source.kind === 'worker' && (row.source.requestId === run.id || row.source.workerIds.some(id => ownerIds.has(id))))) ||
             store.state.slackDeliveries?.some(delivery => (['queued', 'sending', 'uncertain'].includes(delivery.status) ||
                 harperProofHold && delivery.status === 'verifying') &&
                 (ownerIds.has(delivery.requestId) || store.state.messages.some(row => row.id === delivery.requestId && related(row))))) {
