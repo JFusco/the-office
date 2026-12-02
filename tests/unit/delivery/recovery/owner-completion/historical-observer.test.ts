@@ -4,8 +4,15 @@ import { appendFileSync, constants, existsSync, mkdirSync, readFileSync, unlinkS
 import { afterEach, expect, test, vi } from 'vitest';
 import { pmQueueItems } from '../../../../../src/work/pm-queue';
 import { syncOutbox } from '../../../../../server/conversations/outbox';
+import { ATTEMPT_DELAYS_MS } from '../../../../../server/delivery/attempts/attempt-backoff';
 import { QuotaObservations } from '../../../../../server/workers/quota/observations';
 import { cleanupFakes } from '../../support/fake-github';
+import { currentAssignment } from '../../../../../server/workers/assignment-context';
+import { workKey, type WorkClaim } from '../../../../../src/shared';
+import type { Store } from '../../../../../server/store/store';
+import { alertWriterFixture } from '../../support/alert-writer';
+import { refusedWriter } from '../../attempts/quota/refused-writer';
+import { closedImplementation } from './fixture';
 import { historicalFixture } from './historical-fixture';
 
 const fixture = vi.hoisted(() => ({home:'', nonregular:'', flags:[] as number[]}));
@@ -127,4 +134,106 @@ test.each(['both wrong bases', 'malformed snapshot', 'nonregular assignment', 'c
     expect(JSON.stringify([alert,card,job.ownerCompletionWait,f.store.state.events.filter(event => event.kind === 'owner-completion-wait')]))
         .not.toMatch(/PRIVATE_INPUT|PRIVATE_JOB_DETAIL/);
     expect(f.state.mutations).toEqual([]);
+});
+
+function claimRows(store: Store) {
+    const rows = store.db.prepare('SELECT id, work_key, status, body FROM work_claims ORDER BY rowid').all() as
+        { id: string; work_key: string; status: string; body: string }[];
+    return rows.map(row => ({ ...row, claim: JSON.parse(row.body) as WorkClaim }));
+}
+
+test.each([
+    { count: 1, changedIndex: false },
+    { count: 2, changedIndex: false },
+    { count: 1, changedIndex: true },
+])('reads a reopened alert with $count writer(s) and changed claim index $changedIndex', async ({ count, changedIndex }) => {
+    const o = alertWriterFixture();
+    await o.tick();
+    const r = o.reopen();
+    o.advance();
+    o.controls.alert.state = 'dismissed';
+    await r.tick();
+    const checks = claimRows(r.store);
+    expect(checks.map(({ claim }) => claim.dependabotAdmissionOnly?.disposition)).toEqual(['fixed', 'pending']);
+    o.advance();
+    o.open();
+    let dispatched: WorkClaim | undefined;
+    r.worker.mockImplementationOnce(async () => {
+        dispatched = currentAssignment()!.claim;
+        o.advance(8000);
+        throw new Error('Synthetic provider refusal');
+    });
+    await r.tick();
+    expect(r.worker).toHaveBeenCalledOnce();
+    expect(dispatched?.work.id).toBe(o.job.id);
+    const reopened = { ...o.f, store: r.store, engine: r.engine, delivery: r.delivery };
+    const { f, job, entries, home, pull, event } = historicalFixture(count, false,
+        closedImplementation(refusedWriter(reopened, dispatched!)), o.advance);
+    fixture.home = home;
+    job.stop!.at = entries.at(-1)!.worker.endedAt;
+    o.advance(1000);
+    pull.merged_at = event.createdAt = f.store.clock.now().toISOString();
+    syncOutbox(f.store.state);
+    f.store.save();
+    const outbox = 'ticket-job:' + job.id;
+    expect(f.store.state.outbox.find(item => item.id === outbox)?.status).toBe('open');
+    expect(job.id).toBe(o.job.id);
+    expect(entries[0].worker.claimId).toBe(dispatched!.id);
+    if (changedIndex) {
+        const first = checks[0];
+        const otherKey = workKey({ ...first.claim.work, id: 'other-job' });
+        f.store.db.prepare('UPDATE work_claims SET work_key=? WHERE id=?').run(otherKey, first.id);
+    }
+    const original = structuredClone(job);
+    const claims = claimRows(f.store);
+    const writers = claims.slice(checks.length);
+    expect(claims.map(row => row.id)).toEqual([...checks.map(row => row.id), ...entries.map(e => e.worker.claimId)]);
+    expect(writers[0].id).toBe(dispatched!.id);
+    entries.forEach(({ worker, at }, index) => {
+        const { claim } = writers[index];
+        expect(claim.claimedAt).toBe(worker.startedAt);
+        expect(claim.endedAt).toBe(worker.endedAt);
+        expect(Date.parse(worker.startedAt)).toBeLessThan(Date.parse(at));
+        expect(Date.parse(at)).toBeLessThan(Date.parse(claim.endedAt));
+    });
+    const restarts = original.writerRestarts ?? [];
+    expect(restarts).toEqual(entries.slice(0, -1).map(({ worker }, index) => ({
+        workId: worker.id, stage: 'implement', at: new Date(Date.parse(worker.endedAt) + ATTEMPT_DELAYS_MS[index]).toISOString(),
+        accepted: job.candidateBase, abandoned: job.candidateBase, ref: '',
+    })));
+    if (count === 2) expect(Date.parse(restarts[0].at)).toBeLessThan(Date.parse(writers[1].claim.claimedAt));
+
+    await f.delivery.observe();
+    await f.delivery.observe();
+    const after = f.reopen();
+    const saved = after.delivery.jobs.find(j => j.id === job.id)!;
+    const savedClaims = claimRows(after.store);
+    expect(savedClaims).toEqual(claims);
+    expect(savedClaims.slice(0, checks.length).map(row => row.claim.dependabotAdmissionOnly))
+        .toEqual(checks.map(row => row.claim.dependabotAdmissionOnly));
+    expect(savedClaims.slice(checks.length).every(({ claim }) => !Object.hasOwn(claim, 'dependabotAdmissionOnly'))).toBe(true);
+    if (changedIndex) {
+        expect(saved).toEqual({ ...original, ownerCompletionWait: {
+            stopAt: original.stop!.at, detail: expect.stringContaining('A retired original delivery claim is required'),
+        } });
+        expect(after.store.state.outbox.find(item => item.id === outbox)?.status).toBe('open');
+        return;
+    }
+    expect(saved.status, saved.ownerCompletionWait?.detail).toBe('cancelled');
+    expect(saved).toEqual({ ...original, status: 'cancelled', detail: job.detail, updatedAt: job.updatedAt, steps: job.steps });
+    expect(saved.steps).toHaveLength(1);
+    expect(saved.steps[0].stage).toBe('external-delivery-readback');
+    const [receipt] = saved.steps[0].result.receipts;
+    expect(receipt).toMatchObject({ id: 'external-delivery:' + job.id, verified: true, uncertain: false });
+    const evidence = JSON.parse(receipt.detail);
+    expect(evidence.attempts).toEqual(entries.map((e, index) => expect.objectContaining({
+        worker: e.worker.id, claim: writers[index].id,
+        receipts: expect.objectContaining({ assignment: hash(e.path('assignment.json')) }),
+        refusal: { source: 'historical-native', at: e.at, replaySafe: true },
+    })));
+    expect(entries.map(e => JSON.parse(readFileSync(e.path('assignment.json'), 'utf8')).attempt))
+        .toEqual(entries.map((_, index) => index));
+    expect(evidence.attempts.map((a: any) => a.restart)).toEqual(entries.map((_, index) => restarts[index]));
+    expect(after.store.state.outbox.find(item => item.id === outbox)?.status).toBe('resolved');
+    expect(after.store.state.events.filter(e => e.kind === 'github-delivery-retired')).toHaveLength(1);
 });

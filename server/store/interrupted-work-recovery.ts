@@ -6,6 +6,7 @@ import { ROLE_NAMES, workKey, type EffectIntent } from '../../src/shared';
 import { durationLabel } from '../../src/timing/timing';
 import type { Store } from './store';
 import { goalNoticeNeverDispatched } from '../leadership/goal-notice-authorization';
+import { captureWriterBinding } from '../delivery/intake/dependabot/writer-observation';
 import { interruptAdoptions } from '../delivery/intake/dependency-bots/interrupted-adoptions';
 import { retireLegacyRecovery } from '../delivery/recovery/retire-legacy-recovery';
 import { maintenanceNoticeNeverDispatched } from '../maintenance/brain/maintenance-notice-authorization';
@@ -36,7 +37,8 @@ export function recover(this: Store, fenced = false): void  {
             }
         for (const j of coordination?.jobs || []) {
             if (restoreBlockedDecision(this, j, 'The service stopped before writer admission.', 'startup')) continue;
-            if (j.status === 'working') {
+            if (j.status === 'queued') captureWriterBinding(this, j);
+            else if (j.status === 'working') {
                 // A dispatched release-marker correction blocks with its own typed stop; its checkout is read after startup.
                 if (interruptCorrectionAtStartup(j, this.clock.now())) continue;
                 j.status = 'interrupted';

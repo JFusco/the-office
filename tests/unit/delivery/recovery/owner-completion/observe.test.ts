@@ -104,3 +104,14 @@ test('a clean commit made during the last PR-list read remains with the stopped 
     expect(f.state.local.head).toBe(moved);
     expect(f.state.mutations).toEqual([]);
 });
+
+
+test.each([true, false])('a misindexed unmarked claim blocks only its original job (same job: %s)', async same => {
+    const {f, job} = closedImplementation();
+    const extra = f.store.claimWork({projectId:f.store.project.id, kind:'delivery', id:same ? job.id : 'unrelated'}, 'fixture', 'implement', 'delivery')!;
+    f.store.finishClaim(extra.id, 'completed');
+    f.store.db.prepare('UPDATE work_claims SET work_key=? WHERE id=?').run('different-index', extra.id);
+    await f.delivery.observe();
+    expect(job.status, job.ownerCompletionWait?.detail).toBe(same ? 'blocked' : 'cancelled');
+    expect(job.steps).toHaveLength(same ? 0 : 1);
+});
