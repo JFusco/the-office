@@ -34,10 +34,10 @@ test.each(['reserved','archive','receipt','referenced','later attempt','PM marke
     f.store.db.prepare('VACUUM INTO ?').run(db);
     const reopened = new Store(db,f.store.project,f.root);
     try {
-        const job = reopened.state.coordination!.jobs.find(j => j.id === f.job.id)!;
         const engine = new Engine(reopened);
         engine.agents.run = f.engine.agents.run;
         const delivery = new GitHubDelivery(reopened, engine, f.delivery.execute);
+        const job = delivery.jobs.find(j => j.id === f.job.id)!;
         delivery.api = f.delivery.api;
         delivery.verifyPR = f.delivery.verifyPR;
         if (boundary === 'later attempt') f.run.run_attempt = 2;
