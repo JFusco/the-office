@@ -2593,6 +2593,22 @@ candidate, which is also a paid run no person started. `review-assignment` start
 either. It requeues the review locally. On a project that is not hands-off, the ordinary pump then
 checks the review's assessment, its assignment, holds and pilot ownership, and may reach a paid
 read-only PM run with a 15-minute timeout. Hands-off intake takes its existing deterministic path.
+**CMS vendor-review rejection read-back.** Morgan can verify the earlier GitHub
+changes through the original maintenance outbox action when Codex stopped at its
+strict response-schema check. The Office binds the saved provider rejection and
+terminal record to the owning vendor attempt. It checks the earlier accepted
+follow-up and its command inventory independently, then reads each original comment
+at its exact provider ID. Both comments must still match the original author, body,
+and creation and update timestamps. The Office records one local disposition for
+the two verified effects and keeps the failed attempt, its receipts and the
+unfinished checkpoint in history. Missing evidence, a changed effect, or a
+competing owner leaves the action open. A running or stopping worker for the run,
+its checkpoint, or a related conversation counts even without an active claim.
+Morgan's read-back and aliases dispatch no model and make no provider writes.
+A positively identified ordinary vendor stop keeps its original routing across
+read-back retries. Ellis's independent diagnosis and Harper's retrospective keep
+their existing routes.
+
 A stopped base handoff is read from the run it already started; no other is started. A resume is
 still one per subject and fix, and none is admitted while the switch is paused.
 

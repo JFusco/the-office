@@ -29,6 +29,7 @@ export function recommendedReply(snapshot:OfficeSnapshot,ticket:string,actionId:
  }
  if(actionId.startsWith('maintenance:')){
   const run=snapshot.maintenance?.runs.find(candidate=>candidate.id===actionId.slice(12));
+  if(item?.maintenanceReadback==='original-vendor')return item?.status==='open'&&role==='pm'?'Verify the original vendor review and the earlier GitHub changes.':'';
   if(run?.readbackRetry?.exhausted)return '';
   const stopped=blocker(run?.error);
   return `Read back the ${snapshot.project?.name||'project'} maintenance run${run?.requestedAt?` from ${run.requestedAt.slice(0,10)}`:''}${stopped?`, which stopped with “${stopped}”`:''}. Check what it actually did against the provider’s own records without repeating any write, then tell me what is verified, what is still unfinished and who does it.`;

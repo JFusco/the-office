@@ -8,6 +8,8 @@ The transcript cache lives in memory, so the first reads after a restart are col
 
 Claude’s active inventory keeps working and blocked background tasks visible after their process exits. Uncertain metadata leaves the ownership check incomplete. [Active inventory](../journal/2026-11-30-claude-active-session-inventory.md)
 
+A CMS vendor-review schema rejection leaves the earlier follow-up's effects to be verified separately. Morgan uses the original outbox action to record one local disposition after checking both retained attempts and each exact GitHub comment. The rejected review stays unfinished. [CMS vendor review read-back](../journal/2026-12-02-cms-vendor-review-readback.md)
+
 ## Evidence
 
 - [Session awareness](../../docs/session-awareness.md) and [worker lifecycle diagnostics](../../docs/worker-lifecycle-diagnostics.md)

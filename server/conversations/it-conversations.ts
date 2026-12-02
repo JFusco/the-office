@@ -7,11 +7,11 @@ export function queuedITMessage(this: Conversations, message: TeamMessage) {
         [...(this.store.state.coordination?.jobs || []), ...this.store.state.tickets].some(job => job.repairCycle?.diagnosisRequestId === message.id));
 }
 
-export async function pumpIT(this: Conversations) {
+export async function pumpIT(this: Conversations, id?: string) {
     const agents = this.engine.itAgents;
     if (this.runningIT || agents.active.size || this.store.state.paused)
         return;
-    const message = this.store.state.messages.find(m => this.queuedITMessage(m));
+    const message = this.store.state.messages.find(m => (!id || m.id === id) && this.queuedITMessage(m));
     if (!message || !this.store.claim(this.itOwner, Date.now(), 'it-chat'))
         return;
     this.runningIT = true;
@@ -19,6 +19,7 @@ export async function pumpIT(this: Conversations) {
     message.status = 'working';
     this.store.emit('message-started', 'Ellis is checking your operational question.', 'it', message.ticket);
     try {
+        if (this.finishScopedVendorAlias(message)) return;
         if (message.recheck)
             await this.checkIT?.();
         const reply = await agents.followup('it', message);
