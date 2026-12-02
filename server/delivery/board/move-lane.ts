@@ -42,10 +42,12 @@ export async function moveLane(store: Store, execute: Execute, job: TicketJob, l
     }
     if (!cards.some(card => card.kind === 'Issue'))
         throw new Error('Issue has no existing card on its configured board; no card was created');
+    if (operation?.settledCards && (cards.length !== operation.settledCards.length ||
+        cards.some(card => !operation.settledCards!.includes(card.id)))) throw new Error('The original settled board membership changed');
     let readBoundIssue: BoardUpdate | undefined;
     for (const card of cards) {
         const current = await cardStatus(store, execute, card.id, field.fieldId);
-        if (card.id === operation?.settledCard) {
+        if (card.id === operation?.settledCard || operation?.settledCards?.includes(card.id)) {
             if (current !== option.id) throw new Error('The recovered board card left its verified lane');
             continue;
         }

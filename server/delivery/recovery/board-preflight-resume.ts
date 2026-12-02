@@ -1,3 +1,6 @@
+import { assertBoardContinuation } from './board-block-history';
+import { blockedOwnerRefusal, proveBlockedBoard } from './board-block-proof';
+import { currentAssignment } from '../../workers/assignment-context';
 import { isDeepStrictEqual } from 'node:util';
 import { activeEffectId } from '../harness/effect';
 import { laneEffectKey, type LaneOperation } from '../board/lane-effect';
@@ -14,6 +17,7 @@ import type { TicketJob } from '../../../src/shared';
 /** Keep a read-back bound through ordinary lane processing and the handoff to the one source writer. */
 export function resumedBoardPreflight(delivery: GitHubDelivery, job: TicketJob, guard: () => void) {
     const { store } = delivery, saved = job.baseBoardPreflight;
+    const admitted = assertBoardContinuation(store, job);
     if (!saved || saved.acceptedHead || job.stage !== 'update-base') return;
     const receipt = structuredClone(saved);
     const inputs = deliveryInputSha256(store, job.key);
@@ -31,6 +35,7 @@ export function resumedBoardPreflight(delivery: GitHubDelivery, job: TicketJob, 
         id: resumedBoardOperation(receipt),
         boundCard: remainingBoardCard(receipt),
         settledCard: receipt.movedItem,
+        ...(receipt.blockedContinuation ? { settledCards: receipt.cards.map(card => card.item) } : {}),
         beforeCardWrite: async item => {
             if (item !== operation.boundCard?.item) throw new Error('A recovered or unbound board card cannot be moved again');
             await verify();
@@ -55,6 +60,28 @@ export function resumedBoardPreflight(delivery: GitHubDelivery, job: TicketJob, 
     async function verify(final = false) {
         assertCurrent();
         const inventory = delivery.sessionBridge;
+        if (receipt.blockedContinuation) {
+            if (job.stoppedCard?.phase !== 'released') throw new Error('The stopped-card return is incomplete');
+            await proveBlockedBoard(delivery, job, 'returned', async () => {
+                await inventory?.refresh();
+                return inventory?.forProject(store, job.key);
+            }, assertCurrent);
+            assertCurrent();
+            if (final) store.transaction(() => {
+                assertCurrent();
+                if (!admitted || assertBoardContinuation(store, job) !== admitted)
+                    throw new Error('The original admission changed before writer reservation');
+                const refusal = blockedOwnerRefusal(store, job, inventory?.forProject(store, job.key));
+                if (refusal) throw new Error(refusal);
+                const claim = currentAssignment()?.claim;
+                if (!claim || claim.work.kind !== 'delivery' || claim.work.id !== job.id || claim.stage !== 'update-base')
+                    throw new Error('The original writer requires its running update-base claim');
+                admitted.boardBlockWriterClaim = claim.id;
+                saved!.blockedContinuation!.writerClaim = claim.id;
+                store.save();
+            });
+            return;
+        }
         await requireBoardPreflightOwner(delivery, job, async () => {
             await inventory?.refresh();
             return inventory?.forProject(store, job.key);

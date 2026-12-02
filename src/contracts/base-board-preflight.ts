@@ -19,4 +19,21 @@ export interface BaseBoardPreflight {
     cards: { item: string; option: string; revision: string }[];
     requestId: string;
     acceptedHead?: string;
+    /** One later ownership stop on the same pre-writer candidate. */
+    blockedContinuation?: BlockedBoardContinuation;
+}
+
+export interface BlockedBoardContinuation {
+    id: string;
+    request: string;
+    claim: string;
+    episode: string;
+    stop: import('./work').StopReason;
+    detail: string;
+    history: string;
+    blockEffect: string;
+    siblingEffect: string;
+    blockEvent: string;
+    writerClaim?: string;
+    refusal?: string;
 }
