@@ -89,6 +89,8 @@ export async function reconcileReview(this: GitHubDelivery, key: string,original
 
 export async function reconcileBaseUpdate(this: GitHubDelivery, key: string) {
     const job = this.jobs.find(j => j.key === key && j.stage === 'update-base' && ['blocked', 'interrupted'].includes(j.status));
+    if (job?.baseBoardPreflight && !job.baseBoardPreflight.acceptedHead)
+        throw new Error('The recovered base-update result still needs exact target reconciliation before publication');
     if (job?.pr) {
         const step = job.steps.filter(s => s.stage === 'update-base').at(-1);
         const result = step?.result;

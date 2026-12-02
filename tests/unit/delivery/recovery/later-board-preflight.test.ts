@@ -280,10 +280,43 @@ test('the writer is told the exact target, and an advanced target refuses its re
     expect(x.job()).toMatchObject({ status: 'blocked', head: HEAD, detail: expect.stringContaining('target head changed during the writer') });
     expect(x.job().steps.at(-1)).toMatchObject({ stage: 'update-base', result: { outcome: 'passed', commit } });
     expect(x.job().baseBoardPreflight?.acceptedHead).toBeUndefined();
+    const request = enqueueRequest(x.store, 'reconcile-base-update', original.key, 'unrelated-saved-work-id');
+    await x.execute(request);
+    expect(request).toMatchObject({ status: 'blocked', detail: expect.stringContaining('exact target reconciliation') });
+    expect(x.job()).toMatchObject({ status: 'blocked', head: HEAD, stage: 'update-base' });
+    expect(x.f.state.mutations).toHaveLength(2);
     x.job().status = 'queued';
     await x.runStage();
     expect(x.job().status).toBe('blocked');
     expect(x.work).toHaveBeenCalledTimes(1);
+});
+
+test.each(['checks', 'pr'] as const)('the recovered result moves the accepted candidate only with saved checks, evidence=%s', async kind => {
+    const x = await fixture();
+    await x.observe();
+    await x.execute();
+    const original = structuredClone(x.job()), commit = '6'.repeat(40);
+    const path = resolve(x.f.artifactRoot(x.job()), 'returned-evidence.log');
+    writeFileSync(path, 'saved candidate evidence');
+    x.work.mockImplementation(async () => {
+        x.f.state.local.head = commit;
+        return { ...original.steps.at(-1)!.result, commit, outcome: 'passed',
+            evidence: [{ kind, id: 'candidate-evidence', commit, path, environment: 'fixture',
+                summary: 'saved candidate evidence', url: '', observedAt: stopped }] };
+    });
+    await x.runStage();
+    x.reopen();
+    expect(x.job().steps.at(-1)).toMatchObject({ stage: 'update-base', result: { outcome: 'passed', commit } });
+    if (kind === 'checks') {
+        expect(x.job()).toMatchObject({ status: 'queued', head: commit, stage: 'draft', baseBoardPreflight: { acceptedHead: commit } });
+    } else {
+        expect(x.job()).toMatchObject({ status: 'blocked', head: HEAD, stage: 'update-base',
+            detail: expect.stringContaining('needs saved current-head checks') });
+        expect(x.job().baseBoardPreflight?.acceptedHead).toBeUndefined();
+        x.job().status = 'queued';
+        await x.runStage();
+        expect(x.work).toHaveBeenCalledTimes(1);
+    }
 });
 
 test.each([false, true])('a sibling Effect with a saved mutation response reconciles by exact revision after restart, drift=%s', async drift => {

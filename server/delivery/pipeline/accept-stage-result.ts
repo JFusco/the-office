@@ -1,4 +1,4 @@
-import { verifyRecoveredBaseUpdate } from '../recovery/board-preflight-result';
+import { acceptRecoveredBaseUpdate, verifyRecoveredBaseUpdate } from '../recovery/board-preflight-result';
 import { prepareWriterHandoff } from './technical-review/writer-handoff';
 import { quotaWriterReview } from './quota-writer-review';
 import { currentBoundWorker, readBoundResult } from '../attempts/bound-result';
@@ -387,13 +387,12 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
             });
             return;
         }
+        if (recoveredBoard) return acceptRecoveredBaseUpdate(this, job, result, recoveredBoard, deliveryNextStage, learn);
         job.head = result.commit;
         job.worktree = result.worktree;
         job.branch = result.branch;
-        if (job.stage === 'update-base' && job.repairReason === 'conflicts') {
+        if (job.stage === 'update-base' && job.repairReason === 'conflicts')
             acceptConflictRepair(job, result, handsOff(this.store));
-            if (recoveredBoard) recoveredBoard.acceptedHead = result.commit;
-        }
     }
     if (job.stage === 'draft') {
         if (job.pr && result.prId !== job.pr)
