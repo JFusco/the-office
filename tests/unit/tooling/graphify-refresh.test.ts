@@ -10,7 +10,10 @@ const { publish } = require('../../../scripts/graphify/publish-refresh.cjs');
 
 const source = 'a'.repeat(40);
 const head = 'b'.repeat(40);
+const previousTip = 'c'.repeat(40);
+const unrelatedHead = 'd'.repeat(40);
 const generated = ['graphify-out/graph.json', 'graphify-out/GRAPH_REPORT.md'];
+const createdPR = 'https://github.com/JFusco/the-office/pull/13';
 
 function check(workflowName: string, name: string, conclusion = 'SUCCESS', startedAt = '2026-11-24T17:30:00Z') {
     return { workflowName, name, status: 'COMPLETED', conclusion, startedAt };
@@ -38,24 +41,28 @@ function event() {
     };
 }
 
-function publishingFixture() {
-    const snapshot = {
-        state: 'OPEN', headRefOid: head, headRefName: branch, baseRefName: 'main',
-        isCrossRepository: false, title, body, statusCheckRollup: passingChecks(),
-    };
+const canonicalSnapshot = {
+    state: 'OPEN', headRefOid: head, headRefName: branch, baseRefName: 'main',
+    isCrossRepository: false, title, body, statusCheckRollup: passingChecks(),
+};
+
+function publishingFixture(observations: Partial<typeof canonicalSnapshot>[] = [], reuse = true) {
+    const snapshot = { ...canonicalSnapshot, statusCheckRollup: passingChecks() };
     const revisions = [source, head];
+    let view = 0;
     const git = vi.fn((...args: string[]) => {
         if (args[0] === 'rev-parse') return revisions.shift() || '';
-        if (args[0] === 'ls-remote') return source + '\trefs/heads/' + branch;
+        if (args[0] === 'ls-remote') return previousTip + '\trefs/heads/' + branch;
         return '';
     });
     const gh = vi.fn((...args: string[]) => {
-        if (args[1] === 'list') return '[{"number":12,"isCrossRepository":false}]';
-        if (args[1] === 'view') return JSON.stringify(snapshot);
+        if (args[1] === 'list') return reuse ? '[{"number":12,"isCrossRepository":false}]' : '[]';
+        if (args[1] === 'create') return createdPR;
+        if (args[1] === 'view') return JSON.stringify({ ...snapshot, ...observations[view++] });
         return '';
     });
     const paths = vi.fn((range: string) => range === 'HEAD' ? generated : []);
-    return { snapshot, git, gh, paths, wait: vi.fn(async () => {}) };
+    return { snapshot, git, gh, paths, wait: vi.fn(async (_milliseconds: number) => {}) };
 }
 
 describe('Office code-map refresh', () => {
@@ -106,7 +113,7 @@ describe('Office code-map refresh', () => {
         const fixture = publishingFixture();
         await publish(fixture);
         expect(fixture.git).toHaveBeenCalledWith('push',
-            '--force-with-lease=refs/heads/' + branch + ':' + source,
+            '--force-with-lease=refs/heads/' + branch + ':' + previousTip,
             'origin', 'HEAD:refs/heads/' + branch);
         expect(fixture.gh).toHaveBeenCalledWith('pr', 'merge', '12', '--merge', '--match-head-commit', head);
         expect(fixture.gh.mock.calls.some(call => call[1] === 'create')).toBe(false);
@@ -118,13 +125,112 @@ describe('Office code-map refresh', () => {
         await expect(publish(failed)).rejects.toThrow('checks did not pass');
         const changed = publishingFixture();
         changed.snapshot.headRefOid = source;
-        await expect(publish(changed)).rejects.toThrow('no longer matches');
+        await expect(publish(changed)).rejects.toThrow('headRefOid');
         const moved = publishingFixture();
         moved.paths.mockReturnValueOnce(generated).mockReturnValueOnce([]).mockReturnValueOnce(['src/shared.ts']);
         await expect(publish(moved)).rejects.toThrow('source advanced');
         for (const fixture of [failed, changed, moved]) {
             expect(fixture.gh.mock.calls.some(call => call[1] === 'merge')).toBe(false);
         }
+    });
+});
+
+describe('Graphify publisher PR read-back', () => {
+    const oldTip = { headRefOid: previousTip };
+    const failedChecks = [check('Quality', 'quality', 'FAILURE')];
+    const views = (fixture: ReturnType<typeof publishingFixture>) =>
+        fixture.gh.mock.calls.filter(call => call[1] === 'view').map(call => call[2]);
+    const writes = (fixture: ReturnType<typeof publishingFixture>) =>
+        fixture.gh.mock.calls.filter(call => call[1] === 'create' || call[1] === 'merge').map(call => call[1]);
+    const pushes = (fixture: ReturnType<typeof publishingFixture>) =>
+        fixture.git.mock.calls.filter(call => call[0] === 'push');
+
+    it('waits with no additional writes and uses the first exact-head check rollup', async () => {
+        const fixture = publishingFixture([{ ...oldTip, statusCheckRollup: failedChecks }, {}]);
+        fixture.wait.mockImplementation(async () => {
+            expect(views(fixture)).toEqual(['12']);
+            expect(writes(fixture)).toEqual([]);
+            expect(pushes(fixture)).toHaveLength(1);
+        });
+        await publish(fixture);
+        expect(views(fixture)).toEqual(['12', '12']);
+        expect(fixture.wait.mock.calls).toEqual([[5_000]]);
+        expect(pushes(fixture)).toEqual([['push', `--force-with-lease=refs/heads/${branch}:${previousTip}`,
+            'origin', `HEAD:refs/heads/${branch}`]]);
+        expect(writes(fixture)).toEqual(['merge']);
+        expect(fixture.gh).toHaveBeenLastCalledWith('pr', 'merge', '12', '--merge', '--match-head-commit', head);
+        expect(fixture.git).toHaveBeenLastCalledWith('fetch', '--no-tags', 'origin', 'main');
+        expect(fixture.git.mock.invocationCallOrder.at(-1)).toBeGreaterThan(fixture.gh.mock.invocationCallOrder.at(-2)!);
+        expect(fixture.gh.mock.invocationCallOrder.at(-1)).toBeGreaterThan(fixture.git.mock.invocationCallOrder.at(-1)!);
+    });
+
+    it('rejects failed checks on the exact head even when the previous tip passed', async () => {
+        const fixture = publishingFixture([oldTip, { statusCheckRollup: failedChecks }]);
+        await expect(publish(fixture)).rejects.toThrow('checks did not pass');
+        expect(views(fixture)).toEqual(['12', '12']);
+        expect(fixture.wait.mock.calls).toEqual([[5_000]]);
+        expect(writes(fixture)).toEqual([]);
+        expect(pushes(fixture)).toHaveLength(1);
+    });
+
+    it.each([
+        ['the main source SHA', { headRefOid: source }, 'headRefOid'],
+        ['an unrelated SHA', { headRefOid: unrelatedHead }, 'headRefOid'],
+        ['an edited previous-tip PR', { ...oldTip, title: 'edited' }, 'title'],
+        ['a closed PR on the exact head', { state: 'CLOSED' }, 'was closed'],
+    ] as const)('refuses %s without waiting or merging', async (_case, snapshot, diagnostic) => {
+        const fixture = publishingFixture([snapshot]);
+        await expect(publish(fixture)).rejects.toThrow(diagnostic);
+        expect(views(fixture)).toEqual(['12']);
+        expect(fixture.wait).not.toHaveBeenCalled();
+        expect(writes(fixture)).toEqual([]);
+        expect(pushes(fixture)).toHaveLength(1);
+    });
+
+    it('ends a persistent stale read with no additional publication actions', async () => {
+        const fixture = publishingFixture([oldTip, oldTip, oldTip, oldTip]);
+        await expect(publish(fixture)).rejects.toThrow('after 4 reads');
+        expect(views(fixture)).toEqual(['12', '12', '12', '12']);
+        expect(fixture.wait.mock.calls).toEqual([[5_000], [5_000], [5_000]]);
+        expect(writes(fixture)).toEqual([]);
+        expect(pushes(fixture)).toHaveLength(1);
+    });
+
+    it.each([
+        ['the previous tip', oldTip, 'headRefOid'],
+        ['the exact head with an edited title', { title: 'edited' }, 'title'],
+    ] as const)('refuses %s after the exact head first had pending checks', async (_case, next, diagnostic) => {
+        const fixture = publishingFixture([{ statusCheckRollup: [] }, next]);
+        await expect(publish(fixture)).rejects.toThrow(diagnostic);
+        expect(views(fixture)).toEqual(['12', '12']);
+        expect(fixture.wait.mock.calls).toEqual([[10_000]]);
+        expect(writes(fixture)).toEqual([]);
+        expect(pushes(fixture)).toHaveLength(1);
+    });
+
+    it('does not wait for a previous tip on a newly created PR', async () => {
+        const fixture = publishingFixture([oldTip], false);
+        await expect(publish(fixture)).rejects.toThrow('headRefOid');
+        expect(views(fixture)).toEqual([createdPR]);
+        expect(writes(fixture)).toEqual(['create']);
+        expect(pushes(fixture)).toHaveLength(1);
+        expect(fixture.wait).not.toHaveBeenCalled();
+    });
+
+    it('returns a canonical exact-head merge without sending another merge', async () => {
+        const fixture = publishingFixture([{ state: 'MERGED', statusCheckRollup: [] }]);
+        await expect(publish(fixture)).resolves.toBeUndefined();
+        expect(views(fixture)).toEqual(['12']);
+        expect(writes(fixture)).toEqual([]);
+        expect(fixture.wait).not.toHaveBeenCalled();
+    });
+
+    it('refuses a non-map change before a push or PR operation', async () => {
+        const fixture = publishingFixture();
+        fixture.paths.mockReturnValueOnce([...generated, 'src/shared.ts']);
+        await expect(publish(fixture)).rejects.toThrow('Only tracked Graphify map changes');
+        expect(pushes(fixture)).toEqual([]);
+        expect(fixture.gh).not.toHaveBeenCalled();
     });
 });
 
