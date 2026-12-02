@@ -7,6 +7,7 @@ import { currentAssignment } from '../workers/assignment-context';
 import type { Store } from '../store/store';
 import { currentOutbox } from '../conversations/current-outbox';
 import { vendorReadbackAction } from './vendor-readback-action';
+import { hasUnsettledReadbackReceipt, isHarperReadbackProofHold } from './harper-readback-hold';
 
 export function vendorConversationClaim(store: Store, message: TeamMessage) {
     const assignment = currentAssignment();
@@ -43,24 +44,31 @@ export function bindVendorReadbackOwner(store: Store, run: MaintenanceRun, messa
         const family = store.state.messages.filter(row => relatedRequests.has(row.id) || relatedRequests.has(row.requestId));
         const aliases = new Set([...relatedRequests, ...family.map(row => row.id)]);
         const requestIds = new Set([run.id, mirror.id, ...aliases]);
-        if (family.some(row => (row.receipts ?? []).some(receipt => !receipt.verified || receipt.uncertain)) ||
+        const blocked = family.filter(hasUnsettledReadbackReceipt);
+        const harperProofHold = isHarperReadbackProofHold(store.state, run, family, blocked);
+        if ((blocked.length && !harperProofHold) ||
             store.state.workLog?.some(worker => requestIds.has(worker.requestId) && ['running', 'stopping'].includes(worker.status))) {
             throw new Error('Related work has an unsettled receipt or active worker');
         }
-        const now = store.clock.now(), reads = freezeReads(store, now);
-        if (repairFreeze(store.state, { kind: 'maintenance', id: run.id }, now, reads) ||
-            repairFreeze(store.state, { kind: 'checkpoint', id: mirror.id }, now, reads) || store.state.messages.some(row => row.id !== message.id && row.status === 'working' && related(row)) ||
-            store.activeClaims().some(row => row.id !== claim.id && (ids.has(row.work.id) || row.work.kind === 'conversation' &&
-                store.state.messages.some(item => item.id === row.work.id && related(item)))) ||
-            store.state.coordination?.requests?.some(row => ['working', 'queued'].includes(row.status) && ids.has(row.key)) ||
-            store.state.it?.investigations?.some(row => ['queued', 'working'].includes(row.status) && row.source.kind === 'worker' &&
-                (row.source.requestId === run.id || row.source.workerIds.some(id => ids.has(id)))) ||
-            store.state.slackDeliveries?.some(delivery => ['queued', 'sending', 'uncertain'].includes(delivery.status) &&
-                (ids.has(delivery.requestId) || store.state.messages.some(row => row.id === delivery.requestId && related(row))))) {
-            throw new Error('A competing owner or effect is still active');
-        }
         const currentIds = new Set([...ids, ...aliases]);
         for (const worker of store.state.workLog ?? []) if (currentIds.has(worker.requestId)) currentIds.add(worker.id);
+        const ownerIds = harperProofHold ? currentIds : ids;
+        const now = store.clock.now(), reads = freezeReads(store, now);
+        if (repairFreeze(store.state, { kind: 'maintenance', id: run.id }, now, reads) ||
+            repairFreeze(store.state, { kind: 'checkpoint', id: mirror.id }, now, reads) ||
+            store.state.messages.some(row => row.id !== message.id && row.status === 'working' &&
+                (harperProofHold && aliases.has(row.id) || related(row))) ||
+            store.activeClaims().some(row => row.id !== claim.id && (ownerIds.has(row.work.id) || row.work.kind === 'conversation' &&
+                store.state.messages.some(item => item.id === row.work.id && related(item)))) ||
+            store.state.coordination?.requests?.some(row => ['working', 'queued'].includes(row.status) && ownerIds.has(row.key)) ||
+            store.state.it?.investigations?.some(row => ['queued', 'working'].includes(row.status) && (
+                harperProofHold && ownerIds.has(row.source.requestId) ||
+                row.source.kind === 'worker' && (row.source.requestId === run.id || row.source.workerIds.some(id => ownerIds.has(id))))) ||
+            store.state.slackDeliveries?.some(delivery => (['queued', 'sending', 'uncertain'].includes(delivery.status) ||
+                harperProofHold && delivery.status === 'verifying') &&
+                (ownerIds.has(delivery.requestId) || store.state.messages.some(row => row.id === delivery.requestId && related(row))))) {
+            throw new Error('A competing owner or effect is still active');
+        }
         const ledger = store.db.prepare("SELECT work_key, body FROM effects WHERE status NOT IN ('verified','rejected')").all() as { work_key: string; body: string }[];
         for (const row of ledger) {
             const entry = JSON.parse(row.body);
@@ -68,6 +76,7 @@ export function bindVendorReadbackOwner(store: Store, run: MaintenanceRun, messa
             if (currentIds.has(entry.work?.id) || currentIds.has(entry.attemptId) || [...currentIds].some(id => row.work_key.endsWith(`:${id}`)) ||
                 conversation && related(conversation)) throw new Error('A related effect is unsettled');
         }
+        if (harperProofHold) return 'harper-proof' as const;
     }
     return { check };
 }
