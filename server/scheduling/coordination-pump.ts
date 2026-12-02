@@ -1,4 +1,7 @@
 import { freshTargetRunnable } from '../delivery/recovery/fresh-target/stage';
+import { prepareWriterAdmission } from '../delivery/intake/dependabot/writer-admission';
+import { captureWriterBinding, trackedFirstWriter } from '../delivery/intake/dependabot/writer-observation';
+import { alertWriterWait } from '../delivery/intake/dependabot/writer-wait';
 import { dashboardBlock } from '../delivery/intake/dependency-bots/dashboard-identity';
 import { admitQueuedReview, reviewAdmission } from '../delivery/intake/review-admission';
 import { resumingDraft } from '../delivery/recovery/unsent-draft/resume';
@@ -37,20 +40,31 @@ export async function pump(this: Coordinator, selection?: string | { kind: 'deli
     this.engine.busy = true;
     try {
         const delivery = new GitHubDelivery(this.store, this.engine, this.execute, this.sessionBridge);
-        const next = () => (!selected || selected.kind === 'delivery') && this.state.jobs!.find(j => (j.status === 'queued' || focusedJobId === j.id && (resumingDraft(j) || freshTargetRunnable(j))) && !dependencyEligibility(j.prerequisites || [], this.dependencyStores(), new Date()) && (!focusedJobId || j.id === focusedJobId));
+        const candidates = () => !selected || selected.kind === 'delivery' ? this.state.jobs!.filter(job =>
+            (!focusedJobId || job.id === focusedJobId) && (job.status === 'queued' || focusedJobId === job.id && (resumingDraft(job) || freshTargetRunnable(job)))) : [];
+        // A waiting historical job may lose its tracking row during dependency refresh.
+        for (const job of candidates()) {
+            if (job.status === 'queued') captureWriterBinding(this.store, job);
+        }
+        const next = () => candidates().find(job => !alertWriterWait(this.store, job, this.store.clock.now()) &&
+            !dependencyEligibility(job.prerequisites || [], this.dependencyStores(), new Date()));
         // A bound automatic retry enters under its claim before any provider dependency refresh (`retry-entry.ts`).
-        const retry = next();
-        if (retry && queuedRetry(retry)) {
-            await withGitHubSource(deliverySource(retry.stage), () => captureGitHubFailures(() => enterBoundRetry(delivery, retry, this.dependencyStores)));
+        const first = next();
+        if (first && queuedRetry(first)) {
+            await withGitHubSource(deliverySource(first.stage), () => captureGitHubFailures(() => enterBoundRetry(delivery, first, this.dependencyStores)));
             return;
         }
+        const tracked = first && trackedFirstWriter(this.store, first) ? first : undefined;
+        const writer = tracked && prepareWriterAdmission(delivery, tracked, this.dependencyStores);
         if (this.state.jobs!.some(j => j.status === 'queued'))
             await withGitHubSource('dependency-refresh', () => delivery.refreshDependencies());
         if (this.store.state.paused)
             return;
         const job = next();
         if (job) {
-            await withGitHubSource(deliverySource(job.stage), () => captureGitHubFailures(() => delivery.step(job)));
+            if (writer ? job !== tracked || !writer.current() : job.id === tracked?.id) return;
+            const step = () => trackedFirstWriter(this.store, job) ? delivery.step(job, this.dependencyStores) : delivery.step(job);
+            await withGitHubSource(deliverySource(job.stage), () => captureGitHubFailures(step));
             return;
         }
         if ((!selected || selected.kind === 'notice') && this.state.notices?.entries.some(n => n.status === 'queued' && (!selected || n.id === selected.id))) {
