@@ -8,6 +8,7 @@ import { exitFailure } from './exit-failure';
 import { CommandFailure, workerFailure } from './process';
 import { spawn } from 'node:child_process';
 import { closeSync, openSync, writeSync } from 'node:fs';
+import { StringDecoder } from 'node:string_decoder';
 import { childEnvironment } from './child-environment';
 export type CommandOptions = {
     cwd?: string;
@@ -41,7 +42,7 @@ export type CommandOptions = {
     stdoutLimit?: number;
     onSpawn?: (pid: number) => void;
     onLine?: (line: string) => void;
-    /** Raw output chunks, for callers that retain complete transcripts. */
+    /** Decoded text chunks for callers that retain transcripts. */
     onOutput?: (stream: 'stdout' | 'stderr', chunk: string) => void;
     signal?: AbortSignal;
     /** Opt-in: after a clean zero exit, stop leftover helpers instead of treating them as an uncertain write. */
@@ -136,9 +137,22 @@ export async function spawnCommand(program: string, args: string[], options: Com
         const inactivity = inactivityWatch(options.inactivityTimeout, () => stop(new CommandFailure(options.readOnly ? `${program} read stopped producing output; saved observations retained; safe to retry the read` : `${program} stopped producing output; inspect the retained worker evidence`, options.readOnly ? 'transient-read' : 'uncertain-effect', true)));
         const abort = () => stop(new CommandFailure('Worker paused; reconcile any external effects before resuming', 'cancelled', true));
         options.signal?.addEventListener('abort', abort, { once: true });
+        const decoder = new StringDecoder('utf8');
+        const appendStdout = (s: string) => {
+            if (!s) return;
+            options.onOutput?.('stdout', s);
+            out += s;
+            line += s;
+            const lines = line.split('\n');
+            line = lines.pop()!;
+            // Output after the runner began stopping the run is its answer to the stop, not a provider-reported end of the assignment.
+            for (const l of lines) { if (!failure) lifecycle?.line(l); options.onLine?.(l); }
+            if (out.length > 16000000)
+                stop(new CommandFailure('Worker output limit exceeded', 'uncertain-effect', true));
+        };
         child.stdout?.on('data', (data: Buffer) => {
+            inactivity.progress();
             if (output !== undefined) {
-                inactivity.progress();
                 if (failure) return;
                 outputSize += data.length;
                 if (outputSize > outputLimit) {
@@ -157,18 +171,9 @@ export async function spawnCommand(program: string, args: string[], options: Com
                 }
                 return;
             }
-            const s = data.toString();
-            inactivity.progress();
-            options.onOutput?.('stdout', s);
-            out += s;
-            line += s;
-            const lines = line.split('\n');
-            line = lines.pop()!;
-            // Output after the runner began stopping the run is its answer to the stop, not a provider-reported end of the assignment.
-            for (const l of lines) { if (!failure) lifecycle?.line(l); options.onLine?.(l); }
-            if (out.length > 16000000)
-                stop(new CommandFailure('Worker output limit exceeded', 'uncertain-effect', true));
+            appendStdout(decoder.write(data));
         });
+        child.stdout?.once('end', () => appendStdout(decoder.end()));
         child.stderr!.on('data', (data: Buffer) => { const s = data.toString(); options.onOutput?.('stderr', s); err = (err + s).slice(-12000); });
         // A leader that exits on the interrupt may leave helpers holding its pipes; do not give them the rest of the grace period.
         child.on('exit', (code, signal) => { lifecycle?.exit(code, signal); if (failure && interruptTimer && !killTimer) terminate(); });

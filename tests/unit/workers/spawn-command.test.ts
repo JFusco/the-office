@@ -42,3 +42,14 @@ test('a read-only command retains exact binary stdout to an exclusive file', asy
         rmSync(root, { recursive: true, force: true });
     }
 });
+
+
+test('text stdout flushes an unfinished UTF-8 sequence once when the pipe ends', async () => {
+    const chunks: string[] = [];
+    const args = ['-e', 'process.stdout.write(Buffer.from([65, 226, 130]));'];
+    await expect(spawnCommand(process.execPath, args, {
+        readOnly: true,
+        onOutput(stream, text) { if (stream === 'stdout') chunks.push(text); },
+    })).resolves.toBe('A\uFFFD');
+    expect(chunks).toEqual(['A', '\uFFFD']);
+});
