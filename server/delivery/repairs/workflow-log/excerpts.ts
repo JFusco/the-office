@@ -12,7 +12,7 @@ export function workflowLogExcerpts(bytes: Buffer, run: number, attempt: number)
     const entries = bytes.length <= logArchiveLimit && workflowZipEntries(bytes);
     if (!entries) return gap('malformed-or-oversize-archive');
     let expanded = 0, remaining = textLimit, truncated = false;
-    const parts: string[] = [];
+    const parts: string[] = [], contexts: { label: string; lines: string[] }[] = [];
     try {
         for (const entry of entries) {
             if (entry.flags & ~0x080e || ![0, 8].includes(entry.method) || entry.uncompressed > logArchiveLimit ||
@@ -26,20 +26,39 @@ export function workflowLogExcerpts(bytes: Buffer, run: number, attempt: number)
             const lines = text.split('\n');
             const failures = lines.flatMap((line, i) => failedStep.test(line) ? [i] : []);
             if (!failures.length) continue;
-            const selected = new Set<number>();
-            for (const i of failures) for (let n = Math.max(0,i-1); n <= Math.min(lines.length-1,i+1); n++) selected.add(n);
             const label = `Run ${run}, attempt ${attempt}, entry ${JSON.stringify(entry.display)}\n`;
-            const excerpt = label + [...selected].map(n => '> ' + lines[n]).join('\n') + '\n';
-            const encoded = Buffer.from(excerpt);
-            if (encoded.length > remaining) truncated = true;
-            if (remaining) {
-                let end = Math.min(remaining, encoded.length);
-                while (end < encoded.length && end && (encoded[end] & 0xc0) === 0x80) end--;
-                parts.push(encoded.subarray(0, end).toString()); remaining -= end;
+            const neighbors = new Set<number>();
+            let labeled = false;
+            for (const i of failures) {
+                const prefix = (labeled ? '' : label) + '> ';
+                const capacity = remaining - Buffer.byteLength(prefix) - 1;
+                const line = Buffer.from(lines[i]);
+                // A full error marker must fit. Cropping the exit-code marker could change its meaning.
+                const marker = lines[i].match(failedStep)![0];
+                if (capacity < Buffer.byteLength(marker)) { truncated = true; continue; }
+                let end = Math.min(capacity, line.length);
+                if (end < line.length) {
+                    truncated = true;
+                    while (end && (line[end] & 0xc0) === 0x80) end--;
+                }
+                const quoted = prefix + line.subarray(0,end).toString() + '\n';
+                parts.push(quoted); remaining -= Buffer.byteLength(quoted); labeled = true;
+                for (const n of [i-1,i+1]) if (n >= 0 && n < lines.length && !failedStep.test(lines[n])) neighbors.add(n);
             }
+            if (neighbors.size) contexts.push({ label, lines: [...neighbors].map(n => lines[n]) });
+
         }
     } catch { return gap('invalid-entry-content'); }
     if (!parts.length) return gap('missing-failed-step-text');
+    // Neighboring text uses only space that no entry's explicit failure evidence needed.
+    for (const {label,lines} of contexts) {
+        let labeled = false;
+        for (const line of lines) {
+            const quoted = (labeled ? '' : label) + '> ' + line + '\n', size = Buffer.byteLength(quoted);
+            if (size > remaining) { truncated = true; continue; }
+            parts.push(quoted); remaining -= size; labeled = true;
+        }
+    }
     return { disposition: 'excerpts' as const, reason: truncated ? 'truncated-failure-excerpts' : 'failure-excerpts',
         text: parts.join('') };
 }

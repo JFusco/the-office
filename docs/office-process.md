@@ -723,13 +723,18 @@ In review move and Sam's subsequent readiness verdict remain ordinary separate s
 **Log evidence for a new post-merge CI diagnosis.** When the Office can identify one
 failed push run and attempt on the merged commit, it reserves a diagnostic read on the
 owning job. GitHub CLI reads that attempt’s log archive. The Office process writes
-the response into the job’s private diagnostic directory. The PM receives bounded
-log excerpts from that archive for the covered attempt.
+the response into the job’s private diagnostic directory. The job’s
+`ciDiagnosticInput` identifies the invocation. Under the project data directory,
+`ticket-work/<job>/workflow-log-<invocation>/` holds `attempt-logs.zip` and the
+metadata receipt `receipt.json`. The PM receives bounded log excerpts from that archive
+for the covered attempt.
 
 The receipt identifies the reader, the Office writer, the invocation and the observed
 file. A verified receipt shows which bytes the Office wrote and read back. Sole
-authorship stays undetermined. A pre-existing destination, a changed executable or
-configuration, failed or partial output, or conflicting file observations records a gap.
+authorship stays undetermined. The supported GitHub CLI version and its executable
+location must remain verifiable through both launches. A replaceable installation,
+unavailable permission evidence, a pre-existing destination, changed configuration,
+failed or partial output, or conflicting file observations leave a gap.
 The receipt contains metadata only. An unobserved shell write to a CLI cache stays unknown.
 An opaque worker call still needs its independent audit and provider read-back. A
 read-only label on that call cannot clear the job’s no-write check.

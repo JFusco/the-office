@@ -6,6 +6,7 @@ import { parse } from 'yaml';
 import { readBoundedBytesNoFollowSync } from '../../../store/owned-artifact';
 import { auditGhOptions } from '../../recovery/workflow-audit/transport';
 import type { ReceiptReason } from './receipt';
+import { executableAclsExcludeGrants } from './executable-acl';
 export class ProfileGap extends Error { constructor(public readonly reason: ReceiptReason) { super(reason); } }
 
 function executablePathFacts(path: string) {
@@ -19,20 +20,24 @@ function executablePathFacts(path: string) {
     return { ...stat, directory: stat.isDirectory(), file: stat.isFile(), writable };
 }
 
-function image(path: string, facts: typeof executablePathFacts, candidate?: string) {
+function image(path: string, facts: typeof executablePathFacts, acls: typeof executableAclsExcludeGrants, candidate?: string) {
     const actual = realpathSync(path);
     if (basename(actual) !== 'gh' || candidate && (actual === candidate || actual.startsWith(candidate + sep))) throw new ProfileGap('executable-uncertain');
     // Spawn resolves a pathname. Every canonical ancestor must be controlled by the system
     // administrator and inaccessible for writing by the service account.
     const parents: string[] = [];
+    const aclNodes: { path: string; dev: number; ino: number }[] = [];
     for (let dir = dirname(actual); ; dir = dirname(dir)) {
         const stat = facts(dir);
         if (!stat.directory || stat.uid !== 0 || stat.mode & 0o022 || stat.writable) throw new ProfileGap('executable-uncertain');
+        aclNodes.push({path:dir, dev:stat.dev, ino:stat.ino});
         parents.push([stat.dev, stat.ino, ...(dir === dirname(actual) ? [stat.ctimeMs] : [])].join('/'));
         if (dir === dirname(dir)) break;
     }
     const stat = facts(actual);
     if (!stat.file || stat.uid !== 0 || stat.mode & 0o022 || stat.writable) throw new ProfileGap('executable-uncertain');
+    aclNodes.push({path:actual, dev:stat.dev, ino:stat.ino});
+    if (!acls(aclNodes)) throw new ProfileGap('executable-uncertain');
     accessSync(actual, constants.X_OK);
     const read = readBoundedBytesNoFollowSync(actual, 128 * 1024 * 1024);
     if (!('bytes' in read) || read.identity.dev !== stat.dev || read.identity.ino !== stat.ino)
@@ -50,7 +55,7 @@ function config(env: NodeJS.ProcessEnv) {
 }
 
 /** Service PATH is resolved once, outside the candidate. Only the digest and supported version leave this scope. */
-export function ghLaunchProfile(cwd: string, candidate?: string, service = process.env, facts = executablePathFacts) {
+export function ghLaunchProfile(cwd: string, candidate?: string, service = process.env, facts = executablePathFacts, acls = executableAclsExcludeGrants) {
     // Unit callers must choose a synthetic service profile explicitly.
     if (process.env.VITEST && service === process.env) throw new ProfileGap('executable-uncertain');
     let initial: ReturnType<typeof image> | undefined;
@@ -58,13 +63,13 @@ export function ghLaunchProfile(cwd: string, candidate?: string, service = proce
         if (!isAbsolute(dir)) continue;
         const path = join(dir, 'gh');
         try { accessSync(path, constants.X_OK); } catch { continue; }
-        try { initial = image(path, facts, candidate); } catch { throw new ProfileGap('executable-uncertain'); }
+        try { initial = image(path, facts, acls, candidate); } catch { throw new ProfileGap('executable-uncertain'); }
         break;
     }
     if (!initial) throw new ProfileGap('executable-uncertain');
     const binary = initial, expected = config(service);
     function verify(env: NodeJS.ProcessEnv) {
-        try { if (!isDeepStrictEqual(image(binary.actual, facts, candidate), binary)) throw new Error(); }
+        try { if (!isDeepStrictEqual(image(binary.actual, facts, acls, candidate), binary)) throw new Error(); }
         catch { throw new ProfileGap('executable-uncertain'); }
         if (!isDeepStrictEqual(config(env), expected)) throw new ProfileGap('profile-changed');
     }

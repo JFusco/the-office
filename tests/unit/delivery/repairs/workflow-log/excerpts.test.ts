@@ -38,3 +38,15 @@ test('missing failed text, corrupted CRC, encrypted entries and excess expansion
     const tooBig = deflated(Buffer.alloc(1024*1024+1)); expect(workflowLogExcerpts(tooBig,1,1).disposition).toBe('gap');
     expect(workflowLogExcerpts(Buffer.from('malformed'),1,1).disposition).toBe('gap');
 });
+
+test('long multibyte context cannot displace the labeled error, and oversized errors truncate at a code point', () => {
+    const error = '##[error] Échec du test';
+    const longContext = '界'.repeat(20_000);
+    const result = workflowLogExcerpts(deflated(Buffer.from(longContext+'\n'+error+'\nsee next step')),17,3);
+    expect(result).toMatchObject({disposition:'excerpts',reason:'truncated-failure-excerpts'});
+    expect(result.text).toContain('Run 17, attempt 3, entry "job.txt"\n> '+error+'\n');
+    expect(Buffer.byteLength(result.text)).toBeLessThanOrEqual(32*1024);
+    const longError = workflowLogExcerpts(deflated(Buffer.from(error + longContext)),17,3);
+    expect(longError.text).toContain('> '+error); expect(longError.text).not.toContain('\uFFFD');
+    expect(Buffer.byteLength(longError.text)).toBeLessThanOrEqual(32*1024);
+});

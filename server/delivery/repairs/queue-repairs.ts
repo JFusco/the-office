@@ -76,8 +76,7 @@ export async function queueCIRepair(this: GitHubDelivery, job: TicketJob) {
 }
 
 export async function recoverMergeCI(this: GitHubDelivery, job: TicketJob) {
-    const priorAttempt = job.ciRecoveryAttemptAt;
-    const first = !priorAttempt && harnessDelivers(this.store, job) ? firstDiagnosticAssignment(this, job) : undefined;
+    const first = !job.ciRecoveryAttemptAt && harnessDelivers(this.store, job) ? firstDiagnosticAssignment(this, job) : undefined;
     let selection: LogSelection = { reason: 'incomplete-inventory' };
     const p = await this.verifyPR(job, true);
     if (!p.merged_at || !job.mergeCommit || p.merge_commit_sha !== job.mergeCommit)
@@ -99,6 +98,9 @@ export async function recoverMergeCI(this: GitHubDelivery, job: TicketJob) {
         return;
     }
     const schema = z.object({ outcome: z.enum(['repair-issue', 'needs-human']), issue: z.number().int().min(0), summary: z.string(), receipts: z.array(z.object({ id: z.string(), action: z.string(), target: z.string(), verified: z.boolean(), uncertain: z.boolean(), detail: z.string() }).strict()) }).strict();
+    // The legacy caller may have awaited provider reads while another owner saved its marker.
+    // The prospective path rechecks and claims its own first assignment synchronously below.
+    const priorAttempt = job.ciRecoveryAttemptAt;
     let logInstruction = 'Read current AGENTS, actual failed push run/job logs and issue acceptance.';
     if (first) {
         const assign = await first(selection);

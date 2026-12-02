@@ -27,3 +27,13 @@ test('a replaceable higher executable ancestor invalidates the bound path at res
     expect(() => profile.launch(['--version']).check(f.binary, ['--version'], cwd, env, undefined, undefined)).toThrow('executable-uncertain');
     expect(() => ghLaunchProfile(cwd)).toThrow('executable-uncertain');
 });
+
+test('uncertain effective ACLs on the image or a higher ancestor refuse the launch despite unchanged root ownership and mode', () => {
+    const f = logFixture(), cwd = f.store.project.repo;
+    const profile = ghLaunchProfile(cwd);
+    for (const uncertain of [f.binary, f.root, '/']) {
+        f.events.verifiedAcls = paths => !paths.includes(uncertain);
+        expect(() => profile.launch(['--version']).check(f.binary,['--version'],cwd,{...f.service,...auditGhOptions.env,GH_HOST:'github.com'},undefined,undefined)).toThrow('executable-uncertain');
+        expect(() => ghLaunchProfile(cwd)).toThrow('executable-uncertain');
+    }
+});

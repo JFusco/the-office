@@ -49,7 +49,8 @@ export async function reconcileCIDiagnosis(delivery: GitHubDelivery, job: Ticket
         return false;
     }
     const diagnosticInput = auditLogInput(store, job, writer);
-    const native = offlineNativeEvidence(store, writer, store.project.repo, roots), root = resolve(store.dataRoot, 'ticket-work', job.id), logCaches = diagnosticInput ? [] : readCaches(job, writer);
+    const readNative = () => offlineNativeEvidence(store, writer, store.project.repo, roots, false, !!diagnosticInput);
+    const native = readNative(), root = resolve(store.dataRoot, 'ticket-work', job.id), logCaches = diagnosticInput ? [] : readCaches(job, writer);
     const assertCurrent = () => {
         assertDeliveryMayMutate(store, delivery.jobs, job, head);
         if (store.state.draining || job.status !== 'working' || job.stage !== 'ci-recovery' || job.mergeCommit !== merged ||
@@ -83,7 +84,7 @@ export async function reconcileCIDiagnosis(delivery: GitHubDelivery, job: Ticket
         native.calls.some(c => !audit.calls.some(a => a.id === c.id && a.inputSha256 === digest(c.input))))
         throw new Error('Complete original CI diagnosis audit identity required');
     assertContinuationWorker(store, original, job); assertContinuationWorker(store, proof, job);
-    if (!isDeepStrictEqual(offlineNativeEvidence(store, writer, store.project.repo, roots), native)) throw new Error('Original native CI diagnosis changed during audit');
+    if (!isDeepStrictEqual(readNative(), native)) throw new Error('Original native CI diagnosis changed during audit');
     const currentInput = auditLogInput(store, job, writer);
     if (!sameAuditInput(diagnosticInput, currentInput)) throw new Error('Original workflow-log evidence changed during audit');
     if (!diagnosticInput && !isDeepStrictEqual(readCaches(job, writer), logCaches)) throw new Error('Original CI diagnosis log-cache evidence changed during audit');
@@ -91,8 +92,8 @@ export async function reconcileCIDiagnosis(delivery: GitHubDelivery, job: Ticket
     if (diagnosticInput?.excerptEvidenceMissing || currentInput?.excerptEvidenceMissing) return false;
     // The native inventory authenticates the PM's call/result pairs, but carries no first-party
     // operation receipts for those calls. Even a reader's read-only label cannot attribute their
-    // local side effects to the separate Office log GET. Keep the ordinary read-back route.
-    if (diagnosticInput && native.calls.length > 0 || audit.outcome !== 'passed' || !audit.noExternalWrites || audit.calls.some(c => !['read-only', 'owned-diagnostic'].includes(c.classification))) {
+    // local side effects to the separate Office log GET. An empty inventory also grants no shortcut.
+    if (diagnosticInput || audit.outcome !== 'passed' || !audit.noExternalWrites || audit.calls.some(c => !['read-only', 'owned-diagnostic'].includes(c.classification))) {
         if (saved) throw new Error('Saved CI diagnosis no-external-write proof changed');
         return false; // A bound blocked/external audit leaves the existing READ-BACK ONLY route available.
     }

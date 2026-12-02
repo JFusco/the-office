@@ -96,3 +96,18 @@ test.each(['running','passed','follow-up'])('%s recovery carries on without rese
     await f.recover();
     expect(f.gets).toEqual([]); expect(f.prompts).toEqual([]); expect(f.job.ciDiagnosticInput).toBeUndefined();
 });
+
+test('an overlapping legacy marker preserves the owning assignee and forces a read-only PM', async () => {
+    const f = logFixture();
+    f.job.candidateRecovery = { head:f.job.head, findingIds:[], summary:'legacy ownership fixture' };
+    f.delivery.verifyPR = async () => {
+        f.job.ciRecoveryAssignee = 'original-owner';
+        f.job.ciRecoveryAttemptAt = '2026-12-02T01:00:00Z';
+        f.store.save();
+        return f.pr;
+    };
+    await expect(f.recover()).rejects.toThrow('fixture diagnosis');
+    expect(f.readOnly).toEqual([true]); expect(f.prompts[0]).toContain('READ-BACK ONLY');
+    expect(f.job).toMatchObject({ciRecoveryAssignee:'original-owner',ciRecoveryAttemptAt:'2026-12-02T01:00:00Z'});
+    expect(f.job.ciDiagnosticInput).toBeUndefined(); expect(f.gets).toEqual([]);
+});

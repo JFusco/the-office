@@ -29,6 +29,7 @@ export function logFixture() {
         inventory: (_n: number) => {},
         getFailed: false,
         writableAncestor: false,
+        verifiedAcls: (_paths: string[]) => true,
     };
     const realProfile = profiles.ghLaunchProfile;
     vi.spyOn(profiles, 'ghLaunchProfile').mockImplementation((cwd, candidate) => realProfile(cwd, candidate, service, path => {
@@ -37,7 +38,7 @@ export function logFixture() {
         const writable = events.writableAncestor && path === root;
         return { ...stat, uid: writable ? 501 : 0, mode: stat.mode & ~0o022,
             directory: stat.isDirectory(), file: stat.isFile(), writable };
-    }));
+    }, nodes => events.verifiedAcls(nodes.map(n => n.path))));
     let inventories = 0;
     f.delivery.api = async p => {
         if (!p.startsWith('actions/runs?head_sha=')) throw new Error('Unexpected fixture read '+p);
