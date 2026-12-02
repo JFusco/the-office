@@ -731,6 +731,38 @@ remains uncertain until Avery decides the established recovery path. Repeated ob
 keep older receipts and reuse identical evidence. The audit changes only its local receipt
 list. Existing jobs, board state, original receipts and recovery ownership are preserved.
 
+**Ending investigation of an audited cache read.** Joe's December 2 decision covers the
+cancelled first attempt of Accessibility workflow run `46347775605`. Avery owns the
+local disposition. On a serving release with this command, Avery can submit the following
+body to the loopback `POST /api/commands?project=accessibility-standards` route.
+
+```json
+{
+  "action": "end-workflow-cache-investigation",
+  "key": "GH-39",
+  "workflowDisposition": {
+    "job": "4b7bb706-8b6e-4315-8906-a99648cdc197",
+    "audit": "dfe3099967cb1a09ad6769844a49aa2d57cea184f03e11f985af32f216fa6960",
+    "stopAt": "2026-11-30T04:08:52.370Z"
+  }
+}
+```
+
+The original read-back also identified a log read for **run `46347855032`**. Avery
+recorded the supplied cache hash and file times as pending validation. That distinct
+run keeps the original PM follow-up and outbox alert open. A successful rerun of
+`46347775605` leaves this obligation with Avery. The release owner can verify that
+`delivery:4b7bb706-8b6e-4315-8906-a99648cdc197` is still in the serving PM queue and
+`ticket-job:4b7bb706-8b6e-4315-8906-a99648cdc197` is open in Accessibility's outbox.
+
+For an eligible single-unknown case, the command verifies the original job and audit,
+retained worker evidence, current obligations and ownership, completed issue, merged
+PR and Done card. It saves Joe's decision and Avery's application time in a separate
+project record, and resolves the matching alert in the same local transaction. The
+original stop, attempts, uncertain cache result and Effects remain available for
+inspection. Repeating a committed request returns the saved decision. A changed
+original or a new matching obligation restores active follow-up.
+
 **Inspecting a retained candidate after a writer exits.** Morgan can post
 `{"action":"inspect-retained-candidate","key":"GH-189","retainedCandidate":{"job":"<original-job-uuid>","head":"<full-local-sha>"}}`
 to the project's `/api/commands` endpoint. The assessment shows the earlier verified push,
@@ -949,7 +981,10 @@ The CMS integration must have an active published-target disposition. Its writer
 also receives the exact evidence folder for the new target's checks. Each
 Accessibility worker receives one fresh private check-output directory under its
 original ticket. The recorded result binds the output files to its worker and
-exact head. GH-34 also places its local PR proposal in this private directory.
+exact head. A bound implementation worker that stops before editing because an existing PR
+covers the work saves the PR read under its own filename and cites it as `pr-read`.
+The Office retains the file with the worker's blocked result and local candidate SHA.
+An implementation proposal uses `pr` and the private `pr.json` path.
 Publication reads the verified proposal for that accepted head and preserves
 prior proposals. Ordinary Accessibility updates recheck their original open PR,
 published branch and accepted head before Office advances the local candidate.

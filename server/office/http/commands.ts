@@ -2,6 +2,7 @@ import { enqueueCaseReadback } from '../../delivery/recovery/qa-case/selection';
 import { GitHubDelivery } from '../../delivery/pipeline/github-delivery';
 import { inspectDashboard } from '../../delivery/recovery/dashboard/observation';
 import { enqueueDashboardRetirement } from '../../delivery/recovery/dashboard/retire';
+import { endCacheInvestigation } from '../../delivery/recovery/cache-disposition/apply';
 import { auditStoppedWorkflow } from '../../delivery/recovery/workflow-audit/audit';
 import { inspectRetainedCandidate } from '../../delivery/recovery/retained-candidate/assess';
 import { admitFreshTarget } from '../../delivery/recovery/fresh-target/admit';
@@ -53,10 +54,14 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
         const body = await req.text();
         if (body.length > 4096)
             return json({ error: 'Command is too large' }, 413);
-        const { action, key, scheduled, authorization, pickup, assignee, notifications, time, merges, replacementProject, replacementId, messageId, checkpointId, head, timeClassification, timeScope, discovery, closeoutSupervisionProof, qaCaseSelection, lessonId, knowledge, channel, slackSupersession, lessonPromotion, prMetadataRecovery, dashboardRetirement, historyRetirement, implementationContinuation, qaPlanRetry, qaHandoff, appTrial, unsentDraft, staleDraft, publishedDraft, publishedTarget, retainedCandidate, workflowAudit, supersededBase } = JSON.parse(body);
+        const parsed = JSON.parse(body);
+        const { action, key, scheduled, authorization, pickup, assignee, notifications, time, merges, replacementProject, replacementId, messageId, checkpointId, head, timeClassification, timeScope, discovery, closeoutSupervisionProof, qaCaseSelection, lessonId, knowledge, channel, slackSupersession, lessonPromotion, prMetadataRecovery, dashboardRetirement, historyRetirement, implementationContinuation, qaPlanRetry, qaHandoff, appTrial, unsentDraft, staleDraft, publishedDraft, publishedTarget, retainedCandidate, workflowAudit, supersededBase } = parsed;
         if (key && (typeof key !== 'string' || !validTicket(store.project, key)))
             return json({ error: 'Issue key does not belong to this project' }, 400);
         switch (action) {
+            case 'end-workflow-cache-investigation':
+                if (!coordinator) throw new Error('Project delivery owner is unavailable');
+                return json(await endCacheInvestigation(new GitHubDelivery(store, engine, coordinator.execute), parsed, url.searchParams.get('project'), () => offices.fenced()), 200);
             case 'audit-stopped-workflow':
                 if (url.searchParams.get('project') !== store.project.id || !coordinator)
                     throw new Error('An exact GitHub project is required for stopped workflow audit');

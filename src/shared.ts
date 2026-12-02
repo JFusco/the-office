@@ -711,7 +711,7 @@ export interface ProjectGoal {
 export type Activity = 'idle' | 'working' | 'waiting' | 'blocked' | 'disconnected';
 export interface Evidence {
     id: string;
-    kind: 'screenshot' | 'browser' | 'checks' | 'review' | 'provider' | 'deployment' | 'jira' | 'pr';
+    kind: 'screenshot' | 'browser' | 'checks' | 'review' | 'provider' | 'deployment' | 'jira' | 'pr' | 'pr-read';
     summary: string;
     path: string;
     commit: string;
@@ -1152,6 +1152,7 @@ export interface OfficeConfigSummary {
     holds: { key: string; reason: string }[];
 }
 export interface OfficeSnapshot {
+    workflowCacheDisposition?: import('./contracts/workflow-cache-disposition').WorkflowCacheDisposition;
     preferences?: OfficePreferences;
     features?: import('./contracts/features').Feature[];
     featureQuestions?: import('./contracts/features').FeatureQuestionProjection[];
@@ -1210,6 +1211,7 @@ export interface OfficeSnapshot {
         project: string;
         projectName: string;
         job: TicketJob;
+        cacheInvestigationEnded?: true;
         writerRecovery?: import('./contracts/writer-restart').WriterRecoveryView;
     }[];
     pmQueue?: {
