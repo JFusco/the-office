@@ -8,6 +8,9 @@ import { featureRecord } from './feature-record';
 import { foldMirroredTicketWorkers } from './mirrored-ticket-runs';
 import { rollupRecord } from './rollup-record';
 import { stoppedRecord } from './stopped-record';
+import { fingerprint } from '../fingerprint';
+import { vendorCheckpointMirror, vendorReadbackDetail } from '../../../src/contracts/vendor-review-readback';
+import { requiresVendorReadback } from '../../maintenance/vendor-readback-action';
 
 /**
  * Work the scheduler will not run. Everything its projection calls blocked is recorded, and so is
@@ -49,14 +52,22 @@ export const stoppedWork: IncidentCollector = ({ projectId, provider, state, pro
         // The scheduler's cause can come from the wording of text the harness did not write; such a stop gets a kind that cannot change with it.
         const told = own && author !== 'harness';
         const kind = (own && record.kind) || (held ? 'hold' : retrying ? 'retry' : awaited ? 'dependency' : told ? 'unclassified' : eligibility.cause) || (own ? 'unclassified' : 'gated');
-        candidates.push({
+        const candidate: IncidentCandidate = {
             subject: { projectId, kind: work.kind, id: work.id, episode: own ? record.episode : '', stage, stop: own ? record.stop : null, lastWorker: record?.lastWorker ?? '', head: record?.head ?? '', unsettledEffect: touchesUnsettled(unsettled, record?.effects ?? [work]) },
             cause: { source: 'stopped-work', provider, stage, kind, text: author === 'harness' ? normalizeCause((own && record.identity) || text) : '', author },
             // A model's words never choose the explanation: the stop kind derived from them is left out.
             expected: expectedWait({ ...(own ? record.facts : {}), hold: held, retrying: (own && record.facts.retrying) || retrying, cause: (own ? record.facts.cause : undefined) ?? (awaited ? 'dependency' : told ? undefined : eligibility.cause) }),
             evidence: boundedEvidence(text),
             absorbs: own ? record.covers.map(([kind, id]) => `${projectId}/${kind}/${id}`) : undefined,
-        });
+        };
+        const checkpoint = work.kind === 'checkpoint' ? state.coordination?.checkpoints.find(row => row.id === work.id) : undefined;
+        const run = state.maintenance?.runs.find(row => row.id === (work.kind === 'maintenance' ? work.id : checkpoint?.runId));
+        if (own && run && requiresVendorReadback(state, run) && (work.kind === 'maintenance' || checkpoint && vendorCheckpointMirror(run, checkpoint))) {
+            candidate.originalFingerprint = fingerprint(candidate.cause, candidate.subject);
+            candidate.evidence = vendorReadbackDetail(run);
+            if (author === 'harness') candidate.cause.text = normalizeCause(candidate.evidence);
+        }
+        candidates.push(candidate);
     }
     foldMirroredTicketWorkers(state, projectId, candidates);
     return candidates;

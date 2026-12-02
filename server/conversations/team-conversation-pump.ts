@@ -1,3 +1,5 @@
+import { finishVendorReadbackAlias } from '../maintenance/pre-tool-vendor-readback';
+import { vendorReadbackAction } from '../maintenance/vendor-readback-action';
 import { defaultPickupStatus } from '../delivery/intake/default-pickup';
 import { harperHandoff } from '../knowledge/blocker-followups';
 import { finishSupersededReadback } from './slack/finish-superseded-readback';
@@ -44,6 +46,17 @@ export async function pump(this: Conversations, id?: string) {
             this.store.emit('message-answered', 'Morgan confirmed the original Slack delivery.', 'pm');
             return;
         }
+        const vendor = vendorReadbackAction(this.store.state, message.actionId, message.id);
+        if (vendor) {
+            if (message.to === 'pm' && message.from === 'human' && message.recheck && !vendor.vendorReadback &&
+                message.actionId === `maintenance:${vendor.id}` && !message.slackReplacement) {
+                await this.engine.maintenance.reconcileVendorMessage(vendor, message);
+            } else {
+                finishVendorReadbackAlias(this.store, message, vendor);
+            }
+            return;
+        }
+        if (this.finishScopedVendorAlias(message)) return;
         if (deferredPickup(this.store.state, message.ticket, defaultPickupStatus(this.store.project)) && /^(assignment:|question:)/.test(message.actionId)) {
             this.record({ ...message, id: crypto.randomUUID(), from: 'pm', to: 'pm', body: `${message.ticket}'s earlier intake follow-up is deferred. No approval or new team work is due. It will wait for the configured pickup status or an explicit Start.`, status: 'answered', createdAt: new Date().toISOString(), recipients: [], receipts: [], recheck: false, error: '', question: '' });
             message.status = 'answered';
