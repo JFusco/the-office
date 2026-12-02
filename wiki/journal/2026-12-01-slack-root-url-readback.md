@@ -1,6 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-12-01-office-1014-plan-4ee33f3f7d.md]
+issue: 'https://github.com/jfusco/the-office/issues/1014'
+issues: ['https://github.com/jfusco/the-office/issues/1014']
 ---
 
 # Confirm Slack root URL labels during read-back
