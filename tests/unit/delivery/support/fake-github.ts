@@ -148,7 +148,7 @@ export function fakeGitHub(issueNumber = 5, options: { onDisk?: boolean; reposit
             const dispatch = path.match(/\/actions\/workflows\/([^/]+)\/dispatches$/);
             if (dispatch && verb === 'POST') {
                 const id = 7000 + state.runs.length, inputs = Object.fromEntries(Object.entries(f).filter(([k]) => k.startsWith('inputs[')).map(([k, v]) => [k.slice(7, -1), v]));
-                const run = { id, path: `.github/workflows/${dispatch[1]}`, event: 'workflow_dispatch', head_branch: f.ref, head_sha: state.targetTip, status: 'queued', conclusion: null, created_at: store.clock.now().toISOString(), updated_at: store.clock.now().toISOString(), html_url: `https://github.com/${repository}/actions/runs/${id}`, repository: { full_name: repository }, inputs };
+                const run = { id, run_attempt: 1, path: `.github/workflows/${dispatch[1]}`, event: 'workflow_dispatch', head_branch: f.ref, head_sha: state.targetTip, status: 'queued', conclusion: null, created_at: store.clock.now().toISOString(), updated_at: store.clock.now().toISOString(), html_url: `https://github.com/${repository}/actions/runs/${id}`, repository: { full_name: repository }, inputs };
                 state.runs.push(run); state.onDispatch(dispatch[1], inputs, run);
                 return JSON.stringify({ workflow_run_id: id, run_url: `https://api.github.com/repos/${repository}/actions/runs/${id}`, html_url: run.html_url });
             }

@@ -1,4 +1,5 @@
 import { runFreshTargetStage } from '../recovery/fresh-target/run';
+import { WikiInventoryClaimDisplaced } from '../closeout/wiki-inventory-claim';
 import { completedBoardContinuation } from '../recovery/board-block-history';
 import { restoreBlockedDecision } from '../recovery/board-block-disposition';
 import { writerAdmission } from '../intake/dependabot/writer-admission';
@@ -385,6 +386,10 @@ export class GitHubDelivery {
             retireRefusedQA(job);
         }
         catch (error) {
+            if (error instanceof WikiInventoryClaimDisplaced) {
+                preserveDisposition = true;
+                return;
+            }
             if ((blockedEpisode || boardAdmission) && !(blockedEpisode && blockedEpisode.writerClaim) && !boardAdmission?.boardBlockWriterClaim) {
                 const restored = restoreBlockedDecision(this.store, job, String(error), 'claim');
                 const claim = currentReviewAssignment()?.claim;

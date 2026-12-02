@@ -78,6 +78,17 @@ workflow reused its commit and only reset the body.
   truncated or inconsistent inventory leaves the PR open with the reason recorded. A failed
   provider read leaves the proof pending for the next claim.
 
+If GitHub supplies a stable inventory base behind the selected target tip, the merge
+claim records both SHAs on the original numbered redo and leaves the job watching.
+The observer reads the PR, target and successful workflow attempt. Once the SHAs
+agree, the same job can claim one fresh full proof under its current merge authority.
+A changed head still goes through ordinary replacement qualification. After a restart,
+a resumed proof interrupted during its reads can return to watching on confirmed
+divergence when its exact claim, original wait and settled Effect ledger still match.
+If a hold on the tracking issue or PR stops a resumed proof, the observer waits for its release. It
+checks the recorded hold, the completed claim and the original Effect ledger
+before admitting another proof on aligned commits or returning to watching.
+
 With a proof, the Office saves the close record before its first write. Earlier attempted
 adoption link writes are read back against their original head and issue. The Office restores
 a lost link once and waits for GitHub's native link, then posts one marked proof comment on the
