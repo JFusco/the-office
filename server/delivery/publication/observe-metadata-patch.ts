@@ -40,9 +40,14 @@ function observedResponse(value: any, at: string): PatchResponse {
 }
 
 /** Supplemental observations use the same row. Only its first attempted post-read can fill the reserved fields. */
-export function observeMetadataPatch(store: Store, execute: Execute, target: PatchTarget, matchesBaseline: (history: DescriptionHistory) => boolean) {
+export function observeMetadataPatch(store: Store, execute: Execute, target: PatchTarget, matchesBaseline: (history: DescriptionHistory) => boolean,
+    guardAfterHistory?: () => void) {
     const now = () => store.clock.now().toISOString();
     const snapshot = async (baseline: boolean): Promise<PatchHistoryRead> => {
+        if (!baseline && guardAfterHistory) {
+            try { guardAfterHistory(); }
+            catch (error) { return { at: now(), unavailable: `supplemental history guard refused: ${errorDetail(error)}` }; }
+        }
         try {
             const description = await readDescriptionHistory(store, execute, target.number, true), at = now();
             if (baseline) {

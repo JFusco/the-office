@@ -101,14 +101,22 @@ async function scenario(kind: 'delivery' | 'ci', outside: boolean, failure?: 'li
         }
         return updateEffect(...args);
     });
-    const change = () => { Object.assign(f.pr, f.selected); recordEdits(f.pr, newEdit, oldEdit); };
+    const applyEdit = (fields: { title: string; body: string }) => {
+        if (f.pr.body !== fields.body) recordEdits(f.pr, newEdit, oldEdit);
+        f.pr.title = fields.title;
+        f.pr.body = fields.body;
+    };
     const linkError = new Error('fixture link unavailable');
     f.delivery.execute = async (program, args, options) => {
         if (args.includes('PATCH')) {
+            expect(program).toBe('gh');
+            expect(args).toStrictEqual(['api', prPath, '--method', 'PATCH', '--input', '-']);
+            const submitted = JSON.parse(options!.input!);
+            expect(submitted).toStrictEqual(f.selected);
             expect(f.store.getEffect(f.id)?.patchObservation?.before).toEqual(beforeRead);
-            if (outside) change(); // The outside holder writes after the final guard, before Office's PATCH is applied.
+            if (outside) applyEdit(f.selected); // Independent same-App holder, before the Office request lands.
             patches++; principals.push(`patch ${currentPrincipal()}`);
-            if (f.pr.body !== f.selected.body) change();
+            applyEdit(submitted);
             time = returnAt;
             advanceOnUpdate = '2026-11-24T10:01:00.900Z';
             return '{}';
@@ -375,6 +383,37 @@ test('a refused delivery read guard skips the independent after-history query', 
         after: { unavailable: 'canonical read guard refused' } });
     expect(canonicalCalls).toBe(0);
     expect(historyCalls).toBe(1);
+});
+
+test('a delivery paused during a malformed canonical PR read retains its parse error and skips post-history', async () => {
+    const f = await fixture('delivery'); usePatchApp(f.store);
+    const execute = f.delivery.execute, prPath = `repos/${f.store.project.repository}/pulls/${f.pr.number}`;
+    let entered!: () => void, release!: () => void, patches = 0, afterReads = 0;
+    const pendingGet = new Promise<void>(done => { entered = done; });
+    const resumeGet = new Promise<void>(done => { release = done; });
+    f.delivery.execute = async (program, args, options) => {
+        if (args.includes('PATCH')) patches++;
+        else if (patches && args[1] === prPath) {
+            entered();
+            await resumeGet;
+            return '{';
+        } else if (patches && isHistory(args, options?.input)) afterReads++;
+        return execute(program, args, options);
+    };
+    const pending = f.publish();
+    try {
+        await Promise.race([pendingGet, pending.then(() => { throw new Error('canonical GET was skipped'); })]);
+        f.store.state.paused = true;
+    } finally { release(); }
+    await expect(pending).rejects.toThrow(/^SyntaxError:/);
+    const row = f.store.getEffect(f.id)!;
+    expect(row).toMatchObject({ status: 'uncertain', receipt: null, error: expect.stringMatching(/^SyntaxError:/) });
+    const first = row.patchObservation!.firstRead!;
+    expect(first).not.toHaveProperty('response');
+    expect(first).toMatchObject({ status: 'incomplete', content: { outcome: 'failed', detail: row.error },
+        after: { unavailable: expect.stringMatching(/^supplemental history guard refused: .*controls changed/) } });
+    expect(patches).toBe(1);
+    expect(afterReads).toBe(0);
 });
 
 test.each([false, true])('the marked PR response omits malformed fields and retains independent valid siblings, empty text=%s', async empty => {

@@ -51,15 +51,19 @@ export async function publishMetadata(delivery: GitHubDelivery, job: TicketJob):
         await historyBeforeWrite(store, execute, b);
         metadataClaim(delivery, job, claim); assertMetadataBinding(delivery, job);
     };
+    const checkReadIdentity = () => {
+        metadataClaim(delivery, job, claim);
+        if (job.prMetadataRepair !== r || r.id !== recordId || !isDeepStrictEqual(savedMetadataAssessment(delivery, job), assessment)) throw new Error('Original metadata publication identity changed');
+    };
     const patchObserver = r.origin === 'lead-pr' ? observeMetadataPatch(store, execute, {
         repository: b.repository, number: b.pr, url: b.url, base: b.base, branch: b.branch, head: b.head,
         beforeSha256: b.beforeSha256, selectedSha256: digest({ title: selected.title, body: selected.body }), bodyChanged: b.before.body !== selected.body,
-    }, history => matchesBoundDescription(history, payload.binding)) : undefined;
+    }, history => matchesBoundDescription(history, payload.binding), () => {
+        checkReadIdentity();
+        if (!isDeepStrictEqual(r.binding, payload.binding)) throw new Error('Original metadata publication binding changed');
+    }) : undefined;
     const readBack = async (sink?: PatchReadSink) => {
-        checkPatchReadGuard(sink, () => {
-            metadataClaim(delivery, job, claim);
-            if (job.prMetadataRepair !== r || r.id !== recordId || !isDeepStrictEqual(savedMetadataAssessment(delivery, job), assessment)) throw new Error('Original metadata publication identity changed');
-        });
+        checkPatchReadGuard(sink, checkReadIdentity);
         const p = await metadataProvider(delivery, job, sink);
         if (p.title !== selected.title || p.body !== selected.body) {
             sink?.refused('selected content differs');
