@@ -27,19 +27,26 @@ export function wikiInventoryClaim(delivery: GitHubDelivery, job: TicketJob, rec
         waitOnBot(job, `Wiki PR #${job.pr} is waiting for evidence from its original redo run and inventory base.`);
     });
     if (!inventoryEffect(delivery, job, record, redo) || wait && (!matchesInventoryWait(job, record, redo, wait) ||
-        !admitted || admitted.claim || admitted.effects !== inventoryEffectSnapshot(store, job))) {
+        !admitted || admitted.claim)) {
         // Never consume another job's wait.
         waitOnBot(job, `Wiki PR #${job.pr} waits for the original containment owner.`);
+        return;
+    }
+    if (admitted && admitted.effects !== inventoryEffectSnapshot(store, job)) {
+        watching();
         return;
     }
     if (admitted) store.transaction(() => { admitted.claim = claim!.id; });
     return {
         assertCurrent,
+        releaseForRetry() {
+            if (wait && admitted?.claim === claim!.id) store.transaction(() => { delete sameHead.inventoryWait; });
+        },
         /** Finish the read-only portion before allowing the ordinary proof/close transition. */
         async accept(result: Containment) {
             assertCurrent();
             const mismatch = 'refusal' in result && result.mismatch;
-            if (!mismatch && !wait) return true;
+            if (!wait && 'refusal' in result && result.retry && !mismatch) return true;
             const live = await confirmedInventoryRun(delivery, job, record, redo).catch(() => undefined);
             assertCurrent();
             assertDeliveryMayMutate(store, delivery.jobs, job, head);

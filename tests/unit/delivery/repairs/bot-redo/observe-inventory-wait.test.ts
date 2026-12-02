@@ -41,11 +41,18 @@ test.each(['initial PR', 'run', 'target', 'missing attempt', 'later attempt', 'a
         if (mode === 'missing attempt') delete f.state.runs[0].run_attempt;
         if (mode === 'later attempt') f.state.runs[0].run_attempt = 2;
         if (mode === 'approval') f.job.mergeApprovalRequired = true;
-        if (mode === 'human policy') f.store.project.provider = 'azure';
+        if (mode === 'human policy') {
+            f.store.project.provider = 'azure';
+            f.state.nativeLinks[200] = false;
+        }
         if (mode === 'other executor') f.store.claimWork({ projectId: f.store.project.id, kind: 'delivery', id: f.job.id }, 'competitor', 'merge');
         f.state.fail = (_p, args) => (mode === 'initial PR' && args[1]?.endsWith('/pulls/200') ||
             mode === 'run' && args[1]?.includes('/actions/runs/') || mode === 'target' && args[1]?.includes('/git/ref/heads/')) ? 'Read unavailable' : false;
-        await f.observe(); await f.pump();
+        const requests = structuredClone(f.store.state.coordination!.requests);
+        for (let poll = 0; poll < 2; poll++) {
+            await f.observe(); await f.pump();
+        }
+        expect(f.store.state.coordination!.requests).toEqual(requests);
         expect(f.wait()).toEqual(wait);
         expect(f.job.status).toBe('watching'); expect(f.job.stop).toBeUndefined();
         expect(f.claims().length).toBe(before.length + Number(mode === 'other executor'));
@@ -76,4 +83,44 @@ test('qualified new head follows the ordinary redo replacement path', async () =
     expect(f.redo().settled?.replacement).toBe(H2);
     expect(f.job.head).toBe(H2);
     expect(f.job.status).toBe('queued');
+});
+
+test.each(['success', 'failure'])('external merge continues polling Actions through %s', async conclusion => {
+    const f = await wikiInventoryFixture(); await f.mismatch();
+    Object.assign(f.pr, { state: 'closed', merged: true, merged_at: f.store.clock.now().toISOString(), merge_commit_sha: H2 });
+    const push = { event: 'push', head_branch: 'main', head_sha: H2, status: 'in_progress', conclusion: '' };
+    f.state.runs.push(push);
+    await f.observe();
+    expect(f.job).toMatchObject({ status: 'watching', stage: 'merge', mergeCommit: H2 });
+    Object.assign(push, { status: 'completed', conclusion });
+    await f.observe();
+    expect(f.job).toMatchObject({ status: 'queued', stage: conclusion === 'success' ? 'closeout' : 'ci-recovery' });
+});
+
+test.each(['PR', 'run'])('a delayed %s read cannot stop the newly waiting job', async mode => {
+    const f = await wikiInventoryFixture();
+    let started!: () => void, resume!: () => void;
+    const pending = new Promise<void>(resolve => { started = resolve; });
+    const gate = new Promise<void>(resolve => { resume = resolve; });
+    const execute = f.delivery.execute;
+    const endpoint = mode === 'PR' ? '/pulls/200' : `/actions/runs/${f.state.runs[0].id}`;
+    f.delivery.execute = async (program, args, options) => {
+        if (!args[1]?.endsWith(endpoint)) return execute(program, args, options);
+        f.delivery.execute = execute;
+        started();
+        await gate;
+        if (mode === 'PR') throw new Error('HTTP 502: Bad Gateway');
+        return JSON.stringify({ ...f.state.runs[0], event: 'push' });
+    };
+    const delayed = f.observe();
+    await pending;
+    try { await f.mismatch(); } finally { resume(); }
+    const wait = structuredClone(f.wait()), detail = f.job.detail;
+    expect(wait?.job).toBe(f.job.id);
+    const requests = structuredClone(f.store.state.coordination!.requests), comments = structuredClone(f.state.comments);
+    await delayed; await f.observe(); await f.pump();
+    expect(f.job).toMatchObject({ status: 'watching', detail });
+    expect(f.wait()).toEqual(wait);
+    expect(f.store.state.coordination!.requests).toEqual(requests);
+    expect(f.state.comments).toEqual(comments);
 });

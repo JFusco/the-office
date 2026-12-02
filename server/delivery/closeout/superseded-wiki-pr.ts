@@ -1,3 +1,4 @@
+import { classifyStop } from '../pipeline/stop-reason';
 import { wikiInventoryClaim } from './wiki-inventory-claim';
 import { reconcileGitHubWrite } from '../../github/identity/write-boundary';
 import { OPERATOR_LOGIN } from '../../github/identity/office-authors';
@@ -151,6 +152,8 @@ function guards(delivery: GitHubDelivery, job: TicketJob, close: SupersededWikiC
     return { assertBound, bound, qualifyOpen, open, closedIssue, closed, bothClosed };
 }
 
+class RetryableInventoryRefusal extends Error {}
+
 /** The first claimed check: re-verify the pair, prove containment, and save the close before any write. False when the PR stays open. */
 async function firstCheck(delivery: GitHubDelivery, job: TicketJob, record: DependabotAdoption, redo: BotRedo, check: NonNullable<ReturnType<typeof wikiInventoryClaim>>): Promise<boolean> {
     const { store, execute } = delivery, h = job.head;
@@ -168,7 +171,7 @@ async function firstCheck(delivery: GitHubDelivery, job: TicketJob, record: Depe
     assertDeliveryMayMutate(store, delivery.jobs, job, h);
     if (adoptionFor(store, job) !== record || redoFor(record, job.pr, h) !== redo) throw new Error('The wiki PR adoption changed during its containment check');
     if ('refusal' in result) {
-        if (result.retry) throw new Error(result.refusal);
+        if (result.retry) throw new RetryableInventoryRefusal(result.refusal);
         store.transaction(() => {
             delete redo.sameHead!.inventoryWait;
             redo.sameHead!.proof = result.refusal;
@@ -418,7 +421,12 @@ export async function continueSupersededWikiPR(delivery: GitHubDelivery, job: Ti
         const check = wikiInventoryClaim(delivery, job, found.record, found.redo);
         if (!check) return true;
         try { if (!await firstCheck(delivery, job, found.record, found.redo, check)) return true; }
-        catch (error) { check.assertCurrent(); throw error; }
+        catch (error) {
+            check.assertCurrent();
+            if (!delivery.store.state.paused && (error instanceof RetryableInventoryRefusal || classifyStop(error) === 'transient'))
+                check.releaseForRetry();
+            throw error;
+        }
     }
     await closeSuperseded(delivery, job, root);
     return true;

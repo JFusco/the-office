@@ -4,7 +4,7 @@ import { assessDeliveryEligibility } from '../../harness/delivery-authority';
 import { readRepo } from '../../intake/dependabot/qualify';
 import { MISSING_NATIVE_LINK } from '../../intake/dependency-bots/resume-linked-delivery';
 import { automationMergePolicy } from '../../readiness/automation-merge';
-import { adoptionFor, matchesRedo, redoEffects, restoreRedos, retirePreparation, type RedoPayload } from './ledger';
+import { adoptionFor, matchesRedo, redoFor, redoEffects, restoreRedos, retirePreparation, type RedoPayload } from './ledger';
 import { readBackRedo } from './read-back';
 import { nativeLinked } from './recovery-reader';
 import { reportContainmentStop, reportStop, UNAVAILABLE, waitingDetail, waitOnBot } from './report';
@@ -105,11 +105,17 @@ async function awaitOutcome(delivery: GitHubDelivery, job: TicketJob, pr: any, r
         else waitOnBot(job, waitingDetail(job, redo));
         return true;
     }
-    const run = await dispatchedRun(delivery, effect.payload, effect.receipt, effect.dispatchedAt);
-    if (!run) { reportStop(store, job, redo, `The wiki run for PR #${job.pr} no longer reads back as the dispatched run; its request receipt is kept.`); return true; }
     const numbered = redo.route === 'wiki-sync.yml' && job.branch.startsWith('bot/wiki-sync/');
-    if (numbered && (effect.work.id !== job.id || !matchesRedo(store, record, redo, effect) || redo.sameHead?.inventoryWait)) return true;
-    if (numbered && run.status === 'completed' && run.conclusion === 'success' && !run.attempt) {
+    const status = job.status;
+    const run = await dispatchedRun(delivery, effect.payload, effect.receipt, effect.dispatchedAt);
+    if (numbered && (job.stage !== 'merge' || job.status !== status || !['watching', 'blocked', 'interrupted'].includes(status) ||
+        !delivery.jobs.includes(job) || adoptionFor(store, job) !== record || redoFor(record, job.pr, job.head) !== redo ||
+        effect.work.id !== job.id || !matchesRedo(store, record, redo, effect) || redo.settled || redo.closed ||
+        redo.sameHead?.inventoryWait || job.mergeCommit || job.mergeAttempt || job.supersededWikiClose)) return true;
+    if (!run) { reportStop(store, job, redo, `The wiki run for PR #${job.pr} no longer reads back as the dispatched run; its request receipt is kept.`); return true; }
+    const selected = redo.sameHead?.kind === 'numbered' && redo.run;
+    if (numbered && (selected && selected.attempt && (run.id !== selected.id || run.attempt !== selected.attempt) ||
+        run.status === 'completed' && run.conclusion === 'success' && !run.attempt)) {
         waitOnBot(job, `Wiki PR #${job.pr} waits for the workflow run attempt to be confirmed.`);
         return true;
     }

@@ -30,7 +30,8 @@ export async function observe(this: GitHubDelivery, dependencyStores?: () => Dep
     await restartStoppedWriters(this);
     await refreshStoppedConflicts(this);
     for (const job of this.jobs.filter(j => j.status === 'watching' || j.stage === 'merge' && ['blocked', 'interrupted'].includes(j.status))) {
-        let waiting = observeInventoryWait(this, job);
+        const initialWait = observeInventoryWait(this, job);
+        let waiting = initialWait;
         try {
             const p = await this.verifyPR(job);
             if (waiting && await waiting(p)) continue;
@@ -145,7 +146,7 @@ export async function observe(this: GitHubDelivery, dependencyStores?: () => Dep
             }
         }
         catch (error) {
-            if (waiting) continue;
+            if (waiting || !initialWait && observeInventoryWait(this, job)) continue;
             if (checksReadAgain(error)) {
                 job.status = 'watching';
                 job.detail = `Waiting for current GitHub check coverage: ${error.message}`;

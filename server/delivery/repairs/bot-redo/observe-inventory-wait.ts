@@ -16,6 +16,7 @@ export function observeInventoryWait(delivery: GitHubDelivery, job: TicketJob) {
     const status = job.status, admission = wait.admitted;
     const current = () => job.stage === 'merge' && job.status === status && wait.admitted === admission &&
         matchesInventoryWait(job, record, redo, wait) && !!inventoryEffect(delivery, job, record, redo);
+    if (!current()) return;
     return async (pr: any) => {
         if (!current()) return true;
         if (pr.merged_at || pr.state !== 'open' || pr.head?.sha !== wait.head) return false;
