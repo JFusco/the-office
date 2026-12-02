@@ -1,3 +1,6 @@
+import { vendorReadbackDetail, strictVendorRejectionHint } from '../../src/contracts/vendor-review-readback';
+import { vendorReadbackRoute } from './vendor-readback-action';
+import { reconcilePreToolVendorReview } from './pre-tool-vendor-readback';
 import { accessibilitySources, reconcileSourceEffects, reconcileSourceScan, sourceReviewFindings, sourceHandoff, sourceReview } from './accessibility-sources';
 import { handoffVendorFindings } from './vendor-handoff';
 import { vendorFinding } from './vendor-finding';
@@ -56,10 +59,16 @@ export class GitHubMaintenance {
         if (issue.number !== candidate.issue || issue.state !== 'OPEN' || issue.url !== `https://github.com/${this.store.project.repository}/issues/${candidate.issue}`)
             throw new Error('Proposal issue identity or state changed');
     }
+    reconcileVendorMessage(run: MaintenanceRun, message: import('../../src/shared').TeamMessage) {
+        return reconcilePreToolVendorReview(this.store, run, message, this.execute);
+    }
     async reconcile(id: string) {
         const run = this.store.state.maintenance?.runs.find(r => r.id === id);
         if (!run || run.retirement || !['blocked', 'interrupted'].includes(run.status))
             throw new Error('No interrupted maintenance run matches this request');
+        const vendorRoute = vendorReadbackRoute(this.store.state, run);
+        if (vendorRoute?.mode === 'scoped')
+            throw new Error('This maintenance run requires a human read-back submitted on its original Morgan outbox action.');
         if (run.stage === 'issue-handoff' && run.issueHandoff) {
             await reconcileSourceEffects(this.store, run, this.execute);
             this.store.transition('maintenance-reconciled', 'Weekly issue handoff read back. Continuing the saved vendor findings.', () => {
@@ -93,6 +102,7 @@ Return a compact completed/STILL UNFINISHED ledger and candidates=[].`, schema, 
             this.store.emit('maintenance-reconciled', 'Original effects read back. Unfinished maintenance remains in the ledger; a new deliberate run can continue from current evidence.', 'pm');
         }
         else {
+            if (vendorRoute?.mode === 'ordinary') run.ordinaryVendorAttemptSha256 = vendorRoute.attemptSha256;
             run.error = result.blocker || 'Original effects remain uncertain';
             this.store.emit('maintenance-blocked', run.error, 'pm');
         }
@@ -208,7 +218,9 @@ RESULT: outcome passed only after actual stage evidence. Return empty candidates
             }
             run.status = this.store.state.paused ? 'interrupted' : 'blocked';
             run.error = String(e);
-            this.store.emit('maintenance-blocked', run.error, 'pm');
+            const detail = run.stage === 'vendor-review' && this.store.project.id === 'cms-field-vocabulary' && strictVendorRejectionHint(run.error)
+                ? vendorReadbackDetail(run) : run.error;
+            this.store.emit('maintenance-blocked', detail, 'pm');
         }
         finally {
             if (run.status !== 'queued')

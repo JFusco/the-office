@@ -1,3 +1,6 @@
+import { vendorReadbackAction, vendorReadbackInvestigation, requiresVendorReadback } from '../maintenance/vendor-readback-action';
+import { vendorReadbackDetail } from '../../src/contracts/vendor-review-readback';
+import { vendorReadbackConversationHistory } from '../conversations/vendor-readback-history';
 import { freezeReads } from '../incidents/repair/freeze-reads';
 import { investigatesLimitRefusal, PROVIDER_RECOVERED } from '../it/investigations/provider-limit-resolution';
 import { repairFreeze } from '../incidents/repair/repair-freeze';
@@ -42,6 +45,9 @@ function heldForRepair(store: Store, item: BlockerFollowup): boolean {
 }
 /** `key`: what the action due is about (`handoff-admission.ts`; a maintenance run's stop, `maintenance-handoff-key.ts`). One open hand-off per follow-up, admitted only when that changed. */
 function handoff(store: Store, item: BlockerFollowup, evidence: HandoffEvidence, key: string, original?: TeamMessage) {
+    if (original && vendorReadbackAction(store.state, original.actionId, original.id) ||
+        item.source.kind === 'maintenance' && vendorReadbackAction(store.state, `maintenance:${item.source.id}`) ||
+        item.source.kind === 'investigation' && store.state.it?.investigations?.some(entry => entry.id === item.source.id && vendorReadbackInvestigation(store.state, entry))) return;
     // Nothing new is due; a follow-up whose earlier hand-offs predate the key waits until one can be recorded.
     if (item.handoffMaterialKey === key || item.handoffMaterialKey === undefined && harperRequests(item, store.state.messages).length) return;
     // While the hand-off is open the last admitted key stands, whatever is observed meanwhile.
@@ -64,10 +70,11 @@ export function reconcileBlockerFollowups(store: Store): void {
     const evidence: HandoffEvidence = { projectId: store.project.id, messages: store.state.messages, claims: store.activeClaims(), workLog: store.state.workLog || [], unsettled: unsettledEffects(store) };
     // Before any pending lookup or admission, and whether or not Harper may admit: one hand-off per follow-up stays open.
     const settled = settleHandoffs(records, evidence);
-    const observe = (source: LearningSubject, key: string, detail: string, disposition: BlockerFollowup['disposition'], proof: unknown, refs: Partial<BlockerFollowup> = {}, teaches = true, ownerStatus?: BlockerFollowup['history'][number]['ownerStatus']) => {
+    const observe = (source: LearningSubject, key: string, detail: string, disposition: BlockerFollowup['disposition'], proof: unknown, refs: Partial<BlockerFollowup> = {}, teaches = true, ownerStatus?: BlockerFollowup['history'][number]['ownerStatus'], bounded?: string) => {
         const id = `${source.kind}:${source.id}`, fingerprint = learningDigest([disposition, proof, detail]);
         observed.add(id);
         let item = records.find(item => item.id === id);
+        if (bounded) detail = bounded;
         if (!item) { item = { id, source, key, fingerprint: '', owner: 'Morgan', nextAction: detail, evidence: [], disposition, createdAt: now, updatedAt: now, history: [] }; records.push(item); }
         const last = item.history.at(-1);
         // The first observation since owner status was recorded is the same observation: filled in, not a transition.
@@ -76,11 +83,12 @@ export function reconcileBlockerFollowups(store: Store): void {
             item.history.push({ at: now, disposition, fingerprint, detail, ...(ownerStatus ? { ownerStatus } : {}) }); item.updatedAt = now;
             Object.assign(item, { fingerprint, disposition, nextAction: detail, ...refs });
             if (disposition === 'confirmed') item.resolvedAt = now; else delete item.resolvedAt;
-            item.evidence = [{ kind: 'learning', ref: id, url: '', detail: JSON.stringify(proof).slice(0, 1500) }];
+            item.evidence = [{ kind: 'learning', ref: id, url: '', detail: bounded ?? JSON.stringify(proof).slice(0, 1500) }];
             // Initial unresolved inventory is baselined; subsequent material changes are learning. An unknown outcome proves nothing.
             // IT recovery records are excluded: they repeat the same condition and taught one lesson in 29 retrospectives.
-            if (teaches && item.history.length > 1 && disposition !== 'unknown' && source.kind !== 'recovery') captureLearning(store, source, key, 'recovery', fingerprint, { disposition, proof }, detail);
+            if (teaches && item.history.length > 1 && disposition !== 'unknown' && source.kind !== 'recovery') captureLearning(store, source, key, 'recovery', fingerprint, { disposition, proof: bounded ? { fingerprint } : proof }, detail);
         }
+        if (bounded) item.nextAction = bounded;
         // Checked every pass: a retrospective accepted after confirmation may still write a brief.
         if (item.disposition === 'confirmed') clearUnblockBrief(knowledge, source);
         // Hand-offs admitted before keys were recorded get one, once, whatever the follow-up's state now.
@@ -91,7 +99,8 @@ export function reconcileBlockerFollowups(store: Store): void {
     for (const entry of store.state.it?.investigations || []) {
         const proof = investigationResolution(store, entry), recovered = !!proof?.receipt.startsWith(PROVIDER_RECOVERED), limitRefusal = investigatesLimitRefusal(store, entry);
         // A provider that works again taught nothing about the Office: the follow-up closes without a lesson.
-        const item = observe({ kind: 'investigation', id: entry.id }, entry.source.ticket, recovered ? 'The provider that refused this run is working again; the refused run was not repeated.' : proof ? proof.kind === 'superseded' ? 'A verified replacement superseded this incident; original outcome remains unknown.' : 'Original source has verified resolution evidence.' : entry.lastError || entry.report?.summary || 'Ellis owns source diagnosis; wait for verified recovery.', proof?.kind || (entry.status === 'blocked' ? 'needs-input' : 'unresolved'), proof || { status: entry.status, attempts: entry.attempts }, { investigationId: entry.id, owner: proof ? 'Ellis' : entry.status === 'blocked' ? 'Morgan' : 'Ellis' }, !limitRefusal);
+        const vendor = vendorReadbackInvestigation(store.state, entry);
+        const item = observe({ kind: 'investigation', id: entry.id }, entry.source.ticket, recovered ? 'The provider that refused this run is working again; the refused run was not repeated.' : proof ? proof.kind === 'superseded' ? 'A verified replacement superseded this incident; original outcome remains unknown.' : 'Original source has verified resolution evidence.' : entry.lastError || entry.report?.summary || 'Ellis owns source diagnosis; wait for verified recovery.', proof?.kind || (entry.status === 'blocked' ? 'needs-input' : 'unresolved'), proof || { status: entry.status, attempts: entry.attempts }, { investigationId: entry.id, owner: proof ? 'Ellis' : entry.status === 'blocked' ? 'Morgan' : 'Ellis' }, !limitRefusal, undefined, vendor ? vendorReadbackDetail(vendor) : undefined);
         if (item.disposition === 'needs-input' && knowledge.enabled) handoff(store, item, evidence, due(item));
     }
     for (const [id, recovery] of Object.entries(store.state.it?.recoveries || {})) {
@@ -114,8 +123,11 @@ export function reconcileBlockerFollowups(store: Store): void {
         }
     }
     for (const original of store.state.messages.filter(message => message.from === 'human' && ['failed', 'interrupted'].includes(message.status))) {
+        if (vendorReadbackConversationHistory(store.state, original, evidence.unsettled)) continue;
         const resolved = conversationResolved(store.state, original);
-        const item = observe({ kind: 'message', id: original.id }, original.ticket, `Reconcile the original conversation: ${original.error}`, resolved ? 'confirmed' : 'unresolved', { resolved, error: original.error });
+        const vendor = vendorReadbackAction(store.state, original.actionId, original.id);
+        const item = observe({ kind: 'message', id: original.id }, original.ticket, `Reconcile the original conversation: ${original.error}`, resolved ? 'confirmed' : 'unresolved', { resolved, error: original.error }, {}, true, undefined, vendor ? vendorReadbackDetail(vendor) : undefined);
+        if (vendor && !store.state.slackDeliveries?.some(row => row.requestId === original.id && row.status === 'uncertain')) continue;
         const pending = pendingReadback(store, original);
         if (pending) bindHandoff(item, pending.id);
         // A read-back Harper bound for it is still ending: nothing new until its worker has stopped.
@@ -135,7 +147,7 @@ export function reconcileBlockerFollowups(store: Store): void {
     for (const run of store.state.maintenance?.runs || []) {
         if (!['blocked', 'interrupted'].includes(run.status) && !records.some(item => item.source.kind === 'maintenance' && item.source.id === run.id)) continue;
         const replacement = store.state.maintenance?.runs.find(other => other.id !== run.id && other.supersedes?.includes(run.id));
-        const item = observe({ kind: 'maintenance', id: run.id }, '', replacement ? `Maintenance owner superseded this run with ${replacement.id}; original outcome remains unverified. ${run.error}` : run.error || 'Maintenance effects need source read-back; a later run does not resolve this one.', replacement ? 'superseded' : ['blocked', 'interrupted'].includes(run.status) ? 'unresolved' : 'unknown', { status: run.status, error: run.error, replacement: replacement?.id }, { owner: 'Morgan' });
+        const item = observe({ kind: 'maintenance', id: run.id }, '', replacement ? `Maintenance owner superseded this run with ${replacement.id}; original outcome remains unverified. ${run.error}` : run.error || 'Maintenance effects need source read-back; a later run does not resolve this one.', replacement ? 'superseded' : ['blocked', 'interrupted'].includes(run.status) ? 'unresolved' : 'unknown', { status: run.status, error: run.error, replacement: replacement?.id }, { owner: 'Morgan' }, true, undefined, requiresVendorReadback(store.state, run) ? vendorReadbackDetail(run) : undefined);
         if (item.disposition === 'unresolved' && knowledge.enabled) { const key = maintenanceStopKey(run); adoptLegacyKey(item, key); handoff(store, item, evidence, key); }
     }
     for (const feature of store.state.features || []) {

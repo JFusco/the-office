@@ -1,3 +1,4 @@
+import { vendorReadbackDetail, vendorRejectionRun } from '../contracts/vendor-review-readback';
 import type {OfficeSnapshot} from '../shared';
 import {shortSummary,maintenanceIssue} from './work-summary';
 
@@ -13,12 +14,13 @@ export function maintenanceUpdate(snapshot:OfficeSnapshot){
  const outcome=completed?run.steps.filter(step=>step.stage==='brain-maintenance').at(-1):run.steps.at(-1);
  const key=maintenanceIssue(completed?{...run,stage:'brain-maintenance'}:run,snapshot.project?.repository||'');
  if(!key)return undefined;
- const retrying=!!run.readbackRetry&&!run.readbackRetry.exhausted,stopped=['blocked','interrupted'].includes(run.status);
+ const scoped=vendorRejectionRun(snapshot,snapshot.project,run);
+ const retrying=!scoped&&!!run.readbackRetry&&!run.readbackRetry.exhausted,stopped=['blocked','interrupted'].includes(run.status);
  return {key,
   title:completed?'Nightly maintenance':snapshot.github?.issues.find(i=>i.key===key)?.title||'Project maintenance',
   status:retrying&&!completed?'queued':run.status,
   phase:completed?'Maintenance complete':retrying?'Recovery queued for Morgan':stopped?'Maintenance stopped':'Project maintenance',
-  summary:shortSummary(outcome?.result.summary||run.error||'Maintenance is queued.',240),
+  summary:shortSummary(scoped ? vendorReadbackDetail(run) : outcome?.result.summary||run.error||'Maintenance is queued.',240),
   next:completed?'Finished. Open the issue for the run’s saved evidence.':stopped?'Next needed: Morgan reconciles the failed sources and catalog changes. Preserve the native retry gate; no automatic publication.':'Morgan coordinates maintenance through the project’s native gate.',
   at:run.endedAt||run.startedAt||run.requestedAt};
 }

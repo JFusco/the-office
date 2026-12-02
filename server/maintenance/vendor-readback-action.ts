@@ -1,0 +1,89 @@
+import { sanitize } from '../office/security';
+import { digest } from '../store/readback-evidence';
+import type { ITInvestigation } from '../../src/contracts/it-investigations';
+import type { MaintenanceRun, OfficeSnapshot } from '../../src/shared';
+import { isCmsVendorStop, strictVendorRejectionHint, vendorCheckpointMirror, vendorRejectionWorker } from '../../src/contracts/vendor-review-readback';
+
+type ActionState = Pick<OfficeSnapshot, 'project' | 'messages' | 'maintenance' | 'workLog' | 'knowledge' | 'it' | 'coordination'>;
+
+/** Ordinary read-back requires a positively identified original vendor attempt. */
+export function vendorReadbackRoute(state: Pick<ActionState, 'project' | 'workLog'>, run: MaintenanceRun | undefined) {
+    if (!isCmsVendorStop(state.project, run)) return undefined;
+    const scoped = { mode: 'scoped' } as const;
+    if (run.vendorReadback || (!run.ordinaryVendorAttemptSha256 && strictVendorRejectionHint(run.error))) return scoped;
+    const attempts = state.workLog?.filter(worker => worker.requestId === run.id && worker.stage === 'vendor-review') ?? [];
+    if (attempts.length !== 1) return scoped;
+    const [worker] = attempts;
+    if (!worker.id || !worker.endedAt || !worker.claimId || !worker.sessionId || worker.provider !== 'codex' ||
+        worker.role !== 'pm' || worker.lane !== 'delivery' || strictVendorRejectionHint(worker.failure?.detail)) return scoped;
+    if (state.workLog?.some(other => other !== worker && (other.id === worker.id ||
+        other.claimId === worker.claimId || other.sessionId === worker.sessionId))) return scoped;
+    const stages = run.steps.filter(step => step.stage === 'vendor-review');
+    const [step] = stages;
+    const acceptedStop = stages.length === 1 && !worker.failure && worker.executionStatus === 'completed' &&
+        step.role === 'pm' && Date.parse(step.at) >= Date.parse(worker.endedAt) &&
+        !strictVendorRejectionHint(step.result.blocker) &&
+        (step.result.outcome === 'blocked' && ['blocked', 'completed'].includes(worker.status) ||
+            step.result.outcome === 'reroute' && worker.status === 'completed');
+    const failedStop = !stages.length && !worker.executionStatus && worker.status === 'failed' && worker.failure?.detail;
+    if (!acceptedStop && !failedStop) return scoped;
+
+    const attemptSha256 = digest([run.id, worker.id, worker.claimId, worker.sessionId, worker.endedAt,
+        worker.status, worker.executionStatus, worker.failure, step?.at, step?.result.outcome, step?.result.blocker]);
+    if (run.ordinaryVendorAttemptSha256) {
+        if (run.ordinaryVendorAttemptSha256 !== attemptSha256) return scoped;
+    } else if (failedStop && failedStop.replace(/^Error: /, '') !== sanitize(run.error.replace(/^Error: /, '')).slice(0, 1000)) {
+        return scoped;
+    }
+    return { mode: 'ordinary', attemptSha256 } as const;
+}
+
+export function requiresVendorReadback(state: Pick<ActionState, 'project' | 'workLog'>, run: MaintenanceRun | undefined): boolean {
+    return vendorReadbackRoute(state, run)?.mode === 'scoped';
+}
+
+export function vendorReadbackInvestigation(state: Pick<ActionState, 'project' | 'maintenance' | 'workLog'>, investigation: ITInvestigation) {
+    const { source } = investigation;
+    if (source.kind !== 'worker' || !source.id || !source.workerIds.includes(source.id)) return undefined;
+    const worker = state.workLog?.find(row => row.id === source.id && row.requestId === source.requestId);
+    return worker && vendorRejectionWorker(state, state.project, worker);
+}
+
+export function vendorReadbackAction(state: ActionState, action: string, messageId?: string) {
+    const match = (kind: string, id: string) => {
+        if (kind === 'maintenance') return state.maintenance?.runs.find(run => run.id === id && requiresVendorReadback(state, run));
+        if (kind === 'checkpoint') {
+            const checkpoint = state.coordination?.checkpoints.find(row => row.id === id);
+            return checkpoint && state.maintenance?.runs.find(run => requiresVendorReadback(state, run) && vendorCheckpointMirror(run, checkpoint));
+        }
+        if (kind !== 'harper' || !messageId) return undefined;
+        const handoff = state.knowledge?.followups?.find(row => row.id === id && (row.handoffId === messageId || row.handoffIds?.includes(messageId)));
+        if (handoff?.source.kind === 'maintenance') return state.maintenance?.runs.find(run => run.id === handoff.source.id && requiresVendorReadback(state, run));
+        if (handoff?.source.kind !== 'investigation') return undefined;
+        const investigation = state.it?.investigations?.find(row => row.id === handoff.source.id && row.source.kind === 'worker');
+        if (!investigation) return undefined;
+        const exact = vendorReadbackInvestigation(state, investigation);
+        if (exact) return exact;
+        const { source } = investigation;
+        // Only this saved worker investigation is an alias of the stopped run. A present
+        // independent attempt retains its own reporting even if it shares the run's request ID.
+        if (!source.id || !source.workerIds.includes(source.id)) return undefined;
+        const linked = state.workLog?.filter(worker => worker.id === source.id && worker.requestId === source.requestId);
+        if (linked?.length === 1 && linked[0].stage !== 'vendor-review') return undefined;
+        return state.maintenance?.runs.find(run => run.id === source.requestId && requiresVendorReadback(state, run));
+    };
+    let current = action;
+    let owner = messageId;
+    const visited = new Set<string>();
+    while (current && visited.size < 20 && !visited.has(current)) {
+        visited.add(current);
+        const colon = current.indexOf(':');
+        if (colon === -1) return undefined;
+        const kind = current.slice(0, colon), id = current.slice(colon + 1);
+        if (kind !== 'message') return match(kind, id);
+        const original = state.messages.find(row => row.id === id);
+        owner = original?.id;
+        current = original?.actionId ?? '';
+    }
+    return undefined;
+}

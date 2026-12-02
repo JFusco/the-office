@@ -52,6 +52,8 @@ export interface IncidentSubject {
 export interface IncidentCandidate {
     subject: IncidentSubject;
     cause: IncidentCause;
+    /** A trusted collector can retain the original identity while projecting a bounded description. */
+    originalFingerprint?: string;
     expected: ExpectedWait | null;
     /** Sanitized and bounded. Never a conversation body. */
     evidence: string;

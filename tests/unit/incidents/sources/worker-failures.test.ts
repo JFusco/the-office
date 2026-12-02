@@ -93,3 +93,19 @@ test('an accepted result keeps its place: accepting a kept run later brings no o
     }
     expect(workerFailures(observe(s, [], later(24 * 60 - 2.5))).map(f => f.subject.id)).toEqual(['run-0', 'run-1']);
 });
+
+test('the scoped vendor worker keeps its incident fingerprint and the diagnostic is bounded', async () => {
+    const s = store('cms-field-vocabulary');
+    const { fingerprint } = await import('../../../../server/incidents/fingerprint');
+    const detail = "Error: codex exited 1: Invalid schema for response_format 'private_fixture': unsupported for strict schemas";
+    const worker = failedRun('run-vendor', 5, { stage: 'vendor-review', role: 'pm', lane: 'delivery', requestId: 'run-owner', claimId: 'claim-owner', sessionId: 'session-owner',
+        failure: { category: 'worker-exit', dispatched: true, detail } });
+    s.state.workLog = [worker] as never;
+    const [before] = workerFailures(observe(s));
+    s.state.maintenance = { lastDaily: '', lastWeekly: '', ledger: '', runs: [{ id: 'run-owner', weekly: true, stage: 'vendor-review', status: 'blocked',
+        startedAt: ended(8), requestedAt: ended(10), endedAt: ended(5), steps: [], error: detail }] };
+    const [after] = workerFailures(observe(s));
+    expect(after.originalFingerprint).toBe(fingerprint(before.cause, before.subject));
+    expect(JSON.stringify(after)).not.toContain('private_fixture');
+    expect(s.state.workLog).toMatchObject([{ failure: { detail } }]);
+});
