@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { assertIssueOwner } from './issue-owner';
 import { commentMarkdown } from '../../comments/readable-comment';
 import { expectedAuthor } from '../../github/identity/office-authors';
@@ -13,19 +14,26 @@ export async function commentOnStop(store: Store, execute: Execute, job: TicketJ
     const target = `https://github.com/${card.repository}/issues/${issue}`;
     const body = commentMarkdown({ headline: 'Delivery stopped', paragraphs: [`The Office moved this issue to Blocked during ${card.stage}.`, card.reason],
         needed: 'Joe can review the stop in the Office and choose the recovery shown for this ticket.', reference: `Office stop ${card.id}` });
-    const read = async () => {
-        const pages = JSON.parse(await execute('gh', ['api', `${path}?per_page=100`, '--paginate', '--slurp'], { cwd: store.project.repo, readOnly: true }));
-        if (!Array.isArray(pages) || !pages.length || pages.some(page => !Array.isArray(page))) throw new Error('Incomplete issue comment read');
-        const author = expectedAuthor(store, id, 'github-issue-comment');
-        const matches = pages.flat().filter(c => c.user?.login === author && c.body === body);
-        if (!matches.length) return null;
-        const [c] = matches;
-        if (matches.length !== 1 || !Number.isSafeInteger(c.id) || c.id <= 0 || c.html_url !== `${target}#issuecomment-${c.id}`) throw new Error('Stopped delivery comment needs reconciliation');
-        return { id: c.id, url: c.html_url };
-    };
+    const read = () => readStopComment(store, execute, target, body, expectedAuthor(store, id, 'github-issue-comment'));
     await harnessEffect(store, job, { key, operation: 'github-issue-comment', target, payload: { body }, assertCurrent:guard, guard: async () => { guard(); await assertIssueOwner(store, execute, job); guard(); }, readBack: read,
         dispatch: async () => {
             await execute('gh', ['api', path, '--method', 'POST', '-f', `body=${body}`], { cwd: store.project.repo });
             return read();
         } });
+}
+
+export async function readStopComment(store: Store, execute: Execute, target: string, body: string, author: string, receipt?: unknown) {
+    const path = target.slice('https://github.com/'.length);
+    const pages = JSON.parse(await execute('gh', ['api', 'repos/' + path + '/comments?per_page=100', '--paginate', '--slurp'],
+        { cwd: store.project.repo, readOnly: true }));
+    if (!Array.isArray(pages) || !pages.length || pages.some(page => !Array.isArray(page)))
+        throw new Error('Incomplete issue comment read');
+    const matches = pages.flat().filter(c => c.user?.login === author && c.body === body);
+    if (!matches.length) return null;
+    const [comment] = matches;
+    const read = { id: comment.id, url: comment.html_url };
+    if (matches.length !== 1 || !Number.isSafeInteger(read.id) || read.id <= 0 ||
+        read.url !== target + '#issuecomment-' + read.id || (receipt != null && !isDeepStrictEqual(receipt, read)))
+        throw new Error('Stopped delivery comment needs reconciliation');
+    return read;
 }

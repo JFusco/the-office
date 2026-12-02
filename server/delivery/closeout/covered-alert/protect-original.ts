@@ -6,13 +6,25 @@ const recognized = new WeakMap<TicketJob, string>();
 
 /** Recognition can preserve a stopped candidate. It never authorizes closeout. */
 export function protectedAlertOriginal(store: Store, job: TicketJob): boolean {
-    if (job.stage !== 'implement' || !['blocked', 'interrupted'].includes(job.status) || !job.stop || job.pr || job.existingPR)
+    if (job.stage !== 'implement' || !['blocked', 'interrupted'].includes(job.status) || job.pr || job.existingPR)
         return false;
     const records = store.state.coordination?.alertIssues?.filter(
         (r) => r.issue > 0 && 'GH-' + r.issue === job.key && r.id === 'dependabot-alert-' + r.alert && r.status !== 'resolved'
     );
     if (records?.length !== 1) return false;
     const [record] = records;
+    const covered = record.covered;
+    if (
+        covered?.job === job.id &&
+        !covered.retired &&
+        covered.project === store.project.id &&
+        covered.repository === store.project.repository &&
+        covered.issue === record.issue &&
+        covered.alert === record.alert
+    )
+        return true;
+    const stopped = job.stop?.at || (job.parked?.published && job.parked.at);
+    if (!stopped) return false;
     const workers = store.state.workLog?.filter((w) => w.requestId === job.id && w.stage === 'github-implement');
     if (workers?.length !== 1) return false;
     const worker = workers[0],
@@ -20,26 +32,14 @@ export function protectedAlertOriginal(store: Store, job: TicketJob): boolean {
             store.project.id,
             record.id,
             job.id,
-            job.stop.at,
+            stopped,
             worker.id,
             worker.sessionId,
             job.candidateBase,
             job.branch,
             job.worktree
         ]);
-    const covered = record.covered;
-    if (
-        (covered?.job === job.id &&
-            covered.project === store.project.id &&
-            covered.repository === store.project.repository &&
-            covered.issue === record.issue &&
-            covered.alert === record.alert &&
-            covered.stop === job.stop.at &&
-            covered.worker === worker.id &&
-            covered.session === worker.sessionId) ||
-        recognized.get(job) === key
-    )
-        return true;
+    if (recognized.get(job) === key) return true;
     try {
         const proof = originalWriter(store, job);
         if (

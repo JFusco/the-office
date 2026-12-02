@@ -3,11 +3,11 @@ import { readdirSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { workKey, type TicketJob } from '../../../../src/shared';
+import { workKey, type StageResult, type TicketJob } from '../../../../src/shared';
 import type { Store } from '../../../store/store';
 import { digest, ownedPath, sha, terminationObservation } from '../../../store/readback-evidence';
-import { readBoundedBytesNoFollowSync, readBoundedNoFollowSync } from '../../../store/owned-artifact';
-import { completedExecution, offlineNativeEvidence } from '../../../workers/worker-completion';
+import { readBoundedBytesNoFollowSync } from '../../../store/owned-artifact';
+import { completedResult, offlineNativeEvidence } from '../../../workers/worker-completion';
 import { retiredStageClaim } from '../../recovery/published-target/retired-claim';
 
 const identifier = /^[a-zA-Z0-9-]{1,100}$/;
@@ -49,9 +49,13 @@ export function originalWriter(
     const dir = resolve(store.dataRoot, 'sessions', worker.id);
     function readArtifact(store: Pick<Store, 'dataRoot'>, path: string) {
         const ownership = ownedPath(store, path);
-        const read = readBoundedNoFollowSync(path, 8 * 1024 * 1024, { singleLink: true });
-        requireProof('text' in read && isDeepStrictEqual(ownership, ownedPath(store, path)), 'Original evidence was replaced.');
-        return { bytes: read.text, file: { path, ownership, sha256: read.sha256 } };
+        const read = readBoundedBytesNoFollowSync(path, 8 * 1024 * 1024), leaf = ownership.at(-1)!;
+        requireProof(
+            'bytes' in read && read.identity.dev === leaf.dev && read.identity.ino === leaf.ino &&
+                isDeepStrictEqual(ownership, ownedPath(store, path)),
+            'Original evidence is unavailable or was replaced.'
+        );
+        return { bytes: read.bytes, file: { path, ownership, sha256: read.sha256 } };
     }
     const saved = (name: string) => JSON.parse(readArtifact(store, resolve(dir, name)).bytes.toString());
     const issued = saved('assignment.json'),
@@ -112,8 +116,8 @@ export function originalWriter(
             ),
         'The terminal response does not match the issued implementation.'
     );
-    const result = JSON.parse(raw),
-        accepted = job.steps[0];
+    const result: StageResult = JSON.parse(raw);
+    const accepted = job.steps[0];
     requireProof(
         result.outcome === 'blocked' &&
             !result.prId &&
@@ -126,6 +130,7 @@ export function originalWriter(
             result.receipts.every((r: { verified?: boolean; uncertain?: boolean }) => r.verified === true && r.uncertain === false),
         'Original blocked result has unexplained work or receipts.'
     );
+    const sealed = accepted ? completedResult(store, worker) : undefined;
     if (accepted) {
         requireProof(
             job.steps.length === 1 &&
@@ -134,7 +139,7 @@ export function originalWriter(
                 accepted.boundWriterSha256 === worker.writerRouteSha256 &&
                 accepted.nativeResultSha256 === digest(result) &&
                 isDeepStrictEqual(result, accepted.result) &&
-                completedExecution(store, worker) &&
+                sealed &&
                 worker.status === 'blocked',
             'Accepted worker and native evidence disagree.'
         );
@@ -163,17 +168,40 @@ export function originalWriter(
     );
     const pr = Number(observations[0].url.slice(prefix.length));
     requireProof(Number.isSafeInteger(pr), 'Invalid covering pull number.');
+    const observation = readArtifact(store, observations[0].path);
     const files = readdirSync(outputs)
         .sort()
-        .map((name) => readArtifact(store, resolve(outputs, name)).file);
-    requireProof(
-        files.some((f) => f.path === observations[0].path),
-        'Missing retained PR observation.'
-    );
+        .map((name) => {
+            const path = resolve(outputs, name);
+            return path === observation.file.path ? observation.file : readArtifact(store, path).file;
+        });
+    requireProof(files.some((f) => f.path === observation.file.path), 'Missing retained PR observation.');
+    if (sealed) {
+        const envelope = JSON.parse(sealed.bytes.toString('utf8'));
+        requireProof(
+            envelope.session === worker.sessionId &&
+                envelope.provider === worker.provider &&
+                envelope.writerRouteSha256 === worker.writerRouteSha256 &&
+                isDeepStrictEqual(envelope.result, result),
+            'The sealed worker result or writer binding changed.'
+        );
+        const checks = result.evidence
+            .filter((e) => e.kind === 'checks' || (binding.route.stage === 'implement' && e.kind === 'pr'))
+            .map((e) => {
+                const file = files.find((f) => f.path === e.path);
+                requireProof(
+                    file && e.commit === result.commit && /^[a-f0-9]{40}$/.test(e.commit) &&
+                        (e.kind !== 'pr' || e.path === resolve(outputs, 'pr.json')),
+                    'Missing or substituted sealed worker check.'
+                );
+                return { kind: e.kind, head: e.commit, file };
+            });
+        requireProof(isDeepStrictEqual(checks, envelope.checks), 'The sealed worker checks changed.');
+    }
     let observedOpen = false;
     if (accepted) {
         try {
-            const artifact = JSON.parse(readArtifact(store, observations[0].path).bytes.toString());
+            const artifact = JSON.parse(observation.bytes.toString('utf8'));
             const pull = JSON.parse(artifact.stdout);
             observedOpen =
                 artifact.exit === 0 &&
@@ -211,6 +239,7 @@ export function originalWriter(
         observedOpen,
         evidence: digest({
             files,
+            ...(sealed ? { sealedResult: sealed.sha256 } : {}),
             native: native.file,
             group: termination.processGroupId,
             claim,

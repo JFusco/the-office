@@ -4,7 +4,7 @@ import { lstatSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { z } from 'zod';
 import { digest, ownedPath, sha } from '../../../store/readback-evidence';
-import { readBoundedNoFollowSync } from '../../../store/owned-artifact';
+import { readBoundedBytesNoFollowSync } from '../../../store/owned-artifact';
 import type { Store } from '../../../store/store';
 import type { TicketJob, DependabotAlertIssue } from '../../../../src/shared';
 import type { originalWriter } from './original-writer';
@@ -87,13 +87,15 @@ export function assessOriginal(
             throw new Error('Missing or substituted private reconciliation assessment.');
         }
     }
-    const read = readBoundedNoFollowSync(path, 4 * 1024 * 1024, { singleLink: true });
-    if (!('text' in read) || !isDeepStrictEqual(privatePath(), identity) || (lstatSync(path).mode & 0o077) !== 0)
+    const read = readBoundedBytesNoFollowSync(path, 4 * 1024 * 1024);
+    const leaf = identity.at(-1)!;
+    if (!('bytes' in read) || read.identity.dev !== leaf.dev || read.identity.ino !== leaf.ino ||
+        !isDeepStrictEqual(privatePath(), identity) || (lstatSync(path).mode & 0o077) !== 0)
         throw new Error('Missing private reconciliation assessment.');
     const envelope = z
         .object({ payload: z.string(), signature: z.string().regex(/^[A-Za-z0-9+/]{86}==$/) })
         .strict()
-        .parse(JSON.parse(read.text));
+        .parse(JSON.parse(read.bytes.toString('utf8')));
     if (!verify(null, Buffer.from(assessmentDomain + envelope.payload), key, Buffer.from(envelope.signature, 'base64')))
         throw new Error('Reconciliation assessment signature is invalid.');
     const assessment = payload.parse(JSON.parse(envelope.payload)),

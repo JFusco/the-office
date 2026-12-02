@@ -2,6 +2,13 @@ import { isDeepStrictEqual } from 'node:util';
 import type { DependabotAlertIssue, EffectIntent, TicketJob } from '../../../../src/shared';
 import type { Store } from '../../../store/store';
 import { admittedOwners } from '../../intake/admitted-assignees';
+import { laneEffectKey } from '../../board/lane-effect';
+import { activeEffectId } from '../../harness/effect';
+import { adoptionFor, matchesRedo, type RedoPayload } from '../../repairs/bot-redo/ledger';
+import { checkboxArgs, renovateControl } from '../../repairs/bot-redo/pin-courier-rebase';
+import type { coveredSubjects } from './owner';
+
+export type OwnerCloseoutBoard = Pick<Awaited<ReturnType<typeof coveredSubjects>>, 'ownerPrCard' | 'doneOption'>;
 
 const sha = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{40}$/.test(v);
 
@@ -12,7 +19,8 @@ export function accountedWrite(
     job: TicketJob,
     owner: TicketJob,
     e: EffectIntent,
-    adoptionIds: string[]
+    adoptionIds: string[],
+    closeoutBoard?: OwnerCloseoutBoard
 ) {
     const b = record.covered!,
         repo = store.project.repository,
@@ -28,7 +36,7 @@ export function accountedWrite(
     const p = e.payload as Record<string, any>,
         r = e.receipt as Record<string, any>,
         key = (e.expectedState as any)?.key;
-    if (!p || !r || !e.dispatchedAt || (e.writer && (e.writer.projectId !== store.project.id || e.writer.repository !== repo)))
+    if (!p || !r || e.status !== 'verified' || e.work.projectId !== store.project.id || !e.dispatchedAt || (e.writer && (e.writer.projectId !== store.project.id || e.writer.repository !== repo)))
         return false;
     if (e.work.kind === 'issue') {
         const subject = e.work.id === String(record.issue) ? job : e.work.id === String(ownerNumber) ? owner : undefined;
@@ -45,7 +53,13 @@ export function accountedWrite(
         );
     }
     if (e.work.kind !== 'delivery' || !(original || covering || tracker || adoption) || e.attemptId !== e.work.id) return false;
+    const harnessWrite = (expectedKey: string) =>
+        e.authorization === 'office-harness' && isDeepStrictEqual(e.expectedState, { key: expectedKey }) &&
+        e.id === activeEffectId(store, 'harness:' + owner.id + ':' + expectedKey);
     switch (e.operation) {
+        case 'github-issue-close':
+            return covering && harnessWrite('issue-close') && e.target === issue &&
+                isDeepStrictEqual(p, { issue: n }) && isDeepStrictEqual(r, { closed: true });
         case 'github-issue-create':
             return (
                 (tracker
@@ -74,6 +88,21 @@ export function accountedWrite(
             );
         case 'github-project-status':
             if (tracker || adoption) return e.target === card && key === 'card-status:' + card && !!p.lane && r.lane === p.lane;
+            if (covering && typeof key === 'string' && key.startsWith('closeout:')) {
+                if (!owner.mergeCommit || !closeoutBoard?.doneOption || !p.item ||
+                    (p.item !== b.ownerCard && p.item !== closeoutBoard.ownerPrCard))
+                    return false;
+                const option = closeoutBoard.doneOption;
+                return harnessWrite(laneEffectKey({ id: 'closeout:' + owner.mergeCommit }, p.item)) &&
+                    e.target === b.board + ':' + p.item &&
+                    isDeepStrictEqual(p, { project: b.board, item: p.item, field: b.field, option, head: owner.head }) &&
+                    isDeepStrictEqual(r, { item: p.item, option }) &&
+                    !!owner.boardUpdates?.some((update) =>
+                        update.status === 'verified' && update.stage === 'closeout' && update.head === owner.head &&
+                        update.project === b.board && update.item === p.item && update.field === b.field &&
+                        update.option === option && update.target.trim().toLowerCase() === 'done'
+                    );
+            }
             return (
                 p.project === b.board &&
                 p.item === card &&
@@ -95,6 +124,21 @@ export function accountedWrite(
                     : (p.issue === n && !!p.marker) || (!!p.body && key === 'stopped-card:' + owner.stoppedCard?.id + ':comment'))
             );
         case 'github-pr-body':
+            if (p.route === 'renovate-checkbox') {
+                const adopted = adoptionFor(store, owner);
+                const redo = adopted?.redos?.filter((entry) => entry.effectId === e.id);
+                const bodyArg = Array.isArray(p.args) && p.args.at(-1);
+                const body = typeof bodyArg === 'string' && bodyArg.startsWith('body=') ? bodyArg.slice(5) : '';
+                return covering && e.authorization === 'office-harness' && e.target === owner.prUrl &&
+                    !!adopted && adopted.url === owner.prUrl && redo?.length === 1 &&
+                    redo[0].route === p.route && p.bot === 'pin-courier' && p.branch === owner.branch && p.target === store.project.target &&
+                    redo[0].issueUrl === issue && matchesRedo(store, adopted, redo[0], e as EffectIntent<RedoPayload>) &&
+                    isDeepStrictEqual(e.expectedState, { head: p.sha, base: p.target, branch: p.branch }) &&
+                    renovateControl(body).route === 'renovate-requested' &&
+                    isDeepStrictEqual(p.args, checkboxArgs(repo, owner.pr, body)) &&
+                    (isDeepStrictEqual(r, { head: p.sha }) ||
+                        (r.number === owner.pr && r.html_url === owner.prUrl && r.head?.sha === p.sha));
+            }
             return (
                 e.target === owner.prUrl &&
                 ((adoption && p.issue === n && sha(r.head) && String(key).includes(r.head)) ||

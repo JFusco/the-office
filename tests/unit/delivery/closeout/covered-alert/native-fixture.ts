@@ -4,14 +4,15 @@ import { dirname, resolve } from 'node:path';
 import { fakeGitHub, HEAD } from '../../support/fake-github';
 import { assessmentDomain, assessmentSubject } from '../../../../../server/delivery/closeout/covered-alert/assessment';
 import { originalWriter } from '../../../../../server/delivery/closeout/covered-alert/original-writer';
-import { digest, ownedPath } from '../../../../../server/store/readback-evidence';
+import { artifact, digest, ownedPath, sha } from '../../../../../server/store/readback-evidence';
 import type { DependabotAlertIssue, WorkTime } from '../../../../../src/shared';
 
 const at = '2026-10-31T12:00:00.000Z';
 export function nativeFixture(
     issue = 115,
     historical?: { run: string; session: string; job: string; alert: string },
-    accepted = false
+    accepted = false,
+    active = false
 ) {
     const f = fakeGitHub(issue, { onDisk: true }),
         { store } = f;
@@ -35,7 +36,7 @@ export function nativeFixture(
         'implement',
         'delivery'
     )!;
-    store.finishClaim(claim.id, 'completed');
+    if (!active) store.finishClaim(claim.id, 'completed');
     const roots = { claude: resolve(f.root, 'claude'), codex: resolve(f.root, 'codex') };
     const dir = resolve(store.dataRoot, 'sessions', worker),
         outputs = resolve(store.dataRoot, 'ticket-work', job.id, 'writer-checks-' + worker);
@@ -45,7 +46,7 @@ export function nativeFixture(
     mkdirSync(outputs, { recursive: true });
     const binding = {
         claim: claim.id,
-        route: { ticket: job.key, job: job.id, repository: store.project.repository, project: store.project.id },
+        route: { ticket: job.key, job: job.id, repository: store.project.repository, project: store.project.id, stage: 'implement' },
         cwd: job.worktree,
         head: HEAD,
         branch: job.branch,
@@ -96,19 +97,35 @@ export function nativeFixture(
             stdout: JSON.stringify({ number: pr, url, state: 'OPEN', baseRefName: 'main', headRefOid: HEAD })
         })
     );
+    const checkPath = resolve(outputs, 'check.json');
+    if (accepted) writeFileSync(checkPath, JSON.stringify({ exit: 0, stdout: 'Passed' }));
     const result = {
         outcome: 'blocked',
+        summary: 'Existing PR carries the fix',
         prId: 0,
         commit: HEAD,
         worktree: job.worktree,
         branch: job.branch,
         qaRunDir: '',
         receipts: [],
-        evidence: [{ kind: accepted ? 'provider' : 'pr', url, path: proofPath, commit: HEAD }]
+        evidence: [
+            { kind: accepted ? 'provider' : 'pr', url, path: proofPath, commit: HEAD },
+            ...(accepted ? [{ kind: 'checks', path: checkPath, commit: HEAD }] : [])
+        ]
+    };
+    const seal = (mutate: (envelope: Record<string, any>) => void = () => {}) => {
+        const envelope = {
+            session, provider: work.provider, model: null, writerRouteSha256: work.writerRouteSha256,
+            checks: [{ kind: 'checks', head: HEAD, file: artifact(store, checkPath) }],
+            result: structuredClone(result)
+        };
+        mutate(envelope);
+        const contents = JSON.stringify(envelope, null, 2);
+        writeFileSync(resolve(dir, 'result.json'), contents, { mode: 0o600 });
+        put('execution-completion.json', { workerId: worker, session, provider: work.provider, resultSha256: sha(contents) });
     };
     if (accepted) {
-        put('result.json', result);
-        put('execution-completion.json', { workerId: worker, session, provider: 'codex', resultSha256: digest(result) });
+        seal();
         job.steps.push({
             stage: 'implement',
             workerId: worker,
@@ -193,5 +210,5 @@ export function nativeFixture(
         return original;
     }
     store.save();
-    return { ...f, job, record, work, pr, roots, source, native, records, raw, assess, assessmentPath, authority };
+    return { ...f, job, record, work, claim, pr, outputs, checkPath, seal, roots, source, native, records, raw, assess, assessmentPath, authority };
 }

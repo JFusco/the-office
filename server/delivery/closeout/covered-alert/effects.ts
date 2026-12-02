@@ -1,11 +1,11 @@
-import { accountedWrite } from './accounted-write';
+import { accountedWrite, type OwnerCloseoutBoard } from './accounted-write';
 import { isDeepStrictEqual } from 'node:util';
 import type { DependabotAlertIssue, TicketJob } from '../../../../src/shared';
 import type { Store } from '../../../store/store';
 import { activeEffectId } from '../../harness/effect';
 import { subjectEffects } from '../../recovery/dashboard/subject-effects';
 
-export function coveredEffects(store: Store, record: DependabotAlertIssue, job: TicketJob, owner: TicketJob, active = '') {
+export function coveredEffects(store: Store, record: DependabotAlertIssue, job: TicketJob, owner: TicketJob, active = '', closeoutBoard?: OwnerCloseoutBoard) {
     const binding = record.covered!;
     const src = store.project.repository + '#' + record.issue,
         url = 'https://github.com/' + store.project.repository;
@@ -67,7 +67,8 @@ export function coveredEffects(store: Store, record: DependabotAlertIssue, job: 
                 job,
                 owner,
                 e,
-                adoptions.map((a) => a.id)
+                adoptions.map((a) => a.id),
+                closeoutBoard
             )
         )
             throw new Error('Unaccounted historical Effect ' + e.id);

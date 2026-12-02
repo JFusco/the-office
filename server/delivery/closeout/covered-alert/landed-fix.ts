@@ -4,12 +4,15 @@ import { readRepo } from '../../intake/dependabot/qualify';
 import { fixingDelta } from './lockfile';
 
 const sha = (s: unknown): s is string => typeof s === 'string' && /^[a-f0-9]{40}$/.test(s);
+export class MergeAfterAlertFix extends Error {}
+
 export async function landedFix(
     delivery: GitHubDelivery,
     record: DependabotAlertIssue,
     owner: TicketJob,
     cited: string,
-    observedOpen: boolean
+    observedOpen: boolean,
+    expectedFixedAt?: string
 ) {
     const { store, execute } = delivery,
         { repository, target, repo } = store.project;
@@ -34,6 +37,8 @@ export async function landedFix(
         a.security_advisory.withdrawn_at
     )
         throw new Error('The exact dependency alert has no current fixed reading.');
+    if (expectedFixedAt !== undefined && a.fixed_at !== expectedFixedAt)
+        throw new Error('The fixed alert changed during owner discovery.');
     const manifest = a.dependency.manifest_path;
     if (
         typeof manifest !== 'string' ||
@@ -50,7 +55,6 @@ export async function landedFix(
         p.state !== 'closed' ||
         p.merged !== true ||
         !Number.isFinite(Date.parse(p.merged_at)) ||
-        Date.parse(p.merged_at) > Date.parse(a.fixed_at) ||
         !sha(merge) ||
         !sha(head) ||
         p.base?.repo?.full_name !== repository ||
@@ -62,6 +66,8 @@ export async function landedFix(
         owner.status !== 'completed'
     )
         throw new Error('The covering delivery has no confirmed merge on the configured target.');
+    if (Date.parse(p.merged_at) > Date.parse(a.fixed_at))
+        throw new MergeAfterAlertFix('The covering delivery merged after the alert was fixed.');
     const current = (await read('git/ref/heads/' + encodeURIComponent(target))).object;
     if (current?.type !== 'commit' || !sha(current.sha)) throw new Error('Missing current target commit.');
     await git(['merge-base', '--is-ancestor', merge, current.sha]);

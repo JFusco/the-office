@@ -58,14 +58,19 @@ export async function coveredSubjects(delivery: GitHubDelivery, job: TicketJob, 
     const field = await statusField(store, execute);
     const cards = await projectCards(store, execute, field.projectId, [
         { kind: 'Issue', number: record.issue },
-        { kind: 'Issue', number: ownerNumber }
+        { kind: 'Issue', number: ownerNumber },
+        { kind: 'PullRequest', number: owner.pr }
     ]);
     const own = cards.filter((c) => c.kind === 'Issue' && c.number === record.issue);
     const other = cards.filter((c) => c.kind === 'Issue' && c.number === ownerNumber);
+    const pull = cards.filter((c) => c.kind === 'PullRequest' && c.number === owner.pr);
+    const done = field.options.filter((option) => option.name.trim().toLowerCase() === 'done');
     if (
         own.length !== 1 ||
         other.length !== 1 ||
+        pull.length > 1 ||
         own[0].id === other[0].id ||
+        pull.some((c) => c.id === own[0].id || c.id === other[0].id) ||
         job.boardUpdates?.some((b) => b.item !== own[0].id || b.project !== field.projectId || b.status !== 'verified') ||
         (job.stoppedCard?.route && job.stoppedCard.route.item !== own[0].id)
     )
@@ -76,6 +81,8 @@ export async function coveredSubjects(delivery: GitHubDelivery, job: TicketJob, 
         board: field.projectId,
         field: field.fieldId,
         card: own[0].id,
-        ownerCard: other[0].id
+        ownerCard: other[0].id,
+        ownerPrCard: pull[0]?.id,
+        doneOption: done.length === 1 ? done[0].id : undefined
     };
 }

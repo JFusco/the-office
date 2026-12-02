@@ -87,6 +87,10 @@ export function providerFixture(accepted = false) {
     const execute: typeof delivery.execute = async (program, args, opts) => {
         const path = args[1]?.replace('repos/' + repository + '/', ''),
             route = 'issues/' + record.issue;
+        if (program === 'gh' && args[0] === 'issue' && args[1] === 'close' && args[2] === String(ownerNumber)) {
+            ownerIssue.state = 'closed';
+            return '';
+        }
         if (program === 'git') {
             if (args.includes('--git-common-dir')) return common;
             if (args.includes('--absolute-git-dir')) return admin;
@@ -99,7 +103,7 @@ export function providerFixture(accepted = false) {
                     ...(f.state.local.dirty ? ['? untracked'] : []),
                     ''
                 ].join('\0');
-            if (args[0] === 'show') return prev + ' ' + HEAD;
+            if (args[0] === 'show') return prev + ' ' + owner.head;
             if (args[0] === 'log') return merge + '\n';
             if (args[0] === 'cat-file') {
                 const content = blob(args[2].startsWith(prev) ? '1.0.0' : '2.0.0');
@@ -167,4 +171,28 @@ export function providerFixture(accepted = false) {
         },
         poll: () => observeCoveredAlert(context, record)
     };
+}
+
+export function prewriterFixture(known = false) {
+    const f = providerFixture();
+    const { job, record, store } = f;
+    store.state.workLog = [];
+    store.db.prepare('DELETE FROM work_claims WHERE id=?').run(f.work.claimId!);
+    const hint = {
+        state: 'fixed' as const,
+        projectId: store.project.id,
+        repository: store.project.repository,
+        jobId: job.id,
+        issue: record.issue,
+        trackingId: record.id,
+        alert: record.alert,
+        observedAt: '2026-11-02T00:00:00Z',
+        fixedAt: known ? f.alert.fixed_at : null
+    };
+    Object.assign(job, {
+        status: 'queued', worktree: '', branch: '', head: '', candidateBase: '', stop: undefined,
+        dependabotWriterObservation: hint, dependabotWriterWait: { fixedHandoff: true }
+    });
+    store.state.outbox = currentOutbox(store).filter((row) => row.id !== 'ticket-job:' + job.id);
+    return { ...f, hint };
 }
