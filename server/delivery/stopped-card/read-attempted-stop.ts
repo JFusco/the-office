@@ -30,7 +30,7 @@ export async function readAttemptedStop(store: Store, execute: Execute, job: Tic
         if (!move?.dispatchedAt || !['uncertain', 'dispatching'].includes(move.status)) continue;
         assertEpisode();
         if (!card.route) throw new Error('Missing original stopped-card route.');
-        await writeBoard(store, execute, job, card, card.route, returning, refuse);
+        await writeBoard(store, execute, job, card, card.route, returning, refuse, undefined, assertEpisode);
         assertEpisode();
     }
     const key = 'stopped-card:' + card.id + ':comment';

@@ -10,7 +10,7 @@ import { activeEffectId } from '../../harness/effect';
 import { alertClosureNotice } from '../../intake/dependabot/alert-issue';
 import { matchesCoveredCloseIntent } from './effects';
 import { coveredIssueReadback } from './issue-readback';
-import { assertOriginalClaims, originalClaimIds } from './original-claims';
+import { assertOriginalClaims, originalClaimEvidence, originalWorkers } from './original-claims';
 import { fixedHandoffObservation, matchesFixedObservation } from './prewriter';
 import { coverageRows } from './projections';
 
@@ -62,19 +62,18 @@ export async function verifyRetirement(path: string, project: Store['project'], 
                     .map((row) => JSON.parse(String(row.body)));
             }
         };
-        const claims = originalClaimIds(store, job);
-        const writer = !!(binding.worker || retired.assessment || state.workLog?.some(
-            work => work.requestId === job.id || !!work.claimId && claims.includes(work.claimId)
-        ));
+        const writer = !!(binding.worker || retired.assessment || originalWorkers(store, job).length);
         if (writer) {
             assertOriginalClaims(store, job, binding);
             if (!retired.assessment || digest(retired.assessment) !== retired.evidence)
                 throw new Error('Persisted original assessment differs from retirement.');
         } else {
             const hint = fixedHandoffObservation(store, job, record);
+            const queuedClaims = originalClaimEvidence(store, job);
             if (binding.claim || binding.session || binding.admissions || job.stage !== 'implement' || !hint ||
                 binding.stop !== hint.observedAt || !matchesFixedObservation(hint, retired.fixedAt) ||
-                binding.resultDigest !== digest(hint) || retired.evidence !== digest({ observation: binding.resultDigest }))
+                binding.resultDigest !== digest(hint) || !isDeepStrictEqual(retired.queuedClaims, queuedClaims) ||
+                retired.evidence !== digest({ observation: binding.resultDigest, queuedClaims }))
                 throw new Error('Persisted fixed handoff differs from retirement.');
         }
         const rows = coverageRows(store, job, writer, true);

@@ -32,6 +32,7 @@ export interface CoveredAlert {
         versions: { before: string[]; landed: string[]; current: string[] };
         evidence: string;
         assessment?: { assessment: string; assessor: string; key: string; inventory: string };
+        queuedClaims?: { ids: string[]; digest: string };
         effects: string[];
         issueNode: string;
         comment: number;

@@ -12,6 +12,15 @@ export function originalClaimIds(store: ClaimStore, job: TicketJob) {
     return originalAlertClaimRows(store, job).map(row => row.id);
 }
 
+export function originalClaimEvidence(store: ClaimStore, job: TicketJob) {
+    const rows = originalAlertClaimRows(store, job);
+    return { ids: rows.map(row => row.id), digest: digest(rows) };
+}
+
+export function originalWorkers(store: ClaimStore, job: TicketJob, ids = originalClaimIds(store, job)) {
+    return (store.state.workLog ?? []).filter(work => work.requestId === job.id || !!work.claimId && ids.includes(work.claimId));
+}
+
 export function originalClaims(store: ClaimStore, job: TicketJob) {
     const ids = originalClaimIds(store, job);
     const admissions: WorkClaim[] = [];
@@ -25,7 +34,7 @@ export function originalClaims(store: ClaimStore, job: TicketJob) {
             writerClaim = id;
         }
     }
-    const workers = (store.state.workLog ?? []).filter(w => w.requestId === job.id || !!w.claimId && ids.includes(w.claimId));
+    const workers = originalWorkers(store, job, ids);
     if (!writerClaim || workers.length !== 1 || workers[0].claimId !== writerClaim || job.writerRestarts?.length)
         throw new Error('Additional or missing original attempts require reconciliation.');
     const claim = retiredStageClaim(store, job, 'implement', writerClaim);

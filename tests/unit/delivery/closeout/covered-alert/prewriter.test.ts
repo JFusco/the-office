@@ -28,6 +28,20 @@ test.each([true, false])('settles an active first-writer handoff with a known fi
     expect(f.writes).toEqual(['note', 'close']);
 });
 
+test('a worker linked by claim ID prevents zero-worker retirement despite a different request ID', async () => {
+    const f = prewriterFixture();
+    const { store, job, record } = f;
+    const claim = store.claimWork({ projectId: store.project.id, kind: 'delivery', id: job.id }, 'fixture', 'implement')!;
+    store.finishClaim(claim.id, 'completed');
+    store.state.workLog!.push({ ...f.work, requestId: 'another-request', claimId: claim.id });
+
+    await f.poll();
+    expect(job.status).toBe('queued');
+    expect(f.writes).toEqual([]);
+    for (const key of ['close-comment', 'close'])
+        expect(store.getEffect('harness:' + record.id + ':' + key)).toBeUndefined();
+});
+
 test('a malformed completed admission keeps the fixed handoff queued until its evidence is restored', async () => {
     const f = prewriterFixture();
     const { store, job, record } = f;
@@ -38,6 +52,9 @@ test('a malformed completed admission keeps the fixed handoff queued until its e
     const saved = store.db.prepare('SELECT body FROM work_claims WHERE id=?').get(claim.id)!;
     const update = store.db.prepare('UPDATE work_claims SET body=? WHERE id=?');
     const malformed = JSON.stringify({ ...JSON.parse(String(saved.body)), dependabotAdmissionOnly: null });
+    const unmarked = JSON.parse(String(saved.body));
+    delete unmarked.dependabotAdmissionOnly;
+    const missingMarker = JSON.stringify(unmarked);
     update.run(malformed, claim.id);
     const pending = () => {
         expect(job.status).toBe('queued');
@@ -50,7 +67,7 @@ test('a malformed completed admission keeps the fixed handoff queued until its e
 
     update.run(saved.body, claim.id);
     f.delivery.execute = async (program, args, options) => {
-        if (record.covered && args[1]?.endsWith('/dependabot/alerts/' + record.alert)) update.run(malformed, claim.id);
+        if (record.covered && args[1]?.endsWith('/dependabot/alerts/' + record.alert)) update.run(missingMarker, claim.id);
         return f.execute(program, args, options);
     };
     await expect(f.poll()).rejects.toThrow(/contradictory work/);
@@ -66,8 +83,12 @@ test('a malformed completed admission keeps the fixed handoff queued until its e
     const alter = restarted.db.prepare('UPDATE work_claims SET body=? WHERE id=?');
     alter.run(malformed, claim.id);
     await expect(verify()).rejects.toThrow(/fixed handoff differs/);
+    alter.run(missingMarker, claim.id);
+    await expect(verify()).rejects.toThrow(/fixed handoff differs/);
     alter.run(saved.body, claim.id);
     expect(await verify()).toMatchObject({ job: job.id, closed: 302 });
+    restarted.db.prepare('DELETE FROM work_claims WHERE id=?').run(claim.id);
+    await expect(verify()).rejects.toThrow(/fixed handoff differs/);
     expect(f.writes).toEqual(['note', 'close']);
 });
 

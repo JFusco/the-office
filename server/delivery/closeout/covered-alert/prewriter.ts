@@ -6,6 +6,7 @@ import type { GitHubDelivery } from '../../pipeline/github-delivery';
 import { unstartedDelivery } from '../../recovery/retire-unstarted-delivery';
 import { readRepo } from '../../intake/dependabot/qualify';
 import { landedFix, MergeAfterAlertFix } from './landed-fix';
+import { originalWorkers } from './original-claims';
 
 type FixedObservation = NonNullable<TicketJob['dependabotWriterObservation']>;
 
@@ -38,6 +39,7 @@ export function fixedPrewriter(delivery: GitHubDelivery, job: TicketJob, record:
         job.status !== 'queued' ||
         job.stage !== 'implement' ||
         !unstartedDelivery(store, job) ||
+        originalWorkers(store, job).length ||
         job.branch ||
         job.existingPR ||
         job.pr ||

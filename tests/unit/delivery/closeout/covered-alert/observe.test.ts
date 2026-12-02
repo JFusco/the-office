@@ -161,6 +161,55 @@ test('a reconciled Renovate rebase request preserves the original conflicted hea
     expect(f.writes).toEqual(['note', 'close']);
 });
 
+test.each(['authorization', 'expected state', 'stop'])('a protected board move waits for its original %s', async (changed) => {
+    const f = providerFixture();
+    await expect(f.poll()).rejects.toThrow(/assessment/);
+    const { store, job } = f;
+    const stop = job.stop!;
+    const card = { id: 'original-stop', stop: stoppedAt(job), stage: job.stage, repository: store.project.repository,
+        reason: 'Current wording', phase: 'pending' as const,
+        route: { project: 'project', item: 'issue-card', field: 'status', source: 'ready', block: 'block' } };
+    job.stoppedCard = card;
+    const { project, item, field, block } = card.route;
+    const key = 'stopped-card:' + card.id + ':block';
+    const move: EffectIntent = {
+        id: 'harness:' + job.id + ':' + key,
+        work: { kind: 'delivery', projectId: store.project.id, id: job.id },
+        attemptId: job.id, authorization: 'office-harness', expectedState: { key },
+        createdAt: stop.at, dispatchedAt: stop.at, verifiedAt: '',
+        status: 'uncertain', error: '', elapsedMs: null,
+        operation: 'github-project-status', target: project + ':' + item,
+        payload: { project, item, field, option: block }, receipt: null
+    };
+    f.state.cards[0].status = block;
+    store.putEffect({
+        ...move,
+        authorization: changed === 'authorization' ? 'another-authorization' : move.authorization,
+        expectedState: changed === 'expected state' ? { key: key + ':foreign' } : move.expectedState
+    });
+    if (changed === 'stop') {
+        f.delivery.execute = async (program, args, options) => {
+            const response = await f.execute(program, args, options);
+            if (program === 'gh' && args[1] === 'graphql' && JSON.parse(options?.input ?? '{}').variables?.item === item)
+                job.stop = { ...stop, at: '2026-11-01T00:00:00Z' };
+            return response;
+        };
+    }
+
+    await expect(f.poll()).rejects.toThrow(changed === 'stop' ? /episode changed/ : /original board intent/);
+    expect(store.getEffect(move.id)?.status).toBe('uncertain');
+    expect(f.state.mutations).toEqual([]);
+    expect(f.writes).toEqual([]);
+
+    store.putEffect(move);
+    job.stop = stop;
+    f.delivery.execute = f.execute;
+    await expect(f.poll()).rejects.toThrow(/assessment/);
+    expect(store.getEffect(move.id)).toMatchObject({ status: 'verified', receipt: { item, option: block } });
+    expect(f.state.mutations).toEqual([]);
+    expect(f.writes).toEqual([]);
+});
+
 test.each(['exact', 'changed body', 'replaced stop'])('a moved stopped card on restart reads back %s', async (scenario) => {
     const f = providerFixture();
     await expect(f.poll()).rejects.toThrow(/assessment/);

@@ -20,7 +20,7 @@ import { coveredAuthority } from './authority';
 import { coveredEffects } from './effects';
 import { coveredIssueReadback } from './issue-readback';
 import { landedFix } from './landed-fix';
-import { assertOriginalClaims, originalClaimIds } from './original-claims';
+import { assertOriginalClaims, originalClaimEvidence } from './original-claims';
 import { originalWriter } from './original-writer';
 import { coveredSubjects, coveringOwner } from './owner';
 import { fixedPrewriter, matchesFixedObservation, prewriterOwner } from './prewriter';
@@ -57,7 +57,7 @@ export async function observeCoveredAlert(context: AlertContext, record: Dependa
     if (!hint && (!job.stop || !['blocked', 'interrupted'].includes(job.status) || !job.worktree)) return;
     const prior = structuredClone(job),
         original = hint ? undefined : originalWriter(store, job, context.roots);
-    const queuedClaims = hint ? originalClaimIds(store, job) : undefined;
+    const queuedClaims = hint ? originalClaimEvidence(store, job) : undefined;
     if (original?.admissions && (job.dependabotWriterBinding?.trackingId !== record.id ||
         job.dependabotWriterBinding.alert !== record.alert))
         throw new Error('Prior admission claims belong to a different tracked alert.');
@@ -101,7 +101,7 @@ export async function observeCoveredAlert(context: AlertContext, record: Dependa
         throw new Error('A different covered delivery is already recorded.');
     const assertQueuedClaims = () => {
         if (!isDeepStrictEqual(fixedPrewriter(delivery, job, record), hint) ||
-            !isDeepStrictEqual(originalClaimIds(store, job), queuedClaims))
+            !isDeepStrictEqual(originalClaimEvidence(store, job), queuedClaims))
             throw new Error('The queued original has new or contradictory work.');
     };
     if (!record.covered)
@@ -120,7 +120,7 @@ export async function observeCoveredAlert(context: AlertContext, record: Dependa
         if (!isDeepStrictEqual(record.covered, binding)) throw new Error('Covered binding changed.');
         if (!original) {
             assertQueuedClaims();
-            return { observation: digest(hint) };
+            return { observation: binding.resultDigest, queuedClaims };
         }
         const next = originalWriter(store, job, context.roots);
         if (!isDeepStrictEqual(next, original)) throw new Error('Original evidence changed.');
@@ -199,6 +199,7 @@ export async function observeCoveredAlert(context: AlertContext, record: Dependa
                 at,
                 evidence: digest(proof),
                 assessment: 'assessment' in proof ? proof : undefined,
+                queuedClaims: 'queuedClaims' in proof ? proof.queuedClaims : undefined,
                 effects: effects.map((e) => e.id),
                 issueNode: subjects.issue.nodeId,
                 comment: comment.id,
