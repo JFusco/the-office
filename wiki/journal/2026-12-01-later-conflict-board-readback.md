@@ -1,6 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-12-02-reconcile-a-landed-board-move-before-a-later-conflict-writer-cf0486c349.md]
+issue: 'https://github.com/jfusco/the-office/issues/1012'
+issues: ['https://github.com/jfusco/the-office/issues/1012']
 ---
 
 # Read back a board move before a later conflict writer
