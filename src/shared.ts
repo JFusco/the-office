@@ -215,7 +215,7 @@ export interface ImplementationContinuation {
     round: number;
     maxRounds: 3;
 }
-interface DependabotWriterBinding {
+export interface DependabotWriterBinding {
     projectId: string;
     repository: string;
     jobId: string;

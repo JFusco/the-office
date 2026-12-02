@@ -3,8 +3,8 @@ import { dirname, relative, resolve } from 'node:path';
 import { refusedWriter } from '../../attempts/quota/refused-writer';
 import { HEAD } from '../../support/fake-github';
 
-export function closedImplementation() {
-    const setup = refusedWriter(), {f, job, work, link, dir} = setup;
+export function closedImplementation(setup = refusedWriter()) {
+    const {f, job, work, link, dir} = setup;
     job.candidateBase = HEAD;
     job.head = '';
     job.prUrl = '';

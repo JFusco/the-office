@@ -12,6 +12,7 @@ import { matchingOwner } from '../admitted-assignees';
 import { implementationLane } from '../automatic-lane';
 import { findAlertIssue } from './alert-issue';
 import { readRepo } from './qualify';
+import { stampAlertAdmissionOnlyClaim } from './admission-only-claim';
 import { alertWriterWait } from './writer-wait';
 import { alertState, fixedWriterHandoff, saveWriterBinding, trackedFirstWriter, trackingRow, type Decision } from './writer-observation';
 
@@ -29,7 +30,7 @@ export function prepareWriterAdmission(delivery: GitHubDelivery, job: TicketJob,
     const eligible = () => {
         if (currentAssignment() !== assignment || assignment.lane !== 'delivery' || (claim.lane || 'delivery') !== 'delivery' ||
             claim.work.kind !== 'delivery' || claim.work.id !== job.id || claim.work.projectId !== project ||
-            claim.stage !== 'implement' || claim.status !== 'running' ||
+            claim.stage !== 'implement' || claim.status !== 'running' || Object.hasOwn(claim, 'dependabotAdmissionOnly') ||
             !store.activeClaims().some(saved => isDeepStrictEqual(saved, claim)) || store.project.id !== project || store.project.repository !== repository ||
             job.status !== 'queued' || !trackedFirstWriter(store, job) ||
             alertWriterWait(store, job, store.clock.now()) || !assessDeliveryEligibility(store, job).eligible ||
@@ -44,7 +45,7 @@ export function prepareWriterAdmission(delivery: GitHubDelivery, job: TicketJob,
     const original = structuredClone(job), tracking = structuredClone(row);
     const binding = saveWriterBinding(store, job, row);
     original.dependabotWriterBinding = structuredClone(binding);
-    return { binding, current: () => isDeepStrictEqual(job, original) && trackingRow(store, job) === row &&
+    return { binding, claim, current: () => isDeepStrictEqual(job, original) && trackingRow(store, job) === row &&
         isDeepStrictEqual(row, tracking) && eligible() };
 }
 
@@ -54,7 +55,7 @@ export function writerAdmission(delivery: GitHubDelivery, job: TicketJob, stores
     if (!trackedFirstWriter(store, job)) return;
     const prepared = prepareWriterAdmission(delivery, job, stores);
     if (!prepared) return Promise.resolve(stop);
-    const { binding, current } = prepared;
+    const { binding, claim, current } = prepared;
     const { repository } = binding;
 
     return withGitHubSource(deliverySource('implement'), () => captureGitHubFailures(async () => {
@@ -98,6 +99,7 @@ export function writerAdmission(delivery: GitHubDelivery, job: TicketJob, stores
                 ? { state: 'pending', reason: 'The reported fix time is later than this observation. Waiting for a fresh alert read.' }
                 : result;
             store.transaction(() => {
+                stampAlertAdmissionOnlyClaim(store, job, claim, binding, decision.state, now);
                 const fixed = decision.state === 'fixed';
                 if (fixed && !fixedWriterHandoff(store, job))
                     job.dependabotWriterObservation = { ...binding, state: 'fixed', observedAt: now.toISOString(), fixedAt: decision.fixedAt };

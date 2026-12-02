@@ -2,8 +2,8 @@ import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { closedImplementation } from './fixture';
 
-export function historicalFixture(count = 4, modernLast = false) {
-    const setup = closedImplementation(), {f, job, work, nextAttempt} = setup;
+export function historicalFixture(count = 4, modernLast = false, setup = closedImplementation()) {
+    const {f, job, work, nextAttempt} = setup;
     const workers = [work, ...Array.from({length:count - 1}, nextAttempt)];
     const home = realpathSync(f.root), projects = resolve(home, '.claude', 'projects');
     const root = resolve(projects, job.worktree.replace(/[^a-zA-Z0-9-]/g, '-'));

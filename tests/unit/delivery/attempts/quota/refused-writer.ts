@@ -1,17 +1,17 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import type { WorkTime } from '../../../../../src/shared';
+import type { WorkClaim, WorkTime } from '../../../../../src/shared';
 import { fakeGitHub, HEAD, BASE, REPOSITORY } from '../../support/fake-github';
 
-export function refusedWriter() {
-    const f = fakeGitHub(5,{onDisk:true}), worker = crypto.randomUUID(), now = f.store.clock.now();
+export function refusedWriter(f = fakeGitHub(5,{onDisk:true}), dispatched?: WorkClaim) {
+    const worker = crypto.randomUUID(), now = f.store.clock.now();
     const job = f.candidate({stage:'implement',status:'blocked',pr:0,admittedAssignees:['JFusco'],detail:'Original writer refused'});
     job.stop = {kind:'uncertain-effect',at:now.toISOString()};
     f.state.issue.assignees = [{login:'JFusco'}];
     f.engine.implementationOwnership = async () => ({complete:true,fresh:true,ownership:{status:'clear'}});
-    const claim = f.store.claimWork({projectId:f.store.project.id,kind:'delivery',id:job.id},'fixture worker',job.stage,'delivery')!;
-    f.store.finishClaim(claim.id,'interrupted');
-    const end = new Date(now.getTime()-60000).toISOString();
+    const claim = dispatched ?? f.store.claimWork({projectId:f.store.project.id,kind:'delivery',id:job.id},'fixture worker',job.stage,'delivery')!;
+    if (!dispatched) f.store.finishClaim(claim.id,'interrupted');
+    const end = dispatched ? now.toISOString() : new Date(now.getTime()-60000).toISOString();
     const refusal: NonNullable<WorkTime['quotaRefusal']> = {worker,project:f.store.project.id,account:'a'.repeat(64),replaySafe:true,
         at:end,until:new Date(now.getTime()+600000).toISOString(),window:'seven_day',basis:'provider'};
     const work = {id:worker,requestId:job.id,sessionId:worker,stage:'github-implement',ticket:job.key,lane:'delivery',provider:'claude',role:'developer',

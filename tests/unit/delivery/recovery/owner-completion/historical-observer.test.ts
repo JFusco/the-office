@@ -6,6 +6,11 @@ import { pmQueueItems } from '../../../../../src/work/pm-queue';
 import { syncOutbox } from '../../../../../server/conversations/outbox';
 import { QuotaObservations } from '../../../../../server/workers/quota/observations';
 import { cleanupFakes } from '../../support/fake-github';
+import { currentAssignment } from '../../../../../server/workers/assignment-context';
+import type { WorkClaim } from '../../../../../src/shared';
+import { alertWriterFixture } from '../../support/alert-writer';
+import { refusedWriter } from '../../attempts/quota/refused-writer';
+import { closedImplementation } from './fixture';
 import { historicalFixture } from './historical-fixture';
 
 const fixture = vi.hoisted(() => ({home:'', nonregular:'', flags:[] as number[]}));
@@ -127,4 +132,41 @@ test.each(['both wrong bases', 'malformed snapshot', 'nonregular assignment', 'c
     expect(JSON.stringify([alert,card,job.ownerCompletionWait,f.store.state.events.filter(event => event.kind === 'owner-completion-wait')]))
         .not.toMatch(/PRIVATE_INPUT|PRIVATE_JOB_DETAIL/);
     expect(f.state.mutations).toEqual([]);
+});
+
+
+test.each([1, 2])('a reopened alert with earlier admission checks retains the %i real writer ordinals', async count => {
+    const o = alertWriterFixture();
+    await o.tick();
+    const r = o.reopen();
+    o.advance();
+    o.controls.alert.state = 'dismissed';
+    await r.tick();
+    const checks = r.store.db.prepare('SELECT id, body FROM work_claims ORDER BY rowid').all() as {id: string; body: string}[];
+    expect(checks.map(c => JSON.parse(c.body).dependabotAdmissionOnly.disposition)).toEqual(['fixed', 'pending']);
+    o.advance();
+    o.open();
+    let dispatched: WorkClaim | undefined;
+    r.worker.mockImplementationOnce(async () => {
+        dispatched = currentAssignment()!.claim;
+        throw new Error('Synthetic provider refusal');
+    });
+    await r.tick();
+    expect(r.worker).toHaveBeenCalledOnce();
+    expect(dispatched?.work.id).toBe(o.job.id);
+    const reopened = { ...o.f, store: r.store, engine: r.engine, delivery: r.delivery };
+    const setup = historicalFixture(count, false, closedImplementation(refusedWriter(reopened, dispatched!)));
+    const { f, job, entries, home } = setup;
+    fixture.home = home;
+    expect(job.id).toBe(o.job.id);
+    expect(entries[0].worker.claimId).toBe(dispatched!.id);
+    await f.delivery.observe();
+    await f.delivery.observe();
+    expect(job.status, job.ownerCompletionWait?.detail).toBe('cancelled');
+    const saved = f.reopen().delivery.jobs.find(j => j.id === job.id)!;
+    expect(saved.steps).toHaveLength(1);
+    const evidence = JSON.parse(saved.steps[0].result.receipts[0].detail);
+    expect(evidence.attempts.map((a: any) => [a.worker, a.claim])).toEqual(entries.map(e => [e.worker.id, e.worker.claimId]));
+    expect(saved.writerRestarts ?? []).toHaveLength(count - 1);
+    expect(evidence.attempts[0].restart?.workId).toBe(count === 1 ? undefined : entries[0].worker.id);
 });

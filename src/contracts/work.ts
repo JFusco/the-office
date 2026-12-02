@@ -1,4 +1,4 @@
-import type { Role, StageResult } from '../shared';
+import type { DependabotWriterBinding, Role, StageResult } from '../shared';
 export type WorkKind = 'assessment' | 'feature' | 'delivery' | 'intake' | 'checkpoint' | 'maintenance' | 'conversation' | 'notice' | 'mail' | 'continuation' | 'reconciliation' | 'daily-cto' | 'issue' | 'pr' | 'retrospective' | 'knowledge-rollup';
 export interface WorkRef {
     projectId: string;
@@ -189,6 +189,11 @@ export interface SchedulerState {
 }
 export type ExecutionLane = 'delivery' | 'cto' | 'it' | 'operations' | 'knowledge';
 export interface WorkClaim {
+    dependabotAdmissionOnly?: DependabotWriterBinding & {
+        claimId: string;
+        decidedAt: string;
+        disposition: 'fixed' | 'pending';
+    };
     stoppingGroups?: number[];
     stoppingObservationError?: string;
     lane?: ExecutionLane;

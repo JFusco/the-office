@@ -197,6 +197,8 @@ test('a future fix time waits for a fresh read before recording the first fixed 
     await o.tick();
     expect(o.job.dependabotWriterObservation).toBeUndefined();
     expect(o.job.dependabotWriterWait).toMatchObject({ fixedHandoff: false, reason: expect.stringContaining('later') });
+    expect(o.store.db.prepare("SELECT json_extract(body,'$.dependabotAdmissionOnly.disposition') AS disposition FROM work_claims").get())
+        .toMatchObject({disposition:'pending'});
     const r = o.reopen();
     await r.tick();
     expect(o.controls.reads).toBe(1);

@@ -5,15 +5,24 @@ import { ownedPath, terminationObservation } from '../../../store/readback-evide
 import type { Store } from '../../../store/store';
 import { historicalRefusal } from './historical-refusal';
 import { readWriterReceipts, requireAssignedCandidate } from '../../attempts/quota/original-receipts';
+import { verifiedAlertAdmissionOnlyClaim } from '../../intake/dependabot/admission-only-claim';
 import { retiredStageClaim } from '../published-target/retired-claim';
 
 const results = ['result.json', 'unaccepted-result.json', 'completed-output.json', 'execution-completion.json', 'output-error.json'];
 
-/** A restart proves what happened to the checkout. Each dispatched writer must also account for its own native session. */
-export function settledAttempts(store: Store, job: TicketJob) {
+export function originalClaims(store: Store, job: TicketJob) {
     const key = workKey({ projectId: store.project.id, kind: 'delivery', id: job.id });
-    const claims = store.db.prepare('SELECT id FROM work_claims WHERE work_key=? ORDER BY rowid').all(key) as {id: string}[];
-    const workers = (store.state.workLog ?? []).filter(w => w.requestId === job.id || claims.some(c => c.id === w.claimId));
+    return store.db.prepare('SELECT id,body FROM work_claims WHERE work_key=? ORDER BY rowid').all(key) as {id: string; body: string}[];
+}
+
+/** A restart proves what happened to the checkout. Each dispatched writer must also account for its own native session. */
+export function settledAttempts(store: Store, job: TicketJob, original = originalClaims(store, job)) {
+    const claims: typeof original = [];
+    for (const claim of original) {
+        if (!verifiedAlertAdmissionOnlyClaim(store, job, claim.id)) claims.push(claim);
+        else if (claims.length) throw new Error('An alert admission-only claim follows a possible writer.');
+    }
+    const workers = (store.state.workLog ?? []).filter(w => w.requestId === job.id || original.some(c => c.id === w.claimId));
     const restarts = job.writerRestarts ?? [];
     if (!claims.length) throw new Error('Missing original implementation claims.');
     if (workers.some(w => !claims.some(c => c.id === w.claimId)) || new Set(workers.map(w => w.id)).size !== workers.length)
