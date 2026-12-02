@@ -118,14 +118,18 @@ test('a later implement stop supersedes a locally retained refusal without anoth
     const x = refusalFixture();
     try {
         x.raw.prerequisites = null;
-        let firstStatus: string | undefined;
-        const emit = x.store.emit.bind(x.store);
-        x.store.emit = (...args) => {
-            if (!firstStatus && x.job.steps[0]?.implementRefusal) firstStatus = x.job.status;
-            return emit(...args);
+        let firstCommitted: typeof x.job | undefined;
+        const transaction = x.store.transaction.bind(x.store);
+        x.store.transaction = operation => {
+            const result = transaction(operation);
+            if (!x.store.db.isTransaction && !firstCommitted && x.job.steps[0]?.implementRefusal)
+                firstCommitted = structuredClone(x.job);
+            return result;
         };
         await x.perform();
-        expect(firstStatus).toBe('blocked');
+        expect(firstCommitted).toMatchObject({ status: 'blocked', stop: { kind: 'unclassified', implementRefusalStep: 0 },
+            prerequisites: [x.previous], steps: [{ stage: 'implement', result: x.raw }] });
+        expect(firstCommitted?.parked).toBeUndefined();
         x.reopen();
         const projection = () => views(x, true, [{ work: { projectId: x.store.project.id, kind: 'delivery', id: x.job.id },
             stage: 'implement', rank: 0, enqueuedAt: '', eligibility: { state: 'blocked', reason: 'Read back the upstream issue',
@@ -164,7 +168,7 @@ test('concurrent observations across the linked PR read preserve the later dispo
     try {
         x.job.existingPR = true; x.job.pr = 42; x.job.automaticStatus = '';
         x.f.state.cards[0].status = 'progress';
-        x.f.state.cards.push({ id: 'pr-card', kind: 'PullRequest', number: 42, status: 'review' });
+        x.f.state.cards.push({ id: 'pr-card', kind: 'PullRequest', number: 42, status: 'progress' });
         let observations = 0, later: string | undefined;
         x.delivery.mergedOutside = async () => {
             if (++observations > 1) return false;
