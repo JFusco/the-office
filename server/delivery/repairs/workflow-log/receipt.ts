@@ -15,7 +15,7 @@ const written = z.object({
     named: z.object({ identity: file, sha256: hash.optional() }).strict().optional(),
     result: z.enum(['matched', 'conflicting-identity', 'conflicting-bytes', 'incomplete', 'close-failed', 'partial-write', 'command-failed']),
 }).strict();
-export const reasonSchema = z.enum(['observed', 'destination-pre-existed', 'executable-uncertain', 'version-unsupported',
+export const reasonSchema = z.enum(['observed', 'destination-pre-existed', 'destination-create-collision', 'executable-uncertain', 'version-unsupported',
     'configuration-unavailable', 'profile-changed', 'command-failed', 'provider-refused', 'observation-incomplete',
     'conflicting-identity', 'conflicting-bytes', 'close-failed', 'partial-write', 'unsafe-destination']);
 export type ReceiptReason = z.infer<typeof reasonSchema>;
@@ -30,7 +30,8 @@ export const receiptSchema = z.object({
     if (w && w.invocation !== r.owner.invocation || (r.reason === 'observed') !== (r.disposition === 'office-write') ||
         r.disposition === 'office-write' && (r.before !== 'absent' || !r.executable?.version || w?.result !== 'matched' ||
         !w.childPid || !w.final || w.initial.size !== 0 || w.initial.dev !== w.final.dev || w.initial.ino !== w.final.ino ||
-        w.final.size !== w.accepted))
+        w.final.size !== w.accepted || !w.named || w.named.identity.dev !== w.final.dev ||
+        w.named.identity.ino !== w.final.ino || w.named.identity.size !== w.final.size || w.named.sha256 !== w.sha256))
         ctx.addIssue({ code: 'custom', message: 'Inconsistent writer or read evidence' });
 });
 export type LogReceipt = z.infer<typeof receiptSchema>;

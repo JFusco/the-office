@@ -25,6 +25,22 @@ test.each(['ambiguous-failure','missing-run-identity','changed-attempt'] as cons
     expect(f.gets).toEqual([]);
 });
 
+test.each([1, 2])('an unclassifiable row in inventory %i prevents an archive request', async inventory => {
+    const f = logFixture();
+    const unclassified = { ...f.run, id: 21 };
+    Reflect.deleteProperty(unclassified, 'event');
+    f.events.inventory = n => { if (n === inventory) f.runs.push(unclassified); };
+    await expect(f.recover()).rejects.toThrow(inventory === 1 ? 'coverage is incomplete' : 'fixture diagnosis');
+    expect(f.gets).toEqual([]);
+    if (inventory === 1) {
+        expect(f.prompts).toEqual([]);
+        expect(f.job.ciDiagnosticInput).toBeUndefined();
+    } else {
+        expect(f.job.ciDiagnosticInput).toMatchObject({ state: 'selection-gap', reason: 'incomplete-inventory' });
+        expect(f.prompts[0]).toContain('incomplete-inventory');
+    }
+});
+
 test.each(['pause','replaced claim','competing marker','later failure'])('a mid-GET %s cannot dispatch or claim PM work on the suspended assignment', async change => {
     const f = logFixture();
     f.events.afterGet = () => {
@@ -110,4 +126,21 @@ test('an overlapping legacy marker preserves the owning assignee and forces a re
     expect(f.readOnly).toEqual([true]); expect(f.prompts[0]).toContain('READ-BACK ONLY');
     expect(f.job).toMatchObject({ciRecoveryAssignee:'original-owner',ciRecoveryAttemptAt:'2026-12-02T01:00:00Z'});
     expect(f.job.ciDiagnosticInput).toBeUndefined(); expect(f.gets).toEqual([]);
+});
+
+test('legacy verification stops when another owner replaces the stored job', async () => {
+    const f = logFixture();
+    f.job.candidateRecovery = { head: f.job.head, findingIds: [], summary: 'legacy ownership fixture' };
+    const replacement = { ...f.job, ciRecoveryAssignee: 'replacement-owner', ciRecoveryAttemptAt: '2026-12-02T01:00:00Z' };
+    f.delivery.verifyPR = async () => {
+        f.delivery.jobs[0] = replacement;
+        f.store.save();
+        return f.pr;
+    };
+    await f.recover();
+    expect(f.delivery.jobs[0]).toBe(replacement);
+    expect(replacement).toMatchObject({ ciRecoveryAssignee: 'replacement-owner', ciRecoveryAttemptAt: '2026-12-02T01:00:00Z' });
+    expect(f.job.ciRecoveryAttemptAt).toBeUndefined();
+    expect(f.prompts).toEqual([]);
+    expect(f.gets).toEqual([]);
 });

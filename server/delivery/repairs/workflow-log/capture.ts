@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
-import { lstatSync, writeFileSync } from 'node:fs';
+import { closeSync, fstatSync, lstatSync, openSync, writeFileSync } from 'node:fs';
 import type { WorkflowLogInput, WorkflowLogOwner } from '../../../../src/contracts/workflow-log-input';
 import type { GitHubDelivery } from '../../pipeline/github-delivery';
 import { auditGhOptions, logArchiveLimit, supportedGh } from '../../recovery/workflow-audit/transport';
 import { ghLaunchProfile, ProfileGap } from './launch-profile';
-import { logDestination } from './destination';
+import { checkPrivateLogFile, logDestination } from './destination';
 import { receiptSchema, type LogReceipt, type ReceiptReason } from './receipt';
 
 /** Only the caller that saved this reservation calls capture. A failed receipt save leaves a reservation. */
@@ -29,20 +29,31 @@ export async function captureWorkflowLog(delivery: GitHubDelivery, owner: Workfl
         const args = ['api', '--hostname', 'github.com', '--method', 'GET',
             `repos/${owner.repository}/actions/runs/${owner.run}/attempts/${owner.attempt}/logs`, '--allow-escape-sequences'];
         const get = profile.launch([...args], paths.archive, logArchiveLimit);
+        paths.check();
         await delivery.execute(profile.binary, args, { ...opts, stdoutLimit: logArchiveLimit, stdoutPath: paths.archive, checkLaunch: get.check,
-            observeBinaryWrite: { invocation: owner.invocation, checkDestination: paths.check, completed: w => { receipt.writer = w; } } });
+            observeBinaryWrite: { invocation: owner.invocation, checkDestination: paths.check,
+                checkArchive: expected => checkPrivateLogFile(paths.archive, expected), completed: w => { receipt.writer = w; } } });
         get.finish(); paths.check();
         if (refused) throw new ProfileGap('provider-refused');
         if (receipt.writer?.result === 'matched' && receipt.writer.childPid && receipt.writer.officePid === process.pid) {
+            checkPrivateLogFile(paths.archive, receipt.writer.final);
             receipt.reason = 'observed'; receipt.disposition = 'office-write';
         } else receipt.reason = writerGap(receipt.writer);
     } catch (e) {
-        if ((e as NodeJS.ErrnoException).code === 'EEXIST') { receipt.before = 'present'; receipt.reason = 'destination-pre-existed'; }
+        const error = e as NodeJS.ErrnoException;
+        if (receipt.before === 'absent' && error?.code === 'EEXIST' && error.path === paths.archive)
+            receipt.reason = 'destination-create-collision';
         else receipt.reason = refused ? 'provider-refused' : e instanceof ProfileGap ? e.reason : receipt.writer ? writerGap(receipt.writer) : 'command-failed';
     }
     paths.check();
     const text = JSON.stringify(receiptSchema.parse(receipt));
-    writeFileSync(paths.receipt, text, { flag: 'wx', mode: 0o600 });
+    const fd = openSync(paths.receipt, 'wx', 0o600);
+    try {
+        checkPrivateLogFile(paths.receipt, fstatSync(fd));
+        writeFileSync(fd, text);
+        checkPrivateLogFile(paths.receipt, fstatSync(fd));
+    } finally { closeSync(fd); }
+    paths.check();
     return { version: 1, state: 'complete', owner, disposition: receipt.disposition, receiptSha256: createHash('sha256').update(text).digest('hex') };
 }
 function writerGap(writer: LogReceipt['writer']): ReceiptReason {

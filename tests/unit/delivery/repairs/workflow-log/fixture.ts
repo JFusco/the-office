@@ -55,10 +55,14 @@ export function logFixture() {
         if (args[0] === '--version') { events.afterVersion(); return 'gh version 2.100.0 (synthetic)'; }
         if (!opts.stdoutPath || !opts.stdoutLimit || !opts.observeBinaryWrite || args.slice(0,5).join(' ') !== 'api --hostname github.com --method GET')
             throw new Error('Missing exact binary read profile');
-        gets.push(args[5]);
+        opts.observeBinaryWrite.checkDestination();
         const fd = openSync(opts.stdoutPath,'wx',0o600);
-        const observer = observeBinaryWrite(fd,opts.stdoutPath,opts.stdoutLimit,opts.observeBinaryWrite);
-        try { writeSync(fd,archive); observer.wrote(archive); events.beforeCompare(opts.stdoutPath); observer.compare(); }
+        let observer: ReturnType<typeof observeBinaryWrite>;
+        try {
+            observer = observeBinaryWrite(fd,opts.stdoutPath,opts.stdoutLimit,opts.observeBinaryWrite);
+            gets.push(args[5]);
+            writeSync(fd,archive); observer.wrote(archive); events.beforeCompare(opts.stdoutPath); observer.compare();
+        }
         finally { closeSync(fd); }
         observer.finish(1234,true,!events.getFailed,false);
         await events.afterGet();

@@ -100,6 +100,7 @@ export async function recoverMergeCI(this: GitHubDelivery, job: TicketJob) {
     const schema = z.object({ outcome: z.enum(['repair-issue', 'needs-human']), issue: z.number().int().min(0), summary: z.string(), receipts: z.array(z.object({ id: z.string(), action: z.string(), target: z.string(), verified: z.boolean(), uncertain: z.boolean(), detail: z.string() }).strict()) }).strict();
     // The legacy caller may have awaited provider reads while another owner saved its marker.
     // The prospective path rechecks and claims its own first assignment synchronously below.
+    if (!first && this.jobs.find(current => current.id === job.id) !== job) return;
     const priorAttempt = job.ciRecoveryAttemptAt;
     let logInstruction = 'Read current AGENTS, actual failed push run/job logs and issue acceptance.';
     if (first) {

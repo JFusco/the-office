@@ -8,3 +8,16 @@ test('complete failed push selection requires both repository identities and saf
         expect(select({...f.run,...change})).toEqual({reason:'missing-run-identity'});
     expect(select(f.run,2)).toEqual({reason:'incomplete-inventory'});
 });
+
+test('complete selection requires classification of every row', () => {
+    const f = logFixture();
+    const select = (other: unknown) => selectLogAttempt({ total_count: 2, workflow_runs: [f.run, other] },
+        f.owner.repository, 'main', f.owner.merge);
+    for (const field of ['event', 'head_sha', 'head_branch']) {
+        const row = { ...f.run, id: 21 };
+        Reflect.deleteProperty(row, field);
+        expect(select(row)).toEqual({ reason: 'incomplete-inventory' });
+    }
+    expect(select(null)).toEqual({ reason: 'incomplete-inventory' });
+    expect(select({ ...f.run, id: 21, head_sha: 'd'.repeat(40) })).toEqual({ run: 20, attempt: 1 });
+});
