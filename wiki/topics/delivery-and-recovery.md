@@ -88,3 +88,9 @@ A stopped original implementation can retire after native proof of owner deliver
 Morgan can inspect an interrupted integration's verified push, retained local merge and original worker separately. A failed writer owes native evidence, and a sealed writer result still requires Sam's exact-head review. [Retained candidate assessment](../journal/2026-12-01-retained-candidate-assessment.md)
 
 Accessibility Standards maintenance requires the scanner attempt and the exact bound source passages before routing a contract or baseline change. The Office records missing evidence against each original run and retains the original Effect readback rules. [Accessibility source comparison](../journal/2026-12-01-accessibility-source-comparison.md)
+
+Morgan can inspect a stopped completed base update against the exact current
+target. The report binds the original merge and its check evidence, preserves
+the saved stop and allowances, and distinguishes local object availability from
+provider ancestry. Running the assessment leaves the original delivery and
+provider state intact. [Superseded base assessment](../journal/2026-12-02-superseded-base-assessment.md)

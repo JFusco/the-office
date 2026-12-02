@@ -8,7 +8,7 @@ import type { Store } from '../../store/store';
 import type { TicketJob } from '../../../src/shared';
 
 /** Same bound as conflict repair: repeated base changes need Morgan. */
-const MAX_BASE_UPDATES = 3;
+export const MAX_BASE_UPDATES = 3;
 
 /** The team's exact-head verdict, or Sam's accepted exact-head readiness review after an earlier refresh. */
 function reviewedHead(store: Store, job: TicketJob): boolean {
