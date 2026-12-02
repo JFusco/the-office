@@ -889,7 +889,10 @@ The CMS integration must have an active published-target disposition. Its writer
 also receives the exact evidence folder for the new target's checks. Each
 Accessibility worker receives one fresh private check-output directory under its
 original ticket. The recorded result binds the output files to its worker and
-exact head. GH-34 also places its local PR proposal in this private directory.
+exact head. A bound implementation worker that stops before editing because an existing PR
+covers the work saves the PR read under its own filename and cites it as `pr-read`.
+The Office retains the file with the worker's blocked result and local candidate SHA.
+An implementation proposal uses `pr` and the private `pr.json` path.
 Publication reads the verified proposal for that accepted head and preserves
 prior proposals. Ordinary Accessibility updates recheck their original open PR,
 published branch and accepted head before Office advances the local candidate.

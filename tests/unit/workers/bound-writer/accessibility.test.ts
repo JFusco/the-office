@@ -6,6 +6,8 @@ import { resolve } from 'node:path';
 import { z } from 'zod';
 import { deliveryInputSha256 } from '../../../../server/github/github-context';
 import { acceptStageResult } from '../../../../server/delivery/pipeline/accept-stage-result';
+import { artifact, digest } from '../../../../server/store/readback-evidence';
+import { implementInstruction } from '../../../../server/delivery/harness/stage-instructions';
 import { prContent } from '../../../../server/delivery/publication/pr-body';
 import { freshStageResult } from '../../delivery/recovery/stale-draft/test-result';
 import { Agents, ResultSchema } from '../../../../server/workers/agents';
@@ -135,4 +137,76 @@ test('GH-34 accepts the original native implementation and reads its private PR 
         writeFileSync(result.evidence.find(e=>e.kind==='pr')!.path,'{}');
         await expect(prContent(f.delivery.execute,f.job,34,f.opts.artifactsRoot)).rejects.toThrow('proposal changed');
     });
+});
+
+test.each([
+    ['fix-pr.json', false],
+    ['pull-requests.log', false],
+    ['fix-pr.json', true],
+] as const)('retains the blocked worker PR read %s (changed after completion: %s)', async (filename, changed) => {
+    const f = fixture();
+    const {job, store, opts} = f;
+    const base = job.candidateBase!;
+    const restartHistory = structuredClone(job.writerRestarts);
+    const pull = {number: 110, state: 'MERGED', url: 'https://github.com/example/project/pull/110', mergeCommit: '9'.repeat(40)};
+    const bytes = filename.endsWith('.json') ? JSON.stringify(pull) : [pull.number, pull.url, pull.state, pull.mergeCommit].join('\t');
+    const blocker = 'Merged PR #110 already fixed the dependency at the current base.';
+    const prompt = implementInstruction(store.project, job, 34, opts.artifactsRoot);
+    const unexpectedCommands: string[][] = [];
+    const inspectCheckout = (program: string, args: string[]) => {
+        if (program === 'git' && ['rev-parse', 'remote', 'status', 'branch'].includes(args[0])) return f.git(args);
+        unexpectedCommands.push([program, ...args]);
+        throw new Error('Unexpected command during pre-edit stop: ' + program + ' ' + args.join(' '));
+    };
+    const runner = vi.fn<typeof command>(async (program, args, invocation) => {
+        if (program !== 'codex') return inspectCheckout(program, args);
+        if (args[0] === 'mcp') return '[]';
+        const outputs = args[args.indexOf('--add-dir') + 1];
+        expect(invocation?.input).toContain('For PR reads and repository checks, save their full output under ' + outputs + '.');
+        expect(invocation?.input).toContain('evidence kind=pr-read');
+        expect(invocation?.input).toContain('Write ' + outputs + '/pr.json as ');
+        const schema = JSON.parse(readFileSync(args[args.indexOf('--output-schema') + 1], 'utf8'));
+        expect(schema.required).toContain('expectedReviewInputs');
+        expect(schema.properties.evidence.items.properties.kind.enum).toEqual(expect.arrayContaining(['pr-read', 'pr']));
+        const path = resolve(outputs, filename);
+        writeFileSync(path, bytes);
+        const result = freshStageResult(job, base, path, false);
+        return nativeResult({...result, outcome: 'blocked', summary: blocker, blocker, prId: 0,
+            evidence: [{...result.evidence[0], kind: 'pr-read', summary: 'Read merged PR #110', url: pull.url}],
+            resolution: null, prerequisites: [], knowledgeCitations: [], expectedReviewInputs: []}, invocation);
+    });
+    const agents = new Agents(store, runner);
+    const beforeWorkers = new Set(store.state.workLog?.map(work => work.id));
+    const {id, stage, head, branch, worktree} = job;
+    f.delivery.execute = async (program, args) => inspectCheckout(program, args);
+    await claimedDelivery(store, job, async () => {
+        const result = await agents.run('developer', prompt, ResultSchema, {...opts, technicalReviewWriter: true});
+        if (changed) writeFileSync(result.evidence[0].path, 'replaced after completion');
+        await expect(acceptStageResult.call(f.delivery, {job, result, project: store.project, root: opts.artifactsRoot,
+            issue: {number: 34}, role: 'developer', continuation: undefined, reviewStart: null, inputSha256: deliveryInputSha256(store, job.key),
+            beforeWorkers, candidateAtStart: JSON.stringify({id, stage, head, branch, worktree}), technicalPhase: false}))
+            .rejects.toThrow(changed ? 'The original exact-head check output changed' : blocker);
+    });
+    expect(runner.mock.calls.filter(([program, args]) => program === 'codex' && args[0] !== 'mcp')).toHaveLength(1);
+    expect(unexpectedCommands).toEqual([]);
+    expect(f.state.mutations).toEqual([]);
+    expect(f.git(['status', '--porcelain'])).toBe('');
+    expect(f.git(['rev-parse', 'HEAD'])).toBe(base);
+    const reopened = f.reopen();
+    const retained = reopened.delivery.jobs.find(item => item.id === id)!;
+    expect(retained).toMatchObject({head, candidateBase: base, writerRestarts: restartHistory});
+    expect(retained.steps).toHaveLength(changed ? 0 : 1);
+    if (changed) return;
+    const worker = reopened.store.state.workLog!.at(-1)!;
+    expect(worker).toMatchObject({status: 'blocked', executionStatus: 'completed'});
+    const saved = JSON.parse(readFileSync(resolve(reopened.store.dataRoot, 'sessions', worker.id, 'result.json'), 'utf8'));
+    const [step] = retained.steps;
+    expect(step).toMatchObject({stage: 'implement', workerId: worker.id, boundWriterSha256: worker.writerRouteSha256,
+        nativeResultSha256: digest(saved.result), result: {outcome: 'blocked', blocker, prId: 0}});
+    expect(step.result).toStrictEqual(saved.result);
+    expect(step.writerProposalSha256).toBeUndefined();
+    const path = resolve(opts.artifactsRoot, 'writer-checks-' + worker.id, filename);
+    expect(step.result.evidence).toEqual([expect.objectContaining({kind: 'pr-read', commit: base, path})]);
+    expect(readFileSync(path, 'utf8')).toBe(bytes);
+    expect(saved.checks).toEqual([{kind: 'pr-read', head: base, file: artifact(reopened.store, path)}]);
 });
