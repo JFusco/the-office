@@ -1,3 +1,5 @@
+import { classifyStop } from '../pipeline/stop-reason';
+import { wikiInventoryClaim } from './wiki-inventory-claim';
 import { reconcileGitHubWrite } from '../../github/identity/write-boundary';
 import { OPERATOR_LOGIN } from '../../github/identity/office-authors';
 import type { Store } from '../../store/store';
@@ -150,8 +152,10 @@ function guards(delivery: GitHubDelivery, job: TicketJob, close: SupersededWikiC
     return { assertBound, bound, qualifyOpen, open, closedIssue, closed, bothClosed };
 }
 
+class RetryableInventoryRefusal extends Error {}
+
 /** The first claimed check: re-verify the pair, prove containment, and save the close before any write. False when the PR stays open. */
-async function firstCheck(delivery: GitHubDelivery, job: TicketJob, record: DependabotAdoption, redo: BotRedo): Promise<boolean> {
+async function firstCheck(delivery: GitHubDelivery, job: TicketJob, record: DependabotAdoption, redo: BotRedo, check: NonNullable<ReturnType<typeof wikiInventoryClaim>>): Promise<boolean> {
     const { store, execute } = delivery, h = job.head;
     assertDeliveryMayMutate(store, delivery.jobs, job, h);
     const pr = await readRepo(store, execute, `pulls/${job.pr}`), parent = Number(/^bot\/wiki-sync\/([1-9]\d*)$/.exec(pr.head?.ref || '')?.[1] || 0);
@@ -162,12 +166,17 @@ async function firstCheck(delivery: GitHubDelivery, job: TicketJob, record: Depe
     if (!ownsIssue(store, issue, { issue: record.issue, repository: store.project.repository, pr: job.pr }) || issue.state !== 'open')
         throw new Error('The wiki PR’s own tracking issue is not open');
     const result = await proveContainment(store, execute, job.pr, h);
+    if (!await check.accept(result)) return false;
+    check.assertCurrent();
     assertDeliveryMayMutate(store, delivery.jobs, job, h);
     if (adoptionFor(store, job) !== record || redoFor(record, job.pr, h) !== redo) throw new Error('The wiki PR adoption changed during its containment check');
     if ('refusal' in result) {
-        if (result.retry) throw new Error(result.refusal);
-        redo.sameHead!.proof = result.refusal;
-        reportContainmentStop(store, job, redo, result.refusal);
+        if (result.retry) throw new RetryableInventoryRefusal(result.refusal);
+        store.transaction(() => {
+            delete redo.sameHead!.inventoryWait;
+            redo.sameHead!.proof = result.refusal;
+            reportContainmentStop(store, job, redo, result.refusal);
+        });
         return false;
     }
     const { proof } = result, m = short(proof.target), target = store.project.target, exempt = proof.paths.filter(p => p.result === 'exempt').map(p => p.path);
@@ -184,7 +193,7 @@ async function firstCheck(delivery: GitHubDelivery, job: TicketJob, record: Depe
         if (typeof body === 'string') close.comments.pr = body;
     }
     store.transition('wiki-pr-contained', `${job.key}: ${target} at ${m} contains wiki PR #${job.pr} at ${short(h)} (${scope}); closing it as superseded.`, () => {
-        job.supersededWikiClose = close; redo.sameHead!.proof = 'contained';
+        delete redo.sameHead!.inventoryWait; job.supersededWikiClose = close; redo.sameHead!.proof = 'contained';
     }, 'pm', job.key);
     return true;
 }
@@ -409,7 +418,17 @@ export async function continueSupersededWikiPR(delivery: GitHubDelivery, job: Ti
     if (!job.supersededWikiClose) {
         const found = awaitingContainment(delivery, job);
         if (!found) return false;
-        if (!await firstCheck(delivery, job, found.record, found.redo)) return true;
+        const check = wikiInventoryClaim(delivery, job, found.record, found.redo);
+        if (!check) return true;
+        try { if (!await firstCheck(delivery, job, found.record, found.redo, check)) return true; }
+        catch (error) {
+            check.assertCurrent();
+            const stop = check.recordHold(error);
+            const kind = classifyStop(stop, delivery.store.state.paused);
+            if (!delivery.store.state.paused && (stop instanceof RetryableInventoryRefusal || kind === 'transient'))
+                check.releaseForRetry();
+            throw stop;
+        }
     }
     await closeSuperseded(delivery, job, root);
     return true;
