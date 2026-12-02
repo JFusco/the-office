@@ -8,7 +8,7 @@ import type { Store } from '../../store/store';
 import type { TicketJob } from '../../../src/shared';
 import type { StoppedCard } from '../../../src/contracts/stopped-card';
 
-export async function moveStoppedCard(store: Store, execute: Execute, job: TicketJob, card: StoppedCard, returning: boolean, guard: () => void, shouldBlock: () => boolean) {
+export async function moveStoppedCard(store: Store, execute: Execute, job: TicketJob, card: StoppedCard, returning: boolean, guard: () => void, shouldBlock: () => boolean, beforeReturn?: () => Promise<void>, claimReturn?: () => string | undefined) {
     const prior = priorMove(store, job, card, returning);
     if (prior?.dispatchedAt) {
         if (!card.route) throw new Error('The original card move has no saved lane');
@@ -54,6 +54,11 @@ export async function moveStoppedCard(store: Store, execute: Execute, job: Ticke
         guard();
         if (observed.option !== from || observed.revision !== current.revision || !allowed() || config?.number !== store.project.githubProject?.number || config?.owner !== store.project.githubProject?.owner)
             throw new Error('The stopped delivery or its card changed before the board write');
-    });
+        if (returning && beforeReturn) {
+            await beforeReturn();
+            guard();
+            if (!allowed()) throw new Error('The delivery changed before its stopped-card return');
+        }
+    }, claimReturn);
     return true;
 }

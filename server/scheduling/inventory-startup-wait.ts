@@ -1,3 +1,4 @@
+import { priorMove } from '../delivery/stopped-card/board-write';
 import { attributedRequest } from '../delivery/recovery/attributed-writer/original';
 import { boardPreflightCandidate } from '../delivery/recovery/board-preflight';
 import type { Store } from '../store/store';
@@ -15,6 +16,15 @@ function readsInventory(store: Store, request: Pick<HarnessRequest, 'action' | '
     if (attributedRequest(store.project.id,request)) return true;
     if (ALWAYS.has(request.action)) return true;
     if (HEADED.has(request.action)) return !!request.head;
+    if (request.action === 'reconcile-stopped-card') {
+        const job = store.state.coordination?.jobs?.find(j => j.key === request.key && j.status === 'queued' &&
+            j.stage === 'update-base' && j.stoppedCard?.id === request.head);
+        const saved = job?.baseBoardPreflight?.blockedContinuation;
+        if (!job || !saved || job.baseBoardPreflight?.acceptedHead || saved.refusal || saved.writerClaim ||
+            saved.episode !== request.head || job.stoppedCard?.phase !== 'commented') return false;
+        try { return !priorMove(store, job, job.stoppedCard, true)?.dispatchedAt; }
+        catch { return true; }
+    }
     if (request.action !== 'reconcile-base-update' || !request.head) return false;
     if (request.boardPreflightId) return true;
     // The board-preflight read-back also uses ownership, only for the original commit it admitted.
