@@ -127,6 +127,14 @@ jobs:
       - *pnpm-store
       - *cache
       - *install
+      - name: Restore and save Vitest caches
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            node_modules/.vite/vitest
+            node_modules/.vitest-cache
+          key: office-unit-v1-${{ runner.os }}-${{ runner.arch }}-node24.14.0-${{ hashFiles('pnpm-lock.yaml', 'vitest.config.ts') }}-${{ github.sha }}
+          restore-keys: office-unit-v1-${{ runner.os }}-${{ runner.arch }}-node24.14.0-${{ hashFiles('pnpm-lock.yaml', 'vitest.config.ts') }}-
       # The startup test serves the production HTML from dist/.
       - name: Build the startup test UI
         run: pnpm exec vite build

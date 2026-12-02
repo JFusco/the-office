@@ -287,6 +287,12 @@ pnpm test:browser
 
 Unit tests use isolated stores and injected transports. Global setup owns a temporary run directory; setup creates a separate data root before each test file imports Office configuration. Fixtures close Stores before deleting state. Browser tests reset the synthetic fixture server before every test and run with one worker. A live provider result, a local fixture result, and a production deployment are distinct evidence.
 
+`pnpm test` runs the full suite with two isolated forks. Use `pnpm test --no-file-parallelism` to diagnose a failure with one worker. Vitest keeps test results and transforms under `node_modules/.vite/vitest` and `node_modules/.vitest-cache`. It uses the results to schedule previously slow or failing files first. `pnpm test --lastFailed --passWithNoTests` retries cached failures. macOS Quality restores both caches between runs and still requires full verification or a qualifying prior full run.
+
+Use `pnpm test:changed` for feedback on branch and working-tree changes since the merge base with `origin/main`. Pass another base with `pnpm test:changed HEAD` for uncommitted changes or `pnpm test:changed HEAD~1` for the last commit. The selector follows Vitest's import graph for TypeScript modules and tests and includes the startup and source-guard tests that read source outside that graph. Shared fixtures, setup, lockfiles, deletions, moves and unavailable Git history select the full suite. Build `dist/` with `pnpm exec vite build` in a fresh checkout for tests that start the service.
+
+In GitHub Actions, choose **Incremental unit tests**, select the branch, and enter the comparison base. This on-demand macOS check gives early feedback. The required **Quality** check verifies the full PR merge result, including dependencies that Vitest cannot discover through imports.
+
 Retain tests for distinct Office behavior and integration boundaries. Rewrite brittle assertions; consolidate only equivalent inputs, decisions, outcomes, failure timing and trust boundaries. Remove library-only assertions or duplicates with named surviving coverage. Record each changed assertion and its coverage replacement in the implementation handoff. Test count alone is not a target.
 
 Keep browser evidence outside installed Office state. For each invocation, allocate a new temporary directory, choose an unused loopback port and record the Chromium executable/version:
@@ -302,7 +308,9 @@ env -u OFFICE_TEST_BASE_URL OFFICE_DATA_ROOT="$office_run/state" \
 
 Set `office_dist` to the built UI and `office_chromium` to the recorded browser executable. Preserve reports and failure evidence; remove only owned disposable state after processes stop. The historical evidence default remains `.local/evidence`, so use the explicit override above. To verify no installed-state writes, use a matching source copy without `.local`; never diff or delete the running Office's state for this check.
 
-For performance comparisons, record source/tool identities, build separately, and use one warm-up plus three full measured runs with consistent caches. Report median and min/max, retaining failures. Compare serial refactoring before trying `fileParallelism:true,maxWorkers:2` with isolated forks. Adopt two workers only if repeated and shuffled runs pass without leaks or order dependence and the median improvement exceeds the larger timing spread; otherwise keep serial execution. Browser workers remain at one.
+For performance comparisons, record source/tool identities, build separately, and use one warm-up plus three full measured runs with consistent caches. Report median and min/max, retaining failures. Verify parallel runs with shuffled files and watch for state or process leaks. Retain the current worker count unless the median improvement exceeds the larger timing spread.
+
+To profile test and file durations, run `pnpm test --no-file-parallelism --reporter=dot --reporter=json --outputFile.json=/tmp/office-unit-profile.json`. Vitest reports wall time and runner phases in the console, with per-test durations in the JSON report.
 
 Useful read-only endpoints include `/api/health`, `/api/office`, `/api/time`, `/api/goals/history`, and `/api/daily-cto`. Health includes the loaded source/assets hash separately from event revisions.
 
