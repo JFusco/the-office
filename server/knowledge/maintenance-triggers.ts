@@ -25,12 +25,12 @@ export function busyMaintenanceIds(runs: MaintenanceRun[]): string[] {
 export interface MaintenanceCandidate { id: string; trigger: RetrospectiveTrigger; subject: 'maintenance'; subjectId: string; key: string; stage: string; head: string; steps: number; reason: string; at: string }
 
 /** Blocked and completed runs not yet consumed or pending. Pure; the caller owns `known`. */
-export function maintenanceCandidates(known: ReadonlySet<string>, runs: MaintenanceRun[]): MaintenanceCandidate[] {
+export function maintenanceCandidates(known: ReadonlySet<string>, runs: MaintenanceRun[], reason?: (run: MaintenanceRun) => string | undefined): MaintenanceCandidate[] {
     return runs.flatMap(run => {
         const signal = run.status === 'blocked' ? { id: maintenanceBlockedId(run), trigger: 'blocked' as const } : run.status === 'completed' ? { id: maintenanceCompletedId(run), trigger: 'completed' as const } : null;
         if (!signal || known.has(signal.id)) return [];
         const last = run.steps.at(-1);
         return [{ ...signal, subject: 'maintenance' as const, subjectId: run.id, key: maintenanceKey(run), stage: run.stage, head: last?.result.candidates.at(-1)?.head || '', steps: run.steps.length,
-            reason: clip(last?.result.blocker || run.error || last?.result.summary || ''), at: run.endedAt || last?.at || run.requestedAt }];
+            reason: clip(reason?.(run) || last?.result.blocker || run.error || last?.result.summary || ''), at: run.endedAt || last?.at || run.requestedAt }];
     });
 }

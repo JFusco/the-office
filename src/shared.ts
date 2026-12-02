@@ -644,6 +644,10 @@ export interface MaintenanceResult {
     }[];
 }
 export interface MaintenanceRun {
+    vendorReadback?: import('./contracts/vendor-review-readback').VendorReadbackDisposition;
+    vendorReadbackRefusal?: import('./contracts/vendor-review-readback').VendorReadbackRefusal;
+    /** Original ordinary vendor attempt, retained when a read-back replaces the stop detail. */
+    ordinaryVendorAttemptSha256?: string;
     /** Digest of the private accessibility comparison retained before PM dispatch. */
     sourceComparison?: { sha256: string; gaps: string[] };
     /** Next weekly finding to hand off; zero pending means the issue create has no verified number yet. */
@@ -1008,6 +1012,7 @@ export interface AzurePR {
     }[];
 }
 export interface HumanAction {
+    maintenanceReadback?: 'original-vendor';
     id: string;
     title: string;
     detail: string;

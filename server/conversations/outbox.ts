@@ -1,3 +1,5 @@
+import { vendorReadbackDetail } from '../../src/contracts/vendor-review-readback';
+import { localVendorReadback, requiresVendorReadback, vendorReadbackAction } from '../maintenance/vendor-readback-action';
 import { ownerCompletionDetail } from '../../src/work/owner-completion-detail';
 import { settledSlackReadback } from './slack/settled-readback';
 import { repairFreeze } from '../incidents/repair/repair-freeze';
@@ -29,7 +31,7 @@ export function conversationResolved(state: OfficeSnapshot, message: TeamMessage
 export const ADOPTION_STALLED_MS = 5 * 60 * 1000;
 export type WriterReads = (job: TicketJob) => WriterRecoveryView | undefined;
 // Reconcile a durable tray against observable work, never against an acknowledgement.
-export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: import('../incidents/repair/freeze-reads').FreezeReads | null, retries?: RetryReads, writerReads?: WriterReads): HumanAction[] {
+export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: import('../incidents/repair/freeze-reads').FreezeReads | null, retries?: RetryReads, writerReads?: WriterReads, vendorHistory?: (message: TeamMessage) => boolean): HumanAction[] {
     const outbox = (state.outbox || []).map(a => ({ ...a }));
     const now = at.toISOString(), current = new Set<string>();
     // Work a harness repair in progress covers is not a person's to read back while that wait holds; its item returns when the wait ends.
@@ -72,7 +74,7 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: im
         if (t.status === 'uncertain' && !hoursReadbackPending(state.coordination?.time, t, at))
             item(`time:${t.id}`, `Reconcile ${t.key} hours`, t.detail, 'pm', t.key, t.url);
     for (const c of state.coordination?.checkpoints || [])
-        if (!state.maintenance?.runs.some(run => run.id === c.runId && run.retirement) && ['blocked', 'interrupted'].includes(c.status) && (c.repairResume?.needsFollowup || !state.maintenance?.runs.some(r => r.id === c.runId && (r.blockerFollowup || r.readbackRetry && !r.readbackRetry.exhausted && ['blocked', 'interrupted'].includes(r.status)))))
+        if (!state.maintenance?.runs.some(run => run.id === c.runId && run.retirement) && ['blocked', 'interrupted'].includes(c.status) && (c.repairResume?.needsFollowup || !state.maintenance?.runs.some(r => r.id === c.runId && !localVendorReadback(state, r, true) && (r.blockerFollowup || r.readbackRetry && !r.readbackRetry.exhausted && ['blocked', 'interrupted'].includes(r.status)))))
             if (!checkpointSuperseded(state, c) && !checkpointHasMaintenanceAlert(state, c) && !awaitingRepair('checkpoint', c.id))
                 item(`checkpoint:${c.id}`, 'Daily checkpoint needs follow-up', c.detail, 'pm');
     for (const a of state.coordination?.adoptions || [])
@@ -100,8 +102,8 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: im
     if (state.github?.status === 'blocked' && state.github.error && !teamOwnsIT('project-progress'))
         item('github', 'Restore the GitHub connection', state.github.error, 'pm');
     for (const run of state.maintenance?.runs || [])
-        if (maintenanceNeedsHumanFollowup(state, run, at) && !awaitingRepair('maintenance', run.id))
-            item(`maintenance:${run.id}`, `Read back ${state.project?.name || 'project'} maintenance`, `${run.stage}: ${run.error}`, 'pm');
+        if (maintenanceNeedsHumanFollowup(state, run, at) && (requiresVendorReadback(state, run) || !awaitingRepair('maintenance', run.id)))
+            item(`maintenance:${run.id}`, `Read back ${state.project?.name || 'project'} maintenance`, requiresVendorReadback(state, run) ? vendorReadbackDetail(run) : `${run.stage}: ${run.error}`, 'pm');
     for (const t of state.tickets) {
         if (t.activity === 'blocked' && t.blocker && !awaitingRepair('delivery', `ticket:${t.key}`))
             item(`ticket:${t.key}:${t.stage}`, isSavedPlanFollowup(t) ? `${t.key} needs Office follow-up` : `${t.key} needs your help`, t.blocker, STAGE_ROLE[t.stage], t.key, t.url);
@@ -149,15 +151,19 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: im
         // A question about a ticket that has since been closed has nothing left to decide.
         if (m.question && !state.tickets.some(t => t.key === m.ticket && t.status === 'closed') && !deferredPickup(state, m.ticket, state.project ? defaultPickupStatus(state.project) : undefined) && !state.messages.some(reply => reply.from === 'human' && reply.actionId === `question:${m.id}` && reply.status === 'answered'))
             item(`question:${m.id}`, `${m.from === 'human' ? 'Morgan' : ROLE_NAMES[m.from]} has a question`, m.question, m.from === 'human' ? 'pm' : m.from, m.ticket);
-        if (m.from === 'human' && !conversationResolved(state, m) && !reconciledSlackReadback && ['failed', 'interrupted'].includes(m.status)) {
+        if (m.from === 'human' && !conversationResolved(state, m) && !reconciledSlackReadback && !vendorHistory?.(m) && ['failed', 'interrupted'].includes(m.status)) {
             const ctoInput = m.to === 'cto' && m.error.includes('"input_error_code":"input_too_large"');
-            item(`message:${m.id}`, ctoInput ? 'Avery’s reply needs Office recovery' : 'Follow up on an interrupted conversation', ctoInput ? 'Your message is saved. Avery’s Office context exceeded the input limit; open this item to recover the original request safely.' : m.error || 'The team could not complete this reply.', ctoInput ? 'cto' : 'pm', m.ticket);
+            item(`message:${m.id}`, ctoInput ? 'Avery’s reply needs Office recovery' : 'Follow up on an interrupted conversation', ctoInput ? 'Your message is saved. Avery’s Office context exceeded the input limit; open this item to recover the original request safely.' : vendorReadbackAction(state, m.actionId, m.id) ? 'This request could not confirm the original maintenance or an independent effect.' : m.error || 'The team could not complete this reply.', ctoInput ? 'cto' : 'pm', m.ticket);
         }
     }
     for (const d of state.slackDeliveries || [])
         if (d.status === 'uncertain' && !supersedingDelivery(state, d))
             item(`message:${d.requestId}`, 'Read back a Slack delivery', `Message to ${d.targetName} could not be confirmed. ${d.error} Reply here to read it back; the office will not resend it.`, 'pm', state.messages.find(m => m.id === d.requestId)?.ticket || state.coordination?.notices?.entries.find(n => n.id === d.requestId)?.key || '');
-    for (const old of outbox)
+    for (const old of outbox) {
+        const scoped = vendorReadbackAction(state, old.id);
+        if (scoped && old.id === `maintenance:${scoped.id}`) old.maintenanceReadback = 'original-vendor';
+        else delete old.maintenanceReadback;
+        if (scoped && !current.has(old.id)) old.detail = vendorReadbackDetail(scoped);
         if (!current.has(old.id) && old.status !== 'resolved') {
             const retired = state.maintenance?.runs.find(run => run.retirement && (old.id === `maintenance:${run.id}` || old.id === `checkpoint:${run.checkpointId}`));
             if (retired?.retirement) {
@@ -167,6 +173,7 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: im
             old.status = 'resolved';
             old.updatedAt = now;
         }
+    }
     return outbox;
 }
 /** Saves the unfiltered projection. A caller that holds the project's store saves `currentOutbox(store)` instead, which hides what a repair wait holds. */

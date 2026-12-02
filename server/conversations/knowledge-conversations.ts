@@ -5,11 +5,11 @@ import type { Conversations } from './conversations';
 export const queuedKnowledgeMessage = (message: TeamMessage) => message.to === 'knowledge' && message.status === 'queued' && message.from === 'human';
 
 /** Harper's read-only chat on the knowledge lane; mirrors Ellis's chat contract. */
-export async function pumpKnowledge(this: Conversations) {
+export async function pumpKnowledge(this: Conversations, id?: string) {
     const agents = this.engine.knowledgeAgents;
     if (this.runningKnowledge || agents.active.size || this.store.state.paused)
         return;
-    const message = this.store.state.messages.find(queuedKnowledgeMessage);
+    const message = this.store.state.messages.find(m => (!id || m.id === id) && queuedKnowledgeMessage(m));
     if (!message || !this.store.claim(this.knowledgeOwner, Date.now(), 'knowledge-chat'))
         return;
     this.runningKnowledge = true;
@@ -17,6 +17,7 @@ export async function pumpKnowledge(this: Conversations) {
     message.status = 'working';
     this.store.emit('message-started', 'Harper is looking into your question.', 'knowledge', message.ticket);
     try {
+        if (this.finishScopedVendorAlias(message)) return;
         const reply = await agents.followup('knowledge', message);
         if (reply.notifyRoles.some(role => role !== 'pm') || reply.goalChanges.length || reply.slackRequests.length || reply.notes.length || reply.pickupChange || reply.receipts.length)
             throw new Error('Harper chat may hand a request to Morgan, but cannot change lessons, delivery, goals or external services');

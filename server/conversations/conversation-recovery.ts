@@ -6,6 +6,7 @@ import { canFileGithubIssue } from '../github/github-context';
 import { processGroupAlive } from '../workers/process';
 import { projectOutbox } from './outbox';
 import { executing, harperRequest } from '../knowledge/handoff-admission';
+import { vendorReadbackAction } from '../maintenance/vendor-readback-action';
 import { supersededHandoff } from '../operations/stale-records';
 
 /** Only stopped, uncertain issue-creation conversations qualify; the writer never reruns. */
@@ -13,7 +14,7 @@ export function uncertainConversations(store: Store): TeamMessage[] {
     if (store.project.provider !== 'github') return [];
     const open = new Set(projectOutbox(store.state).filter(item => item.status === 'open').map(item => item.id));
     return store.state.messages.filter(message => {
-        if (!canFileGithubIssue(message.to, message, '') || !['failed', 'interrupted'].includes(message.status) ||
+        if (vendorReadbackAction(store.state, message.actionId, message.id, true) || !canFileGithubIssue(message.to, message, '') || !['failed', 'interrupted'].includes(message.status) ||
             !/effects require reconciliation|uncertain|could not be verified|timed? out|cancelled|interrupted/i.test(message.error) ||
             !open.has(`message:${message.id}`) || store.state.slackDeliveries?.some(delivery => delivery.requestId === message.id)) return false;
         return true;
@@ -57,6 +58,7 @@ export function replacedReadback(store: Store, recoveryId: string, requestId?: s
     return pendingReadback(store, original);
 }
 export function queueConversationReadback(store: Store, original: TeamMessage): TeamMessage {
+    if (vendorReadbackAction(store.state, original.actionId, original.id, true)) throw new Error('Use Morgan’s original maintenance action for this read-back');
     if (!conversationReadbackReady(store, original)) throw new Error('Original conversation processes are not confirmed stopped or dispatch is paused');
     const actionId = `message:${original.id}`;
     const pending = pendingReadback(store, original);
