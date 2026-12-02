@@ -1,7 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-12-02-apply-an-audited-workflow-cache-disposition-e57520d084.md]
-issues: ['https://github.com/JFusco/the-office/issues/1053']
+issues: ['https://github.com/jfusco/the-office/issues/1053']
+issue: 'https://github.com/jfusco/the-office/issues/1053'
 ---
 
 # GH-39 cache disposition
