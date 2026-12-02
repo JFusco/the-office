@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
-import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync } from 'node:fs';
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync, type Stats } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
 export type BoundedRead = { path: string; sha256: string; text: string } | { reason: 'missing' | 'symlink' | 'not-owned' | 'too-large' | 'unreadable' };
 const FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW;
@@ -29,6 +30,41 @@ export function readBoundedNoFollowSync(path: string, maxBytes: number, { single
         return total > maxBytes ? { reason: 'too-large' } : done(path, bytes.subarray(0, total));
     }
     catch (error) { return { reason: reasonOf(error) }; }
+    finally { closeSync(fd); }
+}
+
+export type BoundedBytes = {
+    bytes: Buffer;
+    sha256: string;
+    identity: { dev: number; ino: number; size: number; birthtimeMs: number; mtimeMs: number; ctimeMs: number };
+} | { reason: 'missing' | 'symlink' | 'not-owned' | 'too-large' | 'unreadable' | 'changed' };
+
+function byteIdentity(stat: Stats) {
+    const { dev, ino, size, birthtimeMs, mtimeMs, ctimeMs } = stat;
+    return { dev, ino, size, birthtimeMs, mtimeMs, ctimeMs };
+}
+
+/** Read and hash the same stable bytes, with a nonblocking open before checking the file type. */
+export function readBoundedBytesNoFollowSync(path: string, maxBytes: number): BoundedBytes {
+    let fd: number;
+    try { fd = openSync(path, FLAGS | constants.O_NONBLOCK); }
+    catch (error) { return { reason: reasonOf(error) }; }
+    try {
+        const before = fstatSync(fd);
+        if (!before.isFile() || before.nlink !== 1) return { reason: 'not-owned' };
+        if (before.size > maxBytes) return { reason: 'too-large' };
+        const bytes = Buffer.alloc(before.size);
+        let total = 0;
+        while (total < bytes.length) {
+            const read = readSync(fd, bytes, total, bytes.length - total, total);
+            if (!read) return { reason: 'changed' };
+            total += read;
+        }
+        const after = fstatSync(fd), named = lstatSync(path), identity = byteIdentity(before);
+        if (!named.isFile() || !isDeepStrictEqual(byteIdentity(after), identity) || !isDeepStrictEqual(byteIdentity(named), identity))
+            return { reason: 'changed' };
+        return { bytes, identity, sha256: createHash('sha256').update(bytes).digest('hex') };
+    } catch { return { reason: 'unreadable' }; }
     finally { closeSync(fd); }
 }
 

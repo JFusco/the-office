@@ -703,6 +703,34 @@ result from its retired original claim after restart. A guarded refusal recorded
 was invoked retires that exact intent. An unobserved native outcome stays uncertain. A changed owner or field stops advancement. The issue's
 In review move and Sam's subsequent readiness verdict remain ordinary separate stages.
 
+**Auditing a stopped workflow recovery.** Avery can post this command to the loopback
+`/api/commands?project=accessibility-standards` route after guarded activation:
+
+```json
+{
+  "action": "audit-stopped-workflow",
+  "key": "GH-39",
+  "workflowAudit": {
+    "job": "<original-job-uuid>",
+    "stopAt": "<exact-utc-stop-timestamp>",
+    "runId": 46347775605,
+    "originalAttempt": 1,
+    "comparisonAttempt": 2
+  }
+}
+```
+
+The command binds the stopped job and its retained issue-to-PR and original diagnosis
+evidence, then reads the merged pull and each named workflow attempt. It records the
+event SHA separately from the checkout observed by the supported Graphify job. A missing
+original checkout stays unavailable even when the comparison logs show a later successful
+checkout. The command inventories the exact attempt's log archive and compares the local
+cache only when retained CLI and root evidence binds the expected cache file to that
+attempt. A verified empty archive records its actual inventory. The original effect
+remains uncertain until Avery decides the established recovery path. Repeated observations
+keep older receipts and reuse identical evidence. The audit changes only its local receipt
+list. Existing jobs, board state, original receipts and recovery ownership are preserved.
+
 **Inspecting a retained candidate after a writer exits.** Morgan can post
 `{"action":"inspect-retained-candidate","key":"GH-189","retainedCandidate":{"job":"<original-job-uuid>","head":"<full-local-sha>"}}`
 to the project's `/api/commands` endpoint. The assessment shows the earlier verified push,

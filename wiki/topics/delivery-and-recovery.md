@@ -24,6 +24,8 @@ An uncertain board move in a later conflict update is read back against the orig
 
 An opted-in project (CMS by default) [refuses to push a `[skip release]` commit that changes the npm package](../journal/2026-11-27-release-marker-check.md). A range proven unmarked locally needs no npm or extra provider reads, undecidable coverage stops for a person, and an ordinary unpublished writer gets at most two messages-only corrections that the harness applies. The CI commit-message repair push remains outside the check.
 
+A workflow recovery audit binds the original stopped job and retained attempt evidence. It records which checkout an attempt inspected and inventories the original log archive when available. A successful rerun can inspect a newer checkout while the original effect stays uncertain. [Stopped workflow audit](../journal/2026-12-02-stopped-workflow-audit.md)
+
 A stopped delivery records the original issue-card lane before moving it to Block. Its recovery restores that lane after checking for human moves. [Stopped delivery cards](../journal/2026-11-29-stopped-delivery-cards.md)
 
 A completed and verified PR metadata repair can be followed by a new handoff on a later head. The old binding and its Effect stay available, and a repeated stale description whose edit history lacks attribution uses the existing operator decision path. [Repeated PR metadata repairs](../journal/2026-11-29-repeat-pr-metadata-repairs.md)

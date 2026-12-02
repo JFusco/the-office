@@ -62,7 +62,7 @@ export function meteredRunner(raw: Runner, ledger: CallLedger, quota?: RateLimit
         // The governor's deadline for this refusal and, for a primary refusal with none stated, its exhausted window's reset.
         const refuse = (matched: { refusal: QuotaRefusal; text: string }): GitHubRefusalEvidence => {
             const at = Date.now(), resource = matched.refusal.reading?.resource ?? (graphqlFamily(call.family) ? 'graphql' : 'core');
-            const told = governor?.refused(matched.refusal, source !== 'quota', principal) || undefined;
+            const told = governor?.refused(matched.refusal, options.probeGitHubQuota !== false && source !== 'quota', principal) || undefined;
             // Live windows are read on the samples' own clock; a spent one's reset is the deadline it states.
             const exhausted = () => Math.max(0, ...(quota?.liveWindows(resource, principal) ?? []).filter(window => window.remaining === 0).map(window => window.reset * 1000));
             const stated = matched.refusal.retryAfterMs !== undefined || matched.refusal.reading?.remaining === 0;

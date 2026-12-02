@@ -3,6 +3,7 @@ import { CallLedger } from '../../../server/github/call-ledger';
 import { noCalls } from '../../../server/github/call-outcome';
 import { withGitHubOperation, withGitHubSource, type GitHubOperation, type Runner } from '../../../server/github/call-scope';
 import { meteredRunner } from '../../../server/github/metered-runner';
+import { QuotaGovernor } from '../../../server/github/quota-governor';
 import { RateLimitSamples } from '../../../server/github/rate-limit-samples';
 import { CommandFailure } from '../../../server/workers/process';
 
@@ -189,4 +190,21 @@ test('a refusal callback that throws changes nothing the caller receives, and th
     expect(await f.call({ stdout: body }, undefined, ['api', 'graphql', '-f', 'query=query{viewer{login}}'])).toBe(body);
     expect(f.told.refused).toHaveLength(2);
     expect(heldWhenTold).toEqual([1, 2]);
+});
+
+test.each([false, undefined])('an audit primary refusal retains the hold with quota probing set to %s', async probeGitHubQuota => {
+    const ledger = new CallLedger(), launches: string[][] = [], sampled: unknown[][] = [];
+    const samples = { liveWindows: () => [], sample: async (...args: unknown[]) => { sampled.push(args); } };
+    const governor = new QuotaGovernor(samples);
+    const run = meteredRunner(async (_program, args, options) => {
+        launches.push(args);
+        options?.onSpawn?.(4242);
+        throw new CommandFailure('API rate limit exceeded (HTTP 403)', 'other', true);
+    }, ledger, undefined, governor);
+    const args = ['api', '--hostname', 'github.com', '--method', 'GET', 'repos/a/b/actions/runs/123'];
+    await expect(withGitHubSource('monitor', () => run('gh', args, { readOnly: true, probeGitHubQuota }))).rejects.toThrow('API rate limit');
+    expect(launches).toEqual([args]);
+    expect(ledger.report().totals).toMatchObject({ invocations: 1, refusals: 1 });
+    expect(governor.hold()).toEqual({ until: expect.any(String) });
+    expect(sampled).toHaveLength(probeGitHubQuota === false ? 0 : 1);
 });
