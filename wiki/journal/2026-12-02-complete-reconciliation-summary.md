@@ -1,7 +1,8 @@
 ---
 topics: [context-wiki-and-ci]
-issue: 'https://github.com/JFusco/the-office/issues/1092'
+issue: 'https://github.com/jfusco/the-office/issues/1092'
 plans: [2026-12-02-import-the-complete-reconciliation-summary-fix-cf5d2245a5.md]
+issues: ['https://github.com/jfusco/the-office/issues/1092']
 ---
 
 # Complete weekly wiki reconciliation summaries
