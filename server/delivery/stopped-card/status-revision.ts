@@ -1,4 +1,4 @@
-import { cardStatusFrom, projectGraphql, type Execute } from '../board/project-graphql';
+import { cardStatusFrom, IncompleteCardStatusRead, projectGraphql, type Execute } from '../board/project-graphql';
 import type { Store } from '../../store/store';
 
 export const statusRevisionFields = `id fieldValues(first:100){nodes{... on ProjectV2ItemFieldSingleSelectValue{id updatedAt optionId field{... on ProjectV2SingleSelectField{id}}}} pageInfo{hasNextPage}}`;
@@ -16,6 +16,6 @@ export function statusRevisionFrom(data: unknown, item: string, field: string) {
     const matches = node.fieldValues.nodes.filter(value => value?.field?.id === field);
     const [value] = matches;
     if (matches.length !== 1 || typeof value.id !== 'string' || !value.id || !Number.isFinite(Date.parse(value.updatedAt)))
-        throw new Error('Incomplete issue-card Status revision');
+        throw new IncompleteCardStatusRead('Incomplete issue-card Status revision');
     return { option, revision: JSON.stringify([value.id, value.updatedAt]) };
 }

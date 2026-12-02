@@ -47,3 +47,9 @@ push also survives a temporarily unavailable PR read. [Publication and board reg
 An explicit human hold defers new read-back claims as well as new work.
 The original board Effect survives that wait. The first eligible poll after
 release can settle it from the mutation receipt and live field revision.
+
+The release used by the running process and the saved release must agree when
+Morgan admits or resumes the grant. Before a final board write, Morgan checks
+ownership again after reading the lane. A rename after dispatch can still be
+read against the saved option ID. Advancing the job requires the configured
+lane to match. [Final board read-back](../../server/delivery/publication/draft-stage.ts)

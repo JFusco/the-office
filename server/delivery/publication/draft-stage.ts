@@ -6,6 +6,7 @@ import { assertRefreshEvidence } from '../recovery/stale-draft/evidence';
 import { assertBoundDraft, assertRecoveredDraftAuthority } from '../recovery/unsent-draft/resume';
 import { assertIssueOwner } from '../stopped-card/issue-owner';
 import { assertDraftLane } from '../recovery/unsent-draft/facts';
+import { IncompleteCardStatusRead } from '../board/project-graphql';
 import { readFinalMove } from '../recovery/unsent-draft/read-final-move';
 import { recoveredReviewLane } from '../recovery/unsent-draft/review-lane';
 import { deliveryHumanHeld } from '../harness/delivery-authority';
@@ -46,9 +47,14 @@ export async function reconcileFreshReviewMove(delivery: GitHubDelivery, job: Ti
         try { return await execute(...args); }
         catch (error) { throw new EffectUncertainError(id, String(error)); }
     };
-    await readFinalMove(store, job, `draft:${job.head}:in-review`,
-        { project: route.project, item: route.item, field: route.field, option }, read,
-        async () => { assertFreshReviewReadAllowed(store, job, id); });
+    try {
+        await readFinalMove(store, job, `draft:${job.head}:in-review`,
+            { project: route.project, item: route.item, field: route.field, option }, read,
+            async () => { assertFreshReviewReadAllowed(store, job, id); });
+    } catch (error) {
+        if (error instanceof IncompleteCardStatusRead) throw new EffectUncertainError(id, error.message);
+        throw error;
+    }
 }
 
 /** The start-of-draft provenance read: the operator's viewer, or a repository read an installation token can answer. */

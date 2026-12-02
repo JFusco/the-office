@@ -77,8 +77,7 @@ export async function readPublication(store: Store, execute: typeof command, job
             const fresh = job.freshTarget;
             const observingFreshPush = read === 'pull-request' && number === job.pr && fresh?.phase === 'publish' &&
                 fresh.push && store.getEffect(fresh.push.id)?.status === 'verified';
-            const transient = observingFreshPush ? ghTransientStatus.exec(diagnostic) : null;
-            const status = match?.slice(1).find(Boolean) ?? (transient && /\bHTTP 500\b/.test(transient[0]) ? '500' : undefined);
+            const status = (observingFreshPush ? ghTransientStatus.exec(diagnostic) : match)?.slice(1).find(Boolean);
             proof.attempts.at(-1)!.outcome = status ? `http-${status}` : 'unclassified-error'; save();
             if (attempt === 0 && status) continue;
             if (status && observingFreshPush)

@@ -8,7 +8,7 @@ import type { Role, TicketJob } from '../../src/shared';
 import { requireDeliveryAuthority } from '../delivery/harness/delivery-authority';
 import { verifyRepairCandidate } from '../delivery/repairs/delivery-repairs';
 import { checkRefreshClaim } from '../delivery/recovery/stale-draft/claim';
-import { refreshDeliveryOwnership } from '../delivery/recovery/implementation/delivery-ownership';
+import { currentDeliveryOwnership, refreshDeliveryOwnership } from '../delivery/recovery/implementation/delivery-ownership';
 import { LOCAL_BINDINGS } from '../office/config';
 import { checkDirectory } from './bound-checks';
 import type { Store } from '../store/store';
@@ -92,15 +92,16 @@ export async function checkBoundWriter(store: Store, role: Role, opts: Options, 
     const options = {cwd:saved.cwd,readOnly:true,timeout:10000};
     if ((await execute('git',['rev-parse','--show-toplevel'],options)).trim() !== saved.cwd)
         throw new Error('The bound writer checkout root changed');
+    const requireClearOwnership = (view: ReturnType<typeof currentDeliveryOwnership>) => {
+        if (view.project !== store.project.id || view.key !== opts.ticket || !view.complete || !view.fresh || view.ownership?.status !== 'clear')
+            throw new Error('Current complete session inventory must confirm clear ownership before the fresh writer launches');
+    };
+    if (saved.target !== undefined) requireClearOwnership(await refreshDeliveryOwnership());
     // One final Git snapshot covers HEAD, branch and dirtiness after the earlier asynchronous identity reads.
     const state = (await execute('git',['status','--porcelain=v2','--branch','--untracked-files=all'],options)).trimEnd().split('\n');
     if (!state.includes('# branch.oid ' + saved.head) || !state.includes('# branch.head ' + saved.branch) ||
         state.some(line => !line.startsWith('# '))) throw new Error('The bound delivery writer changed before dispatch');
-    if (saved.target !== undefined) {
-        const ownership = await refreshDeliveryOwnership();
-        if (!ownership.complete || !ownership.fresh || ownership.ownership?.status !== 'clear')
-            throw new Error('Current complete session inventory must confirm clear ownership before the fresh writer launches');
-    }
+    if (saved.target !== undefined) requireClearOwnership(currentDeliveryOwnership());
     if (!isDeepStrictEqual(saved,boundWriter(store,role,opts,profile,workerId,false,quota)))
         throw new Error('The bound delivery writer changed before dispatch');
 }

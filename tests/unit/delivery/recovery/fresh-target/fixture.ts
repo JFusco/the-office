@@ -52,13 +52,13 @@ export async function freshFixture(independent=false){
     const commands=['pnpm run verify:ci','pnpm test'];
     f.store.project.checks=[{name:'tests',command:['pnpm','test']}];
     const live={head:input.retained,source:input.published,target:input.target,card:'block',revision:input.stopAt,owner:'JFusco',prNode:'pr61',
-        checks:commands,model:0,push:0,moves:0,omitLast:false,readback:true,prReadsBehind:0,prHead:undefined as string | undefined,reviewHead:integrated,
+        checks:commands,model:0,push:0,moves:0,moreFieldValues:false,dirtyCheckout:false,omitLast:false,readback:true,prReadsBehind:0,prHead:undefined as string | undefined,reviewHead:integrated,
         checkPoll: undefined as 'passed' | 'text' | 'omitted chars' | 'different session' | 'nonzero' | 'still running' | 'input' | undefined,
         mutationId: (id: string) => id,
         finished:()=>{},before:(()=>{}) as (...args: Parameters<Execute>)=>void};
     const repo=f.store.project.repository,job=f.job;
     const url='https://github.com/'+repo;
-    const node=()=>({id:'card',fieldValues:{nodes:[{field:{id:'status'},id:'field-value',updatedAt:live.revision,optionId:live.card}],pageInfo:{hasNextPage:false}}});
+    const node=()=>({id:'card',fieldValues:{nodes:[{field:{id:'status'},id:'field-value',updatedAt:live.revision,optionId:live.card}],pageInfo:{hasNextPage:live.moreFieldValues}}});
     const execute:Execute=async(p,args,opts)=>{
         if (p === 'git' && args[0] === 'push') live.push++;
         live.before(p,args,opts);
@@ -76,7 +76,8 @@ export async function freshFixture(independent=false){
             if(args.includes('--is-shallow-repository'))return 'false';
             if(args[0]==='rev-parse')return live.head;
             if(args[0]==='branch')return job.branch;
-            if(args[0]==='status')return args.includes('--porcelain=v2')?'# branch.oid '+live.head+'\n# branch.head '+job.branch:'';
+            if(args[0]==='status')return args.includes('--porcelain=v2')
+                ? '# branch.oid '+live.head+'\n# branch.head '+job.branch+(live.dirtyCheckout ? '\n? untracked.txt' : '') : '';
             if(args[0]==='show')return args.includes(input.retained)?input.published+' '+input.checkedTarget:input.retained+' '+input.target;
             if(['cat-file','merge-base','log'].includes(args[0])) return '';
             if(args[0]==='push' && args[2]==='--force-with-lease=refs/heads/'+job.branch+':'+live.source) {
@@ -179,7 +180,7 @@ export async function freshFixture(independent=false){
     const run=()=>withAmendmentOwnership(async () => {
         await f.bridge.refresh();
         return f.bridge.forProject();
-    }, () => claimedDelivery(store,current,()=>delivery.step(current),false));
+    }, () => claimedDelivery(store,current,()=>delivery.step(current),false), () => f.bridge.forProject());
     const admit=(identity:()=>release.ReleaseIdentity=()=>serving)=>admitFreshTarget(store,current.key,input,execute,identity,bridge);
     return {f,live,input,integrated,execute,serving,startup,releaseCheck,admit,run,reopen,get store(){return store;},get job(){return current;},get delivery(){return delivery;},get engine(){return engine;}};
 }

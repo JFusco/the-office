@@ -178,13 +178,16 @@ export function scheduledWork(entry: OfficeEntry, stores: DependencyStores, now 
         const repair=deliveryRepairProjection(job),retryAt=repair&&'retryAt' in repair?repair.retryAt:undefined;
         const quotaWait = engine?.agents?.quota?.wait(store,job,now);
         const timeWait=job.status==='queued'&&retryAt&&Date.parse(retryAt)>now.getTime()?{...eligible('waiting',repair?.next||'Recorded source retry backoff is active',repair?.owner||'Alex'),nextCheckAt:retryAt}:null;
+        const currentOwnership = () => {
+            const inventory = coordinator!.sessionBridge?.forProject(store, job.key, job.id);
+            if (!inventory) throw new Error('Amendment ownership inventory is unavailable');
+            return inventory;
+        };
         // A finished job reads by its own status: its recorded prerequisite no longer gates anything.
         add('delivery', job, job.stage, job.requestedAt, job.stage === 'closeout' && !!job.mergeCommit ? 0 : deliveryRepairProjection(job)?.rank || (job.repairReason && job.repairReason !== 'source' || (job.prerequisites?.length && !dependency) ? 1 : 3), () => withAmendmentOwnership(async () => {
             await coordinator!.sessionBridge?.refresh();
-            const ownership = coordinator!.sessionBridge?.forProject(store, job.key, job.id);
-            if (!ownership) throw new Error('Amendment ownership inventory is unavailable');
-            return ownership as any;
-        }, () => coordinator!.pump({ kind: 'delivery', id: job.id })), ['completed', 'cancelled'].includes(job.status) ? null : dependency || quotaWait || timeWait || alertWriterWait(store, job, now) || (waitingForCard(job) ? eligible('waiting', 'Reconciling the stopped issue card', 'Morgan') : (resumingDraft(job) || freshTargetRunnable(job)) ? eligible('runnable', 'Recheck the operator-authorized draft') : null), job.timing);
+            return currentOwnership();
+        }, () => coordinator!.pump({ kind: 'delivery', id: job.id }), currentOwnership), ['completed', 'cancelled'].includes(job.status) ? null : dependency || quotaWait || timeWait || alertWriterWait(store, job, now) || (waitingForCard(job) ? eligible('waiting', 'Reconciling the stopped issue card', 'Morgan') : (resumingDraft(job) || freshTargetRunnable(job)) ? eligible('runnable', 'Recheck the operator-authorized draft') : null), job.timing);
         items.at(-1)!.slot = deliverySlot(job);
         // A queued automatic retry is claimed only while its decision still holds; the planner withdraws it otherwise.
         items.at(-1)!.claimEligible = () => !alertWriterWait(store, job, store.clock.now()) && !engine?.agents?.quota?.wait(store,job,store.clock.now()) && !waitingForCard(job) && (!queuedRetry(job) || deliveryRetryDecision(store, job, store.clock.now()).state === 'pending');

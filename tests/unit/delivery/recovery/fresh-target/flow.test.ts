@@ -434,19 +434,28 @@ describe.each(['issue', 'PR'] as const)('explicit %s hold on the final card move
 
             delete HOLDS[key];
             const firstReads: { id: string; item: string }[] = [];
-            let unavailable = subject === 'issue' && timing === 'after claim';
+            let unavailable = timing === 'after claim';
+            f.live.moreFieldValues = subject === 'PR' && unavailable;
             f.live.before = (program, args, options) => {
                 if (!isStatusRevisionRead(program, args, options) || f.store.getEffect(id)?.status !== 'uncertain') return;
                 const { variables } = JSON.parse(options!.input!);
                 firstReads.push({ id: f.store.getEffect(id)!.id, item: variables.item });
-                if (unavailable) throw new Error('Final revision still unavailable');
+                if (subject === 'issue' && unavailable) throw new Error('Final revision still unavailable');
             };
             await deliveryPoll(f);
             expect(firstReads).toEqual([{ id, item: 'card' }]);
             if (unavailable) {
                 expect(f.store.getEffect(id)).toEqual(pendingWhileHeld);
                 expect(f.job.freshTarget?.phase).toBe('finish-draft');
+                if (f.live.moreFieldValues) expect(f.job.freshTarget?.failure?.reason).toMatch(/coverage is incomplete/);
+                expect(f.job.steps).toEqual(held.steps);
+                expect(f.store.state.workLog).toEqual(held.workers);
+                expect(f.live).toMatchObject({ moves: 2, push: 1 });
+                f.reopen();
+                expect(f.store.getEffect(id)).toEqual(pendingWhileHeld);
+                expect(f.job.freshTarget?.phase).toBe('finish-draft');
                 unavailable = false;
+                f.live.moreFieldValues = false;
                 await deliveryPoll(f);
                 expect(firstReads).toEqual([{ id, item: 'card' }, { id, item: 'card' }]);
             }
@@ -624,6 +633,38 @@ test.each(['clear', 'competing'])('checks %s session ownership after the bound w
     expect(conflictRefreshesUsed(f.job)).toBe(1);
 });
 
+test.each(['untracked file', 'changed head'] as const)('refuses a fresh writer after %s appears during ownership refresh', async drift => {
+    const f = await freshFixture();
+    await f.admit();
+    let atCheckout = false, finalSnapshots = 0, changed = false;
+    f.live.before = (program, args) => {
+        if (program !== 'git' || !f.store.state.workLog?.some(worker => worker.status === 'running' &&
+            worker.claimId === f.job.freshTarget?.writerClaim)) return;
+        if (args.includes('--show-toplevel')) atCheckout = true;
+        if (args.includes('--porcelain=v2')) {
+            expect(changed).toBe(true);
+            finalSnapshots++;
+        }
+    };
+    vi.spyOn(f.f.bridge, 'refresh').mockImplementation(async () => {
+        await Promise.resolve();
+        if (!atCheckout) return;
+        expect(f.f.bridge.forProject().ownership.status).toBe('clear');
+        changed = true;
+        if (drift === 'untracked file') f.live.dirtyCheckout = true;
+        else f.live.head = '8'.repeat(40);
+    });
+    await deliveryPoll(f);
+    expect(changed).toBe(true);
+    expect(finalSnapshots).toBe(1);
+    f.reopen();
+    await deliveryPoll(f);
+    expect(f.job.freshTarget).toMatchObject({ phase: 'held', failure: { reason: expect.stringContaining('bound delivery writer changed') } });
+    expect(f.job.freshTarget?.writer).toBeUndefined();
+    expect(f.live).toMatchObject({ model: 0, push: 0, moves: 0 });
+    expect(conflictRefreshesUsed(f.job)).toBe(1);
+});
+
 test.each(['target','owner','revision'])('holds a completed writer when %s changes before result acceptance',async drift=>{
     const f=await freshFixture(); await f.admit();
     f.live.finished=()=>{
@@ -716,7 +757,7 @@ test.each(['stale PR', 'third PR head', 'source moved', 'target moved'] as const
     },
 );
 
-test.each(['restored', 'restored after HTTP 500', 'different PR', 'different owner', 'advanced target', 'forbidden'] as const)(
+test.each(['restored', 'restored after HTTP 500', 'restored after wrapped HTTP 503', 'different PR', 'different owner', 'advanced target', 'forbidden'] as const)(
     'keeps a verified push while its original PR read is unavailable, then observes %s', async outcome => {
         const f = await freshFixture();
         await reviewed(f);
@@ -726,7 +767,8 @@ test.each(['restored', 'restored after HTTP 500', 'different PR', 'different own
         f.live.before = (program, args) => {
             if (program === 'gh' && args[1]?.endsWith('/pulls/61') && f.store.getEffect(id)?.status === 'verified') {
                 failedReads++;
-                throw new Error(status === 500 ? 'gh exited 1: Error: HTTP 500: unavailable' : 'gh: HTTP 503 unavailable');
+                throw new Error(outcome === 'restored after HTTP 500' || outcome === 'restored after wrapped HTTP 503'
+                    ? `gh exited 1: Error: HTTP ${status}: unavailable` : 'gh: HTTP 503 unavailable');
             }
         };
         await f.run();
