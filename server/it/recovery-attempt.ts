@@ -23,7 +23,12 @@ export async function recoverAttempt(context: ITContext, id: string, detail: str
             followUps.push({ id, owner: 'IT', detail: `conversation-readback is ${replacement.status}; scheduler owns execution.` });
             return;
         }
-        const auditBinding = id.startsWith('stopped-base-handoff:') || id.startsWith('implementation-audit-binding:')||id.startsWith('saved-candidate-adoption:'), oneShot = auditBinding || id.startsWith('partial-local-cleanup:') || id.startsWith('post-conflict-draft:') || id.startsWith('initial-draft-conflict:') || id.startsWith('closeout-core:') || id.startsWith('scope-repair-resume:');
+        const auditBinding = id.startsWith('stopped-base-handoff:') || id.startsWith('implementation-audit-binding:')||id.startsWith('saved-candidate-adoption:'), oneShot = auditBinding || id.startsWith('board-preflight-block:') || id.startsWith('partial-local-cleanup:') || id.startsWith('post-conflict-draft:') || id.startsWith('initial-draft-conflict:') || id.startsWith('closeout-core:') || id.startsWith('scope-repair-resume:');
+        if (id.startsWith('board-preflight-block:')) {
+            const bound = state.coordination?.requests?.filter(q => q.boardPreflightId === id) || [];
+            r.attempts = Math.max(r.attempts, bound.length);
+            if (bound.length) r.requestId = bound[0].id;
+        }
         const originalBudget=activationBudget(id), stoppedOriginal = id.startsWith('stopped-base-update:');
         if(stoppedOriginal){
             const [,jobId,workerId]=id.split(':'),job=state.coordination?.jobs?.find(j=>j.id===jobId);

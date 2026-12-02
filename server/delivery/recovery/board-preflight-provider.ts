@@ -6,7 +6,7 @@ import type { GitHubDelivery } from '../pipeline/github-delivery';
 import type { TicketJob } from '../../../src/shared';
 
 export type BoardPreflightOwnership = () => Promise<{
-    complete: boolean; fresh: boolean; project: string; key: string; ownership?: { status: string };
+    complete: boolean; fresh: boolean; project: string; key: string; ownership?: { status: string; matches?: unknown[] };
 } | undefined>;
 
 export async function requireBoardPreflightOwner(delivery: GitHubDelivery, job: TicketJob, ownership?: BoardPreflightOwnership) {

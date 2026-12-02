@@ -1,3 +1,4 @@
+import { restoreBlockedDecision } from '../delivery/recovery/board-block-disposition';
 import { inspectSupersededBase } from '../delivery/recovery/superseded-base/assess';
 import { writerOutbox } from '../conversations/writer-outbox';
 import { deliveryTeamQueue } from './delivery-team-queue';
@@ -211,6 +212,11 @@ export class Offices {
         if (!fenced) {
             try { this.step('pump: question events', () => this.questionEvents().refresh()); } catch { /* A malformed persisted round only delays question notifications. */ }
             for (const { store } of this.entries.values()) {
+                this.step('pump: waiting board continuations', () => {
+                    for (const job of store.state.coordination?.jobs || [])
+                        if (job.status === 'queued' && job.baseBoardPreflight?.blockedContinuation)
+                            restoreBlockedDecision(store, job, 'A hold or competing claim prevented the next scheduled stage.', 'waiting');
+                });
                 this.step('pump: recover features', () => recoverFeatures(store)); this.step('pump: maintain learning', () => maintainLearning(store)); this.step('pump: blocker follow-ups', () => reconcileBlockerFollowups(store));
                 this.step('pump: queue improvements', () => queueImprovements(store)); this.step('pump: expire lessons', () => expireLessons(store)); this.step('pump: lesson issue check', () => queueLessonIssueCheck(store)); }
         }

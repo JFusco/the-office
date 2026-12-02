@@ -15,6 +15,8 @@ export interface LaneOperation {
     boundCard?: StatusTarget;
     /** A recovered card is already accounted for and must never be written again in this operation. */
     settledCard?: string;
+    /** The complete membership of an already settled board operation. Reading it grants no writes. */
+    settledCards?: string[];
 }
 
 export const laneEffectKey = (operation: LaneOperation, item: string) => `${operation.id}:lane:${item}`;

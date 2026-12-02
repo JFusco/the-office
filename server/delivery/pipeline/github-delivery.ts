@@ -1,3 +1,4 @@
+import { restoreBlockedDecision } from '../recovery/board-block-disposition';
 import { resumedBoardPreflight } from '../recovery/board-preflight-resume';
 import { assertTechnicalReviewRecheckSafe } from './technical-review/recheck-safety';
 import { currentAssignment as currentReviewAssignment } from '../../workers/assignment-context';
@@ -164,6 +165,7 @@ export class GitHubDelivery {
         const project = this.store.project, root = resolve(this.store.dataRoot, 'ticket-work', job.id);
         mkdirSync(root, { recursive: true });
         let recordWait: ReturnType<typeof accountQuotaWait> | undefined;
+        const blockedEpisode = job.stage === 'update-base' && !job.baseBoardPreflight?.acceptedHead && job.baseBoardPreflight?.blockedContinuation;
         let preserveDisposition = false;
         const preflight = basePreflightReads(this.store, job, this.execute);
         const writerClaim = job.stage === 'implement' && ordinaryWriter(this.store, job) ? currentReviewAssignment()?.claim : undefined;
@@ -374,6 +376,16 @@ export class GitHubDelivery {
             retireRefusedQA(job);
         }
         catch (error) {
+            if (blockedEpisode && !blockedEpisode.writerClaim) {
+                const restored = restoreBlockedDecision(this.store, job, String(error), 'claim');
+                const claim = currentReviewAssignment()?.claim;
+                if (restored || job.status !== 'working' || job.stage !== 'update-base' ||
+                    this.jobs.find(current => current.id === job.id) !== job || !claim || claim.work.id !== job.id ||
+                    !this.store.activeClaims().some(current => current.id === claim.id && current.status === 'running')) {
+                    preserveDisposition = true;
+                    return;
+                }
+            }
             if (writerDisplaced()) {
                 preserveDisposition = true;
                 return;

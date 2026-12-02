@@ -1,3 +1,5 @@
+import { proveBlockedBoard } from './board-block-proof';
+import { currentAssignment } from '../../workers/assignment-context';
 import { isDeepStrictEqual } from 'node:util';
 import { activeEffectId } from '../harness/effect';
 import { laneEffectKey, type LaneOperation } from '../board/lane-effect';
@@ -31,6 +33,7 @@ export function resumedBoardPreflight(delivery: GitHubDelivery, job: TicketJob, 
         id: resumedBoardOperation(receipt),
         boundCard: remainingBoardCard(receipt),
         settledCard: receipt.movedItem,
+        ...(receipt.blockedContinuation ? { settledCards: receipt.cards.map(card => card.item) } : {}),
         beforeCardWrite: async item => {
             if (item !== operation.boundCard?.item) throw new Error('A recovered or unbound board card cannot be moved again');
             await verify();
@@ -55,6 +58,23 @@ export function resumedBoardPreflight(delivery: GitHubDelivery, job: TicketJob, 
     async function verify(final = false) {
         assertCurrent();
         const inventory = delivery.sessionBridge;
+        if (receipt.blockedContinuation) {
+            if (job.stoppedCard?.phase !== 'released') throw new Error('The stopped-card return is incomplete');
+            await proveBlockedBoard(delivery, job, 'returned', async () => {
+                await inventory?.refresh();
+                return inventory?.forProject(store, job.key);
+            }, assertCurrent);
+            assertCurrent();
+            if (final) store.transaction(() => {
+                assertCurrent();
+                const claim = currentAssignment()?.claim;
+                if (!claim || claim.work.kind !== 'delivery' || claim.work.id !== job.id || claim.stage !== 'update-base')
+                    throw new Error('The original writer requires its running update-base claim');
+                saved!.blockedContinuation!.writerClaim = claim.id;
+                store.save();
+            });
+            return;
+        }
         await requireBoardPreflightOwner(delivery, job, async () => {
             await inventory?.refresh();
             return inventory?.forProject(store, job.key);

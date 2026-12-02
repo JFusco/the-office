@@ -1,3 +1,6 @@
+import { restoreBlockedDecision } from '../recovery/board-block-disposition';
+import { proveBlockedBoard } from '../recovery/board-block-proof';
+import type { BoardPreflightOwnership } from '../recovery/board-preflight-provider';
 import { priorMove } from './board-write';
 import { assertMayMutate } from '../harness/guards';
 import { requireDeliveryAuthority, resolveDeliveryWork } from '../harness/delivery-authority';
@@ -10,7 +13,7 @@ import type { GitHubDelivery } from '../pipeline/github-delivery';
 import type { HarnessRequest, TicketJob } from '../../../src/shared';
 
 /** Reconcile a move already sent even when the job resumed while its receipt was outstanding. */
-export async function reconcileStoppedCard(delivery: GitHubDelivery, job: TicketJob, request: HarnessRequest) {
+export async function reconcileStoppedCard(delivery: GitHubDelivery, job: TicketJob, request: HarnessRequest, ownership?: BoardPreflightOwnership) {
     const { store, execute } = delivery, card = job.stoppedCard;
     if (!card || card.phase === 'released') return;
     const head = job.head;
@@ -24,6 +27,20 @@ export async function reconcileStoppedCard(delivery: GitHubDelivery, job: Ticket
             throw new Error('The stopped card requires its own delivery claim');
         requireDeliveryAuthority(store, job, { request, stoppedCard: card.id });
     };
+    const continuation = job.baseBoardPreflight?.blockedContinuation;
+    if (continuation && !job.baseBoardPreflight?.acceptedHead && !continuation.writerClaim && job.stage === 'update-base' &&
+        continuation.episode !== card.id) throw new Error('The pending continuation no longer matches the original stopped-card episode');
+    if (continuation?.episode === card.id && (continuation.refusal || continuation.writerClaim)) {
+        if (continuation.refusal) restoreBlockedDecision(store, job, continuation.refusal, 'claim');
+        if (card.phase !== 'commented' || !priorMove(store, job, card, true)?.dispatchedAt) return;
+        guard();
+        // A spent episode can only read its previously dispatched return.
+        await moveStoppedCard(store, execute, job, card, true, guard, () => false);
+        guard();
+        card.phase = 'released';
+        store.save();
+        return;
+    }
     const shouldBlock = () => card.stop === stoppedAt(job) && stoppedCardEligible(store, job);
     guard();
     if (card.phase === 'pending' || card.phase === 'reparking') {
@@ -39,14 +56,29 @@ export async function reconcileStoppedCard(delivery: GitHubDelivery, job: Ticket
         store.save();
     }
     if (card.phase === 'commented' && (!['blocked', 'interrupted'].includes(job.status) || priorMove(store, job, card, true)?.dispatchedAt)) {
-        await moveStoppedCard(store, execute, job, card, true, guard, shouldBlock);
+        const saved = job.baseBoardPreflight?.blockedContinuation;
+        const required = saved?.episode === card.id && !saved.refusal;
+        const verify = async () => {
+            if (!ownership) throw new Error('Fresh original-issue ownership is required for the stopped-card return');
+            await proveBlockedBoard(delivery, job, 'returning', ownership, guard);
+        };
+        const moved = await moveStoppedCard(store, execute, job, card, true, guard, shouldBlock, required ? verify : undefined);
+        if (required) {
+            if (!moved || !ownership) throw new Error('The original issue card could not be returned');
+            await proveBlockedBoard(delivery, job, 'returned', ownership, guard);
+        }
         guard();
         card.phase = 'released';
         store.save();
     }
 }
 
-export async function runStoppedCardRequest(delivery: GitHubDelivery, request: HarnessRequest) {
+export async function runStoppedCardRequest(delivery: GitHubDelivery, request: HarnessRequest, ownership?: BoardPreflightOwnership) {
     const job = delivery.jobs.find(j => j.key === request.key && j.stoppedCard?.id === request.head);
-    if (job) await reconcileStoppedCard(delivery, job, request);
+    if (!job) return;
+    try { await reconcileStoppedCard(delivery, job, request, ownership); }
+    catch (error) {
+        restoreBlockedDecision(delivery.store, job, String(error), 'claim');
+        throw error;
+    }
 }

@@ -1,0 +1,51 @@
+import { afterEach, expect, test, vi } from 'vitest';
+import { currentOutbox } from '../../../../../server/conversations/current-outbox';
+import { scheduleStoppedCards } from '../../../../../server/delivery/stopped-card/schedule';
+import { HOLDS } from '../../../../../server/office/config';
+import { scheduledWork, type OfficeEntry } from '../../../../../server/scheduling/scheduled-work';
+import { selectWork } from '../../../../../server/scheduling/scheduler';
+import { enqueueRequest } from '../../../../../server/scheduling/requests';
+import { cleanupFakes } from '../../support/fake-github';
+import { originalOwnershipStop } from '../../support/original-ownership-stop';
+
+afterEach(() => { delete HOLDS['GH-5']; delete HOLDS['GH-156']; vi.useRealTimers(); cleanupFakes(); });
+
+test.each(['competing same-job claim', 'issue hold', 'PR hold'] as const)(
+    '%s before selection restores the original Morgan decision and retiring it cannot rearm the episode', async reason => {
+        const { x, resume, cardRequest } = await originalOwnershipStop(), job = x.job();
+        const original = structuredClone(job), intent = await resume();
+        expect(intent.status).toBe('completed');
+        const key = reason === 'issue hold' ? job.key : 'GH-' + job.pr;
+        const foreign = reason === 'competing same-job claim' && enqueueRequest(x.store, 'reconcile-review', job.key, 'competing');
+        if (foreign) foreign.status = 'working'; else HOLDS[key] = 'Fixture hold';
+        const claim = foreign && x.store.claimWork({ projectId: x.store.project.id, kind: 'reconciliation', id: foreign.id },
+            'other-owner', foreign.action)!;
+        x.store.save();
+        const poll = async () => {
+            scheduleStoppedCards(x.store);
+            const context = await x.observe();
+            const entry = { store: x.store, engine: context.engine, coordinator: context.coordinator } as OfficeEntry;
+            const items = scheduledWork(entry, new Map([[x.store.project.id, x.store]]));
+            const relevant = items.filter(item => [job.id, cardRequest().id].includes(item.work.id));
+            const selected = selectWork(relevant, 0);
+            if (selected) {
+                expect(selected.work.id).toBe(cardRequest().id);
+                await x.execute(cardRequest());
+            }
+        };
+        const writes = x.f.state.mutations.length;
+        await poll();
+        if (claim) {
+            expect(x.store.activeClaims()).toContainEqual(claim);
+            x.store.finishClaim(claim.id, 'completed');
+            foreign!.status = 'completed';
+        } else delete HOLDS[key];
+        x.store.save();
+        x.reopen();
+        await poll();
+        expect(x.job()).toMatchObject({ status: 'blocked', stop: original.stop, detail: original.detail });
+        expect(currentOutbox(x.store).find(item => item.id === 'ticket-job:' + job.id)).toMatchObject({ status: 'open', role: 'pm' });
+        expect(x.store.state.coordination!.requests!.filter(request => request.boardPreflightId === intent.boardPreflightId)).toHaveLength(1);
+        expect(x.work).not.toHaveBeenCalled();
+        expect(x.f.state.mutations).toHaveLength(writes);
+    });

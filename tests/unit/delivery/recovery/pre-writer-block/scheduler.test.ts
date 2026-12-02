@@ -1,0 +1,92 @@
+import { afterEach, expect, test, vi } from 'vitest';
+import { currentOutbox } from '../../../../../server/conversations/current-outbox';
+import { scheduleStoppedCards } from '../../../../../server/delivery/stopped-card/schedule';
+import { officeCapacity } from '../../../../../server/office/projects';
+import { Offices } from '../../../../../server/scheduling/offices';
+import { scheduledWork, type OfficeEntry } from '../../../../../server/scheduling/scheduled-work';
+import { enqueueRequest } from '../../../../../server/scheduling/requests';
+import { STARTUP_WAIT_REASON } from '../../../../../server/scheduling/inventory-startup-wait';
+import { initializeLanes } from '../../../../fixtures/scheduler';
+import { cleanupFakes } from '../../support/fake-github';
+import { originalOwnershipStop } from '../../support/original-ownership-stop';
+import type { RepairWait } from '../../../../../src/shared';
+
+afterEach(() => { vi.useRealTimers(); cleanupFakes(); });
+type Fixture = Awaited<ReturnType<typeof originalOwnershipStop>>;
+
+function entry({ x }: Fixture) {
+    return { store: x.store, engine: x.engine, coordinator: x.coordinator, conversations: {} } as OfficeEntry;
+}
+
+/** The real pump and delivery scheduler operate on this job. Other desk queues are empty. */
+async function pump(f: Fixture) {
+    const office = Object.create(Offices.prototype) as Offices;
+    office.capacity = officeCapacity();
+    initializeLanes(office);
+    const e = entry(f);
+    office.entries = new Map([[e.store.project.id, e as ReturnType<Offices['get']>]]);
+    office.projection = (project, lane) => lane === 'delivery'
+        ? scheduledWork(project, new Map([[e.store.project.id, e.store]])).filter(item =>
+            item.work.id === f.x.job().id || item.work.id === f.cardRequest().id) : [];
+    await office.pump();
+}
+
+test('the unfenced pump preserves a competing claim that arrived since the last IT poll', async () => {
+    const f = await originalOwnershipStop(), { x } = f;
+    const old = structuredClone(x.job());
+    expect((await f.resume()).status).toBe('completed');
+    scheduleStoppedCards(x.store);
+    const foreign = enqueueRequest(x.store, 'reconcile-review', old.key, 'competing');
+    foreign.status = 'working';
+    const claim = x.store.claimWork({ projectId: x.store.project.id, kind: 'reconciliation', id: foreign.id }, 'other-owner', foreign.action)!;
+    x.store.save();
+    const writes = x.f.state.mutations.length;
+    await pump(f);
+    expect(x.store.activeClaims()).toContainEqual(claim);
+    expect(x.job()).toMatchObject({ status: 'blocked', stop: old.stop, detail: old.detail });
+    expect(currentOutbox(x.store).find(item => item.id === 'ticket-job:' + old.id)).toMatchObject({ status: 'open', role: 'pm' });
+    x.store.finishClaim(claim.id, 'completed');
+    foreign.status = 'completed';
+    x.store.save();
+    x.reopen();
+    await pump(f);
+    expect(x.work).not.toHaveBeenCalled();
+    expect(x.f.state.mutations).toHaveLength(writes);
+    expect(x.job().status).toBe('blocked');
+});
+
+test('first-complete inventory waits for the bound return while ordinary stopped-card work keeps its eligibility', async () => {
+    const f = await originalOwnershipStop(), { x } = f;
+    const original = f.cardRequest();
+    original.status = 'queued';
+    const eligibility = () => scheduledWork(entry(f), new Map([[x.store.project.id, x.store]]))
+        .find(item => item.work.id === original.id)!.eligibility;
+    x.sessionBridge.firstCompleteAt = '';
+    expect(eligibility().reason).not.toBe(STARTUP_WAIT_REASON);
+    original.status = 'completed';
+    x.sessionBridge.firstCompleteAt = x.store.clock.now().toISOString();
+    expect((await f.resume()).status).toBe('completed');
+    scheduleStoppedCards(x.store);
+    x.reopen();
+    x.sessionBridge.firstCompleteAt = '';
+    expect(eligibility()).toMatchObject({ state: 'waiting', reason: STARTUP_WAIT_REASON });
+    expect(x.job().baseBoardPreflight?.blockedContinuation?.refusal).toBeUndefined();
+    x.sessionBridge.firstCompleteAt = x.store.clock.now().toISOString();
+    expect(eligibility().state).toBe('runnable');
+});
+
+test('the bound queued request has a scheduler owner and a repair wait keeps its ledger untouched', async () => {
+    const { x } = await originalOwnershipStop();
+    await x.observe();
+    const request = x.request(), id = request.boardPreflightId!;
+    x.reopen();
+    expect((await x.observe()).followUps.filter(f => f.id === id && f.owner === 'Morgan')).toHaveLength(0);
+    x.timelineIncomplete(true);
+    await x.execute();
+    const before = structuredClone(x.store.state.it!.recoveries[id]);
+    const wait = { issue: { repository: 'example/fixture', number: 99 } } as RepairWait;
+    const held = await x.observe(work => work.id === x.job().id ? wait : null);
+    expect(x.store.state.it!.recoveries[id]).toEqual(before);
+    expect(held.followUps).toContainEqual(expect.objectContaining({ id, routine: true }));
+    expect((await x.observe()).followUps).toContainEqual(expect.objectContaining({ id, owner: 'Morgan' }));
+});

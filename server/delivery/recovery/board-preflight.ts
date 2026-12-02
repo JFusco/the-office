@@ -1,3 +1,5 @@
+import { blockedBoardHistory, blockedBoardId } from './board-block-history';
+import { assertBlockedBoardWork, proveBlockedBoard } from './board-block-proof';
 import { holdReason } from '../../office/project-holds';
 import { deliveryInputSha256 } from '../../github/github-context';
 import { digest } from '../../store/readback-evidence';
@@ -27,18 +29,22 @@ function originalBoardPreflight(store: Store, job: TicketJob) {
         store.activeClaims().some(claim => claim.work.kind === 'delivery' && claim.work.id === job.id))
         throw new Error('A writer or delivery claim is active on the original board preflight job');
     const pending = job.boardUpdates?.filter(update => update.status !== 'verified') || [];
+    const blockId = blockedBoardId(job);
+    if (blockId && job.baseBoardPreflight?.blockedContinuation) throw new Error('The original pre-writer continuation was already spent');
+    const block = blockId ? blockedBoardHistory(store, job, 'blocked') : undefined;
+    if (block) assertBlockedBoardWork(store, job);
     const sibling = stoppedContinuation(job) && siblingBoardPreflight(store, job, pending);
-    if (!sibling && (!boardStop(job) || !pending.length || pending.some(update => update.status !== 'uncertain' || update.stage !== 'update-base' || update.head !== job.head ||
+    if (!block && !sibling && (!boardStop(job) || !pending.length || pending.some(update => update.status !== 'uncertain' || update.stage !== 'update-base' || update.head !== job.head ||
         update.target !== 'In progress' || update.uncertainEffect || update.readBack || !Number.isFinite(Date.parse(update.at)))))
         throw new Error('The exact original uncertain board attempt is unavailable');
     const effects = (store.db.prepare('SELECT body FROM effects WHERE work_key=?').all(workKey({ projectId: store.project.id, kind: 'delivery', id: job.id })) as { body: string }[]).map(row => JSON.parse(row.body));
     if (effects.some(effect => (!sibling || effect.id !== sibling.id) && effect.status !== 'verified' && !(effect.status === 'rejected' && !effect.dispatchedAt)))
         throw new Error('An original external Effect remains unsettled');
-    const commits = sibling ? [] : boardPreflightHistory(store, job, pending);
+    const commits = block || sibling ? [] : boardPreflightHistory(store, job, pending);
     const moves = pending.map(({ project, item, field, option, head, at }) => ({ project, item, field, option, head, at }));
     const identity = sibling ? { moves, effect: sibling.id, revision: sibling.revision }
         : commits.length ? { moves, stop: job.stop, stepCount: job.steps.length } : moves;
-    return { id: `board-preflight:${job.id}:${digest(identity)}`, head: job.head, pending, commits, sibling };
+    return { id: blockId ?? `board-preflight:${job.id}:${digest(identity)}`, head: job.head, pending, commits, sibling, block };
 }
 
 /** The original board stop can be read before the writer for that particular base update. */
@@ -59,18 +65,20 @@ export async function reconcileBoardPreflight(delivery: GitHubDelivery, request:
     const admission = originalBoardPreflight(store, job);
     if (request.head !== admission.head) throw new Error('Original board-preflight head lease is required');
     if (request.boardPreflightId ? request.boardPreflightId !== admission.id :
-        !!admission.sibling || admission.commits.length > 0 || admission.pending.some(move => !(Date.parse(move.at) <= Date.parse(request.requestedAt))))
+        !!admission.block || !!admission.sibling || admission.commits.length > 0 || admission.pending.some(move => !(Date.parse(move.at) <= Date.parse(request.requestedAt))))
         throw new Error('Original board-preflight attempt changed or lacks an exact request binding');
     const registered = store.state.coordination?.requests?.find(current => current.id === request.id), claim = currentAssignment()?.claim;
     if (!registered || registered !== request || registered.status !== 'working' || registered.action !== 'reconcile-base-update' ||
         !claim || claim.status !== 'running' || claim.work.projectId !== store.project.id || claim.work.kind !== 'reconciliation' ||
         claim.work.id !== request.id || claim.stage !== registered.action)
         throw new Error('Original working board-preflight request and running reconciliation claim are required');
+    const boundRequestCurrent = () => !admission.block || registered.lane === 'delivery' && currentAssignment()?.lane === 'delivery' &&
+        claim.lane === 'delivery' && store.state.coordination?.requests?.filter(r => r.boardPreflightId === admission.id).length === 1;
     const requestJson = JSON.stringify(registered), claimJson = JSON.stringify(claim);
     const saved = JSON.stringify(job), project = JSON.stringify(store.project), inputs = deliveryInputSha256(store, job.key);
     const { pending, commits, sibling } = admission;
     const assertCurrent = () => {
-        if (store.state.coordination?.requests?.find(current => current.id === request.id) !== registered || JSON.stringify(registered) !== requestJson ||
+        if (!boundRequestCurrent() || store.state.coordination?.requests?.find(current => current.id === request.id) !== registered || JSON.stringify(registered) !== requestJson ||
             currentAssignment()?.claim !== claim || JSON.stringify(claim) !== claimJson || !store.activeClaims().some(current => current.id === claim.id && JSON.stringify(current) === claimJson))
             throw new Error('Original board-preflight request or reconciliation claim changed');
         if (delivery.jobs.filter(candidate => candidate.id === job.id).length !== 1 || delivery.jobs.find(candidate => candidate.id === job.id) !== job ||
@@ -83,10 +91,14 @@ export async function reconcileBoardPreflight(delivery: GitHubDelivery, request:
     };
     assertCurrent(); await ownerGuard();
     let proof: BaseBoardPreflight | undefined;
-    if (sibling) await reconcileSiblingBoardPreflight(delivery, job, sibling, ownerGuard, assertCurrent);
+    const blocked = admission.block ? await proveBlockedBoard(delivery, job, 'blocked', ownership, assertCurrent) : undefined;
+    if (blocked) {
+        const repeat = await proveBlockedBoard(delivery, job, 'blocked', ownership, assertCurrent);
+        if (JSON.stringify(repeat) !== JSON.stringify(blocked)) throw new Error('Original stopped board evidence changed during read-back');
+    } else if (sibling) await reconcileSiblingBoardPreflight(delivery, job, sibling, ownerGuard, assertCurrent);
     else if (commits.length) proof = await proveBaseBoardPreflight(delivery, job, pending[0], job.stop!.at, request.id, commits, ownerGuard, assertCurrent);
     else await readFirstBoardPreflight(delivery, job, pending, ownerGuard, assertCurrent);
-    const detail = 'Original In progress board transition read back before this update-base writer started. Same stage queued with prior evidence and repair budget retained.';
+    const detail = blocked ? 'Morgan verified the original ownership stop. The stopped-card claim must prove its return before the original update-base writer.' : 'Original In progress board transition read back before this update-base writer started. Same stage queued with prior evidence and repair budget retained.';
     store.transition('board-preflight-reconciled', `${job.key}: ${detail}`, () => {
         assertCurrent();
         for (const update of pending) {
@@ -94,6 +106,11 @@ export async function reconcileBoardPreflight(delivery: GitHubDelivery, request:
             update.detail = `Original board transition verified by read-back; no mutation repeated. Prior failure retained: ${update.detail}`;
         }
         if (proof) job.baseBoardPreflight = proof;
+        if (blocked) job.baseBoardPreflight!.blockedContinuation = {
+            id: admission.id, request: request.id, claim: blocked.claim, episode: job.stoppedCard!.id,
+            stop: structuredClone(blocked.stop), detail: blocked.detail, history: blocked.history,
+            blockEffect: blocked.block.id, siblingEffect: blocked.sibling.id, blockEvent: blocked.blockEvent,
+        };
         job.status = 'queued';
         job.detail = detail;
         request.status = 'completed';

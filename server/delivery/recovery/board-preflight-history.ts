@@ -6,14 +6,14 @@ const SHA = /^[a-f0-9]{40}$/;
 const uncertainWriter = 'An update-base writer may already have started for the stopped board preflight';
 
 /** Older unlinked steps must agree with the ordered workers and their saved input-head board starts. */
-export function boardPreflightHistory(store: Store, job: TicketJob, pending: BoardUpdate[]): string[] {
+export function boardPreflightHistory(store: Store, job: TicketJob, pending: BoardUpdate[], originalStop = job.stop): string[] {
     const steps = job.steps.flatMap((step, index) => step.stage === 'update-base' ? [{ step, index }] : []);
     const workers = (store.state.workLog || []).filter(work => work.requestId === job.id && work.stage === 'github-update-base');
     if (!steps.length && !workers.length) return [];
     if (pending.length !== 1 || job.repairReason !== 'conflicts' || job.repairCycle?.pendingFindingIds?.length || job.stoppedBaseUpdate)
         throw new Error('The stopped board move is not an ordinary later conflict preflight');
-    const moveAt = Date.parse(pending[0].at), stopAt = Date.parse(job.stop?.at || '');
-    if (job.stop?.kind !== 'uncertain-effect' || !(stopAt >= moveAt))
+    const moveAt = Date.parse(pending[0].at), stopAt = Date.parse(originalStop?.at || '');
+    if (originalStop?.kind !== 'uncertain-effect' || !(stopAt >= moveAt))
         throw new Error('The original board dispatch and stop interval is unavailable');
     if (workers.some(work => work.status !== 'completed' || work.ticket !== job.key || work.role !== 'developer' ||
         !(Date.parse(work.startedAt) <= Date.parse(work.endedAt) && Date.parse(work.endedAt) < moveAt)))
