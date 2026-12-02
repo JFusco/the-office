@@ -1,8 +1,9 @@
 import { isDeepStrictEqual } from 'node:util';
 import { digest } from '../../../store/readback-evidence';
 import { sanitize } from '../../../office/security';
-import { DATA, ROOT } from '../../../office/config';
+import { DATA, LOCAL_BINDINGS, ROOT } from '../../../office/config';
 import { releaseIdentity } from '../../../office/release-identity';
+import { permittedWriterRoute } from '../../../workers/writer-route-config';
 import { currentAssignment } from '../../../workers/assignment-context';
 import { checkoutReader } from '../superseded-base/checkout';
 import { inspectClaimWriter } from '../retained-candidate/writer';
@@ -20,6 +21,12 @@ import type { Execute } from '../../publication/original-git';
 export function publishedWriterInvocation(store: Store, job: TicketJob) {
     const episode = job.publishedTargets?.at(-1), saved = job.staleDraftRefresh, claim = currentAssignment()?.claim;
     if (!episode || !saved || job.stage !== 'update-base' || !claim || saved.writerClaim !== claim.id) return;
+    const route = LOCAL_BINDINGS.delivery?.writerRoutes?.find(r => r.job === job.id);
+    if (!permittedWriterRoute(route) || route.stage !== 'update-base' || route.pr !== undefined || route.acceptedHead !== undefined ||
+        route.project !== store.project.id || route.repository !== store.project.repository || route.ticket !== job.key ||
+        episode.input.job !== route.job || episode.input.pr !== job.pr || saved.input.head !== episode.input.baseline ||
+        saved.input.target !== episode.input.target || claim.work.kind !== 'delivery' || claim.work.id !== route.job ||
+        claim.work.projectId !== route.project || claim.stage !== route.stage || claim.lane !== 'delivery') return;
     const previousWorkers = new Set(store.state.workLog?.map(w => w.id));
     const original = digest(job);
     const running = () => {

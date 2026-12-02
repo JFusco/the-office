@@ -62,8 +62,10 @@ export async function interrupted(review = false, producer?: InterruptedProducer
         const original = LOCAL_BINDINGS.delivery;
         LOCAL_BINDINGS.delivery = { writerRoutes: producer.unbound ? [] : [cms] };
         const checks: {args: string[]; optionalLocks?: string}[] = [];
+        const postRejectionGit: string[][] = [];
         let rejected = false;
         const execute: Execute = async (program, args, options) => {
+            if (rejected && program === 'git') postRejectionGit.push([...args]);
             if (rejected && program === 'git' && args[0] === 'status' && args.includes('-z')) {
                 checks.push({args, optionalLocks: options?.env?.GIT_OPTIONAL_LOCKS});
                 producer.duringRead?.(f, args, checks.length);
@@ -87,7 +89,7 @@ export async function interrupted(review = false, producer?: InterruptedProducer
             if (original) LOCAL_BINDINGS.delivery = original;
             else delete LOCAL_BINDINGS.delivery;
         }
-        return { ...f, head: f.git(['rev-parse','HEAD']).trim(), captureChecks: checks };
+        return { ...f, head: f.git(['rev-parse','HEAD']).trim(), captureChecks: checks, postRejectionGit };
     }
     if (review) await f.model();
     const failure = 'The bound Codex writer has no single completed native turn';
@@ -103,7 +105,7 @@ export async function interrupted(review = false, producer?: InterruptedProducer
     try { await f.run(); } finally { stub.mockRestore(); }
     const head = f.git(['rev-parse','HEAD']).trim();
     f.store.save();
-    return {...f, head, captureChecks: []};
+    return {...f, head, captureChecks: [], postRejectionGit: []};
 }
 
 export async function assess(store: Store, job: TicketJob, head: string, execute: Execute) {

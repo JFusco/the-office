@@ -58,6 +58,9 @@ test.each(['job object', 'running claim'])('displacement of the %s during captur
 
 test('an unbound assignment can leave a private merge but no independent failed-candidate receipt', async () => {
     const f = await advanceFixture({unbound: true});
+    expect(f.job.staleDraftRefresh!.failure?.detail).toBe('Error: The original writer stopped after merging.');
+    expect(f.job).toMatchObject({stage: 'draft', status: 'interrupted', stop: f.job.staleDraftRefresh!.originalStop});
+    expect(f.postRejectionGit).toEqual([]);
     expect(f.episode.failedCandidate).toBeUndefined();
     expect(await f.call()).toMatchObject({observation: null, assessment: { evidence: 'unverified', reasons: expect.arrayContaining([expect.stringMatching(/Missing original.*bound writer/)]) }});
 });
