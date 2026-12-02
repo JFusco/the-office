@@ -21,3 +21,7 @@ the PM and outbox IDs so reconciliation can check each original across restart.
 If a later reopen starts a writer, the Office validates each preceding scheduler claim with
 the shared admission-only reader. The stopped writer supplies its own native evidence.
 Reconciliation can check the saved claim IDs and digest again after retirement.
+
+For a queued original, the first covering record preserves the ordered claim IDs and their
+digest. Later polls compare that record with the current claims before either issue Effect.
+The terminal reader checks the same evidence after restart.

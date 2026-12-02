@@ -65,14 +65,15 @@ export async function verifyRetirement(path: string, project: Store['project'], 
         const writer = !!(binding.worker || retired.assessment || originalWorkers(store, job).length);
         if (writer) {
             assertOriginalClaims(store, job, binding);
-            if (!retired.assessment || digest(retired.assessment) !== retired.evidence)
+            if (binding.queuedClaims || retired.queuedClaims || !retired.assessment || digest(retired.assessment) !== retired.evidence)
                 throw new Error('Persisted original assessment differs from retirement.');
         } else {
             const hint = fixedHandoffObservation(store, job, record);
             const queuedClaims = originalClaimEvidence(store, job);
             if (binding.claim || binding.session || binding.admissions || job.stage !== 'implement' || !hint ||
                 binding.stop !== hint.observedAt || !matchesFixedObservation(hint, retired.fixedAt) ||
-                binding.resultDigest !== digest(hint) || !isDeepStrictEqual(retired.queuedClaims, queuedClaims) ||
+                binding.resultDigest !== digest(hint) || !isDeepStrictEqual(binding.queuedClaims, queuedClaims) ||
+                !isDeepStrictEqual(retired.queuedClaims, queuedClaims) ||
                 retired.evidence !== digest({ observation: binding.resultDigest, queuedClaims }))
                 throw new Error('Persisted fixed handoff differs from retirement.');
         }

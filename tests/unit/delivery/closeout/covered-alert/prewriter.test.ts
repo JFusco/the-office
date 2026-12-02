@@ -72,10 +72,12 @@ test('a malformed completed admission keeps the fixed handoff queued until its e
     };
     await expect(f.poll()).rejects.toThrow(/contradictory work/);
     pending();
-    expect(record.covered).toBeDefined();
+    expect(record.covered?.queuedClaims?.ids).toEqual([claim.id]);
+    f.delivery.execute = f.execute;
+    await expect(f.poll()).rejects.toThrow(/different covered delivery/);
+    pending();
 
     update.run(saved.body, claim.id);
-    f.delivery.execute = f.execute;
     await f.poll();
     expect(job.status).toBe('cancelled');
     const restarted = f.reopen().store;

@@ -9,6 +9,7 @@ export interface CoveredAlert {
     worker: string;
     claim: string;
     admissions?: { ids: string[]; digest: string };
+    queuedClaims?: { ids: string[]; digest: string };
     session: string;
     resultDigest: string;
     pr: number;
@@ -32,7 +33,7 @@ export interface CoveredAlert {
         versions: { before: string[]; landed: string[]; current: string[] };
         evidence: string;
         assessment?: { assessment: string; assessor: string; key: string; inventory: string };
-        queuedClaims?: { ids: string[]; digest: string };
+        queuedClaims?: CoveredAlert['queuedClaims'];
         effects: string[];
         issueNode: string;
         comment: number;

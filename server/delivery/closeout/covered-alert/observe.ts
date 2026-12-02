@@ -85,6 +85,7 @@ export async function observeCoveredAlert(context: AlertContext, record: Dependa
         worker: original?.worker ?? '',
         claim: original?.claim ?? '',
         ...(original?.admissions ? { admissions: original.admissions } : {}),
+        ...(queuedClaims ? { queuedClaims } : {}),
         session: original?.session ?? '',
         resultDigest: original?.resultDigest ?? digest(hint),
         pr: owner.pr,
