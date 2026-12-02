@@ -61,6 +61,13 @@ test('a malformed completed admission keeps the fixed handoff queued until its e
     f.delivery.execute = f.execute;
     await f.poll();
     expect(job.status).toBe('cancelled');
+    const restarted = f.reopen().store;
+    const verify = () => verifyRetirement(resolve(f.root, 'office.sqlite'), restarted.project, job.id, f.execute);
+    const alter = restarted.db.prepare('UPDATE work_claims SET body=? WHERE id=?');
+    alter.run(malformed, claim.id);
+    await expect(verify()).rejects.toThrow(/fixed handoff differs/);
+    alter.run(saved.body, claim.id);
+    expect(await verify()).toMatchObject({ job: job.id, closed: 302 });
     expect(f.writes).toEqual(['note', 'close']);
 });
 

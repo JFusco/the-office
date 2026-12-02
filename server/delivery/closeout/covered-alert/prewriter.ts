@@ -9,7 +9,7 @@ import { landedFix, MergeAfterAlertFix } from './landed-fix';
 
 type FixedObservation = NonNullable<TicketJob['dependabotWriterObservation']>;
 
-export function fixedHandoffObservation(store: Pick<Store, 'project' | 'clock'>, job: TicketJob, record: DependabotAlertIssue) {
+export function fixedHandoffObservation(store: Pick<Store, 'project' | 'clock' | 'db' | 'state'>, job: TicketJob, record: DependabotAlertIssue) {
     const hint = job.dependabotWriterObservation;
     if (
         hint?.state !== 'fixed' ||
@@ -20,6 +20,7 @@ export function fixedHandoffObservation(store: Pick<Store, 'project' | 'clock'>,
         hint.issue !== record.issue ||
         hint.trackingId !== record.id ||
         hint.alert !== record.alert ||
+        conflictingAlertAdmissionClaim(store, job) ||
         !Number.isFinite(Date.parse(hint.observedAt)) ||
         Date.parse(hint.observedAt) > store.clock.now().getTime() ||
         (hint.fixedAt !== null && !(Date.parse(hint.observedAt) >= Date.parse(hint.fixedAt)))
@@ -40,7 +41,6 @@ export function fixedPrewriter(delivery: GitHubDelivery, job: TicketJob, record:
         job.branch ||
         job.existingPR ||
         job.pr ||
-        conflictingAlertAdmissionClaim(store, job) ||
         store.activeClaims().some((c) => c.work.id === job.id) ||
         store.db
             .prepare("SELECT 1 FROM work_claims WHERE work_key=? AND status NOT IN ('completed','interrupted') LIMIT 1")
