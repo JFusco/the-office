@@ -1,3 +1,4 @@
+import { protectedAlertOriginal } from '../closeout/covered-alert/protect-original';
 import { holdReason } from '../../office/project-holds';
 import { processGroupAlive } from '../../workers/process';
 import { harnessDelivers } from '../harness/scope';
@@ -94,7 +95,7 @@ export function releaseFunds(store: Pick<Store, 'project'>, job: TicketJob, work
  */
 export function writerRestartCandidate(store: Store, job: TicketJob, now: Date, alive: (pid: number) => boolean = processGroupAlive): WriterRestartCandidate | null {
     const stopped = stoppedWriter(store, job, alive);
-    if (!stopped) return null;
+    if (!stopped || protectedAlertOriginal(store,job)) return null;
     const { work, accepted } = stopped;
     const ordinary = ordinaryWriterRestart(job, work, accepted);
     if (!ordinary) return null;

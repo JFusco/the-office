@@ -6,7 +6,7 @@ export const DEPENDABOT = 'dependabot[bot]';
 
 export interface DependabotPR { bot?: 'dependabot' | 'pin-courier' | 'wiki-sync'; number: number; title: string; url: string; head: string; body: string }
 
-export async function readRepo(store: Store, execute: Execute, path: string, paginate = false): Promise<any> {
+export async function readRepo(store: Pick<Store, 'project'>, execute: Execute, path: string, paginate = false): Promise<any> {
     const args = ['api', `repos/${store.project.repository}/${path}`, ...(paginate ? ['--paginate', '--slurp'] : [])];
     const data = JSON.parse(await execute('gh', args, { cwd: store.project.repo, timeout: 60000, readOnly: true }));
     if (paginate && (!Array.isArray(data) || data.some(page => !Array.isArray(page))))

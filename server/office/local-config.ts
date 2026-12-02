@@ -1,3 +1,4 @@
+import { assertAlertAssessors, type AlertAssessor } from './alert-assessors';
 import { assertQuotaSettings, type QuotaSetting } from '../workers/quota/routes';
 import { assertWriterRoutes, type WriterRoute } from '../workers/writer-route-config';
 import { AUTO_ADOPT_BOTS } from '../delivery/intake/dependency-bots/effective-auto-adopt';
@@ -36,7 +37,7 @@ export interface LocalBindings {
     holds?: Record<string, string>;
     legacyAutomation?: string;
     /** Cross-project delivery stages that may run at once (1..3); absent means 1. */
-    delivery?: { concurrency?: number; writerRoutes?: WriterRoute[]; quotaRoutes?: QuotaSetting[] };
+    delivery?: { alertAssessors?: AlertAssessor[]; concurrency?: number; writerRoutes?: WriterRoute[]; quotaRoutes?: QuotaSetting[] };
     /** Per-role Codex model and effort pins; absent roles use the built-in routes. */
     models?: ModelOverrides;
     /** The Office GitHub App's public identifiers and write routes; absent means every route selects the operator. */
@@ -76,8 +77,9 @@ export function localBindings(dataRoot: string): LocalBindings {
     assertFeaturePlanningConfig(config.featurePlanning);
     if (config.githubApp !== undefined) config.githubApp = parseGitHubApp(config.githubApp, config.projects);
     if (config.delivery !== undefined && (!config.delivery || typeof config.delivery !== 'object' ||
-        Array.isArray(config.delivery) || Object.keys(config.delivery).some(key => !['concurrency','writerRoutes','quotaRoutes'].includes(key))))
+        Array.isArray(config.delivery) || Object.keys(config.delivery).some(key => !['concurrency','writerRoutes','quotaRoutes','alertAssessors'].includes(key))))
         throw new Error('Delivery concurrency and writerRoutes require a supported delivery configuration');
+    assertAlertAssessors(config.delivery?.alertAssessors,config.projects);
     assertWriterRoutes(config.delivery?.writerRoutes);
     assertQuotaSettings(config.delivery?.quotaRoutes);
     for (const route of config.delivery?.writerRoutes || []) {

@@ -1,4 +1,5 @@
 import { hasStatusWriteReceipt, verifyStatusWrite, writeStatusWithReceipt } from '../board/status-write-receipt';
+import { protectedAlertOriginal } from '../closeout/covered-alert/protect-original';
 import { statusRevision } from './status-revision';
 import { isDeepStrictEqual } from 'node:util';
 import { setCardStatus, type Execute } from '../board/project-graphql';
@@ -25,34 +26,45 @@ export function assertFieldSettled(store: Store, route: Route, ownId: string, pr
 
 /** A dispatched move reads only its original item and field, even if the board configuration changed. */
 export async function writeBoard(store: Store, execute: Execute, job: TicketJob, card: StoppedCard, route: Route,
-    returning: boolean, preflight: () => Promise<void>, claim?: () => string | undefined) {
+    returning: boolean, preflight: () => Promise<void>, claim?: () => string | undefined, assertEpisode?: () => void) {
     const option = returning ? route.source : route.block, key = operationKey(card, returning);
     const target = `${route.project}:${route.item}`, payload = { project: route.project, item: route.item, field: route.field, option };
     const prior = priorMove(store, job, card, returning);
     if (prior && (prior.operation !== 'github-project-status' || prior.target !== target || !isDeepStrictEqual(prior.payload, payload) ||
-        prior.work.kind !== 'delivery' || prior.work.projectId !== store.project.id || prior.work.id !== job.id || prior.attemptId !== job.id))
+        prior.work.kind !== 'delivery' || prior.work.projectId !== store.project.id || prior.work.id !== job.id || prior.attemptId !== job.id ||
+        prior.authorization !== 'office-harness' || !isDeepStrictEqual(prior.expectedState, { key })))
         throw new Error('The stopped card differs from its original board intent');
+    const assertCurrent = () => {
+        if (protectedAlertOriginal(store, job)) throw new Error('Covered original keeps its stopped card.');
+    };
     if (returning && job.freshTarget?.phase === 'return-card' && job.freshTarget.card.id === card.id) {
         const id = 'harness:' + job.id + ':' + key;
         if (prior && prior.id !== id) throw new Error('The stopped card return differs from its original Effect');
         if (prior?.status === 'verified') return;
-        const read = async () => {
-            const receipt=store.getEffect(id)?.receipt;
-            return hasStatusWriteReceipt(receipt,payload,id) && await verifyStatusWrite(store,execute,payload,receipt) ? receipt : null;
+        const verify = async (receipt: unknown) => {
+            const matches = hasStatusWriteReceipt(receipt, payload, id) && await verifyStatusWrite(store, execute, payload, receipt);
+            assertEpisode?.();
+            return matches;
         };
-        await harnessEffect(store,job,{key,originalId:id,operation:'github-project-status',target,payload,board:route.project,field:route.field,claim,
+        const read = async () => {
+            const receipt = store.getEffect(id)?.receipt;
+            return await verify(receipt) ? receipt : null;
+        };
+        await harnessEffect(store,job,{key,originalId:id,operation:'github-project-status',target,payload,board:route.project,field:route.field,assertCurrent,claim,
             guard:async()=>{ await preflight(); assertFieldSettled(store,route,id); },
             dispatch:()=>writeStatusWithReceipt(store,execute,payload,id),
-            verify:async r=>hasStatusWriteReceipt(r,payload,id) && await verifyStatusWrite(store,execute,payload,r),
+            verify,
             readBack:read});
         return;
     }
     if (prior?.status === 'verified') return;
     const read = async () => {
         const value = await statusRevision(store, execute, route.item, route.field);
+        assertEpisode?.();
         return value.option === option ? { item: route.item, option, revision: value.revision } : null;
     };
     await harnessEffect(store, job, { key, operation: 'github-project-status', target, payload, board: route.project, field: route.field,
+        assertCurrent,
         claim,
         guard: async () => {
             await preflight();

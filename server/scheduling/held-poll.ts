@@ -38,7 +38,7 @@ export async function pollWhileHeld(coordinator: Coordinator, held: QuotaHold, n
         if (underWay.bot('pin-courier')) await adoptDependencyBot(store, execute, jobs, pickup, pinCourier, inventory, underWay.adoption);
         if (underWay.bot('wiki-sync')) await adoptDependencyBot(store, execute, jobs, pickup, wikiSync, inventory, underWay.adoption);
     });
-    if (underWay.alerts()) await withGitHubSource('alerts', () => trackDependabotAlerts(store, execute, jobs, pickup, undefined, inventory, underWay.alert));
+    if (underWay.alerts()) await withGitHubSource('alerts', () => trackDependabotAlerts(store, execute, jobs, pickup, undefined, inventory, underWay.alert, {delivery,stores:() => coordinator.dependencyStores()}));
     if (handsOff(store)) {
         await unparkReleasedWaits(store, execute, jobs, pickup, now);
         await unparkSignedIn(store, execute, jobs, pickup);
