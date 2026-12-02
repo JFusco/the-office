@@ -1,5 +1,5 @@
 import { vendorCheckpointMirror } from '../../src/contracts/vendor-review-readback';
-import { requiresVendorReadback } from './vendor-readback-action';
+import { localVendorReadback, requiresVendorReadback } from './vendor-readback-action';
 import type { DailyCheckpoint, MaintenanceRun, OfficeSnapshot } from '../../src/shared';
 import { maintenanceSuperseded } from './superseded';
 import { repeatedVendorReviewBlock } from './repeated-vendor-block';
@@ -21,5 +21,5 @@ export function maintenanceNeedsHumanFollowup(state: OfficeSnapshot, run: Mainte
 /** A checkpoint and its failed run share one follow-up owner; neither history is removed. */
 export function checkpointHasMaintenanceAlert(state: OfficeSnapshot, checkpoint: DailyCheckpoint): boolean {
     return !checkpoint.repairResume?.needsFollowup &&
-        !!state.maintenance?.runs.some(run => run.id === checkpoint.runId && (requiresVendorReadback(state, run) ? vendorCheckpointMirror(run, checkpoint) : maintenanceNeedsFollowup(state, run)));
+        !!state.maintenance?.runs.some(run => run.id === checkpoint.runId && (localVendorReadback(state, run, true) ? vendorCheckpointMirror(run, checkpoint) : maintenanceNeedsFollowup(state, run)));
 }

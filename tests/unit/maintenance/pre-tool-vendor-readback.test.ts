@@ -448,7 +448,14 @@ test.each(['blocked', 'reroute'] as const)('an ordinary %s without its worker ca
     f.store.state.maintenance!.runs.push({ ...structuredClone(run), id: 'previous-ordinary-run',
         requestedAt: new Date(Date.parse(when(0)) - 86400000).toISOString() });
     const checkpoint = f.store.state.coordination!.checkpoints[0];
+    const checkpointAction = `checkpoint:${checkpoint.id}`;
+    checkpoint.detail = 'Independent checkpoint stop';
+    expect(currentOutbox(f.store).find(row => row.id === checkpointAction)).toMatchObject({ status: 'open', detail: checkpoint.detail });
+    run.readbackRetry = { attempts: 1, nextAt: when(60), history: [], exhausted: false };
+    expect(currentOutbox(f.store).find(row => row.id === checkpointAction)?.status).toBe('open');
+    delete run.readbackRetry;
     checkpoint.detail = run.error;
+    expect(currentOutbox(f.store).some(row => row.id === checkpointAction && row.status === 'open')).toBe(false);
     const investigation = { ...diagnosis(f), status: 'blocked' as const };
     f.store.state.it = { status: 'monitoring', checkedAt: '', nextCheckAt: '', reports: [], recoveries: {}, services: [], investigations: [investigation] };
     reconcileBlockerFollowups(f.store);
@@ -482,6 +489,14 @@ test.each(['blocked', 'reroute'] as const)('an ordinary %s without its worker ca
         expect(message.status).toBe('answered');
         expect(f.store.state.messages.find(row => row.requestId === message.id && row.id !== message.id)?.body)
             .toContain('original vendor review worker is unavailable');
+        if (followup) {
+            const wrapped = f.request('queued');
+            Object.assign(wrapped, { actionId: `message:${message.id}`, recheck: false });
+            await f.owned(wrapped, () => client.pump(wrapped.id));
+            expect(wrapped.status).toBe('answered');
+            expect(f.store.state.messages.find(row => row.requestId === wrapped.id && row.id !== wrapped.id)?.body)
+                .toContain('original vendor review worker is unavailable');
+        }
     }
     expect(currentOutbox(f.store).find(row => row.id === `maintenance:${run.id}`)?.status).toBe('open');
     expect(() => queueConversationReadback(f.store, f.request('interrupted'))).toThrow('original maintenance action');
