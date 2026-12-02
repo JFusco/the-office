@@ -879,6 +879,12 @@ later work while that read-back completes. If the push is verified while the
 PR read is unavailable or still shows the previous head, the harness keeps
 the verified push and reads the existing PR again.
 
+An explicit hold on the issue or PR defers the next scheduler claim, including
+read-back of a board mutation that already dispatched. The pending Effect
+keeps its original ID and dispatch evidence across restart. When the hold is
+lifted, the first eligible poll reads the original mutation and field revision.
+Uncertain evidence keeps the Effect pending. Pause and drain still apply.
+
 CMS GH-195 has already spent all three charges. The saved uncertain-effect
 stop, the SHA named by the Git error, the target parent in the historical merge,
 and the local availability of the current target each require their own

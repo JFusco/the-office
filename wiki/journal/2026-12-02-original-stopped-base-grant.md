@@ -43,3 +43,7 @@ A submitted mutation has its own outcome even if the target moves before
 Morgan reads it back. Morgan settles that Effect from its original receipt
 and keeps subsequent work held when its authority has changed. A verified
 push also survives a temporarily unavailable PR read. [Publication and board regressions](../../tests/unit/delivery/recovery/fresh-target/flow.test.ts)
+
+An explicit human hold defers new read-back claims as well as new work.
+The original board Effect survives that wait. The first eligible poll after
+release can settle it from the mutation receipt and live field revision.
