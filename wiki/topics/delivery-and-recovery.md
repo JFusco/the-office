@@ -96,3 +96,5 @@ target. The report binds the original merge and its check evidence, preserves
 the saved stop and allowances, and distinguishes local object availability from
 provider ancestry. Running the assessment leaves the original delivery and
 provider state intact. [Superseded base assessment](../journal/2026-12-02-superseded-base-assessment.md)
+
+Bound implementation workers retain an existing PR read as `pr-read` at the local candidate commit. A blocked result can cite that evidence. The harness reads a publication proposal from the owned `pr.json` cited as `pr`. [Existing PR read evidence](../journal/2026-12-02-existing-pr-read-evidence.md)
