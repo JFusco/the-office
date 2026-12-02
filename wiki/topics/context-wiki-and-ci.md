@@ -18,6 +18,12 @@ Quality, commit lint, and Wiki integrity succeed for its exact head. The map
 commit does not trigger a second publication. Use **Run workflow** on
 `main` to retry after a failed or interrupted refresh.
 
+After a leased push, an existing canonical open Graphify PR can show the exact
+previous bot tip on its initial read. The publisher waits up to three five-second
+intervals for the pushed head. A different identity stops the run with the failed
+comparison named. The existing exact-head checks and fresh-main check govern the
+merge. [Bounded PR read-back](../journal/2026-12-02-graphify-pr-read.md)
+
 ## Evidence
 
 - [Wiki mechanics](../MECHANICS.md), [Quality workflow](../../.github/workflows/quality.yml), and [installation issue](https://github.com/JFusco/the-office/issues/553)

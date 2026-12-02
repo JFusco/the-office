@@ -5,6 +5,7 @@ const { setTimeout: delay } = require('node:timers/promises');
 const { changedPaths, isMapInput, mapOnly } = require('./map-files.cjs');
 const { branch, title, body } = require('./refresh-pr.cjs');
 const { mergeCheckState } = require('./refresh-checks.cjs');
+const { readRefreshPR } = require('./read-refresh-pr.cjs');
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 const gh = (...args) => execFileSync('gh', args, { encoding: 'utf8' }).trim();
@@ -38,16 +39,15 @@ async function publish({ git: runGit = git, gh: runGh = gh, paths: diff = change
   }
   const pr = open.length ? String(open[0].number) :
     runGh('pr', 'create', '--base', 'main', '--head', branch, '--title', title, '--body', body);
+  const previousHead = open.length && tip && tip !== head ? tip : undefined;
   console.log('Graphify pull request: ' + pr);
 
   for (let attempt = 0; attempt < 48; attempt++) {
-    const snapshot = JSON.parse(runGh('pr', 'view', pr, '--json',
-      'state,headRefOid,headRefName,baseRefName,isCrossRepository,title,body,statusCheckRollup'));
-    if (snapshot.headRefOid !== head || snapshot.headRefName !== branch ||
-        snapshot.baseRefName !== 'main' || snapshot.isCrossRepository ||
-        snapshot.title !== title || snapshot.body.trim() !== body) {
-      throw new Error('The Graphify pull request no longer matches the generated commit.');
-    }
+    const snapshot = await readRefreshPR({
+      read: () => JSON.parse(runGh('pr', 'view', pr, '--json',
+        'state,headRefOid,headRefName,baseRefName,isCrossRepository,title,body,statusCheckRollup')),
+      wait, head, previousHead: attempt === 0 ? previousHead : undefined,
+    });
     if (snapshot.state === 'MERGED') return;
     if (snapshot.state !== 'OPEN') throw new Error('The Graphify pull request was closed.');
     const checks = mergeCheckState(snapshot.statusCheckRollup);
