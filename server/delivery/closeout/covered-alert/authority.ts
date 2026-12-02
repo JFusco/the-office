@@ -4,6 +4,7 @@ import { freezeReads } from '../../../incidents/repair/freeze-reads';
 import { repairFreeze } from '../../../incidents/repair/repair-freeze';
 import { notOwned } from '../../candidate/remove-candidate';
 import { assessDeliveryEligibility } from '../../harness/delivery-authority';
+import { deliveryAdmission } from '../../harness/delivery-admission';
 import { validatePrerequisites, dependencyEligibility, type DependencyStores } from '../../pipeline/dependencies';
 import type { GitHubDelivery } from '../../pipeline/github-delivery';
 import { coveringOwner } from './owner';
@@ -75,6 +76,7 @@ export function coveredAuthority(
                 (job.head && job.head !== job.candidateBase)))
     )
         throw new Error('The original has work for another recovery.');
+    if (!deliveryAdmission(store, owner)) throw new Error('Missing admission for the covering delivery.');
     if (!observingOwner && assessDeliveryEligibility(store, owner).conflicts.length)
         throw new Error('Another claim or worker owns the covering delivery.');
     if (

@@ -1,9 +1,16 @@
 import { accountedWrite, type OwnerCloseoutBoard } from './accounted-write';
 import { isDeepStrictEqual } from 'node:util';
-import type { DependabotAlertIssue, TicketJob } from '../../../../src/shared';
+import type { DependabotAlertIssue, EffectIntent, TicketJob } from '../../../../src/shared';
 import type { Store } from '../../../store/store';
 import { activeEffectId } from '../../harness/effect';
 import { subjectEffects } from '../../recovery/dashboard/subject-effects';
+
+export function matchesCoveredCloseIntent(store: Pick<Store, 'project'>, record: DependabotAlertIssue, e: EffectIntent, key: 'close' | 'close-comment') {
+    return e.work.kind === 'delivery' && e.work.projectId === store.project.id && e.work.id === record.id &&
+        e.attemptId === record.id && e.target === store.project.repository + '#' + record.issue &&
+        e.authorization === 'office-harness' && e.operation === (key === 'close' ? 'github-issue-close' : 'github-issue-comment') &&
+        isDeepStrictEqual(e.payload, { alert: record.alert }) && isDeepStrictEqual(e.expectedState, { key });
+}
 
 export function coveredEffects(store: Store, record: DependabotAlertIssue, job: TicketJob, owner: TicketJob, active = '', closeoutBoard?: OwnerCloseoutBoard) {
     const binding = record.covered!;
@@ -17,6 +24,7 @@ export function coveredEffects(store: Store, record: DependabotAlertIssue, job: 
     const identities = [
         record.id,
         binding.card,
+        binding.board + ':' + binding.card,
         src,
         store.project.repository + ':' + job.branch,
         binding.claim,
@@ -30,6 +38,8 @@ export function coveredEffects(store: Store, record: DependabotAlertIssue, job: 
     const related = subjectEffects(store, owner, [
         owner.prUrl,
         binding.ownerCard,
+        binding.board + ':' + binding.ownerCard,
+        ...(closeoutBoard?.ownerPrCard ? [closeoutBoard.ownerPrCard, binding.board + ':' + closeoutBoard.ownerPrCard] : []),
         store.project.repository + ':' + owner.branch,
         ...adoptions.map((a) => a.id),
         ...ownerAttempts
@@ -40,15 +50,7 @@ export function coveredEffects(store: Store, record: DependabotAlertIssue, job: 
     for (const e of effects) {
         if (e.work.id === record.id && (e.id === close || e.id === note)) {
             const key = e.id === close ? 'close' : 'close-comment';
-            if (
-                e.work.kind !== 'delivery' ||
-                e.attemptId !== record.id ||
-                e.target !== src ||
-                e.authorization !== 'office-harness' ||
-                e.operation !== (e.id === close ? 'github-issue-close' : 'github-issue-comment') ||
-                !isDeepStrictEqual(e.payload, { alert: record.alert }) ||
-                !isDeepStrictEqual(e.expectedState, { key })
-            )
+            if (!matchesCoveredCloseIntent(store, record, e, key))
                 throw new Error('Alert close intent belongs to another operation.');
             if (e.status === 'verified' && e.receipt != null) continue;
             if (

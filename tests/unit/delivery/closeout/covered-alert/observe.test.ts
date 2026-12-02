@@ -22,24 +22,71 @@ test.each(['', 'note', 'close'])(
         const f = providerFixture();
         f.assess();
         f.lose(lost);
-        if (lost) await expect(f.poll()).rejects.toThrow();
-        await f.poll();
+        let store = f.store;
+        if (lost) {
+            await expect(f.poll()).rejects.toThrow();
+            const key = lost === 'note' ? 'close-comment' : 'close';
+            expect(store.getEffect('harness:' + f.record.id + ':' + key)?.receipt).toBeNull();
+            const opened = f.reopen();
+            store = opened.store;
+            opened.delivery.execute = f.execute;
+            opened.engine.implementationOwnership = f.engine.implementationOwnership;
+            await observeCoveredAlert({ ...f.context, delivery: opened.delivery, stores: () => new Map([[store.project.id, store]]) },
+                store.state.coordination!.alertIssues![0]);
+        } else await f.poll();
         expect(f.writes).toEqual(['note', 'close']);
-        expect(f.record.covered?.retired).toMatchObject({
+        expect(store.state.coordination!.alertIssues![0].covered?.retired).toMatchObject({
             pm: 'delivery:' + f.job.id,
             outbox: 'ticket-job:' + f.job.id,
             comment: 301,
             closeEvent: 302
         });
-        expect(f.job.status).toBe('cancelled');
         const opened = f.reopen(),
             saved = opened.delivery.jobs.find((j) => j.id === f.job.id)!;
+        expect(saved.status).toBe('cancelled');
         expect(coverageRows(opened.store, saved, true, true)).toEqual({
             pm: 'delivery:' + saved.id,
             outbox: 'ticket-job:' + saved.id
         });
     }
 );
+
+test.each(['uncertain', 'dispatching'] as const)('a successful POST pins its comment ID through a restart from %s', async (status) => {
+    const f = providerFixture();
+    f.assess();
+    const id = 'harness:' + f.record.id + ':close-comment';
+    let posted: { id: number; html_url: string } | undefined;
+    f.delivery.execute = async (program, args, options) => {
+        const raw = await f.execute(program, args, options);
+        if (args[1]?.endsWith('/comments') && args.includes('POST')) {
+            posted = JSON.parse(raw);
+            f.comments[0] = { ...f.comments[0], id: 999, html_url: f.issue.html_url + '#issuecomment-999' };
+        }
+        if (posted && args[1]?.endsWith('/comments?per_page=100'))
+            expect(f.store.getEffect(id)).toMatchObject({ status: 'dispatching', receipt: { id: posted.id } });
+        return raw;
+    };
+    await expect(f.poll()).rejects.toThrow(/saved closing comment was replaced/);
+    const result = f.store.getEffect(id)!;
+    expect(result).toMatchObject({ status: 'uncertain', receipt: { commented: true, id: 301 } });
+    f.store.putEffect({ ...result, status });
+    const { store, delivery, engine } = f.reopen();
+    delivery.execute = f.execute;
+    engine.implementationOwnership = f.engine.implementationOwnership;
+    const poll = () => observeCoveredAlert({ ...f.context, delivery, stores: () => new Map([[store.project.id, store]]) },
+        store.state.coordination!.alertIssues![0]);
+    await expect(poll()).rejects.toThrow(/saved closing comment was replaced/);
+    const job = delivery.jobs.find(job => job.id === f.job.id)!;
+    expect(job.status).toBe('blocked');
+    expect(store.getEffect(id)).toMatchObject({ status, receipt: { id: 301 } });
+    expect(store.getEffect('harness:' + f.record.id + ':close')).toBeUndefined();
+    expect(f.writes).toEqual(['note']);
+    f.comments[0] = posted;
+    await poll();
+    expect(store.getEffect(id)).toMatchObject({ status: 'verified', receipt: { id: 301 } });
+    expect(job.status).toBe('cancelled');
+    expect(f.writes).toEqual(['note', 'close']);
+});
 test('the separate open covering PR retains its rebase and both cards', async () => {
     const f = providerFixture(true);
     f.owner.status = 'blocked';

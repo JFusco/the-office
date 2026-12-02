@@ -1,7 +1,7 @@
 import { actionInventory } from './action-inventory';
-import { readdirSync } from 'node:fs';
+import { lstatSync, readdirSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { basename, dirname, resolve } from 'node:path';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { workKey, type StageResult, type TicketJob } from '../../../../src/shared';
 import type { Store } from '../../../store/store';
@@ -11,6 +11,7 @@ import { completedResult, offlineNativeEvidence } from '../../../workers/worker-
 import { retiredStageClaim } from '../../recovery/published-target/retired-claim';
 
 const identifier = /^[a-zA-Z0-9-]{1,100}$/;
+const commitSha = /^[a-f0-9]{40}$/;
 const requireProof: (ok: unknown, reason: string) => asserts ok = (ok, reason) => {
     if (!ok) throw new Error(reason);
 };
@@ -156,26 +157,38 @@ export function originalWriter(
     }
     const prefix = 'https://github.com/' + store.project.repository + '/pull/';
     const observations = result.evidence.filter(
-        (e: { url?: string; kind?: string }) =>
+        (e) =>
             typeof e.url === 'string' &&
             e.url.startsWith(prefix) &&
             /^[1-9]\d*$/.test(e.url.slice(prefix.length)) &&
-            (e.kind === 'pr' || e.kind === 'provider' || (!!accepted && e.kind === 'pr-read'))
+            (accepted ? e.kind === 'pr-read' || e.kind === 'provider' : e.kind === 'pr')
     );
+    requireProof(observations.length === 1, 'Missing a unique same-repository covering PR observation.');
+    const reference = observations[0], suffix = relative(outputs, reference.path);
     requireProof(
-        observations.length === 1 && dirname(observations[0].path) === outputs && /^[a-f0-9]{40}$/.test(observations[0].commit),
-        'Missing a unique same-repository covering PR observation.'
+        reference.path === resolve(reference.path) && suffix && suffix !== '..' && !suffix.startsWith('..' + sep) &&
+            !isAbsolute(suffix) && commitSha.test(reference.commit),
+        'The PR observation must be an owned worker output.'
     );
-    const pr = Number(observations[0].url.slice(prefix.length));
+    const pr = Number(reference.url.slice(prefix.length));
     requireProof(Number.isSafeInteger(pr), 'Invalid covering pull number.');
-    const observation = readArtifact(store, observations[0].path);
-    const files = readdirSync(outputs)
-        .sort()
-        .map((name) => {
-            const path = resolve(outputs, name);
-            return path === observation.file.path ? observation.file : readArtifact(store, path).file;
-        });
-    requireProof(files.some((f) => f.path === observation.file.path), 'Missing retained PR observation.');
+    const files: ReturnType<typeof readArtifact>['file'][] = [];
+    let observation: ReturnType<typeof readArtifact> | undefined;
+    function inventory(directory: string) {
+        const ownership = ownedPath(store, directory);
+        for (const name of readdirSync(directory).sort()) {
+            const path = resolve(directory, name);
+            if (lstatSync(path).isDirectory()) inventory(path);
+            else {
+                const artifact = readArtifact(store, path);
+                files.push(artifact.file);
+                if (path === reference.path) observation = artifact;
+            }
+        }
+        requireProof(isDeepStrictEqual(ownership, ownedPath(store, directory)), 'Original evidence directory changed.');
+    }
+    inventory(outputs);
+    requireProof(observation && binding.outputIdentity === digest(ownedPath(store, outputs)), 'Missing retained PR observation.');
     if (sealed) {
         const envelope = JSON.parse(sealed.bytes.toString('utf8'));
         requireProof(
@@ -190,29 +203,41 @@ export function originalWriter(
             .map((e) => {
                 const file = files.find((f) => f.path === e.path);
                 requireProof(
-                    file && e.commit === result.commit && /^[a-f0-9]{40}$/.test(e.commit) &&
+                    file && e.commit === result.commit && commitSha.test(e.commit) &&
                         (e.kind !== 'pr' || e.path === resolve(outputs, 'pr.json')) &&
-                        (e.kind !== 'pr-read' || basename(e.path).toLowerCase() !== 'pr.json'),
+                        (e.kind !== 'pr-read' || relative(outputs, e.path).toLowerCase() !== 'pr.json'),
                     'Missing or substituted sealed worker check.'
                 );
                 return { kind: e.kind, head: e.commit, file };
             });
         requireProof(isDeepStrictEqual(checks, envelope.checks), 'The sealed worker checks changed.');
     }
-    let observedOpen = false;
+    let observedOpen = false, cited = reference.commit;
     if (accepted) {
+        const contents = observation.bytes.toString('utf8');
+        let pull;
         try {
-            const artifact = JSON.parse(observation.bytes.toString('utf8'));
-            const pull = JSON.parse(artifact.stdout);
-            observedOpen =
-                artifact.exit === 0 &&
-                pull.number === pr &&
-                pull.url === observations[0].url &&
-                pull.headRefOid === observations[0].commit &&
-                pull.state === 'OPEN' &&
-                pull.baseRefName === store.project.target;
+            const artifact = JSON.parse(contents);
+            if (typeof artifact?.stdout === 'string') {
+                if (artifact.exit === 0) pull = JSON.parse(artifact.stdout);
+            } else if (reference.kind === 'pr-read') pull = artifact;
         } catch {
-            /* A non-JSON observation can still cite the exact landed SHA. */
+            // The worker can also retain the four-column merged PR read.
+            const fields = contents.trimEnd().split('\t');
+            if (reference.kind === 'pr-read' && fields.length === 4 && fields[0] === String(pr) && fields[2] === 'MERGED')
+                pull = { number: pr, url: fields[1], state: fields[2], mergeCommit: fields[3] };
+        }
+        const samePull = pull?.number === pr && pull.url === reference.url;
+        const openOnTarget = samePull && pull.state === 'OPEN' && pull.baseRefName === store.project.target;
+        if (reference.kind === 'pr-read') {
+            const observed = openOnTarget ? pull.headRefOid :
+                samePull && pull.state === 'MERGED' && (pull.baseRefName === undefined || pull.baseRefName === store.project.target)
+                    ? pull.mergeCommit?.oid ?? pull.mergeCommit : undefined;
+            requireProof(typeof observed === 'string' && commitSha.test(observed), 'The sealed PR read does not identify the covering pull and commit.');
+            cited = observed;
+            observedOpen = openOnTarget;
+        } else {
+            observedOpen = openOnTarget && pull.headRefOid === cited;
         }
     }
     const commands = records
@@ -235,7 +260,7 @@ export function originalWriter(
         resultDigest: sha(raw),
         native: native.file.sha256,
         pr,
-        cited: String(observations[0].commit),
+        cited,
         accepted: !!accepted,
         observedOpen,
         evidence: digest({

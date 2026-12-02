@@ -1,7 +1,7 @@
 import type { DependabotAlertIssue, TicketJob } from '../../../../src/shared';
 import type { GitHubDelivery } from '../../pipeline/github-delivery';
 import { readRepo } from '../../intake/dependabot/qualify';
-import { fixingDelta } from './lockfile';
+import { fixingDelta, resolvedVersions, vulnerableVersion } from './lockfile';
 
 const sha = (s: unknown): s is string => typeof s === 'string' && /^[a-f0-9]{40}$/.test(s);
 export class MergeAfterAlertFix extends Error {}
@@ -97,18 +97,32 @@ export async function landedFix(
         }
     }
     if (cited && cited !== merge && cited !== head && !observedOpen) throw new Error('Unexplained worker-cited fixing commit.');
-    const blobs = await Promise.all(
-        [previous, merge, current.sha].map(async (rev) => {
-            const path = rev + ':' + manifest;
-            const size = Number((await git(['cat-file', '-s', path])).trim());
-            if (!Number.isSafeInteger(size) || size <= 0 || size > 8 * 1024 * 1024) throw new Error('Unsupported lockfile size.');
-            const blob = await git(['cat-file', 'blob', path]);
-            if (Buffer.byteLength(blob) !== size) throw new Error('Incomplete dependency lockfile read.');
-            return blob;
-        })
-    );
+    const readLockfile = async (rev: string) => {
+        const path = rev + ':' + manifest;
+        const size = Number((await git(['cat-file', '-s', path])).trim());
+        if (!Number.isSafeInteger(size) || size <= 0 || size > 8 * 1024 * 1024) throw new Error('Unsupported lockfile size.');
+        const blob = await git(['cat-file', 'blob', path]);
+        if (Buffer.byteLength(blob) !== size) throw new Error('Incomplete dependency lockfile read.');
+        return blob;
+    };
+    const blobs = await Promise.all([previous, merge, current.sha].map(readLockfile));
     const range = a.security_vulnerability.vulnerable_version_range;
     const versions = fixingDelta(record.package, a.dependency.version_requirement, range, [blobs[0], blobs[1], blobs[2]]);
+    if (current.sha !== merge) {
+        const span = merge + '..' + current.sha;
+        const count = (await git(['rev-list', '--first-parent', '--count', span])).trim();
+        // Ordinary ancestry can reach a side branch. The landing must start the target's own history.
+        if (!/^[1-9]\d*$/.test(count) || (await git(['rev-parse', current.sha + '~' + count])).trim() !== merge)
+            throw new Error('Incomplete first-parent history after the covering merge.');
+        const history = (await git(['log', '--first-parent', '--full-history', '--diff-merges=first-parent',
+            '--format=%H', span, '--', manifest])).trim();
+        const affected = vulnerableVersion(range);
+        for (const rev of history ? history.split('\n') : []) {
+            if (!sha(rev)) throw new Error('Incomplete dependency manifest history.');
+            if (rev !== current.sha && resolvedVersions(await readLockfile(rev), record.package).some(affected))
+                throw new Error('This pull has no surviving fix for the exact alert.');
+        }
+    }
     return {
         merge,
         previous,

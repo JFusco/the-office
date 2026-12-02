@@ -25,12 +25,16 @@ export function resolvedVersions(blob: string, name: string): string[] {
     return packages;
 }
 
-export function fixingDelta(name: string, requirement: string, range: string, blobs: [string, string, string]) {
+export function vulnerableVersion(range: string) {
     // GitHub separates paired npm comparators with a comma. Reject incomplete clauses before passing to semver.
     const clauses = range.trim().split(/\s*,\s*/);
     if (!range.trim() || clauses.some((c) => !c || !semver.validRange(c)) || !semver.validRange(clauses.join(' ')))
         throw new Error('Unrecognized npm advisory range.');
-    const affected = (v: string) => semver.satisfies(v, clauses.join(' '), { includePrerelease: true });
+    return (v: string) => semver.satisfies(v, clauses.join(' '), { includePrerelease: true });
+}
+
+export function fixingDelta(name: string, requirement: string, range: string, blobs: [string, string, string]) {
+    const affected = vulnerableVersion(range);
     const [before, landed, current] = blobs.map((blob) => resolvedVersions(blob, name));
     if (
         !before.some(affected) ||

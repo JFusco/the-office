@@ -1,7 +1,10 @@
 import { basename, dirname, resolve } from 'node:path';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { afterEach, expect, test } from 'vitest';
 import { claimedDelivery, registerDeliveryFixture } from '../../../../fixtures/delivery-claim';
 import { harnessCloseout } from '../../../../../server/delivery/closeout/closeout';
+import { harnessDraft } from '../../../../../server/delivery/publication/draft-stage';
+import { promoteReady } from '../../../../../server/delivery/publication/ready-pr';
 import { coveredEffects } from '../../../../../server/delivery/closeout/covered-alert/effects';
 import { coveredSubjects } from '../../../../../server/delivery/closeout/covered-alert/owner';
 import { cleanupFakes } from '../../support/fake-github';
@@ -50,21 +53,48 @@ test('attributes issue creation, assignment and board writes to the saved origin
     expect(check()).toBe(false);
 });
 
-test('accounts for the owner issue close, both Done moves, and remote branch removal', async () => {
+test('accounts for an owner from ordinary draft publication and promotion through closeout', async () => {
     const f = providerFixture(), { owner, store, delivery, record, job } = f;
     owner.branch = 'codex/111-cover-alert';
     owner.worktree = resolve(dirname(store.project.repo), basename(store.project.repo) + '-worktrees', '111-cover-alert');
-    f.pr.head.ref = owner.branch;
-    f.state.remote[owner.branch] = owner.head;
-    const prCard = { id: 'pull-card', kind: 'PullRequest', number: owner.pr, status: 'review' };
+    mkdirSync(owner.worktree, { recursive: true });
+    const root = f.artifactRoot(owner);
+    writeFileSync(resolve(root, 'pr.json'), JSON.stringify({ title: 'fix: Cover the alert', body: 'Closes #' + f.ownerIssue.number }));
+    f.state.local.branch = owner.branch;
+    const prNumber = owner.pr, prUrl = owner.prUrl, mergedAt = f.pr.merged_at, mergeCommit = owner.mergeCommit;
+    Object.assign(owner, { stage: 'draft', status: 'queued', pr: 0, prUrl: '', mergeCommit: undefined });
+    f.state.prs.length = 0;
+    const prCard = { id: 'pull-card', kind: 'PullRequest', number: prNumber, status: 'progress' };
     f.state.cards.push(prCard);
-    f.state.cards.find(card => card.id === 'owner-card')!.status = 'review';
+    f.state.cards.find(card => card.id === 'owner-card')!.status = 'progress';
     f.ownerIssue.state = 'open';
+    delivery.execute = async (program, args, options) => {
+        const raw = await f.execute(program, args, options);
+        if (program !== 'gh' || args[0] !== 'pr') return raw;
+        if (args[1] === 'create') {
+            // The synthetic provider allocates 200. The original worker already observed this fixture's PR number.
+            Object.assign(f.pr, f.state.prs[0], { number: prNumber, html_url: prUrl, merged: false });
+            f.state.prs[0] = f.pr;
+            return prUrl;
+        }
+        if (args[1] === 'list') return JSON.stringify(JSON.parse(raw).map((p: { number: number }) =>
+            p.number === prNumber ? { ...p, closingIssuesReferences: [{ url: f.ownerIssue.html_url }] } : p));
+        return raw;
+    };
+    registerDeliveryFixture(store, owner);
+    expect(await claimedDelivery(store, owner, () => harnessDraft(delivery, owner, root))).toMatchObject({ outcome: 'passed', prId: prNumber });
+    expect(f.state.calls.filter(call => call.startsWith('git push'))).toHaveLength(1);
+    expect(f.state.calls.filter(call => call.startsWith('gh pr create'))).toHaveLength(1);
+    expect(f.state.cards.slice(1).map(card => card.status)).toEqual(['review', 'review']);
+    Object.assign(owner, { pr: prNumber, prUrl, stage: 'prepare-pr' });
+    expect(await claimedDelivery(store, owner, () => promoteReady(store, delivery.execute, delivery.jobs, owner))).toBe('promoted');
+    Object.assign(f.pr, { state: 'closed', merged: true, merged_at: mergedAt, merge_commit_sha: mergeCommit });
+    Object.assign(owner, { stage: 'closeout', status: 'completed', mergeCommit });
     f.state.runs.push({
         name: 'Quality', head_sha: owner.mergeCommit, event: 'push', head_branch: 'main', status: 'completed', conclusion: 'success'
     });
-    registerDeliveryFixture(store, owner);
-    expect((await claimedDelivery(store, owner, () => harnessCloseout(delivery, owner, f.root))).outcome).toBe('passed');
+    expect((await claimedDelivery(store, owner, () => harnessCloseout(delivery, owner, root))).outcome).toBe('passed');
+    f.state.local.branch = job.branch;
     expect(f.ownerIssue.state).toBe('closed');
     expect(f.state.cards.slice(1).map(card => card.status)).toEqual(['done', 'done']);
     await expect(f.poll()).rejects.toThrow(/assessment/);
@@ -72,7 +102,10 @@ test('accounts for the owner issue close, both Done moves, and remote branch rem
 
     const subjects = await coveredSubjects(delivery, job, record, owner);
     const collected = () => coveredEffects(store, record, job, owner, '', subjects);
-    const lane = collected().find(e => e.operation === 'github-project-status' && e.target.endsWith(':pull-card'))!;
+    const lane = collected().find(e => e.id.includes(':closeout:') && e.target.endsWith(':pull-card'))!;
+    const draftMoves = collected().filter(e => e.id.includes(':draft:'));
+    expect(draftMoves.map(e => e.target)).toEqual(['project:owner-card', 'project:pull-card']);
+    const ready = collected().find(e => e.operation === 'github-pr-ready')!;
     const close = collected().find(e => e.operation === 'github-issue-close')!;
     const removal = collected().find(e => e.operation === 'git-remote-branch-delete')!;
     expect(removal).toMatchObject({ target: 'refs/heads/' + owner.branch, receipt: { deleted: true } });
@@ -86,6 +119,18 @@ test('accounts for the owner issue close, both Done moves, and remote branch rem
         await pending({ ...lane, payload: { ...(lane.payload as object), ...change } });
     }
     store.putEffect(lane);
+    for (const draft of draftMoves) {
+        for (const change of [{ item: 'foreign-card' }, { field: 'foreign-field' }, { option: 'foreign-option' }, { head: '9'.repeat(40) }]) {
+            await pending({ ...draft, payload: { ...(draft.payload as object), ...change } });
+        }
+        await pending({ ...draft, status: 'uncertain' });
+        store.putEffect(draft);
+    }
+    await pending({ ...ready, target: prUrl + '9' });
+    await pending({ ...ready, payload: { pr: prNumber + 1, head: owner.head } });
+    await pending({ ...ready, payload: { pr: prNumber, head: '9'.repeat(40) } });
+    await pending({ ...ready, status: 'uncertain' });
+    store.putEffect(ready);
     await pending({ ...close, target: f.issue.html_url });
     await pending({ ...close, status: 'uncertain' });
     store.putEffect(close);

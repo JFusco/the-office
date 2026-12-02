@@ -10,7 +10,7 @@ import { adoptionFor, matchesRedo, type RedoPayload } from '../../repairs/bot-re
 import { checkboxArgs, renovateControl } from '../../repairs/bot-redo/pin-courier-rebase';
 import type { coveredSubjects } from './owner';
 
-export type OwnerCloseoutBoard = Pick<Awaited<ReturnType<typeof coveredSubjects>>, 'ownerPrCard' | 'doneOption'>;
+export type OwnerCloseoutBoard = Pick<Awaited<ReturnType<typeof coveredSubjects>>, 'ownerPrCard' | 'doneOption' | 'inReviewOption'>;
 
 const sha = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{40}$/.test(v);
 
@@ -90,19 +90,23 @@ export function accountedWrite(
             );
         case 'github-project-status':
             if (tracker || adoption) return e.target === card && key === 'card-status:' + card && !!p.lane && r.lane === p.lane;
-            if (covering && typeof key === 'string' && key.startsWith('closeout:')) {
-                if (!owner.mergeCommit || !closeoutBoard?.doneOption || !p.item ||
-                    (p.item !== b.ownerCard && p.item !== closeoutBoard.ownerPrCard))
+            if (covering && typeof key === 'string' && (key.startsWith('closeout:') || key.startsWith('draft:'))) {
+                const draft = key.startsWith('draft:');
+                const option = draft ? closeoutBoard?.inReviewOption : closeoutBoard?.doneOption;
+                if (!option || !p.item || (!draft && !owner.mergeCommit) ||
+                    (p.item !== b.ownerCard && p.item !== closeoutBoard?.ownerPrCard))
                     return false;
-                const option = closeoutBoard.doneOption;
-                return harnessWrite(laneEffectKey({ id: 'closeout:' + owner.mergeCommit }, p.item)) &&
+                const stage = draft ? 'draft' : 'closeout';
+                const lane = draft ? 'in review' : 'done';
+                const operation = draft ? 'draft:' + owner.head + ':in-review' : 'closeout:' + owner.mergeCommit;
+                return harnessWrite(laneEffectKey({ id: operation }, p.item)) &&
                     e.target === b.board + ':' + p.item &&
                     isDeepStrictEqual(p, { project: b.board, item: p.item, field: b.field, option, head: owner.head }) &&
                     isDeepStrictEqual(r, { item: p.item, option }) &&
                     !!owner.boardUpdates?.some((update) =>
-                        update.status === 'verified' && update.stage === 'closeout' && update.head === owner.head &&
+                        update.status === 'verified' && update.stage === stage && update.head === owner.head &&
                         update.project === b.board && update.item === p.item && update.field === b.field &&
-                        update.option === option && update.target.trim().toLowerCase() === 'done'
+                        update.option === option && update.target.trim().toLowerCase() === lane
                     );
             }
             return (
@@ -125,6 +129,9 @@ export function accountedWrite(
                     ? !!job.stoppedCard && key === 'stopped-card:' + job.stoppedCard.id + ':comment' && !!p.body
                     : (p.issue === n && !!p.marker) || (!!p.body && key === 'stopped-card:' + owner.stoppedCard?.id + ':comment'))
             );
+        case 'github-pr-ready':
+            return covering && sha(owner.head) && harnessWrite('pr-ready:' + owner.head) && e.target === owner.prUrl &&
+                isDeepStrictEqual(p, { pr: owner.pr, head: owner.head }) && isDeepStrictEqual(r, { ready: true });
         case 'github-pr-body':
             if (p.route === 'renovate-checkbox') {
                 const adopted = adoptionFor(store, owner);

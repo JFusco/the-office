@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { registerDeliveryFixture } from '../../../../fixtures/delivery-claim';
 import { HEAD } from '../../support/fake-github';
 import { nativeFixture } from './native-fixture';
 import { currentOutbox } from '../../../../../server/conversations/current-outbox';
@@ -8,8 +9,8 @@ import { alertMarker } from '../../../../../server/delivery/intake/dependabot/al
 import { observeCoveredAlert } from '../../../../../server/delivery/closeout/covered-alert/observe';
 import type { TicketJob } from '../../../../../src/shared';
 
-export function providerFixture(accepted = false) {
-    const f = nativeFixture(accepted ? 114 : 115, undefined, accepted);
+export function providerFixture(accepted: Parameters<typeof nativeFixture>[2] = false, evidence?: Parameters<typeof nativeFixture>[4]) {
+    const f = nativeFixture(accepted ? 114 : 115, undefined, accepted, false, evidence);
     const { store, delivery, job, record } = f,
         { repository } = store.project;
     const root = 'https://github.com/' + repository,
@@ -31,6 +32,7 @@ export function providerFixture(accepted = false) {
         worktree: '',
         steps: []
     };
+    registerDeliveryFixture(store, owner);
     delivery.jobs.push(owner);
     const pr = {
         number: f.pr,
@@ -104,7 +106,10 @@ export function providerFixture(accepted = false) {
                     ''
                 ].join('\0');
             if (args[0] === 'show') return prev + ' ' + owner.head;
-            if (args[0] === 'log') return merge + '\n';
+            if (args[0] === 'rev-list' && args.includes(merge + '..' + target)) return '1\n';
+            if (args[0] === 'rev-parse' && args[1] === target + '~1') return merge;
+            if (args[0] === 'log' && args.includes(merge + '..' + target)) return '';
+            if (args[0] === 'log' && args.includes('-n')) return merge + '\n';
             if (args[0] === 'cat-file') {
                 const content = blob(args[2].startsWith(prev) ? '1.0.0' : '2.0.0');
                 return args[1] === '-s' ? String(Buffer.byteLength(content)) : content;
@@ -116,18 +121,19 @@ export function providerFixture(accepted = false) {
             if (path === 'issues?state=all&per_page=100') return JSON.stringify([[issue]]);
             if (path === route + '/comments' && args.includes('POST')) {
                 writes.push('note');
-                comments.push({
+                const posted = {
                     id: 301,
                     html_url: issue.html_url + '#issuecomment-301',
                     user: { login: 'JFusco' },
                     created_at: new Date().toISOString(),
                     body: args.at(-1)!.slice(5)
-                });
+                };
+                comments.push(posted);
                 if (injected === 'note' && !lost) {
                     lost = true;
                     throw new Error('Response lost');
                 }
-                return '{}';
+                return JSON.stringify(posted);
             }
             if (path === route && args.includes('PATCH')) {
                 writes.push('close');
