@@ -10,6 +10,8 @@ Claude’s active inventory keeps working and blocked background tasks visible a
 
 A CMS vendor-review schema rejection leaves the earlier follow-up's effects to be verified separately. Morgan uses the original outbox action to record one local disposition after checking both retained attempts and each exact GitHub comment. The rejected review stays unfinished. [CMS vendor review read-back](../journal/2026-12-02-cms-vendor-review-readback.md)
 
+An answered Harper handoff can report terminal local reads while leaving the complete native record and effective read-only transport unproved. The CMS vendor read-back keeps the original failed receipts and shows the evidence gap on the held action. Morgan's current claim establishes authority over the local disposition. [Harper read-back evidence hold](../journal/2026-12-02-harper-readback-hold.md)
+
 ## Evidence
 
 - [Session awareness](../../docs/session-awareness.md) and [worker lifecycle diagnostics](../../docs/worker-lifecycle-diagnostics.md)
