@@ -1,3 +1,4 @@
+import { assertBoardContinuation } from './board-block-history';
 import { proveBlockedBoard } from './board-block-proof';
 import { currentAssignment } from '../../workers/assignment-context';
 import { isDeepStrictEqual } from 'node:util';
@@ -16,6 +17,7 @@ import type { TicketJob } from '../../../src/shared';
 /** Keep a read-back bound through ordinary lane processing and the handoff to the one source writer. */
 export function resumedBoardPreflight(delivery: GitHubDelivery, job: TicketJob, guard: () => void) {
     const { store } = delivery, saved = job.baseBoardPreflight;
+    const admitted = assertBoardContinuation(store, job);
     if (!saved || saved.acceptedHead || job.stage !== 'update-base') return;
     const receipt = structuredClone(saved);
     const inputs = deliveryInputSha256(store, job.key);
@@ -70,6 +72,7 @@ export function resumedBoardPreflight(delivery: GitHubDelivery, job: TicketJob, 
                 const claim = currentAssignment()?.claim;
                 if (!claim || claim.work.kind !== 'delivery' || claim.work.id !== job.id || claim.stage !== 'update-base')
                     throw new Error('The original writer requires its running update-base claim');
+                if (admitted) admitted.boardBlockWriterClaim = claim.id;
                 saved!.blockedContinuation!.writerClaim = claim.id;
                 store.save();
             });

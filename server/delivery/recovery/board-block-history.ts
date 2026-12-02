@@ -11,12 +11,59 @@ import { blockEffects, type BlockReadPhase } from './board-block-effects';
 const refusal = 'Error: Complete fresh clear original-issue ownership is required';
 const prefix = 'board-preflight-block:';
 
+export function blockedBoardEpisodeId(job: TicketJob) {
+    const proof = job.baseBoardPreflight, card = job.stoppedCard;
+    if (proof && !proof.acceptedHead && job.stage === 'update-base' && card?.id)
+        return prefix + job.id + ':' + digest([proof.requestId, card.id, card.stop]);
+}
+
+/** Locate the consumed request even if the job lost its preflight. This read can only withhold work. */
+export function completedBoardContinuation(store: Store, job: TicketJob) {
+    const card = job.stoppedCard, proof = job.baseBoardPreflight;
+    if (job.stage !== 'update-base' || proof?.acceptedHead || !card?.id || card.stage !== 'update-base') return;
+    const requests = store.state.coordination?.requests || [];
+    const matches = requests.filter(r => r.action === 'reconcile-base-update' && r.status === 'completed' &&
+        r.key === job.key && r.head === job.head);
+    for (const request of matches) {
+        if (!request.boardPreflightId?.startsWith(prefix + job.id + ':')) continue;
+        const link = request.boardBlockAdmission;
+        if (link && (link.job !== undefined && link.job !== job.id || link.episode !== undefined && link.episode !== card.id ||
+            link.pr !== undefined && link.pr !== job.pr || link.branch !== undefined && link.branch !== job.branch ||
+            link.worktree !== undefined && link.worktree !== job.worktree || link.stepCount !== undefined && link.stepCount !== job.steps.length)) continue;
+        // Older consumed requests have just the digest. Reconstruct it from the completed predecessor and exact card.
+        const original = link?.original ?? matches.find(r => r.boardPreflightId?.startsWith('board-preflight:' + job.id + ':') &&
+            request.boardPreflightId === prefix + job.id + ':' + digest([r.id, card.id, card.stop]))?.id;
+        if (!original || request.boardPreflightId !== prefix + job.id + ':' + digest([original, card.id, card.stop])) continue;
+        return request;
+    }
+}
+
+/** The old receipt encoded the original stop in its card binding, before the request stored a decision copy. */
+export function historicalBlockDecision(job: TicketJob) {
+    const card = job.stoppedCard;
+    if (!card || card.stage !== 'update-base' || card.reason !== shown(refusal, 2, 480)) return;
+    try {
+        const tuple: unknown = JSON.parse(card.stop);
+        if (Array.isArray(tuple) && tuple.length === 3 && tuple[0] === card.stage && tuple[1] === job.head &&
+            typeof tuple[2] === 'string' && Number.isFinite(Date.parse(tuple[2])))
+            return { stop: { kind: 'unclassified' as const, at: tuple[2] }, detail: refusal };
+    } catch { /* An incomplete stop supplies no historical decision. */ }
+}
+
+/** A request-side refusal survives a missing or subsequently restored job proof. */
+export function assertBoardContinuation(store: Store, job: TicketJob) {
+    const request = completedBoardContinuation(store, job);
+    const saved = job.baseBoardPreflight?.blockedContinuation;
+    if (request && (request.boardBlockRefusal || request.boardBlockWriterClaim || !saved ||
+        saved.request !== request.id || saved.id !== request.boardPreflightId || saved.episode !== job.stoppedCard?.id))
+        throw new Error('The consumed board recovery needs its original unspent pre-writer proof');
+    return request;
+}
+
 /** This identity survives ineligible polls and a refused continuation. */
 export function blockedBoardId(job: TicketJob) {
-    const proof = job.baseBoardPreflight, card = job.stoppedCard;
-    if (proof && !proof.acceptedHead && job.stage === 'update-base' && card?.id &&
-        (proof.blockedContinuation || job.status === 'blocked' && job.detail === refusal))
-        return prefix + job.id + ':' + digest([proof.requestId, card.id, card.stop]);
+    if (job.baseBoardPreflight?.blockedContinuation || job.status === 'blocked' && job.detail === refusal)
+        return blockedBoardEpisodeId(job);
 }
 
 function completedRequestClaim(store: Store, request: string) {
@@ -60,7 +107,7 @@ export function blockedBoardHistory(store: Store, job: TicketJob, phase: BlockRe
     if (saved) {
         const bound = store.state.coordination?.requests?.filter(r => r.id === saved.request || r.boardPreflightId === saved.id);
         const admitted = bound?.[0];
-        if (bound?.length !== 1 || !admitted || admitted.id !== saved.request || admitted.boardPreflightId !== saved.id ||
+        if (bound?.length !== 1 || !admitted || admitted.boardBlockRefusal || admitted.boardBlockWriterClaim || admitted.id !== saved.request || admitted.boardPreflightId !== saved.id ||
             admitted.key !== job.key || admitted.head !== proof.head || admitted.lane !== 'delivery' ||
             admitted.action !== 'reconcile-base-update' || admitted.status !== 'completed')
             throw new Error('The consumed continuation no longer has its completed bound request');

@@ -106,11 +106,18 @@ export async function reconcileBoardPreflight(delivery: GitHubDelivery, request:
             update.detail = `Original board transition verified by read-back; no mutation repeated. Prior failure retained: ${update.detail}`;
         }
         if (proof) job.baseBoardPreflight = proof;
-        if (blocked) job.baseBoardPreflight!.blockedContinuation = {
-            id: admission.id, request: request.id, claim: blocked.claim, episode: job.stoppedCard!.id,
-            stop: structuredClone(blocked.stop), detail: blocked.detail, history: blocked.history,
-            blockEffect: blocked.block.id, siblingEffect: blocked.sibling.id, blockEvent: blocked.blockEvent,
-        };
+        if (blocked) {
+            request.boardBlockAdmission = {
+                job: job.id, episode: job.stoppedCard!.id, original: job.baseBoardPreflight!.requestId,
+                pr: job.pr, branch: job.branch, worktree: job.worktree, stepCount: job.steps.length,
+                dispatchAt: job.baseBoardPreflight!.dispatchAt, stop: structuredClone(blocked.stop), detail: blocked.detail,
+            };
+            job.baseBoardPreflight!.blockedContinuation = {
+                id: admission.id, request: request.id, claim: blocked.claim, episode: job.stoppedCard!.id,
+                stop: structuredClone(blocked.stop), detail: blocked.detail, history: blocked.history,
+                blockEffect: blocked.block.id, siblingEffect: blocked.sibling.id, blockEvent: blocked.blockEvent,
+            };
+        }
         job.status = 'queued';
         job.detail = detail;
         request.status = 'completed';

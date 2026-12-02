@@ -1,11 +1,12 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { currentOutbox } from '../../../../../server/conversations/current-outbox';
+import { scheduleStoppedCards } from '../../../../../server/delivery/stopped-card/schedule';
 import { cleanupFakes } from '../../support/fake-github';
 import { originalOwnershipStop } from '../../support/original-ownership-stop';
 
 afterEach(() => { vi.useRealTimers(); cleanupFakes(); });
 
-test.each(['competing inventory during prepared return', 'skipped return', 'wrong actor after return',
+test.each(['competing inventory during prepared return', 'skipped return', 'wrong actor after return', 'wrong saved return writer',
     'sibling revision after return', 'target advance after return', 'release without verified return'] as const)(
     '%s preserves the original decision and never admits a writer', async reason => {
         const { x, resume, returnCard } = await originalOwnershipStop();
@@ -37,6 +38,12 @@ test.each(['competing inventory during prepared return', 'skipped return', 'wron
         if (!stoppedAtReturn) {
             if (reason === 'sibling revision after return') x.pr.editedAt = '2026-12-02T17:30:00Z';
             if (reason === 'wrong actor after return') x.changes.at(-1)!.actor = { login: 'different-user' };
+            if (reason === 'wrong saved return writer') {
+                const effect = x.store.getEffect(effectId)!;
+                expect(effect.status).toBe('verified');
+                effect.writer!.login = 'office-fixture[bot]';
+                x.store.putEffect(effect);
+            }
             if (reason === 'target advance after return') x.advanceTarget();
             await x.runStage();
         }
@@ -88,7 +95,8 @@ test('another local requeue cannot write a fresh return for a refused episode', 
     expect(x.work).not.toHaveBeenCalled();
 });
 
-test.each(['different episode', 'missing admitted event', 'human edit during final ownership refresh'] as const)(
+test.each(['different episode', 'missing continuation', 'missing admitted event', 'human edit during final ownership refresh',
+    'human leaves issue in Ready'] as const)(
     '%s refuses a fresh issue return before dispatch', async reason => {
         const { x, resume, returnCard } = await originalOwnershipStop();
         expect((await resume()).status).toBe('completed');
@@ -96,25 +104,58 @@ test.each(['different episode', 'missing admitted event', 'human edit during fin
         const id = 'harness:' + old.id + ':stopped-card:' + old.stoppedCard!.id + ':return';
         const writes = x.f.state.mutations.length;
         if (reason === 'different episode') { marker.episode = 'different-card'; x.owner('owned'); }
+        if (reason === 'missing continuation') {
+            delete x.job().baseBoardPreflight!.blockedContinuation;
+            x.owner('owned');
+        }
         if (reason === 'missing admitted event') marker.blockEvent = '';
         let refreshes = 0;
-        if (reason === 'human edit during final ownership refresh') {
+        const humanEdit = reason === 'human edit during final ownership refresh' || reason === 'human leaves issue in Ready';
+        if (humanEdit) {
             x.refresh.mockImplementation(async () => {
                 if (x.store.getEffect(id)?.status === 'prepared' && ++refreshes === 2) {
                     const original = x.changes.at(-1)!;
-                    x.changes.push({ ...original, id: 'human-out', previousStatus: original.status, status: 'Ready' },
-                        { ...original, id: 'human-back', previousStatus: 'Ready' });
+                    x.changes.push({ ...original, id: 'human-out', previousStatus: original.status, status: 'Ready' });
+                    if (reason === 'human leaves issue in Ready') {
+                        x.issue.status = 'ready';
+                        x.issue.editedAt = x.store.clock.now().toISOString();
+                        x.changes.at(-1)!.createdAt = x.issue.editedAt;
+                    } else x.changes.push({ ...original, id: 'human-back', previousStatus: 'Ready' });
                 }
                 return {};
             });
         }
         await returnCard();
-        if (reason === 'human edit during final ownership refresh') expect(refreshes).toBeGreaterThanOrEqual(2);
+        if (humanEdit) {
+            expect(refreshes).toBe(2);
+            expect(x.store.getEffect(id)).toMatchObject({ status: 'rejected', dispatchedAt: '' });
+        }
         expect(x.store.getEffect(id)?.dispatchedAt || '').toBe('');
         expect(x.f.state.mutations).toHaveLength(writes);
-        expect(x.issue.status).toBe('block');
+        expect(x.issue.status).toBe(reason === 'human leaves issue in Ready' ? 'ready' : 'block');
         expect(x.work).not.toHaveBeenCalled();
     });
+
+test('missing work history at return leaves a durable decision after the request retry delay', async () => {
+    const { x, resume, returnCard, cardRequest } = await originalOwnershipStop();
+    expect((await resume()).status).toBe('completed');
+    const writes = x.f.state.mutations.length, log = x.store.state.workLog;
+    x.store.state.workLog = undefined;
+    await returnCard();
+    x.reopen();
+    const reason = cardRequest().detail;
+    expect(cardRequest().status).toBe('blocked');
+    expect(x.job()).toMatchObject({ status: 'blocked', detail: reason, baseBoardPreflight: { blockedContinuation: { refusal: reason } } });
+    expect(currentOutbox(x.store).find(i => i.id === 'ticket-job:' + x.job().id)).toMatchObject({ status: 'open' });
+    x.store.state.workLog = log;
+    vi.setSystemTime(new Date(Date.parse(cardRequest().stop!.at) + 61_000));
+    await x.observe();
+    scheduleStoppedCards(x.store);
+    expect(cardRequest().status).toBe('blocked');
+    expect(x.job().status).toBe('blocked');
+    expect(x.f.state.mutations).toHaveLength(writes);
+    expect(x.work).not.toHaveBeenCalled();
+});
 
 test('a failed restoration leaves a still-owned delivery with a visible stop', async () => {
     const { x, resume, returnCard } = await originalOwnershipStop();
@@ -125,5 +166,44 @@ test('a failed restoration leaves a still-owned delivery with a visible stop', a
     await x.runStage();
     expect(x.job().status).toBe('blocked');
     expect(currentOutbox(x.store).find(i => i.id === 'ticket-job:' + x.job().id)).toMatchObject({ status: 'open' });
+    expect(x.work).not.toHaveBeenCalled();
+});
+
+test('a return that lost its claim preserves the new owner’s queued decision', async () => {
+    const { x, resume, returnCard, cardRequest } = await originalOwnershipStop();
+    expect((await resume()).status).toBe('completed');
+    const writes = x.f.state.mutations.length;
+    x.refresh.mockImplementationOnce(async () => {
+        const claim = x.store.activeClaims().find(c => c.work.id === cardRequest().id)!;
+        x.store.finishClaim(claim.id, 'interrupted');
+        x.job().detail = 'Awaiting the replacement decision';
+        x.store.save();
+        return {};
+    });
+    await returnCard();
+    x.reopen();
+    expect(x.job()).toMatchObject({ status: 'queued', detail: 'Awaiting the replacement decision' });
+    expect(x.job().baseBoardPreflight!.blockedContinuation!.refusal).toBeUndefined();
+    expect(x.f.state.mutations).toHaveLength(writes);
+    expect(x.work).not.toHaveBeenCalled();
+});
+
+test.each(['before return', 'before writer'] as const)('losing the complete preflight %s leaves the original ticket with Morgan', async phase => {
+    const { x, resume, returnCard } = await originalOwnershipStop(), original = structuredClone(x.job());
+    const request = await resume();
+    expect(request.status).toBe('completed');
+    if (phase === 'before writer') await returnCard();
+    const writes = x.f.state.mutations.length;
+    delete x.job().baseBoardPreflight;
+    x.store.save();
+    x.reopen();
+    if (phase === 'before return') await returnCard();
+    else await x.runStage();
+    x.reopen();
+    await x.observe();
+    expect(x.job()).toMatchObject({ id: original.id, status: 'blocked', stop: original.stop, detail: original.detail });
+    expect(currentOutbox(x.store).find(i => i.id === 'ticket-job:' + original.id)).toMatchObject({ status: 'open', role: 'pm' });
+    expect(x.store.state.coordination!.requests!.filter(r => r.boardPreflightId === request.boardPreflightId)).toHaveLength(1);
+    expect(x.f.state.mutations).toHaveLength(writes);
     expect(x.work).not.toHaveBeenCalled();
 });

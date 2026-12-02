@@ -68,8 +68,10 @@ export async function proveBlockedBoard(delivery: GitHubDelivery, job: TicketJob
             throw new Error('An original board Status revision changed');
     };
     await readCards();
-    const later = [{ from: option.name, to: block.name, dispatch: facts.block.at, revision: facts.block.revision, event: proof.blockedContinuation?.blockEvent }];
-    if (facts.returned) later.push({ from: block.name, to: option.name, dispatch: facts.returned.at, revision: facts.returned.revision, event: undefined });
+    const later = [{ from: option.name, to: block.name, dispatch: facts.block.at, revision: facts.block.revision,
+        author: facts.blockAuthor, event: proof.blockedContinuation?.blockEvent }];
+    if (facts.returned) later.push({ from: block.name, to: option.name, dispatch: facts.returned.at, revision: facts.returned.revision,
+        author: facts.returnAuthor, event: undefined });
     await verifyRepairCandidate(store.project, job, execute);
     await target();
     await owner();

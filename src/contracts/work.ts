@@ -246,6 +246,13 @@ export interface RepairResume {
 export interface HarnessRequest {
     /** Identity of a stopped board write, distinct from a base writer's result recovery. */
     boardPreflightId?: string;
+    /** The original stop this completed read-back admitted, retained independently of the job proof. */
+    boardBlockAdmission?: {
+        job: string; episode: string; original: string; pr: number; branch: string; worktree: string;
+        stepCount: number; dispatchAt: string; stop: StopReason; detail: string;
+    };
+    boardBlockRefusal?: string;
+    boardBlockWriterClaim?: string;
     /** Admitted humans on a native acceptance request. Historical requests retain their original owner. */
     admittedAssignees?: string[];
     /** Last recorded stop; meaningful only while the request is blocked or interrupted. */

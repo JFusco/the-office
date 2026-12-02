@@ -214,7 +214,7 @@ export class Offices {
             for (const { store } of this.entries.values()) {
                 this.step('pump: waiting board continuations', () => {
                     for (const job of store.state.coordination?.jobs || [])
-                        if (job.status === 'queued' && job.baseBoardPreflight?.blockedContinuation)
+                        if (job.status === 'queued' && job.stage === 'update-base' && job.stoppedCard)
                             restoreBlockedDecision(store, job, 'A hold or competing claim prevented the next scheduled stage.', 'waiting');
                 });
                 this.step('pump: recover features', () => recoverFeatures(store)); this.step('pump: maintain learning', () => maintainLearning(store)); this.step('pump: blocker follow-ups', () => reconcileBlockerFollowups(store));

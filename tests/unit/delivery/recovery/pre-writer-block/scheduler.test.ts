@@ -55,6 +55,29 @@ test('the unfenced pump preserves a competing claim that arrived since the last 
     expect(x.job().status).toBe('blocked');
 });
 
+test.each(['known worker', 'unresolved subject'] as const)('restart preserves the competing claim decision, %s', async subject => {
+    const f = await originalOwnershipStop(), { x } = f;
+    const old = structuredClone(x.job());
+    expect((await f.resume()).status).toBe('completed');
+    scheduleStoppedCards(x.store);
+    const foreign = enqueueRequest(x.store, 'reconcile-review', old.key, subject === 'known worker' ? x.prior[0].id : 'competing');
+    foreign.status = 'working';
+    const claim = x.store.claimWork({ projectId: x.store.project.id, kind: 'reconciliation', id: foreign.id }, 'other-owner', foreign.action)!;
+    x.store.save();
+    const writes = x.f.state.mutations.length;
+    x.reopen();
+    x.store.recover();
+    x.reopen();
+    expect(x.job()).toMatchObject({ status: 'blocked', stop: old.stop, detail: old.detail });
+    expect(currentOutbox(x.store).find(i => i.id === 'ticket-job:' + old.id)).toMatchObject({ status: 'open', role: 'pm' });
+    expect(x.store.state.coordination!.requests!.find(r => r.id === foreign.id)?.status).toBe('interrupted');
+    expect(x.store.db.prepare('SELECT status FROM work_claims WHERE id=?').get(claim.id)?.status).toBe('interrupted');
+    await pump(f);
+    expect(x.job().status).toBe('blocked');
+    expect(x.f.state.mutations).toHaveLength(writes);
+    expect(x.work).not.toHaveBeenCalled();
+});
+
 test('first-complete inventory waits for the bound return while ordinary stopped-card work keeps its eligibility', async () => {
     const f = await originalOwnershipStop(), { x } = f;
     const original = f.cardRequest();

@@ -16,6 +16,7 @@ interface StatusEvent {
 }
 
 export interface LaterBoardMove {
+    author: string;
     from: string;
     to: string;
     dispatch: string;
@@ -61,7 +62,7 @@ export async function boardPreflightEvents(delivery: GitHubDelivery, card: Proje
     for (const [index, expected] of later.entries()) {
         const next = moves[index + 1];
         const dispatch = second(expected.dispatch), edited = second(JSON.parse(expected.revision)[1]), at = second(next.createdAt);
-        if (!next.id || seen.has(next.id) || expected.event && expected.event !== next.id || next.actor?.login !== data.viewer.login ||
+        if (!next.id || seen.has(next.id) || expected.event && expected.event !== next.id || !expected.author || next.actor?.login !== expected.author ||
             next.wasAutomated !== false || next.previousStatus !== expected.from || next.status !== expected.to ||
             !(previousTime <= dispatch && dispatch <= edited && edited <= at && at <= Math.floor(store.clock.now().getTime() / 1000)))
             throw new Error('The issue Status history does not corroborate the Office Block and return');

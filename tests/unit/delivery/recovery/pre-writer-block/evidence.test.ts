@@ -43,6 +43,11 @@ const changes: Record<string, (f: Case) => void> = {
             { ...block, id: 'human-back', previousStatus: 'Ready' });
     },
     'wrong Block actor'({ x }) { x.changes.at(-1)!.actor = { login: 'another-user' }; },
+    'Block actor differs from the saved writer'({ x }) {
+        const effect = x.store.getEffect('harness:' + x.job().id + ':stopped-card:' + x.job().stoppedCard!.id + ':block')!;
+        effect.writer!.login = 'office-fixture[bot]';
+        x.store.putEffect(effect);
+    },
     'source advanced'({ x }) { x.f.state.prs[0].head.sha = '8'.repeat(40); },
     'target advanced'({ x }) { x.advanceTarget(); },
     'dirty candidate'({ x }) { x.f.state.local.dirty = true; },
@@ -69,6 +74,19 @@ test.each(Object.keys(changes))('%s preserves the exact decision on the original
     expect(currentOutbox(x.store).find(item => item.id === 'ticket-job:' + original.id)).toMatchObject({ status: 'open', role: 'pm' });
     expect(x.work).not.toHaveBeenCalled();
     expect(x.f.state.mutations).toHaveLength(mutations);
+});
+
+test.each(['legacy operator', 'saved writer'])('the Block event matches its %s', async kind => {
+    const { x, resume } = await originalOwnershipStop();
+    const effect = x.store.getEffect('harness:' + x.job().id + ':stopped-card:' + x.job().stoppedCard!.id + ':block')!;
+    if (kind === 'legacy operator') delete effect.writer;
+    else {
+        effect.writer!.login = 'office-fixture[bot]';
+        x.changes.at(-1)!.actor = { login: effect.writer!.login };
+    }
+    x.store.putEffect(effect);
+    const request = await resume();
+    expect(request.status, request.detail).toBe('completed');
 });
 
 test('a refused episode keeps its original request and spent budget after conditions improve', async () => {

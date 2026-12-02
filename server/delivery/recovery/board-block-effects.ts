@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { workKey, type EffectIntent, type TicketJob } from '../../../src/shared';
 import type { Store } from '../../store/store';
 import { activeEffectId } from '../harness/effect';
+import { savedAuthor } from '../../github/identity/office-authors';
 import { laneEffectKey } from '../board/lane-effect';
 import { hasStatusWriteReceipt, type StatusTarget } from '../board/status-write-receipt';
 import { assertFieldSettled } from '../stopped-card/board-write';
@@ -58,7 +59,8 @@ export function blockEffects(store: Store, job: TicketJob, phase: BlockReadPhase
     const issue = { project: route.project, item: route.item, field: route.field };
     const blockTarget = { ...issue, option: route.block }, returnTarget = { ...issue, option: route.source };
     const key = `stopped-card:${card.id}`;
-    const block = receipt(intent(store, job, key + ':block', blockTarget), blockTarget);
+    const blocking = intent(store, job, key + ':block', blockTarget);
+    const block = receipt(blocking, blockTarget);
     const moved = receipt(intent(store, job, laneEffectKey({ id: resumedBoardOperation(proof) }, sibling.item), sibling, true), sibling, true);
     const returning = intent(store, job, key + ':return', returnTarget);
     const returned = phase === 'returned' ? receipt(returning, returnTarget) : undefined;
@@ -73,5 +75,5 @@ export function blockEffects(store: Store, job: TicketJob, phase: BlockReadPhase
     }
     assertFieldSettled(store, route, own);
     assertFieldSettled(store, { ...route, item: sibling.item }, '');
-    return { block, sibling: moved, returned };
+    return { block, sibling: moved, returned, blockAuthor: savedAuthor(blocking), returnAuthor: savedAuthor(returning) };
 }

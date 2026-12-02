@@ -1155,15 +1155,21 @@ source, clear ownership, holds, competing work and outstanding writes. The issue
 timeline must show the original move followed only by the Office Block. The
 existing stopped-card claim owns the return to In progress. Before admitting
 the writer, the delivery claim proves the return Effect, both live revisions
-and all three ordered issue events. Another move, including a move away and
+and all three ordered issue events. The Block and return actors must each match
+the writer of the corresponding Effect, with the historical operator used for
+older Effects. Another move, including a move away and
 back within one second, leaves the decision with Morgan.
 
 A refusal before writer admission restores the original stop and its
 `ticket-job:<job ID>` outbox item. Startup and pre-selection checks also
 preserve that decision if a restart, hold or competing claim interrupts the
 handoff. The ordinary unfenced pump checks for competition before selecting the
-next claim. A fresh return waits for the first complete session inventory after
-startup. If the service stops during a dispatched return, Morgan retains the
+next claim. Startup checks the queued job before retiring competing claims.
+A completed continuation request requires the matching saved episode for a
+fresh return. If the return cannot restore the original stop from its evidence,
+the request records its refusal on the job while it still owns the handoff.
+A fresh return waits for the first complete session inventory after startup.
+If the service stops during a dispatched return, Morgan retains the
 decision while the existing Effect is read back. The episode stays spent.
 Once the writer is admitted, its original claim, result checks, review and
 publication controls govern the same candidate.
