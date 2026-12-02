@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { displayScene, initialSelection, selectRecord, type MapSelection } from '../../../../src/knowledge/map/display-scene';
 import { visibleLabels } from '../../../../src/knowledge/map/label-visibility';
-import { cameraTarget, focusDistance, overviewDistance } from '../../../../src/knowledge/map/camera-target';
+import { cameraTarget, fitOverview, focusDistance } from '../../../../src/knowledge/map/camera-target';
 import { flightPose } from '../../../../src/knowledge/map/camera-flight';
 import type { KnowledgeMap } from '../../../../src/contracts/knowledge-views';
 // Brain notes are opt-in on the map; these navigation tests opt in, and the opt-in itself is tested below.
@@ -60,7 +60,7 @@ it('flies from the current orbit direction to the exact stable node location', (
     const target = {x:10,y:20,z:30};
     expect(cameraTarget(target, {x:50,y:0,z:0},{x:0,y:0,z:0})).toEqual({position:{x:10+focusDistance,y:20,z:30},lookAt:target});
     expect(cameraTarget(target, {x:0,y:0,z:0},{x:0,y:0,z:0}).position).toEqual({x:10,y:20,z:30+focusDistance});
-    expect(cameraTarget(undefined, target, target)).toEqual({position:{x:0,y:0,z:overviewDistance},lookAt:{x:0,y:0,z:0}});
+    expect(cameraTarget(undefined, target, target)).toEqual(fitOverview(1,50));
 });
 it('interrupts a flight at the visible pose rather than jumping to the previous destination',()=>{
     const from={position:{x:0,y:0,z:300},lookAt:{x:0,y:0,z:0}},to={position:{x:80,y:40,z:100},lookAt:{x:80,y:40,z:0}};

@@ -6,13 +6,15 @@ import { visibleLabels, type LabelRectangle } from './label-visibility';
 import { stableHash } from './layout';
 import { overviewDistance } from './camera-target';
 
+type VisualState = Pick<ConstellationView, 'focusId' | 'highlightId' | 'reduced' | 'paused'>;
+
 /** Owns sprite resources and screen-space labels; no simulation, retrieval or navigation. */
 export function nodeVisuals(palette: SceneColors) {
     const marker = document.createElement('canvas'); marker.width = marker.height = 64;
     const markerContext = marker.getContext('2d'); if (!markerContext) throw new Error('Marker canvas unavailable');
     const gradient = markerContext.createRadialGradient(32,32,0,32,32,30);
-    gradient.addColorStop(0, palette.brainMarker); gradient.addColorStop(.22, palette.brainMarker);
-    gradient.addColorStop(.5, palette.brainMarkerDim);
+    gradient.addColorStop(0, palette.brainMarker); gradient.addColorStop(.32, palette.brainMarker);
+    gradient.addColorStop(.53, palette.brainMarkerDim);
     gradient.addColorStop(1, palette.brainMarkerClear);
     markerContext.fillStyle = gradient; markerContext.fillRect(0,0,64,64);
     const markerTexture = new CanvasTexture(marker);
@@ -20,7 +22,7 @@ export function nodeVisuals(palette: SceneColors) {
     const colors = { sun: new Color(palette.brainSun), lesson: new Color(palette.brainLesson), office: new Color(palette.brainOfficeLesson), assignment: new Color(palette.brainAssignment), note: new Color(palette.brainNote), index: new Color(palette.brainIndex) };
     const colorOf = (node: DisplayNode) => node.kind === 'project' ? colors.sun : node.kind === 'lesson' ? node.scope === 'office' ? colors.office : colors.lesson : node.kind === 'assignment' ? colors.assignment : node.technicalKind === 'index' ? colors.index : colors.note;
     /** Screen size before depth: lessons are the bodies that matter here, Brain notes the distant field. */
-    const sizeOf = (node: DisplayNode) => node.kind === 'project' ? 26 : node.kind === 'lesson' ? 22 + stableHash(node.id) % 4 : node.kind === 'assignment' ? 16 : node.technicalKind === 'index' ? 16 : 11 + stableHash(node.id) % 3;
+    const sizeOf = (node: DisplayNode) => node.kind === 'project' ? 22 : node.kind === 'lesson' ? 15 + stableHash(node.id) % 3 : node.kind === 'assignment' ? 14 : node.technicalKind === 'index' ? 12 : 7 + stableHash(node.id) % 3;
     const focusedColor = new Color(palette.brainFocused);
     const records = new Map<string, { node: DisplayNode; star: Sprite; label: Sprite; dispose(): void }>();
     let hovered = '';
@@ -51,7 +53,7 @@ export function nodeVisuals(palette: SceneColors) {
             return group;
         },
         /** `time` is the runtime's ambient clock in seconds; it only advances while motion is allowed. */
-        update(view: ConstellationView | undefined, camera: PerspectiveCamera, container: HTMLElement, delta: number, time = 0) {
+        update(view: VisualState | undefined, camera: PerspectiveCamera, container: HTMLElement, delta: number, time = 0) {
             if (!view) return;
             camera.updateMatrixWorld();
             const rectangles: LabelRectangle[] = [];
@@ -67,13 +69,13 @@ export function nodeVisuals(palette: SceneColors) {
                 const phase = stableHash(node.id) % 6283 / 1000, still = node.id === view.focusId || node.kind === 'project';
                 star.position.set(still ? 0 : (Math.sin(time * .3 + phase) - Math.sin(phase)) * 1.1, still ? 0 : (Math.cos(time * .24 + phase) - Math.cos(phase)) * 1.1, 0);
                 label.scale.set(240 / scale, 30 / scale, 1); label.position.y = (active ? 30 : 18) / scale;
-                const landmark = node.kind === 'project' || node.technicalKind === 'index' || stableHash(node.id) % 31 === 0;
+                const landmark = node.kind === 'project' || node.technicalKind === 'index';
                 if (node.id === view.focusId || !active && ((view.focusId ? !node.emphasized : !landmark))) continue;
                 world.y += label.position.y;
                 const screen = world.project(camera), width = 240, height = 30;
                 rectangles.push({id: node.id, priority: node.id === hovered || node.id === view.highlightId ? 0 : node.id === view.focusId ? 1 : node.emphasized && view.focusId ? 2 : node.kind === 'project' ? 3 : 4, x: (screen.x + 1) * container.clientWidth / 2 - width / 2, y: (1 - screen.y) * container.clientHeight / 2 - height / 2, width, height});
             }
-            const visible = visibleLabels(rectangles, container.clientWidth, container.clientHeight, view.focusId ? 8 : 12);
+            const visible = visibleLabels(rectangles, container.clientWidth, container.clientHeight, view.focusId ? 8 : 5);
             const blend = view.reduced || view.paused ? 1 : 1 - Math.exp(-Math.min(delta, 50) / 100);
             for (const {node, star, label} of records.values()) {
                 const active = node.id === hovered || node.id === view.highlightId || node.id === view.focusId;

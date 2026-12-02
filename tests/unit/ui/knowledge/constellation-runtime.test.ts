@@ -1,14 +1,14 @@
 import { expect, it, vi, afterEach } from 'vitest';
 import { PerspectiveCamera, Vector3 } from 'three';
-const state = vi.hoisted(()=>({ graph: null as any,build:vi.fn(), visuals: {create:vi.fn(),update:vi.fn(),retain:vi.fn(),hover:vi.fn(),hit:vi.fn(()=>true),pick:vi.fn(),dispose:vi.fn()}, atmosphere:{texture:{},update:vi.fn(),dispose:vi.fn()} }));
+const state = vi.hoisted(()=>({ graph: null as any,build:vi.fn(), visuals: {create:vi.fn(),update:vi.fn(),retain:vi.fn(),hover:vi.fn(),hit:vi.fn(()=>true),pick:vi.fn(),dispose:vi.fn()}, guides:{setSectors:vi.fn(),update:vi.fn(),dispose:vi.fn()} }));
 vi.mock('3d-force-graph', ()=>({ default: class { constructor(){state.build();return state.graph;} } }));
 vi.mock('../../../../src/tokens/scene-colors',()=>({sceneColors:()=>({brainBackground:'paper',brainFocusConnection:'ink'})}));
 vi.mock('../../../../src/knowledge/map/node-visuals',()=>({nodeVisuals:()=>state.visuals}));
-vi.mock('../../../../src/knowledge/map/atmosphere',()=>({mapAtmosphere:()=>state.atmosphere}));
+vi.mock('../../../../src/knowledge/map/ring-guides',()=>({ringGuides:()=>state.guides}));
 import { createConstellation } from '../../../../src/knowledge/map/constellation-runtime';
 import { displayScene, type MapSelection } from '../../../../src/knowledge/map/display-scene';
-import { knowledgeCameraDuration, knowledgeOrbitIdle } from '../../../../src/tokens/motion';
-import { overviewDistance, focusDistance } from '../../../../src/knowledge/map/camera-target';
+import { knowledgeCameraDuration } from '../../../../src/tokens/motion';
+import { fitOverview, focusDistance } from '../../../../src/knowledge/map/camera-target';
 afterEach(()=>{vi.unstubAllGlobals();vi.clearAllMocks();});
 
 it('retains graph identities, animates camera navigation, respects reduced motion and releases its single renderer once',()=>{
@@ -29,6 +29,7 @@ it('retains graph identities, animates camera navigation, respects reduced motio
     const map={nodes:[{id:'note',title:'Note',kind:'technical' as const,detail:''}],edges:[],truncated:false};
     const overview=displayScene(map,selection), focused=displayScene(map,{...selection,selected:'note'});
     runtime.update({data:overview.scene,reduced:false});const original=saved.nodes[0];
+    expect(state.guides.setSectors).toHaveBeenCalledWith(overview.scene.sectors);
     expect(graph.linkWidth).toHaveBeenLastCalledWith(.6);expect(graph.linkDirectionalParticles).toHaveBeenLastCalledWith(1);
     expect(graph.linkDirectionalParticleWidth).toHaveBeenCalledWith(.85);
     const speed=graph.linkDirectionalParticleSpeed.mock.calls[0][0] as ()=>number;
@@ -41,16 +42,16 @@ it('retains graph identities, animates camera navigation, respects reduced motio
     // Camera navigation keeps the same continuous drift, twinkle and particles as Brain.
     const flying=ambient(),pose=graph.cameraPosition.mock.calls.at(-1)![0];
     frame(knowledgeCameraDuration+17);expect(graph.cameraPosition.mock.calls.at(-1)![0]).not.toEqual(pose);
-    expect(ambient()).toBeGreaterThan(flying);expect(state.atmosphere.update).toHaveBeenLastCalledWith(ambient(),true,expect.any(Number));expect(speed()).toBe(.004);
+    expect(ambient()).toBeGreaterThan(flying);expect(state.guides.update).toHaveBeenLastCalledWith(true,expect.any(Number));expect(speed()).toBe(.004);
     for(let i=2;i<=Math.ceil(knowledgeCameraDuration/16);i++)frame(knowledgeCameraDuration+1+i*16);
     expect(graph.cameraPosition).toHaveBeenLastCalledWith(expect.any(Object),original.position,0);
     expect(ambient()).toBeGreaterThan(flying);expect(speed()).toBe(.004);
-    runtime.update({data:overview.scene,reduced:true});expect(graph.cameraPosition).toHaveBeenLastCalledWith({x:0,y:0,z:overviewDistance},{x:0,y:0,z:0},0);
+    runtime.update({data:overview.scene,reduced:true});const fitted=fitOverview(1200/800,camera.fov);expect(graph.cameraPosition).toHaveBeenLastCalledWith(fitted.position,fitted.lookAt,0);
     frame(10000);expect(controls.autoRotate).toBe(false);
     const still=ambient();frame(10016);expect(ambient()).toBe(still); // reduced: nothing drifts
-    expect(state.atmosphere.update).toHaveBeenLastCalledWith(still,false,1);expect(graph.linkDirectionalParticles).toHaveBeenLastCalledWith(0);expect(speed()).toBe(0);
+    expect(state.guides.update).toHaveBeenLastCalledWith(false,1);expect(graph.linkDirectionalParticles).toHaveBeenLastCalledWith(0);expect(speed()).toBe(0);
     runtime.update({data:overview.scene,reduced:false});expect(graph.linkDirectionalParticles).toHaveBeenLastCalledWith(1); // same data, motion back: particles return
-    frame(14000);expect(controls.autoRotate).toBe(true);expect(speed()).toBe(.004);
+    frame(14000);expect(controls.autoRotate).toBe(false);expect(speed()).toBe(.004);
     const highlighting=ambient();runtime.update({data:overview.scene,reduced:false,highlightId:'note'});expect(speed()).toBe(.004);frame(14016);expect(speed()).toBe(.004);expect(ambient()).toBeGreaterThan(highlighting);
     runtime.update({data:overview.scene,reduced:false});frame(14032);
     expect(ambient()).toBeGreaterThan(still);
@@ -58,14 +59,12 @@ it('retains graph identities, animates camera navigation, respects reduced motio
     frame(18000);expect(controls.autoRotate).toBe(false);
     const paused=ambient();frame(18000.5);expect(ambient()).toBe(paused);expect(speed()).toBe(0);
     runtime.update({data:overview.scene,reduced:false,paused:false});frame(18001);expect(controls.autoRotate).toBe(false);
-    frame(18001+knowledgeOrbitIdle);expect(controls.autoRotate).toBe(true);
-    const start=controls.addEventListener.mock.calls.find(call=>call[0]==='start')![1],end=controls.addEventListener.mock.calls.find(call=>call[0]==='end')![1];
-    start();frame(25000);expect(controls.autoRotate).toBe(false);expect(speed()).toBe(.004);end();frame(25001);expect(controls.autoRotate).toBe(false);
-    frame(25001+knowledgeOrbitIdle);expect(controls.autoRotate).toBe(true);
+    const start=controls.addEventListener.mock.calls.find(call=>call[0]==='start')![1];
+    start();frame(25000);expect(controls.autoRotate).toBe(false);expect(speed()).toBe(.004);
     const enter=addEventListener.mock.calls.find(call=>call[0]==='pointerenter')![1],leave=addEventListener.mock.calls.find(call=>call[0]==='pointerleave')![1];
     const hover=graph.onNodeHover.mock.calls[0][0];
-    const hovering=ambient();enter();hover({id:'note'});frame(32000);expect(controls.autoRotate).toBe(true);expect(ambient()).toBeGreaterThan(hovering);expect(speed()).toBe(.004);
-    leave();frame(33000);hover({id:'note'});hover(null);frame(32001+knowledgeOrbitIdle);expect(controls.autoRotate).toBe(true);
+    const hovering=ambient();enter();hover({id:'note'});frame(32000);expect(controls.autoRotate).toBe(false);expect(ambient()).toBeGreaterThan(hovering);expect(speed()).toBe(.004);
+    leave();frame(33000);hover({id:'note'});hover(null);frame(34000);expect(controls.autoRotate).toBe(false);
     expect(state.visuals.hover).toHaveBeenLastCalledWith('');
     enter();hover({id:'note'});frame(36000);expect(state.visuals.hover).toHaveBeenLastCalledWith('note');leave({pointerType:'touch'});expect(graph.enablePointerInteraction).not.toHaveBeenCalled();
     runtime.update({data:focused.scene,focusId:'note',reduced:false});frame(36000);frame(36050);
@@ -86,8 +85,8 @@ it('retains graph identities, animates camera navigation, respects reduced motio
     down(mouse);move({...mouse,clientX:140});up(mouse);expect(reset).toHaveBeenCalledTimes(2);
     down(touch);up({...touch,clientX:140});expect(reset).toHaveBeenCalledTimes(2);
     expect(renderer.dispose).not.toHaveBeenCalled();expect(renderer.setPixelRatio).toHaveBeenCalledWith(2);
-    runtime.dispose();runtime.dispose();expect(graph._destructor).toHaveBeenCalledOnce();expect(state.atmosphere.dispose).toHaveBeenCalledOnce();expect(renderer.dispose).toHaveBeenCalledOnce();expect(renderer.forceContextLoss).toHaveBeenCalledOnce();expect(container.replaceChildren).toHaveBeenCalledOnce();
-    expect(controls.removeEventListener).toHaveBeenCalledWith('start',start);expect(controls.removeEventListener).toHaveBeenCalledWith('end',end);
+    runtime.dispose();runtime.dispose();expect(graph._destructor).toHaveBeenCalledOnce();expect(state.guides.dispose).toHaveBeenCalledOnce();expect(renderer.dispose).toHaveBeenCalledOnce();expect(renderer.forceContextLoss).toHaveBeenCalledOnce();expect(container.replaceChildren).toHaveBeenCalledOnce();
+    expect(controls.removeEventListener).toHaveBeenCalledWith('start',start);
     expect(removeEventListener).toHaveBeenCalledWith('pointerenter',enter);expect(removeEventListener).toHaveBeenCalledWith('pointerleave',leave);expect(removeEventListener).toHaveBeenCalledWith('pointermove',expect.any(Function),true);
 });
 

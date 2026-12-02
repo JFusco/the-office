@@ -10,7 +10,7 @@ it('keeps landmark labels sparse, labels individual nodes on interaction and rel
         const visuals=nodeVisuals(palette), camera=new PerspectiveCamera(50,2,.1,1000);camera.position.z=300;camera.lookAt(0,0,0);
         const nodes=Array.from({length:20},(_,i)=>({id:`n${i}`,title:`Guide ${i}`,kind:i===0?'project' as const:'technical' as const,technicalKind:i===10||i===19?'index':undefined,detail:'',visible:true,emphasized:true,position:{x:i===10?-150:i===19?150:i*5,y:0,z:0}}));
         const groups=nodes.map(node=>visuals.create(node));
-        const overview={data:{nodes,edges:[],truncated:false},reduced:true};
+        const overview={reduced:true};
         const container={clientWidth:1200,clientHeight:800} as HTMLElement;
         visuals.update(overview,camera,container,16);
         expect(groups.filter(g=>g.children[1].visible)).toEqual([groups[0],groups[10],groups[19]]);
@@ -22,7 +22,7 @@ it('keeps landmark labels sparse, labels individual nodes on interaction and rel
         visuals.update({...overview,highlightId:'n8'},camera,container,16);
         expect(groups[8].children[1].visible).toBe(true);
         nodes.forEach((node,i)=>{node.emphasized=i<2;}); // Selected node and a connected neighbor.
-        visuals.update({data:{nodes,edges:[],truncated:false},reduced:true,focusId:'n0'},camera,{clientWidth:1200,clientHeight:800} as HTMLElement,16);
+        visuals.update({...overview,focusId:'n0'},camera,container,16);
         expect(groups.filter(g=>g.children[1].visible)).toHaveLength(1);
         expect(groups[0].children[1].visible).toBe(false);expect(groups[1].children[1].visible).toBe(true);
         expect((groups[0].children[0] as any).material.opacity).toBeCloseTo(1);expect((groups[2].children[0] as any).material.opacity).toBeCloseTo(.32);

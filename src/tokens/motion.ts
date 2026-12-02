@@ -10,8 +10,6 @@ export function panelMotion(reduced: boolean) {
 export const knowledgeCameraDuration = 1100;
 export const knowledgeMaxFrameStep = 50;
 
-export const knowledgeOrbitIdle = 3000;
-export const knowledgeOrbitSpeed = .2;
 export const knowledgeTapSlop = 8;
 
 export function drawerPageMotion(reduced: boolean) {
