@@ -23,7 +23,7 @@ export function coveredEffects(store: Store, record: DependabotAlertIssue, job: 
         binding.worker,
         binding.session
     ].filter(Boolean);
-    const original = subjectEffects(store, job, identities);
+    const original = subjectEffects(store, job, identities, { populatedOnly: true });
     const ownerAttempts = (store.state.workLog ?? [])
         .filter((w) => w.requestId === owner.id)
         .flatMap((w) => [w.id, w.claimId || '', w.sessionId]);
@@ -33,7 +33,7 @@ export function coveredEffects(store: Store, record: DependabotAlertIssue, job: 
         store.project.repository + ':' + owner.branch,
         ...adoptions.map((a) => a.id),
         ...ownerAttempts
-    ]);
+    ], { populatedOnly: true });
     const effects = [...new Map([...original, ...related].map((e) => [e.id, e])).values()];
     const close = activeEffectId(store, 'harness:' + record.id + ':close'),
         note = activeEffectId(store, 'harness:' + record.id + ':close-comment');

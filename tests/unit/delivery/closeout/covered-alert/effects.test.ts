@@ -19,6 +19,8 @@ test('an uncertain write scoped by issue target prevents either close Effect', a
         createdAt: '2026-11-01T00:00:00Z',
         dispatchedAt: '2026-11-01T00:00:00Z'
     };
+    f.store.putEffect({ ...effect, id: 'unrelated-blank', target: 'another issue', payload: { value: '' } });
+    expect(() => coveredEffects(f.store, f.record, f.job, f.owner)).not.toThrow();
     f.store.putEffect(effect);
     expect(() => coveredEffects(f.store, f.record, f.job, f.owner)).toThrow(/foreign-attempt/);
     f.assess();
