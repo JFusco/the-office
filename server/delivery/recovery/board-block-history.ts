@@ -73,10 +73,18 @@ export function assertBoardAdmissionClaim(store: Store, job: TicketJob, request:
 export function assertBoardContinuation(store: Store, job: TicketJob) {
     const request = completedBoardContinuation(store, job);
     if (!request) return;
-    const proof = job.baseBoardPreflight, saved = proof?.blockedContinuation, link = request.boardBlockAdmission;
-    if (proof?.acceptedHead)
+    if (job.baseBoardPreflight?.acceptedHead)
         throw new Error('The pending board continuation still has its original head and no accepted update-base result');
-    if (request.boardBlockRefusal || request.boardBlockWriterClaim || !proof || !saved ||
+    if (request.boardBlockRefusal || request.boardBlockWriterClaim)
+        throw new Error('The consumed board recovery needs its original unspent pre-writer proof');
+    assertBoardAdmissionBinding(store, job, request);
+    return request;
+}
+
+/** A spent return still needs the original admission binding to release the local card. */
+export function assertBoardAdmissionBinding(store: Store, job: TicketJob, request: HarnessRequest) {
+    const proof = job.baseBoardPreflight, saved = proof?.blockedContinuation, link = request.boardBlockAdmission;
+    if (!proof || !saved ||
         saved.request !== request.id || saved.id !== request.boardPreflightId || saved.episode !== job.stoppedCard?.id)
         throw new Error('The consumed board recovery needs its original unspent pre-writer proof');
     const bound = store.state.coordination?.requests?.filter(r => r.id === request.id || r.boardPreflightId === request.boardPreflightId);
@@ -88,7 +96,6 @@ export function assertBoardContinuation(store: Store, job: TicketJob) {
     if (!decision || !isDeepStrictEqual(link.stop, decision.stop) || link.detail !== decision.detail)
         throw new Error('The copied ownership decision disagrees with its bound stopped-card record');
     assertBoardAdmissionClaim(store, job, request, link.claim, decision.stop.at);
-    return request;
 }
 
 /** This identity survives ineligible polls and a refused continuation. */

@@ -1,5 +1,5 @@
 import { restoreBlockedDecision } from '../recovery/board-block-disposition';
-import { assertBoardContinuation, blockedBoardEpisodeId, completedBoardContinuation } from '../recovery/board-block-history';
+import { assertBoardAdmissionBinding, assertBoardContinuation, blockedBoardEpisodeId, completedBoardContinuation } from '../recovery/board-block-history';
 import { stopReason } from '../pipeline/stop-reason';
 import { blockedOwnerRefusal, proveBlockedBoard } from '../recovery/board-block-proof';
 import type { BoardPreflightOwnership } from '../recovery/board-preflight-provider';
@@ -39,10 +39,11 @@ export async function reconcileStoppedCard(delivery: GitHubDelivery, job: Ticket
         // A spent episode can only read its previously dispatched return.
         await moveStoppedCard(store, execute, job, card, true, guard, () => false);
         guard();
-        if (refusal) {
-            const occupied = blockedOwnerRefusal(store, job, currentOwner?.());
-            if (occupied) throw new Error(occupied);
-        }
+        if (!admitted || completedBoardContinuation(store, job) !== admitted)
+            throw new Error('The spent return needs its original completed admission');
+        assertBoardAdmissionBinding(store, job, admitted);
+        const occupied = blockedOwnerRefusal(store, job, currentOwner?.());
+        if (occupied) throw new Error(occupied);
         card.phase = 'released';
         store.save();
         return;
@@ -83,8 +84,7 @@ export async function reconcileStoppedCard(delivery: GitHubDelivery, job: Ticket
             await proveBlockedBoard(delivery, job, 'returned', ownership, guard);
         }
         guard();
-        if (admitted && !required) assertBoardContinuation(store, job);
-        if (required) {
+        if (admitted || required) {
             const refusal = claimReturn();
             if (refusal) throw new Error(refusal);
         }

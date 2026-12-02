@@ -1210,8 +1210,9 @@ episode and refusal from the completed request and honors any repair wait.
 If the return cannot restore the original stop from its evidence,
 the request records its refusal on the job while it still owns the handoff.
 A spent return can read back its existing Effect while another owner is present.
-The local card stays pending until ownership clears. The original refusal stays
-with Morgan. A fresh return waits for the first complete session inventory after startup.
+Releasing the local card after read-back requires clear ownership and the recorded
+claim ID bound to the original admission. The original refusal stays with Morgan.
+A fresh return waits for the first complete session inventory after startup.
 If the service stops during a dispatched return, Morgan retains the
 decision while the existing Effect is read back. The episode stays spent.
 Once the writer is admitted, its original claim, result checks, review and

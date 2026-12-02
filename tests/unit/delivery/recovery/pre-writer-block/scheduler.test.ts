@@ -262,6 +262,45 @@ test('ownership appearing after the return Effect verifies spends the episode be
     expect(x.job().stoppedCard?.phase).toBe('released');
 });
 
+test.each(['missing ID', 'other claim', 'changed binding', 'competing owner', 'original claim'] as const)(
+    'a spent return with a lost reply is read back after restart with %s', async situation => {
+        const f = await originalOwnershipStop(), { x } = f, old = structuredClone(x.job());
+        const admission = await f.resume(), binding = admission.boardBlockAdmission!;
+        const id = 'harness:' + old.id + ':stopped-card:' + old.stoppedCard!.id + ':return';
+        const writes = x.f.state.mutations.length;
+        f.loseReturn();
+        await f.returnCard();
+        const dispatched = x.store.getEffect(id)!;
+        expect(dispatched.status).toBe('uncertain');
+        expect(dispatched.dispatchedAt).toBeTruthy();
+        const refusal = admission.boardBlockRefusal;
+        expect(refusal).toBeTruthy();
+        if (situation === 'missing ID') delete binding.claim;
+        if (situation === 'other claim') binding.claim = x.job().baseBoardPreflight!.blockedContinuation!.claim;
+        if (situation === 'changed binding') binding.dispatchAt = old.stop!.at;
+        x.store.save();
+        x.reopen();
+        x.store.recover();
+        if (situation === 'competing owner') x.owner('owned');
+        vi.setSystemTime(new Date(Date.parse(f.cardRequest().stop!.at) + 61_000));
+        scheduleStoppedCards(x.store);
+        expect(f.cardRequest().status).toBe('queued');
+        await pump(f);
+        x.reopen();
+        const authorized = situation === 'original claim';
+        expect(f.cardRequest().status).toBe(authorized ? 'completed' : 'blocked');
+        expect(x.job().stoppedCard?.phase).toBe(authorized ? 'released' : 'commented');
+        expect(x.job().status).toBe('blocked');
+        expect(x.job().stop).toEqual(old.stop);
+        expect(x.job().detail).toBe(old.detail);
+        expect(x.store.state.coordination!.requests!.find(r => r.id === admission.id)?.boardBlockRefusal).toBe(refusal);
+        expect(currentOutbox(x.store).find(i => i.id === 'ticket-job:' + old.id)).toMatchObject({ status: 'open', role: 'pm' });
+        expect(x.store.getEffect(id)).toMatchObject({ status: 'verified', dispatchedAt: dispatched.dispatchedAt,
+            receipt: { item: x.issue.id, option: 'progress' } });
+        expect(x.f.state.mutations).toHaveLength(writes + 1);
+        expect(x.work).not.toHaveBeenCalled();
+    });
+
 test.each([
     { hasId: true, previousClaim: false }, { hasId: true, previousClaim: true },
     { hasId: false, previousClaim: false }, { hasId: false, previousClaim: true },
