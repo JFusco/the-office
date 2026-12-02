@@ -1,3 +1,4 @@
+import { WikiInventoryClaimDisplaced } from '../closeout/wiki-inventory-claim';
 import { resumedBoardPreflight } from '../recovery/board-preflight-resume';
 import { assertTechnicalReviewRecheckSafe } from './technical-review/recheck-safety';
 import { currentAssignment as currentReviewAssignment } from '../../workers/assignment-context';
@@ -374,7 +375,7 @@ export class GitHubDelivery {
             retireRefusedQA(job);
         }
         catch (error) {
-            if (writerDisplaced()) {
+            if (error instanceof WikiInventoryClaimDisplaced || writerDisplaced()) {
                 preserveDisposition = true;
                 return;
             }

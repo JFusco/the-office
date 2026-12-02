@@ -347,6 +347,12 @@ while its redo is open is one stop. The closer is named only when GitHub's close
 the bot, and the tracking issue and cards are left for reconciliation. A numbered wiki PR whose
 successful run left its head unchanged is closed as superseded only on a containment proof
 (`server/delivery/closeout/superseded-wiki-pr.ts`). Nothing else merges or closes on this path.
+When the numbered PR’s file inventory is stable at a different base from the target tip,
+the claimed check records both commits against the original job, adoption, head and
+verified workflow attempt. The job watches for matching commits. A fresh observation
+under current merge authority admits one full containment check. Restart recovery
+may restore this wait for its exact interrupted read-only claim after verifying the
+original ownership and Effect ledger.
 
 Rolling back to a release without this path needs active recoveries finished first, or the affected
 work held or paused until a compatible reader reconciles it. The adoption's redo records, their

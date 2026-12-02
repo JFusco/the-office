@@ -1,3 +1,4 @@
+import { observeInventoryWait } from '../repairs/bot-redo/observe-inventory-wait';
 import { observeHumanMoves } from '../stopped-card/observe-human-move';
 import { observeAutomationMerge } from '../readiness/automation-merge';
 import { checksReadAgain, resumeReviewedMerge } from '../readiness/github-check-selection';
@@ -29,8 +30,11 @@ export async function observe(this: GitHubDelivery, dependencyStores?: () => Dep
     await restartStoppedWriters(this);
     await refreshStoppedConflicts(this);
     for (const job of this.jobs.filter(j => j.status === 'watching' || j.stage === 'merge' && ['blocked', 'interrupted'].includes(j.status))) {
+        let waiting = observeInventoryWait(this, job);
         try {
             const p = await this.verifyPR(job);
+            if (waiting && await waiting(p)) continue;
+            waiting = undefined;
             if (p.merged_at) {
                 job.status = 'watching';
                 job.mergeCommit = p.merge_commit_sha;
@@ -141,6 +145,7 @@ export async function observe(this: GitHubDelivery, dependencyStores?: () => Dep
             }
         }
         catch (error) {
+            if (waiting) continue;
             if (checksReadAgain(error)) {
                 job.status = 'watching';
                 job.detail = `Waiting for current GitHub check coverage: ${error.message}`;

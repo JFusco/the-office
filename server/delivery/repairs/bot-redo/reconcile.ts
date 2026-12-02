@@ -20,7 +20,7 @@ const wiki = (redo: BotRedo) => redo.route === 'wiki-sync.yml' || redo.route ===
 const short = (sha: string) => sha.slice(0, 7);
 
 /** An executor still running this PR's delivery finishes before observation reads its request back. */
-function executorActive(delivery: GitHubDelivery, pr: number, exceptClaimId?: string): boolean {
+export function executorActive(delivery: GitHubDelivery, pr: number, exceptClaimId?: string): boolean {
     const ids = new Set(delivery.jobs.filter(j => j.pr === pr).map(j => j.id));
     for (const row of redoEffects(delivery.store, pr)) if (row.work.kind === 'delivery') ids.add(row.work.id);
     return delivery.store.activeClaims().some(c => c.id !== exceptClaimId && c.work.kind === 'delivery' && ids.has(c.work.id)) ||
@@ -66,13 +66,14 @@ async function closedWithRedo(delivery: GitHubDelivery, job: TicketJob, pr: any,
     return true;
 }
 
-function requeue(delivery: GitHubDelivery, job: TicketJob, redo: BotRedo, detail: string): void {
+export function requeue(delivery: GitHubDelivery, job: TicketJob, redo: BotRedo, detail: string): boolean {
     const { store } = delivery, approval = job.mergeAuthorization;
     if (job.stage !== 'merge' || !['blocked', 'interrupted', 'watching'].includes(job.status) ||
         job.mergeApprovalRequired || approval && approval.head !== redo.sha ||
         !store.state.coordination?.merges?.enabled && approval?.head !== redo.sha ||
-        !assessDeliveryEligibility(store, job).eligible) return;
+        !assessDeliveryEligibility(store, job).eligible) return false;
     job.stage = 'merge'; job.status = 'queued'; job.detail = detail; delete job.stop;
+    return true;
 }
 
 /** The PR is still at the conflicted head: report on the request and on the bot's progress, by each bot's clock. */
@@ -106,6 +107,12 @@ async function awaitOutcome(delivery: GitHubDelivery, job: TicketJob, pr: any, r
     }
     const run = await dispatchedRun(delivery, effect.payload, effect.receipt, effect.dispatchedAt);
     if (!run) { reportStop(store, job, redo, `The wiki run for PR #${job.pr} no longer reads back as the dispatched run; its request receipt is kept.`); return true; }
+    const numbered = redo.route === 'wiki-sync.yml' && job.branch.startsWith('bot/wiki-sync/');
+    if (numbered && (effect.work.id !== job.id || !matchesRedo(store, record, redo, effect) || redo.sameHead?.inventoryWait)) return true;
+    if (numbered && run.status === 'completed' && run.conclusion === 'success' && !run.attempt) {
+        waitOnBot(job, `Wiki PR #${job.pr} waits for the workflow run attempt to be confirmed.`);
+        return true;
+    }
     redo.run = { ...run, attempt: run.attempt ?? redo.run?.attempt };
     if (run.status !== 'completed') {
         if (now - sentAt > OVERDUE.wiki) reportStop(store, job, redo, `Wiki run ${run.url} for PR #${job.pr} has not finished within 6 hours; still observing.`);
@@ -113,7 +120,6 @@ async function awaitOutcome(delivery: GitHubDelivery, job: TicketJob, pr: any, r
         return true;
     }
     if (run.conclusion !== 'success') { reportStop(store, job, redo, `Wiki run ${run.url} for PR #${job.pr} ended ${run.conclusion || 'without a conclusion'}; the head stays ${short(redo.sha)} and no second run is requested.`); return true; }
-    const numbered = job.branch.startsWith('bot/wiki-sync/');
     redo.sameHead ??= { kind: numbered ? 'numbered' : 'maintenance', at: run.completedAt || store.clock.now().toISOString() };
     if (redo.sameHead.kind === 'maintenance') {
         if (now - Date.parse(redo.sameHead.at) > OVERDUE.weekly) reportStop(store, job, redo, `Wiki maintenance PR #${job.pr} is still at ${short(redo.sha)} eight days after run ${run.url}; the weekly refresh has not replaced it.`);

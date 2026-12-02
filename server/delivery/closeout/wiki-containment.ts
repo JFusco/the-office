@@ -11,7 +11,7 @@ const STATUSES = new Set(['added', 'modified', 'changed', 'removed', 'renamed'])
 const CEILING = 3000;
 
 type Entry = { type: string; mode: string; sha: string };
-export type Containment = { proof: WikiContainmentProof } | { refusal: string; retry?: true };
+export type Containment = { proof: WikiContainmentProof } | { refusal: string; retry?: true; mismatch?: { base: string; target: string } };
 const usablePath = (path: unknown): path is string => typeof path === 'string' && !path.includes('\0') &&
     !path.split('/').some(part => ['', '.', '..'].includes(part));
 
@@ -50,7 +50,7 @@ export async function proveContainment(store: Store, execute: Execute, pr: numbe
     if (after.base.sha !== base) return { refusal: 'the PR base commit changed during its file inventory', retry: true };
     const tip = target ?? await targetTip(store, execute);
     // An open PR's inventory follows its base, so it must be the target it is compared with. A closed PR's inventory is frozen.
-    if (after.state === 'open' && tip !== base) return { refusal: 'the PR file inventory base differs from the selected target tip', retry: true };
+    if (after.state === 'open' && tip !== base) return { refusal: 'the PR file inventory base differs from the selected target tip', retry: true, mismatch: { base, target: tip } };
     if (!files.length || files.length !== after.changed_files || files.length >= CEILING) return { refusal: `its file inventory is incomplete (${files.length} listed, ${after.changed_files} changed)` };
     if (files.some((f: any) => !usablePath(f?.filename) || !STATUSES.has(f.status) ||
         (f.status === 'renamed' ? !usablePath(f.previous_filename) || f.previous_filename === f.filename : f.previous_filename != null)) ||
