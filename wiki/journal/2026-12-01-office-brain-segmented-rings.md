@@ -1,6 +1,7 @@
 ---
 topics: [office-ui-and-telemetry]
-issue: 'https://github.com/JFusco/the-office/issues/1011'
+issue: 'https://github.com/jfusco/the-office/issues/1011'
+issues: ['https://github.com/jfusco/the-office/issues/1011']
 ---
 
 # Office Brain segmented rings
