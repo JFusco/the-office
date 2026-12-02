@@ -2,6 +2,8 @@
 date: 2026-12-02
 topics: [delivery-and-recovery]
 plans: [2026-12-02-recover-the-original-pre-writer-ownership-stop-fe1704a509.md]
+issue: 'https://github.com/jfusco/the-office/issues/1062'
+issues: ['https://github.com/jfusco/the-office/issues/1062']
 ---
 
 # Restore the original decision after an Office-owned Block
