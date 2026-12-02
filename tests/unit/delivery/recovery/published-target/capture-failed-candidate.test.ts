@@ -65,7 +65,7 @@ test('an unbound assignment can leave a private merge but no independent failed-
     expect(await f.call()).toMatchObject({observation: null, assessment: { evidence: 'unverified', reasons: expect.arrayContaining([expect.stringMatching(/Missing original.*bound writer/)]) }});
 });
 
-test.each(['missing-check', 'invalid-result', 'unterminated'] as const)(
+test.each(['missing-check', 'invalid-result', 'unterminated', 'generic-error', 'timeout', 'surviving-subprocesses'] as const)(
     'a completed or inconclusive native invocation cannot attest a failed private candidate (%s)', async nativeOutcome => {
         const f = await advanceFixture({nativeOutcome});
         const root = join(f.store.dataRoot, 'sessions', f.input.worker);

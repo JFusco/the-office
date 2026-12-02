@@ -291,8 +291,8 @@ READ-ONLY EXECUTION: Keep filesystem writes prohibited. Native TWG reads may req
                     }
                     catch { if (claude && line.trim()) stream.rejectQuotaStream(); }
                 } }).catch(error => {
-                if (failureTurn && !controller.signal.aborted && !(error instanceof CommandFailure && error.interrupted))
-                    nativeFailure = failureTurn.rejected(session);
+                if (failureTurn && !controller.signal.aborted && error instanceof CommandFailure && error.dispatched && !error.interrupted && !error.code)
+                    nativeFailure = failureTurn.rejected(session, error.nativeExitCode);
                 const recovered = !claude && !binding && !opts.readOnly && !(TIMED_OUT_WRITER.test(String(error)) && actionsInFlight > 0) ? completedOutputWithProof(dir, error, schema) : undefined;
                 if (recovered === undefined)
                     throw error;

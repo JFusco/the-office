@@ -192,7 +192,8 @@ export async function spawnCommand(program: string, args: string[], options: Com
             while (alive() && !failure && performance.now() < grace)
                 await new Promise(done => setTimeout(done, 25));
             let stragglersTerminated = false;
-            if (alive()) {
+            const survivors = alive();
+            if (survivors) {
                 if (!failure && options.readOnly)
                     terminate(); // Readers may clean up helpers without changing their exit disposition.
                 else if (!failure && code === 0 && options.terminateStragglers) {
@@ -214,6 +215,8 @@ export async function spawnCommand(program: string, args: string[], options: Com
             if (stragglersTerminated && !failure && child.pid)
                 try { options.onStragglersTerminated?.(child.pid); } catch { }
             const finalFailure = failure || (code === 0 ? undefined : exitFailure(program, workerFailure(program, code, out, err), !!options.readOnly));
+            if (!failure && !survivors && signal === null && code !== null && code > 0 && finalFailure instanceof CommandFailure)
+                finalFailure.nativeExitCode = code;
             try {
                 const diagnostic = await lifecycle?.finish(finalFailure instanceof CommandFailure ? finalFailure.category : finalFailure ? 'other' : undefined);
                 if (diagnostic) options.onLifecycle?.(diagnostic);

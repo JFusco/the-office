@@ -1,3 +1,4 @@
+import { CommandFailure } from '../../../../../server/workers/process';
 import { freshStageResult } from '../stale-draft/test-result';
 import { tmpdir } from 'node:os';
 import { Agents } from '../../../../../server/workers/agents';
@@ -46,7 +47,7 @@ export interface InterruptedProducer {
     failure?: string;
     unbound?: boolean;
     postponeAccounting?: boolean;
-    nativeOutcome?: 'missing-check' | 'invalid-result' | 'unterminated';
+    nativeOutcome?: 'missing-check' | 'invalid-result' | 'unterminated' | 'generic-error' | 'timeout' | 'surviving-subprocesses';
     checkout?: (f: PublishedFixture) => void;
     duringRead?: (f: PublishedFixture, args: string[], count: number) => void;
 }
@@ -104,7 +105,11 @@ export async function interrupted(review = false, producer?: InterruptedProducer
             const failure = producer.failure ?? 'The original writer stopped after merging.';
             if (producer.nativeOutcome !== 'unterminated') event({type:'turn.failed', error:{message:failure}});
             rejected = true;
-            throw new Error(failure);
+            if (producer.unbound || producer.nativeOutcome === 'generic-error') throw new Error(failure);
+            const error = new CommandFailure(failure, 'uncertain-effect', true,
+                producer.nativeOutcome === 'surviving-subprocesses' ? 'surviving-subprocesses' : undefined);
+            if (producer.nativeOutcome !== 'timeout' && !error.code) error.nativeExitCode = 1;
+            throw error;
         });
         try { await f.run(execute); } finally {
             if (accounting) accounting.mockRestore();

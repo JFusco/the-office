@@ -17,7 +17,7 @@ test.each([false, true])('a long original failure seals the same evidence across
     const file = join(f.store.dataRoot, 'sessions', f.input.worker, 'error.json');
     const bytes = readFileSync(file, 'utf8');
     expect(JSON.parse(bytes)).toMatchObject({error: sanitize(raw), nativeFailure: {
-        kind: 'failed-native-turn', session: f.episode.failedCandidate?.native.session, stdoutSha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+        kind: 'failed-native-turn', nativeExitCode: 1, session: f.episode.failedCandidate?.native.session, stdoutSha256: expect.stringMatching(/^[a-f0-9]{64}$/),
     }});
     expect(f.episode.failedCandidate).toMatchObject({at: f.input.failureAt, retained: f.head, native: {worker: f.input.worker, claim: f.input.claim}});
     let store = reopenFirst ? f.reopen().store : f.store;

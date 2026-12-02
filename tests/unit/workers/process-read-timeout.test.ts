@@ -87,8 +87,12 @@ test('an opted-in zero-exit writer stops persistent helpers and returns its outp
     expect(()=>process.kill(-leader,0)).toThrow();
 },10000);
 test('straggler opt-in never converts a nonzero exit, timeout or cancellation into success', async () => {
-    await expect(command(process.execPath,['-e',helperProgram(0,1)],{terminateStragglers:true})).rejects.toThrow('surviving subprocesses');
-    await expect(command(process.execPath,['-e','setInterval(()=>{},1000)'],{terminateStragglers:true,timeout:30})).rejects.toThrow('must be reconciled');
+    const survivors = await command(process.execPath,['-e',helperProgram(0,1)],{terminateStragglers:true}).catch(error => error);
+    expect(survivors).toMatchObject({message: expect.stringContaining('surviving subprocesses'), code:'surviving-subprocesses'});
+    expect(survivors.nativeExitCode).toBeUndefined();
+    const timeout = await command(process.execPath,['-e','setInterval(()=>{},1000)'],{terminateStragglers:true,timeout:30}).catch(error => error);
+    expect(timeout).toMatchObject({message: expect.stringContaining('must be reconciled')});
+    expect(timeout.nativeExitCode).toBeUndefined();
     const controller=new AbortController();let leader=0,settled=false;let ready!:()=>void;
     const observed=new Promise<void>(resolve=>{ready=resolve;});
     const child="process.on('SIGTERM',()=>{});console.log('ready');setInterval(()=>{},1000)";

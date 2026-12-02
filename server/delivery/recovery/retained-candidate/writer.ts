@@ -53,6 +53,7 @@ export function inspectClaimWriter(store: Store, job: TicketJob, stage: 'impleme
         throw new Error('The original failed writer, assignment, or completion evidence needs its own read-back.');
     const turn = error.nativeFailure;
     const native = turn?.kind === 'failed-native-turn' && turn.session === work.sessionId &&
+        Number.isSafeInteger(turn.nativeExitCode) && turn.nativeExitCode > 0 && turn.nativeExitCode <= 255 &&
         typeof turn.stdoutSha256 === 'string' && /^[a-f0-9]{64}$/.test(turn.stdoutSha256) &&
         stage === 'update-base' && binding.episode && permittedWriterRoute(binding.route) &&
         binding.route.stage === 'update-base' && binding.route.pr === undefined && binding.route.acceptedHead === undefined &&

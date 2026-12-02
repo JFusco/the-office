@@ -14,9 +14,9 @@ test('only a complete stream with one failed bound turn and no result can attest
         run.output('stderr', 'process diagnostics');
         run.output('stdout', raw.slice(0, 17));
         run.output('stdout', raw.slice(17));
-        return run.rejected(session);
+        return run.rejected(session, 1);
     };
-    expect(collect(valid)).toEqual({ kind: 'failed-native-turn', session, stdoutSha256: createHash('sha256').update(valid).digest('hex') });
+    expect(collect(valid)).toEqual({ kind: 'failed-native-turn', session, nativeExitCode: 1, stdoutSha256: createHash('sha256').update(valid).digest('hex') });
     for (const raw of [
         jsonl(thread, start), valid.trimEnd(), valid + '{', valid + jsonl(failed),
         jsonl(thread, start, thread, failed), jsonl({...thread, thread_id:randomUUID()}, start, failed),
@@ -28,4 +28,22 @@ test('only a complete stream with one failed bound turn and no result can attest
         jsonl(thread, start, {type:'unknown'}, failed), jsonl(thread, start, {type:'turn.failed'}),
         jsonl(thread, start, {type:'error', message:'x'.repeat(1024 * 1024)}, failed),
     ]) expect(collect(raw)).toBeUndefined();
+});
+
+test('tool updates and completions must match the kind and ID of the started item', () => {
+    const session = randomUUID();
+    function read(updated: string, completed: string) {
+        const run = failedCodexTurn();
+        for (const event of [
+            {type:'thread.started', thread_id:session}, {type:'turn.started'},
+            {type:'item.started', item:{type:'command_execution', id:'one'}},
+            {type:'item.updated', item:{type:updated, id:'one'}},
+            {type:'item.completed', item:{type:completed, id:'one'}},
+            {type:'turn.failed', error:{message:'synthetic failure'}},
+        ]) run.output('stdout', JSON.stringify(event) + '\n');
+        return run.rejected(session, 1);
+    }
+    expect(read('command_execution', 'command_execution')).toMatchObject({session, nativeExitCode:1});
+    expect(read('web_search', 'command_execution')).toBeUndefined();
+    expect(read('command_execution', 'mcp_tool_call')).toBeUndefined();
 });
