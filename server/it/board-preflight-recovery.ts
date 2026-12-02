@@ -1,5 +1,5 @@
 import { recoveryHeld } from './held-recovery';
-import { blockedBoardId } from '../delivery/recovery/board-block-history';
+import { blockedBoardId, completedBoardContinuation } from '../delivery/recovery/board-block-history';
 import { restoreBlockedDecision } from '../delivery/recovery/board-block-disposition';
 import { boardPreflightCandidate } from '../delivery/recovery/board-preflight';
 import { enqueueRequest } from '../scheduling/requests';
@@ -9,12 +9,14 @@ import type { ITContext } from './context';
 export async function recoverBoardPreflights(context: ITContext): Promise<void> {
     const { store, offices, recover } = context;
     for (const job of store.state.coordination?.jobs || []) {
-        const episode = blockedBoardId(job), consumed = job.baseBoardPreflight?.blockedContinuation;
+        const admitted = completedBoardContinuation(store, job), consumed = job.baseBoardPreflight?.blockedContinuation;
+        const episode = admitted?.boardPreflightId ?? blockedBoardId(job);
+        const writerClaim = consumed?.writerClaim ?? admitted?.boardBlockWriterClaim;
         if (episode && recoveryHeld(context, episode)) continue;
         restoreBlockedDecision(store, job, 'A hold or competing claim prevented the next scheduled stage.', 'waiting');
-        if (episode && !consumed?.writerClaim) {
+        if (episode && !writerClaim) {
             context.current.add(episode);
-            const bound = store.state.coordination?.requests?.find(r => r.boardPreflightId === episode);
+            const bound = admitted ?? store.state.coordination?.requests?.find(r => r.boardPreflightId === episode);
             if (bound && bound.action === 'reconcile-base-update' && bound.key === job.key && bound.head === job.head &&
                 bound.lane === 'delivery' && ['queued', 'working'].includes(bound.status)) {
                 const entry = context.it.recoveries[episode] ??= { attempts: 1, status: 'retrying', nextAt: '', detail: job.detail };
@@ -26,7 +28,7 @@ export async function recoverBoardPreflights(context: ITContext): Promise<void> 
                 const entry = context.it.recoveries[episode] ??= { attempts: 1, status: 'retrying', nextAt: '', detail: job.detail };
                 entry.requestId = bound?.id ?? consumed?.request;
                 entry.attempts = Math.max(entry.attempts, 1);
-                const failure = consumed?.refusal ?? (bound && bound.status !== 'completed' ? bound.detail : undefined);
+                const failure = consumed?.refusal ?? admitted?.boardBlockRefusal ?? (bound && bound.status !== 'completed' ? bound.detail : undefined);
                 if (failure) {
                     entry.status = 'needs-human'; entry.detail = failure; entry.nextAt = '';
                     context.followUps.push({ id: episode, owner: 'Morgan', detail: failure });
@@ -38,7 +40,7 @@ export async function recoverBoardPreflights(context: ITContext): Promise<void> 
             for (const id of Object.keys(context.it.recoveries))
                 if (id.startsWith(`board-preflight:${job.id}:`)) context.current.add(id);
         const candidate = boardPreflightCandidate(store, job), owner = candidate && offices.sessions?.forProject(store, job.key);
-        if (episode && !candidate && !consumed?.writerClaim) {
+        if (episode && !candidate && !writerClaim) {
             context.followUps.push({ id: episode, owner: 'Morgan', detail: 'The original ownership stop needs complete matching claims, settled Effects and a clear delivery owner.' });
             continue;
         }

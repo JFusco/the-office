@@ -94,5 +94,15 @@ export async function originalOwnershipStop() {
         scheduleStoppedCards(x.store);
         await x.execute(cardRequest());
     }
-    return { x, priorRequest, cardRequest, resume, returnCard, onReturnDispatch: (capture: () => void) => { captureReturn = capture; }, loseReturn: () => { interruptReturn = true; } };
+    async function expectOneReturnAndWriter() {
+        const job = x.job(), id = 'harness:' + job.id + ':stopped-card:' + job.stoppedCard!.id + ':return';
+        const writes = x.f.state.mutations.length;
+        await returnCard();
+        expect(x.store.getEffect(id)).toMatchObject({ status: 'verified', receipt: { item: x.issue.id, option: 'progress' } });
+        expect(job.stoppedCard!.phase).toBe('released');
+        await x.runStage();
+        expect(x.f.state.mutations).toHaveLength(writes + 1);
+        expect(x.work).toHaveBeenCalledTimes(1);
+    }
+    return { x, priorRequest, cardRequest, resume, returnCard, expectOneReturnAndWriter, onReturnDispatch: (capture: () => void) => { captureReturn = capture; }, loseReturn: () => { interruptReturn = true; } };
 }

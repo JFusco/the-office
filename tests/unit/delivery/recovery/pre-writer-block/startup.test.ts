@@ -12,6 +12,25 @@ import { originalOwnershipStop } from '../../support/original-ownership-stop';
 
 afterEach(() => { vi.useRealTimers(); cleanupFakes(); });
 
+test('restart between admission and claim retirement preserves the queued handoff', async () => {
+    const { x, expectOneReturnAndWriter } = await originalOwnershipStop();
+    await x.observe();
+    const request = x.request();
+    const claim = x.store.claimWork({ kind: 'reconciliation', projectId: x.store.project.id, id: request.id },
+        'schedule', request.action)!;
+    await withAssignment(claim, 'delivery', () => executeRequest(x.store, x.engine, x.coordinator, request));
+    x.reopen();
+    expect(x.request()).toMatchObject({ id: request.id, status: 'completed' });
+    expect(x.job().status).toBe('queued');
+    expect(x.store.activeClaims()).toContainEqual(claim);
+    x.store.recover();
+    x.reopen();
+    expect(x.store.db.prepare('SELECT status FROM work_claims WHERE id=?').get(claim.id)?.status).toBe('interrupted');
+    expect(x.request()).toMatchObject({ id: request.id, status: 'completed' });
+    expect(x.job().status).toBe('queued');
+    await expectOneReturnAndWriter();
+});
+
 test.each([false, true])('service process exits after the delivery starts working, worker recorded=%s', async started => {
     const { x, resume, returnCard } = await originalOwnershipStop(), old = structuredClone(x.job());
     expect((await resume()).status).toBe('completed');

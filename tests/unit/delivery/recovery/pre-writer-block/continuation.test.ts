@@ -63,6 +63,20 @@ test('one admitted original job survives restart, returns its issue once and che
     expect(currentOutbox(x.store).find(item => item.id === outboxId)).toMatchObject({ status: 'resolved' });
 });
 
+test('an accepted head without a result on the pending job restores the original stop', async () => {
+    const { x, resume, returnCard } = await originalOwnershipStop(), original = structuredClone(x.job());
+    expect((await resume()).status).toBe('completed');
+    await returnCard();
+    expect(x.job().stoppedCard!.phase).toBe('released');
+    x.job().baseBoardPreflight!.acceptedHead = '6'.repeat(40);
+    x.owner('owned');
+    await x.runStage();
+    x.reopen();
+    expect(x.job()).toMatchObject({ status: 'blocked', head: original.head, stop: original.stop, detail: original.detail, steps: original.steps });
+    expect(currentOutbox(x.store).find(i => i.id === 'ticket-job:' + original.id)).toMatchObject({ status: 'open' });
+    expect(x.work).not.toHaveBeenCalled();
+});
+
 test('a lost writer result cannot fund a second admission from the same episode', async () => {
     const { x, resume, returnCard } = await originalOwnershipStop();
     expect((await resume()).status).toBe('completed');

@@ -19,8 +19,8 @@ export function blockedBoardEpisodeId(job: TicketJob) {
 
 /** Locate the consumed request even if the job lost its preflight. This read can only withhold work. */
 export function completedBoardContinuation(store: Store, job: TicketJob) {
-    const card = job.stoppedCard, proof = job.baseBoardPreflight;
-    if (job.stage !== 'update-base' || proof?.acceptedHead || !card?.id || card.stage !== 'update-base') return;
+    const card = job.stoppedCard;
+    if (job.stage !== 'update-base' || !card?.id || card.stage !== 'update-base') return;
     const requests = store.state.coordination?.requests || [];
     const matches = requests.filter(r => r.action === 'reconcile-base-update' && r.status === 'completed' &&
         r.key === job.key && r.head === job.head);
@@ -54,6 +54,8 @@ export function historicalBlockDecision(job: TicketJob) {
 export function assertBoardContinuation(store: Store, job: TicketJob) {
     const request = completedBoardContinuation(store, job);
     const saved = job.baseBoardPreflight?.blockedContinuation;
+    if (request && job.baseBoardPreflight?.acceptedHead)
+        throw new Error('The pending board continuation still has its original head and no accepted update-base result');
     if (request && (request.boardBlockRefusal || request.boardBlockWriterClaim || !saved ||
         saved.request !== request.id || saved.id !== request.boardPreflightId || saved.episode !== job.stoppedCard?.id))
         throw new Error('The consumed board recovery needs its original unspent pre-writer proof');
@@ -106,10 +108,8 @@ export function blockedBoardHistory(store: Store, job: TicketJob, phase: BlockRe
         throw new Error('The completed original board-preflight request binding changed');
     if (saved) {
         const bound = store.state.coordination?.requests?.filter(r => r.id === saved.request || r.boardPreflightId === saved.id);
-        const admitted = bound?.[0];
-        if (bound?.length !== 1 || !admitted || admitted.boardBlockRefusal || admitted.boardBlockWriterClaim || admitted.id !== saved.request || admitted.boardPreflightId !== saved.id ||
-            admitted.key !== job.key || admitted.head !== proof.head || admitted.lane !== 'delivery' ||
-            admitted.action !== 'reconcile-base-update' || admitted.status !== 'completed')
+        const admitted = assertBoardContinuation(store, job);
+        if (!admitted || bound?.length !== 1 || bound[0] !== admitted || admitted.lane !== 'delivery')
             throw new Error('The consumed continuation no longer has its completed bound request');
     }
     const requestClaim = completedRequestClaim(store, original.id);
@@ -129,7 +129,7 @@ export function blockedBoardHistory(store: Store, job: TicketJob, phase: BlockRe
     if (!boardPreflightHistory(store, job, moves, originalStop).length) throw new Error('Original accepted base-update history is missing');
     const effects = blockEffects(store, job, phase);
     if (!(Date.parse(claim.endedAt) <= Date.parse(effects.block.at) &&
-          Date.parse(requestClaim.endedAt) <= Date.parse(effects.sibling.at) && Date.parse(effects.sibling.verifiedAt) <= stopTime))
+          Date.parse(claim.claimedAt) <= Date.parse(effects.sibling.at) && Date.parse(effects.sibling.verifiedAt) <= stopTime))
         throw new Error('Stopped board Effect chronology changed');
     const { blockedContinuation, ...originalProof } = proof;
     const history = digest([originalProof, original, requestClaim, claim, job.steps, job.repairCycle, job.writerRestarts,

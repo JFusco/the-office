@@ -3,7 +3,7 @@ import type { TicketJob } from '../../../src/shared';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
 import { holdReason } from '../../office/project-holds';
 import { currentAssignment } from '../../workers/assignment-context';
-import { assessDeliveryEligibility } from '../harness/delivery-authority';
+import { assessDeliveryEligibility, resolveDeliveryWork } from '../harness/delivery-authority';
 import { hasUncertainEffects } from '../pipeline/github-delivery';
 import { resolveLane } from '../board/move-lane';
 import { verifyRepairCandidate } from '../repairs/delivery-repairs';
@@ -18,7 +18,8 @@ export function assertBlockedBoardWork(store: Store, job: TicketJob) {
     const work = currentAssignment()?.claim.work;
     const requests = store.state.coordination?.requests || [];
     const own = requests.find(r => work?.kind === 'reconciliation' && r.id === work.id);
-    const others = requests.some(r => r !== own && r.key === job.key && ['queued','working'].includes(r.status));
+    const others = requests.some(r => r !== own && r.key === job.key && ['queued','working'].includes(r.status) &&
+        resolveDeliveryWork(store, { projectId: store.project.id, kind: 'reconciliation', id: r.id }).kind !== 'unrelated');
     if (others || store.state.coordination?.jobs?.filter(j => j.status !== 'cancelled' &&
         (j.key === job.key || j.pr === job.pr)).length !== 1 || !assessDeliveryEligibility(store, job, { request: own }).eligible ||
         !store.state.coordination?.enabled || store.state.paused || store.state.draining || holdReason(store.project, job.key) ||

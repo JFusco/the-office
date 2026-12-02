@@ -1146,7 +1146,8 @@ reason. Read-back spends no source-repair attempt.
 If that recovered update stops on an ownership conflict before its writer starts,
 Morgan can admit one continuation of the original job. The completed board
 request and its scheduler claim must precede the delivery claim containing the
-ownership refusal. The stopped issue must match the Office's dispatched and
+ownership refusal. That delivery claim must also cover the sibling move from
+dispatch through verification. The stopped issue must match the Office's dispatched and
 verified Block Effect. The PR card must independently match the sibling move
 from the original request, including its mutation reply and full Status revision.
 
@@ -1165,8 +1166,12 @@ A refusal before writer admission restores the original stop and its
 preserve that decision if a restart, hold or competing claim interrupts the
 handoff. The ordinary unfenced pump checks for competition before selecting the
 next claim. Startup checks the queued job before retiring competing claims.
-A completed continuation request requires the matching saved episode for a
-fresh return. If the return cannot restore the original stop from its evidence,
+It retires the completed admission's own claim normally.
+Unrelated accounting work can overlap the handoff. The completed request and
+the job must identify the same stopped-card episode at both the fresh return
+and writer admission. If the job loses its proof, Morgan's poll reads the
+episode and refusal from the completed request and honors any repair wait.
+If the return cannot restore the original stop from its evidence,
 the request records its refusal on the job while it still owns the handoff.
 A fresh return waits for the first complete session inventory after startup.
 If the service stops during a dispatched return, Morgan retains the

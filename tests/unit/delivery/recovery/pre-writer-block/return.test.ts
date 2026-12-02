@@ -3,6 +3,7 @@ import { currentOutbox } from '../../../../../server/conversations/current-outbo
 import { scheduleStoppedCards } from '../../../../../server/delivery/stopped-card/schedule';
 import { cleanupFakes } from '../../support/fake-github';
 import { originalOwnershipStop } from '../../support/original-ownership-stop';
+import type { RepairWait } from '../../../../../src/shared';
 
 afterEach(() => { vi.useRealTimers(); cleanupFakes(); });
 
@@ -188,22 +189,70 @@ test('a return that lost its claim preserves the new owner’s queued decision',
     expect(x.work).not.toHaveBeenCalled();
 });
 
-test.each(['before return', 'before writer'] as const)('losing the complete preflight %s leaves the original ticket with Morgan', async phase => {
+test.each([
+    ['preflight', 'before return'], ['preflight', 'before writer'], ['blocked continuation', 'before return'],
+] as const)('losing the %s %s reports the persisted refusal to Morgan', async (missing, phase) => {
     const { x, resume, returnCard } = await originalOwnershipStop(), original = structuredClone(x.job());
     const request = await resume();
     expect(request.status).toBe('completed');
     if (phase === 'before writer') await returnCard();
     const writes = x.f.state.mutations.length;
-    delete x.job().baseBoardPreflight;
+    if (missing === 'preflight') delete x.job().baseBoardPreflight;
+    else delete x.job().baseBoardPreflight!.blockedContinuation;
+    x.owner('owned');
     x.store.save();
     x.reopen();
     if (phase === 'before return') await returnCard();
     else await x.runStage();
     x.reopen();
-    await x.observe();
+    const episode = request.boardPreflightId!;
+    const saved = x.store.state.coordination!.requests!.find(r => r.id === request.id)!;
+    expect(saved.boardBlockRefusal).toContain('original unspent pre-writer proof');
+    const before = structuredClone(x.store.state.it!.recoveries[episode]);
+    const wait = { issue: { repository: 'example/fixture', number: 99 } } as RepairWait;
+    const held = await x.observe(work => work.id === original.id ? wait : null);
+    expect(held.current.has(episode)).toBe(true);
+    expect(held.it.recoveries[episode]).toEqual(before);
+    expect(held.followUps).toContainEqual(expect.objectContaining({ id: episode, routine: true }));
+    const poll = await x.observe();
+    expect(poll.current.has(episode)).toBe(true);
+    expect(poll.it.recoveries[episode]).toMatchObject({ status: 'needs-human', attempts: 1, requestId: request.id, detail: saved.boardBlockRefusal });
+    expect(poll.followUps).toContainEqual({ id: episode, owner: 'Morgan', detail: saved.boardBlockRefusal });
     expect(x.job()).toMatchObject({ id: original.id, status: 'blocked', stop: original.stop, detail: original.detail });
     expect(currentOutbox(x.store).find(i => i.id === 'ticket-job:' + original.id)).toMatchObject({ status: 'open', role: 'pm' });
     expect(x.store.state.coordination!.requests!.filter(r => r.boardPreflightId === request.boardPreflightId)).toHaveLength(1);
     expect(x.f.state.mutations).toHaveLength(writes);
     expect(x.work).not.toHaveBeenCalled();
+});
+
+test.each(['before return', 'before writer'] as const)('a contradictory admission episode %s restores the original decision', async phase => {
+    const { x, resume, returnCard } = await originalOwnershipStop(), original = structuredClone(x.job());
+    const request = await resume();
+    expect(request.status).toBe('completed');
+    if (phase === 'before writer') {
+        await returnCard();
+        expect(x.job().stoppedCard!.phase).toBe('released');
+    }
+    const writes = x.f.state.mutations.length;
+    request.boardBlockAdmission!.episode = 'different-card';
+    if (phase === 'before return') await returnCard();
+    else await x.runStage();
+    x.reopen();
+    expect(x.job()).toMatchObject({ status: 'blocked', detail: original.detail, stop: original.stop });
+    expect(currentOutbox(x.store).find(i => i.id === 'ticket-job:' + original.id)).toMatchObject({ status: 'open' });
+    expect(x.f.state.mutations).toHaveLength(writes);
+    expect(x.work).not.toHaveBeenCalled();
+});
+
+test('a digest-only admission binds the return and writer to the original request', async () => {
+    const { x, resume, expectOneReturnAndWriter } = await originalOwnershipStop();
+    const request = await resume();
+    expect(request.status).toBe('completed');
+    delete request.boardBlockAdmission;
+    x.store.save();
+    x.reopen();
+    await expectOneReturnAndWriter();
+    const saved = x.store.state.coordination!.requests!.find(r => r.id === request.id)!;
+    expect(saved.boardBlockWriterClaim).toBeTruthy();
+    expect(saved.boardBlockWriterClaim).toBe(x.job().baseBoardPreflight!.blockedContinuation!.writerClaim);
 });

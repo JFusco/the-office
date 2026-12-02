@@ -11,7 +11,7 @@ import { assertNoBoardPreflightWriter } from './board-preflight-history';
 /** Restore only the pending, consumed episode. A dispatched writer or newer disposition has its own owner. */
 export function restoreBlockedDecision(store: Store, job: TicketJob, reason: string, mode: 'claim' | 'startup' | 'waiting') {
     const proof = job.baseBoardPreflight, saved = proof?.blockedContinuation;
-    if (job.stage !== 'update-base' || !job.stoppedCard || proof?.acceptedHead || saved?.writerClaim ||
+    if (job.stage !== 'update-base' || !job.stoppedCard || saved?.writerClaim ||
         job.status !== 'working' && job.status !== 'queued' || store.state.coordination?.jobs?.find(j => j.id === job.id) !== job) return false;
     const admitted = completedBoardContinuation(store, job), link = admitted?.boardBlockAdmission;
     const legacy = admitted && !link?.stop && !saved?.stop ? historicalBlockDecision(job) : undefined;
@@ -31,6 +31,8 @@ export function restoreBlockedDecision(store: Store, job: TicketJob, reason: str
     if (mode === 'claim' && (!assignment || !claims.some(claim => isDeepStrictEqual(claim, assignment) && owns(claim)))) return false;
     const competingAtStartup = mode === 'startup' && job.status === 'queued' && claims.some(claim => {
         const subject = resolveDeliveryWork(store, claim.work);
+        if (subject.kind === 'job' && admitted && subject.request === admitted && claim.stage === admitted.action &&
+            claim.lane === 'delivery') return false;
         if (subject.kind === 'job') return subject.job === job && !owns(claim);
         return subject.kind === 'unresolved' && claim.work.projectId === store.project.id && claim.work.kind === 'reconciliation' &&
             !!store.state.coordination?.requests?.some(r => r.id === claim.work.id && r.key === job.key);

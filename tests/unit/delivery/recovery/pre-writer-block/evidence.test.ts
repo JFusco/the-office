@@ -26,6 +26,14 @@ const changes: Record<string, (f: Case) => void> = {
     'absent request claim'({ x, priorRequest }) {
         x.store.db.prepare('DELETE FROM work_claims WHERE work_key=?').run(x.store.project.id + ':reconciliation:' + priorRequest);
     },
+    'delivery claim starts after sibling verification'(f) {
+        const { x } = f, claimedAt = new Date(Date.parse(sibling(f).verifiedAt) + 1).toISOString();
+        expect(Date.parse(claimedAt)).toBeLessThan(Date.parse(x.job().stop!.at));
+        const changed = x.store.db.prepare(`UPDATE work_claims SET body=json_set(body,'$.claimedAt',?)
+            WHERE work_key=? AND json_extract(body,'$.endedAt')=?`).run(
+            claimedAt, x.store.project.id + ':delivery:' + x.job().id, x.job().stop!.at);
+        expect(Number(changed.changes)).toBe(1);
+    },
     'two plausible retired delivery claims'({ x }) {
         const key = x.store.project.id + ':delivery:' + x.job().id;
         const row = x.store.db.prepare('SELECT body FROM work_claims WHERE work_key=? ORDER BY rowid DESC LIMIT 1').get(key)!;

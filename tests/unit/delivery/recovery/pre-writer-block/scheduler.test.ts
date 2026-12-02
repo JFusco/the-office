@@ -78,6 +78,34 @@ test.each(['known worker', 'unresolved subject'] as const)('restart preserves th
     expect(x.work).not.toHaveBeenCalled();
 });
 
+test('queued time reconciliation leaves the same-ticket return and writer eligible', async () => {
+    const { x, resume, expectOneReturnAndWriter } = await originalOwnershipStop();
+    expect((await resume()).status).toBe('completed');
+    const accounting = enqueueRequest(x.store, 'reconcile-time', x.job().key);
+    await expectOneReturnAndWriter();
+    expect(accounting).toMatchObject({ status: 'queued', lane: 'operations' });
+});
+
+test('restart interrupts same-ticket accounting and preserves the admitted delivery', async () => {
+    const { x, resume, expectOneReturnAndWriter } = await originalOwnershipStop();
+    const admission = await resume();
+    expect(admission.status).toBe('completed');
+    const accounting = enqueueRequest(x.store, 'reconcile-time', x.job().key);
+    accounting.status = 'working';
+    const claim = x.store.claimWork({ projectId: x.store.project.id, kind: 'reconciliation', id: accounting.id },
+        'accounting', accounting.action, accounting.lane)!;
+    x.store.save();
+    x.reopen();
+    x.store.recover();
+    x.reopen();
+    expect(x.store.state.coordination!.requests!.find(r => r.id === accounting.id)?.status).toBe('interrupted');
+    expect(x.store.db.prepare('SELECT status FROM work_claims WHERE id=?').get(claim.id)?.status).toBe('interrupted');
+    expect(x.job().status).toBe('queued');
+    expect(x.job().baseBoardPreflight!.blockedContinuation!.refusal).toBeUndefined();
+    expect(x.store.state.coordination!.requests!.find(r => r.id === admission.id)!.boardBlockRefusal).toBeUndefined();
+    await expectOneReturnAndWriter();
+});
+
 test('first-complete inventory waits for the bound return while ordinary stopped-card work keeps its eligibility', async () => {
     const f = await originalOwnershipStop(), { x } = f;
     const original = f.cardRequest();
