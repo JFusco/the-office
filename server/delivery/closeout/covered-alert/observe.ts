@@ -20,7 +20,7 @@ import { coveredAuthority } from './authority';
 import { coveredEffects } from './effects';
 import { coveredIssueReadback } from './issue-readback';
 import { landedFix } from './landed-fix';
-import { originalClaimIds } from './original-claims';
+import { assertOriginalClaims, originalClaimIds } from './original-claims';
 import { originalWriter } from './original-writer';
 import { coveredSubjects, coveringOwner } from './owner';
 import { fixedPrewriter, matchesFixedObservation, prewriterOwner } from './prewriter';
@@ -99,8 +99,15 @@ export async function observeCoveredAlert(context: AlertContext, record: Dependa
     };
     if (record.covered && !isDeepStrictEqual(record.covered, binding))
         throw new Error('A different covered delivery is already recorded.');
+    const assertQueuedClaims = () => {
+        if (!isDeepStrictEqual(fixedPrewriter(delivery, job, record), hint) ||
+            !isDeepStrictEqual(originalClaimIds(store, job), queuedClaims))
+            throw new Error('The queued original has new or contradictory work.');
+    };
     if (!record.covered)
         store.transaction(() => {
+            if (original) assertOriginalClaims(store, job, binding);
+            else assertQueuedClaims();
             record.covered = structuredClone(binding);
             store.emit('covered-alert-observed', job.key + ' follows PR #' + owner.pr + ' on ' + owner.key + '.', 'pm', job.key);
         });
@@ -112,9 +119,7 @@ export async function observeCoveredAlert(context: AlertContext, record: Dependa
         authority();
         if (!isDeepStrictEqual(record.covered, binding)) throw new Error('Covered binding changed.');
         if (!original) {
-            if (!isDeepStrictEqual(fixedPrewriter(delivery, job, record), hint) ||
-                !isDeepStrictEqual(originalClaimIds(store, job), queuedClaims))
-                throw new Error('The queued original has new work.');
+            assertQueuedClaims();
             return { observation: digest(hint) };
         }
         const next = originalWriter(store, job, context.roots);

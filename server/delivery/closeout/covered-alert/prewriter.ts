@@ -1,33 +1,19 @@
 import type { DependabotAlertIssue, TicketJob } from '../../../../src/shared';
 import { workKey } from '../../../../src/shared';
+import type { Store } from '../../../store/store';
+import { conflictingAlertAdmissionClaim } from '../../intake/dependabot/admission-only-claim';
 import type { GitHubDelivery } from '../../pipeline/github-delivery';
 import { unstartedDelivery } from '../../recovery/retire-unstarted-delivery';
 import { readRepo } from '../../intake/dependabot/qualify';
 import { landedFix, MergeAfterAlertFix } from './landed-fix';
 
-interface FixedObservation {
-    state: 'fixed';
-    projectId: string;
-    repository: string;
-    jobId: string;
-    issue: number;
-    trackingId: string;
-    alert: number;
-    observedAt: string;
-    fixedAt: string | null;
-}
+type FixedObservation = NonNullable<TicketJob['dependabotWriterObservation']>;
 
-/** #1059 owns the observation and admission. No worker or candidate can be adopted by this path. */
-export function fixedPrewriter(delivery: GitHubDelivery, job: TicketJob, record: DependabotAlertIssue) {
-    const { store } = delivery;
-    const original = job as TicketJob & {
-        dependabotWriterObservation?: FixedObservation;
-        dependabotWriterWait?: { fixedHandoff?: boolean };
-    };
-    const hint = original.dependabotWriterObservation;
+export function fixedHandoffObservation(store: Pick<Store, 'project' | 'clock'>, job: TicketJob, record: DependabotAlertIssue) {
+    const hint = job.dependabotWriterObservation;
     if (
         hint?.state !== 'fixed' ||
-        original.dependabotWriterWait?.fixedHandoff !== true ||
+        job.dependabotWriterWait?.fixedHandoff !== true ||
         hint.projectId !== store.project.id ||
         hint.repository !== store.project.repository ||
         hint.jobId !== job.id ||
@@ -36,13 +22,25 @@ export function fixedPrewriter(delivery: GitHubDelivery, job: TicketJob, record:
         hint.alert !== record.alert ||
         !Number.isFinite(Date.parse(hint.observedAt)) ||
         Date.parse(hint.observedAt) > store.clock.now().getTime() ||
-        (hint.fixedAt !== null && !(Date.parse(hint.observedAt) >= Date.parse(hint.fixedAt))) ||
+        (hint.fixedAt !== null && !(Date.parse(hint.observedAt) >= Date.parse(hint.fixedAt)))
+    )
+        return;
+    return hint;
+}
+
+/** #1059 owns the observation and admission. No worker or candidate can be adopted by this path. */
+export function fixedPrewriter(delivery: GitHubDelivery, job: TicketJob, record: DependabotAlertIssue) {
+    const { store } = delivery;
+    const hint = fixedHandoffObservation(store, job, record);
+    if (
+        !hint ||
         job.status !== 'queued' ||
         job.stage !== 'implement' ||
         !unstartedDelivery(store, job) ||
         job.branch ||
         job.existingPR ||
         job.pr ||
+        conflictingAlertAdmissionClaim(store, job) ||
         store.activeClaims().some((c) => c.work.id === job.id) ||
         store.db
             .prepare("SELECT 1 FROM work_claims WHERE work_key=? AND status NOT IN ('completed','interrupted') LIMIT 1")

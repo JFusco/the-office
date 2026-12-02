@@ -1,6 +1,6 @@
 import type { TicketJob } from '../../../../src/shared';
 import type { Store } from '../../../store/store';
-import { originalWriter } from './original-writer';
+import { originalWriterPull } from './original-writer';
 import { pendingCoveredBinding } from './pending-binding';
 
 const recognized = new WeakMap<TicketJob, string>();
@@ -33,13 +33,13 @@ export function protectedAlertOriginal(store: Store, job: TicketJob): boolean {
         ]);
     if (recognized.get(job) === key) return true;
     try {
-        const proof = originalWriter(store, job);
+        const pr = originalWriterPull(store, job, worker);
         if (
             !store.state.coordination?.jobs?.some(
                 (owner) =>
                     owner !== job &&
-                    owner.pr === proof.pr &&
-                    owner.prUrl === 'https://github.com/' + store.project.repository + '/pull/' + proof.pr
+                    owner.pr === pr &&
+                    owner.prUrl === 'https://github.com/' + store.project.repository + '/pull/' + pr
             )
         )
             return false;

@@ -12,6 +12,14 @@ test('reconciliation re-reads persisted identity, PM, outbox and provider receip
     const read = () => verifyRetirement(resolve(f.root, 'office.sqlite'), f.store.project, f.job.id, f.execute);
     expect(await read()).toMatchObject({ pm: 'delivery:' + f.job.id, outbox: 'ticket-job:' + f.job.id, closed: 302 });
     const binding = store.state.coordination!.alertIssues![0].covered!;
+    const assessment = binding.retired!.assessment!;
+    delete binding.retired!.assessment;
+    store.save();
+    await expect(read()).rejects.toThrow(/assessment differs/);
+    binding.retired!.assessment = { ...assessment, assessor: 'different-assessor' };
+    store.save();
+    await expect(read()).rejects.toThrow(/assessment differs/);
+    binding.retired!.assessment = assessment;
     const issueNode = binding.issueNode;
     binding.issueNode = 'I_different';
     store.save();

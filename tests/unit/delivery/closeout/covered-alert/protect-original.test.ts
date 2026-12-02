@@ -21,8 +21,8 @@ const assignment = (key: string, pickupStatus: string) => ({ key, pickupStatus }
 
 test('a normal published park protects an accepted duplicate before binding, while an ordinary park resumes', async () => {
     const f = nativeFixture(114, undefined, true, true);
-    const read = writers.originalWriter;
-    vi.spyOn(writers, 'originalWriter').mockImplementation((store, job, roots = f.roots) => read(store, job, roots));
+    const read = writers.originalWriterPull;
+    vi.spyOn(writers, 'originalWriterPull').mockImplementation((store, job, worker, roots = f.roots) => read(store, job, worker, roots));
     const ordinary = fakeGitHub(), control = ordinary.candidate();
     const result = f.job.steps[0].result;
     delete f.job.stop;

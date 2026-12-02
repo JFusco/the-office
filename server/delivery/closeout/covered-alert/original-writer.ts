@@ -3,11 +3,12 @@ import { lstatSync, readdirSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import type { StageResult, TicketJob } from '../../../../src/shared';
+import type { StageResult, TicketJob, WorkTime } from '../../../../src/shared';
 import type { Store } from '../../../store/store';
 import { digest, ownedPath, sha, terminationObservation } from '../../../store/readback-evidence';
 import { readBoundedBytesNoFollowSync } from '../../../store/owned-artifact';
 import { completedResult, offlineNativeEvidence } from '../../../workers/worker-completion';
+import { retiredStageClaim } from '../../recovery/published-target/retired-claim';
 import { originalClaims } from './original-claims';
 
 const identifier = /^[a-zA-Z0-9-]{1,100}$/;
@@ -16,13 +17,30 @@ const requireProof: (ok: unknown, reason: string) => asserts ok = (ok, reason) =
     if (!ok) throw new Error(reason);
 };
 
+type WriterStore = Pick<Store, 'db' | 'dataRoot' | 'clock' | 'project' | 'state'>;
+type SessionRoots = { claude: string; codex: string };
+
 /** Read the original blocked verdict as an observation. Stage acceptance remains with its original worker. */
 export function originalWriter(
-    store: Pick<Store, 'db' | 'dataRoot' | 'clock' | 'project' | 'state'>,
+    store: WriterStore,
     job: TicketJob,
-    roots?: { claude: string; codex: string }
+    roots?: SessionRoots
 ) {
-    const { worker, claim, admissions } = originalClaims(store, job);
+    return readOriginalWriter(store, job, originalClaims(store, job), roots);
+}
+
+/** Identify the covering pull for recovery protection while preceding claims await reconciliation. */
+export function originalWriterPull(store: WriterStore, job: TicketJob, worker: WorkTime, roots?: SessionRoots): number {
+    const claim = retiredStageClaim(store, job, 'implement', worker.claimId);
+    return readOriginalWriter(store, job, { worker, claim, admissions: undefined }, roots).pr;
+}
+
+function readOriginalWriter(
+    store: WriterStore,
+    job: TicketJob,
+    { worker, claim, admissions }: ReturnType<typeof originalClaims>,
+    roots?: SessionRoots
+) {
     requireProof(
         identifier.test(job.id) &&
             identifier.test(worker.id) &&

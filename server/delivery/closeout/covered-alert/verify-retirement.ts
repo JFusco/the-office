@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
 import type { EffectIntent, OfficeSnapshot, WorkClaim } from '../../../../src/shared';
 import { systemClock } from '../../../office/clock';
+import { digest } from '../../../store/readback-evidence';
 import { readSaved, savedText } from '../../../store/saved-state';
 import type { Store } from '../../../store/store';
 import type { Execute } from '../../board/project-graphql';
@@ -9,7 +10,8 @@ import { activeEffectId } from '../../harness/effect';
 import { alertClosureNotice } from '../../intake/dependabot/alert-issue';
 import { matchesCoveredCloseIntent } from './effects';
 import { coveredIssueReadback } from './issue-readback';
-import { originalClaims } from './original-claims';
+import { assertOriginalClaims, originalClaimIds } from './original-claims';
+import { fixedHandoffObservation, matchesFixedObservation } from './prewriter';
 import { coverageRows } from './projections';
 
 /** Reconciliation checks one persisted terminal receipt against GitHub and both original projections. */
@@ -60,19 +62,26 @@ export async function verifyRetirement(path: string, project: Store['project'], 
                     .map((row) => JSON.parse(String(row.body)));
             }
         };
-        if (binding.worker) {
-            const { worker, claim, admissions } = originalClaims(store, job);
-            if (worker.id !== binding.worker || worker.sessionId !== binding.session || claim.id !== binding.claim ||
-                !isDeepStrictEqual(admissions, binding.admissions))
-                throw new Error('Persisted original claim evidence differs from retirement.');
-        } else if (binding.claim || binding.session || binding.admissions) {
-            throw new Error('A prewriter retirement carries unexpected original writer evidence.');
+        const claims = originalClaimIds(store, job);
+        const writer = !!(binding.worker || retired.assessment || state.workLog?.some(
+            work => work.requestId === job.id || !!work.claimId && claims.includes(work.claimId)
+        ));
+        if (writer) {
+            assertOriginalClaims(store, job, binding);
+            if (!retired.assessment || digest(retired.assessment) !== retired.evidence)
+                throw new Error('Persisted original assessment differs from retirement.');
+        } else {
+            const hint = fixedHandoffObservation(store, job, record);
+            if (binding.claim || binding.session || binding.admissions || job.stage !== 'implement' || !hint ||
+                binding.stop !== hint.observedAt || !matchesFixedObservation(hint, retired.fixedAt) ||
+                binding.resultDigest !== digest(hint) || retired.evidence !== digest({ observation: binding.resultDigest }))
+                throw new Error('Persisted fixed handoff differs from retirement.');
         }
-        const rows = coverageRows(store, job, !!binding.worker, true);
+        const rows = coverageRows(store, job, writer, true);
         if (
             rows.pm !== retired.pm ||
             rows.outbox !== retired.outbox ||
-            (binding.worker &&
+            (writer &&
                 !state.outbox.some((row) => row.id === rows.outbox && row.ticket === job.key && row.status === 'resolved'))
         )
             throw new Error('Persisted projection differs from retirement.');

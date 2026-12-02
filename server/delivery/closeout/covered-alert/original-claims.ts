@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+import type { CoveredAlert } from '../../../../src/contracts/covered-alert';
 import type { TicketJob, WorkClaim } from '../../../../src/shared';
 import { digest } from '../../../store/readback-evidence';
 import type { Store } from '../../../store/store';
@@ -30,4 +32,12 @@ export function originalClaims(store: ClaimStore, job: TicketJob) {
     if (admissions.some(prior => !(Date.parse(prior.endedAt) <= Date.parse(claim.claimedAt))))
         throw new Error('Admission and original writer claims overlap.');
     return { worker: workers[0], claim, admissions: admissions.length ? { ids: admissions.map(c => c.id), digest: digest(admissions) } : undefined };
+}
+
+export function assertOriginalClaims(store: ClaimStore, job: TicketJob,
+    binding: Pick<CoveredAlert, 'worker' | 'claim' | 'session' | 'admissions'>) {
+    const { worker, claim, admissions } = originalClaims(store, job);
+    if (worker.id !== binding.worker || claim.id !== binding.claim || worker.sessionId !== binding.session ||
+        !isDeepStrictEqual(admissions, binding.admissions))
+        throw new Error('Persisted original claim evidence differs from the covered binding.');
 }

@@ -1,11 +1,17 @@
+import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { stoppedWriter, writerRestartCandidate } from '../../../../../server/delivery/attempts/restart-writer';
+import { retireBacklogged } from '../../../../../server/delivery/parking/retire-backlogged';
+import * as writers from '../../../../../server/delivery/closeout/covered-alert/original-writer';
+import { observeCoveredAlert } from '../../../../../server/delivery/closeout/covered-alert/observe';
 import { verifyRetirement } from '../../../../../server/delivery/closeout/covered-alert/verify-retirement';
 import { afterEach, expect, test, vi } from 'vitest';
 import { currentAssignment } from '../../../../../server/workers/assignment-context';
 import { originalClaims } from '../../../../../server/delivery/closeout/covered-alert/original-claims';
 import { alertWriterFixture } from '../../support/alert-writer';
 import { cleanupFakes } from '../../support/fake-github';
-import type { EffectIntent, WorkClaim } from '../../../../../src/shared';
+import type { AssignedIssue, EffectIntent, WorkClaim } from '../../../../../src/shared';
+import { nativeFixture } from './native-fixture';
 import { providerFixture } from './provider-fixture';
 
 afterEach(() => { vi.restoreAllMocks(); cleanupFakes(); });
@@ -56,7 +62,74 @@ test('closes the reopened original using its one actual native writer and persis
     delete saved.alertIssues![0].covered!.admissions;
     restarted.save();
     await expect(read()).rejects.toThrow(/claim evidence differs/);
+    const binding = saved.alertIssues![0].covered!;
+    Object.assign(binding, { worker: '', claim: '', session: '' });
+    restarted.save();
+    await expect(read()).rejects.toThrow(/claim evidence differs/);
+    Object.assign(binding, { worker: f.work.id, claim: f.claim.id, session: f.work.sessionId, admissions });
+    restarted.save();
+    expect(await read()).toMatchObject({ job: f.job.id, closed: 302 });
     expect(f.writes).toEqual(['note', 'close']);
+});
+
+test('protects an attributable duplicate after restart even with a malformed preceding admission', async () => {
+    const { f, prior } = await reopenedWriter();
+    f.store.db.prepare('UPDATE work_claims SET body=? WHERE id=?')
+        .run(JSON.stringify({ ...prior[0], dependabotAdmissionOnly: null }), prior[0].id);
+    expect(f.source).toThrow(/Contradictory no-dispatch/);
+    expect(f.record.covered).toBeUndefined();
+    f.store.save();
+    const { store, delivery } = f.reopen();
+    const job = delivery.jobs.find(j => j.id === f.job.id)!;
+    const ordinary = nativeFixture(116);
+    const read = writers.originalWriterPull;
+    vi.spyOn(writers, 'originalWriterPull').mockImplementation((s, j, w) =>
+        read(s, j, w, s === store ? f.roots : ordinary.roots)
+    );
+    const due = (endedAt: string) => new Date(Date.parse(endedAt) + 60 * 60 * 1000);
+    expect(stoppedWriter(store, job, () => false)).toBeTruthy();
+    expect(writerRestartCandidate(store, job, due(f.work.endedAt), () => false)).toBeNull();
+    expect(writerRestartCandidate(ordinary.store, ordinary.job, due(ordinary.work.endedAt), () => false)).toMatchObject({ attempt: 1 });
+
+    const execute = vi.fn(f.execute);
+    expect(await retireBacklogged(store, execute, delivery.jobs, [
+        { key: job.key, pickupStatus: 'Backlog' } as AssignedIssue
+    ])).toEqual([]);
+    expect(execute).not.toHaveBeenCalled();
+    expect(job.status).toBe('blocked');
+    expect(existsSync(job.worktree)).toBe(true);
+});
+
+test('rechecks the admission digest before first binding an open covering pull', async () => {
+    const { f, prior } = await reopenedWriter();
+    f.owner.status = 'blocked';
+    f.owner.mergeCommit = '';
+    f.pr.state = 'open';
+    f.pr.merged = false;
+    f.store.save();
+    const original = f.source().admissions!;
+    let changed = false;
+    f.delivery.execute = async (program, args, options) => {
+        if (!changed && program === 'gh' && args[1] === 'graphql' && options?.input?.includes('fields(first:100)')) {
+            changed = true;
+            prior[0].dependabotAdmissionOnly!.disposition = 'pending';
+            f.store.db.prepare('UPDATE work_claims SET body=? WHERE id=?').run(JSON.stringify(prior[0]), prior[0].id);
+        }
+        return f.execute(program, args, options);
+    };
+    await expect(f.poll()).rejects.toThrow(/claim evidence differs/);
+    const { store, delivery } = f.reopen();
+    const record = store.state.coordination!.alertIssues![0];
+    expect(record.covered).toBeUndefined();
+    expect(changed).toBe(true);
+    const job = delivery.jobs.find(j => j.id === f.job.id)!;
+    const current = originalClaims(store, job).admissions!;
+    expect(current.ids).toEqual(original.ids);
+    expect(current.digest).not.toBe(original.digest);
+    delivery.execute = f.execute;
+    await observeCoveredAlert({ ...f.context, delivery, stores: () => new Map([[store.project.id, store]]) }, record);
+    expect(record.covered?.admissions).toEqual(current);
+    expect(f.writes).toEqual([]);
 });
 
 test.each(['unmarked', 'replayed', 'marker on writer', 'later admission', 'changed index', 'unmarked changed index', 'claim-only effect', 'changed assessment'] as const)(

@@ -1,6 +1,10 @@
 import { afterEach, expect, test } from 'vitest';
+import { resolve } from 'node:path';
 import { cleanupFakes } from '../../support/fake-github';
+import { stampAlertAdmissionOnlyClaim } from '../../../../../server/delivery/intake/dependabot/admission-only-claim';
+import { saveWriterBinding } from '../../../../../server/delivery/intake/dependabot/writer-observation';
 import { fixedPrewriter, prewriterOwner } from '../../../../../server/delivery/closeout/covered-alert/prewriter';
+import { verifyRetirement } from '../../../../../server/delivery/closeout/covered-alert/verify-retirement';
 import { prewriterFixture } from './provider-fixture';
 afterEach(cleanupFakes);
 test.each([true, false])('settles an active first-writer handoff with a known fixed timestamp %s', async (known) => {
@@ -15,6 +19,49 @@ test.each([true, false])('settles an active first-writer handoff with a known fi
     await f.poll();
     expect(record.covered?.retired?.fixedAt).toBe(f.alert.fixed_at);
     expect(record.covered?.worker).toBe('');
+    const path = resolve(f.root, 'office.sqlite');
+    const read = () => verifyRetirement(path, f.store.project, job.id, f.execute);
+    expect(await read()).toMatchObject({ job: job.id, closed: 302 });
+    job.dependabotWriterObservation = { ...f.hint, observedAt: '2026-11-03T00:00:00Z' };
+    f.store.save();
+    await expect(read()).rejects.toThrow(/fixed handoff differs/);
+    expect(f.writes).toEqual(['note', 'close']);
+});
+
+test('a malformed completed admission keeps the fixed handoff queued until its evidence is restored', async () => {
+    const f = prewriterFixture();
+    const { store, job, record } = f;
+    const binding = saveWriterBinding(store, job, record);
+    const claim = store.claimWork({ projectId: store.project.id, kind: 'delivery', id: job.id }, 'fixture', 'implement')!;
+    store.transaction(() => stampAlertAdmissionOnlyClaim(store, job, claim, binding, 'fixed', store.clock.now()));
+    store.finishClaim(claim.id, 'completed');
+    const saved = store.db.prepare('SELECT body FROM work_claims WHERE id=?').get(claim.id)!;
+    const update = store.db.prepare('UPDATE work_claims SET body=? WHERE id=?');
+    const malformed = JSON.stringify({ ...JSON.parse(String(saved.body)), dependabotAdmissionOnly: null });
+    update.run(malformed, claim.id);
+    const pending = () => {
+        expect(job.status).toBe('queued');
+        expect(f.writes).toEqual([]);
+        for (const key of ['close-comment', 'close'])
+            expect(store.getEffect('harness:' + record.id + ':' + key)).toBeUndefined();
+    };
+    await f.poll();
+    pending();
+
+    update.run(saved.body, claim.id);
+    f.delivery.execute = async (program, args, options) => {
+        if (record.covered && args[1]?.endsWith('/dependabot/alerts/' + record.alert)) update.run(malformed, claim.id);
+        return f.execute(program, args, options);
+    };
+    await expect(f.poll()).rejects.toThrow(/contradictory work/);
+    pending();
+    expect(record.covered).toBeDefined();
+
+    update.run(saved.body, claim.id);
+    f.delivery.execute = f.execute;
+    await f.poll();
+    expect(job.status).toBe('cancelled');
+    expect(f.writes).toEqual(['note', 'close']);
 });
 
 test.each([1, 3])('a fix after the saved observation on alert read %s creates neither close Effect', async (read) => {
