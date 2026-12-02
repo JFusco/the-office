@@ -1,3 +1,5 @@
+import { vendorCheckpointMirror } from '../../../src/contracts/vendor-review-readback';
+import { localVendorReadback } from '../../maintenance/vendor-readback-action';
 import { hasUncertainEffects } from '../../delivery/pipeline/uncertain-effects';
 import type { Prerequisite, StopReason, WorkRef } from '../../../src/contracts/work';
 import type { MaintenanceRun, OfficeSnapshot, StageResult } from '../../../src/shared';
@@ -179,7 +181,7 @@ export function stoppedRecord(state: OfficeSnapshot, work: WorkRef, stage: strin
         if (!run) return null;
         const last = lastRun(state, worked => worked.requestId === run.id), outcome = stepBlocker(state, run, run.error);
         // A checkpoint that only repeats this run's stop is the same stop.
-        const mirrored = (c?.checkpoints ?? []).filter(checkpoint => checkpoint.runId === run.id && STOPPED.includes(checkpoint.status) && !!run.error && checkpoint.detail === run.error).map((checkpoint): [string, string] => ['checkpoint', checkpoint.id]);
+        const mirrored = (c?.checkpoints ?? []).filter(checkpoint => checkpoint.runId === run.id && STOPPED.includes(checkpoint.status) && !!run.error && checkpoint.detail === run.error && (!localVendorReadback(state, run, true) || vendorCheckpointMirror(run, checkpoint))).map((checkpoint): [string, string] => ['checkpoint', checkpoint.id]);
         return { ...base, standing: STOPPED.includes(run.status) ? 'stopped' : 'gated', stage: run.stage, text: run.error, author: outcome ? 'model' : 'harness', kind: outcome ?? '', lastWorker: last?.id ?? '', episode: run.endedAt || run.requestedAt, facts: { retrying: pending(run.readbackRetry), exhausted: !!run.readbackRetry?.exhausted }, covers: [...worker(last?.id), ...mirrored], uncertainWrite: !!run.steps?.some(step => unknownWrite(step.result)), failure: failed(last) ? last!.failure!.category : undefined };
     }
     if (work.kind === 'continuation') {

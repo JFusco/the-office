@@ -1,3 +1,6 @@
+import { vendorReadbackAction } from '../maintenance/vendor-readback-action';
+import { vendorReadbackConversationHistory } from './vendor-readback-history';
+import { unsettledEffects } from '../operations/unsettled-effects';
 import type { HumanAction, OfficeSnapshot } from '../../src/shared';
 import { freezeReads } from '../incidents/repair/freeze-reads';
 import { deliveryRetryDecisions } from '../delivery/attempts/delivery-retry';
@@ -14,9 +17,13 @@ import { projectOutbox, type WriterReads } from './outbox';
 export function currentOutbox(store: Pick<Store, 'db' | 'project' | 'state' | 'clock' | 'activeClaims'>, state: OfficeSnapshot = store.state,
     writerReads?: WriterReads, { suppressCacheFollowup = true } = {}): HumanAction[] {
     const at = store.clock.now();
-    return projectOutbox(state, at, freezeReads(store, at), deliveryRetryDecisions(store, at), writerReads, suppressCacheFollowup ? job => {
-        if (!store.state.workflowCacheDisposition || job.id !== store.state.workflowCacheDisposition.job) return;
-        const original = store.state.coordination?.jobs?.find(j => j.id === job.id);
-        return original && currentCacheDisposition(store, original)?.summary;
-    } : undefined);
+    let effects: ReturnType<typeof unsettledEffects> | undefined;
+    return projectOutbox(state, at, freezeReads(store, at), deliveryRetryDecisions(store, at), writerReads,
+        message => !!vendorReadbackAction(state, message.actionId, message.id) &&
+            vendorReadbackConversationHistory(state, message, effects ??= unsettledEffects(store)),
+        suppressCacheFollowup ? job => {
+            if (!store.state.workflowCacheDisposition || job.id !== store.state.workflowCacheDisposition.job) return;
+            const original = store.state.coordination?.jobs?.find(j => j.id === job.id);
+            return original && currentCacheDisposition(store, original)?.summary;
+        } : undefined);
 }
