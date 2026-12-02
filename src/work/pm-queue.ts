@@ -1,5 +1,6 @@
 import { ownerCompletionDetail } from './owner-completion-detail';
 import { subjectLabel, withoutIdentifiers } from '../office/without-identifiers';
+import type { WriterRecoveryView } from '../contracts/writer-restart';
 import type { OfficeSnapshot, AssignmentReview } from '../shared';
 import { deliveryLabel, shortSummary, readinessWait, maintenanceIssue, parkedProviderWait } from './work-summary';
 export function prerequisiteKeys(review: AssignmentReview) {
@@ -17,6 +18,7 @@ export interface PMQueueItem {
     key: string;
     title: string;
     phase: string;
+    writerRecovery?: WriterRecoveryView;
     detail: string;
     at: string;
     pr: number;
@@ -30,7 +32,9 @@ export function waitingOnlyOnPrerequisites(rows: PMQueueItem[]) {
 
 export function pmQueueItems(snapshot: OfficeSnapshot) {
     const reviews = new Map((snapshot.pmQueue || []).map(r => [`${r.project}:${r.review.key}`, r]));
-    const jobs = new Map((snapshot.teamQueue || []).filter(r => r.job.status !== 'cancelled').slice().sort((a, b) => a.job.requestedAt.localeCompare(b.job.requestedAt)).map(r => [`${r.project}:${r.job.key}`, r]));
+    const jobs = new Map((snapshot.teamQueue || []).filter(r => r.job.status !== 'cancelled')
+        .sort((a, b) => (a.job.requestedAt || '').localeCompare(b.job.requestedAt || ''))
+        .map(r => [`${r.project}:${r.job.key}`, r]));
     const rows: PMQueueItem[] = [];
     const paused = (project: string) => !!snapshot.projects?.find(p => p.id === project)?.paused;
     for (const [identity, { project, projectName, job }] of jobs) {
@@ -39,7 +43,7 @@ export function pmQueueItems(snapshot: OfficeSnapshot) {
         const retry = job.retry?.nextAt, wait = job.status === 'watching' && !job.mergeCommit ? readinessWait(job) : undefined;
         const unmet = job.prerequisites?.some(dependency => !(snapshot.teamQueue || []).some(row =>
             row.project === dependency.target.projectId && (row.job.id === dependency.target.id || row.job.key === dependency.target.id) && row.job.status === 'completed'));
-        rows.push({ id: `delivery:${job.id}`, project, projectName, key: job.key, title: reviews.get(identity)?.review.summary || (project === snapshot.project?.id ? snapshot.tickets.find(t => t.key === job.key)?.summary : '') || `PR #${job.pr} delivery`, phase: wait ? wait.phase : retry ? `Read retry scheduled · ${new Date(retry).toLocaleTimeString()}` : deliveryLabel(job), detail: wait ? `${wait.summary} ${wait.next}` : job.status === 'working' ? `The team is working on ${deliveryLabel(job).replace(/^Working on /, '')}.` : shortSummary(ownerCompletionDetail(job)), at: job.requestedAt, pr: job.pr, prUrl: job.prUrl, paused: paused(project), blockedBy: job.ciFollowupKey ? [job.ciFollowupKey] : job.dependsOnPR ? [(snapshot.teamQueue || []).find(row => row.project === project && row.job.pr === job.dependsOnPR)?.job.key || ''].filter(Boolean) : [], waitingOnPrerequisite: !!(job.dependsOnPR || unmet), group: unmet ? 'waiting' : wait ? 'stopped' : retry ? 'queued' : ['working', 'watching'].includes(job.status) ? 'active' : job.status === 'queued' ? 'queued' : 'stopped' });
+        rows.push({ id: `delivery:${job.id}`, project, projectName, key: job.key, title: reviews.get(identity)?.review.summary || (project === snapshot.project?.id ? snapshot.tickets.find(t => t.key === job.key)?.summary : '') || `PR #${job.pr} delivery`, phase: wait ? wait.phase : retry ? `Read retry scheduled · ${new Date(retry).toLocaleTimeString()}` : deliveryLabel(job), detail: wait ? `${wait.summary} ${wait.next}` : job.status === 'working' ? `The team is working on ${deliveryLabel(job).replace(/^Working on /, '')}.` : shortSummary(ownerCompletionDetail(job)), at: job.requestedAt || '', pr: job.pr, prUrl: job.prUrl, paused: paused(project), blockedBy: job.ciFollowupKey ? [job.ciFollowupKey] : job.dependsOnPR ? [(snapshot.teamQueue || []).find(row => row.project === project && row.job.pr === job.dependsOnPR)?.job.key || ''].filter(Boolean) : [], waitingOnPrerequisite: !!(job.dependsOnPR || unmet), group: unmet ? 'waiting' : wait ? 'stopped' : retry ? 'queued' : ['working', 'watching'].includes(job.status) ? 'active' : job.status === 'queued' ? 'queued' : 'stopped' });
     }
     for (const [identity, { project, projectName, review: r }] of reviews) {
         // Delivery owns the current state, including completed delivery. An old intake
@@ -68,7 +72,8 @@ export function pmQueueItems(snapshot: OfficeSnapshot) {
     const rank = { active: 0, queued: 1, waiting: 2, stopped: 3 };
     for (const row of rows) {
         const kind = row.id.startsWith('delivery:') ? 'delivery' : row.id.startsWith('intake:') ? 'intake' : undefined;
-        const delivery = kind === 'delivery' ? jobs.get(`${row.project}:${row.key}`)?.job : undefined;
+        const deliveryRow = kind === 'delivery' ? jobs.get(`${row.project}:${row.key}`) : undefined;
+        const delivery = deliveryRow?.job;
         if (delivery && parkedProviderWait(delivery)) {
             row.phase = 'Blocked on board · upstream wait';
             row.detail = `Saved blocker (${delivery.parked!.at}): ${delivery.parked!.reason}\nNext owner: Morgan rechecks current upstream evidence. The card stays in Block until deliberately moved to Ready; no approval or reply is requested.`;
@@ -76,6 +81,18 @@ export function pmQueueItems(snapshot: OfficeSnapshot) {
             continue;
         }
         const item = snapshot.progression?.find(item => item.work.projectId === row.project && item.work.kind === kind && item.work.id === row.id.slice(row.id.indexOf(':') + 1));
+        const writer = deliveryRow?.writerRecovery;
+        const state = item?.eligibility.state;
+        const dependency = item ? item.eligibility.cause === 'dependency' : row.waitingOnPrerequisite;
+        if (writer && !dependency && !row.blockedBy?.length && !delivery?.retry?.nextAt &&
+            (writer.queuedWait ? state === 'waiting' : !state || state === 'blocked')) {
+            row.writerRecovery = writer;
+            row.waitingOnPrerequisite = false;
+            row.phase = writer.phase;
+            row.detail = writer.detail;
+            row.group = writer.queuedWait ? 'waiting' : 'stopped';
+            continue;
+        }
         if (!item)
             continue;
         row.group = item.eligibility.state === 'running' ? 'active' : item.eligibility.state === 'runnable' ? 'queued' : item.eligibility.state === 'waiting' ? 'waiting' : 'stopped';

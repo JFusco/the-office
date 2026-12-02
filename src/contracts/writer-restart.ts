@@ -35,3 +35,12 @@ export interface WriterRepairRelease {
     /** Set in the write that records the restart this grant funded. */
     consumedAt?: string;
 }
+
+/** A presentation-only reading of a delivery job, sampled from its own project. */
+export interface WriterRecoveryView {
+    phase: string;
+    detail: string;
+    owner: 'Morgan' | 'Alex' | 'Office';
+    next: string;
+    queuedWait?: true;
+}

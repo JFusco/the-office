@@ -81,6 +81,7 @@ export interface WorkEligibility {
     owner: string;
     nextCheckAt: string | null;
     cause?: BlockedCause;
+    writerQuotaWait?: true;
 }
 export interface QueueTiming {
     stage?: string;

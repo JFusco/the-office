@@ -6,7 +6,7 @@ import { originalBoardWrite, settleOriginalBoard } from '../../recovery/dashboar
 import { GitHubOperations } from '../../../github/github-operations';
 import { openPullInventory } from '../../intake/pr-inventory';
 
-export function quotaEffects(delivery: GitHubDelivery, job: TicketJob, work: WorkTime, extra: string[] = []) {
+export function quotaEffects(delivery: Pick<GitHubDelivery, 'store'>, job: TicketJob, work: WorkTime, extra: string[] = []) {
     return subjectEffects(delivery.store,job,[work.id,work.claimId!,work.sessionId,job.prUrl,
         delivery.store.project.repository + ':' + job.branch,...extra].filter(Boolean));
 }

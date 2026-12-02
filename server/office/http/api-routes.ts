@@ -2,7 +2,8 @@ import { assignableUsers } from '../../github/identity/assignable-users';
 import { quotaCheck } from '../../github/quota-hold';
 import { command } from '../../workers/process';
 import { codeGraphBlob, projectCodeGraph } from './project-code-graph';
-import { currentOutbox } from '../../conversations/current-outbox';
+import { writerOutbox } from '../../conversations/writer-outbox';
+import { deliveryTeamQueue } from '../../scheduling/delivery-team-queue';
 import { servedOutbox } from '../../conversations/served-outbox';
 import { readNotices } from '../../incidents/incident-notices';
 import { referencedQAArtifact } from '../../qa/report-access';
@@ -24,7 +25,7 @@ import { validTicket } from '../projects';
 import { saveGoal } from '../../leadership/goals';
 import { timeReport } from '../../../src/timing/timing';
 import { containedFile } from '../../cec/workflow';
-import { sanitizeObject } from '../security';
+import { redactedText, sanitizeObject } from '../security';
 import type { ServiceContext, RequestContext } from './context';
 import { json, jsonText, fileResponse } from './responses';
 
@@ -146,7 +147,14 @@ export async function apiRoute(req: Request, url: URL, context: ServiceContext &
     }
     if (url.pathname === '/api/messages') {
         // Projected now, not as last saved: a repair wait can begin, end or expire between events.
-        if (req.method === 'GET') return json({ messages: store.state.messages, outbox: servedOutbox(currentOutbox(store), readNotices(offices)) });
+        if (req.method === 'GET') {
+            const entry = offices.entries.get(project);
+            const teamQueue = deliveryTeamQueue(store, entry ? offices.projection(entry) : [], offices.sessions);
+            return jsonText(redactedText({
+                messages: store.state.messages,
+                outbox: servedOutbox(writerOutbox(store, store.state, teamQueue), readNotices(offices)),
+            }));
+        }
         if (req.method !== 'POST')
             return json({ error: 'POST required' }, 405);
         if (Number(req.headers.get('content-length') || 0) > 30000)
