@@ -18,7 +18,7 @@ export function scheduleStoppedCards(store: Store) {
     const requests = coordination.requests ??= [];
     for (const job of coordination.jobs || []) {
         // A retired delivery owns no fresh work on a ticket that may already have been picked up again.
-        if (job.status === 'cancelled') continue;
+        if (job.status === 'cancelled' || job.freshTarget && !['return-card','finish-draft','complete'].includes(job.freshTarget.phase)) continue;
         const previous = job.stoppedCard;
         if ((!previous || previous.phase === 'released') && stoppedCardEligible(store, job)) {
             if (store.activeClaims().some(claim => claim.work.kind === 'delivery' && claim.work.id === job.id) ||

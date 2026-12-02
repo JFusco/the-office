@@ -1,3 +1,4 @@
+import { freshTargetRunnable } from '../delivery/recovery/fresh-target/stage';
 import { vendorReadbackConversationHistory } from '../conversations/vendor-readback-history';
 import { vendorReadbackDetail } from '../../src/contracts/vendor-review-readback';
 import { localVendorReadback, requiresVendorReadback, vendorReadbackAction } from '../maintenance/vendor-readback-action';
@@ -182,7 +183,7 @@ export function scheduledWork(entry: OfficeEntry, stores: DependencyStores, now 
             const ownership = coordinator!.sessionBridge?.forProject(store, job.key, job.id);
             if (!ownership) throw new Error('Amendment ownership inventory is unavailable');
             return ownership as any;
-        }, () => coordinator!.pump({ kind: 'delivery', id: job.id })), ['completed', 'cancelled'].includes(job.status) ? null : dependency || quotaWait || timeWait || (waitingForCard(job) ? eligible('waiting', 'Reconciling the stopped issue card', 'Morgan') : resumingDraft(job) ? eligible('runnable', 'Recheck the operator-authorized draft') : null), job.timing);
+        }, () => coordinator!.pump({ kind: 'delivery', id: job.id })), ['completed', 'cancelled'].includes(job.status) ? null : dependency || quotaWait || timeWait || (waitingForCard(job) ? eligible('waiting', 'Reconciling the stopped issue card', 'Morgan') : (resumingDraft(job) || freshTargetRunnable(job)) ? eligible('runnable', 'Recheck the operator-authorized draft') : null), job.timing);
         items.at(-1)!.slot = deliverySlot(job);
         // A queued automatic retry is claimed only while its decision still holds; the planner withdraws it otherwise.
         items.at(-1)!.claimEligible = () => !engine?.agents?.quota?.wait(store,job,store.clock.now()) && !waitingForCard(job) && (!queuedRetry(job) || deliveryRetryDecision(store, job, store.clock.now()).state === 'pending');

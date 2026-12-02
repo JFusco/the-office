@@ -1,3 +1,4 @@
+import { runFreshTargetStage } from '../recovery/fresh-target/run';
 import { resumedBoardPreflight } from '../recovery/board-preflight-resume';
 import { assertTechnicalReviewRecheckSafe } from './technical-review/recheck-safety';
 import { currentAssignment as currentReviewAssignment } from '../../workers/assignment-context';
@@ -156,6 +157,7 @@ export class GitHubDelivery {
     async continuationGuard(job: TicketJob,reconciliation?:import('../../../src/shared').HarnessRequest) { return continuationGuard.call(this, job, reconciliation); }
     async queueSourceRepair(job: TicketJob, result: StageResult, root: string) { return queueSourceRepair.call(this, job, result, root); }
     async step(job: TicketJob) {
+        if (await runFreshTargetStage(this,job)) return;
         if (waitingForCard(job)) { scheduleStoppedCards(this.store); return; }
         bindDelivery(this.store, job, job.id);
         // The job working, a pending release-marker correction bound to this claim, and the stage event commit together.

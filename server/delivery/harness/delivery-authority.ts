@@ -1,3 +1,4 @@
+import { claimedFreshTarget } from '../recovery/fresh-target/stage';
 import { dashboardBlock } from '../intake/dependency-bots/dashboard-identity';
 import { claimedRefresh } from '../recovery/stale-draft/stage';
 import { stoppedBaseReassessmentReady } from '../recovery/stopped-base-disposition';
@@ -96,7 +97,7 @@ export function assessDeliveryAuthority(store: Store, job: TicketJob, input: Del
         !store.activeClaims().some(saved => isDeepStrictEqual(saved, claim)) || subject?.kind !== 'job' || subject.job !== job)
         blockers.push('Exact running delivery scheduler claim is required');
     else if (claim.work.kind === 'delivery') {
-        if (job.status !== 'working' && !claimedRefresh(job, claim.id) || claim.stage !== job.stage || request) blockers.push('Scheduled delivery stage changed');
+        if (job.status !== 'working' && !claimedRefresh(job, claim.id) && !claimedFreshTarget(job,claim.id) || claim.stage !== job.stage || request) blockers.push('Scheduled delivery stage changed');
     } else if (!request || subject.request !== request || request.status !== 'working' || request.lane !== 'delivery' || request.action !== claim.stage)
         blockers.push('Exact working original recovery request is required');
     else if (!cardOnly && request.action !== 'reconcile-pr-metadata' && !(request.action === 'reconcile-review' && job.stoppedBaseUpdate?.handoffStarted &&

@@ -94,3 +94,8 @@ target. The report binds the original merge and its check evidence, preserves
 the saved stop and allowances, and distinguishes local object availability from
 provider ancestry. Running the assessment leaves the original delivery and
 provider state intact. [Superseded base assessment](../journal/2026-12-02-superseded-base-assessment.md)
+
+A fresh integration on the original stopped base update requires an explicit
+operator grant for the exact target. Admission spends one ordinary conflict
+refresh. Its writer, review and publication stay tied to the original PR, and
+the card return requires the Office’s own mutation receipt. [Fresh-target grant](../journal/2026-12-02-original-stopped-base-grant.md)

@@ -25,6 +25,8 @@ export interface EffectOperation<T, R> {
     authorization: string;
     payload: T;
     expectedState: unknown;
+    /** Persist a caller binding with first preparation, before any dispatch. */
+    onPrepared?: (intent: Readonly<EffectIntent<T>>) => void;
     preflight: () => Promise<void>;
     dispatch: (payload: T) => Promise<R>;
     verify: (receipt: R, payload: T) => Promise<boolean | EffectVerification>;
@@ -55,6 +57,7 @@ export class Effects {
                 ...(operation.writer ? { writer: structuredClone(operation.writer) } : {}),
             };
             this.store.putEffect(fresh);
+            operation.onPrepared?.(fresh);
             recordAdmission(this.store.db, 'effect', fresh.id, fresh.createdAt);
             return fresh;
         });

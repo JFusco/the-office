@@ -28,7 +28,7 @@ const runnerNames = new Set(['exec_command', 'functions.exec_command']);
 const unavailable = { level: 'unavailable' as EvidenceLevel, count: 0, fingerprint: '' };
 
 /** Only the direct original native call can corroborate a successful, exact-HEAD invocation. */
-function terminalCheckCount(
+export function terminalCheckCount(
     native: Pick<ReturnType<typeof offlineNativeEvidence>, 'calls' | 'outputs'>,
     worktree: string, commit: string, files: { path: string; sha256: string }[], commands: string[][],
 ) {

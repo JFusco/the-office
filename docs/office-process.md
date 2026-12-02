@@ -791,6 +791,66 @@ suppress the affected authority observations while preserving independently veri
 Repeated observations leave jobs, worktrees, claims, requests, attempts,
 checks and Effects intact. This command grants no writer, publication or recovery authority.
 
+**Granting one fresh integration on an original stopped base update.** After
+inspection, Morgan can use the local operator command to grant one integration
+on the original job and PR. The request identifies the completed writer, the
+published branch head, the retained merge, its checked target, and the exact
+new target. The serving Office verifies the release, clean private checkout,
+current ownership, holds, related Effects, and the original issue card in Block.
+An older PR base snapshot can still describe the older conflict. The Office
+must establish the target advance from the repository’s exact refs.
+
+Use `POST /api/commands?project=<project>` with the original delivery’s
+project selected. Compute `stopSha256` as the SHA-256 of the UTF-8 bytes of
+`JSON.stringify([job.stop, job.detail])` from the saved job. The PR snapshot
+is the base SHA from the registered PR, and `target` is the current tip of
+the configured target branch.
+
+```json
+{
+  "action": "integrate-published-target",
+  "key": "GH-23",
+  "publishedTarget": {
+    "kind": "original-stopped-update",
+    "job": "<original job UUID>",
+    "worker": "<original completed worker UUID>",
+    "claim": "<original writer claim UUID>",
+    "pr": 61,
+    "stopAt": "<original stop timestamp>",
+    "stopSha256": "<digest of the saved stop and detail>",
+    "published": "<published PR head>",
+    "retained": "<retained local merge>",
+    "checkedTarget": "<target parent of the retained merge>",
+    "target": "<verified fresh target tip>",
+    "snapshot": "<PR base snapshot>",
+    "owner": "<admitted GitHub owner>",
+    "release": "<verified serving Office commit>"
+  }
+}
+```
+
+Successful admission immediately spends one of the three ordinary conflict
+refreshes. A refused request records its holds and spends zero. Repeating an
+admitted request returns its existing grant. The charge survives a stopped
+writer and covers its accepted result. The prior writer restarts and
+verified-fix grant remain part of the original job history.
+
+Accessibility GH-23 can move from zero charges to one when its current evidence
+passes. Alex starts at the retained merge and integrates the exact new target.
+Sam reviews the resulting SHA and the fresh check outputs. A changed target,
+owner, or card revision stops the handoff. The original card stays in Block
+through publication. Its return needs a receipt for the Office’s own mutation
+and the matching live field revision. A human selecting the same lane cannot
+supply that receipt. The harness reconciles an uncertain push or return by
+reading back the original Effect.
+
+CMS GH-195 has already spent all three charges. The saved uncertain-effect
+stop, the SHA named by the Git error, the target parent in the historical merge,
+and the local availability of the current target each require their own
+evidence. With the original uncertain stop still on record, an empty list of
+unsettled Effects leaves its outcome unresolved. Reconciling the uncertainty
+and locating the missing object leave all three charges spent.
+
 ### Claude subscription quota
 
 A first-party Claude developer run can report that its subscription has reached a usage limit.

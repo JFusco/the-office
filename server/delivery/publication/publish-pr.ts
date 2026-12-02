@@ -1,3 +1,5 @@
+import { verifyFreshTarget } from '../recovery/fresh-target/verify';
+import { preparedPush, pushBinding, verifiedFreshPush } from '../recovery/fresh-target/push';
 import { quotaProposal } from './quota-proposal';
 import { MarkerRefsMoved } from './release-marker-stop';
 import { guardRecoveredPush, assertRecoveredPublication } from '../recovery/unsent-draft/publication';
@@ -52,13 +54,16 @@ function pushUnread(store: Store, job: TicketJob, head: string): boolean {
 /** Repository pre-push hooks run full verification (Brain runs lint, format, architecture and its test suite). */
 const PUSH_TIMEOUT_MS = 15 * 60 * 1000;
 
-async function pushOnce(store: Store, execute: Execute, jobs: TicketJob[], job: TicketJob, candidate: Candidate, observation?: MarkerObservation, verifyProposal?: () => void): Promise<void> {
+async function pushOnce(store: Store, execute: Execute, jobs: TicketJob[], job: TicketJob, candidate: Candidate, observation?: MarkerObservation, verifyProposal?: () => void, delivery?: GitHubDelivery): Promise<void> {
     const { head, branch } = candidate;
     const guard = () => { assertCandidate(store, jobs, job, candidate); verifyProposal?.(); };
     const episode = job.unsentDraftRecovery && !job.unsentDraftRecovery.completedAt ? job.publishedTargets?.at(-1) : undefined;
-    const expectedOld = episode?.input.published;
+    const fresh = job.freshTarget?.phase === 'publish' ? job.freshTarget : undefined;
+    if (fresh && (!delivery || !fresh.push)) throw new Error('Fresh publication requires the original delivery and Effect');
+    const expectedOld = fresh?.input.published ?? episode?.input.published;
     const atHead = async () => (!expectedOld || hasForwardReceipt(store,job,head,expectedOld)) && await remoteHead(execute,candidate) === head ? {head} : null;
     const beforeNative = async () => {
+        if (fresh) return verifyFreshTarget(delivery!,job,head,'original',fresh.push!.id);
         await episodeRefs(store,job,execute,head);
         await assertDraftLane(store,job,execute,true);
         assertBoundDraft(store,job);
@@ -76,9 +81,15 @@ async function pushOnce(store: Store, execute: Execute, jobs: TicketJob[], job: 
     const marked = await withCurrentTarget(() => admitMarkedPush(store, execute, job, candidate, observation, guard));
     let guardedOnce = false;
     await harnessEffect(store, job, {
+        originalId: fresh?.push?.id,
+        onPrepared: fresh ? intent => { fresh.push!.prepared = pushBinding(intent); } : undefined,
         key: `push:${head}`, operation: 'git-push', target: `${store.project.repository}:${branch}`, payload: { head, branch, ...(expectedOld ? {expectedOld} : {}) },
         guard: async () => {
             guard();
+            if (fresh) {
+                preparedPush(store,job);
+                await verifyFreshTarget(delivery!,job,head,'original',fresh.push!.id);
+            }
             if (marked) await withCurrentTarget(marked);
             if (job.unsentDraftRecovery && !job.unsentDraftRecovery.completedAt) await guardRecoveredPush(store, job, execute, guardedOnce);
             guardedOnce = true;
@@ -121,13 +132,25 @@ export async function publishCandidate(store: Store, execute: Execute, jobs: Tic
         // An automatic retry establishes the PR's identity and native link before it pushes, edits or moves anything.
         if (activeRetry(job)?.mode === 'draft') await assertExistingPublication(store, execute, job, root, job.pr, branch, p);
         let pushed = false;
-        if (p.head.sha !== head) {
+        const fresh = job.freshTarget;
+        if (fresh && !['publish','finish-draft','complete'].includes(fresh.phase))
+            throw new Error('The guarded fresh integration is not ready to publish');
+        if (fresh && fresh.phase !== 'complete' && p.head.sha !== (fresh.phase === 'finish-draft' ? head : fresh.input.published) &&
+            !(p.head.sha === head && fresh.push && store.getEffect(fresh.push.id)?.dispatchedAt))
+            throw new Error('The original published head moved before the guarded push');
+        const sentFresh = fresh?.phase === 'publish' && fresh.push && store.getEffect(fresh.push.id);
+        if (sentFresh && sentFresh.dispatchedAt) {
+            if (sentFresh.status === 'verified') verifiedFreshPush(store,job);
+            else if (['dispatching','uncertain'].includes(sentFresh.status))
+                await pushOnce(store,execute,jobs,job,candidate,undefined,undefined,delivery);
+            else throw new Error('The original conditional push was refused');
+        } else if (p.head.sha !== head) {
             await execute('git', ['merge-base', '--is-ancestor', p.head.sha, head], { cwd: worktree, timeout: 30000, readOnly: true });
-            await pushOnce(store, execute, jobs, job, candidate, pullRequestObservation(store, p, candidate));
+            await pushOnce(store, execute, jobs, job, candidate, pullRequestObservation(store, p, candidate), undefined, delivery);
             pushed = true;
         }
         // A push whose response was lost is settled by reading the branch under its own intent; nothing is pushed again.
-        else if (pushUnread(store, job, head)) await pushOnce(store, execute, jobs, job, candidate);
+        else if (pushUnread(store, job, head)) await pushOnce(store, execute, jobs, job, candidate, undefined, undefined, delivery);
         const updated = await retryRead(async () => { const current = await readPublication(store, execute, job, root, 'pull-request'); return current.head?.sha === head ? current : null; });
         if (!updated)
             throw new Error(`PR #${job.pr} head did not update to ${head}`);

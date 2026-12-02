@@ -1,3 +1,4 @@
+import { returnFreshCard } from '../recovery/fresh-target/card';
 import { priorMove } from './board-write';
 import { assertMayMutate } from '../harness/guards';
 import { requireDeliveryAuthority, resolveDeliveryWork } from '../harness/delivery-authority';
@@ -13,6 +14,7 @@ import type { HarnessRequest, TicketJob } from '../../../src/shared';
 export async function reconcileStoppedCard(delivery: GitHubDelivery, job: TicketJob, request: HarnessRequest) {
     const { store, execute } = delivery, card = job.stoppedCard;
     if (!card || card.phase === 'released') return;
+    if (job.freshTarget && !['complete','return-card'].includes(job.freshTarget.phase)) return;
     const head = job.head;
     const guard = () => {
         assertMayMutate(store, delivery.jobs, job, head);
@@ -26,6 +28,10 @@ export async function reconcileStoppedCard(delivery: GitHubDelivery, job: Ticket
     };
     const shouldBlock = () => card.stop === stoppedAt(job) && stoppedCardEligible(store, job);
     guard();
+    if (job.freshTarget?.phase === 'return-card') {
+        await returnFreshCard(delivery,job,guard);
+        return;
+    }
     if (card.phase === 'pending' || card.phase === 'reparking') {
         const moved = await moveStoppedCard(store, execute, job, card, false, guard, shouldBlock);
         guard();

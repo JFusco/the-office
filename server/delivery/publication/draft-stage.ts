@@ -1,3 +1,5 @@
+import { verifiedFreshPush } from '../recovery/fresh-target/push';
+import { checkFreshTarget, verifyFreshTarget } from '../recovery/fresh-target/verify';
 import { checkPublishedRefs } from '../recovery/unsent-draft/published-refs';
 import { assertRefreshEvidence } from '../recovery/stale-draft/evidence';
 import { assertBoundDraft, assertRecoveredDraftAuthority } from '../recovery/unsent-draft/resume';
@@ -31,14 +33,28 @@ export async function harnessDraft(delivery: GitHubDelivery, job: TicketJob, roo
     const publication = await publishCandidate(store, execute, delivery.jobs, job, root, delivery);
     const head = job.head;
     const recovery = job.unsentDraftRecovery;
-    const settleGuard = () => assertRecoveredDraftAuthority(store, job, head, recovery);
+    const settleGuard = () => {
+        if (fresh) checkFreshTarget(delivery,job,finalId);
+        else assertRecoveredDraftAuthority(store,job,head,recovery);
+    };
     const currentVerdict = () => {
         if (recovery && !recovery.completedAt) {
             assertBoundDraft(store, job);
             if (job.staleDraftRefresh) assertRefreshEvidence(store, job, true);
         }
     };
-    const beforeCardWrite = recovery && !recovery.completedAt ? async (item: string, ownId: string) => {
+    const fresh=job.freshTarget?.phase==='finish-draft'?job.freshTarget:undefined;
+    const finalId=fresh && 'harness:'+job.id+':draft:'+head+':in-review:lane:'+fresh.card.route!.item;
+    const verifyFresh=async(ownId?:string)=>{
+        if (!fresh) return;
+        if (verifiedFreshPush(store,job)!==fresh.verifiedPush || !fresh.returned) throw new Error('The verified publication or return changed');
+        await verifyFreshTarget(delivery,job,head,'published',ownId ?? finalId);
+    };
+    const beforeCardWrite = fresh ? async(item:string,ownId:string)=>{
+        if (item!==fresh.card.route!.item) throw new Error('The original issue card changed');
+        await verifyFresh(ownId);
+        await assertDraftLane(store,job,execute,true,ownId);
+    } : recovery && !recovery.completedAt ? async (item: string, ownId: string) => {
         if (job.staleDraftRefresh && item !== recovery.card.route!.item) throw new Error('The approved issue card changed');
         await checkPublishedRefs(store, job, execute);
         await assertIssueOwner(store, execute, job);
@@ -51,12 +67,13 @@ export async function harnessDraft(delivery: GitHubDelivery, job: TicketJob, roo
     const guard = () => assertDeliveryMayMutate(store, delivery.jobs, job, head);
     const boundIssue = admittedLane && { target: admittedLane.target, assertCurrent: settleGuard,
         verify: async () => {
-            await checkPublishedRefs(store, job, execute);
+            if (fresh) await verifyFresh();
+            else await checkPublishedRefs(store, job, execute);
             await assertIssueOwner(store, execute, job);
             await recoveredReviewLane(store, job, execute, settleGuard, true);
             settleGuard();
         } };
-    const lane = await moveLane(store, execute, job, 'In review', guard, job.staleDraftRefresh && beforeCardWrite ? 0 : publication.pr,
+    const lane = await moveLane(store, execute, job, 'In review', guard, fresh || job.staleDraftRefresh && beforeCardWrite ? 0 : publication.pr,
         { id: admittedLane?.id ?? `draft:${head}:in-review`, boundIssue, beforeCardWrite });
     const boardUrl = store.project.githubProject?.url || '';
     const result = harnessStageResult(job, root, {

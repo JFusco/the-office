@@ -1,0 +1,40 @@
+---
+title: Reserve one conflict refresh for a stopped base update
+topics: [delivery-and-recovery]
+plans: [2026-12-02-fresh-target-admission-for-an-original-stopped-base-update-1054-1ea63d6ce7.md]
+issue: 'https://github.com/JFusco/the-office/issues/1054'
+issues: ['https://github.com/JFusco/the-office/issues/1054']
+---
+
+# Reserve one conflict refresh for a stopped base update
+
+A completed base-update writer can leave a clean merge in the original
+checkout while the published PR still points at its first parent. When the
+target advances, the old writer’s checks apply to the retained merge. Morgan
+needs a separate grant before Alex can integrate the new target on that job.
+
+The operator reserves one ordinary conflict refresh at admission. The
+reservation survives a failed writer and covers the accepted step when one
+arrives. Accessibility GH-23 can spend its first charge. CMS GH-195 has spent
+all three. Its saved uncertain-effect stop and missing local object each
+require evidence from that original operation.
+
+The original card remains in Block while Alex integrates the exact target
+and Sam reviews the new SHA. Publication uses the original PR and records
+the source SHA the push is allowed to replace. A lost response sends Morgan
+back to the original Effect. The card return requires the Office’s mutation
+receipt and the corresponding field revision.
+
+The two-pass plan review ended with three open verification items. The
+coordinator accepted all three for implementation and final independent
+review. They cover the prepared push ID across restart, attribution of a
+card return, and the prior release’s interpretation of the saved status.
+
+The isolated GH-23 flow reopens the store during the handoff and reaches
+ordinary PR preparation with two worker runs and one push. Reopen normalizes
+an absent historical prerequisite list to an empty list. The grant records
+both representations with the same meaning. [Delivery flow tests](../../tests/unit/delivery/recovery/fresh-target/flow.test.ts)
+
+The CMS admission fixture preserves the three accepted conflict updates, the
+original stop, historical reports and existing Effect rows across refusal and
+reopen. [Eligibility tests](../../tests/unit/delivery/recovery/fresh-target/eligibility.test.ts)

@@ -22,7 +22,7 @@ interface Options {
 }
 export interface BoundWriter {
     route: WriterRoute | QuotaRoute; claim: string; head: string; branch: string; cwd: string;
-    episode: string | null; outputs: string; outputIdentity: string;
+    episode: string | null; target?: string; outputs: string; outputIdentity: string;
 }
 
 /** Caller-supplied labels can trigger a refusal. Only the current persisted scheduler claim grants the binding. */
@@ -30,6 +30,11 @@ export function boundWriter(store: Store, role: Role, opts: Options, profile: st
     const assignment = currentAssignment(), claim = assignment?.claim;
     const original = LOCAL_BINDINGS.delivery?.writerRoutes?.find(r => r.job === claim?.work.id ||
         r.job === opts.requestId || r.project === store.project.id && r.ticket === opts.ticket);
+    const fresh = store.state.coordination?.jobs?.find(j => j.id === opts.requestId)?.freshTarget;
+    const freshWriter = fresh?.phase === 'writer' && role === 'developer' && opts.stage === 'github-update-base';
+    if (freshWriter && (!original || !permittedWriterRoute(original) || original.acceptedHead !== fresh.input.published ||
+        fresh.writerClaim !== claim?.id || fresh.currentClaim !== claim?.id))
+        throw new Error('The fresh target requires its configured original writer route and new claim');
     const route = original ?? (quota && quotaRoute(store,claim?.work.id,quota));
     if (!route) return;
     if (role !== 'developer' && claim?.stage !== route.stage && opts.stage !== 'github-' + route.stage) return;
@@ -67,6 +72,8 @@ export function boundWriter(store: Store, role: Role, opts: Options, profile: st
         episode = grant.id;
     }
     const {outputs,outputIdentity} = checkDirectory(store,job.id,workerId,episode,opening);
+    if (freshWriter) return {route:structuredClone(route),claim:claim.id,head:fresh.input.retained,target:fresh.input.target,
+        branch:job.branch,cwd:job.worktree,episode:fresh.id,outputs,outputIdentity};
     return { route:structuredClone(route), claim:claim.id, head:(job.head || job.candidateBase)!, branch:job.branch, cwd:job.worktree, episode, outputs, outputIdentity };
 }
 
