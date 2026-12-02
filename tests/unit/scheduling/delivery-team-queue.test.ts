@@ -35,6 +35,7 @@ function officeFor(f: Pick<ReturnType<typeof fakeGitHub>, 'store' | 'engine'>, o
     office.entries = new Map((other ? [f, other] : [f]).map(({ store, engine }) =>
         [store.project.id, { store, engine, conversations: new Conversations(store, engine, store.dataRoot) }]));
     office.sessions = new SessionBridge(() => [...office.entries.values()].map(entry => entry.store));
+    for (const entry of office.entries.values()) office.bindWriterOutbox(entry);
     return office;
 }
 
@@ -302,5 +303,49 @@ test('a reloaded quota stop shows the configured fallback and gives Morgan the e
     expect(context.outboxAction).toMatchObject({ id: item.id, ticket: job.key, detail: item.detail, nextAction: item.nextAction });
     expect(context.outboxAction.nextAction).toContain('The operator decides any separate recovery.');
     expect(actionFor(store.state.outbox, job)?.nextAction).toBeUndefined();
+    expect(f.state.calls).toEqual([]);
+});
+
+test('Morgan’s GitHub follow-up and the messages route read the same competing writer ownership', async () => {
+    const { f, job, work } = refusedWriter(), { store } = f;
+    delete work.quotaRefusal;
+    const now = new Date(Date.parse(work.endedAt) + 60000);
+    setTime(now);
+    const office = officeFor(f);
+    office.sessions.current = {
+        observedAt: now.toISOString(), expiresAt: new Date(now.getTime() + 45000).toISOString(),
+        complete: true, sources: [],
+        sessions: [{
+            id: 'competing-writer', provider: 'codex', project: store.project.id,
+            cwd: store.project.repo, title: job.key, ticket: job.key, branch: '', status: 'active', source: 'fixture',
+        }],
+    };
+    const refresh = vi.spyOn(office.sessions, 'refresh').mockRejectedValue(new Error('Unexpected session refresh'));
+    const run = vi.spyOn(f.engine.agents, 'run').mockResolvedValue({});
+    const reply = office.get(store.project.id).conversations.enqueue({
+        id: crypto.randomUUID(), ticket: job.key, actionId: 'ticket-job:' + job.id, role: 'pm',
+        body: 'What can be done about the stop?',
+    });
+    const before = structuredClone(store.state);
+    const served = actionFor(await messages(office, store), job);
+    expect(served).toMatchObject({
+        title: expect.stringContaining('ordinary restart window open'),
+        detail: expect.stringContaining('The current session inventory shows a competing owner.'),
+        nextAction: expect.stringContaining('Morgan reads back the original job’s ownership, candidate and Effects.'),
+    });
+
+    await f.engine.agents.followup('pm', reply);
+    expect(run).toHaveBeenCalledTimes(1);
+    const [role, prompt, , options] = run.mock.calls[0];
+    expect(role).toBe('pm');
+    expect(options).toMatchObject({ readOnly: true, stage: 'conversation-readback' });
+    const action = (prompt: string) => JSON.parse(prompt.split('\n').find(line => line.startsWith('CONTEXT: '))!.slice('CONTEXT: '.length)).outboxAction;
+    expect(action(prompt)).toEqual(served);
+    expect(action(githubFollowupPrompt(knowledgePromptStore(store), 'pm', reply, ''))).toMatchObject({
+        detail: expect.stringContaining('Current session and issue ownership are unverified.'),
+        nextAction: served?.nextAction,
+    });
+    expect(refresh).not.toHaveBeenCalled();
+    expect(store.state).toEqual(before);
     expect(f.state.calls).toEqual([]);
 });

@@ -58,11 +58,9 @@ export function writerRecoveryView(store: Store, job: TicketJob, now: Date, evid
     ].join(' ') : 'Current writer route authorization still needs read-back.';
     const savedDecline = job.writerRestartDeclined;
     const decline = savedDecline?.workId === work.id ? savedDecline.reason : undefined;
-    const canCheck = !decline && !job.writerRestartReadError && (!session || session === 'clear') && !quota;
-    const local = stoppedWriter(store, job);
-    const released = grant && local && canCheck && writerRestartCandidate(store, job, now)?.released;
+    const checking = session === 'clear' && !decline && !job.writerRestartReadError && !quota && !!stoppedWriter(store, job);
+    const released = grant && checking && writerRestartCandidate(store, job, now)?.released;
     const open = !expired && !!due;
-    const checking = canCheck && !!local;
     const releaseBackoff = !open && !!grant && checking && now < releaseDue;
     const phase = released || releaseBackoff ? 'Stopped · repair restart granted' : expired ? 'Stopped · ordinary restart window expired'
         : open ? 'Stopped · ordinary restart window open' : 'Stopped · ordinary restart allowance spent';

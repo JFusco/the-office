@@ -8,6 +8,7 @@ import { writerRestartCandidate } from '../../../../server/delivery/attempts/res
 import { admitWriterRelease } from '../../../../server/incidents/repair/dispatch-writer-release';
 import { LOCAL_BINDINGS } from '../../../../server/office/config';
 import type { Store } from '../../../../server/store/store';
+import { SessionBridge } from '../../../../server/workers/session-bridge';
 import type { WorkTime } from '../../../../src/shared';
 import { deployedWorld } from '../../incidents/repair/resume-fixture';
 import { later } from '../../incidents/repair/repair-wait-fixture';
@@ -80,12 +81,17 @@ test('an exact admitted release can fund a later restart while mismatched, missi
     const { w, job, work } = await admittedWriter();
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(later(5));
-    const { store } = w, read = (at = later(5)) => writerRecoveryView(store, job, at);
+    const { store } = w, read = (at = later(5)) => writerRecoveryView(store, job, at, { sessionOwnership: () => 'clear' });
     const before = w.saved();
     expect(read()).toMatchObject({ phase: 'Stopped · repair restart granted', owner: 'Office' });
     expect(read()?.next).toContain('Office runs');
+    const sessions = new SessionBridge(() => [store]);
+    sessions.current = {
+        observedAt: later(5).toISOString(), expiresAt: later(9).toISOString(),
+        complete: true, sessions: [], sources: [],
+    };
     const surfaces = () => {
-        const teamQueue = deliveryTeamQueue(store, []);
+        const teamQueue = deliveryTeamQueue(store, [], sessions);
         return {
             pm: pmQueueItems({ ...store.state, teamQueue })[0],
             outbox: writerOutbox(store, store.state, teamQueue).find(item => item.id === 'ticket-job:' + job.id),

@@ -94,6 +94,16 @@ export class Offices {
     snapshotSequence = 0;
     stores() { return new Map([...this.entries].map(([id, entry]) => [id, entry.store])); }
     projection(entry: typeof this.entries extends Map<string, infer E> ? E : never, lane = 'delivery') { return scheduledWork(entry, this.stores(), entry.store.clock.now(), lane, lane === 'knowledge' ? this.knowledgeOptions() : {}); }
+    static currentWriterOutbox(office: Pick<Offices, 'entries' | 'projection' | 'sessions'>, store: Store) {
+        const entry = office.entries.get(store.project.id);
+        const queue = entry?.store === store
+            ? deliveryTeamQueue(store, office.projection(entry), office.sessions)
+            : deliveryTeamQueue(store, []);
+        return writerOutbox(store, store.state, queue);
+    }
+    bindWriterOutbox({ store, engine }: { store: Store; engine: Engine }) {
+        engine.agents.readWriterOutbox = () => Offices.currentWriterOutbox(this, store);
+    }
     /** Harper's weekly roll-up waits for Avery's review and files office-wide proposals in the control store. */
     knowledgeOptions() {
         return { context:{stores:this.stores(),brain:new CommittedBrain()}, dailyStatus: (date: string) => this.control.forDate?.(date)?.status,
@@ -129,6 +139,7 @@ export class Offices {
             this.entries.set(project.id, { store, engine, conversations, coordinator: new Coordinator(store, engine, execute, timings, notices) });
         }
         for (const entry of this.entries.values()) {
+            this.bindWriterOutbox(entry);
             for (const runtime of [entry.engine.agents,entry.engine.knowledgeAgents,entry.engine.itAgents,entry.engine.ctoAgents]) runtime.quota = this.workerQuota;
             for(const runtime of [entry.engine.agents,entry.engine.knowledgeAgents,entry.engine.itAgents,entry.engine.ctoAgents])runtime.knowledgeContext={stores:this.stores(),brain:new CommittedBrain()};
             entry.conversations.goalOffice = id => {
