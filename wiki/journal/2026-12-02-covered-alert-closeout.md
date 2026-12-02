@@ -2,8 +2,8 @@
 date: 2026-12-02
 topics: [delivery-and-recovery]
 plans: [2026-12-02-close-the-original-delivery-of-a-separately-fixed-dependabot-alert-e87fa45934.md]
-issue: 'https://github.com/JFusco/the-office/issues/1057'
-issues: ['https://github.com/JFusco/the-office/issues/1057']
+issue: 'https://github.com/jfusco/the-office/issues/1057'
+issues: ['https://github.com/jfusco/the-office/issues/1057']
 ---
 
 # Close a delivery whose Dependabot fix landed through another PR
