@@ -55,6 +55,9 @@ test('attributes issue creation, assignment and board writes to the saved origin
 
 test('accounts for an owner from ordinary draft publication and promotion through closeout', async () => {
     const f = providerFixture(), { owner, store, delivery, record, job } = f;
+    const mergedHead = owner.head, publishedHead = '7'.repeat(40);
+    owner.head = publishedHead;
+    f.state.local.head = publishedHead;
     owner.branch = 'codex/111-cover-alert';
     owner.worktree = resolve(dirname(store.project.repo), basename(store.project.repo) + '-worktrees', '111-cover-alert');
     mkdirSync(owner.worktree, { recursive: true });
@@ -82,12 +85,20 @@ test('accounts for an owner from ordinary draft publication and promotion throug
         return raw;
     };
     registerDeliveryFixture(store, owner);
-    expect(await claimedDelivery(store, owner, () => harnessDraft(delivery, owner, root))).toMatchObject({ outcome: 'passed', prId: prNumber });
+    const draftStage = await claimedDelivery(store, owner, () => harnessDraft(delivery, owner, root));
+    expect(draftStage).toMatchObject({ outcome: 'passed', prId: prNumber, commit: publishedHead });
+    owner.steps.push({ stage: 'draft', result: draftStage });
     expect(f.state.calls.filter(call => call.startsWith('git push'))).toHaveLength(1);
     expect(f.state.calls.filter(call => call.startsWith('gh pr create'))).toHaveLength(1);
     expect(f.state.cards.slice(1).map(card => card.status)).toEqual(['review', 'review']);
     Object.assign(owner, { pr: prNumber, prUrl, stage: 'prepare-pr' });
     expect(await claimedDelivery(store, owner, () => promoteReady(store, delivery.execute, delivery.jobs, owner))).toBe('promoted');
+    // The provider rebased the same owned branch before merge. Its earlier Office Effects
+    // are attributable to the completed draft at the old head.
+    f.pr.head.sha = mergedHead;
+    owner.head = mergedHead;
+    f.state.local.head = mergedHead;
+    f.state.remote[owner.branch] = mergedHead;
     Object.assign(f.pr, { state: 'closed', merged: true, merged_at: mergedAt, merge_commit_sha: mergeCommit });
     Object.assign(owner, { stage: 'closeout', status: 'completed', mergeCommit });
     f.state.runs.push({
@@ -102,6 +113,10 @@ test('accounts for an owner from ordinary draft publication and promotion throug
 
     const subjects = await coveredSubjects(delivery, job, record, owner);
     const collected = () => coveredEffects(store, record, job, owner, '', subjects);
+    const savedReceipts = draftStage.receipts;
+    draftStage.receipts = [];
+    expect(collected).toThrow(/historical Effect/);
+    draftStage.receipts = savedReceipts;
     const lane = collected().find(e => e.id.includes(':closeout:') && e.target.endsWith(':pull-card'))!;
     const draftMoves = collected().filter(e => e.id.includes(':draft:'));
     expect(draftMoves.map(e => e.target)).toEqual(['project:owner-card', 'project:pull-card']);

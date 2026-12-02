@@ -1,3 +1,6 @@
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import { cleanupFakes, HEAD } from '../../support/fake-github';
 import { landedFix } from '../../../../../server/delivery/closeout/covered-alert/landed-fix';
@@ -50,3 +53,33 @@ test.each(['restored vulnerable resolution', 'unreadable lockfile', 'unrelated c
         }
     }
 );
+
+test('Git reads commit IDs across a lockfile-changing merge without emitting a patch', async () => {
+    const f = providerFixture();
+    const repo = resolve(f.root, 'manifest-history');
+    mkdirSync(repo);
+    const git = (args: string[]) => execFileSync('git', ['-c', 'user.name=Office fixture',
+        '-c', 'user.email=fixture@example.invalid', '-c', 'core.hooksPath=/dev/null',
+        '-c', 'commit.gpgSign=false', ...args], { cwd: repo, encoding: 'utf8' });
+    git(['init', '-q', '-b', 'main']);
+    writeFileSync(resolve(repo, 'pnpm-lock.yaml'), 'first lockfile');
+    git(['add', 'pnpm-lock.yaml']);
+    git(['commit', '-qm', 'initial fixture']);
+    const start = git(['rev-parse', 'HEAD']).trim();
+    git(['switch', '-qc', 'lockfile-change']);
+    writeFileSync(resolve(repo, 'pnpm-lock.yaml'), 'second lockfile');
+    git(['commit', '-qam', 'unrelated dependency']);
+    git(['switch', '-q', 'main']);
+    git(['merge', '--no-ff', '-qm', 'land change', 'lockfile-change']);
+    const end = git(['rev-parse', 'HEAD']).trim();
+    const span = f.owner.mergeCommit + '..' + f.state.targetTip;
+    f.delivery.execute = async (program, args, options) => {
+        if (program === 'git' && args[0] === 'log' && args.includes(span)) {
+            const result = git(args.map(arg => arg === span ? start + '..' + end : arg));
+            expect(result.trim()).toBe(end);
+            return result;
+        }
+        return f.execute(program, args, options);
+    };
+    await expect(landedFix(f.delivery, f.record, f.owner, HEAD, false)).resolves.toMatchObject({ merge: f.owner.mergeCommit });
+});

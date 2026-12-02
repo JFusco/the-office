@@ -14,6 +14,18 @@ export type OwnerCloseoutBoard = Pick<Awaited<ReturnType<typeof coveredSubjects>
 
 const sha = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{40}$/.test(v);
 
+// A merged branch may advance after publication. Only the same PR's completed harness result
+// establishes a superseded publication head for an earlier verified Effect.
+function publishedHead(owner: TicketJob, head: unknown): head is string {
+    if (!sha(head)) return false;
+    if (head === owner.head) return true;
+    return owner.steps.some(({ stage, result }) => stage === 'draft' && result.outcome === 'passed' &&
+        result.commit === head && result.prId === owner.pr && result.branch === owner.branch &&
+        result.receipts?.some(receipt => receipt.id === 'draft-pr' && receipt.action === 'github-pr-publish' &&
+            receipt.target === owner.prUrl && receipt.verified && !receipt.uncertain &&
+            receipt.detail === 'PR #' + owner.pr + ' head ' + head + ' read back'));
+}
+
 /** Account for each verified historical write on its own subject. Unrecognized mutations stay pending. */
 export function accountedWrite(
     store: Store,
@@ -98,13 +110,15 @@ export function accountedWrite(
                     return false;
                 const stage = draft ? 'draft' : 'closeout';
                 const lane = draft ? 'in review' : 'done';
-                const operation = draft ? 'draft:' + owner.head + ':in-review' : 'closeout:' + owner.mergeCommit;
+                const head = p.head;
+                if (draft ? !publishedHead(owner, head) : head !== owner.head) return false;
+                const operation = draft ? 'draft:' + head + ':in-review' : 'closeout:' + owner.mergeCommit;
                 return harnessWrite(laneEffectKey({ id: operation }, p.item)) &&
                     e.target === b.board + ':' + p.item &&
-                    isDeepStrictEqual(p, { project: b.board, item: p.item, field: b.field, option, head: owner.head }) &&
+                    isDeepStrictEqual(p, { project: b.board, item: p.item, field: b.field, option, head }) &&
                     isDeepStrictEqual(r, { item: p.item, option }) &&
                     !!owner.boardUpdates?.some((update) =>
-                        update.status === 'verified' && update.stage === stage && update.head === owner.head &&
+                        update.status === 'verified' && update.stage === stage && update.head === head &&
                         update.project === b.board && update.item === p.item && update.field === b.field &&
                         update.option === option && update.target.trim().toLowerCase() === lane
                     );
@@ -130,8 +144,8 @@ export function accountedWrite(
                     : (p.issue === n && !!p.marker) || (!!p.body && key === 'stopped-card:' + owner.stoppedCard?.id + ':comment'))
             );
         case 'github-pr-ready':
-            return covering && sha(owner.head) && harnessWrite('pr-ready:' + owner.head) && e.target === owner.prUrl &&
-                isDeepStrictEqual(p, { pr: owner.pr, head: owner.head }) && isDeepStrictEqual(r, { ready: true });
+            return covering && publishedHead(owner, p.head) && harnessWrite('pr-ready:' + p.head) && e.target === owner.prUrl &&
+                isDeepStrictEqual(p, { pr: owner.pr, head: p.head }) && isDeepStrictEqual(r, { ready: true });
         case 'github-pr-body':
             if (p.route === 'renovate-checkbox') {
                 const adopted = adoptionFor(store, owner);
@@ -169,15 +183,15 @@ export function accountedWrite(
             return (
                 covering &&
                 p.branch === owner.branch &&
-                p.head === owner.head &&
-                r.head === owner.head &&
+                publishedHead(owner, p.head) && harnessWrite('push:' + p.head) &&
+                r.head === p.head &&
                 e.target === repo + ':' + owner.branch
             );
         case 'github-pr-create':
             return (
                 covering &&
                 p.branch === owner.branch &&
-                p.head === owner.head &&
+                publishedHead(owner, p.head) && harnessWrite('pr-create:' + p.head) &&
                 p.base === store.project.target &&
                 e.target === repo + ':' + owner.branch &&
                 r.number === owner.pr &&

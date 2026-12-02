@@ -115,7 +115,7 @@ export async function landedFix(
         if (!/^[1-9]\d*$/.test(count) || (await git(['rev-parse', current.sha + '~' + count])).trim() !== merge)
             throw new Error('Incomplete first-parent history after the covering merge.');
         const history = (await git(['log', '--first-parent', '--full-history', '--diff-merges=first-parent',
-            '--format=%H', span, '--', manifest])).trim();
+            '--no-patch', '--format=%H', span, '--', manifest])).trim();
         const affected = vulnerableVersion(range);
         for (const rev of history ? history.split('\n') : []) {
             if (!sha(rev)) throw new Error('Incomplete dependency manifest history.');

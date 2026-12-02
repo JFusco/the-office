@@ -75,7 +75,7 @@ export async function prewriterOwner(delivery: GitHubDelivery, record: Dependabo
     const history = (
         await execute(
             'git',
-            ['log', '--first-parent', '--full-history', '-m', '-n', '200', '--format=%H', ref.sha, '--', manifest],
+            ['log', '--first-parent', '--full-history', '-m', '--no-patch', '-n', '200', '--format=%H', ref.sha, '--', manifest],
             { cwd: store.project.repo, readOnly: true, timeout: 30000 }
         )
     )
