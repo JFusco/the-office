@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { cleanupFakes } from '../../support/fake-github';
 import { interrupted, type InterruptedProducer } from '../retained-candidate/fixture';
@@ -64,3 +64,18 @@ test('an unbound assignment can leave a private merge but no independent failed-
     expect(f.episode.failedCandidate).toBeUndefined();
     expect(await f.call()).toMatchObject({observation: null, assessment: { evidence: 'unverified', reasons: expect.arrayContaining([expect.stringMatching(/Missing original.*bound writer/)]) }});
 });
+
+test.each(['missing-check', 'invalid-result', 'unterminated'] as const)(
+    'a completed or inconclusive native invocation cannot attest a failed private candidate (%s)', async nativeOutcome => {
+        const f = await advanceFixture({nativeOutcome});
+        const root = join(f.store.dataRoot, 'sessions', f.input.worker);
+        const failure = JSON.parse(readFileSync(join(root, 'error.json'), 'utf8'));
+        if (nativeOutcome === 'missing-check') expect(failure.error).toContain('bound writer must provide exact-head check output');
+        if (nativeOutcome === 'invalid-result') expect(failure.error).not.toContain('The original writer stopped after merging.');
+        expect(failure.nativeFailure).toBeUndefined();
+        expect(existsSync(join(root, 'result.json'))).toBe(false);
+        expect(existsSync(join(root, 'execution-completion.json'))).toBe(false);
+        expect(f.episode.failedCandidate).toBeUndefined();
+        expect(f.job).toMatchObject({stage:'draft', status:'interrupted', stop:f.job.staleDraftRefresh!.originalStop});
+        expect(await f.call()).toMatchObject({observation:null, assessment:{evidence:'unverified'}});
+    });

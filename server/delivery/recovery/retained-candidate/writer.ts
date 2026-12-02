@@ -51,7 +51,10 @@ export function inspectClaimWriter(store: Store, job: TicketJob, stage: 'impleme
         binding.route.effort !== work.requestedEffort || provider.model !== work.requestedModel || provider.effort !== work.requestedEffort ||
         ['execution-completion.json','result.json','completed-output.json','unaccepted-result.json'].some(name => existsSync(resolve(dir,name))))
         throw new Error('The original failed writer, assignment, or completion evidence needs its own read-back.');
-    const native = stage === 'update-base' && binding.episode && permittedWriterRoute(binding.route) &&
+    const turn = error.nativeFailure;
+    const native = turn?.kind === 'failed-native-turn' && turn.session === work.sessionId &&
+        typeof turn.stdoutSha256 === 'string' && /^[a-f0-9]{64}$/.test(turn.stdoutSha256) &&
+        stage === 'update-base' && binding.episode && permittedWriterRoute(binding.route) &&
         binding.route.stage === 'update-base' && binding.route.pr === undefined && binding.route.acceptedHead === undefined &&
         binding.outputs === resolve(store.dataRoot, 'ticket-work', job.id, 'published-target-' + binding.episode) &&
         typeof binding.outputIdentity === 'string' && /^[a-f0-9]{64}$/.test(binding.outputIdentity) &&

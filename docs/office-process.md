@@ -863,7 +863,10 @@ claim, verified push, returned board revision and related Effects.
 
 For a supported bound writer, the harness records the retained SHA at failure
 while the original claim still owns the checkout. The receipt identifies the
-worker, session, claim and original episode. A historical failure without that
+worker, session, claim and original episode. Capture requires a complete native
+Codex stream for that session ending in a failed turn. A turn that completed
+before Office rejected its check evidence stays with native-result readback.
+A historical failure without that
 independent evidence stays held. Morgan can still inspect the local candidate
 with `inspect-retained-candidate`. Only the original owner can authorize a
 further recovery.

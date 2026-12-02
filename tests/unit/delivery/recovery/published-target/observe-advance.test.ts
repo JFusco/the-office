@@ -65,11 +65,11 @@ test('the operator records one later fact while the failed grant, checkout, budg
     expect(await inspect()).toMatchObject({ observation: result.observation, assessment: {evidence: 'unverified',
         reasons: expect.arrayContaining([expect.stringMatching(/ownership/)])} });
     f.controls.refuse = true;
-    const callsBefore = f.calls.length;
+    const callsBefore = f.calls.length, quotaBeforeRefusal = f.quota();
     expect(await inspect()).toMatchObject({ observation: result.observation, assessment: {status: 'held', evidence: 'unverified',
         assessedAt: f.clock.now().toISOString(), allowance: result.assessment.allowance} });
     expect(f.calls.length).toBeGreaterThan(callsBefore);
-    expect(f.quota()).toEqual(quota);
+    expect(f.quota()).toEqual(quotaBeforeRefusal);
     expect(journal(reopened.store)).toEqual(saved);
     expect(reopened.delivery.jobs[0].publishedTargets!.at(-1)!.observations).toEqual([result.observation]);
     expect(selections(reopened.store)).toEqual([]);

@@ -1,3 +1,4 @@
+import { failedCodexTurn, type FailedNativeTurn } from './failed-codex-turn';
 import type { ReviewCompletion } from '../delivery/pipeline/technical-review/assignment';
 import type { TechnicalReviewRuntime } from './technical-review-handoff';
 import { QuotaWait, type QuotaRouting } from './quota/routing';
@@ -186,6 +187,8 @@ export class WorkerRuntime {
         let workStatus: 'completed' | 'failed' | 'blocked' | 'interrupted' = 'failed';
         let final = '', actionsInFlight = 0, checkpointSha256: string | undefined;
         let session = '';
+        const failureTurn = original?.episode && original.route.stage === 'update-base' ? failedCodexTurn() : undefined;
+        let nativeFailure: FailedNativeTurn | undefined;
         let lastActivity = 0;
         let lastSummary = '';
         let lookup: {close():void}|undefined;
@@ -256,7 +259,7 @@ export class WorkerRuntime {
 EXECUTION: Filesystem remains read-only. The sole permitted external mutation is the exact one Slack message authorized above, using the connected Slack send tool. No other writes, retries, or configuration changes.` : opts.readOnly && !claude ? `${assignment}
 READ-ONLY EXECUTION: Keep filesystem writes prohibited. Native TWG reads may require network access outside the default sandbox. Use the normal per-command approval request for the exact read command and endpoint; automatic review handles that request. Do not change sandbox/configuration, enable unrestricted access, write files, or request a mutation during this read-only assignment. A rejected approval remains a blocker. Do not repeat denied provider operations or request broader permissions. ${opts.stage === 'github-lead-pr' ? 'For GitHub readiness, use the verified native policy packet in this handoff. When it proves the target is unprotected and no rulesets exist, an earlier connector denial for the unused administrative protection endpoint is retained as a diagnostic; it does not invalidate the successful permitted policy reads. Missing required policy evidence still blocks.' : 'A provider permission denial remains a blocker.'}` : assignment;
             const cliInput = opts.technicalReview ? await opts.technicalReview.issue({ attempt: id, dir, prompt: completedPrompt, schemaPath }) : completedPrompt;
-            const raw = await this.execute(claude ? 'claude' : 'codex', args, { ...launchPolicy, ...(environment ? { env: environment } : {}), cwd: opts.cwd || ROOT, input: cliInput, timeout: opts.timeout ?? 45 * 60 * 1000, inactivityTimeout: opts.inactivityTimeout, interruptFirst: claude, signal: controller.signal, onLifecycle: diagnostic => { if (!retainLifecycle(dir, diagnostic)) this.store.emit('worker-diagnostic-unavailable', 'Worker lifecycle diagnostic could not be retained; execution outcome unchanged.', role, opts.ticket); }, onStragglersTerminated: group => this.store.emit('activity', `Stopped leftover helper processes (group ${group}) after a clean exit.`, role, opts.ticket), onSpawn: pid => { this.store.checkpointWork(id, this.store.clock.monotonic() - started, { processId: pid }); }, onLine: line => {
+            const raw = await this.execute(claude ? 'claude' : 'codex', args, { ...launchPolicy, ...(environment ? { env: environment } : {}), cwd: opts.cwd || ROOT, input: cliInput, timeout: opts.timeout ?? 45 * 60 * 1000, ...(failureTurn && { onOutput: failureTurn.output }), inactivityTimeout: opts.inactivityTimeout, interruptFirst: claude, signal: controller.signal, onLifecycle: diagnostic => { if (!retainLifecycle(dir, diagnostic)) this.store.emit('worker-diagnostic-unavailable', 'Worker lifecycle diagnostic could not be retained; execution outcome unchanged.', role, opts.ticket); }, onStragglersTerminated: group => this.store.emit('activity', `Stopped leftover helper processes (group ${group}) after a clean exit.`, role, opts.ticket), onSpawn: pid => { this.store.checkpointWork(id, this.store.clock.monotonic() - started, { processId: pid }); }, onLine: line => {
                     try {
                         const e = JSON.parse(line);
                         if (e.type === 'turn.started' || e.type === 'assistant') dispatchExposure(this.store, id);
@@ -288,6 +291,8 @@ READ-ONLY EXECUTION: Keep filesystem writes prohibited. Native TWG reads may req
                     }
                     catch { if (claude && line.trim()) stream.rejectQuotaStream(); }
                 } }).catch(error => {
+                if (failureTurn && !controller.signal.aborted && !(error instanceof CommandFailure && error.interrupted))
+                    nativeFailure = failureTurn.rejected(session);
                 const recovered = !claude && !binding && !opts.readOnly && !(TIMED_OUT_WRITER.test(String(error)) && actionsInFlight > 0) ? completedOutputWithProof(dir, error, schema) : undefined;
                 if (recovered === undefined)
                     throw error;
@@ -366,7 +371,7 @@ READ-ONLY EXECUTION: Keep filesystem writes prohibited. Native TWG reads may req
             if (controller.signal.aborted)
                 workStatus = 'interrupted';
             this.store.agent(role, { lastOutcome: { ticket: opts.ticket || '', summary: opts.technicalReview ? 'Technical review stopped before an accepted verdict.' : shortSummary(String(error)), status: workStatus, at: new Date().toISOString() } });
-            writeFileSync(resolve(dir, 'error.json'), JSON.stringify({ session: session || (claude ? id : ''), provider: claude ? 'claude' : 'codex', model: claude ? DEVELOPER_MODEL : null, error: sanitize(String(error)), at: new Date().toISOString() }, null, 2), { mode: 0o600 });
+            writeFileSync(resolve(dir, 'error.json'), JSON.stringify({ ...(nativeFailure && { nativeFailure }), session: session || (claude ? id : ''), provider: claude ? 'claude' : 'codex', model: claude ? DEVELOPER_MODEL : null, error: sanitize(String(error)), at: new Date().toISOString() }, null, 2), { mode: 0o600 });
             throw error;
         }
         finally {

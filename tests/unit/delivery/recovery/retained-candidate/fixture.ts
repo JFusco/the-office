@@ -1,9 +1,10 @@
+import { freshStageResult } from '../stale-draft/test-result';
 import { tmpdir } from 'node:os';
 import { Agents } from '../../../../../server/workers/agents';
 import { LOCAL_BINDINGS } from '../../../../../server/office/config';
 import { cms } from '../../../workers/bound-writer/fixtures';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { vi } from 'vitest';
 import { publishedFixture } from '../published-target/fixture';
@@ -45,6 +46,7 @@ export interface InterruptedProducer {
     failure?: string;
     unbound?: boolean;
     postponeAccounting?: boolean;
+    nativeOutcome?: 'missing-check' | 'invalid-result' | 'unterminated';
     checkout?: (f: PublishedFixture) => void;
     duringRead?: (f: PublishedFixture, args: string[], count: number) => void;
 }
@@ -77,12 +79,32 @@ export async function interrupted(review = false, producer?: InterruptedProducer
             if (!['codex','claude'].includes(program)) return execute(program, args, options);
             if (args[0] === 'mcp') return '[]';
             options?.onSpawn?.(2147483646);
-            options?.onLine?.(JSON.stringify({type: 'thread.started', thread_id: randomUUID()}));
-            options?.onLine?.(JSON.stringify({type: 'turn.started'}));
+            const transcript: string[] = [];
+            const event = (value: unknown) => {
+                const line = JSON.stringify(value);
+                options?.onOutput?.('stdout', line + '\n');
+                options?.onLine?.(line);
+                transcript.push(line);
+            };
+            event({type: 'thread.started', thread_id: randomUUID()});
+            event({type: 'turn.started'});
             if (producer.checkout) producer.checkout(f);
             else f.git(['merge','--no-ff','-q','-m','original retained merge',f.state.targetTip]);
+            if (producer.nativeOutcome === 'missing-check' || producer.nativeOutcome === 'invalid-result') {
+                const head = f.git(['rev-parse', 'HEAD']).trim();
+                const schema = JSON.parse(readFileSync(args[args.indexOf('--output-schema') + 1], 'utf8'));
+                const result = producer.nativeOutcome === 'invalid-result' ? {} : {
+                    ...freshStageResult(f.job, head, '', false), evidence: [], prerequisites: [], resolution: null,
+                    ...(schema.properties.knowledgeCitations ? {knowledgeCitations: []} : {}),
+                };
+                event({type:'item.completed', item:{type:'agent_message', text: JSON.stringify(result)}});
+                event({type:'turn.completed', usage:{input_tokens:12, output_tokens:5}});
+                return transcript.join('\n') + '\n';
+            }
+            const failure = producer.failure ?? 'The original writer stopped after merging.';
+            if (producer.nativeOutcome !== 'unterminated') event({type:'turn.failed', error:{message:failure}});
             rejected = true;
-            throw new Error(producer.failure ?? 'The original writer stopped after merging.');
+            throw new Error(failure);
         });
         try { await f.run(execute); } finally {
             if (accounting) accounting.mockRestore();
