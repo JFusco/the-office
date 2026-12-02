@@ -6,6 +6,7 @@ import { Store } from '../../../../../server/store/store';
 import { projectById } from '../../../../../server/office/projects';
 import { currentAssignment } from '../../../../../server/workers/assignment-context';
 import { retireInactiveDeliveries } from '../../../../../server/delivery/recovery/retire-unstarted-delivery';
+import { enqueueRequest } from '../../../../../server/scheduling/requests';
 import type { EffectIntent } from '../../../../../src/shared';
 afterEach(() => { vi.restoreAllMocks(); cleanupFakes(); });
 
@@ -31,6 +32,7 @@ test.each(['alert collision','issue collision','successor','branch','tracking Ef
 
 test('historical admission is proven by the original ready review', async () => {
     const o = alertWriterFixture();
+    delete o.job.dependabotWriterBinding;
     delete o.job.admission;
     delete o.job.admittedAssignees;
     o.store.state.coordination!.listener.reviews.push({id:'original',key:'GH-5',status:'ready',
@@ -68,6 +70,7 @@ test('one fixed job releases the scheduler for an unrelated ordinary writer', as
 
 test.each(['removed', 'rebound'])('a tracking row %s during dependency refresh keeps the original job waiting after restart', async change => {
     const o = alertWriterFixture();
+    delete o.job.dependabotWriterBinding;
     o.open();
     const refresh = vi.spyOn(GitHubDelivery.prototype, 'refreshDependencies').mockResolvedValueOnce(undefined);
     expect(o.job.dependabotWriterBinding).toBeUndefined();
@@ -93,8 +96,54 @@ test.each(['removed', 'rebound'])('a tracking row %s during dependency refresh k
     expect(o.f.state.mutations).toEqual([]);
 });
 
+test('a historical retained branch keeps its alert identity when the pump loses the tracking row', async () => {
+    const o = alertWriterFixture();
+    delete o.job.dependabotWriterBinding;
+    o.job.branch = 'codex/retained';
+    o.open();
+    const refresh = vi.spyOn(GitHubDelivery.prototype, 'refreshDependencies').mockImplementationOnce(async () => {
+        o.store.transaction(() => { o.store.state.coordination!.alertIssues!.splice(0, 1); });
+    });
+    const original = { id: o.job.id, branch: 'codex/retained', status: 'queued', steps: [],
+        dependabotWriterBinding: { jobId: o.job.id, issue: 5, trackingId: o.record.id, alert: 57 } };
+    const stageStart = expect.objectContaining({ kind: 'github-delivery-stage', ticket: 'GH-5' });
+
+    await o.pump();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(o.job).toMatchObject(original);
+    expect(o.store.state.events).not.toContainEqual(stageStart);
+    expect(o.worker).not.toHaveBeenCalled();
+
+    const r = o.reopen();
+    await r.pump();
+    expect(r.job).toMatchObject(original);
+    expect(r.store.state.events).not.toContainEqual(stageStart);
+    expect(r.worker).not.toHaveBeenCalled();
+    expect(o.controls.reads).toBe(0);
+    expect(o.f.state.mutations).toEqual([]);
+});
+
+test('enqueue saves the alert identity before the first delivery pass', async () => {
+    const o = alertWriterFixture();
+    o.open();
+    const binding = { projectId: o.store.project.id, repository: REPOSITORY,
+        jobId: o.job.id, issue: 5, trackingId: o.record.id, alert: 57 };
+    expect(o.job.dependabotWriterBinding).toEqual(binding);
+    o.store.transaction(() => { o.store.state.coordination!.alertIssues!.splice(0, 1); });
+
+    const r = o.reopen();
+    expect(r.job.dependabotWriterBinding).toEqual(binding);
+    await r.pump();
+    expect(r.job).toMatchObject({ id: binding.jobId, status: 'queued', steps: [], dependabotWriterBinding: binding });
+    expect(r.store.state.events).not.toContainEqual(expect.objectContaining({ kind: 'github-delivery-stage', ticket: 'GH-5' }));
+    expect(r.worker).not.toHaveBeenCalled();
+    expect(o.controls.reads).toBe(0);
+    expect(o.f.state.mutations).toEqual([]);
+});
+
 test('a delivery claim revoked during dependency refresh cannot enter the writer', async () => {
     const o = alertWriterFixture();
+    delete o.job.dependabotWriterBinding;
     const step = vi.spyOn(GitHubDelivery.prototype, 'step');
     vi.spyOn(GitHubDelivery.prototype, 'refreshDependencies').mockImplementationOnce(async () => {
         await Promise.resolve();
@@ -114,6 +163,7 @@ test('a delivery claim revoked during dependency refresh cannot enter the writer
 
 test.each(['removed', 'rebound issue', 'rebound alert'])('tracking row %s during the first alert read still gates the original job after restart', async change => {
     const o = alertWriterFixture();
+    delete o.job.dependabotWriterBinding;
     o.open();
     o.controls.beforeRead = () => {
         const rows = o.store.state.coordination!.alertIssues!;
@@ -211,6 +261,7 @@ test('a duplicate tracking record cannot hide a covering owner from closed-issue
 
 test('losing a historical tracking row during the closed issue read prevents retirement across restart', async () => {
     const o = alertWriterFixture();
+    delete o.job.dependabotWriterBinding;
     delete o.job.admission;
     o.f.state.issue.state = 'closed';
     o.f.state.issues[6] = { ...o.f.state.issue, number: 6, html_url: 'https://github.com/' + REPOSITORY + '/issues/6' };
@@ -237,6 +288,7 @@ test('losing a historical tracking row during the closed issue read prevents ret
 
 test('retirement preserves the binding of a retained branch before a later tracking loss', async () => {
     const o = alertWriterFixture();
+    delete o.job.dependabotWriterBinding;
     o.job.branch = 'codex/retained';
     o.f.state.issue.state = 'closed';
     const api = vi.spyOn(o.delivery, 'api');
@@ -247,5 +299,65 @@ test('retirement preserves the binding of a retained branch before a later track
     await retireInactiveDeliveries(r.delivery);
     expect(r.job).toMatchObject({ id: o.job.id, branch: 'codex/retained', status: 'queued', steps: [],
         dependabotWriterBinding: { jobId: o.job.id, issue: 5, trackingId: o.record.id, alert: 57 } });
+    expect(o.f.state.mutations).toEqual([]);
+});
+
+test.each([
+    ['queued', 'before'], ['queued', 'during'], ['working', 'during'],
+] as const)('a %s request recorded %s the issue read keeps the original job queued', async (status, when) => {
+    const o = alertWriterFixture();
+    const jobId = o.job.id;
+    o.f.state.issue.state = 'closed';
+    o.f.state.issues[6] = { ...o.f.state.issue, number: 6, html_url: 'https://github.com/' + REPOSITORY + '/issues/6' };
+    o.delivery.enqueue('GH-6');
+    const queue = () => o.store.transaction(() => {
+        const request = enqueueRequest(o.store, 'reconcile-implementation', 'GH-5');
+        request.status = status;
+        return request;
+    });
+    let request = when === 'before' ? queue() : undefined;
+    const readIssue = o.delivery.api.bind(o.delivery);
+    const api = vi.spyOn(o.delivery, 'api').mockImplementation(async path => {
+        const issue = await readIssue(path);
+        if (path === 'issues/5' && when === 'during') request = queue();
+        return issue;
+    });
+
+    await retireInactiveDeliveries(o.delivery);
+    expect(api.mock.calls).toEqual(when === 'before' ? [['issues/6']] : [['issues/5'], ['issues/6']]);
+    expect(o.job).toMatchObject({ id: jobId, status: 'queued', steps: [] });
+    expect(request).toMatchObject({ id: expect.any(String), key: 'GH-5', status });
+    expect(o.store.state.coordination!.requests).toEqual([request]);
+    expect(o.delivery.jobs.find(job => job.key === 'GH-6')).toMatchObject({
+        status: 'cancelled', steps: [{ stage: 'source-lifecycle-readback' }],
+    });
+    expect(o.f.state.mutations).toEqual([]);
+});
+
+test.each([
+    ['running', 'GH-5', 'queued'], ['stopping', 'GH-5', 'queued'], ['stopping', 'GH-6', 'cancelled'],
+] as const)('a %s worker for %s during the issue read leaves the tracked job %s', async (status, ticket, disposition) => {
+    const o = alertWriterFixture();
+    const jobId = o.job.id;
+    o.f.state.issue.state = 'closed';
+    const readIssue = o.delivery.api.bind(o.delivery);
+    const api = vi.spyOn(o.delivery, 'api').mockImplementationOnce(async path => {
+        const issue = await readIssue(path);
+        const at = o.store.clock.now().toISOString();
+        o.store.beginWork({
+            id: 'fixture-worker', requestId: 'separate-request', ticket, status, stage: 'reconcile-implementation',
+            role: 'pm', task: 'Reconcile the issue', sessionId: '', provider: 'fixture', model: '', effort: '',
+            startedAt: at, lastHeartbeatAt: at, endedAt: '', elapsedMs: 0, queuedMs: 0, inputTokens: null,
+            outputTokens: null, durationUncertain: false, reportedAt: '',
+        });
+        return issue;
+    });
+
+    await retireInactiveDeliveries(o.delivery);
+    expect(api.mock.calls).toEqual([['issues/5']]);
+    expect(o.store.state.coordination!.requests ?? []).toEqual([]);
+    expect(o.store.state.workLog).toMatchObject([{ id: 'fixture-worker', requestId: 'separate-request', ticket, status }]);
+    expect(o.job).toMatchObject({ id: jobId, status: disposition,
+        steps: disposition === 'queued' ? [] : [{ stage: 'source-lifecycle-readback' }] });
     expect(o.f.state.mutations).toEqual([]);
 });

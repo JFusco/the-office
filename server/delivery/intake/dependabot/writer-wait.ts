@@ -3,7 +3,7 @@ import type { Store } from '../../../store/store';
 import { pendingIssueAssignment } from '../../../github/pending-issue-assignment';
 import { intakeUnderWay } from '../intake-under-way';
 import { unstartedDelivery } from '../../recovery/retire-unstarted-delivery';
-import { coveringDeliveryOwnsAlert, trackedFirstWriter, trackingRow } from './writer-observation';
+import { alertIssueHasActiveOwner, coveringDeliveryOwnsAlert, trackedFirstWriter, trackingRow } from './writer-observation';
 
 /** Same synchronous decision in projection, claim, pump selection and at the read boundary. */
 export function alertWriterWait(store: Store, job: TicketJob, now: Date): WorkEligibility | null {
@@ -24,8 +24,7 @@ export function alertWriterWait(store: Store, job: TicketJob, now: Date): WorkEl
         job.writerRestartDeclined || job.candidateBase || job.repairRelease ||
         intakeUnderWay(store, coordination.jobs ?? []).alert(row) || pendingIssueAssignment(store, row.issue))
         return wait('Existing work or Effects on the tracked issue require reconciliation.');
-    if (coordination.requests?.some(r => r.key === job.key && ['queued', 'working'].includes(r.status)) ||
-        store.state.workLog?.some(w => w.ticket === job.key && ['running','stopping'].includes(w.status)))
+    if (alertIssueHasActiveOwner(store, job.key))
         return wait('Another worker or request owns the tracked issue.');
     const saved = job.dependabotWriterWait;
     if (saved && Date.parse(saved.nextCheckAt) > now.getTime()) return wait(saved.reason, saved.nextCheckAt);

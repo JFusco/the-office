@@ -3,7 +3,7 @@ import { workKey, type TicketJob } from '../../../src/shared';
 import { pendingIssueAssignment } from '../../github/pending-issue-assignment';
 import { unsettledEffects } from '../../operations/unsettled-effects';
 import type { Store } from '../../store/store';
-import { coveringDeliveryOwnsAlert, fixedWriterHandoff, saveWriterBinding, trackedFirstWriter, trackingRow } from '../intake/dependabot/writer-observation';
+import { alertIssueHasActiveOwner, captureWriterBinding, coveringDeliveryOwnsAlert, fixedWriterHandoff, trackedFirstWriter, trackingRow } from '../intake/dependabot/writer-observation';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
 
 /** A source lifecycle change can retire an empty queue record, never attempted work. */
@@ -24,17 +24,15 @@ function alertReconciliationOwnsDelivery(store: Store, job: TicketJob): boolean 
     if (!trackedFirstWriter(store, job)) return false;
     const row = trackingRow(store, job);
     if (!row || job.branch || coveringDeliveryOwnsAlert(row)) return true;
-    return pendingIssueAssignment(store, row.issue) || unsettledEffects(store).attempts.has(row.id);
+    return alertIssueHasActiveOwner(store, job.key) ||
+        pendingIssueAssignment(store, row.issue) || unsettledEffects(store).attempts.has(row.id);
 }
 
 /** Reads only GitHub; cancelling the duplicate record does not claim Office completion. */
 export async function retireUnstartedDelivery(delivery: GitHubDelivery, job: TicketJob, issue?: any): Promise<boolean> {
     const { store } = delivery;
     if (store.state.paused || !unstartedDelivery(store, job)) return false;
-    if (issue == null && !job.dependabotWriterBinding && trackedFirstWriter(store, job)) {
-        const row = trackingRow(store, job);
-        if (row) saveWriterBinding(store, job, row);
-    }
+    if (issue == null) captureWriterBinding(store, job);
     if (alertReconciliationOwnsDelivery(store, job)) return false;
     const prior = structuredClone(job);
     issue ??= await delivery.api(`issues/${Number(job.key.slice(3))}`);

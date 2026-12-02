@@ -1,4 +1,5 @@
 import { writerAdmission } from '../intake/dependabot/writer-admission';
+import { captureWriterBinding } from '../intake/dependabot/writer-observation';
 import { implementationLane } from '../intake/automatic-lane';
 import { resumedBoardPreflight } from '../recovery/board-preflight-resume';
 import { assertTechnicalReviewRecheckSafe } from './technical-review/recheck-safety';
@@ -128,8 +129,10 @@ export class GitHubDelivery {
         if (owners) job.admittedAssignees = [...owners];
         if (admission) job.admission = { ...admission, projectId: this.store.project.id, jobId: job.id, key, at: job.requestedAt };
         job.improvementId = this.store.state.knowledge?.improvements?.find(item => item.providerId === key)?.id;
-        this.jobs.push(job);
-        this.store.emit('github-delivery-queued', `${key} queued for ${pr ? 'Lead PR review' : 'development'}.`, 'pm', key);
+        this.store.transition('github-delivery-queued', `${key} queued for ${pr ? 'Lead PR review' : 'development'}.`, () => {
+            this.jobs.push(job);
+            captureWriterBinding(this.store, job);
+        }, 'pm', key);
     }
     async reconcileNativeDelivery(key: string) { return reconcileNativeDelivery.call(this, key); }
     async api(path: string) { return JSON.parse(await this.execute('gh', ['api', `repos/${this.store.project.repository}${path ? `/${path}` : ''}`], { cwd: this.store.project.repo, timeout: 60000, readOnly: true })); }

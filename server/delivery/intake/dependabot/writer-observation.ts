@@ -33,6 +33,18 @@ export function saveWriterBinding(store: Store, job: TicketJob, row: DependabotA
     return binding;
 }
 
+/** Capture identity even when the job is waiting for admission or reconciliation. */
+export function captureWriterBinding(store: Store, job: TicketJob) {
+    if (job.dependabotWriterBinding || !trackedFirstWriter(store, job)) return;
+    const row = trackingRow(store, job);
+    if (row) saveWriterBinding(store, job, row);
+}
+
+export function alertIssueHasActiveOwner(store: Store, key: string): boolean {
+    return !!(store.state.coordination?.requests?.some(request => request.key === key && ['queued', 'working'].includes(request.status)) ||
+        store.state.workLog?.some(work => work.ticket === key && ['running', 'stopping'].includes(work.status)));
+}
+
 export function coveringDeliveryOwnsAlert(row: DependabotAlertIssue | undefined): boolean {
     // #1057 owns the optional covering record, including its writes and historical reader.
     return !!(row && 'covered' in row && row.covered);
@@ -59,4 +71,3 @@ export function alertState(raw: any, repository: string, alert: number): Decisio
     return { state: 'pending', reason: raw.security_advisory?.withdrawn_at ? 'The open alert advisory was withdrawn.' :
         'The exact alert has an ambiguous disposition (' + String(raw.state).slice(0, 50) + ').' };
 }
-

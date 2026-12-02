@@ -1,5 +1,5 @@
 import { prepareWriterAdmission } from '../delivery/intake/dependabot/writer-admission';
-import { trackedFirstWriter } from '../delivery/intake/dependabot/writer-observation';
+import { captureWriterBinding, trackedFirstWriter } from '../delivery/intake/dependabot/writer-observation';
 import { alertWriterWait } from '../delivery/intake/dependabot/writer-wait';
 import { dashboardBlock } from '../delivery/intake/dependency-bots/dashboard-identity';
 import { admitQueuedReview, reviewAdmission } from '../delivery/intake/review-admission';
@@ -39,7 +39,14 @@ export async function pump(this: Coordinator, selection?: string | { kind: 'deli
     this.engine.busy = true;
     try {
         const delivery = new GitHubDelivery(this.store, this.engine, this.execute, this.sessionBridge);
-        const next = () => (!selected || selected.kind === 'delivery') && this.state.jobs!.find(j => (j.status === 'queued' || focusedJobId === j.id && resumingDraft(j)) && !alertWriterWait(this.store, j, this.store.clock.now()) && !dependencyEligibility(j.prerequisites || [], this.dependencyStores(), new Date()) && (!focusedJobId || j.id === focusedJobId));
+        const candidates = () => !selected || selected.kind === 'delivery' ? this.state.jobs!.filter(job =>
+            (!focusedJobId || job.id === focusedJobId) && (job.status === 'queued' || focusedJobId === job.id && resumingDraft(job))) : [];
+        // A waiting historical job may lose its tracking row during dependency refresh.
+        for (const job of candidates()) {
+            if (job.status === 'queued') captureWriterBinding(this.store, job);
+        }
+        const next = () => candidates().find(job => !alertWriterWait(this.store, job, this.store.clock.now()) &&
+            !dependencyEligibility(job.prerequisites || [], this.dependencyStores(), new Date()));
         // A bound automatic retry enters under its claim before any provider dependency refresh (`retry-entry.ts`).
         const first = next();
         if (first && queuedRetry(first)) {
