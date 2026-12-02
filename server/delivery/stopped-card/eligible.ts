@@ -1,3 +1,4 @@
+import { protectedAlertOriginal } from '../closeout/covered-alert/protect-original';
 import { deliveryRetryDecision } from '../attempts/delivery-retry';
 import { writerRestartPending } from '../attempts/restart-writer';
 import { holdReason } from '../../office/project-holds';
@@ -7,7 +8,7 @@ import type { TicketJob } from '../../../src/shared';
 
 export function stoppedCardEligible(store: Store, job: TicketJob): boolean {
     return !!store.project.githubProject && !store.state.paused && !store.state.draining &&
-        job.status === 'blocked' && !(job.publishedTargets?.length && !job.unsentDraftRecovery?.completedAt) && !(job.unsentDraftRecovery && !job.unsentDraftRecovery.completedAt) && !job.parked && !job.dependsOnPR &&
+        job.status === 'blocked' && !protectedAlertOriginal(store,job) && !(job.publishedTargets?.length && !job.unsentDraftRecovery?.completedAt) && !(job.unsentDraftRecovery && !job.unsentDraftRecovery.completedAt) && !job.parked && !job.dependsOnPR &&
         !holdReason(store.project, job.key) && !(job.pr && holdReason(store.project, `GH-${job.pr}`)) &&
         !['paused', 'provider-checks'].includes(job.stop?.kind || '') &&
         !!deliveryAdmission(store, job) && !writerRestartPending(store, job) &&

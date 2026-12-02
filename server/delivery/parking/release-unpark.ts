@@ -1,3 +1,4 @@
+import { returnSelection } from './return-selection';
 import { holdReason } from '../../office/project-holds';
 import type { Execute } from '../board/project-graphql';
 import { returnCardToPickup } from './return-to-pickup';
@@ -7,6 +8,7 @@ import type { TicketJob } from '../../../src/shared';
 
 export const RELEASE_CHECK_MS = 6 * 60 * 60 * 1000, MAX_RELEASE_UNPARKS = 2;
 
+const checking = new WeakSet<TicketJob>();
 const due = (job: TicketJob, now: Date) => job.status === 'blocked' && !!job.parked?.published && !!job.parked.release && (job.releaseUnparks || 0) < MAX_RELEASE_UNPARKS
     && (!job.parked.releaseCheckedAt || now.getTime() - Date.parse(job.parked.releaseCheckedAt) >= RELEASE_CHECK_MS);
 
@@ -22,40 +24,41 @@ export async function unparkReleasedWaits(store: Store, execute: Execute, jobs: 
     if (!pickup.enabled || !store.project.githubProject || store.state.paused || store.state.draining) return moved;
     for (const job of jobs.filter(candidate => due(candidate, now) && !holdReason(store.project, candidate.key))) {
         const parked = job.parked!, release = parked.release!, firstCheck = !parked.releaseBaselineAt;
-        parked.releaseCheckedAt = now.toISOString();
-        store.save();
+        const selection = returnSelection(store,job);
+        if (!selection.current() || checking.has(job)) continue;
+        checking.add(job);
         try {
             const raw = JSON.parse(await execute('npm', ['view', release.package, 'versions', '--json'], { cwd: store.project.repo, timeout: 60000, readOnly: true }));
             const found = highestStableAtLeast((Array.isArray(raw) ? raw : [raw]).map(String), release.minimum);
-            // The baseline is the first successful read, so a failed check never counts as the wait having been observed.
-            if (firstCheck) { parked.releaseBaselineAt = now.toISOString(); store.save(); }
-            if (!found) continue;
-            if (firstCheck) {
+            if (!selection.current()) continue;
+            const lane = found && !firstCheck ? await returnCardToPickup(store, execute, job, pickup.status, {
+                slug: 'release', label: 'Release unpark',
+                body: name => `${release.package}@${found} is published on npm, which meets this ticket's wait for a stable release at or above ${release.minimum}. The Office is moving the card back to ${name} to resume from ${parked.stage}.`
+            }) : null;
+            if (!selection.current()) continue;
+            parked.releaseCheckedAt = now.toISOString();
+            if (firstCheck) parked.releaseBaselineAt = now.toISOString();
+            if (found && firstCheck) {
                 delete parked.release;
                 store.emit('release-wait-already-met', `${job.key}: ${release.package}@${found} was already published when the ticket parked; the card stays in Block for Joe.`, 'pm', job.key);
-                store.save();
-                continue;
+            } else if (found) {
+                parked.releaseFound = found;
+                if (lane !== null) {
+                    job.releaseUnparks = (job.releaseUnparks || 0) + 1;
+                    delete parked.release;
+                    store.emit('delivery-release-unparked', `${job.key}: ${release.package}@${found} is published; card moved back to ${lane}.`, 'pm', job.key);
+                    moved.push(job.key);
+                }
             }
-            parked.releaseFound = found;
             store.save();
-            if (await returnToPickup(store, execute, job, pickup.status, found)) moved.push(job.key);
-        }
-        catch (error) {
+        } catch (error) {
+            if (!selection.current()) continue;
+            parked.releaseCheckedAt = now.toISOString();
             store.emit('release-wait-unavailable', `${job.key}: release check for ${release.package} failed: ${String(error)}`, 'pm', job.key);
+            store.save();
+        } finally {
+            checking.delete(job);
         }
     }
     return moved;
-}
-
-async function returnToPickup(store: Store, execute: Execute, job: TicketJob, lane: string, found: string): Promise<boolean> {
-    const parked = job.parked!, release = parked.release!;
-    const returned = await returnCardToPickup(store, execute, job, lane, { slug: 'release', label: 'Release unpark',
-        body: pickup => `${release.package}@${found} is published on npm, which meets this ticket's wait for a stable release at or above ${release.minimum}. The Office is moving the card back to ${pickup} to resume from ${parked.stage}.` });
-    if (returned === null) return false;
-    job.releaseUnparks = (job.releaseUnparks || 0) + 1;
-    // One unpark per park: a card a person puts back in Block afterwards stays there for Joe.
-    delete parked.release;
-    store.emit('delivery-release-unparked', `${job.key}: ${release.package}@${found} is published; card moved back to ${returned}.`, 'pm', job.key);
-    store.save();
-    return true;
 }

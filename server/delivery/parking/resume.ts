@@ -1,3 +1,4 @@
+import { protectedAlertOriginal } from '../closeout/covered-alert/protect-original';
 import { holdReason } from '../../office/project-holds';
 import { dependencyEligibility, type DependencyStores } from '../pipeline/dependencies';
 import { hasUncertainEffects } from '../pipeline/github-delivery';
@@ -10,7 +11,7 @@ export function resumeParked(store: Store, jobs: TicketJob[], assigned: Assigned
     if (!pickup.enabled) return resumed;
     for (const job of jobs) {
         const parked = job.parked, technical = parked?.technicalReview;
-        if (!parked || job.status !== 'blocked' || (!parked.published && !technical?.supersededAt)) continue;
+        if (!parked || protectedAlertOriginal(store,job) || job.status !== 'blocked' || (!parked.published && !technical?.supersededAt)) continue;
         const lane = assigned.find(issue => issue.key === job.key)?.pickupStatus;
         if (lane !== pickupStatus || holdReason(store.project, job.key) || job.steps.some(step => hasUncertainEffects(step.stage, step.result)) || dependencyEligibility(job.prerequisites || [], stores, now))
             continue;
