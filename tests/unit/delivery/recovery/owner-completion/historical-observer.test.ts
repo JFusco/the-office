@@ -30,11 +30,12 @@ const hash = (path: string) => createHash('sha256').update(readFileSync(path)).d
 test.each([false, true])('retires historical attempts and resolves the original alert once (modern final worker: %s)', async mixed => {
     const {f, job, entries, home} = historicalFixture(mixed ? 2 : 4, mixed);
     fixture.home = home;
-    job.detail = 'private fixture job detail';
+    const privateDetail = 'private fixture job detail';
+    job.detail = privateDetail;
     syncOutbox(f.store.state);
     f.store.save();
     const outbox = 'ticket-job:' + job.id;
-    expect(f.store.state.outbox.find(o => o.id === outbox)?.status).toBe('open');
+    expect(f.store.state.outbox.find(o => o.id === outbox)).toMatchObject({status:'open', detail:expect.stringContaining(privateDetail)});
     const workers = structuredClone(f.store.state.workLog), restarts = structuredClone(job.writerRestarts);
     const count = () => f.store.db.prepare('SELECT count(*) AS n FROM work_claims').get()!.n;
     const claims = count();
@@ -45,7 +46,7 @@ test.each([false, true])('retires historical attempts and resolves the original 
     expect(job.steps).toHaveLength(1);
     const receipt = job.steps[0].result.receipts[0];
     expect(receipt.id).toBe('external-delivery:' + job.id);
-    expect(receipt.detail).not.toContain('private fixture job detail');
+    expect(receipt.detail).not.toContain(privateDetail);
     const evidence = JSON.parse(receipt.detail);
     expect(evidence.attempts.map((a:any) => [a.worker,a.claim,a.receipts])).toEqual(entries.map((e,i) => [e.worker.id,e.worker.claimId,digests[i]]));
     expect(evidence.attempts.map((a:any) => a.refusal.source ?? 'modern')).toEqual(entries.map((_,i) =>
@@ -54,9 +55,12 @@ test.each([false, true])('retires historical attempts and resolves the original 
     expect(f.store.state.workLog).toEqual(workers);
     expect(count()).toEqual(claims);
     const resolved = f.store.state.outbox.find(o => o.id === outbox);
-    expect(resolved?.status).toBe('resolved');
+    const summary = job.steps[0].result.summary;
+    expect(summary).not.toContain(privateDetail);
+    expect(resolved).toMatchObject({status:'resolved', detail:summary});
     expect(pmQueueItems({...f.store.state,teamQueue:[{project:f.store.project.id,projectName:'fixture',job}]})).toEqual([]);
     const reopened = f.reopen(), saved = reopened.delivery.jobs.find(j => j.id === job.id)!;
+    expect(reopened.store.state.outbox.find(o => o.id === outbox)).toMatchObject({status:'resolved', detail:summary});
     reopened.store.clock = {...reopened.store.clock, now:() => new Date(Date.now() + 86400000)};
     await reopened.delivery.observe();
     expect(reopened.store.state.outbox.find(o => o.id === outbox)).toEqual(resolved);
@@ -66,7 +70,7 @@ test.each([false, true])('retires historical attempts and resolves the original 
     expect(reopened.store.state.workLog).toEqual(workers);
     const events = reopened.store.state.events.filter(e => e.kind === 'github-delivery-retired');
     expect(events).toHaveLength(1);
-    expect(JSON.stringify(events)).not.toContain('private fixture job detail');
+    expect(JSON.stringify(events)).not.toContain(privateDetail);
     expect(f.state.mutations).toEqual([]);
     const control = new DatabaseSync(':memory:');
     try {

@@ -39,12 +39,17 @@ export async function retireStartedImplementations(delivery: GitHubDelivery,
             if (!current() || last.target !== first.target) continue;
             store.transaction(() => {
                 if (!isDeepStrictEqual(proof, localProof(delivery, job, pull, stores))) throw new Error('Original attempts or Effects changed during read-back.');
-                const priorReceipt = proof.attempts.some(a => 'source' in a.refusal) ?
+                const historical = proof.attempts.some(a => 'source' in a.refusal);
+                const priorReceipt = historical ?
                     {id:prior.id, key:prior.key, stage:prior.stage, status:prior.status, stop:{kind:prior.stop!.kind, at:prior.stop!.at}} : prior;
                 job.status = 'cancelled';
                 delete job.ownerCompletionWait;
                 job.updatedAt = store.clock.now().toISOString();
                 job.detail = `PR #${pull.pr} merged by ${pull.merger} closed ${job.key}. Retired the original Office implementation and retained its checkout and attempts.`;
+                if (historical) {
+                    const alert = store.state.outbox.find(item => item.id === 'ticket-job:' + job.id);
+                    if (alert) alert.detail = job.detail;
+                }
                 job.steps.push({ stage:'external-delivery-readback', result:{ outcome:'passed', summary:job.detail, commit:'', evidence:[], findings:[],
                     receipts:[{id:'external-delivery:' + job.id, action:'external-delivery-readback', target:pull.issue, verified:true, uncertain:false,
                         detail:JSON.stringify({prior:priorReceipt, pull, candidate, publication:last, attempts:proof.attempts,
