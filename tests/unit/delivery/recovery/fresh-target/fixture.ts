@@ -55,6 +55,7 @@ export async function freshFixture(independent=false){
         checks:commands,model:0,push:0,moves:0,moreFieldValues:false,unreadableStatus:false,missingStatusOption:false,statusItem:'card',dirtyCheckout:false,omitLast:false,readback:true,prReadsBehind:0,prHead:undefined as string | undefined,reviewHead:integrated,
         checkPoll: undefined as 'passed' | 'text' | 'omitted chars' | 'different session' | 'nonzero' | 'still running' | 'input' | undefined,
         statusValueNodes: undefined as unknown[] | undefined,
+        mutationNodes: (values: unknown[]) => values,
         mutationId: (id: string) => id,
         finished:()=>{},before:(()=>{}) as (...args: Parameters<Execute>)=>void};
     const repo=f.store.project.repository,job=f.job;
@@ -97,7 +98,8 @@ export async function freshFixture(independent=false){
                 const {query,variables}=JSON.parse(opts!.input!);
                 if(query.startsWith('mutation')) {
                     live.moves++;live.card=variables.option;live.revision=new Date(Date.parse(live.revision)+1000).toISOString();
-                    return JSON.stringify({data:{updateProjectV2ItemFieldValue:{clientMutationId:live.mutationId(variables.mutation),projectV2Item:node()}}});
+                    const item = node(), fieldValues = { ...item.fieldValues, nodes: live.mutationNodes(item.fieldValues.nodes) };
+                    return JSON.stringify({data:{updateProjectV2ItemFieldValue:{clientMutationId:live.mutationId(variables.mutation),projectV2Item:{...item, fieldValues}}}});
                 }
                 if(query.includes('fields(first'))return JSON.stringify({data:{user:{projectV2:{id:'project',fields:{nodes:[
                     {id:'status',name:'Status',options:f.state.lanes}],pageInfo:{hasNextPage:false}}}}}});

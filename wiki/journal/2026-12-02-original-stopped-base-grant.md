@@ -64,3 +64,9 @@ The final read-back fixture distinguished a complete empty Status page from
 a page containing an unreadable field entry. A null node had stranded the
 dispatched move. Morgan now keeps its receipt available for the next complete
 read. [Status revision decoder](../../server/delivery/stopped-card/status-revision.ts)
+
+The mutation response and the verification read serve different purposes.
+The returned client mutation ID and the sole identified target revision
+preserve evidence of the send. An independent read with an unknown field
+identity can reveal a conflicting revision, but only a complete matching read
+can settle the Effect. [Mutation receipt](../../server/delivery/board/status-write-receipt.ts)

@@ -431,6 +431,11 @@ describe.each(['issue', 'PR'] as const)('explicit %s hold on the final card move
         await f.run();
         await cardRequest(f);
         const id = freshReviewMoveId(f.job), key = subject === 'issue' ? f.job.key : 'GH-' + f.job.pr;
+        let mixedMutationReplies = 0;
+        if (timing === 'during first verification') f.live.mutationNodes = values => {
+            mixedMutationReplies++;
+            return [null, ...values];
+        };
         const baseline = () => ({
             claims: f.store.db.prepare('SELECT id FROM work_claims ORDER BY id').all(),
             workers: f.store.state.workLog,
@@ -455,6 +460,7 @@ describe.each(['issue', 'PR'] as const)('explicit %s hold on the final card move
             };
             await deliveryPoll(f);
             expect(reads).toBe(1);
+            expect(mixedMutationReplies).toBe(timing === 'during first verification' ? 1 : 0);
             const pending = f.store.getEffect(id)!;
             expect(pending).toMatchObject({ id, status: 'uncertain', receipt: { mutation: id, option: 'review', revision: JSON.stringify(['field-value', f.live.revision]) } });
             expect(pending.dispatchedAt).toBeTruthy();
@@ -546,8 +552,17 @@ describe.each(['issue', 'PR'] as const)('explicit %s hold on the final card move
     });
 });
 
-test.each(['null node', 'empty page', 'non-single-select value'] as const)(
-    'distinguishes incomplete from absent Status on a complete post-hold page (%s)', async shape => {
+test.each([
+    ['null node', true],
+    ['unidentified field', true],
+    ['matching revision with null sibling', true],
+    ['changed revision with null sibling', false],
+    ['different option with null sibling', false],
+    ['known other field', false],
+    ['empty page', false],
+    ['non-single-select value', false],
+] as const)(
+    'distinguishes incomplete from absent Status on a complete post-hold page (%s)', async (shape, incomplete) => {
         const f = await freshFixture();
         await reviewed(f);
         await f.run();
@@ -569,16 +584,26 @@ test.each(['null node', 'empty page', 'non-single-select value'] as const)(
             f.live.before = (program, args, options) => {
                 if (f.store.getEffect(id)?.status === 'uncertain' && isStatusRevisionRead(program, args, options)) reads++;
             };
-            // The query selects only an inline fragment on a single-select value. Other unions return {}.
-            f.live.statusValueNodes = shape === 'null node' ? [null] : shape === 'empty page' ? [] : [{}];
+            const matching = {field:{id:'status'}, id:'field-value', updatedAt:f.live.revision, optionId:'review'};
+            const other = {...matching, field:{id:'priority'}};
+            const pages: Record<typeof shape, unknown[]> = {
+                'null node': [null],
+                'unidentified field': [{...matching, field:null}],
+                'matching revision with null sibling': [null, matching],
+                'changed revision with null sibling': [null, {...matching, updatedAt:'2099-01-01T00:00:00Z'}],
+                'different option with null sibling': [{...matching, optionId:'block'}, null],
+                'known other field': [other],
+                'empty page': [],
+                'non-single-select value': [{}],
+            };
+            f.live.statusValueNodes = pages[shape];
             await deliveryPoll(f);
             expect(reads).toBe(1);
             f.reopen();
             expect(f.store.getEffect(id)).toEqual(saved);
             expect(f.job.steps).toEqual(originalSteps);
-            const incomplete = shape === 'null node';
             expect(f.job.freshTarget?.phase, f.job.freshTarget?.failure?.reason).toBe(incomplete ? 'finish-draft' : 'held');
-            f.live.statusValueNodes = [{}, {field:{id:'status'}, id:'field-value', updatedAt:f.live.revision, optionId:'review'}];
+            f.live.statusValueNodes = [{}, other, matching];
             await deliveryPoll(f);
             expect(reads).toBe(incomplete ? 2 : 1);
             if (incomplete) {

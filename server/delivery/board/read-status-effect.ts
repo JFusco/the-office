@@ -32,9 +32,9 @@ export async function readStatusEffect(store: Store, job: TicketJob, operation: 
     const receipt = effect.receipt;
     if (effect.status !== 'verified') {
         const settled = await reconcileGitHubWrite(store, effect.id, async saved => {
-            const live = await statusRevision(store, execute, target.item, target.field);
-            const verified = isDeepStrictEqual(saved.receipt, receipt) && hasStatusWriteReceipt(receipt, target, effect.id) &&
-                live.option === target.option && live.revision === receipt.revision;
+            const expected = hasStatusWriteReceipt(receipt, target, effect.id) && isDeepStrictEqual(saved.receipt, receipt) ? receipt : undefined;
+            const live = await statusRevision(store, execute, target.item, target.field, expected);
+            const verified = !!expected && live.option === expected.option && live.revision === expected.revision;
             if (verified && beforeSettlement) {
                 await beforeSettlement();
                 const current = store.getEffect(effect.id);
