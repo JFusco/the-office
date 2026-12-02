@@ -20,6 +20,8 @@ A delivery job stopped by a transient GitHub failure is [retried by the harness]
 
 An owned, published base update has one counted preflight read retry before writer dispatch. The original claim must identify the failed read and still be free of a worker or preceding board mutation. [Base-update preflight](../journal/2026-12-01-update-base-preflight.md)
 
+An uncertain board move in a later conflict update is read back against the original attempt and can continue on the same job and PR. The reentry claim checks its retained field revision, current target and writer ownership. [Later conflict board read-back](../journal/2026-12-01-later-conflict-board-readback.md)
+
 An opted-in project (CMS by default) [refuses to push a `[skip release]` commit that changes the npm package](../journal/2026-11-27-release-marker-check.md). A range proven unmarked locally needs no npm or extra provider reads, undecidable coverage stops for a person, and an ordinary unpublished writer gets at most two messages-only corrections that the harness applies. The CI commit-message repair push remains outside the check.
 
 A stopped delivery records the original issue-card lane before moving it to Block. Its recovery restores that lane after checking for human moves. [Stopped delivery cards](../journal/2026-11-29-stopped-delivery-cards.md)

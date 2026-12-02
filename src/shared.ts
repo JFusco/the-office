@@ -299,6 +299,7 @@ export interface TicketJob {
         at: string;
     };
     boardUpdates?: BoardUpdate[];
+    baseBoardPreflight?: import('./contracts/base-board-preflight').BaseBoardPreflight;
     /**
      * A model returned a genuine human decision, or the harness parked a pull request edit it may not make; the
      * card sits in Block until Joe moves it back to Ready. A harness-worded park also keeps the resume instruction

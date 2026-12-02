@@ -243,6 +243,8 @@ export interface RepairResume {
     stood?: { steps: number; stage: string; event: number; ticketAttemptsCounted?: true; run?: string };
 }
 export interface HarnessRequest {
+    /** Identity of a stopped board write, distinct from a base writer's result recovery. */
+    boardPreflightId?: string;
     /** Admitted humans on a native acceptance request. Historical requests retain their original owner. */
     admittedAssignees?: string[];
     /** Last recorded stop; meaningful only while the request is blocked or interrupted. */

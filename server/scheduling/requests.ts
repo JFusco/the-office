@@ -10,7 +10,7 @@ import { reconcileStoppedBaseHandoff } from '../delivery/recovery/stopped-base-r
 import { reconcileStoppedBaseUpdate } from '../delivery/recovery/stopped-base-update';
 import { stoppedBaseUpdateResolved } from '../delivery/recovery/stopped-base-disposition';
 import { admitImprovement } from '../knowledge/admit-improvement';
-import { reconcileBoardPreflight } from '../delivery/recovery/board-preflight';
+import { boardPreflightCandidate, reconcileBoardPreflight } from '../delivery/recovery/board-preflight';
 import {hasSavedPrerequisiteResult,handoffSavedPrerequisites} from '../delivery/recovery/implementation/saved-prerequisite-handoff';
 import {publishedDraftConflictCandidate,reconcilePublishedDraftConflict} from '../delivery/recovery/preparation/published-draft-conflict';
 import {completedConflictDraftCandidate,reconcileCompletedConflictDraft} from '../delivery/recovery/preparation/post-conflict-preparation';
@@ -58,13 +58,19 @@ export function enqueueRequest(store: Store, action: string, key = '', head = ''
     const adopted = action === 'reconcile-base-update' && originalAdoption(store,{key,head});
     if (adopted) return adopted;
     const requests = store.state.coordination!.requests ??= [];
+    const job = action === 'reconcile-base-update' && /^[a-f0-9]{40}$/.test(head)
+        ? store.state.coordination?.jobs?.find(candidate => candidate.key === key && candidate.head === head && candidate.status !== 'cancelled') : undefined;
+    const board = job?.boardUpdates?.some(update => update.status !== 'verified') ? boardPreflightCandidate(store, job) : undefined;
     const pendingCleanup = store.state.coordination?.jobs?.some(job => job.key === key && job.closeoutRecovery?.status === 'cleanup-pending');
     const completedDiagnosis = action === 'reconcile-review' && !!head && store.state.coordination?.jobs?.some(job => job.key === key && job.diagnosisReadback?.original === head && job.diagnosisReadback.verdict === 'confirmed');
     const completedIsDuplicate = completedDiagnosis || action === 'reconcile-base-update' && stoppedBaseUpdateResolved(store, { key, head }) || action === 'reconcile-implementation' && !!head && !!store.state.coordination?.jobs?.some(job=>job.key===key&&job.savedPrerequisiteHandoff?.originalWorkId===head) || action === 'reconcile-activation' || action === 'reconcile-validation' || !!head && (['reconcile-preparation','reconcile-scope-repair'].includes(action) || action === 'reconcile-closeout' && !pendingCleanup);
-    const old = requests.find(request => request.action === action && request.key === key && request.head === head && (['queued', 'working'].includes(request.status) || completedIsDuplicate && request.status === 'completed'));
+    const old = requests.find(request => request.action === action && request.key === key && request.head === head &&
+        request.boardPreflightId === board?.id && (['queued', 'working'].includes(request.status) || completedIsDuplicate && request.status === 'completed'));
     if (old)
         return old;
-    const request: HarnessRequest = { id: crypto.randomUUID(), action, key, head, lane, ...(action === 'reconcile-native-refresh' && admittedAssignees ? { admittedAssignees: [...admittedAssignees] } : {}), requestedAt: store.clock.now().toISOString(), status: 'queued', detail: 'Waiting for scheduler ownership.' };
+    const request: HarnessRequest = { id: crypto.randomUUID(), action, key, head, lane,
+        ...(board ? { boardPreflightId: board.id } : {}),
+        ...(action === 'reconcile-native-refresh' && admittedAssignees ? { admittedAssignees: [...admittedAssignees] } : {}), requestedAt: store.clock.now().toISOString(), status: 'queued', detail: 'Waiting for scheduler ownership.' };
     // One transaction: the request, its admission row and the event commit together (emit already opened one).
     store.transaction(() => {
         requests.push(request);
@@ -232,7 +238,8 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
                     if (!owner) throw new Error('Base-update ownership inventory is unavailable');
                     return owner;
                 };
-                if (!await adoptAttributedWriter(delivery,request,ownership) && !await reconcileBoardPreflight(delivery,request,ownership) &&
+                if (request.boardPreflightId) await reconcileBoardPreflight(delivery, request, ownership);
+                else if (!await adoptAttributedWriter(delivery,request,ownership) && !await reconcileBoardPreflight(delivery,request,ownership) &&
                     !await reconcileStoppedBaseUpdate(delivery, request)) await delivery.reconcileBaseUpdate(request.key);
                 break;
             }
@@ -249,8 +256,10 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
                 break;
             default: throw new Error('Operation has no registered handler');
         }
-        request.status = 'completed';
-        request.detail = deferred ? quotaLow(deferred) : 'Harness operation finished; provider and work records contain the verified disposition.';
+        if (request.action !== 'reconcile-base-update' || request.status === 'working') {
+            request.status = 'completed';
+            request.detail = deferred ? quotaLow(deferred) : 'Harness operation finished; provider and work records contain the verified disposition.';
+        }
     }
     catch (error) {
         request = store.state.coordination!.requests?.find(current => current.id === request.id) || request;

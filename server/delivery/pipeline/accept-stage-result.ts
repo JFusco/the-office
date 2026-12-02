@@ -1,3 +1,4 @@
+import { verifyRecoveredBaseUpdate } from '../recovery/board-preflight-result';
 import { prepareWriterHandoff } from './technical-review/writer-handoff';
 import { quotaWriterReview } from './quota-writer-review';
 import { currentBoundWorker, readBoundResult } from '../attempts/bound-result';
@@ -339,6 +340,7 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
         return;
     }
     if (['implement', 'scope-repair', 'update-base'].includes(job.stage)) {
+        let recoveredBoard;
         if (['scope-repair', 'update-base'].includes(job.stage) && (result.prId !== (job.pr || 0) || result.worktree !== job.worktree || result.branch !== job.branch))
             throw new Error('Base update must preserve the owned candidate identity');
         if (job.stage === 'scope-repair') {
@@ -356,10 +358,13 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
         if (job.stage === 'update-base' && job.repairCycle?.phase === 'repair')
             await this.execute('git', ['merge-base', '--is-ancestor', job.head, result.commit], { cwd: result.worktree, timeout: 10000, readOnly: true });
         if (job.stage === 'update-base' && job.repairCycle?.phase !== 'repair') {
-            const base = await this.api(`commits/${project.target}`);
-            if (!/^[a-f0-9]{40}$/.test(base.sha || ''))
-                throw new Error('Current main identity is unavailable');
-            await this.execute('git', ['merge-base', '--is-ancestor', base.sha, result.commit], { cwd: result.worktree, timeout: 10000 });
+            recoveredBoard = await verifyRecoveredBaseUpdate(this, job, result.commit);
+            if (!recoveredBoard) {
+                const base = await this.api(`commits/${project.target}`);
+                if (!/^[a-f0-9]{40}$/.test(base.sha || ''))
+                    throw new Error('Current main identity is unavailable');
+                await this.execute('git', ['merge-base', '--is-ancestor', base.sha, result.commit], { cwd: result.worktree, timeout: 10000 });
+            }
         }
         if (context.markerCorrection) { await assertMappedCheckout(this.execute, job, result, context.markerCorrection); acceptCorrection(this.store, job, result, role, context.markerCorrection, deliveryNextStage, learn); return; }
         if (await checkWriterAdoption(this, context)) await revalidateWriterAdoption(this, context);
@@ -385,8 +390,10 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
         job.head = result.commit;
         job.worktree = result.worktree;
         job.branch = result.branch;
-        if (job.stage === 'update-base' && job.repairReason === 'conflicts')
+        if (job.stage === 'update-base' && job.repairReason === 'conflicts') {
             acceptConflictRepair(job, result, handsOff(this.store));
+            if (recoveredBoard) recoveredBoard.acceptedHead = result.commit;
+        }
     }
     if (job.stage === 'draft') {
         if (job.pr && result.prId !== job.pr)

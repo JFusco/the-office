@@ -60,7 +60,7 @@ test('a base update waits only for the board-preflight head its job admits', () 
     const unadmitted = enqueueRequest(w.store, 'reconcile-base-update', 'GH-300', COMMIT);
     expect(w.item(empty.id).eligibility).toMatchObject({ state: 'runnable' });
     expect(w.item(worker.id).eligibility).toMatchObject({ state: 'runnable' });
-    // The real rule finds no candidate for this job: the commit form is the stopped-base reassessment, which reads no inventory.
+    // With no saved board attempt, the scheduler has no board read-back to wait for.
     expect(w.item(unadmitted.id).eligibility).toMatchObject({ state: 'runnable' });
     lookup.mockImplementation((_store, job) => job.key === 'GH-301' ? { id: 'board-preflight:job-GH-301:x', head: COMMIT } : undefined);
     const admitted = enqueueRequest(w.store, 'reconcile-base-update', 'GH-301', COMMIT);

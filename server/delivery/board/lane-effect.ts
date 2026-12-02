@@ -11,6 +11,10 @@ export interface LaneOperation {
     beforeCardWrite?: (item: string, effectId: string) => Promise<void>;
     /** An admitted issue move requires its exact field revision, even when other cards are included. */
     boundIssue?: { target: StatusTarget; assertCurrent: () => void; verify: () => Promise<void> };
+    /** A resumed base update binds its remaining card move to the mutation revision. */
+    boundCard?: StatusTarget;
+    /** A recovered card is already accounted for and must never be written again in this operation. */
+    settledCard?: string;
 }
 
 export const laneEffectKey = (operation: LaneOperation, item: string) => `${operation.id}:lane:${item}`;
@@ -29,7 +33,9 @@ export function laneWrite(store: Store, job: Pick<TicketJob, 'id'>, operation: L
  */
 export async function moveCardOnce(store: Store, execute: Execute, job: TicketJob, item: string, field: StatusField, option: { id: string; name: string }, operation: LaneOperation, guard: () => void, update: BoardUpdate): Promise<void> {
     const boundIssue = operation.boundIssue?.target.item === item ? operation.boundIssue : undefined;
-    const target = boundIssue?.target;
+    const target = boundIssue?.target ?? (operation.boundCard?.item === item ? operation.boundCard : undefined);
+    if (target && (target.project !== field.projectId || target.field !== field.fieldId || target.option !== option.id))
+        throw new Error('The bound board card, Status field or target option changed');
     const key = laneEffectKey(operation, item);
     const readLane = async () => await cardStatus(store, execute, item, field.fieldId) === option.id ? { item, option: option.id } : null;
     // A write sent earlier and still unread is what a failure here may leave open; without one, a refusal is just a refusal.
@@ -65,17 +71,17 @@ export async function moveCardOnce(store: Store, execute: Execute, job: TicketJo
                 return hasStatusWriteReceipt(receipt, target, id) && await verifyStatusWrite(store, execute, target, receipt);
             }, preState: readLane } : {}),
             // This recovery will not acquire provenance from a later read of a dispatched but unverified move.
-            readBack: boundIssue ? async () => null : readLane });
+            readBack: target ? async () => null : readLane });
     }
     catch (error) {
         if (sent) {
             update.status = 'uncertain';
             update.detail = String(error);
-            if (boundIssue && error instanceof EffectUncertainError) update.uncertainEffect = error.intentId;
+            if (target && error instanceof EffectUncertainError) update.uncertainEffect = error.intentId;
             store.save();
         }
         // Nothing was sent now or before: a guard or preflight refused (a hold, a pause, a changed job). Say so as it is.
-        if (!sent && earlier !== 'unread' || boundIssue && error instanceof EffectUncertainError) throw error;
+        if (!sent && earlier !== 'unread' || target && error instanceof EffectUncertainError) throw error;
         throw new Error(`Board transition needs read-back: ${String(error)}`);
     }
     const credit = () => {

@@ -1057,6 +1057,26 @@ A hands-off job that stopped at the start of update-base because that move was r
 again once; the board move comes before any source work, so nothing is repeated
 (`server/delivery/recovery/parked-card-refusal.ts`).
 
+When a later published conflict update stops on an uncertain In progress move, the IT
+read-back binds its request to that board attempt. Earlier accepted update-base
+results stay with the job. Their completed workers, saved candidate inputs and
+publication must identify them as prior work. An uncertain current writer keeps
+the job stopped. Office reads the same issue, PR, checkout and board. It checks
+the field revision and the matching non-automated Status event in the original
+dispatch-to-stop interval, then saves the receipt, request completion and requeue
+together. The historical move stores no dispatch-time target SHA or mutation ID.
+The canonical PR base and configured branch tip establish the target at recovery,
+and the saved write interval, matching event and card revision corroborate landing.
+
+The ordinary delivery claim rechecks the recovered card and target. The recovered
+card cannot move again in this preflight. A remaining card moves through its own
+Effect under its admitted Status revision and fresh ownership. If that move's
+verification fails, only its saved and matching mutation response can settle
+the Effect. Office checks the board and target again before handing the writer
+the exact source and target commits, then checks the target again at acceptance.
+A later edit, changed head or uncertain writer stops the same job with the
+reason. Read-back spends no source-repair attempt.
+
 A hands-off readiness review that blocks on the pull request's title or body (the reserved
 `pr-metadata` finding, no resolution) is read once (`server/delivery/publication/metadata-admission.ts`).
 The harness can take over when the reserved finding alone fails the content check. When other findings
