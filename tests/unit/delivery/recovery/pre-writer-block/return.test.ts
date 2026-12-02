@@ -256,3 +256,32 @@ test('a digest-only admission binds the return and writer to the original reques
     expect(saved.boardBlockWriterClaim).toBeTruthy();
     expect(saved.boardBlockWriterClaim).toBe(x.job().baseBoardPreflight!.blockedContinuation!.writerClaim);
 });
+
+test.each(['prepared return', 'writer reservation'] as const)(
+    'a competing cached owner appearing during the final timeline read refuses the %s', async boundary => {
+        const { x, resume, returnCard } = await originalOwnershipStop(), original = structuredClone(x.job());
+        const request = await resume();
+        const effectId = 'harness:' + original.id + ':stopped-card:' + original.stoppedCard!.id + ':return';
+        if (boundary === 'writer reservation') {
+            await returnCard();
+            expect(x.store.getEffect(effectId)?.status).toBe('verified');
+        }
+        const writes = x.f.state.mutations.length;
+        let finalRead = false, writerReads = 0;
+        x.afterRead(query => {
+            if (!query.includes('timelineItems')) return;
+            if (boundary === 'prepared return' ? x.store.getEffect(effectId)?.status !== 'prepared' : ++writerReads !== 2) return;
+            finalRead = true;
+            x.owner('owned');
+        });
+        if (boundary === 'prepared return') await returnCard();
+        else await x.runStage();
+        expect(finalRead).toBe(true);
+        x.reopen();
+        expect(x.job()).toMatchObject({ status: 'blocked', detail: original.detail, stop: original.stop });
+        expect(currentOutbox(x.store).find(i => i.id === 'ticket-job:' + original.id)?.status).toBe('open');
+        expect(x.store.state.coordination!.requests!.find(r => r.id === request.id)?.boardBlockWriterClaim).toBeUndefined();
+        if (boundary === 'prepared return') expect(x.store.getEffect(effectId)).toMatchObject({ status: 'rejected', dispatchedAt: '' });
+        expect(x.f.state.mutations).toHaveLength(writes);
+        expect(x.work).not.toHaveBeenCalled();
+    });

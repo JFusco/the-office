@@ -127,7 +127,7 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
             case 'reconcile-stopped-card': await runStoppedCardRequest(delivery, request, async () => {
                 await coordinator.sessionBridge?.refresh();
                 return coordinator.sessionBridge?.forProject(store, request.key, request.id);
-            }); break;
+            }, () => coordinator.sessionBridge?.forProject(store, request.key, request.id)); break;
             case 'reconcile-pr-metadata': await reconcilePRMetadata(delivery, request); break;
             case 'reconcile-activation': await reconcileActivation(delivery,request.key,request.head); break;
             case 'correct-recovery-time': correctRecoveryClassification(store, request); break;

@@ -1,5 +1,5 @@
 import { assertBoardContinuation } from './board-block-history';
-import { proveBlockedBoard } from './board-block-proof';
+import { blockedOwnerRefusal, proveBlockedBoard } from './board-block-proof';
 import { currentAssignment } from '../../workers/assignment-context';
 import { isDeepStrictEqual } from 'node:util';
 import { activeEffectId } from '../harness/effect';
@@ -69,6 +69,8 @@ export function resumedBoardPreflight(delivery: GitHubDelivery, job: TicketJob, 
             assertCurrent();
             if (final) store.transaction(() => {
                 assertCurrent();
+                const refusal = blockedOwnerRefusal(store, job, inventory?.forProject(store, job.key));
+                if (refusal) throw new Error(refusal);
                 const claim = currentAssignment()?.claim;
                 if (!claim || claim.work.kind !== 'delivery' || claim.work.id !== job.id || claim.stage !== 'update-base')
                     throw new Error('The original writer requires its running update-base claim');

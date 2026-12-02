@@ -4,7 +4,8 @@ import { scheduleStoppedCards } from '../../../../../server/delivery/stopped-car
 import { officeCapacity } from '../../../../../server/office/projects';
 import { Offices } from '../../../../../server/scheduling/offices';
 import { scheduledWork, type OfficeEntry } from '../../../../../server/scheduling/scheduled-work';
-import { enqueueRequest } from '../../../../../server/scheduling/requests';
+import { withAssignment } from '../../../../../server/workers/assignment-context';
+import { enqueueRequest, executeRequest } from '../../../../../server/scheduling/requests';
 import { STARTUP_WAIT_REASON } from '../../../../../server/scheduling/inventory-startup-wait';
 import { initializeLanes } from '../../../../fixtures/scheduler';
 import { cleanupFakes } from '../../support/fake-github';
@@ -141,3 +142,43 @@ test('the bound queued request has a scheduler owner and a repair wait keeps its
     expect(held.followUps).toContainEqual(expect.objectContaining({ id, routine: true }));
     expect((await x.observe()).followUps).toContainEqual(expect.objectContaining({ id, owner: 'Morgan' }));
 });
+
+test.each(['only original admission', 'unrelated accounting', 'same-job competitor'] as const)(
+    'poll before admission claim retirement preserves the exact owner: %s', async situation => {
+        const f = await originalOwnershipStop(), { x } = f, original = structuredClone(x.job());
+        await x.observe();
+        const admission = x.request();
+        const claim = x.store.claimWork({ projectId: x.store.project.id, kind: 'reconciliation', id: admission.id },
+            'scheduler', admission.action, 'delivery')!;
+        await withAssignment(claim, 'delivery', () => executeRequest(x.store, x.engine, x.coordinator, admission));
+        expect(admission.status).toBe('completed');
+        expect(admission.boardBlockAdmission?.claim).toBe(claim.id);
+        const other = situation === 'only original admission' ? undefined : situation === 'unrelated accounting'
+            ? enqueueRequest(x.store, 'reconcile-time', original.key) : enqueueRequest(x.store, 'reconcile-review', original.key, 'competing');
+        if (other) other.status = 'working';
+        const active = other && x.store.claimWork({ projectId: x.store.project.id, kind: 'reconciliation', id: other.id },
+            'other-owner', other.action, other.lane)!;
+        x.store.save();
+        const writes = x.f.state.mutations.length;
+        await x.observe();
+        expect(x.store.activeClaims()).toContainEqual(claim);
+        if (other && active) {
+            expect(x.store.activeClaims()).toContainEqual(active);
+            x.store.finishClaim(active.id, 'completed');
+            other.status = 'completed';
+        }
+        x.store.finishClaim(claim.id, 'completed');
+        x.store.save();
+        x.reopen();
+        if (situation === 'same-job competitor') {
+            expect(x.job()).toMatchObject({ status: 'blocked', stop: original.stop, detail: original.detail });
+            expect(currentOutbox(x.store).find(i => i.id === 'ticket-job:' + original.id)?.status).toBe('open');
+            await pump(f);
+            expect(x.work).not.toHaveBeenCalled();
+            expect(x.f.state.mutations).toHaveLength(writes);
+        } else {
+            expect(x.job().status).toBe('queued');
+            expect(x.job().baseBoardPreflight!.blockedContinuation!.refusal).toBeUndefined();
+            await f.expectOneReturnAndWriter();
+        }
+    });

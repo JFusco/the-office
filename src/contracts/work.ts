@@ -248,7 +248,7 @@ export interface HarnessRequest {
     boardPreflightId?: string;
     /** The original stop this completed read-back admitted, retained independently of the job proof. */
     boardBlockAdmission?: {
-        job: string; episode: string; original: string; pr: number; branch: string; worktree: string;
+        job: string; episode: string; original: string; claim?: string; pr: number; branch: string; worktree: string;
         stepCount: number; dispatchAt: string; stop: StopReason; detail: string;
     };
     boardBlockRefusal?: string;

@@ -1,7 +1,7 @@
 import { restoreBlockedDecision } from '../recovery/board-block-disposition';
 import { assertBoardContinuation, blockedBoardEpisodeId, completedBoardContinuation } from '../recovery/board-block-history';
 import { stopReason } from '../pipeline/stop-reason';
-import { proveBlockedBoard } from '../recovery/board-block-proof';
+import { blockedOwnerRefusal, proveBlockedBoard } from '../recovery/board-block-proof';
 import type { BoardPreflightOwnership } from '../recovery/board-preflight-provider';
 import { priorMove } from './board-write';
 import { assertMayMutate } from '../harness/guards';
@@ -14,7 +14,7 @@ import { commentOnStop } from './comment';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
 import type { HarnessRequest, TicketJob } from '../../../src/shared';
 /** Reconcile a move already sent even when the job resumed while its receipt was outstanding. */
-export async function reconcileStoppedCard(delivery: GitHubDelivery, job: TicketJob, request: HarnessRequest, ownership?: BoardPreflightOwnership) {
+export async function reconcileStoppedCard(delivery: GitHubDelivery, job: TicketJob, request: HarnessRequest, ownership?: BoardPreflightOwnership, currentOwner?: () => Awaited<ReturnType<BoardPreflightOwnership>>) {
     const { store, execute } = delivery, card = job.stoppedCard;
     if (!card || card.phase === 'released') return;
     const head = job.head;
@@ -65,7 +65,9 @@ export async function reconcileStoppedCard(delivery: GitHubDelivery, job: Ticket
             if (!ownership) throw new Error('Fresh original-issue ownership is required for the stopped-card return');
             await proveBlockedBoard(delivery, job, 'returning', ownership, guard);
         };
-        const moved = await moveStoppedCard(store, execute, job, card, true, guard, shouldBlock, required ? verify : undefined);
+        const claimReturn = () => blockedOwnerRefusal(store, job, currentOwner?.());
+        const moved = await moveStoppedCard(store, execute, job, card, true, guard, shouldBlock,
+            required ? verify : undefined, required ? claimReturn : undefined);
         if (required) {
             if (!moved || !ownership) throw new Error('The original issue card could not be returned');
             await proveBlockedBoard(delivery, job, 'returned', ownership, guard);
@@ -77,13 +79,13 @@ export async function reconcileStoppedCard(delivery: GitHubDelivery, job: Ticket
     }
 }
 
-export async function runStoppedCardRequest(delivery: GitHubDelivery, request: HarnessRequest, ownership?: BoardPreflightOwnership) {
+export async function runStoppedCardRequest(delivery: GitHubDelivery, request: HarnessRequest, ownership?: BoardPreflightOwnership, currentOwner?: () => Awaited<ReturnType<BoardPreflightOwnership>>) {
     const job = delivery.jobs.find(j => j.key === request.key && j.stoppedCard?.id === request.head);
     if (!job) return;
     const { store } = delivery, card = job.stoppedCard, proof = job.baseBoardPreflight;
     const saved = proof?.blockedContinuation, admitted = completedBoardContinuation(store, job);
     const episode = admitted?.boardPreflightId ?? blockedBoardEpisodeId(job);
-    try { await reconcileStoppedCard(delivery, job, request, ownership); }
+    try { await reconcileStoppedCard(delivery, job, request, ownership, currentOwner); }
     catch (error) {
         const claim = currentAssignment()?.claim;
         const subject = claim && resolveDeliveryWork(store, claim.work);

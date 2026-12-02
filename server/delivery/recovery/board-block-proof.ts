@@ -14,6 +14,13 @@ import { boardPreflightEvents } from './board-preflight-event';
 import { readBoardPreflightCards, readBoardPreflightPR, readBoardPreflightTarget, type BoardPreflightOwnership } from './board-preflight-provider';
 import type { Store } from '../../store/store';
 
+/** The final writer reservation and prepared return read the same current cached inventory synchronously. */
+export function blockedOwnerRefusal(store: Store, job: TicketJob, value: Awaited<ReturnType<BoardPreflightOwnership>>) {
+    if (!value?.complete || !value.fresh || value.project !== store.project.id || value.key !== job.key ||
+        value.ownership?.status !== 'clear' || !Array.isArray(value.ownership.matches) || value.ownership.matches.length)
+        return 'Complete fresh clear original-issue ownership is required';
+}
+
 export function assertBlockedBoardWork(store: Store, job: TicketJob) {
     const work = currentAssignment()?.claim.work;
     const requests = store.state.coordination?.requests || [];
@@ -42,9 +49,8 @@ export async function proveBlockedBoard(delivery: GitHubDelivery, job: TicketJob
     const owner = async () => {
         const value = await ownership();
         check();
-        if (!value?.complete || !value.fresh || value.project !== store.project.id || value.key !== job.key ||
-            value.ownership?.status !== 'clear' || !Array.isArray(value.ownership.matches) || value.ownership.matches.length)
-            throw new Error('Complete fresh clear original-issue ownership is required');
+        const refusal = blockedOwnerRefusal(store, job, value);
+        if (refusal) throw new Error(refusal);
     };
     const target = async () => {
         if (await readBoardPreflightTarget(delivery, await readBoardPreflightPR(delivery, job)) !== proof.target)

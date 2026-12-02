@@ -108,7 +108,7 @@ export async function reconcileBoardPreflight(delivery: GitHubDelivery, request:
         if (proof) job.baseBoardPreflight = proof;
         if (blocked) {
             request.boardBlockAdmission = {
-                job: job.id, episode: job.stoppedCard!.id, original: job.baseBoardPreflight!.requestId,
+                job: job.id, episode: job.stoppedCard!.id, original: job.baseBoardPreflight!.requestId, claim: claim.id,
                 pr: job.pr, branch: job.branch, worktree: job.worktree, stepCount: job.steps.length,
                 dispatchAt: job.baseBoardPreflight!.dispatchAt, stop: structuredClone(blocked.stop), detail: blocked.detail,
             };

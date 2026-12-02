@@ -49,3 +49,23 @@ test.each(['competing same-job claim', 'issue hold', 'PR hold'] as const)(
         expect(x.work).not.toHaveBeenCalled();
         expect(x.f.state.mutations).toHaveLength(writes);
     });
+
+test.each(['ticket hold', 'return proof'] as const)('a disagreeing admission timestamp cannot replace the original decision at %s', async boundary => {
+    const { x, resume, returnCard } = await originalOwnershipStop(), original = structuredClone(x.job());
+    const admitted = await resume(), writes = x.f.state.mutations.length;
+    admitted.boardBlockAdmission!.stop.at = '2026-12-02T17:00:09.000Z';
+    x.store.save();
+    if (boundary === 'ticket hold') {
+        HOLDS[original.key] = 'Fixture hold';
+        await x.observe();
+    } else await returnCard();
+    x.reopen();
+    expect(x.job()).toMatchObject({ status: 'blocked', stop: original.stop, detail: original.detail });
+    expect(currentOutbox(x.store).find(item => item.id === 'ticket-job:' + original.id)).toMatchObject({ status: 'open', role: 'pm' });
+    delete HOLDS[original.key];
+    await x.observe();
+    expect(x.store.state.coordination!.requests!.filter(r => r.boardPreflightId === admitted.boardPreflightId)).toHaveLength(1);
+    expect(x.job().status).toBe('blocked');
+    expect(x.work).not.toHaveBeenCalled();
+    expect(x.f.state.mutations).toHaveLength(writes);
+});

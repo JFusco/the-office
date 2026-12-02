@@ -54,6 +54,12 @@ export function historicalBlockDecision(job: TicketJob) {
 export function assertBoardContinuation(store: Store, job: TicketJob) {
     const request = completedBoardContinuation(store, job);
     const saved = job.baseBoardPreflight?.blockedContinuation;
+    if (request?.boardBlockAdmission) {
+        const decision = historicalBlockDecision(job), copy = request.boardBlockAdmission;
+        if (!decision || copy.stop !== undefined && !isDeepStrictEqual(copy.stop, decision.stop) ||
+            copy.detail !== undefined && copy.detail !== decision.detail)
+            throw new Error('The copied ownership decision disagrees with its bound stopped-card record');
+    }
     if (request && job.baseBoardPreflight?.acceptedHead)
         throw new Error('The pending board continuation still has its original head and no accepted update-base result');
     if (request && (request.boardBlockRefusal || request.boardBlockWriterClaim || !saved ||
