@@ -11,18 +11,22 @@ export function vendorReadbackRoute(state: Pick<ActionState, 'project' | 'workLo
     if (!isCmsVendorStop(state.project, run)) return undefined;
     const scoped = { mode: 'scoped' } as const;
     if (run.vendorReadback || (!run.ordinaryVendorAttemptSha256 && strictVendorRejectionHint(run.error))) return scoped;
+    const stages = run.steps.filter(step => step.stage === 'vendor-review');
+    const [step] = stages;
+    const savedOrdinaryStop = stages.length === 1 && step.role === 'pm' &&
+        !strictVendorRejectionHint(step.result.blocker) && ['blocked', 'reroute'].includes(step.result.outcome);
     const attempts = state.workLog?.filter(worker => worker.requestId === run.id && worker.stage === 'vendor-review') ?? [];
+    // A retained vendor result is positive evidence of a different stop. Legacy rows without
+    // the owning worker still use ordinary reporting, while execution requires that owner.
+    if (!attempts.length && savedOrdinaryStop && !run.ordinaryVendorAttemptSha256) return { mode: 'ordinary-unowned' } as const;
     if (attempts.length !== 1) return scoped;
     const [worker] = attempts;
     if (!worker.id || !worker.endedAt || !worker.claimId || !worker.sessionId || worker.provider !== 'codex' ||
         worker.role !== 'pm' || worker.lane !== 'delivery' || strictVendorRejectionHint(worker.failure?.detail)) return scoped;
     if (state.workLog?.some(other => other !== worker && (other.id === worker.id ||
         other.claimId === worker.claimId || other.sessionId === worker.sessionId))) return scoped;
-    const stages = run.steps.filter(step => step.stage === 'vendor-review');
-    const [step] = stages;
-    const acceptedStop = stages.length === 1 && !worker.failure && worker.executionStatus === 'completed' &&
-        step.role === 'pm' && Date.parse(step.at) >= Date.parse(worker.endedAt) &&
-        !strictVendorRejectionHint(step.result.blocker) &&
+    const acceptedStop = savedOrdinaryStop && !worker.failure && worker.executionStatus === 'completed' &&
+        Date.parse(step.at) >= Date.parse(worker.endedAt) &&
         (step.result.outcome === 'blocked' && ['blocked', 'completed'].includes(worker.status) ||
             step.result.outcome === 'reroute' && worker.status === 'completed');
     const failedStop = !stages.length && !worker.executionStatus && worker.status === 'failed' && worker.failure?.detail;

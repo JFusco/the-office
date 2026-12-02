@@ -400,3 +400,19 @@ test.each(['id', 'claimId', 'sessionId'] as const)('an original worker %s shared
     expect(agents.run).not.toHaveBeenCalled();
     expect(f.execute).not.toHaveBeenCalled();
 });
+
+test('a saved ordinary vendor result without its worker preserves reporting and grants no read-back', async () => {
+    const f = fixture(), run = f.currentRun();
+    f.store.state.workLog = [f.followUp.worker];
+    const blocker = 'The provider returned HTTP 403 for an ordinary read.';
+    run.error = 'Vendor review blocked';
+    run.steps.push({ role: 'pm', stage: 'vendor-review', at: when(17), result: {
+        ...run.steps[0].result, outcome: 'blocked', blocker, receipts: [],
+    } });
+    expect(requiresVendorReadback(f.store.state, run)).toBe(false);
+    expect(currentOutbox(f.store).find(row => row.id === `maintenance:${run.id}`)?.maintenanceReadback).toBeUndefined();
+    const agents = { run: vi.fn() };
+    await expect(new GitHubMaintenance(f.store, agents as never).reconcile(run.id)).rejects.toThrow('original vendor review worker is unavailable');
+    expect(agents.run).not.toHaveBeenCalled();
+    expect(f.execute).not.toHaveBeenCalled();
+});
