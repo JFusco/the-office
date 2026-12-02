@@ -2703,6 +2703,14 @@ unfinished checkpoint in history. Missing evidence, a changed effect, or a
 competing owner leaves the action open. A running or stopping worker for the run,
 its checkpoint, or a related conversation counts even without an active claim.
 Morgan's read-back and aliases dispatch no model and make no provider writes.
+When the only unsettled receipts belong to exact answered Harper handoffs with
+failed local reads, the original action explains which historical evidence is
+missing. A terminal command and a final-result digest leave the complete native
+record and effective read-only transport unproved. A served lookup is evidence
+of that lookup alone. The original receipts and the read-back hold remain in
+place. The current Morgan claim still authorizes the local disposition only
+while the original action, mirrored checkpoint and competing-owner and effect
+checks agree.
 A positively identified ordinary vendor stop keeps its original routing across
 read-back retries. Ellis's independent diagnosis and Harper's retrospective keep
 their existing routes.

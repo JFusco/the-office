@@ -1,6 +1,6 @@
 import type { DailyCheckpoint, MaintenanceRun, OfficeSnapshot, WorkTime } from '../shared';
 
-export type VendorReadbackRefusal = 'ownership' | 'vendor-proof' | 'follow-up-proof' | 'comment-readback';
+export type VendorReadbackRefusal = 'ownership' | 'harper-proof' | 'vendor-proof' | 'follow-up-proof' | 'comment-readback';
 
 export interface VendorReadbackDisposition {
     version: 1;
@@ -22,6 +22,7 @@ export const VENDOR_REJECTION_DIAGNOSTIC = 'Codex reported a response-schema rej
 
 const refusals: Record<VendorReadbackRefusal, string> = {
     ownership: 'Another owner or a changed assignment prevents verification of this maintenance run.',
+    'harper-proof': 'Harper’s earlier handoff lacks independent proof of the complete execution record and read-only network activity.',
     'vendor-proof': 'The original vendor review’s rejection or termination evidence could not be verified.',
     'follow-up-proof': 'The earlier follow-up or its complete effect history could not be verified.',
     'comment-readback': 'GitHub did not confirm every original comment.',

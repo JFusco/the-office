@@ -36,15 +36,22 @@ export async function reconcilePreToolVendorReview(
     let refusal: VendorReadbackRefusal = 'ownership';
     try {
         const owner = bindVendorReadbackOwner(store, run, message);
-        owner.check();
+        const checkOwner = () => {
+            refusal = 'ownership';
+            const hold = owner.check();
+            if (hold) {
+                refusal = hold;
+                throw new Error('The original Harper history remains unverified');
+            }
+        };
+        checkOwner();
         refusal = 'vendor-proof';
         const workers = bindOriginalMaintenanceWorkers(store, run, files);
         const vendor = proveOriginalVendorRejection(store, workers.rejected, nativeRoot, files);
         refusal = 'follow-up-proof';
         const followUp = proveOriginalFollowUp(store, run, workers.followUp, nativeRoot, files);
         const check = () => {
-            refusal = 'ownership';
-            owner.check();
+            checkOwner();
             refusal = 'vendor-proof';
             workers.assertWorkers();
             vendor.assertTerminated();
