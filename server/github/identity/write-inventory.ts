@@ -93,6 +93,8 @@ export const WRITE_INVENTORY: readonly InventoryEntry[] = [
     worker('rest-add-assignees', 'server/maintenance/brain/brain-maintenance.ts', 'all'),
     worker('git-push', 'server/maintenance/brain/brain-maintenance.ts', 'all'),
     worker('rest-create-pull', 'server/maintenance/brain/brain-maintenance.ts', 'all'),
+    worker('rest-issue-comment', 'server/maintenance/brain/brain-maintenance.ts', 'all'),
+    worker('graphql-update-single-select', 'server/maintenance/brain/brain-maintenance.ts', 'all'),
     worker('rest-create-issue', 'server/delivery/repairs/queue-repairs.ts', 'all'),
     worker('graphql-add-project-item', 'server/delivery/repairs/queue-repairs.ts', 'all'),
     worker('graphql-update-single-select', 'server/delivery/repairs/queue-repairs.ts', 'all'),
