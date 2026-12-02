@@ -3,8 +3,9 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect, test } from 'vitest';
-import { compareSource, immutablePublisherEdition, verifyDocument } from '../../../server/maintenance/source-comparison';
-import type { ManifestRow } from '../../../server/maintenance/source-observation';
+import { compareSource, immutablePublisherEdition, readCapturedVersion, verifyDocument } from '../../../server/maintenance/source-comparison';
+import { missingSourceKey, type ManifestRow } from '../../../server/maintenance/source-observation';
+import { spawnCommand } from '../../../server/workers/spawn-command';
 import { sha } from '../../../server/store/readback-evidence';
 
 test('the scanner wire fixture resolves literal Unicode code-point passage bounds in both runtimes', () => {
@@ -25,6 +26,57 @@ test('the scanner wire fixture resolves literal Unicode code-point passage bound
         expect(() => verifyDocument(shifted, fixture.locators, actual)).toThrow('locator map');
     } finally {
         rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('an observed passage survives split UTF-8 stdout while the historical baseline stays unavailable', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'office-split-source-'));
+    try {
+        const fixture = JSON.parse(readFileSync(resolve('tests/fixtures/source-evidence.json'), 'utf8'));
+        const observed = { edition: null, sha256: sha(fixture.text), representation: sha(fixture.html), links: [], linkAssociations: [],
+            passages: { scope: { ids: fixture.locators.scope, start: fixture.start, end: fixture.end, sha256: sha(fixture.passage) } } };
+        const baseline = sha('Synthetic unavailable historical text');
+        const row: ManifestRow = { observation: { url: fixture.url, status: 'changed', locators: fixture.locators, baseline,
+            sha256: observed.sha256 }, reviewed: null, observed, expectedLinks: null };
+        const original = structuredClone(row);
+        const delivered: string[] = [];
+        const execute: Parameters<typeof readCapturedVersion>[4] = (program, args, options) => {
+            const projection = execFileSync(program, args, { input: options?.input });
+            const split = projection.indexOf(Buffer.from('😀')) + 1;
+            expect(split).toBeGreaterThan(1);
+            const ack = join(root, 'first-chunk-read');
+            const writer = `
+                const fs = require('node:fs');
+                const [encoded, offset, ack] = process.argv.slice(1);
+                const bytes = Buffer.from(encoded, 'base64');
+                process.stdout.write(bytes.subarray(0, Number(offset)));
+                const timer = setInterval(() => {
+                    if (!fs.existsSync(ack)) return;
+                    clearInterval(timer);
+                    process.stdout.write(bytes.subarray(Number(offset)));
+                }, 5);
+            `;
+            return spawnCommand(process.execPath, ['-e', writer, projection.toString('base64'), String(split), ack], {
+                cwd: root, timeout: 5000, readOnly: true,
+                onOutput(stream, text) {
+                    if (stream !== 'stdout') return;
+                    delivered.push(text);
+                    if (delivered.length === 1) writeFileSync(ack, '');
+                },
+            });
+        };
+        const result = await compareSource(row, root, execute, (source, version, locators, directory, run) =>
+            readCapturedVersion(source, version, locators, directory, run, fixture.html));
+        expect(delivered.length).toBeGreaterThanOrEqual(2);
+        expect(delivered.join('')).toContain(fixture.text);
+        expect(result.observed).toMatchObject({ proof: 'sealed-capture', sha256: observed.sha256 });
+        expect(result.scopes).toEqual([{ fragment: 'scope', ids: fixture.locators.scope, reviewed: null,
+            observed: fixture.passage, changed: false }]);
+        expect(result.gaps).toEqual([expect.objectContaining({ side: 'reviewed', fragment: 'scope',
+            key: missingSourceKey(fixture.url, 'reviewed', baseline, fixture.locators) })]);
+        expect(row).toEqual(original);
+    } finally {
+        rmSync(root, { recursive: true, force: true });
     }
 });
 
