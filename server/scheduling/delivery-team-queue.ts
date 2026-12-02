@@ -1,4 +1,5 @@
 import type { OfficeSnapshot } from '../../src/shared';
+import { currentCacheDisposition } from '../delivery/recovery/cache-disposition/current';
 import { writerRecoveryView } from '../delivery/attempts/writer-recovery-view';
 import type { Store } from '../store/store';
 import type { SessionBridge } from '../workers/session-bridge';
@@ -23,6 +24,6 @@ export function deliveryTeamQueue(
             eligibility,
             sessionOwnership: sessions && (() => sessions.forProject(store, job.key, job.id).ownership.status),
         });
-        return { project, projectName, job, ...(writerRecovery && { writerRecovery }) };
+        return { project, projectName, job, ...(currentCacheDisposition(store, job) && { cacheInvestigationEnded: true as const }), ...(writerRecovery && { writerRecovery }) };
     });
 }
