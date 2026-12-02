@@ -705,7 +705,7 @@ export interface ProjectGoal {
 export type Activity = 'idle' | 'working' | 'waiting' | 'blocked' | 'disconnected';
 export interface Evidence {
     id: string;
-    kind: 'screenshot' | 'browser' | 'checks' | 'review' | 'provider' | 'deployment' | 'jira' | 'pr';
+    kind: 'screenshot' | 'browser' | 'checks' | 'review' | 'provider' | 'deployment' | 'jira' | 'pr' | 'pr-read';
     summary: string;
     path: string;
     commit: string;

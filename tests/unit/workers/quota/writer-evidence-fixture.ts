@@ -14,7 +14,7 @@ import { fakeGitHub } from '../../delivery/support/fake-github';
 import { freshStageResult } from '../../delivery/recovery/stale-draft/test-result';
 import { records, writeThread } from '../../telemetry/attribution/records';
 
-export async function quotaWriterFixture() {
+export async function quotaWriterFixture(scenario: 'proposal' | 'blocked-pr-read' | 'passed-pr-read' | 'historical' = 'proposal') {
     vi.stubEnv('TMPDIR',realpathSync(tmpdir()));
     const f = fakeGitHub(11,{onDisk:true}), job = f.candidate({stage:'implement',pr:0});
     const store=f.store, root=f.artifactRoot(job);
@@ -27,10 +27,28 @@ export async function quotaWriterFixture() {
         role:'developer',provider:'codex',stage:'implement',model:'gpt-6-astra',effort:'high',observation:event};
     const binding:BoundWriter={route,episode:null,head:job.candidateBase || job.head,claim,cwd:job.worktree,branch:job.branch,
         ...checkDirectory(store,job.id,id,null,true)};
-    const check=resolve(binding.outputs,'checks.txt'),proposal=resolve(binding.outputs,'pr.json');
-    writeFileSync(check,'isolated checks passed');writeFileSync(proposal,JSON.stringify({title:'fix: quota fixture',body:'Closes #11'}));
-    const result=freshStageResult(job,'e'.repeat(40),check,false);
-    result.evidence.push({...result.evidence[0],kind:'pr',id:'pr',path:proposal});
+    const check = resolve(binding.outputs, 'checks.txt');
+    const proposal = resolve(binding.outputs, 'pr.json');
+    const blocked = scenario === 'blocked-pr-read';
+    const result = freshStageResult(job, blocked ? binding.head : 'e'.repeat(40), check, false);
+    writeFileSync(check, 'isolated checks passed');
+    if (scenario === 'proposal' || scenario === 'historical') {
+        writeFileSync(proposal, JSON.stringify({title: 'fix: quota fixture', body: 'Closes #11'}));
+        result.evidence.push({...result.evidence[0], kind: 'pr', id: 'pr', path: proposal});
+        if (scenario === 'historical') {
+            result.prerequisites = [];
+            result.evidence.splice(1, 0, {...result.evidence[0], kind: 'provider', id: 'provider', path: ''});
+        }
+    } else {
+        const path = resolve(binding.outputs, 'existing-pr.json');
+        writeFileSync(path, JSON.stringify({number: 110, state: 'MERGED'}));
+        const observation = {...result.evidence[0], kind: 'pr-read' as const, id: 'existing', path};
+        if (blocked) {
+            result.outcome = 'blocked';
+            result.blocker = 'Merged PR #110 already fixed the dependency.';
+            result.evidence = [observation];
+        } else result.evidence.push(observation);
+    }
     const home=resolve(f.root,'native');
     vi.stubEnv('CODEX_HOME',home);
     writeThread(home,startedAt,session,null,records(session,null).map(r => r.type === 'session_meta' ? {...r,payload:{...r.payload,cwd:job.worktree}} :
@@ -42,7 +60,7 @@ export async function quotaWriterFixture() {
     writeFileSync(resolve(dir,'execution-completion.json'),JSON.stringify({workerId:id,session,provider:'codex',resultSha256:artifact(store,resolve(dir,'result.json')).sha256}));
     writeFileSync(resolve(dir,'assignment.json'),JSON.stringify({writerBinding:binding}));
     const worker={id,requestId:job.id,ticket:job.key,claimId:claim,sessionId:session,provider:'codex',role:'developer',
-        stage:'github-implement',status:'completed',executionStatus:'completed',startedAt,endedAt:'2026-11-30T13:16:00.000Z',
+        stage:'github-implement',status:blocked ? 'blocked' : 'completed',executionStatus:'completed',startedAt,endedAt:'2026-11-30T13:16:00.000Z',
         requestedModel:route.model,requestedEffort:route.effort,quotaWriter:true,writerRouteSha256,
         accounting:await codexAccounting(home,session,startedAt,startedAt)} as WorkTime;
     (store.state.workLog ??= []).push(worker);
