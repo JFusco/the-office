@@ -1,5 +1,7 @@
 ---
 topics: [delivery-and-recovery]
+issue: 'https://github.com/jfusco/accessibility-standards/issues/71'
+issues: ['https://github.com/jfusco/accessibility-standards/issues/71']
 ---
 
 # Verify Accessibility Standards source comparisons
