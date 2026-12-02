@@ -319,6 +319,24 @@ test.each(['checks', 'pr'] as const)('the recovered result moves the accepted ca
     }
 });
 
+test('a human move during the sibling Effect’s final preflight keeps the card in Block', async () => {
+    const x = await fixture();
+    await x.observe();
+    await x.execute();
+    x.afterRead(query => {
+        if (query.includes('timelineItems') && x.store.db.prepare("SELECT 1 FROM effects WHERE status='prepared'").get()) {
+            x.pr.status = 'block';
+            x.pr.editedAt = '2026-12-01T16:40:00Z';
+        }
+    });
+    await x.runStage();
+    expect(x.pr.status).toBe('block');
+    expect(x.job()).toMatchObject({ status: 'blocked', detail: expect.stringContaining('sibling card Status revision changed') });
+    expect(x.f.state.mutations).toHaveLength(1);
+    expect(x.work).not.toHaveBeenCalled();
+    expect(x.store.db.prepare("SELECT status FROM effects").get()).toMatchObject({ status: 'rejected' });
+});
+
 test.each([false, true])('a sibling Effect with a saved mutation response reconciles by exact revision after restart, drift=%s', async drift => {
     const x = await fixture();
     await x.observe();

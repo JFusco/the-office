@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { activeEffectId } from '../harness/effect';
 import { laneEffectKey, type LaneOperation } from '../board/lane-effect';
 import { hasStatusWriteReceipt } from '../board/status-write-receipt';
+import { statusRevision } from '../stopped-card/status-revision';
 import { deliveryInputSha256 } from '../../github/github-context';
 import { assertNoBoardPreflightWriter } from './board-preflight-history';
 import { remainingBoardCard, resumedBoardOperation } from './board-preflight-sibling';
@@ -33,6 +34,11 @@ export function resumedBoardPreflight(delivery: GitHubDelivery, job: TicketJob, 
         beforeCardWrite: async item => {
             if (item !== operation.boundCard?.item) throw new Error('A recovered or unbound board card cannot be moved again');
             await verify();
+            const expected = receipt.cards.find(card => card.item === item);
+            const current = await statusRevision(store, delivery.execute, item, receipt.field);
+            assertCurrent();
+            if (current.option !== expected?.option || current.revision !== expected?.revision)
+                throw new Error('The sibling card Status revision changed before dispatch');
         },
     };
     function expectedCards() {
