@@ -2,7 +2,7 @@ import { afterEach, expect, test } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { tmpdir } from 'node:os';
-import { readBoundedNoFollow, readBoundedNoFollowSync, readOwnedSessionArtifact } from '../../../server/store/owned-artifact';
+import { readBoundedBytesNoFollowSync, readBoundedNoFollow, readBoundedNoFollowSync, readOwnedSessionArtifact } from '../../../server/store/owned-artifact';
 
 const paths: string[] = [];
 afterEach(() => paths.splice(0).forEach(p => rmSync(p, { recursive: true, force: true })));
@@ -29,4 +29,12 @@ test('session artifacts must live under real, owned session directories', () => 
     symlinkSync(resolve(outside, 'run-2'), resolve(data, 'sessions', 'run-2'));
     expect(readOwnedSessionArtifact(data, 'run-2', 'provider-completion.json', 1024)).toEqual({ reason: 'symlink' });
     expect(readOwnedSessionArtifact(data, '../escape', 'provider-completion.json', 1024)).toEqual({ reason: 'not-owned' });
+});
+
+test('the stable byte reader checks the expected owner on the opened file', () => {
+    const file = resolve(root(), 'owned');
+    writeFileSync(file, 'fixture');
+    const uid = process.getuid!();
+    expect(readBoundedBytesNoFollowSync(file, 128, uid)).toHaveProperty('sha256');
+    expect(readBoundedBytesNoFollowSync(file, 128, uid + 1)).toEqual({reason:'not-owned'});
 });
