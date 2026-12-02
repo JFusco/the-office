@@ -190,3 +190,22 @@ test('a returned board-page refusal defers both reads until the later reset acro
     expect(r.job.dependabotWriterWait?.fixedHandoff).toBe(true);
     expect(r.worker).not.toHaveBeenCalled();
 });
+
+test('a future fix time waits for a fresh read before recording the first fixed observation', async () => {
+    const fixedAt = '2026-12-02T16:00:01.000Z';
+    const o = alertWriterFixture(fixedAt);
+    await o.tick();
+    expect(o.job.dependabotWriterObservation).toBeUndefined();
+    expect(o.job.dependabotWriterWait).toMatchObject({ fixedHandoff: false, reason: expect.stringContaining('later') });
+    const r = o.reopen();
+    await r.tick();
+    expect(o.controls.reads).toBe(1);
+    o.advance();
+    await r.tick();
+    expect(o.controls.reads).toBe(2);
+    expect(r.job.dependabotWriterObservation).toMatchObject({ state: 'fixed', fixedAt });
+    expect(r.job.dependabotWriterWait?.fixedHandoff).toBe(true);
+    expect(o.worker).not.toHaveBeenCalled();
+    expect(r.worker).not.toHaveBeenCalled();
+    expect(o.f.state.mutations).toEqual([]);
+});

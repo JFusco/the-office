@@ -93,7 +93,10 @@ export function writerAdmission(delivery: GitHubDelivery, job: TicketJob, stores
                 delete job.dependabotWriterWait; // The ordinary bind/start transaction persists this accepted reopen.
                 return true;
             }
-            const decision = result, now = store.clock.now();
+            const now = store.clock.now();
+            const decision: Decision = result.state === 'fixed' && result.fixedAt !== null && Date.parse(result.fixedAt) > now.getTime()
+                ? { state: 'pending', reason: 'The reported fix time is later than this observation. Waiting for a fresh alert read.' }
+                : result;
             store.transaction(() => {
                 const fixed = decision.state === 'fixed';
                 if (fixed && !fixedWriterHandoff(store, job))
