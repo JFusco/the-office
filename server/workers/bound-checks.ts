@@ -28,11 +28,15 @@ export function checkDirectory(store: Store, job: string, worker: string, episod
 /** The native completion seals full check files to the result head and original worker's directory. */
 export function boundCheckFiles(store: Store, binding: BoundWriter, result: Partial<StageResult>) {
     if (directory(store,binding.outputs) !== binding.outputIdentity) throw new Error('The original worker check directory changed');
-    const evidence = (result.evidence || []).filter(e => e.kind === 'checks' || binding.route.stage === 'implement' && e.kind === 'pr');
+    const proposal = resolve(binding.outputs, 'pr.json');
+    const evidence = (result.evidence || []).filter(e => e.kind === 'checks' ||
+        binding.route.stage === 'implement' && (e.kind === 'pr' || e.kind === 'pr-read'));
     if (result.outcome === 'passed' && !evidence.some(e => e.kind === 'checks')) throw new Error('The bound writer must provide exact-head check output');
     return evidence.map(e => {
-        if (e.kind === 'pr' && e.path !== resolve(binding.outputs,'pr.json')) throw new Error('The original worker PR proposal filename is required');
+        if (e.kind === 'pr' && e.path !== proposal) throw new Error('The original worker PR proposal filename is required');
         const suffix = relative(binding.outputs,e.path);
+        // The worker directory may be on a case-insensitive filesystem.
+        if (e.kind === 'pr-read' && suffix.toLowerCase() === 'pr.json') throw new Error('Save the existing PR read separately from the worker proposal');
         if (!suffix || suffix === '..' || suffix.startsWith('..' + sep) || isAbsolute(suffix) ||
             !/^[a-f0-9]{40}$/.test(e.commit) || e.commit !== result.commit || lstatSync(e.path).nlink !== 1)
             throw new Error('The check must be an owned file under the original worker directory at the returned head');
