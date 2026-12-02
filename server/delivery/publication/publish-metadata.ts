@@ -7,9 +7,9 @@ import { metadataProvider, metadataOwnership } from './metadata-provider';
 import { metadataWorkspace } from './metadata-workspace';
 import { savedMetadataAssessment } from './metadata-assessment';
 import { lintPRContent } from './pr-body';
-import { observeMetadataPatch, type PatchReadSink } from './observe-metadata-patch';
+import { checkPatchReadGuard, observeMetadataPatch, type PatchReadSink } from './observe-metadata-patch';
 import { metadataClaim } from './metadata-claim';
-import { historyBeforeWrite } from './description-continuity';
+import { historyBeforeWrite, matchesBoundDescription } from './description-continuity';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
 
 /**
@@ -54,11 +54,13 @@ export async function publishMetadata(delivery: GitHubDelivery, job: TicketJob):
     const patchObserver = r.origin === 'lead-pr' ? observeMetadataPatch(store, execute, {
         repository: b.repository, number: b.pr, url: b.url, base: b.base, branch: b.branch, head: b.head,
         beforeSha256: b.beforeSha256, selectedSha256: digest({ title: selected.title, body: selected.body }), bodyChanged: b.before.body !== selected.body,
-    }) : undefined;
+    }, history => matchesBoundDescription(history, payload.binding)) : undefined;
     const readBack = async (sink?: PatchReadSink) => {
-        metadataClaim(delivery, job, claim);
-        if (job.prMetadataRepair !== r || r.id !== recordId || !isDeepStrictEqual(savedMetadataAssessment(delivery, job), assessment)) throw new Error('Original metadata publication identity changed');
-        const p = await metadataProvider(delivery, job, sink?.response);
+        checkPatchReadGuard(sink, () => {
+            metadataClaim(delivery, job, claim);
+            if (job.prMetadataRepair !== r || r.id !== recordId || !isDeepStrictEqual(savedMetadataAssessment(delivery, job), assessment)) throw new Error('Original metadata publication identity changed');
+        });
+        const p = await metadataProvider(delivery, job, sink);
         if (p.title !== selected.title || p.body !== selected.body) {
             sink?.refused('selected content differs');
             return null;
@@ -68,7 +70,7 @@ export async function publishMetadata(delivery: GitHubDelivery, job: TicketJob):
         const response = JSON.parse(await execute('gh', ['api', 'graphql', '--input', '-'], {
             cwd: store.project.repo, input: JSON.stringify({ query, variables: { owner, name, number: b.pr } }), readOnly: true, timeout: 60000,
         }));
-        assertMetadataBinding(delivery, job);
+        checkPatchReadGuard(sink, () => assertMetadataBinding(delivery, job));
         const native = response.data?.repository?.pullRequest, links = native?.closingIssuesReferences;
         const issueUrl = `https://github.com/${b.repository}/issues/${Number(b.key.slice(3))}`;
         if (response.errors?.length || native?.number !== b.pr || native.headRefOid !== b.head || !Array.isArray(links?.nodes) ||

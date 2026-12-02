@@ -37,11 +37,12 @@ export async function publishCIRepair(delivery: GitHubDelivery, job: TicketJob, 
                 throw new Error('CI retry execution changed');
         }
     };
+    const before = { title: failure.pr.title, body: failure.pr.body };
     const patchObserver = plan.kind === 'pr-metadata' ? observeMetadataPatch(store, execute, {
         repository: repo, number: job.pr, url: job.prUrl, base: failure.pr.base.ref, branch: repair.branch, head: repair.head,
-        beforeSha256: digest({ title: failure.pr.title, body: failure.pr.body }), selectedSha256: digest({ title: plan.title, body: plan.body }),
-        bodyChanged: failure.pr.body !== plan.body,
-    }) : undefined;
+        beforeSha256: digest(before), selectedSha256: digest({ title: plan.title, body: plan.body }),
+        bodyChanged: before.body !== plan.body,
+    }, history => history.title === before.title && history.body === before.body) : undefined;
     const readBack = async (sink?: PatchReadSink) => {
         if (plan.kind === 'retry') {
             const before = failure.runs.find(r => r.id === plan.runId), run = await delivery.api(`actions/runs/${plan.runId}`);

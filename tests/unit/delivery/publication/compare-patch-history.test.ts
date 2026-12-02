@@ -24,17 +24,29 @@ function evidence() {
 test('different histories, actors, scopes and clock ambiguity are retained as unproved observations', () => {
     const f = evidence();
     f.after.edits.reverse();
-    expect(f.compare()).toBe('app-edit-observed-request-unproved');
+    expect(f.compare()).toBe('app-edit-request-window-unknown');
     delete f.record.returnedAt;
     expect(f.compare()).toBe('app-edit-request-window-unknown');
     delete f.next.editor!.databaseId;
     expect(f.compare()).toBe('editor-unavailable');
-    f.next.editor = { login: 'JFusco', type: 'User', id: 'human', databaseId: 4 };
+    f.next.editor = { login: 'JFusco', type: 'User', id: 'human' };
     expect(f.compare()).toBe('different-editor');
     f.after.edits[1].editor!.login = 'different';
     expect(f.compare()).toBe('earlier-history-changed');
     f.after.edits[1].deletedAt = f.next.editedAt;
     expect(f.compare()).toBe('deleted-edit');
+});
+test('provider timestamps with unknown precision or clock offset do not order the local request', () => {
+    const f = evidence();
+    f.record.invokedAt = '2026-11-26T12:01:00.250Z';
+    f.record.returnedAt = '2026-11-26T12:01:00.750Z';
+    expect(f.next.editedAt).toBe('2026-11-26T12:01:00Z');
+    expect(f.compare()).toBe('app-edit-request-window-unknown');
+    f.record.invokedAt = '2026-11-26T12:02:00.250Z';
+    f.record.returnedAt = '2026-11-26T12:02:00.750Z';
+    expect(f.compare()).toBe('app-edit-request-window-unknown');
+    delete f.record.returnedAt;
+    expect(f.compare()).toBe('app-edit-request-window-unknown');
 });
 test('title-only, no-op, multiple, deleted, incomplete, tied or foreign-target reads cannot qualify', () => {
     const f = evidence();
@@ -44,6 +56,9 @@ test('title-only, no-op, multiple, deleted, incomplete, tied or foreign-target r
     expect(f.compare()).toBe('multiple-new-edits');
     f.after.edits.splice(1);
     expect(f.compare()).toBe('no-new-edit');
+    f.record.target.selectedSha256 = f.after.contentSha256 = 'A';
+    expect(f.compare()).toBe('identical-content');
+    f.record.target.selectedSha256 = f.after.contentSha256 = 'B';
     f.record.target.bodyChanged = false;
     expect(f.compare()).toBe('title-only');
     f.after.repository = 'foreign';
