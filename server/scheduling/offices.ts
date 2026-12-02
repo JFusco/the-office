@@ -1,3 +1,5 @@
+import { recordPublishedTargetAdvance } from '../delivery/recovery/published-target/observe-advance';
+import type { ReleaseIdentity } from '../office/release-identity';
 import { restoreBlockedDecision } from '../delivery/recovery/board-block-disposition';
 import { inspectSupersededBase } from '../delivery/recovery/superseded-base/assess';
 import { writerOutbox } from '../conversations/writer-outbox';
@@ -129,6 +131,9 @@ export class Offices {
     /** The inspection uses fixed reads through the raw executor and leaves the request's quota state alone. */
     inspectSupersededBase(store: Store, key: unknown, packet: unknown) {
         return inspectSupersededBase(store, key, packet, this.raw);
+    }
+    recordPublishedTargetAdvance(store: Store, key: unknown, packet: unknown, release: () => ReleaseIdentity) {
+        return recordPublishedTargetAdvance(store, key, packet, this.raw, release);
     }
     constructor(private readonly raw: typeof spawnCommand = spawnCommand) {
         this.githubCalls = new GitHubCalls(raw, this.serviceInstanceId);

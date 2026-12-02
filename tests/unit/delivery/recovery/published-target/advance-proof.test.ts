@@ -1,0 +1,49 @@
+import { afterEach, expect, test, vi } from 'vitest';
+import { cleanupFakes } from '../../support/fake-github';
+import { advanceFixture } from './advance-fixture';
+
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); cleanupFakes(); });
+
+test('unchanged targets, stale PR snapshots, changed heads or assignments and indeterminate conflict state cannot create history', async () => {
+    const f = await advanceFixture();
+    const held = async (reason: RegExp, input = f.input) => {
+        const report = await f.call(input);
+        expect(report).toMatchObject({observation: null, assessment: {evidence: 'unverified', reasons: expect.arrayContaining([expect.stringMatching(reason)])}});
+        expect(f.episode.observations).toBeUndefined();
+    };
+    f.controls.target = f.controls.base = f.input.admittedTarget;
+    await held(/strict descendant/, {...f.input, target: f.controls.target});
+    f.controls.target = f.input.target;
+    await held(/conflicting PR/);
+    f.controls.base = f.input.target;
+    f.controls.head = 'b'.repeat(40);
+    await held(/conflicting PR/);
+    f.controls.head = f.input.published;
+    f.controls.ownerAdded = true;
+    await held(/ownership/);
+    f.controls.ownerAdded = false;
+    f.controls.mergeable = null;
+    await held(/conflicting PR/);
+    f.controls.mergeable = false;
+    f.controls.onCompare = () => { f.controls.mergeable = true; };
+    await held(/conflicting PR/);
+});
+
+test('the live field must retain its original revision across the ancestry read', async () => {
+    const f = await advanceFixture(), revision = f.episode.input.revision;
+    f.controls.onCompare = () => { f.state.cards[0].editedAt = '2099-01-01T00:00:00.000Z'; };
+    expect(await f.call()).toMatchObject({ observation: null, assessment: {allowance: {used: 4, remaining: 0},
+        reasons: expect.arrayContaining([expect.stringMatching(/person changed.*card/)])} });
+    expect(f.controls.boardReads).toBe(2);
+    expect(f.episode.input.revision).toBe(revision);
+    expect(f.episode.observations).toBeUndefined();
+});
+
+test('switching only the local candidate to another clean head during the final board read prevents an append', async () => {
+    const f = await advanceFixture();
+    f.controls.onBoard = pass => { if (pass === 2) f.commit({'changed.md': 'separate head'}, 'docs: later candidate'); };
+    expect(await f.call()).toMatchObject({ observation: null, assessment: {reasons: expect.arrayContaining([expect.stringMatching(/candidate changed/)])} });
+    expect(f.controls.boardReads).toBe(2);
+    expect(f.git(['status', '--porcelain'])).toBe('');
+    expect(f.episode.observations).toBeUndefined();
+});
