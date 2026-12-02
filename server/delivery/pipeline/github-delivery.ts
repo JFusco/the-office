@@ -1,3 +1,4 @@
+import { resumedBoardPreflight } from '../recovery/board-preflight-resume';
 import { assertTechnicalReviewRecheckSafe } from './technical-review/recheck-safety';
 import { currentAssignment as currentReviewAssignment } from '../../workers/assignment-context';
 import { publishTechnicalReviewPark } from '../parking/technical-review-park';
@@ -112,7 +113,8 @@ export function closeoutReceipt(result: StageResult, action: string, issueUrl: s
     return result.receipts.find(r => r.verified && !r.uncertain && (r.id === action || r.action === action || r.action === aliases[action] && (action === 'issue-comment' ? new RegExp(`^${issueUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}#issuecomment-\\d+$`).test(r.target) : r.target === (action === 'board-status' ? boardUrl : issueUrl))));
 }
 export class GitHubDelivery {
-    constructor(public store: Store, public engine: Engine, public execute: typeof command = command) { }
+    constructor(public store: Store, public engine: Engine, public execute: typeof command = command,
+        public sessionBridge?: Pick<import('../../workers/session-bridge').SessionBridge, 'refresh' | 'forProject'>) { }
     get jobs() { return this.store.state.coordination!.jobs ??= []; }
     enqueue(key: string, pr = 0, automaticStatus?: string, admission?: { kind: import('../../../src/contracts/work').DeliveryAdmission['kind']; reference: string }, assignees?: string[]) {
         assertFeatureGate(this.store, key);
@@ -169,6 +171,8 @@ export class GitHubDelivery {
             !this.store.activeClaims().some(claim => claim.id === writerClaim.id));
         try {
             if (unbound) throw unbound;
+            const preflightHead = job.head;
+            const recoveredBoard = resumedBoardPreflight(this, job, () => assertDeliveryMayMutate(this.store, this.jobs, job, preflightHead));
             assertTechnicalReviewRecheckSafe(this.store, job);
             if (refreshing) {
                 if (await readFinishedWorker(this, job)) return;
@@ -187,6 +191,7 @@ export class GitHubDelivery {
             if (await routeAutomationMerge(this, job)) return;
             if (await runStoppedBaseReview(this, job)) return;
             await inspectMetadataPark(this, job);
+            if (recoveredBoard) await recoveredBoard.verify();
             await new ProjectProgress(this.store, this.execute).reconcile(job);
             const issue = await preflight.read('issue', () => this.api(`issues/${Number(job.key.slice(3))}`));
             if (await retireUnstartedDelivery(this, job, issue)) return;
@@ -221,7 +226,7 @@ export class GitHubDelivery {
             }
             if (!refreshing && harnessDelivers(this.store, job) && job.stage === 'update-base') {
                 const head = job.head;
-                await moveLane(this.store, preflight.lane, job, 'In progress', () => { preflight.guard(); assertDeliveryMayMutate(this.store, this.jobs, job, head); });
+                await moveLane(this.store, preflight.lane, job, 'In progress', () => { preflight.guard(); assertDeliveryMayMutate(this.store, this.jobs, job, head); }, job.pr, recoveredBoard?.operation);
             }
             if (job.stage === 'draft' && job.approach) {
                 const next = nextJobStage({ ...job, stage: 'validate' });
@@ -317,7 +322,7 @@ export class GitHubDelivery {
             if (harnessDelivers(this.store, job) && job.stage === 'implement' && !technicalPhase)
                 instructions = implementInstruction(project, job, issue.number, root);
             if (harnessDelivers(this.store, job) && job.stage === 'update-base' && job.repairReason === 'conflicts' && job.pr && !job.repairCycle?.pendingFindingIds?.length)
-                instructions = conflictRefreshInstruction(project, job, root);
+                instructions = conflictRefreshInstruction(project, job, root, recoveredBoard?.target);
             if (refreshing) instructions = refreshInstructions(job, root);
             instructions += `\n${scopeRepairResumeInstruction(this.store,job)}`;
             instructions += `\n${writerRestartInstruction(job)}`;
@@ -347,6 +352,7 @@ export class GitHubDelivery {
                 return;
             }
             if (!result) {
+                if (recoveredBoard) await recoveredBoard.verify(true);
                 preflight.guard();
                 if (role === 'developer') recordWait = accountQuotaWait(this.store,job);
                 result = await this.engine.agents.run(role, deliveryTask({ store: this.store, project, job, root, issue, instructions, policyInstruction, discoveryNote, technicalPhase, recoveredFindingIds }), ResultSchema, { technicalReviewWriter: job.stage === 'implement' && ordinaryWriter(this.store, job), officeQA: job.stage === 'validate', artifactsRoot: root, cwd: job.worktree || project.repo, readOnly: ['review', 'lead-pr'].includes(job.stage), ticket: job.key, stage: `github-${job.stage}`, requestId: job.id, enqueuedAt: job.requestedAt, timeout: qaTimeLimit(job.stage === 'validate', job.approach) ?? 60 * 60 * 1000, inactivityTimeout: STAGE_STALL_LIMIT_MS });

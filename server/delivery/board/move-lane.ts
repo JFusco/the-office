@@ -45,6 +45,10 @@ export async function moveLane(store: Store, execute: Execute, job: TicketJob, l
     let readBoundIssue: BoardUpdate | undefined;
     for (const card of cards) {
         const current = await cardStatus(store, execute, card.id, field.fieldId);
+        if (card.id === operation?.settledCard) {
+            if (current !== option.id) throw new Error('The recovered board card left its verified lane');
+            continue;
+        }
         const update: BoardUpdate = { stage: job.stage, head: job.head, project: field.projectId, item: card.id, field: field.fieldId, option: option.id, target: option.name, at: new Date().toISOString(), status: 'verified', detail: `${option.name} already verified.` };
         // An operation's write sent earlier is reconciled by reading, even when the card already shows the lane.
         const written = operation && laneWrite(store, job, operation, card.id);

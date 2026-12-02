@@ -35,7 +35,7 @@ export async function pump(this: Coordinator, selection?: string | { kind: 'deli
         return;
     this.engine.busy = true;
     try {
-        const delivery = new GitHubDelivery(this.store, this.engine, this.execute);
+        const delivery = new GitHubDelivery(this.store, this.engine, this.execute, this.sessionBridge);
         const next = () => (!selected || selected.kind === 'delivery') && this.state.jobs!.find(j => (j.status === 'queued' || focusedJobId === j.id && resumingDraft(j)) && !dependencyEligibility(j.prerequisites || [], this.dependencyStores(), new Date()) && (!focusedJobId || j.id === focusedJobId));
         // A bound automatic retry enters under its claim before any provider dependency refresh (`retry-entry.ts`).
         const retry = next();

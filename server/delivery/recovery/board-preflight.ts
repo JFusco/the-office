@@ -1,39 +1,66 @@
-import { matchingOwner } from '../intake/admitted-assignees';
 import { holdReason } from '../../office/project-holds';
 import { deliveryInputSha256 } from '../../github/github-context';
 import { digest } from '../../store/readback-evidence';
 import { currentAssignment } from '../../workers/assignment-context';
 import { harnessDelivers } from '../harness/scope';
-import { cardStatus, projectCards, statusField } from '../board/project-graphql';
-import { resolveLane } from '../board/move-lane';
+import { cardStatus } from '../board/project-graphql';
 import { hasUncertainEffects, type GitHubDelivery } from '../pipeline/github-delivery';
+import { boardPreflightHistory } from './board-preflight-history';
+import { proveBaseBoardPreflight } from './board-preflight-proof';
+import { reconcileSiblingBoardPreflight, siblingBoardPreflight } from './board-preflight-sibling';
+import { readBoardPreflightCards, readBoardPreflightPR, requireBoardPreflightOwner, type BoardPreflightOwnership } from './board-preflight-provider';
 import type { Store } from '../../store/store';
+import type { BaseBoardPreflight } from '../../../src/contracts/base-board-preflight';
 import { workKey, type HarnessRequest, type TicketJob } from '../../../src/shared';
 
-type Ownership = () => Promise<{ complete: boolean; fresh: boolean; project: string; key: string; ownership?: { status: string } }>;
+const boardStop = (job: TicketJob) => job.stage === 'update-base' && job.status === 'blocked' && /^Error: Board transition needs read-back:/.test(job.detail);
+const stoppedContinuation = (job: TicketJob) => job.stage === 'update-base' && ['blocked', 'interrupted'].includes(job.status) &&
+    job.baseBoardPreflight && !job.baseBoardPreflight.acceptedHead;
 
-/** Only a failed board preflight before ANY source worker/result may admit this readback. */
-export function boardPreflightCandidate(store: Store, job: TicketJob): { id: string; head: string } | undefined {
+function originalBoardPreflight(store: Store, job: TicketJob) {
     if (!harnessDelivers(store, job) || store.state.paused || store.state.draining || !store.state.coordination?.enabled || holdReason(store.project, job.key) || holdReason(store.project, `GH-${job.pr}`) ||
-        job.status !== 'blocked' || job.stage !== 'update-base' || !job.pr || !/^[a-f0-9]{40}$/.test(job.head) || !job.branch || !job.worktree || job.parked ||
-        !/^Error: Board transition needs read-back:/.test(job.detail) || job.mergeAttempt || job.mergeCommit || job.mergeIntentId || job.mergeApprovalRequired || job.prerequisites?.length ||
-        job.steps.some(step => step.stage === 'update-base' || hasUncertainEffects(step.stage, step.result)) ||
-        store.state.workLog?.some(work => work.requestId === job.id && (work.stage === 'github-update-base' || ['running', 'stopping'].includes(work.status))) ||
-        store.activeClaims().some(claim => claim.work.kind === 'delivery' && claim.work.id === job.id)) return;
+        !(boardStop(job) || stoppedContinuation(job)) || !job.pr || !/^[a-f0-9]{40}$/.test(job.head) || !job.branch || !job.worktree || job.parked ||
+        job.mergeAttempt || job.mergeCommit || job.mergeIntentId || job.mergeApprovalRequired || job.prerequisites?.length ||
+        job.steps.some(step => hasUncertainEffects(step.stage, step.result)))
+        throw new Error('Original board preflight job, controls or saved effects are no longer eligible');
+    if (store.state.workLog?.some(work => work.requestId === job.id && ['running', 'stopping'].includes(work.status)) ||
+        store.activeClaims().some(claim => claim.work.kind === 'delivery' && claim.work.id === job.id))
+        throw new Error('A writer or delivery claim is active on the original board preflight job');
     const pending = job.boardUpdates?.filter(update => update.status !== 'verified') || [];
-    if (!pending.length || pending.some(update => update.status !== 'uncertain' || update.stage !== 'update-base' || update.head !== job.head ||
-        update.target !== 'In progress' || !Number.isFinite(Date.parse(update.at)))) return;
+    const sibling = stoppedContinuation(job) && siblingBoardPreflight(store, job, pending);
+    if (!sibling && (!boardStop(job) || !pending.length || pending.some(update => update.status !== 'uncertain' || update.stage !== 'update-base' || update.head !== job.head ||
+        update.target !== 'In progress' || update.uncertainEffect || update.readBack || !Number.isFinite(Date.parse(update.at)))))
+        throw new Error('The exact original uncertain board attempt is unavailable');
     const effects = (store.db.prepare('SELECT body FROM effects WHERE work_key=?').all(workKey({ projectId: store.project.id, kind: 'delivery', id: job.id })) as { body: string }[]).map(row => JSON.parse(row.body));
-    if (effects.some(effect => effect.status !== 'verified' && !(effect.status === 'rejected' && !effect.dispatchedAt))) return;
-    return { id: `board-preflight:${job.id}:${digest(pending.map(({ project, item, field, option, head, at }) => ({ project, item, field, option, head, at })))}`, head: job.head };
+    if (effects.some(effect => (!sibling || effect.id !== sibling.id) && effect.status !== 'verified' && !(effect.status === 'rejected' && !effect.dispatchedAt)))
+        throw new Error('An original external Effect remains unsettled');
+    const commits = sibling ? [] : boardPreflightHistory(store, job, pending);
+    const moves = pending.map(({ project, item, field, option, head, at }) => ({ project, item, field, option, head, at }));
+    const identity = sibling ? { moves, effect: sibling.id, revision: sibling.revision }
+        : commits.length ? { moves, stop: job.stop, stepCount: job.steps.length } : moves;
+    return { id: `board-preflight:${job.id}:${digest(identity)}`, head: job.head, pending, commits, sibling };
 }
 
-/** Settle the original landed transitions by GET only, then queue the same first source stage. */
-export async function reconcileBoardPreflight(delivery: GitHubDelivery, request: Pick<HarnessRequest, 'id' | 'key' | 'head'>, ownership: Ownership): Promise<boolean> {
-    const { store, execute } = delivery, job = delivery.jobs.find(job => job.key === request.key && job.status !== 'cancelled');
-    const admission = job && boardPreflightCandidate(store, job);
-    if (!job || !admission) return false;
+/** The original board stop can be read before the writer for that particular base update. */
+export function boardPreflightCandidate(store: Store, job: TicketJob): { id: string; head: string } | undefined {
+    try {
+        const { id, head } = originalBoardPreflight(store, job);
+        return { id, head };
+    }
+    catch { return undefined; }
+}
+
+/** Settle the original landed transitions by read-back, then queue the same update-base stage. */
+export async function reconcileBoardPreflight(delivery: GitHubDelivery, request: HarnessRequest, ownership: BoardPreflightOwnership): Promise<boolean> {
+    const { store } = delivery, jobs = delivery.jobs.filter(job => job.key === request.key && job.status !== 'cancelled'), [job] = jobs;
+    if (request.status === 'completed') return false;
+    if (!request.boardPreflightId && (!job || !(boardStop(job) || stoppedContinuation(job)) || request.head && !/^[a-f0-9]{40}$/.test(request.head))) return false;
+    if (!job || jobs.length !== 1) throw new Error('Unique original board-preflight job is required');
+    const admission = originalBoardPreflight(store, job);
     if (request.head !== admission.head) throw new Error('Original board-preflight head lease is required');
+    if (request.boardPreflightId ? request.boardPreflightId !== admission.id :
+        !!admission.sibling || admission.commits.length > 0 || admission.pending.some(move => !(Date.parse(move.at) <= Date.parse(request.requestedAt))))
+        throw new Error('Original board-preflight attempt changed or lacks an exact request binding');
     const registered = store.state.coordination?.requests?.find(current => current.id === request.id), claim = currentAssignment()?.claim;
     if (!registered || registered !== request || registered.status !== 'working' || registered.action !== 'reconcile-base-update' ||
         !claim || claim.status !== 'running' || claim.work.projectId !== store.project.id || claim.work.kind !== 'reconciliation' ||
@@ -41,7 +68,7 @@ export async function reconcileBoardPreflight(delivery: GitHubDelivery, request:
         throw new Error('Original working board-preflight request and running reconciliation claim are required');
     const requestJson = JSON.stringify(registered), claimJson = JSON.stringify(claim);
     const saved = JSON.stringify(job), project = JSON.stringify(store.project), inputs = deliveryInputSha256(store, job.key);
-    const pending = job.boardUpdates!.filter(update => update.status !== 'verified');
+    const { pending, commits, sibling } = admission;
     const assertCurrent = () => {
         if (store.state.coordination?.requests?.find(current => current.id === request.id) !== registered || JSON.stringify(registered) !== requestJson ||
             currentAssignment()?.claim !== claim || JSON.stringify(claim) !== claimJson || !store.activeClaims().some(current => current.id === claim.id && JSON.stringify(current) === claimJson))
@@ -51,25 +78,37 @@ export async function reconcileBoardPreflight(delivery: GitHubDelivery, request:
             boardPreflightCandidate(store, job)?.id !== admission.id) throw new Error('Original pre-worker board attempt, identity or controls changed');
     };
     const ownerGuard = async () => {
-        const current = await ownership(); assertCurrent();
-        if (!current.complete || !current.fresh || current.project !== store.project.id || current.key !== job.key || current.ownership?.status !== 'clear')
-            throw new Error('Complete fresh clear original-issue ownership is required');
+        await requireBoardPreflightOwner(delivery, job, ownership);
+        assertCurrent();
     };
-    const providerGuard = async () => {
-        const pr = await delivery.verifyPR(job, true); assertCurrent();
-        const issue = await delivery.api(`issues/${Number(job.key.slice(3))}`); assertCurrent();
-        if (pr.number !== job.pr || pr.html_url !== job.prUrl || pr.state !== 'open' || pr.merged_at || pr.head?.sha !== job.head || pr.head?.ref !== job.branch ||
-            pr.head?.repo?.full_name !== store.project.repository || pr.head.ref === store.project.target || pr.base?.ref !== store.project.target ||
-            issue.number !== Number(job.key.slice(3)) || issue.pull_request || issue.state !== 'open' ||
-            issue.html_url !== `https://github.com/${store.project.repository}/issues/${issue.number}` || !matchingOwner(job, issue.assignees))
-            throw new Error('Original native PR, issue or candidate head changed');
-    };
-    assertCurrent(); await ownerGuard(); await providerGuard();
-    const field = await statusField(store, execute); assertCurrent();
-    const progress = resolveLane(field, 'In progress');
-    const cards = await projectCards(store, execute, field.projectId, [{ kind: 'Issue', number: Number(job.key.slice(3)) }, { kind: 'PullRequest', number: job.pr }]); assertCurrent();
-    if (cards.filter(card => card.kind === 'Issue').length !== 1 || cards.filter(card => card.kind === 'PullRequest').length > 1)
-        throw new Error('Exact configured board card coverage is unavailable');
+    assertCurrent(); await ownerGuard();
+    let proof: BaseBoardPreflight | undefined;
+    if (sibling) await reconcileSiblingBoardPreflight(delivery, job, sibling, ownerGuard, assertCurrent);
+    else if (commits.length) proof = await proveBaseBoardPreflight(delivery, job, pending[0], job.stop!.at, request.id, commits, ownerGuard, assertCurrent);
+    else await readFirstBoardPreflight(delivery, job, pending, ownerGuard, assertCurrent);
+    const detail = 'Original In progress board transition read back before this update-base writer started. Same stage queued with prior evidence and repair budget retained.';
+    store.transition('board-preflight-reconciled', `${job.key}: ${detail}`, () => {
+        assertCurrent();
+        for (const update of pending) {
+            update.status = 'verified';
+            update.detail = `Original board transition verified by read-back; no mutation repeated. Prior failure retained: ${update.detail}`;
+        }
+        if (proof) job.baseBoardPreflight = proof;
+        job.status = 'queued';
+        job.detail = detail;
+        request.status = 'completed';
+        request.detail = detail;
+    }, 'pm', job.key);
+    return true;
+}
+
+async function readFirstBoardPreflight(delivery: GitHubDelivery, job: TicketJob, pending: NonNullable<TicketJob['boardUpdates']>,
+    ownerGuard: () => Promise<void>, assertCurrent: () => void) {
+    const { store, execute } = delivery;
+    const providerGuard = async () => { await readBoardPreflightPR(delivery, job); assertCurrent(); };
+    await providerGuard();
+    const { field, option: progress, cards } = await readBoardPreflightCards(delivery, job);
+    assertCurrent();
     const readBack = async () => {
         const issueCard = cards.find(card => card.kind === 'Issue')!;
         const issueStatus = await cardStatus(store, execute, issueCard.id, field.fieldId); assertCurrent();
@@ -84,14 +123,4 @@ export async function reconcileBoardPreflight(delivery: GitHubDelivery, request:
         }
     };
     await readBack(); await providerGuard(); await ownerGuard(); await readBack();
-    store.transition('board-preflight-reconciled', `${job.key}: original board transition read back; same first repair stage queued without repeating a write.`, () => {
-        assertCurrent();
-        for (const update of pending) {
-            update.status = 'verified';
-            update.detail = `Original board transition verified by read-back; no mutation repeated. Prior failure retained: ${update.detail}`;
-        }
-        job.status = 'queued';
-        job.detail = 'Original In progress board transition read back before any source worker started. Same update-base stage queued; original head, candidate, failures and repair budget retained.';
-    }, 'pm', job.key);
-    return true;
 }

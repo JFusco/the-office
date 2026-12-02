@@ -179,9 +179,9 @@ export function nextJobStage(job: TicketJob): TicketJob['stage'] {
 }
 // Joe explicitly authorized moving on after conflict repair without repeating
 // source review. Keep exact-head checks and every later provider/merge gate.
-export function acceptConflictRepair(job: TicketJob, result: StageResult, advisoryFindings = false) {
+export function acceptConflictRepair(job: TicketJob, result: StageResult, advisoryFindings = false, head = job.head) {
     if (job.stoppedBaseUpdate) { assertStoppedBaseApproach(job, job.approach!); return; }
-    if (job.repairReason !== 'conflicts' || result.outcome !== 'passed' || result.commit !== job.head || !result.evidence.some(e => e.kind === 'checks' && e.commit === job.head) || result.receipts.some(r => r.uncertain || !r.verified) || !advisoryFindings && result.findings.some(f => f.status === 'open' && f.id !== 'draft-blocks-merge'))
+    if (job.repairReason !== 'conflicts' || result.outcome !== 'passed' || result.commit !== head || !result.evidence.some(e => e.kind === 'checks' && e.commit === head) || result.receipts.some(r => r.uncertain || !r.verified) || !advisoryFindings && result.findings.some(f => f.status === 'open' && f.id !== 'draft-blocks-merge'))
         throw new Error('A verified conflict repair with current-head checks is required');
     const reason = 'Joe requested no repeated source review after conflict repair. Retain prior review history and the repair’s passing exact-head developer checks; publication, readiness and merge gates still apply.';
     const approach: WorkApproach = { plan: 'none', review: 'none', validation: 'developer-checks', checks: job.approach?.checks || ['Required repository checks on the repaired head'], reason };

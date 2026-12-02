@@ -8,13 +8,14 @@ import type { TicketJob } from '../../../../src/shared';
 import { savedState } from '../../store/saved-state-fixture';
 
 afterEach(() => { delete HOLDS['GH-5']; cleanupFakes(); });
-function fixture() {
+function fixture(partial = false) {
     const f = fakeGitHub(), job = f.candidate({ stage: 'update-base', status: 'blocked', pr: 156, existingPR: true,
         prUrl: `https://github.com/${f.store.project.repository}/pull/156`, detail: 'Error: Board transition needs read-back: Error: gh exited 1: gh: HTTP 499' });
     f.store.state.coordination!.enabled = true;
     job.repairCycle = { owner: 'developer', attempts: 1, findingAttempts: { F001: 1, F002: 1 }, phase: 'repair', pendingFindingIds: ['F001', 'F002'], publishedHead: HEAD } as any;
     job.boardUpdates = [{ stage: 'update-base', head: HEAD, project: 'project', item: 'pr-card', field: 'status', option: 'progress', target: 'In progress',
         at: '2026-11-10T02:05:29.447Z', status: 'uncertain', detail: 'Error: gh exited 1: gh: HTTP 499' }];
+    if (partial) job.boardUpdates.push({ ...job.boardUpdates[0], item: 'issue-card' });
     f.state.cards[0].status = 'review'; f.state.cards.push({ id: 'pr-card', kind: 'PullRequest', number: 156, status: 'progress' });
     f.state.prs.push({ number: 156, html_url: job.prUrl, state: 'open', body: 'Closes #5', head: { sha: HEAD, ref: job.branch, repo: { full_name: f.store.project.repository } },
         base: { ref: 'main', sha: BASE, repo: { full_name: f.store.project.repository } }, merged_at: null });
@@ -54,9 +55,8 @@ test('the exact landed pre-worker transition settles once and preserves the same
 
 test('an unlanded transition or a partial multi-card readback changes no attempt and never resends', async () => {
     for (const partial of [false, true]) {
-        const x = fixture();
-        if (partial) x.job.boardUpdates!.push({ ...x.job.boardUpdates![0], item: 'issue-card' });
-        else x.f.state.cards[1].status = 'review';
+        const x = fixture(partial);
+        if (!partial) x.f.state.cards[1].status = 'review';
         const before = structuredClone(x.job);
         x.f.store.save();
         await expect(x.reconcile()).rejects.toThrow('uncertain');

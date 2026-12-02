@@ -11,11 +11,12 @@ const HEADED: ReadonlySet<string> = new Set(['reconcile-preparation', 'reconcile
 export const STARTUP_WAIT_REASON = 'Waiting for the first complete session inventory since the Office started';
 
 /** Whether this form of the request reads the shared inventory when its handler runs. */
-function readsInventory(store: Store, request: Pick<HarnessRequest, 'action' | 'key' | 'head'>): boolean {
+function readsInventory(store: Store, request: Pick<HarnessRequest, 'action' | 'key' | 'head' | 'boardPreflightId'>): boolean {
     if (attributedRequest(store.project.id,request)) return true;
     if (ALWAYS.has(request.action)) return true;
     if (HEADED.has(request.action)) return !!request.head;
     if (request.action !== 'reconcile-base-update' || !request.head) return false;
+    if (request.boardPreflightId) return true;
     // The board-preflight read-back also uses ownership, only for the original commit it admitted.
     const job = store.state.coordination?.jobs?.find(job => job.key === request.key && job.status !== 'cancelled');
     if (!job || job.head !== request.head) return false;
@@ -29,7 +30,7 @@ function readsInventory(store: Store, request: Pick<HarnessRequest, 'action' | '
  * Office started, so a cold read after a restart cannot spend it. Its handler's own ownership check is unchanged, and
  * nothing waits without a bridge.
  */
-export function inventoryStartupWait(store: Store, request: Pick<HarnessRequest, 'action' | 'key' | 'head' | 'status'>, bridge?: Pick<SessionBridge, 'firstCompleteAt'>): WorkEligibility | null {
+export function inventoryStartupWait(store: Store, request: Pick<HarnessRequest, 'action' | 'key' | 'head' | 'status' | 'boardPreflightId'>, bridge?: Pick<SessionBridge, 'firstCompleteAt'>): WorkEligibility | null {
     if (request.status !== 'queued' || bridge?.firstCompleteAt !== '' || !readsInventory(store, request)) return null;
     return { state: 'waiting', reason: STARTUP_WAIT_REASON, owner: 'Office', nextCheckAt: null };
 }
