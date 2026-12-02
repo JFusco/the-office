@@ -8,8 +8,7 @@ import type { Execute } from './project-graphql';
 import type { Store } from '../../store/store';
 import type { TicketJob } from '../../../src/shared';
 
-/** Identify the one final mutation across retries and settle only its own provider-correlated revision. */
-export async function readStatusEffect(store: Store, job: TicketJob, operation: string, target: StatusTarget, execute: Execute, beforeSettlement?: () => Promise<void>, lane = 'In review') {
+export function registeredStatusEffect(store: Store, job: TicketJob, operation: string, target: StatusTarget, lane = 'In review') {
     const key = laneEffectKey({ id: operation }, target.item), base = `harness:${job.id}:${key}`;
     const attempts = store.db.prepare(`SELECT id FROM effects WHERE id = ? OR instr(id, ?) = 1`)
         .all(base, base + ':retry-') as { id: string }[];
@@ -23,6 +22,13 @@ export async function readStatusEffect(store: Store, job: TicketJob, operation: 
         effect.target !== `${target.project}:${target.item}` || !isDeepStrictEqual(effect.expectedState, { key }) ||
         !isDeepStrictEqual(effect.payload, { ...target, head: job.head }))
         throw new Error(`The original ${lane} move has no unambiguous verified Status revision; it will not be resent`);
+    return effect;
+}
+
+/** Identify the one final mutation across retries and settle only its own provider-correlated revision. */
+export async function readStatusEffect(store: Store, job: TicketJob, operation: string, target: StatusTarget, execute: Execute, beforeSettlement?: () => Promise<void>, lane = 'In review') {
+    const effect = registeredStatusEffect(store, job, operation, target, lane);
+    if (!effect) return;
     const receipt = effect.receipt;
     if (effect.status !== 'verified') {
         const settled = await reconcileGitHubWrite(store, effect.id, async saved => {

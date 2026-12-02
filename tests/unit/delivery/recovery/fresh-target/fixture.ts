@@ -52,13 +52,13 @@ export async function freshFixture(independent=false){
     const commands=['pnpm run verify:ci','pnpm test'];
     f.store.project.checks=[{name:'tests',command:['pnpm','test']}];
     const live={head:input.retained,source:input.published,target:input.target,card:'block',revision:input.stopAt,owner:'JFusco',prNode:'pr61',
-        checks:commands,model:0,push:0,moves:0,moreFieldValues:false,dirtyCheckout:false,omitLast:false,readback:true,prReadsBehind:0,prHead:undefined as string | undefined,reviewHead:integrated,
+        checks:commands,model:0,push:0,moves:0,moreFieldValues:false,unreadableStatus:false,missingStatusOption:false,statusItem:'card',dirtyCheckout:false,omitLast:false,readback:true,prReadsBehind:0,prHead:undefined as string | undefined,reviewHead:integrated,
         checkPoll: undefined as 'passed' | 'text' | 'omitted chars' | 'different session' | 'nonzero' | 'still running' | 'input' | undefined,
         mutationId: (id: string) => id,
         finished:()=>{},before:(()=>{}) as (...args: Parameters<Execute>)=>void};
     const repo=f.store.project.repository,job=f.job;
     const url='https://github.com/'+repo;
-    const node=()=>({id:'card',fieldValues:{nodes:[{field:{id:'status'},id:'field-value',updatedAt:live.revision,optionId:live.card}],pageInfo:{hasNextPage:live.moreFieldValues}}});
+    const node=()=>({id:live.statusItem,fieldValues:{nodes:[{field:{id:'status'},id:'field-value',updatedAt:live.revision,optionId:live.missingStatusOption ? undefined : live.card}],pageInfo:{hasNextPage:live.moreFieldValues}}});
     const execute:Execute=async(p,args,opts)=>{
         if (p === 'git' && args[0] === 'push') live.push++;
         live.before(p,args,opts);
@@ -101,6 +101,7 @@ export async function freshFixture(independent=false){
                 if(query.includes('fields(first'))return JSON.stringify({data:{user:{projectV2:{id:'project',fields:{nodes:[
                     {id:'status',name:'Status',options:f.state.lanes}],pageInfo:{hasNextPage:false}}}}}});
                 if(query.includes('items(first'))return JSON.stringify({data:{node:{items:{nodes:[{id:'card',content:{__typename:'Issue',number:23,repository:{nameWithOwner:repo}}}],pageInfo:{hasNextPage:false}}}}});
+                if (live.unreadableStatus && query.includes('updatedAt optionId')) return '{"data":{"node":';
                 return JSON.stringify({data:{node:node()}});
             }
         }

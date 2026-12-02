@@ -111,6 +111,32 @@ test('reserves the original job once, retains the commented card and completes i
     expect(f.job.repairRelease).toEqual(old);expect(conflictRefreshesUsed(f.job)).toBe(1);
 });
 
+test.each(['unchanged', 'moved HEAD'] as const)('reserves only the retained checkout after the last admission ownership refresh: %s', async drift => {
+    const f = await freshFixture();
+    let refreshes = 0;
+    vi.spyOn(f.f.bridge, 'refresh').mockImplementation(async () => {
+        await Promise.resolve();
+        if (++refreshes === 2 && drift === 'moved HEAD') f.live.head = '8'.repeat(40);
+        expect(f.f.bridge.forProject().ownership.status).toBe('clear');
+    });
+    const unchanged = drift === 'unchanged';
+    if (unchanged) await f.admit();
+    else await expect(f.admit()).rejects.toThrow(/retained checkout|candidate changed/i);
+    const originalGrant = f.job.freshTarget?.id;
+    f.reopen();
+    expect(refreshes).toBe(2);
+    if (unchanged) {
+        expect(originalGrant).toBeTruthy();
+        expect((await f.admit())?.id).toBe(originalGrant);
+        expect(refreshes).toBe(2);
+    } else {
+        expect(f.job.freshTarget).toBeUndefined();
+        expect(f.job.freshTargetHold?.reasons.join(' ')).toMatch(/retained checkout|candidate changed/i);
+    }
+    expect(conflictRefreshesUsed(f.job)).toBe(Number(unchanged));
+    expect(f.live).toMatchObject({model: 0, moves: 0, push: 0});
+});
+
 test.each(['route','check','review head','card drift'])('holds %s after one ordinary admission',async fault=>{
     const f=await freshFixture();await f.admit();
     if(fault==='route')delete LOCAL_BINDINGS.delivery;
@@ -276,6 +302,32 @@ test('retains a dispatched uncertain push and requires a mutation revision for a
     expect(f.job.stoppedCard?.phase).toBe('commented');expect(f.live.push).toBe(1);
 });
 
+test.each(['clear', 'competing'] as const)('checks %s cached ownership at the original stopped-card return claim', async owner => {
+    const f = await freshFixture();
+    await reviewed(f);
+    await f.run();
+    const episode = f.job.freshTarget!, id = 'harness:' + f.job.id + ':stopped-card:' + episode.card.id + ':return';
+    const revision = f.live.revision;
+    let finalReads = 0;
+    f.live.before = (program, args, options) => {
+        if (f.store.getEffect(id)?.status !== 'prepared' || !isStatusRevisionRead(program, args, options)) return;
+        finalReads++;
+        f.f.live.owner = owner;
+    };
+    const clear = owner === 'clear';
+    if (clear) await cardRequest(f);
+    else await expect(cardRequest(f)).rejects.toThrow(/clear ownership/);
+    expect(finalReads).toBeGreaterThan(0);
+    f.reopen();
+    expect(f.job.freshTarget?.phase).toBe(clear ? 'finish-draft' : 'held');
+    expect(f.job.stoppedCard?.phase).toBe(clear ? 'released' : 'commented');
+    expect(f.store.getEffect(id)?.status).toBe(clear ? 'verified' : 'rejected');
+    expect(!!f.store.getEffect(id)?.dispatchedAt).toBe(clear);
+    expect(finalIntents(f, id)).toEqual([{ id }]);
+    expect(f.live).toMatchObject({ moves: Number(clear), push: 1, card: clear ? 'progress' : 'block' });
+    if (!clear) expect(f.live.revision).toBe(revision);
+});
+
 test.each(['different lane', 'same Block lane again', 'after return'] as const)(
     'preserves a human Status edit during card return (%s)', async edit => {
         const f = await freshFixture();
@@ -333,7 +385,7 @@ test.each(['matching receipt', 'wrong mutation', 'changed revision'] as const)(
     },
 );
 
-test.each(['matching revision', 'changed revision', 'matching revision after target drift', 'changed revision after target drift', 'renamed lane'] as const)(
+test.each(['matching revision', 'changed revision', 'matching revision after target drift', 'changed revision after target drift', 'wrong item', 'renamed lane'] as const)(
     'reopens an uncertain final In review Effect with a %s', async proof => {
         const f = await freshFixture();
         await reviewed(f);
@@ -353,13 +405,14 @@ test.each(['matching revision', 'changed revision', 'matching revision after tar
         expect(f.job.freshTarget?.phase, f.job.freshTarget?.failure?.reason).toBe('finish-draft');
         if (proof.startsWith('changed revision')) f.live.revision = '2099-01-01T00:00:00Z';
         if (proof.endsWith('after target drift')) f.live.target = '9'.repeat(40);
+        if (proof === 'wrong item') f.live.statusItem = 'different-issue-card';
         if (proof === 'renamed lane') f.f.state.lanes.find(option => option.id === 'review')!.name = 'Peer review';
         f.reopen();
         expect(freshTargetRunnable(f.job)).toBe(true);
         await f.run();
         const completed = proof === 'matching revision';
         expect(f.job.freshTarget?.phase, f.job.freshTarget?.failure?.reason).toBe(completed ? 'complete' : 'held');
-        expect(f.store.getEffect(id)?.status).toBe(proof.startsWith('changed revision') ? 'uncertain' : 'verified');
+        expect(f.store.getEffect(id)?.status).toBe(proof.startsWith('changed revision') || proof === 'wrong item' ? 'uncertain' : 'verified');
         if (proof === 'matching revision after target drift') expect(f.job.freshTarget?.failure?.reason).toMatch(/target moved/i);
         if (proof === 'renamed lane') expect(f.job.freshTarget?.failure?.reason).toMatch(/exactly one "In review"/);
         expect(finalIntents(f, id)).toEqual([{ id }]);
@@ -434,15 +487,33 @@ describe.each(['issue', 'PR'] as const)('explicit %s hold on the final card move
 
             delete HOLDS[key];
             const firstReads: { id: string; item: string }[] = [];
-            let unavailable = timing === 'after claim';
+            const truncated = subject === 'issue' && timing === 'during reconciliation';
+            const distinctJob = subject === 'PR' && timing === 'during reconciliation';
+            const missingOption = subject === 'issue' && timing === 'during first verification';
+            let unavailable = timing === 'after claim' || truncated || missingOption;
+            f.live.missingStatusOption = missingOption;
+            f.live.unreadableStatus = truncated;
+            const providerCalls: string[] = [];
+            const addQueuedJob = () => {
+                const other = { ...structuredClone(f.job), id: crypto.randomUUID(), key: 'GH-82', pr: 83,
+                    status: 'queued' as const, branch: 'another-job', worktree: f.job.worktree + '-other' };
+                delete other.freshTarget;
+                delete other.stoppedCard;
+                delete other.boardUpdates;
+                f.store.state.coordination!.jobs!.push(other);
+            };
             f.live.moreFieldValues = subject === 'PR' && unavailable;
             f.live.before = (program, args, options) => {
-                if (!isStatusRevisionRead(program, args, options) || f.store.getEffect(id)?.status !== 'uncertain') return;
+                if (program === 'gh' && args.some(arg => arg.endsWith('/pulls/83'))) throw new Error('Unrelated PR GET');
+                if (f.store.getEffect(id)?.status !== 'uncertain') return;
+                if (distinctJob) providerCalls.push(isStatusRevisionRead(program, args, options) ? 'original Status read' : program + ' ' + args.join(' '));
+                if (!isStatusRevisionRead(program, args, options)) return;
                 const { variables } = JSON.parse(options!.input!);
                 firstReads.push({ id: f.store.getEffect(id)!.id, item: variables.item });
-                if (subject === 'issue' && unavailable) throw new Error('Final revision still unavailable');
+                if (subject === 'issue' && unavailable && !truncated && !missingOption) throw new Error('Final revision still unavailable');
             };
-            await deliveryPoll(f);
+            await deliveryPoll(f, distinctJob ? addQueuedJob : undefined);
+            if (distinctJob) expect(providerCalls).toEqual(['original Status read']);
             expect(firstReads).toEqual([{ id, item: 'card' }]);
             if (unavailable) {
                 expect(f.store.getEffect(id)).toEqual(pendingWhileHeld);
@@ -456,6 +527,8 @@ describe.each(['issue', 'PR'] as const)('explicit %s hold on the final card move
                 expect(f.job.freshTarget?.phase).toBe('finish-draft');
                 unavailable = false;
                 f.live.moreFieldValues = false;
+                f.live.unreadableStatus = false;
+                f.live.missingStatusOption = false;
                 await deliveryPoll(f);
                 expect(firstReads).toEqual([{ id, item: 'card' }, { id, item: 'card' }]);
             }

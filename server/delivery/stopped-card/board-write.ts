@@ -40,7 +40,7 @@ export async function writeBoard(store: Store, execute: Execute, job: TicketJob,
             const receipt=store.getEffect(id)?.receipt;
             return hasStatusWriteReceipt(receipt,payload,id) && await verifyStatusWrite(store,execute,payload,receipt) ? receipt : null;
         };
-        await harnessEffect(store,job,{key,originalId:id,operation:'github-project-status',target,payload,board:route.project,field:route.field,
+        await harnessEffect(store,job,{key,originalId:id,operation:'github-project-status',target,payload,board:route.project,field:route.field,claim,
             guard:async()=>{ await preflight(); assertFieldSettled(store,route,id); },
             dispatch:()=>writeStatusWithReceipt(store,execute,payload,id),
             verify:async r=>hasStatusWriteReceipt(r,payload,id) && await verifyStatusWrite(store,execute,payload,r),

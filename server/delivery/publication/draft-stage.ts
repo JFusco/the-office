@@ -23,8 +23,8 @@ import type { StageResult, TicketJob } from '../../../src/shared';
 import type { Store } from '../../store/store';
 import type { StatusTarget } from '../board/status-write-receipt';
 
-export const freshReviewMoveId = (job: TicketJob) =>
-    'harness:' + job.id + ':draft:' + job.head + ':in-review:lane:' + job.freshTarget!.card.route!.item;
+import { freshReviewMoveId } from '../recovery/fresh-target/final-move';
+export { freshReviewMoveId };
 
 function assertFreshReviewReadAllowed(store: Store, job: TicketJob, id: string) {
     if (deliveryHumanHeld(store, job)) throw new EffectUncertainError(id, 'Explicit human hold defers final board read-back');

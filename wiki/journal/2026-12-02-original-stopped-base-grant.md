@@ -53,3 +53,9 @@ Morgan admits or resumes the grant. Before a final board write, Morgan checks
 ownership again after reading the lane. A rename after dispatch can still be
 read against the saved option ID. Advancing the job requires the configured
 lane to match. [Final board read-back](../../server/delivery/publication/draft-stage.ts)
+
+The admission fixture changed the retained HEAD during the last session
+refresh and reproduced a charge. Admission now checks the checkout after
+that refresh. The stopped-card return uses the same synchronous dispatch
+callback as the pre-writer board recovery. Each caller checks ownership for
+its own job and episode. [Admission and return fixtures](../../tests/unit/delivery/recovery/fresh-target/flow.test.ts)

@@ -877,8 +877,9 @@ the configured target branch.
 }
 ```
 
-Successful admission immediately spends one of the three ordinary conflict
-refreshes. A refused request records its holds and spends zero. Repeating an
+After the last ownership refresh, admission checks the retained checkout
+before reserving one of the three ordinary conflict refreshes. A refused
+request records its holds and spends zero. Repeating an
 admitted request returns its existing grant. The charge survives a stopped
 writer and covers its accepted result. The prior writer restarts and
 verified-fix grant remain part of the original job history.

@@ -79,11 +79,11 @@ export async function admitFreshTarget(store: Store, key: string, value: unknown
         const { pr, fingerprint } = await publishedOwnership(store, job, execute, input.owner);
         if (pr.head.sha !== input.published || pr.base.sha !== input.snapshot) throw new Error('Original PR snapshot changed');
         await descendantTarget(store, input.snapshot, input.target, execute);
-        await verifyRepairCandidate(store.project, { ...job, head: input.retained }, execute);
         await assertDraftLane(store, job, execute, false);
         const refs = await remoteRefs(execute, job, store.project.target);
         if (refs.candidate !== input.published || refs.target !== input.target) throw new Error('Original source or target moved');
         await bridge?.refresh();
+        await verifyRepairCandidate(store.project, { ...job, head: input.retained }, execute, true);
         return store.transaction(() => {
             const admitted = prior();
             if (admitted) return admitted;

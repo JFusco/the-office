@@ -1,3 +1,4 @@
+import { pendingClaimedReviewMove } from '../delivery/recovery/fresh-target/final-move';
 import { freshTargetRunnable } from '../delivery/recovery/fresh-target/stage';
 import { prepareWriterAdmission } from '../delivery/intake/dependabot/writer-admission';
 import { captureWriterBinding, trackedFirstWriter } from '../delivery/intake/dependabot/writer-observation';
@@ -56,7 +57,8 @@ export async function pump(this: Coordinator, selection?: string | { kind: 'deli
         }
         const tracked = first && trackedFirstWriter(this.store, first) ? first : undefined;
         const writer = tracked && prepareWriterAdmission(delivery, tracked, this.dependencyStores);
-        if (this.state.jobs!.some(j => j.status === 'queued'))
+        if (this.state.jobs!.some(j => j.status === 'queued') &&
+            !(first && first.id === focusedJobId && pendingClaimedReviewMove(this.store, first)))
             await withGitHubSource('dependency-refresh', () => delivery.refreshDependencies());
         if (this.store.state.paused)
             return;

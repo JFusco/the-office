@@ -16,9 +16,17 @@ export async function returnFreshCard(delivery: GitHubDelivery, job: TicketJob, 
         await verifyFreshTarget(delivery, job, job.head, 'published', id);
         guard();
     };
+    const claimReturn = () => {
+        try {
+            guard();
+            if (job.freshTarget !== episode || episode.phase !== 'return-card' || episode.verifiedPush !== verifiedFreshPush(store, job))
+                return 'The original fresh-target return changed before dispatch';
+            checkFreshTarget(delivery, job, id);
+        } catch (error) { return String(error); }
+    };
     let settled = false;
     try {
-        const moved = await moveStoppedCard(store, execute, job, card, true, guard, () => false, verify);
+        const moved = await moveStoppedCard(store, execute, job, card, true, guard, () => false, verify, claimReturn);
         const effect = store.getEffect(id), target = { project: route.project, item: route.item, field: route.field, option: route.source };
         if (!moved || effect?.status !== 'verified' || !effect.dispatchedAt || !hasStatusWriteReceipt(effect.receipt, target, id))
             throw new Error('Original card return is unresolved or its Block revision changed');
