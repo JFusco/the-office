@@ -1027,7 +1027,7 @@
 :root {
   --scene-brain-background: var(--color-map-surface);
   --scene-brain-evidence: #69c4ce;
-  --scene-brain-connection: #dc9357;
+  --scene-brain-connection: #e7a36b;
   --scene-brain-focusconnection: #ffd28a;
   --scene-brain-source: #8bdbea;
   --scene-brain-project: #d5f5ff;
@@ -1049,12 +1049,12 @@
 
 /* The knowledge graph is a scoped dark surface; control geometry/interaction stays shared. */
 @theme {
-  --color-map-surface: #130f0d;
-  --color-map-panel: #211710;
+  --color-map-surface: #050d14;
+  --color-map-panel: #081923;
   --color-map-line: #654633;
   --color-map-ink: #fff1df;
   --color-map-muted: #d6bda8;
   --color-map-accent: #ffc37c;
   --color-map-hairline: #bd8e62;
-  --color-map-hover: #3b271b;
+  --color-map-hover: #12313e;
 }

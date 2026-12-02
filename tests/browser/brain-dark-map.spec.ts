@@ -43,7 +43,9 @@ test('dark constellation glides between real graph identities and preserves a si
     const canvas = page.locator('[data-brain-renderer] canvas'); await expect(canvas).toHaveCount(1);
     const original = await canvas.elementHandle();
     const background = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--scene-brain-background').trim());
-    expect(Math.max(...[1, 3, 5].map(i => parseInt(background.slice(i, i + 2), 16)))).toBeLessThan(40);
+    expect(background).toBe('#050d14');
+    const plot = (await canvas.boundingBox())!, drawer = (await page.locator('[data-brain-drawer]').boundingBox())!;
+    expect(plot.y + plot.height).toBeLessThanOrEqual(drawer.y + drawer.height);
     await canvas.scrollIntoViewIfNeeded();
     if (artifacts) { mkdirSync(artifacts, { recursive: true }); await page.screenshot({ path: `${artifacts}/dark-map-overview.synthetic.png` }); }
     await page.getByRole('button', { name: 'Project · cec', exact: true }).click();
