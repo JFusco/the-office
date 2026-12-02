@@ -21,6 +21,23 @@ import type { StageResult, TicketJob } from '../../../src/shared';
 export const freshReviewMoveId = (job: TicketJob) =>
     'harness:' + job.id + ':draft:' + job.head + ':in-review:lane:' + job.freshTarget!.card.route!.item;
 
+/** A sent lane change can be settled from its original receipt even after authority to advance is lost. */
+export async function reconcileFreshReviewMove(delivery: GitHubDelivery, job: TicketJob) {
+    const { store, execute } = delivery, episode = job.freshTarget!;
+    const id = freshReviewMoveId(job), effect = store.getEffect(id);
+    if (!effect?.dispatchedAt || !['dispatching', 'uncertain'].includes(effect.status)) return;
+    if (job.head !== episode.integrated || episode.input.job !== job.id || episode.input.pr !== job.pr ||
+        episode.project !== store.project.id || episode.repository !== store.project.repository ||
+        episode.card.route?.item !== job.stoppedCard?.route?.item || episode.returned !==
+        'harness:' + job.id + ':stopped-card:' + episode.card.id + ':return')
+        throw new Error('The registered final review move changed identity');
+    const read: typeof execute = async (...args) => {
+        try { return await execute(...args); }
+        catch (error) { throw new EffectUncertainError(id, String(error)); }
+    };
+    await recoveredReviewLane(store, job, read, () => checkFreshTarget(delivery, job, id), false, false);
+}
+
 /** The start-of-draft provenance read: the operator's viewer, or a repository read an installation token can answer. */
 export const draftProvenanceRead = (delivery: GitHubDelivery, job: TicketJob, root: string) =>
     readPublication(delivery.store, delivery.execute, job, root, appSelected(delivery.store, 'git-push') ? 'repository' : 'viewer');
@@ -66,14 +83,7 @@ export async function harnessDraft(delivery: GitHubDelivery, job: TicketJob, roo
         settleGuard();
         currentVerdict();
     } : undefined;
-    const finalEffect = finalId ? store.getEffect(finalId) : undefined;
-    const readLane: typeof execute = finalId && finalEffect?.dispatchedAt && ['dispatching', 'uncertain'].includes(finalEffect.status)
-        ? async (...args) => {
-            try { return await execute(...args); }
-            catch (error) { throw new EffectUncertainError(finalId, String(error)); }
-        }
-        : execute;
-    const admittedLane = beforeCardWrite && await recoveredReviewLane(store, job, readLane, settleGuard);
+    const admittedLane = beforeCardWrite && await recoveredReviewLane(store, job, execute, settleGuard);
     currentVerdict();
     const guard = () => assertDeliveryMayMutate(store, delivery.jobs, job, head);
     const boundIssue = admittedLane && { target: admittedLane.target, assertCurrent: settleGuard,

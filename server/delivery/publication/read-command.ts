@@ -9,6 +9,8 @@ import type { command } from '../../workers/process';
 import type { Store } from '../../store/store';
 import type { TicketJob } from '../../../src/shared';
 
+export class FreshTargetPRPending extends Error {}
+
 const executingRevision = runtimeRevision().hash;
 /** `viewer` is the operator's start-of-draft read and stays valid in historical evidence; `repository` is the read an installation token can answer. */
 type Read = 'pull-request' | 'issue-links' | 'issue-links-pages' | 'issue-comments' | 'viewer' | 'repository';
@@ -73,6 +75,10 @@ export async function readPublication(store: Store, execute: typeof command, job
             const status = match?.slice(1).find(Boolean);
             proof.attempts.at(-1)!.outcome = status ? `http-${status}` : 'unclassified-error'; save();
             if (attempt === 0 && status) continue;
+            const fresh = job.freshTarget;
+            if (status && read === 'pull-request' && number === job.pr && fresh?.phase === 'publish' &&
+                fresh.push && store.getEffect(fresh.push.id)?.status === 'verified')
+                throw new FreshTargetPRPending(diagnostic, { cause: error });
             throw error;
         }
         try {

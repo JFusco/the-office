@@ -29,7 +29,7 @@ const unavailable = { level: 'unavailable' as EvidenceLevel, count: 0, fingerpri
 
 const pollNames = new Set(['write_stdin', 'functions.write_stdin']);
 const sessionId = z.union([z.number().int().nonnegative(), z.string().regex(/^\d+$/)]).transform(String);
-const pollInput = z.object({ session_id: sessionId, chars: z.string() });
+const pollInput = z.object({ session_id: sessionId, chars: z.string().default('') });
 const running = z.object({ session_id: sessionId, exit_code: z.null().optional(), output: z.string() });
 const textRunning = /^(?:Chunk ID: [^\n]+\n)?(?:Wall time: [\d.]+ seconds\n)?Process running with session ID (\d+)\n(?:Original token count: \d+\n)?Output:\n([\s\S]*)$/;
 type Native = Pick<ReturnType<typeof offlineNativeEvidence>, 'calls' | 'outputs'>;

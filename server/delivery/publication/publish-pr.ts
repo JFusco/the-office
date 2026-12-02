@@ -19,7 +19,7 @@ import { assertBoundDraft } from '../recovery/unsent-draft/resume';
 import { assertRefreshEvidence } from '../recovery/stale-draft/evidence';
 import { recordedPush } from './record-push';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
-import { readPublication } from './read-command';
+import { FreshTargetPRPending, readPublication } from './read-command';
 import { assertExistingPublication } from './existing-publication';
 import { activeRetry } from '../attempts/retry-binding';
 import type { command } from '../../workers/process';
@@ -30,8 +30,6 @@ import { admitMarkedPush, publicationRefs, pullRequestObservation, type MarkerOb
 
 type Execute = typeof command;
 export interface Publication { pr: number; url: string; pushed: boolean; created: boolean; contentSource?: string }
-
-export class FreshTargetPRPending extends Error {}
 
 type Candidate = Readonly<{ head: string; branch: string; worktree: string }>;
 

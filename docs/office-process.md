@@ -873,8 +873,11 @@ Sam reviews the resulting SHA and the fresh check outputs. A changed target,
 owner, or card revision stops the handoff. The original card stays in Block
 through publication. Its return needs a receipt for the Office’s own mutation
 and the matching live field revision. A human selecting the same lane cannot
-supply that receipt. The harness reconciles an uncertain push or return by
-reading back the original Effect.
+supply that receipt. After dispatch, the harness reads back the original
+push or board mutation under its saved Effect ID. A target change can hold
+later work while that read-back completes. If the push is verified while the
+PR read is unavailable or still shows the previous head, the harness keeps
+the verified push and reads the existing PR again.
 
 CMS GH-195 has already spent all three charges. The saved uncertain-effect
 stop, the SHA named by the Git error, the target parent in the historical merge,

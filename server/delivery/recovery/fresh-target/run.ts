@@ -6,9 +6,10 @@ import { currentAssignment } from '../../../workers/assignment-context';
 import { requireDeliveryAuthority } from '../../harness/delivery-authority';
 import { retiredStageClaim } from '../published-target/retired-claim';
 import { candidatePushes } from '../unsent-draft/admission';
-import { FreshTargetPRPending, publishCandidate } from '../../publication/publish-pr';
+import { publishCandidate } from '../../publication/publish-pr';
+import { FreshTargetPRPending } from '../../publication/read-command';
 import { EffectUncertainError } from '../../../store/effects';
-import { draftProvenanceRead, freshReviewMoveId, harnessDraft } from '../../publication/draft-stage';
+import { draftProvenanceRead, freshReviewMoveId, harnessDraft, reconcileFreshReviewMove } from '../../publication/draft-stage';
 import { nextJobStage } from '../../pipeline/approach';
 import { freshTargetRunnable } from './stage';
 import { preparedPush, reconcileFreshPush, verifiedFreshPush } from './push';
@@ -71,6 +72,7 @@ export async function runFreshTargetStage(delivery: GitHubDelivery, job: TicketJ
         } else if (phase === 'finish-draft') {
             verifiedFreshPush(store, job);
             const finalId = freshReviewMoveId(job);
+            await reconcileFreshReviewMove(delivery, job);
             await verifyFreshTarget(delivery, job, job.head, 'published', finalId);
             const result = await harnessDraft(delivery, job, root);
             store.transaction(() => {

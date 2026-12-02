@@ -38,3 +38,8 @@ both representations with the same meaning. [Delivery flow tests](../../tests/un
 The CMS admission fixture preserves the three accepted conflict updates, the
 original stop, historical reports and existing Effect rows across refusal and
 reopen. [Eligibility tests](../../tests/unit/delivery/recovery/fresh-target/eligibility.test.ts)
+
+A submitted mutation has its own outcome even if the target moves before
+Morgan reads it back. Morgan settles that Effect from its original receipt
+and keeps subsequent work held when its authority has changed. A verified
+push also survives a temporarily unavailable PR read. [Publication and board regressions](../../tests/unit/delivery/recovery/fresh-target/flow.test.ts)

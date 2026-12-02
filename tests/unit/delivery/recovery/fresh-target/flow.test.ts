@@ -127,13 +127,13 @@ test.each(['before admission', 'during admission'])('refuses a withdrawn writer 
     expect(f.live.push).toBe(0);
 });
 
-test.each(['passed', 'text', 'different session', 'nonzero', 'still running', 'input'] as const)(
+test.each(['passed', 'text', 'omitted chars', 'different session', 'nonzero', 'still running', 'input'] as const)(
     'checks accept only an exact successful empty-input session poll (%s)', async variant => {
         const f = await freshFixture();
         f.live.checkPoll = variant;
         await f.admit();
         await f.run();
-        const passing = variant === 'passed' || variant === 'text';
+        const passing = variant === 'passed' || variant === 'text' || variant === 'omitted chars';
         const episode = f.job.freshTarget!;
         expect(episode.phase, episode.failure?.reason).toBe(passing ? 'review' : 'held');
         if (passing) expect(episode.writer?.native).toBeTruthy();
@@ -312,7 +312,7 @@ test.each(['matching receipt', 'wrong mutation', 'changed revision'] as const)(
     },
 );
 
-test.each(['matching revision', 'changed revision'] as const)(
+test.each(['matching revision', 'changed revision', 'matching revision after target drift', 'changed revision after target drift'] as const)(
     'reopens an uncertain final In review Effect with a %s', async proof => {
         const f = await freshFixture();
         await reviewed(f);
@@ -330,13 +330,17 @@ test.each(['matching revision', 'changed revision'] as const)(
         expect(failed).toBe(true);
         expect(f.store.getEffect(id)).toMatchObject({ status: 'uncertain', receipt: { mutation: id } });
         expect(f.job.freshTarget?.phase, f.job.freshTarget?.failure?.reason).toBe('finish-draft');
-        if (proof === 'changed revision') f.live.revision = '2099-01-01T00:00:00Z';
+        if (proof.startsWith('changed revision')) f.live.revision = '2099-01-01T00:00:00Z';
+        if (proof.endsWith('after target drift')) f.live.target = '9'.repeat(40);
         f.reopen();
         expect(freshTargetRunnable(f.job)).toBe(true);
         await f.run();
         const completed = proof === 'matching revision';
         expect(f.job.freshTarget?.phase, f.job.freshTarget?.failure?.reason).toBe(completed ? 'complete' : 'held');
-        expect(f.store.getEffect(id)?.status).toBe(completed ? 'verified' : 'uncertain');
+        expect(f.store.getEffect(id)?.status).toBe(proof.startsWith('matching revision') ? 'verified' : 'uncertain');
+        if (proof === 'matching revision after target drift') expect(f.job.freshTarget?.failure?.reason).toMatch(/target moved/i);
+        expect(f.store.db.prepare('SELECT id FROM effects WHERE instr(id, ?) = 1').all(id)).toEqual([{ id }]);
+        expect(conflictRefreshesUsed(f.job)).toBe(1);
         expect(await runFreshTargetStage(f.delivery, f.job)).toBe(!completed);
         expect(f.job.steps.filter(step => step.stage === 'draft')).toHaveLength(draftCount + Number(completed));
         expect(f.live.moves).toBe(2);
@@ -475,3 +479,45 @@ test('polls the PR again after a whole stale read window without dispatching ano
     expect(pushIntents(f)).toEqual([{ id }]);
     expect(conflictRefreshesUsed(f.job)).toBe(1);
 });
+
+test.each(['restored', 'different PR', 'different owner', 'advanced target', 'forbidden'] as const)(
+    'keeps a verified push while its original PR read is unavailable, then observes %s', async outcome => {
+        const f = await freshFixture();
+        await reviewed(f);
+        const id = 'harness:' + f.job.id + ':push:' + f.job.head;
+        let failedReads = 0;
+        f.live.before = (program, args) => {
+            if (program === 'gh' && args[1]?.endsWith('/pulls/61') && f.store.getEffect(id)?.status === 'verified') {
+                failedReads++;
+                throw new Error('gh: HTTP 503 unavailable');
+            }
+        };
+        await f.run();
+        expect(failedReads).toBe(2);
+        const originalPush = f.store.getEffect(id);
+        expect(originalPush?.status).toBe('verified');
+        expect(f.job.freshTarget).toMatchObject({ phase: 'publish', failure: { reason: expect.stringContaining('503') } });
+        f.reopen();
+        stoppedSelectors(f);
+        // The next poll can hit the same outage during its ownership read.
+        await f.run();
+        expect(failedReads).toBe(4);
+        expect(f.job.freshTarget?.phase).toBe('publish');
+        if (outcome === 'different PR') f.live.prNode = 'other-pr';
+        if (outcome === 'different owner') f.live.owner = 'different-owner';
+        if (outcome === 'advanced target') f.live.target = '8'.repeat(40);
+        f.live.before = (program, args) => {
+            if (outcome === 'forbidden' && program === 'gh' && args[1]?.endsWith('/pulls/61'))
+                throw new Error('gh: HTTP 403 forbidden');
+        };
+        await f.run();
+        expect(f.job.freshTarget?.phase, f.job.freshTarget?.failure?.reason).toBe(outcome === 'restored' ? 'return-card' : 'held');
+        if (outcome === 'restored') expect(f.job.freshTarget?.verifiedPush).toBe(id);
+        else expect(f.job.freshTarget?.verifiedPush).toBeUndefined();
+        expect(f.store.getEffect(id)).toEqual(originalPush);
+        expect(pushIntents(f)).toEqual([{ id }]);
+        expect(f.live.push).toBe(1);
+        expect(f.live.moves).toBe(0);
+        expect(conflictRefreshesUsed(f.job)).toBe(1);
+    },
+);

@@ -46,9 +46,9 @@ export async function freshFixture(independent=false){
     const integrated='2'.repeat(40);
     const commands=['pnpm run verify:ci','pnpm test'];
     f.store.project.checks=[{name:'tests',command:['pnpm','test']}];
-    const live={head:input.retained,source:input.published,target:input.target,card:'block',revision:input.stopAt,owner:'JFusco',
+    const live={head:input.retained,source:input.published,target:input.target,card:'block',revision:input.stopAt,owner:'JFusco',prNode:'pr61',
         checks:commands,model:0,push:0,moves:0,omitLast:false,readback:true,prReadsBehind:0,reviewHead:integrated,
-        checkPoll: undefined as 'passed' | 'text' | 'different session' | 'nonzero' | 'still running' | 'input' | undefined,
+        checkPoll: undefined as 'passed' | 'text' | 'omitted chars' | 'different session' | 'nonzero' | 'still running' | 'input' | undefined,
         mutationId: (id: string) => id,
         finished:()=>{},before:(()=>{}) as (...args: Parameters<Execute>)=>void};
     const repo=f.store.project.repository,job=f.job;
@@ -82,7 +82,7 @@ export async function freshFixture(independent=false){
         if(p==='gh'){
             if(args[1]==='user')return JSON.stringify({login:'JFusco'});
             if(args[1]?.endsWith('/issues/23')) return JSON.stringify({number:23,node_id:'issue23',html_url:url+'/issues/23',state:'open',assignees:[{login:live.owner,type:'User'}]});
-            if(args[1]?.endsWith('/pulls/61')) return JSON.stringify({number:61,node_id:'pr61',html_url:job.prUrl,state:'open',draft:false,
+            if(args[1]?.endsWith('/pulls/61')) return JSON.stringify({number:61,node_id:live.prNode,html_url:job.prUrl,state:'open',draft:false,
                 head:{sha:live.prReadsBehind>0 && live.prReadsBehind-- ? input.published : live.source,ref:job.branch,repo:{full_name:repo}},base:{sha:input.snapshot,ref:f.store.project.target,repo:{full_name:repo}}});
             if(args[1]?.includes('/compare/'))return JSON.stringify({base:input.snapshot,common:input.snapshot,status:'ahead'});
             if(args[0]==='pr')return JSON.stringify({closingIssuesReferences:[{url:url+'/issues/23'}]});
@@ -135,7 +135,10 @@ export async function freshFixture(independent=false){
                         native('exec_command', 'c'+i, commandInput, fault === 'text'
                             ? 'Wall time: 1.0 seconds\nProcess running with session ID 314\nOutput:\n' + first
                             : { session_id: session, output: first });
-                        native('write_stdin', 'poll'+i, { session_id: fault === 'different session' ? 159 : session, chars: fault === 'input' ? 'x' : '' },
+                        if (fault === 'omitted chars')
+                            native('write_stdin', 'waiting'+i, { session_id: session }, { session_id: session, output: '' });
+                        native('write_stdin', 'poll'+i, { session_id: fault === 'different session' ? 159 : session,
+                            ...(fault === 'omitted chars' ? {} : { chars: fault === 'input' ? 'x' : '' }) },
                             fault === 'text' ? 'Process exited with code 0\nFinal output:\n' + rest :
                             fault === 'still running' ? { session_id: session, output: rest } : { exit_code: fault === 'nonzero' ? 1 : 0, output: rest });
                     }
