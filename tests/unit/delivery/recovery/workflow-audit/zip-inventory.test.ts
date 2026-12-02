@@ -1,6 +1,15 @@
 import { expect, test } from 'vitest';
 import { zipInventory } from '../../../../../server/delivery/recovery/workflow-audit/zip-inventory';
-import { empty, zipWithName, zipWithOverlappingData } from './fixture';
+import { empty, zip64Extra, zipWithName, zipWithOverlappingData } from './fixture';
+
+test.each(['local', 'central'] as const)('validates each record in the %s extra fields', header => {
+    const ordinary = Buffer.from('feca0200abcd', 'hex');
+    const withExtra = (extra: Buffer) => zipWithName('job.txt', Buffer.from('log'), undefined, { [header]: extra });
+    expect(zipInventory(withExtra(ordinary))).toMatchObject({ count: 1, names: [{ display: 'job.txt' }] });
+    expect(zipInventory(withExtra(Buffer.concat([ordinary, zip64Extra])))).toBeUndefined();
+    expect(zipInventory(withExtra(ordinary.subarray(0, 3)))).toBeUndefined();
+    expect(zipInventory(withExtra(ordinary.subarray(0, 5)))).toBeUndefined();
+});
 
 test('inventories a valid empty EOCD and a real nonempty central directory without entry contents', () => {
     expect(zipInventory(empty)).toEqual({ count: 0, names: [] });

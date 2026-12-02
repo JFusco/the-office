@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
-import { auditFixture, empty, later, link, logs, merge, providerRun, refreshJob, repo, runId, zipWithName, zipWithOverlappingData } from './fixture';
+import { auditFixture, empty, later, link, logs, merge, providerRun, refreshJob, repo, runId, zip64Extra, zipWithName, zipWithOverlappingData } from './fixture';
+import { OPERATOR_LOGIN } from '../../../../../server/github/identity/office-authors';
 import type { EffectIntent } from '../../../../../src/shared';
 
 const runPath = 'actions/runs/' + runId;
@@ -54,7 +55,7 @@ test.each([{ error: true }, { noOutput: true }, { returnedAttempt: 2 }])('an unp
 
 test.each([2, 1])('an attempt-2 retained GET binds only a matching response for attempt %s', async returnedAttempt => {
     const f = auditFixture();
-    f.retainTarget('https://github.com/' + repo + '/' + attempt(1));
+    f.retainTargets('https://github.com/' + repo + '/' + attempt(1));
     f.writeNative({ cache: true, commandAttempt: 2, returnedAttempt });
     writeFileSync(f.archivePath, empty);
     const audit = await f.audit();
@@ -68,6 +69,29 @@ test.each([2, 1])('an attempt-2 retained GET binds only a matching response for 
         expect(audit.original).toMatchObject({ value: { number: 1, witnesses: [] } });
         expect(audit.cache.disposition).toBe('verified-empty');
     }
+});
+
+test.each(['attempts/2', 'job/141614000009'])('a conflicting run locator (%s) blocks original attribution alongside a matching locator', async locator => {
+    const f = auditFixture(), actions = 'https://github.com/' + repo + '/actions/runs/';
+    f.retainTargets(actions + runId + '/attempts/1', actions + (runId + 1) + '/' + locator);
+    f.writeNative({ cache: true });
+    writeFileSync(f.archivePath, empty);
+    const audit = await f.audit();
+    expect(audit).toMatchObject({
+        original: { reason: 'attempt-linkage-mismatch' },
+        comparison: { value: { number: 2, conclusion: 'success', eventSha: merge, checkout: { value: { commit: later } } } },
+        providerArchive: { reason: 'attempt-linkage-unavailable' }, cache: { disposition: 'attempt-linkage-unavailable' },
+        originalEffect: 'uncertain',
+    });
+    expect(f.calls.some(call => call.args[5]?.endsWith('/' + archivePath))).toBe(false);
+});
+
+test('only exact qualified diagnosis locators can conflict with a paired run result', async () => {
+    const f = auditFixture(), actions = 'https://github.com/' + repo + '/actions/runs/';
+    const otherRun = actions + (runId + 1);
+    f.retainTargets(actions + runId, 'See ' + otherRun + '/attempts/2', otherRun + '/attempts/2?check=1',
+        otherRun + '/job/141614000009/logs', actions + '0' + (runId + 1) + '/attempts/2');
+    expect((await f.audit()).original).toMatchObject({ value: { number: 1, witnesses: [{ callId: expect.any(String) }] } });
 });
 
 test.each(['header', 'result', undefined] as const)('retained batch text controls original linkage (%s)', async malformedText => {
@@ -117,26 +141,59 @@ test.each(['reference', 'key', 'projectId', 'jobId', 'kind'] as const)('a wrong 
     expect(audit.original).toEqual({ reason: 'pr-link-unavailable' });
 });
 
-function draftEffect(f: ReturnType<typeof auditFixture>) {
+const draftPrefix = (id: string) => 'Office delivery ' + id + ': Draft PR ' + link + ' is linked to this issue. ';
+const draftSuffix = 'Sam will check PR readiness; maintainer merge and release gates still apply.';
+const historicalCoverage = `Team-selected checks cover ${later}; `;
+function draftEffect(f: ReturnType<typeof auditFixture>, legacy = false) {
     const url = 'https://github.com/' + repo + '/issues/39', marker = 'Office delivery ' + f.job.id, key = 'draft-link-comment:37';
+    const author = legacy ? OPERATOR_LOGIN : 'fixture-app[bot]';
     const effect: EffectIntent = {
         id: 'harness:' + f.job.id + ':' + key, work: { projectId: f.store.project.id, id: f.job.id, kind: 'delivery' },
         attemptId: f.job.id, operation: 'github-issue-comment', authorization: 'office-harness', target: url,
-        payload: { issue: 39, pr: 37, marker, body: marker + ': Draft PR ' + link + ' is linked to this issue. Sam will check PR readiness; maintainer merge and release gates still apply.', author: 'fixture-user' },
+        payload: { issue: 39, pr: 37, marker, body: draftPrefix(f.job.id) + draftSuffix, author },
         expectedState: { key }, status: 'verified', createdAt: f.job.requestedAt, dispatchedAt: f.job.requestedAt,
         verifiedAt: f.job.requestedAt, receipt: { id: 77, url: url + '#issuecomment-77' }, error: '', elapsedMs: 0,
     };
+    if (!legacy) {
+        effect.writer = { principal: 'app', projectId: f.store.project.id, repository: repo, operation: 'issue-comment',
+            login: author, grant: { kind: 'activation', activationEffectId: 'fixture-activation' },
+            binding: { adapter: 'delivery-draft-link', target: url } };
+    }
     f.job.existingPR = false;
     return effect;
 }
-test('a draft-link Effect uses the saved payload PR and ordinary verified comment receipt', async () => {
+test.each(['saved writer', 'legacy operator'] as const)('a draft-link Effect accepts the %s as the author', async mode => {
     const f = auditFixture();
-    const effect = draftEffect(f);
+    const effect = draftEffect(f, mode === 'legacy operator');
     f.store.putEffect(effect);
     const proof = await f.audit();
     expect(proof.historicalPr).toMatchObject({ value: { kind: 'draft-link-effect', id: effect.id } });
     expect(proof.original).toMatchObject({ value: { number: 1 } });
     expect(f.store.getEffect(effect.id)).toEqual(effect);
+});
+test.each([
+    'the retained independent review and validation apply. ',
+    'review=focused, validation=independent-checks. Scoped review and checks retained. ',
+])('a draft-link Effect accepts complete historical coverage (%s)', async coverage => {
+    const f = auditFixture(), effect = draftEffect(f, true);
+    f.job.head = later;
+    Object.assign(effect.payload as object, { body: draftPrefix(f.job.id) + historicalCoverage + coverage + draftSuffix });
+    f.store.putEffect(effect);
+    expect(await f.audit()).toMatchObject({ historicalPr: { value: { kind: 'draft-link-effect', id: effect.id } },
+        original: { value: { number: 1 } } });
+});
+test.each([
+    ['truncated', ''],
+    ['extra suffix', draftSuffix + ' Extra text.'],
+    ['missing historical reason', historicalCoverage + 'review=focused, validation=independent-checks. ' + draftSuffix],
+    ['unknown historical commit', `Team-selected checks cover ${merge}; the retained independent review and validation apply. ` + draftSuffix],
+])('invalid draft body (%s) leaves historical linkage unavailable and preserves merge facts', async (_mode, tail) => {
+    const f = auditFixture(), effect = draftEffect(f);
+    f.job.head = later;
+    Object.assign(effect.payload as object, { body: draftPrefix(f.job.id) + tail });
+    f.store.putEffect(effect);
+    expect(await f.audit()).toMatchObject({ historicalPr: { reason: 'pr-link-unavailable' },
+        mergedPr: { value: { number: 37, merge } }, original: { reason: 'pr-link-unavailable' } });
 });
 test.each(['key', 'pr', 'comment', 'uncertain', 'provider'] as const)('invalid draft linkage or PR evidence stays unavailable (%s)', async mode => {
     const f = auditFixture(), effect = draftEffect(f);
@@ -154,6 +211,7 @@ test.each(['key', 'pr', 'comment', 'uncertain', 'provider'] as const)('invalid d
 test.each([
     { payload: { body: 123 } },
     { payload: { author: ['fixture-user'] } },
+    { payload: { author: 'other-valid-login' } },
     { receipt: { id: '77' } },
 ])('a malformed retained draft link preserves REST merge facts (%j)', async fields => {
     const f = auditFixture(), effect = draftEffect(f);
@@ -191,10 +249,13 @@ test.each(['missing-local-cache', 'verified-empty', 'verified-nonempty', 'invali
     if (existsSync(f.archivePath)) expect(readFileSync(f.archivePath)).toEqual(local);
 });
 
-test.each(['overlapping data', 'conflicting local sizes'] as const)('a ZIP with %s invalidates matching provider and local archives', async variant => {
+test.each(['overlapping data', 'conflicting local sizes', 'local ZIP64 extra', 'central ZIP64 extra'] as const)('a ZIP with %s invalidates matching provider and local archives', async variant => {
     const f = auditFixture();
     f.writeNative({ cache: true });
-    const bytes = variant === 'overlapping data' ? zipWithOverlappingData('refresh.txt') : zipWithName('refresh.txt');
+    const extra = variant === 'local ZIP64 extra' ? { local: zip64Extra } :
+        variant === 'central ZIP64 extra' ? { central: zip64Extra } : {};
+    const bytes = variant === 'overlapping data' ? zipWithOverlappingData('refresh.txt') :
+        zipWithName('refresh.txt', undefined, undefined, extra);
     if (variant === 'conflicting local sizes') {
         bytes.writeUInt32LE(1, 18);
         bytes.writeUInt32LE(1, 22);
@@ -206,16 +267,16 @@ test.each(['overlapping data', 'conflicting local sizes'] as const)('a ZIP with 
     expect(audit.cache).toMatchObject({ disposition: 'invalid-zip', local: { sha256: audit.providerArchive.archive?.sha256 } });
 });
 
-test.each([true, false])('a cancelled original attempt links checkout only when freshness ran (%s)', async ranFreshness => {
+test.each(['success', 'cancelled'] as const)('a cancelled original attempt needs successful freshness for checkout attribution (%s)', async conclusion => {
     const f = auditFixture();
     const originalJob = structuredClone(refreshJob);
     originalJob.id += 1;
     originalJob.run_attempt = 1;
-    originalJob.steps[1].conclusion = 'cancelled';
+    originalJob.steps[1].conclusion = conclusion;
     f.provider[jobs(1)] = { total_count: 1, jobs: [originalJob] };
-    f.provider['actions/jobs/' + originalJob.id + '/logs'] = ranFreshness ? logs : logs.subarray(0, logs.lastIndexOf(10));
+    f.provider['actions/jobs/' + originalJob.id + '/logs'] = logs;
     const audit = await f.audit();
-    expect(audit.original).toMatchObject({ value: { number: 1, conclusion: 'cancelled', checkout: ranFreshness
+    expect(audit.original).toMatchObject({ value: { number: 1, conclusion: 'cancelled', checkout: conclusion === 'success'
         ? { value: { commit: later } } : { reason: 'inspected-checkout-unavailable' } } });
 });
 
@@ -247,7 +308,7 @@ test.each(['stop', 'native', 'cache'] as const)('changed %s aborts the append', 
 
 test('a retained job locator binds only the attempt with that exact job', async () => {
     const f = auditFixture(), id = 141614000009;
-    f.retainTarget('https://github.com/' + repo + '/actions/runs/' + runId + '/job/' + id);
+    f.retainTargets('https://github.com/' + repo + '/actions/runs/' + runId + '/job/' + id);
     f.provider[jobs(1)] = { total_count: 1, jobs: [{ ...refreshJob, id, name: 'cancelled before Graphify', run_attempt: 1, steps: [] }] };
     expect((await f.audit()).original).toMatchObject({ value: { number: 1, jobWitnesses: [{ job: id, attempt: 1 }] } });
     f.provider[jobs(1)] = { total_count: 0, jobs: [] };

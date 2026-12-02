@@ -32,16 +32,22 @@ export function originalWorkflowEvidence(store: Store, job: TicketJob, binding: 
     } catch { return missing('original-execution-unavailable'); }
 
     const result = proof.result as { outcome?: string; issue?: number; receipts?: { target?: string; verified?: boolean; uncertain?: boolean }[] };
-    const runUrl = 'https://github.com/' + binding.repository + '/actions/runs/' + binding.run;
+    const runPrefix = 'https://github.com/' + binding.repository + '/actions/runs/';
+    const runUrl = runPrefix + binding.run;
     const locators = result?.outcome === 'needs-human' && result.issue === 0 && Array.isArray(result.receipts)
         ? result.receipts.filter(row => row?.verified === true && row?.uncertain === false && typeof row.target === 'string').map(row => row.target!) : [];
     const original = { id: work.id, session: work.sessionId, startedAt: work.startedAt, endedAt: work.endedAt,
         artifacts: [...proof.files, completion].map(file => ({ name: basename(file.path), sha256: file.sha256 })) };
-    const locatorNumbers = (kind: string) => {
-        const prefix = runUrl + '/' + kind + '/';
-        return [...new Set(locators.flatMap(url => url.startsWith(prefix) && /^[1-9]\d*$/.test(url.slice(prefix.length)) &&
-            Number.isSafeInteger(Number(url.slice(prefix.length))) ? [Number(url.slice(prefix.length))] : []))];
-    };
+    const qualified = locators.flatMap(url => {
+        if (!url.startsWith(runPrefix)) return [];
+        const match = /^([1-9]\d*)\/(attempts|job)\/([1-9]\d*)$/.exec(url.slice(runPrefix.length));
+        if (!match) return [];
+        const run = Number(match[1]), number = Number(match[3]);
+        return Number.isSafeInteger(run) && Number.isSafeInteger(number) ? [{ run, kind: match[2], number }] : [];
+    });
+    const mismatchedRun = qualified.some(locator => locator.run !== binding.run);
+    const locatorNumbers = (kind: string) => [...new Set(qualified.filter(locator => locator.run === binding.run && locator.kind === kind)
+        .map(locator => locator.number))];
     const explicitAttempts = locatorNumbers('attempts'), jobIds = locatorNumbers('job');
     let native: ReturnType<typeof offlineNativeEvidence> | undefined;
     if (locators.includes(runUrl) || explicitAttempts.length || jobIds.length) {
@@ -63,10 +69,10 @@ export function originalWorkflowEvidence(store: Store, job: TicketJob, binding: 
     }) : [];
     const selected = new Set([...explicitAttempts, ...observed.map(entry => entry.run.run_attempt)]);
     const observations = observed.map(entry => entry.run);
-    const valid = selected.size === 1 && selected.has(requested) &&
+    const valid = !mismatchedRun && selected.size === 1 && selected.has(requested) &&
         observations.every(observation => isDeepStrictEqual(observation, observations[0]));
     const attempt: { number: number; retainedRun?: Run; witnesses: ReturnType<typeof witness>[] } | { reason: OriginalGap } = valid ? { number: requested, retainedRun: observations[0], witnesses: observed.map(entry => entry.witness) } :
-        { reason: (!locators.length ? 'original-diagnosis-unavailable' : selected.size ? 'attempt-linkage-mismatch' : 'attempt-linkage-unavailable') as OriginalGap };
+        { reason: (!locators.length ? 'original-diagnosis-unavailable' : mismatchedRun || selected.size ? 'attempt-linkage-mismatch' : 'attempt-linkage-unavailable') as OriginalGap };
     const versions = native ? nativeReads(native, 'gh --version') : [];
     const environments = native ? nativeReads(native, cacheEnvironmentCommand) : [];
     const cache = versions.length === 1 && /^gh version 2\.100\.0(?:\s|$)/.test(versions[0].output) && environments.length === 1

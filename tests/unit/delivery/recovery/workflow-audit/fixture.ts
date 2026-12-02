@@ -52,10 +52,14 @@ export function definition(text = workflowText) {
         sha: createHash('sha1').update('blob ' + bytes.length + '\0').update(bytes).digest('hex') };
 }
 export const empty = Buffer.from('504b0506000000000000000000000000000000000000', 'hex');
-export function zipWithName(name: string, data = Buffer.alloc(0), descriptor?: 'signed' | 'unsigned') {
+export const zip64Extra = Buffer.from('0100100000000000000000000000000000000000', 'hex');
+export function zipWithName(name: string, data = Buffer.alloc(0), descriptor?: 'signed' | 'unsigned',
+    { local: localExtra = Buffer.alloc(0), central: centralExtra = Buffer.alloc(0) }: { local?: Buffer; central?: Buffer } = {}) {
     const filename = Buffer.from(name), local = Buffer.alloc(30), central = Buffer.alloc(46), end = Buffer.from(empty);
     local.writeUInt32LE(0x04034b50); local.writeUInt16LE(filename.length, 26);
     central.writeUInt32LE(0x02014b50); central.writeUInt16LE(filename.length, 28);
+    local.writeUInt16LE(localExtra.length, 28);
+    central.writeUInt16LE(centralExtra.length, 30);
     const crc = crc32(data);
     central.writeUInt32LE(crc, 16);
     central.writeUInt32LE(data.length, 20);
@@ -70,9 +74,9 @@ export function zipWithName(name: string, data = Buffer.alloc(0), descriptor?: '
         central.copy(local, 14, 16, 28);
     }
     end.writeUInt16LE(1, 8); end.writeUInt16LE(1, 10);
-    end.writeUInt32LE(central.length + filename.length, 12);
-    end.writeUInt32LE(local.length + filename.length + data.length + trailer.length, 16);
-    return Buffer.concat([local, filename, data, trailer, central, filename, end]);
+    end.writeUInt32LE(central.length + filename.length + centralExtra.length, 12);
+    end.writeUInt32LE(local.length + filename.length + localExtra.length + data.length + trailer.length, 16);
+    return Buffer.concat([local, filename, localExtra, data, trailer, central, filename, centralExtra, end]);
 }
 export function zipWithOverlappingData(name: string) {
     const bytes = zipWithName(name);
@@ -186,7 +190,10 @@ export function auditFixture() {
         archivePath: join(cacheRoot, 'run-log-' + runId + '-1796009588.zip'),
         audit: (override?: Partial<typeof request>, extra?: Partial<Parameters<typeof auditStoppedWorkflow>[3]>) =>
             auditStoppedWorkflow(delivery, key, { ...request, ...override }, { ...opts, ...extra }),
-        retainTarget(target: string) { result.result.receipts[0].target = target; saveResult(); },
+        retainTargets(...targets: string[]) {
+            result.result.receipts = targets.map((target, index) => ({ id: 'diagnosis-' + index, target, verified: true, uncertain: false }));
+            saveResult();
+        },
         intercept: (read: typeof onRead) => { onRead = read; },
         reopen() { store.save(); store.close(); store = new Store(db, project, root); engine = new Engine(store); delivery = new GitHubDelivery(store, engine, execute); job = delivery.jobs[0]; },
         get job(): TicketJob { return job; }, get store() { return store; }, get engine() { return engine; },

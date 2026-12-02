@@ -1,6 +1,17 @@
+import { savedAuthor } from '../../../github/identity/office-authors';
 import { digest } from '../../../store/readback-evidence';
 import { workKey, type EffectIntent, type TicketJob } from '../../../../src/shared';
 import type { Store } from '../../../store/store';
+
+function validDraftBody(body: string, job: TicketJob, marker: string, url: string) {
+    // Match the complete current and historical comment templates in linkDraftIssue.
+    const prefix = `${marker}: Draft PR ${url} is linked to this issue. `;
+    const suffix = 'Sam will check PR readiness; maintainer merge and release gates still apply.';
+    if (body === prefix + suffix) return true;
+    if (!body.startsWith(prefix) || !body.endsWith(suffix)) return false;
+    const legacy = body.slice(prefix.length, -suffix.length).match(/^Team-selected checks cover ([a-f0-9]{40}); (?:the retained independent review and validation apply\.|review=(?:none|focused|full), validation=(?:developer-checks|independent-checks|browser)\. \S(?:[\s\S]{0,2998}\S)?) $/);
+    return legacy !== null && (job.head === legacy[1] || job.steps.some(step => step.result.commit === legacy[1]));
+}
 
 export function historicalPrLink(store: Store, job: TicketJob) {
     const repository = store.project.repository, issue = Number(job.key.slice(3));
@@ -28,8 +39,8 @@ export function historicalPrLink(store: Store, job: TicketJob) {
     if (e.target !== target || e.attemptId !== job.id || !e.work || workKey(e.work) !== workKey(work) ||
         e.operation !== 'github-issue-comment' || (e.expectedState as { key?: unknown } | null)?.key !== key ||
         payload?.issue !== issue || payload.pr !== pr || payload.marker !== marker ||
-        typeof payload.body !== 'string' || !payload.body.startsWith(marker + ': Draft PR ' + url + ' is linked to this issue. ') ||
-        typeof payload.author !== 'string' || !/^[\w-]+(?:\[bot\])?$/.test(payload.author) ||
+        typeof payload.body !== 'string' || !validDraftBody(payload.body, job, marker, url) ||
+        payload.author !== savedAuthor(e) || !/^[\w-]+(?:\[bot\])?$/.test(payload.author) ||
         typeof receipt?.id !== 'number' || !Number.isSafeInteger(receipt.id) || receipt.id < 1 || receipt.url !== target + '#issuecomment-' + receipt.id) return unavailable;
     return { value: { kind: 'draft-link-effect' as const, id: e.id, sha256: digest(e) } };
 }

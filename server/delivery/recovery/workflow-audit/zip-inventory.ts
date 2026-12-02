@@ -4,6 +4,15 @@ import { sanitize } from '../../../office/security';
 const endSignature = 0x06054b50, directorySignature = 0x02014b50, entrySignature = 0x04034b50;
 const descriptorSignature = 0x08074b50, descriptorFlag = 1 << 3;
 
+function validExtraFields(bytes: Buffer, start: number, end: number) {
+    let cursor = start;
+    while (cursor < end) {
+        if (cursor + 4 > end || bytes.readUInt16LE(cursor) === 0x0001) return false;
+        cursor += 4 + bytes.readUInt16LE(cursor + 2);
+    }
+    return cursor === end;
+}
+
 function descriptorEnd(bytes: Buffer, offset: number, limit: number, crc: number, compressed: number, uncompressed: number) {
     const matches = (at: number) => at + 12 <= limit && bytes.readUInt32LE(at) === crc &&
         bytes.readUInt32LE(at + 4) === compressed && bytes.readUInt32LE(at + 8) === uncompressed;
@@ -29,20 +38,22 @@ export function zipInventory(bytes: Buffer) {
     for (let index = 0; index < entries; index++) {
         if (cursor + 46 > end || bytes.readUInt32LE(cursor) !== directorySignature) return undefined;
         const length = bytes.readUInt16LE(cursor + 28), nameStart = cursor + 46;
-        const next = nameStart + length + bytes.readUInt16LE(cursor + 30) + bytes.readUInt16LE(cursor + 32);
+        const extraStart = nameStart + length, extraEnd = extraStart + bytes.readUInt16LE(cursor + 30);
+        const next = extraEnd + bytes.readUInt16LE(cursor + 32);
         const local = bytes.readUInt32LE(cursor + 42), flags = bytes.readUInt16LE(cursor + 8);
         const crc = bytes.readUInt32LE(cursor + 16), compressed = bytes.readUInt32LE(cursor + 20), uncompressed = bytes.readUInt32LE(cursor + 24);
         if (!length || length > 512 || next > end || bytes.readUInt16LE(cursor + 34) ||
-            compressed === 0xffffffff || uncompressed === 0xffffffff ||
+            compressed === 0xffffffff || uncompressed === 0xffffffff || !validExtraFields(bytes, extraStart, extraEnd) ||
             local + 30 > start || bytes.readUInt32LE(local) !== entrySignature) return undefined;
         const descriptor = (flags & descriptorFlag) !== 0;
         const agrees = (value: number, expected: number) => value === expected || descriptor && value === 0;
         const name = bytes.subarray(nameStart, nameStart + length);
-        const dataEnd = local + 30 + length + bytes.readUInt16LE(local + 28) + compressed;
+        const localExtraStart = local + 30 + length, dataStart = localExtraStart + bytes.readUInt16LE(local + 28);
+        const dataEnd = dataStart + compressed;
         if (bytes.readUInt16LE(local + 6) !== flags || bytes.readUInt16LE(local + 8) !== bytes.readUInt16LE(cursor + 10) ||
             !agrees(bytes.readUInt32LE(local + 14), crc) || !agrees(bytes.readUInt32LE(local + 18), compressed) ||
             !agrees(bytes.readUInt32LE(local + 22), uncompressed) || bytes.readUInt16LE(local + 26) !== length || dataEnd > start ||
-            !name.equals(bytes.subarray(local + 30, local + 30 + length))) return undefined;
+            !name.equals(bytes.subarray(local + 30, localExtraStart)) || !validExtraFields(bytes, localExtraStart, dataStart)) return undefined;
         const entryEnd = descriptor ? descriptorEnd(bytes, dataEnd, start, crc, compressed, uncompressed) : dataEnd;
         if (entryEnd === undefined || extents.some(extent => local < extent.end && extent.start < entryEnd)) return undefined;
         extents.push({ start: local, end: entryEnd });

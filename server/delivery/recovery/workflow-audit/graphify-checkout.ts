@@ -49,7 +49,8 @@ export function inspectedGraphifyCheckout(job: WorkflowJob, bytes: Buffer) {
     const checkouts = job.steps.filter(step => step.name === checkoutName);
     const checks = job.steps.filter(step => step.name === freshnessName);
     const [checkout] = checkouts, [freshness] = checks;
-    if (checkouts.length !== 1 || checks.length !== 1 || checkout.conclusion !== 'success' || checkout.number >= freshness.number) return undefined;
+    if (checkouts.length !== 1 || checks.length !== 1 || checkout.conclusion !== 'success' ||
+        freshness.conclusion !== 'success' || checkout.number >= freshness.number) return undefined;
     const lines = stripVTControlCharacters(bytes.toString('utf8')).split(/\r?\n/).map(line => {
         const space = line.indexOf(' ');
         return { time: Date.parse(line.slice(0, space)), text: line.slice(space + 1) };
