@@ -1027,45 +1027,34 @@
 :root {
   --scene-brain-background: var(--color-map-surface);
   --scene-brain-evidence: #69c4ce;
-  --scene-brain-connection: #6cacc4;
-  --scene-brain-focusconnection: #8ee7f3;
+  --scene-brain-connection: #e7a36b;
+  --scene-brain-focusconnection: #ffd28a;
   --scene-brain-source: #8bdbea;
   --scene-brain-project: #d5f5ff;
   --scene-brain-clusterviolet: #70cfe5;
-  --scene-brain-label: #a6c9d5;
-  --scene-brain-lesson: #9ee3de;
-  --scene-brain-focused: #a1f3fa;
+  --scene-brain-label: #f2d0aa;
+  --scene-brain-lesson: #ffe3b5;
+  --scene-brain-focused: #fff0cb;
   --scene-brain-marker: #fff;
   --scene-brain-marker-dim: rgba(255, 255, 255, .3);
   --scene-brain-marker-clear: rgba(255, 255, 255, 0);
   /* Node kinds: a warm sun, two lesson scopes, employee work, and external Brain notes. */
-  --scene-brain-sun: #ffe3b0;
-  --scene-brain-office-lesson: #c8b4ff;
-  --scene-brain-assignment: #ffb38a;
-  --scene-brain-note: #6fa6dc;
-  --scene-brain-index: #a1efe0;
-  /* Decorative atmosphere, after Brain's own viewer; it never enters the knowledge graph. */
-  --scene-brain-distant-blue: #91b6dd;
-  --scene-brain-distant-warm: #f3dbb8;
-  --scene-brain-dust-blue: #8fbee8;
-  --scene-brain-dust-warm: #e8d3b9;
-  --scene-brain-cluster-blue: #a0dffe;
-  --scene-brain-cluster-lilac: #c3b5f5;
-  --scene-brain-nebula-blue: #466ca7;
-  --scene-brain-nebula-violet: #71548f;
-  --scene-brain-core: #fff0d5;
-  --scene-brain-halo: #8dbbe4;
-  --scene-brain-particle: #d3f4ff;
+  --scene-brain-sun: #ffad52;
+  --scene-brain-office-lesson: #f4c489;
+  --scene-brain-assignment: #e99274;
+  --scene-brain-note: #f2a558;
+  --scene-brain-index: #ffe2b0;
+  --scene-brain-particle: #ffe3bd;
 }
 
 /* The knowledge graph is a scoped dark surface; control geometry/interaction stays shared. */
 @theme {
   --color-map-surface: #050d14;
   --color-map-panel: #081923;
-  --color-map-line: #284652;
-  --color-map-ink: #dcf0f7;
-  --color-map-muted: #9cb8c4;
-  --color-map-accent: #8ee7f3;
-  --color-map-hairline: #568d9e;
+  --color-map-line: #654633;
+  --color-map-ink: #fff1df;
+  --color-map-muted: #d6bda8;
+  --color-map-accent: #ffc37c;
+  --color-map-hairline: #bd8e62;
   --color-map-hover: #12313e;
 }
