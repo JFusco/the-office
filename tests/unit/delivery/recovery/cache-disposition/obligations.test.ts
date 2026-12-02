@@ -26,11 +26,10 @@ function visible(f: Fixture) {
     return [!pm.some(row => row.id === 'delivery:' + f.job.id), currentOutbox(f.store).find(a => a.id === 'ticket-job:' + f.job.id)?.status];
 }
 
-function preparedBoardEffect(f: Fixture, field: string) {
+function preparedBoardEffect(f: Fixture, field: string, target = exact.project + ':' + exact.item, payload: object = { ...exact, field, option:'ready' }) {
     const effect = {
         id:'board-effect', work:{ projectId:f.store.project.id, kind:'delivery', id:'another-job' },
-        attemptId:'another-job', operation:'github-project-status', target:exact.project + ':' + exact.item,
-        payload:{ ...exact, field, option:'ready' }, status:'prepared',
+        attemptId:'another-job', operation:'github-project-status', target, payload, status:'prepared',
     };
     f.store.db.prepare('INSERT INTO effects(id,work_key,status,body) VALUES(?,?,?,?)')
         .run(effect.id, f.store.project.id + ':delivery:another-job', effect.status, JSON.stringify(effect));
@@ -159,4 +158,32 @@ test('a ticket-specific cost decision, hours uncertainty or merge notice blocks 
     co.notices = {entries:[{id:'notice',key:'GH-39',prUrl:f.job.prUrl,mergeCommit:f.job.mergeCommit,status:'working'}]} as never;
     await expect(apply()).rejects.toThrow('merge notice');
     expect(f.store.state.workflowCacheDisposition).toBeUndefined();
+});
+
+test.each(['project:item','item'])('the legacy option-only Status write to %s remains with its owner', async target => {
+    const { f, apply, approve } = await fixture(); approve();
+    const clear = preparedBoardEffect(f, '', target, {option:'ready'});
+    await expect(apply()).rejects.toThrow('unsettled Status');
+    expect(visible(f)).toEqual([false,'open']);
+    clear();
+    const unrelated = preparedBoardEffect(f,'','project:other-item',{option:'ready'});
+    await apply();
+    expect(visible(f)).toEqual([true,'resolved']);
+    unrelated();
+    const differentField = preparedBoardEffect(f,'','item',{field:'another-field',option:'ready'});
+    expect(visible(f)).toEqual([true,'resolved']);
+    differentField();
+    const differentBoard = preparedBoardEffect(f,'','another-project:item',{option:'ready'});
+    expect(visible(f)).toEqual([true,'resolved']);
+    differentBoard();
+    preparedBoardEffect(f,'',target,{option:'ready'}); expect(visible(f)).toEqual([false,'open']);
+});
+
+test('a saved alert already resolved by current evidence does not block the decision', async () => {
+    const { f, apply, approve } = await fixture(); approve();
+    const stale = {...currentOutbox(f.store).find(a => a.id === 'ticket-job:' + f.job.id)!,id:'message:old-question'};
+    f.store.state.outbox.push(stale);
+    expect(stale.status).toBe('open');
+    expect(currentOutbox(f.store).find(a => a.id === stale.id)?.status).toBe('resolved');
+    await apply(); expect(visible(f)).toEqual([true,'resolved']);
 });

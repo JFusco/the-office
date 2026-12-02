@@ -15,8 +15,9 @@ export function deliveryReads(store: Store, execute: Execute, now = () => perfor
     };
     const api = async (path: string) => JSON.parse(await read('gh', ['api','--hostname','github.com','--method','GET','repos/' + subject.repository + '/' + path], { cwd: project.repo }));
     return async (merge: string) => {
-        if (project.githubProject?.owner !== 'JFusco' || project.githubProject.number !== 11 ||
-            project.githubProject.url !== 'https://github.com/users/JFusco/projects/11' || project.target !== 'main')
+        const [owner] = subject.repository.split('/');
+        if (project.githubProject?.owner !== owner || project.githubProject.number !== 11 ||
+            project.githubProject.url !== 'https://github.com/users/' + owner + '/projects/11' || project.target !== 'main')
             throw new Error('The approved Accessibility project board and target are required');
         const issue = await api('issues/39'), pull = await api('pulls/37');
         const root = 'https://github.com/' + subject.repository;

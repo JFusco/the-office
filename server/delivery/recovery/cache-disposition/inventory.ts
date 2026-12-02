@@ -40,10 +40,11 @@ export function hasUnsettledStatusEffect(store: CacheStore, board: WorkflowCache
         AND json_extract(body, '$.work.projectId') = :projectId
         AND json_extract(body, '$.operation') = 'github-project-status'
         AND COALESCE(json_extract(body, '$.payload.project'), json_extract(body, '$.writer.binding.board'),
-            CASE WHEN json_extract(body, '$.target') = :target THEN :board END) = :board
+            CASE WHEN json_extract(body, '$.target') IN (:target, :item) THEN :board END) = :board
         AND COALESCE(json_extract(body, '$.payload.item'),
             CASE WHEN json_extract(body, '$.target') IN (:target, :item) THEN :item END) = :item
-        AND COALESCE(json_extract(body, '$.payload.field'), json_extract(body, '$.writer.binding.field')) = :field
+        AND COALESCE(json_extract(body, '$.payload.field'), json_extract(body, '$.writer.binding.field'),
+            CASE WHEN json_extract(body, '$.target') IN (:target, :item) THEN :field END) = :field
         LIMIT 1`).get({ projectId: store.project.id, board: board.project, item: board.item, field: board.field,
         target: board.project + ':' + board.item });
 }

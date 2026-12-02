@@ -36,6 +36,6 @@ export function outstandingObligation(store: CacheStore, job: TicketJob, board?:
     if (co.notices?.entries.some(n => n.key === job.key && n.prUrl === job.prUrl && n.mergeCommit === job.mergeCommit &&
         !['sent','cancelled'].includes(n.status) && !slackRequestSettled(state,n.id))) return 'The merge notice still needs its owner';
     const separateAlert = (a: HumanAction) => a.ticket === job.key && a.id !== 'ticket-job:' + job.id && a.status === 'open';
-    if (state.outbox.some(separateAlert) || currentOutbox(store, state, undefined, { suppressCacheFollowup: false }).some(separateAlert))
+    if (currentOutbox(store, state, undefined, { suppressCacheFollowup: false }).some(separateAlert))
         return 'A separate ticket alert remains open';
 }
