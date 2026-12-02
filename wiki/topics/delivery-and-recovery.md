@@ -2,6 +2,8 @@
 
 Weekly CMS maintenance hands evidenced vendor changes to ordinary delivery as verified issues. The delivery job publishes the draft and records the description for its commit. [Weekly CMS handoff](../journal/2026-12-01-cms-weekly-issue-handoff.md)
 
+Codex receives each CMS vendor finding's source URL as a required string. Office validates and cleans it before saving the review, then validates saved findings again at issue handoff. [CMS vendor-review output schema](../journal/2026-12-01-cms-vendor-review-output-schema.md)
+
 The Office gives models implementation and review decisions. The harness owns candidate worktrees, GitHub and board mutations, merge readiness, and closeout. Durable Effects preserve mutation intent and reconcile uncertain outcomes through provider read-back.
 
 An ordinary GitHub technical review binds its input to the accepted implementation, candidate and issuing claim. The saved receipt records the original verdict, the harness decision and the transition it authorized. A superseded verdict stays inspectable without supplying review credit. [Technical review receipt](../journal/2026-12-01-github-technical-review-receipts.md)
