@@ -1,3 +1,5 @@
+import { requiresVendorReadback } from '../maintenance/vendor-readback-action';
+import { vendorReadbackDetail } from '../../src/contracts/vendor-review-readback';
 import { STAGES, type ApproachDecision, type DeliveryRepairCycle, type OfficeProject, type QueueTiming, type RetrospectiveSubjectKind, type StageResult, type Ticket, type TicketJob, type WorkApproach } from '../../src/shared';
 import type { CIRepair } from '../../src/contracts/ci-repair';
 import { azureBinding } from '../office/project-bindings';
@@ -64,7 +66,7 @@ export function findSubject(store: Store, triggerId: string): RetrospectiveSubje
     const ticket = store.state.tickets.find(entry => entry.runId === id);
     if (ticket && (!kind || kind === 'ticket')) return ticketSubject(store, ticket);
     const run = store.state.maintenance?.runs.find(entry => entry.id === id);
-    if (run && (!kind || kind === 'maintenance')) return maintenanceSubject(store, run);
+    if (run && (!kind || kind === 'maintenance')) return maintenanceSubject(store, run, requiresVendorReadback(store.state, run) ? vendorReadbackDetail(run) : undefined);
     if (pending?.source) return { kind: pending.source.kind, id, key: pending.key, status: 'accepted', stage: pending.event.stage, detail: pending.event.reason, issueUrl: '', pr: 0, prUrl: '', head: pending.event.head, steps: [], decisions: [], ciRepairs: [], timing: [], reroutes: 0 };
     return undefined;
 }

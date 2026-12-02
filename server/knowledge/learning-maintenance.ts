@@ -1,3 +1,5 @@
+import { requiresVendorReadback } from '../maintenance/vendor-readback-action';
+import { vendorReadbackDetail } from '../../src/contracts/vendor-review-readback';
 import { existsSync, readdirSync, readFileSync, lstatSync, unlinkSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Store } from '../store/store';
@@ -23,7 +25,7 @@ function baselined(knowledge: NonNullable<Store['state']['knowledge']>): boolean
 export function maintainLearning(store: Store): void {
     const knowledge = store.state.knowledge;
     if (!knowledge) return;
-    const candidates = terminalCandidates(knowledge, store.state.coordination?.jobs || [], store.state.tickets, store.state.maintenance?.runs || []);
+    const candidates = terminalCandidates(knowledge, store.state.coordination?.jobs || [], store.state.tickets, store.state.maintenance?.runs || [], run => requiresVendorReadback(store.state, run) ? vendorReadbackDetail(run) : undefined);
     // Nothing to record and nothing to baseline: the record cannot change, so it is not serialised to find that out.
     if (!candidates.length && baselined(knowledge)) return;
     const before = JSON.stringify(knowledge);

@@ -3,6 +3,7 @@ import { launchPolicyFacts } from '../../workers/launch-policy';
 import { lifecycleFacts } from '../../workers/lifecycle/facts';
 import { readOwnedSessionArtifact } from '../../store/owned-artifact';
 import { workKey } from '../../../src/shared';
+import { VENDOR_REJECTION_DIAGNOSTIC, vendorRejectionWorker } from '../../../src/contracts/vendor-review-readback';
 import { sanitizeObject } from '../../office/security';
 import type { Store } from '../../store/store';
 import type { ITInvestigation } from '../../../src/contracts/it-investigations';
@@ -15,7 +16,9 @@ export function investigationEvidence(store: Store, entry: ITInvestigation) {
     for (const id of entry.source.workerIds.slice(-8)) {
         const work = store.state.workLog?.find(work => work.id === id && work.requestId === entry.source.requestId);
         if (!work) continue;
-        evidence.push({ ref: `worker:${id}`, facts: { stage: work.stage, status: work.status, failure: work.failure, provider: work.provider, processId: work.processId, startedAt: work.startedAt, endedAt: work.endedAt, executionStatus: work.executionStatus } });
+        const scoped = !!vendorRejectionWorker(store.state, store.project, work);
+        const failure = scoped && work.failure ? { ...work.failure, detail: VENDOR_REJECTION_DIAGNOSTIC } : work.failure;
+        evidence.push({ ref: `worker:${id}`, facts: { stage: work.stage, status: work.status, failure, provider: work.provider, processId: work.processId, startedAt: work.startedAt, endedAt: work.endedAt, executionStatus: work.executionStatus } });
         if (!/^[a-zA-Z0-9-]+$/.test(id)) continue;
         for (const name of ['error.json', 'execution-completion.json', 'process-lifecycle.json', 'launch-policy.json', ...(work.stage === 'slack-verify' ? ['result.json'] : [])]) {
             try {
@@ -24,7 +27,7 @@ export function investigationEvidence(store: Store, entry: ITInvestigation) {
                 const raw = JSON.parse(file.text), result = raw.result;
                 if (name === 'launch-policy.json') { const facts = launchPolicyFacts(raw, id, work.stage, work.provider); if (facts) evidence.push({ ref: `artifact:${id}/${name}`, facts: { sha256: file.sha256, ...facts } }); continue; }
                 if (name === 'process-lifecycle.json') { const facts = lifecycleFacts(raw); if (facts && facts.processGroup === work.processId) evidence.push({ ref: `artifact:${id}/${name}`, facts: { sha256: file.sha256, ...facts } }); continue; }
-                evidence.push({ ref: `artifact:${id}/${name}`, facts: { sha256: file.sha256, at: raw.at, error: typeof raw.error === 'string' ? raw.error.slice(0, 1000) : undefined, workerId: raw.workerId, resultSha256: raw.resultSha256, ...(result ? { found: result.found, channelId: result.channelId, messageTs: result.messageTs, permalink: result.permalink } : {}) } });
+                evidence.push({ ref: `artifact:${id}/${name}`, facts: { sha256: file.sha256, at: raw.at, error: typeof raw.error === 'string' ? scoped ? VENDOR_REJECTION_DIAGNOSTIC : raw.error.slice(0, 1000) : undefined, workerId: raw.workerId, resultSha256: raw.resultSha256, ...(result ? { found: result.found, channelId: result.channelId, messageTs: result.messageTs, permalink: result.permalink } : {}) } });
             } catch { /* Missing or unsafe artifacts remain missing, never an invented receipt. */ }
         }
     }

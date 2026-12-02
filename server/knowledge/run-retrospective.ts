@@ -1,3 +1,6 @@
+import { vendorRetrospective } from './vendor-retrospective';
+import { requiresVendorReadback } from '../maintenance/vendor-readback-action';
+import { vendorReadbackDetail } from '../../src/contracts/vendor-review-readback';
 import type { KnowledgeContext } from './context';
 import { blockingTrigger } from './blocking-trigger';
 import { freezeLearningPacket } from './learning-packet';
@@ -56,7 +59,7 @@ export async function runRetrospective(store: Store, run: KnowledgeRunner, id: s
     if (!knowledge || !knowledge.enabled || store.state.paused || store.state.draining || knowledge.consumed.includes(id)) return;
     let pending = knowledge.pending.find(entry => entry.id === id);
     if (!pending) {
-        const candidate = terminalCandidates(knowledge, store.state.coordination?.jobs || [], store.state.tickets, store.state.maintenance?.runs || []).find(entry => entry.id === id);
+        const candidate = terminalCandidates(knowledge, store.state.coordination?.jobs || [], store.state.tickets, store.state.maintenance?.runs || [], run => requiresVendorReadback(store.state, run) ? vendorReadbackDetail(run) : undefined).find(entry => entry.id === id);
         if (!candidate) return;
         recordTrigger(store, { id, at: candidate.at, jobId: candidate.subjectId, key: candidate.key, trigger: candidate.trigger, subject: candidate.subject, event: { stage: candidate.stage, head: candidate.head, steps: candidate.steps, reason: candidate.reason } });
         pending = knowledge.pending.find(entry => entry.id === id);
@@ -85,12 +88,19 @@ export async function runRetrospective(store: Store, run: KnowledgeRunner, id: s
     const attempts = pending.attempts;
     try {
         const folder = harperFolder(store, learningDigest(id));
+        const bounded = vendorRetrospective(store, subject, pending);
         // Read Brain before freezing; a frozen retry reuses its saved packet and never reads Brain again.
-        const overlap = context && !pending.packetDigest ? await brainOverlap(context, store.project.id, brainOverlapQuery(subject, pending)) : undefined;
+        const overlap = context && !pending.packetDigest ? await brainOverlap(context, store.project.id, brainOverlapQuery(subject, bounded?.pending ?? pending)) : undefined;
         // A transaction rolled back during the Brain read replaces state objects; bind the packet to the current entry.
         pending = store.state.knowledge?.pending.find(entry => entry.id === id);
         if (!pending) return;
-        const packet = freezeLearningPacket(store, pending, folder, () => {const facts=withDemand(appendLearningFacts(retrospectiveFacts(store, subject, pending!), pending!),demandFacts(store.state.knowledge,subject,summary=>missedQueries(store.dataRoot,summary)));return withBrainOverlap(context?withElsewhere(facts,otherProjectLessons(context,store.project.id)):facts,overlap);});
+        const reading = bounded?.pending ?? pending;
+        const frozen = freezeLearningPacket(store, pending, folder, () => {
+            const facts = withDemand(appendLearningFacts(retrospectiveFacts(store, subject, reading), reading), demandFacts(store.state.knowledge, subject, summary => missedQueries(store.dataRoot, summary)));
+            const evidence = withBrainOverlap(context ? withElsewhere(facts, otherProjectLessons(context, store.project.id)) : facts, overlap);
+            return bounded?.project(evidence) ?? evidence;
+        });
+        const packet = bounded?.projectPacket(frozen) ?? frozen;
         const result = RetrospectiveResultSchema.parse(await run(retrospectivePrompt(packet, store.project.repo), RetrospectiveResultSchema, {
             readOnly: true, effortKind: 'administrative', stage: 'retrospective', requestId: id, ticket: subject.key,
             ...(subject.kind === 'maintenance' ? { sessionInventoryScope: 'project' } : {}),

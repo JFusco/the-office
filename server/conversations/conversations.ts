@@ -1,3 +1,5 @@
+import { ORDINARY_VENDOR_WORKER_UNAVAILABLE, vendorReadbackAction, vendorReadbackRoute } from '../maintenance/vendor-readback-action';
+import { finishVendorReadbackAlias } from '../maintenance/pre-tool-vendor-readback';
 import { supersedingDelivery } from './slack/supersession-proof';
 import { projectOutbox } from './outbox';
 import { currentOutbox } from './current-outbox';
@@ -50,7 +52,10 @@ export class Conversations {
         }
         if (data.actionId) {
             // A delivery action is validated against the outbox as served: the one Joe sees is the one accepted.
-            const action = (data.actionId.startsWith('ticket-job:') ? currentOutbox(this.store) : projectOutbox(this.store.state)).find(a => a.id === data.actionId);
+            const vendor = vendorReadbackAction(this.store.state, data.actionId);
+            if (vendor && data.actionId === `maintenance:${vendor.id}` && (data.role !== 'pm' || !data.recheck || data.slackReplacement))
+                throw new Error('Submit this read-back to Morgan through the original maintenance action.');
+            const action = (data.actionId.startsWith('ticket-job:') || vendor ? currentOutbox(this.store) : projectOutbox(this.store.state)).find(a => a.id === data.actionId);
             if (!action || action.ticket !== data.ticket)
                 throw new Error('Outbox item does not match this conversation');
             if (action.status !== 'open')
@@ -74,9 +79,16 @@ export class Conversations {
     }
     saveGoals(changes: z.infer<typeof GoalChangeSchema>[], role: Role, requestId: string, routed = false) { return saveGoals.call(this, changes, role, requestId, routed); }
     queueCTOHandoff(human: TeamMessage, reply: z.infer<typeof ReplySchema>) { return queueCTOHandoff.call(this, human, reply); }
-    async pumpCTO() { return pumpCTO.call(this); }
+    async pumpCTO(id?: string) { return pumpCTO.call(this, id); }
     queuedITMessage(message: TeamMessage) { return queuedITMessage.call(this, message); }
-    async pumpIT() { return pumpIT.call(this); }
-    async pumpKnowledge() { return pumpKnowledge.call(this); }
+    async pumpIT(id?: string) { return pumpIT.call(this, id); }
+    async pumpKnowledge(id?: string) { return pumpKnowledge.call(this, id); }
+    finishScopedVendorAlias(message: TeamMessage) {
+        const run = vendorReadbackAction(this.store.state, message.actionId, message.id, true);
+        if (!run) return false;
+        const unavailable = vendorReadbackRoute(this.store.state, run)?.mode === 'ordinary-unowned';
+        finishVendorReadbackAlias(this.store, message, run, unavailable ? ORDINARY_VENDOR_WORKER_UNAVAILABLE : undefined);
+        return true;
+    }
     async pump(id?: string) { return pump.call(this, id); }
 }

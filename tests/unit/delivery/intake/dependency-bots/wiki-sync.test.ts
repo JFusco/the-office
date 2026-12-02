@@ -8,15 +8,15 @@ import { trackingMarker } from '../../../../../server/delivery/intake/dependabot
 import { HOLDS } from '../../../../../server/office/config';
 
 afterEach(() => { cleanupFakes(); delete HOLDS['GH-314']; });
-function fixture(card: string | null = 'review') {
-    const f = fakeGitHub();
+function fixture(card: string | null = 'review', { repository = REPOSITORY, number = 314, source = 139 } = {}) {
+    const f = fakeGitHub(5, { repository });
     f.store.state.coordination!.enabled = true;
     f.store.project.autoAdopt = ['wiki-sync'];
-    f.state.cards = card ? [{ id: 'pr-card', kind: 'PullRequest', number: 314, status: card }] : [];
+    f.state.cards = card ? [{ id: 'pr-card', kind: 'PullRequest', number, status: card }] : [];
     Object.assign(f.state.issue, { title: '', body: '', assignees: [] });
-    const pr = { number: 314, html_url: `https://github.com/${REPOSITORY}/pull/314`, state: 'open', draft: false, commits: 1, changed_files: 2,
-        user: { login: 'JFusco', id: 486049 }, title: 'docs(wiki): reconcile PR #139', body: 'Automated, reviewable wiki reconciliation for merged PR #139.',
-        head: { sha: HEAD, ref: 'bot/wiki-sync/139', repo: { full_name: REPOSITORY } }, base: { ref: 'main', sha: BASE, repo: { full_name: REPOSITORY } } };
+    const pr = { number, html_url: `https://github.com/${repository}/pull/${number}`, state: 'open', draft: false, commits: 1, changed_files: 2,
+        user: { login: 'JFusco', id: 486049 }, title: `docs(wiki): reconcile PR #${source}`, body: `Automated, reviewable wiki reconciliation for merged PR #${source}.`,
+        head: { sha: HEAD, ref: `bot/wiki-sync/${source}`, repo: { full_name: repository } }, base: { ref: 'main', sha: BASE, repo: { full_name: repository } } };
     f.state.prs.push(pr);
     const actor = { login: 'github-actions[bot]', id: 41898282 };
     const commit = { author: { ...actor }, committer: { ...actor } };
@@ -26,9 +26,9 @@ function fixture(card: string | null = 'review') {
     const mutations: string[] = [];
     const execute = async (program: string, args: string[], options?: any) => {
         if (args[1] === 'graphql' && /^\s*mutation\b/.test(JSON.parse(options?.input || '{}').query || '')) mutations.push(options.input);
-        if (args[1]?.includes('/pulls/314/commits?')) return JSON.stringify([[{ ...commit, sha: pr.head.sha }]]);
-        if (args[1]?.includes('/pulls/314/files?')) return JSON.stringify([files]);
-        if (args[1]?.endsWith('/pulls/139')) return JSON.stringify(parent);
+        if (args[1]?.includes(`/pulls/${number}/commits?`)) return JSON.stringify([[{ ...commit, sha: pr.head.sha }]]);
+        if (args[1]?.includes(`/pulls/${number}/files?`)) return JSON.stringify([files]);
+        if (args[1]?.endsWith(`/pulls/${source}`)) return JSON.stringify(parent);
         return f.execute(program, args, options);
     };
     const adopt = (run = execute) => adoptDependencyBot(f.store, run, f.delivery.jobs, f.store.state.coordination!.pickup!, wikiSync);
@@ -166,4 +166,82 @@ test('a refused wiki adoption whose marked PR qualifies is adopted on the next p
     await adopt();
     expect(f.store.state.coordination!.adoptions).toEqual([expect.objectContaining({ id: 'refused-314', status: 'adopted', issue: 5 })]);
     expect(f.store.state.outbox.find(item => item.id === 'dependabot:314')).toMatchObject({ status: 'resolved' });
+});
+
+const DESIGN_BRAIN = 'JFusco/ui-design-brain';
+const DESIGN_GRAPH = 'scripts/graph/data/graph.json';
+const observedMerges = [
+    { number: 165, source: 110, sha: '7ccb6855ea7f0ba32489a5a219cb464b45d74247', branch: 'renovate/lock-file-maintenance' },
+    { number: 166, source: 108, sha: 'b3d85957d3d4f35f18ca64225b602a20b1048451', branch: 'renovate/github-actions-maintenance' },
+];
+function designBrainFixture(merge = observedMerges[0]) {
+    const x = fixture('review', { repository: DESIGN_BRAIN, number: merge.number, source: merge.source });
+    x.pr.title = `docs(wiki): reconcile merged PR #${merge.source}`;
+    x.pr.head.sha = merge.sha;
+    x.parent.head.ref = merge.branch;
+    x.files[0].filename = 'wiki/journal/2026-07-30-add-stat-pattern.md';
+    x.files[1].filename = DESIGN_GRAPH;
+    if (merge.number === 166) x.files.push({ filename: 'wiki/topics/graph-wiki-subsystem.md' });
+    x.pr.changed_files = x.files.length;
+    return x;
+}
+
+test.each(observedMerges)('UI Design Brain #$number is adopted and qualified for merge on its generated head', async merge => {
+    const { f, pr, execute, adopt } = designBrainFixture(merge);
+    await adopt();
+    expect(f.store.state.coordination!.adoptions).toMatchObject([{ pr: merge.number, issue: 5, status: 'adopted' }]);
+    expect(f.state.issue.body).toContain(trackingMarker(merge.number, 'wiki-sync'));
+    expect(f.state.calls.filter(call => call.includes('POST') && call.includes('/issues '))).toHaveLength(1);
+    expect(pr.body).toContain('Closes #5');
+    expect(f.state.cards).toEqual(expect.arrayContaining([
+        expect.objectContaining({ kind: 'PullRequest', number: merge.number, status: 'review' }),
+        expect.objectContaining({ kind: 'Issue', number: 5, status: 'review' }),
+    ]));
+    await f.delivery.discover([{ key: 'GH-5', url: f.issueUrl }] as any);
+    const job = f.delivery.jobs.find(j => j.pr === merge.number)!;
+    expect(job).toMatchObject({ existingPR: true, key: 'GH-5' });
+    f.delivery.execute = execute;
+    expect(await automationMergePolicy(f.delivery, { ...job, head: merge.sha }, pr)).toBe('wiki-sync');
+});
+
+test('UI Design Brain numbered sync may change only wiki Markdown', async () => {
+    const { f, pr, files, execute } = designBrainFixture();
+    files.pop();
+    pr.changed_files = files.length;
+    expect(await wikiSync.refusal(f.store, execute, pr)).toBe('');
+});
+
+type WikiFixture = ReturnType<typeof fixture>;
+const designRefusals: [string, (x: WikiFixture) => void][] = [
+    ['wrong title parent', x => { x.pr.title = 'docs(wiki): reconcile merged PR #108'; }],
+    ['wrong body parent', x => { x.pr.body = 'Automated, reviewable wiki reconciliation for merged PR #108.'; }],
+    ['unmerged parent', x => { x.parent.merged = false; }],
+    ['standard title', x => { x.pr.title = 'docs(wiki): reconcile PR #110'; }],
+    ['release-marked title', x => { x.pr.title += ' [skip release]'; }],
+    ['standard graph', x => { x.files[1].filename = 'scripts/wiki/graph/data/graph.json'; }],
+    ['unrelated graph', x => { x.files[1].filename = 'scripts/product/data/graph.json'; }],
+    ['rename from another graph', x => { x.files[1].previous_filename = 'scripts/product/data/graph.json'; }],
+    ['untrusted committer', x => { x.commit.committer.id++; }],
+    ['foreign closing reference', x => { x.pr.body += '\nCloses #42'; }],
+    ['maintenance with the numbered graph', x => {
+        x.pr.head.ref = 'bot/wiki-maintenance';
+        x.pr.title = 'docs(wiki): reconcile missed merges';
+        x.pr.body = 'Automated, reviewable batch wiki reconciliation.';
+    }],
+];
+test.each(designRefusals)('UI Design Brain refuses %s before any adoption write', async (_label, change) => {
+    const x = designBrainFixture();
+    change(x);
+    expect(await wikiSync.refusal(x.f.store, x.execute, x.pr)).not.toBe('');
+    await x.adopt();
+    expect(x.writes()).toEqual([]);
+});
+
+test.each(['title', 'graph'])('another repository cannot use the UI Design Brain %s', async field => {
+    const x = fixture();
+    if (field === 'title') x.pr.title = 'docs(wiki): reconcile merged PR #139';
+    else x.files[1].filename = DESIGN_GRAPH;
+    expect(await wikiSync.refusal(x.f.store, x.execute, x.pr)).not.toBe('');
+    await x.adopt();
+    expect(x.writes()).toEqual([]);
 });
