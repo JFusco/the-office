@@ -1,6 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-12-02-audit-a-stopped-workflow-recovery-b9a44633ef.md]
+issue: 'https://github.com/jfusco/the-office/issues/978'
+issues: ['https://github.com/jfusco/the-office/issues/978']
 ---
 
 # Stopped workflow recovery audit
