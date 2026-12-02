@@ -9,8 +9,9 @@ import { alertMarker } from '../../../../../server/delivery/intake/dependabot/al
 import { observeCoveredAlert } from '../../../../../server/delivery/closeout/covered-alert/observe';
 import type { TicketJob } from '../../../../../src/shared';
 
-export function providerFixture(accepted: Parameters<typeof nativeFixture>[2] = false, evidence?: Parameters<typeof nativeFixture>[4]) {
-    const f = nativeFixture(accepted ? 114 : 115, undefined, accepted, false, evidence);
+export function providerFixture(accepted: Parameters<typeof nativeFixture>[2] = false, evidence?: Parameters<typeof nativeFixture>[4],
+    dispatched?: Parameters<typeof nativeFixture>[5]) {
+    const f = nativeFixture(dispatched?.record.issue ?? (accepted ? 114 : 115), undefined, accepted, false, evidence, dispatched);
     const { store, delivery, job, record } = f,
         { repository } = store.project;
     const root = 'https://github.com/' + repository,
@@ -73,7 +74,8 @@ export function providerFixture(accepted: Parameters<typeof nativeFixture>[2] = 
         security_vulnerability: { package: { ecosystem: 'npm', name: 'pkg' }, vulnerable_version_range: '< 2.0.0' },
         security_advisory: { ghsa_id: 'GHSA-fixture' }
     };
-    const blob = (v: string) => `lockfileVersion: '9.0'\npackages:\n  pkg@${v}: {}\nsnapshots:\n  pkg@${v}: {}\n`;
+    alert.dependency.package.name = alert.security_vulnerability.package.name = record.package;
+    const blob = (v: string) => `lockfileVersion: '9.0'\npackages:\n  ${record.package}@${v}: {}\nsnapshots:\n  ${record.package}@${v}: {}\n`;
     const common = resolve(f.repo, '.git'),
         admin = resolve(common, 'worktrees', 'candidate');
     mkdirSync(admin, { recursive: true });

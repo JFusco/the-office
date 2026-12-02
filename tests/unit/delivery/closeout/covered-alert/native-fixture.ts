@@ -6,18 +6,24 @@ import { assessmentDomain, assessmentSubject } from '../../../../../server/deliv
 import { originalWriter } from '../../../../../server/delivery/closeout/covered-alert/original-writer';
 import { boundCheckFiles } from '../../../../../server/workers/bound-checks';
 import { artifact, digest, ownedPath, sha } from '../../../../../server/store/readback-evidence';
-import type { DependabotAlertIssue, WorkTime } from '../../../../../src/shared';
+import type { DependabotAlertIssue, WorkClaim, WorkTime } from '../../../../../src/shared';
 
-const at = '2026-10-31T12:00:00.000Z';
+export interface DispatchedAlertFixture {
+    fake: ReturnType<typeof fakeGitHub>;
+    claim: WorkClaim;
+    record: DependabotAlertIssue;
+}
 export function nativeFixture(
     issue = 115,
     historical?: { run: string; session: string; job: string; alert: string },
     accepted: boolean | 'pr-read' = false,
     active = false,
-    evidence: { path?: string; proposalOnly?: boolean; pull?: Record<string, unknown>; format?: 'json' | 'tsv' } = {}
+    evidence: { path?: string; proposalOnly?: boolean; pull?: Record<string, unknown>; format?: 'json' | 'tsv' } = {},
+    dispatched?: DispatchedAlertFixture
 ) {
-    const f = fakeGitHub(issue, { onDisk: true }),
+    const f = dispatched?.fake ?? fakeGitHub(issue, { onDisk: true }),
         { store } = f;
+    const at = dispatched ? store.clock.now().toISOString() : '2026-10-31T12:00:00.000Z';
     // The current worker seals a canonical directory even when the OS temporary path is a symlink.
     if (accepted === 'pr-read') store.dataRoot = realpathSync(store.dataRoot);
     const job = f.candidate({
@@ -34,13 +40,13 @@ export function nativeFixture(
     const alert = historical ? Number(historical.alert.slice('dependabot-alert-'.length)) : accepted ? 67 : 65;
     const worker = historical?.run ?? randomUUID(),
         session = historical?.session ?? randomUUID();
-    const claim = store.claimWork(
+    const claim = dispatched?.claim ?? store.claimWork(
         { projectId: store.project.id, kind: 'delivery', id: job.id },
         'fixture',
         'implement',
         'delivery'
     )!;
-    if (!active) store.finishClaim(claim.id, 'completed');
+    if (!active && !dispatched) store.finishClaim(claim.id, 'completed');
     const roots = { claude: resolve(f.root, 'claude'), codex: resolve(f.root, 'codex') };
     const dir = resolve(store.dataRoot, 'sessions', worker),
         outputs = resolve(store.dataRoot, 'ticket-work', job.id, 'writer-checks-' + worker);
@@ -168,10 +174,10 @@ export function nativeFixture(
         { type: 'response_item', payload: { type: 'message', role: 'assistant', phase: 'final_answer', content: [{ text: raw }] } },
         { type: 'event_msg', payload: { type: 'task_complete', last_agent_message: raw } }
     ];
-    const native = resolve(roots.codex, '2026/10/31', 'rollout-' + session + '.jsonl');
+    const native = resolve(roots.codex, at.slice(0, 10).replaceAll('-', '/'), 'rollout-' + session + '.jsonl');
     mkdirSync(dirname(native), { recursive: true });
     writeFileSync(native, records.map((r) => JSON.stringify(r)).join('\n') + '\n');
-    const record: DependabotAlertIssue = {
+    const record: DependabotAlertIssue = dispatched?.record ?? {
         id: 'dependabot-alert-' + alert,
         issue,
         alert,

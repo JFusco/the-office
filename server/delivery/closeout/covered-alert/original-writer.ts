@@ -3,12 +3,12 @@ import { lstatSync, readdirSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { workKey, type StageResult, type TicketJob } from '../../../../src/shared';
+import type { StageResult, TicketJob } from '../../../../src/shared';
 import type { Store } from '../../../store/store';
 import { digest, ownedPath, sha, terminationObservation } from '../../../store/readback-evidence';
 import { readBoundedBytesNoFollowSync } from '../../../store/owned-artifact';
 import { completedResult, offlineNativeEvidence } from '../../../workers/worker-completion';
-import { retiredStageClaim } from '../../recovery/published-target/retired-claim';
+import { originalClaims } from './original-claims';
 
 const identifier = /^[a-zA-Z0-9-]{1,100}$/;
 const commitSha = /^[a-f0-9]{40}$/;
@@ -22,16 +22,7 @@ export function originalWriter(
     job: TicketJob,
     roots?: { claude: string; codex: string }
 ) {
-    const claims = store.db
-        .prepare('SELECT id FROM work_claims WHERE work_key=?')
-        .all(workKey({ projectId: store.project.id, kind: 'delivery', id: job.id })) as { id: string }[];
-    const workers = (store.state.workLog ?? []).filter((w) => w.requestId === job.id || claims.some((c) => c.id === w.claimId));
-    requireProof(
-        claims.length === 1 && workers.length === 1 && !job.writerRestarts?.length,
-        'Additional or missing original attempts require reconciliation.'
-    );
-    const worker = workers[0],
-        claim = retiredStageClaim(store, job, 'implement', claims[0].id);
+    const { worker, claim, admissions } = originalClaims(store, job);
     requireProof(
         identifier.test(job.id) &&
             identifier.test(worker.id) &&
@@ -256,6 +247,7 @@ export function originalWriter(
     return {
         worker: worker.id,
         claim: claim.id,
+        ...(admissions ? { admissions } : {}),
         session: worker.sessionId,
         resultDigest: sha(raw),
         native: native.file.sha256,
@@ -268,6 +260,7 @@ export function originalWriter(
             ...(sealed ? { sealedResult: sealed.sha256 } : {}),
             native: native.file,
             group: termination.processGroupId,
+            ...(admissions ? { admissions } : {}),
             claim,
             assignment: readArtifact(store, resolve(dir, 'assignment.json')).file,
             identity: readArtifact(store, resolve(dir, 'assignment-identity.json')).file

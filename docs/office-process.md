@@ -177,6 +177,12 @@ merge. The original keeps its retained work. Writer restart, Backlog retirement 
 check the original before taking action. A sign-in return reserves its one try durably before
 its first write. A previously dispatched card return can acquire only its original readback.
 
+When a fixed alert reopens and a writer starts, the Office checks earlier delivery
+claims in creation order. Each earlier claim needs a verified admission-only decision for
+the same original. The signed evidence includes those claim records, and the closeout
+receipt retains their IDs and digest. An unexplained claim, a later admission decision,
+or an Effect attributed to an admission-only claim keeps the stopped job pending.
+
 For a historical worker, reconciliation inspects the full private native session, including
 the actions taken, their terminal outcomes and any outstanding work. An independent assessor
 signs those findings. Reconciliation can run

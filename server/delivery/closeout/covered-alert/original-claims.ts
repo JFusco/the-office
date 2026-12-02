@@ -1,0 +1,33 @@
+import type { TicketJob, WorkClaim } from '../../../../src/shared';
+import { digest } from '../../../store/readback-evidence';
+import type { Store } from '../../../store/store';
+import { originalAlertClaimRows, verifiedAlertAdmissionOnlyClaim } from '../../intake/dependabot/admission-only-claim';
+import { retiredStageClaim } from '../../recovery/published-target/retired-claim';
+
+type ClaimStore = Pick<Store, 'db' | 'project' | 'state'>;
+
+export function originalClaimIds(store: ClaimStore, job: TicketJob) {
+    return originalAlertClaimRows(store, job).map(row => row.id);
+}
+
+export function originalClaims(store: ClaimStore, job: TicketJob) {
+    const ids = originalClaimIds(store, job);
+    const admissions: WorkClaim[] = [];
+    let writerClaim: string | undefined;
+    for (const id of ids) {
+        if (verifiedAlertAdmissionOnlyClaim(store, job, id)) {
+            if (writerClaim) throw new Error('An admission-only claim follows the original writer.');
+            admissions.push(retiredStageClaim(store, job, 'implement', id));
+        } else {
+            if (writerClaim) throw new Error('Additional original attempts require reconciliation.');
+            writerClaim = id;
+        }
+    }
+    const workers = (store.state.workLog ?? []).filter(w => w.requestId === job.id || !!w.claimId && ids.includes(w.claimId));
+    if (!writerClaim || workers.length !== 1 || workers[0].claimId !== writerClaim || job.writerRestarts?.length)
+        throw new Error('Additional or missing original attempts require reconciliation.');
+    const claim = retiredStageClaim(store, job, 'implement', writerClaim);
+    if (admissions.some(prior => !(Date.parse(prior.endedAt) <= Date.parse(claim.claimedAt))))
+        throw new Error('Admission and original writer claims overlap.');
+    return { worker: workers[0], claim, admissions: admissions.length ? { ids: admissions.map(c => c.id), digest: digest(admissions) } : undefined };
+}

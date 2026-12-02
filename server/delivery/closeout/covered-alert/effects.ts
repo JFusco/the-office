@@ -1,3 +1,4 @@
+import { originalClaimIds } from './original-claims';
 import { accountedWrite, type OwnerCloseoutBoard } from './accounted-write';
 import { isDeepStrictEqual } from 'node:util';
 import type { DependabotAlertIssue, EffectIntent, TicketJob } from '../../../../src/shared';
@@ -28,6 +29,7 @@ export function coveredEffects(store: Store, record: DependabotAlertIssue, job: 
         src,
         store.project.repository + ':' + job.branch,
         binding.claim,
+        ...originalClaimIds(store, job),
         binding.worker,
         binding.session
     ].filter(Boolean);

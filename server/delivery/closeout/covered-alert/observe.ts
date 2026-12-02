@@ -20,6 +20,7 @@ import { coveredAuthority } from './authority';
 import { coveredEffects } from './effects';
 import { coveredIssueReadback } from './issue-readback';
 import { landedFix } from './landed-fix';
+import { originalClaimIds } from './original-claims';
 import { originalWriter } from './original-writer';
 import { coveredSubjects, coveringOwner } from './owner';
 import { fixedPrewriter, matchesFixedObservation, prewriterOwner } from './prewriter';
@@ -56,6 +57,10 @@ export async function observeCoveredAlert(context: AlertContext, record: Dependa
     if (!hint && (!job.stop || !['blocked', 'interrupted'].includes(job.status) || !job.worktree)) return;
     const prior = structuredClone(job),
         original = hint ? undefined : originalWriter(store, job, context.roots);
+    const queuedClaims = hint ? originalClaimIds(store, job) : undefined;
+    if (original?.admissions && (job.dependabotWriterBinding?.trackingId !== record.id ||
+        job.dependabotWriterBinding.alert !== record.alert))
+        throw new Error('Prior admission claims belong to a different tracked alert.');
     const lead = hint && await prewriterOwner(delivery, record, hint);
     const owner = original ? coveringOwner(delivery, job, original.pr) : lead!.owner;
     const ownerBefore = structuredClone(owner);
@@ -79,6 +84,7 @@ export async function observeCoveredAlert(context: AlertContext, record: Dependa
         stop: job.stop?.at ?? hint!.observedAt,
         worker: original?.worker ?? '',
         claim: original?.claim ?? '',
+        ...(original?.admissions ? { admissions: original.admissions } : {}),
         session: original?.session ?? '',
         resultDigest: original?.resultDigest ?? digest(hint),
         pr: owner.pr,
@@ -106,7 +112,8 @@ export async function observeCoveredAlert(context: AlertContext, record: Dependa
         authority();
         if (!isDeepStrictEqual(record.covered, binding)) throw new Error('Covered binding changed.');
         if (!original) {
-            if (!isDeepStrictEqual(fixedPrewriter(delivery, job, record), hint))
+            if (!isDeepStrictEqual(fixedPrewriter(delivery, job, record), hint) ||
+                !isDeepStrictEqual(originalClaimIds(store, job), queuedClaims))
                 throw new Error('The queued original has new work.');
             return { observation: digest(hint) };
         }

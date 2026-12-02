@@ -8,6 +8,7 @@ export interface CoveredAlert {
     stop: string;
     worker: string;
     claim: string;
+    admissions?: { ids: string[]; digest: string };
     session: string;
     resultDigest: string;
     pr: number;

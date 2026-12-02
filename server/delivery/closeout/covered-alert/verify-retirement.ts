@@ -9,6 +9,7 @@ import { activeEffectId } from '../../harness/effect';
 import { alertClosureNotice } from '../../intake/dependabot/alert-issue';
 import { matchesCoveredCloseIntent } from './effects';
 import { coveredIssueReadback } from './issue-readback';
+import { originalClaims } from './original-claims';
 import { coverageRows } from './projections';
 
 /** Reconciliation checks one persisted terminal receipt against GitHub and both original projections. */
@@ -59,6 +60,14 @@ export async function verifyRetirement(path: string, project: Store['project'], 
                     .map((row) => JSON.parse(String(row.body)));
             }
         };
+        if (binding.worker) {
+            const { worker, claim, admissions } = originalClaims(store, job);
+            if (worker.id !== binding.worker || worker.sessionId !== binding.session || claim.id !== binding.claim ||
+                !isDeepStrictEqual(admissions, binding.admissions))
+                throw new Error('Persisted original claim evidence differs from retirement.');
+        } else if (binding.claim || binding.session || binding.admissions) {
+            throw new Error('A prewriter retirement carries unexpected original writer evidence.');
+        }
         const rows = coverageRows(store, job, !!binding.worker, true);
         if (
             rows.pm !== retired.pm ||
