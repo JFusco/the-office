@@ -2,6 +2,10 @@
 
 The first writer for a tracked Dependabot alert needs a current exact open reading. Fixed observations stay on the original job while closeout verifies the covering change. [Alert writer admission](../journal/2026-12-02-dependabot-writer-admission.md) Stopped-writer recovery checks the earlier admission claims before counting actual writer attempts.
 
+A stopped alert job can follow a fixing PR owned by another delivery. Reconciliation assesses
+the original native actions, and the alert poll independently verifies the current fix, original
+checkout and scoped Effects before issue closure and local retirement. [Covered alert closeout](../journal/2026-12-02-covered-alert-closeout.md)
+
 Weekly CMS maintenance hands evidenced vendor changes to ordinary delivery as verified issues. The delivery job publishes the draft and records the description for its commit. [Weekly CMS handoff](../journal/2026-12-01-cms-weekly-issue-handoff.md)
 
 Weekly CMS vendor reviews can also leave an unverified, unassigned release-index report in the project-level Maintenance drawer. Each contributing run remains visible. A verified handoff needs independently authenticated captures, a pinned offline comparison and separately verified issue ownership. [CMS source coverage reports](../journal/2026-12-02-cms-source-coverage-reports.md)
