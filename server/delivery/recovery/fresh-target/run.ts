@@ -102,9 +102,9 @@ export async function runFreshTargetStage(delivery: GitHubDelivery, job: TicketJ
             };
             const readingPush = phase === 'publish' && saved.push && (pending(saved.push.id) || error instanceof FreshTargetPRPending);
             const finalId = phase === 'finish-draft' ? freshReviewMoveId(owner) : undefined;
-            const readingLane = finalId && pending(finalId) &&
-                (deliveryHumanHeld(store, owner) || store.state.paused || store.state.draining ||
-                    error instanceof EffectUncertainError && error.intentId === finalId);
+            const finalMoveError = error instanceof EffectUncertainError && error.intentId === finalId ? error : undefined;
+            const readingLane = finalId && pending(finalId) && !finalMoveError?.verificationReturnedFalse &&
+                (finalMoveError || deliveryHumanHeld(store, owner) || store.state.paused || store.state.draining);
             if (!readingPush && !readingLane) {
                 saved.phase = 'held';
                 if (!saved.verifiedPush) {

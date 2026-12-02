@@ -8,7 +8,7 @@ import type { Store } from './store';
 import { sanitize } from '../office/security';
 import { recordAdmission } from './admission-journal';
 export class EffectUncertainError extends Error {
-    constructor(public intentId: string, detail: string) { super(detail); }
+    constructor(public intentId: string, detail: string, public readonly verificationReturnedFalse = false) { super(detail); }
 }
 /** The dispatch claim refused the pinned writer: the intent is rejected, never dispatched, and keeps its id and audit. */
 export class WriterRefused extends Error {
@@ -110,6 +110,7 @@ export class Effects {
         intent = claim.claimed;
         const started = this.store.clock.monotonic();
         let late = false;
+        let verificationReturnedFalse = false;
         try {
             const receipt = await operation.dispatch(structuredClone(intent.payload));
             // Each transition changes only the fields it owns, and only on the row as it is now.
@@ -118,8 +119,10 @@ export class Effects {
                 return this.settled<R>(id);
             }
             const result = verification(await operation.verify(receipt, intent.payload));
-            if (!result.verified)
+            if (!result.verified) {
+                verificationReturnedFalse = result.verified === false;
                 throw new Error('Independent read-back did not verify the saved operation');
+            }
             const verifiedAt = this.store.clock.now().toISOString(), elapsedMs = Math.max(0, this.store.clock.monotonic() - started);
             const verified = this.store.transaction(() => {
                 const applied = this.store.updateEffect(id, 'dispatching', current => {
@@ -151,7 +154,7 @@ export class Effects {
             });
             // A late failure never undoes an outcome another executor already settled.
             if (!failed) return this.settled<R>(id);
-            throw new EffectUncertainError(id, detail);
+            throw new EffectUncertainError(id, detail, verificationReturnedFalse);
         }
     }
     /** The outcome another executor settled: a verified receipt, or the saved rejection. */

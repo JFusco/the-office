@@ -552,6 +552,47 @@ describe.each(['issue', 'PR'] as const)('explicit %s hold on the final card move
     });
 });
 
+test.each(['changed', 'matching'] as const)(
+    'handles a %s Status revision with a null sibling on the first final verification', async revision => {
+        const f = await freshFixture();
+        await reviewed(f);
+        await f.run();
+        await cardRequest(f);
+        const id = freshReviewMoveId(f.job), originalSteps = structuredClone(f.job.steps);
+        const changed = revision === 'changed';
+        let firstRead: ReturnType<typeof f.store.getEffect>;
+        f.live.before = (program, args, options) => {
+            if (firstRead || f.live.moves !== 2 || !isStatusRevisionRead(program, args, options)) return;
+            firstRead = f.store.getEffect(id);
+            f.live.statusValueNodes = [null, { field: { id: 'status' }, id: 'field-value', optionId: 'review',
+                updatedAt: changed ? '2099-01-01T00:00:00Z' : f.live.revision }];
+        };
+        await deliveryPoll(f);
+        expect(firstRead).toMatchObject({ id, status: 'dispatching', receipt: { mutation: id, item: 'card', field: 'status',
+            option: 'review', revision: JSON.stringify(['field-value', f.live.revision]) } });
+        expect(firstRead?.dispatchedAt).toBeTruthy();
+        const pending = f.store.getEffect(id);
+        expect(pending).toMatchObject({ id, status: 'uncertain', receipt: firstRead!.receipt, dispatchedAt: firstRead!.dispatchedAt });
+        expect(f.job.freshTarget?.phase, f.job.freshTarget?.failure?.reason).toBe(changed ? 'held' : 'finish-draft');
+        expect(f.job.steps).toEqual(originalSteps);
+
+        f.reopen();
+        expect(f.store.getEffect(id)).toEqual(pending);
+        f.live.statusValueNodes = undefined;
+        await deliveryPoll(f);
+        expect(f.job.freshTarget?.phase, f.job.freshTarget?.failure?.reason).toBe(changed ? 'held' : 'complete');
+        if (changed) {
+            expect(f.store.getEffect(id)).toEqual(pending);
+            expect(f.job.steps).toEqual(originalSteps);
+        } else {
+            expect(f.store.getEffect(id)).toMatchObject({ id, status: 'verified', receipt: pending!.receipt, dispatchedAt: pending!.dispatchedAt });
+            expect(f.job.steps.slice(originalSteps.length).map(step => step.stage)).toEqual(['draft']);
+        }
+        expect(finalIntents(f, id)).toEqual([{ id }]);
+        expect(f.live.moves).toBe(2);
+    },
+);
+
 test.each([
     ['null node', true],
     ['unidentified field', true],
