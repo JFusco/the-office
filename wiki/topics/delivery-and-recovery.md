@@ -112,3 +112,11 @@ Avery owns the local application of Joe’s December 2 decision for GH-39. The a
 audit covers attempt 1 of run `46347775605`. The original reader also fetched logs for
 run `46347855032`, whose cache evidence awaits Avery’s validation. This wider
 uncertainty keeps the original PM and outbox items active. [Decision and verification](../journal/2026-12-02-workflow-cache-disposition.md).
+
+## Post-merge workflow log evidence
+
+For a supported future diagnosis, GitHub CLI reads a specific failed run and attempt,
+and the Office writes the archive consumed by the PM. The receipt identifies the
+bytes the Office observed itself writing. Other shell-cache activity remains unknown.
+The delivery owner rechecks the saved evidence and current claim before first PM
+dispatch. [Diagnostic receipt and ownership](../journal/2026-12-02-post-merge-workflow-log-receipts.md)

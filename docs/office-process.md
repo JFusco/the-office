@@ -719,6 +719,26 @@ result from its retired original claim after restart. A guarded refusal recorded
 was invoked retires that exact intent. An unobserved native outcome stays uncertain. A changed owner or field stops advancement. The issue's
 In review move and Sam's subsequent readiness verdict remain ordinary separate stages.
 
+
+**Log evidence for a new post-merge CI diagnosis.** When the Office can identify one
+failed push run and attempt on the merged commit, it reserves a diagnostic read on the
+owning job. GitHub CLI reads that attempt’s log archive. The Office process writes
+the response into the job’s private diagnostic directory. The PM receives bounded
+log excerpts from that archive for the covered attempt.
+
+The receipt identifies the reader, the Office writer, the invocation and the observed
+file. A verified receipt shows which bytes the Office wrote and read back. Sole
+authorship stays undetermined. A pre-existing destination, a changed executable or
+configuration, failed or partial output, or conflicting file observations records a gap.
+The receipt contains metadata only. An unobserved shell write to a CLI cache stays unknown.
+An opaque worker call still needs its independent audit and provider read-back. A
+read-only label on that call cannot clear the job’s no-write check.
+
+After an interruption, the recovery owner can inspect the local evidence. The first PM
+dispatch requires current delivery authority, the same job and attempt, and an unspent
+PM marker. A pause or a competing claim during the read leaves the evidence with its
+owner. Re-entry checks the saved result and current run identity before using it.
+
 **Auditing a stopped workflow recovery.** Avery can post this command to the loopback
 `/api/commands?project=accessibility-standards` route after guarded activation:
 

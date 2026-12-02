@@ -144,7 +144,7 @@ test('completed failed retry reaches ordinary PM diagnosis once, without another
     const f = setup(); await claimedDelivery(f.store, f.job, () => retryMergeScanner(f.delivery, f.job));
     f.run.status = 'completed'; f.run.conclusion = 'failure'; let diagnoses = 0;
     f.engine.agents.run = async () => { diagnoses++; return { outcome: 'needs-human', issue: 0, summary: 'Persistent failure needs diagnosis', receipts: [] } as any; };
-    await expect(f.delivery.recoverMergeCI(f.job)).rejects.toThrow('Persistent failure');
+    await expect(claimedDelivery(f.store, f.job, () => f.delivery.recoverMergeCI(f.job))).rejects.toThrow('Persistent failure');
     expect(diagnoses).toBe(1); expect(f.writes()).toBe(1);
 });
 test('uncertain unlanded retries remain blocked across normal observation', async () => {
@@ -171,7 +171,7 @@ test('successful scanner retry does not hide another failed exact-merge workflow
     f.run.status = 'completed'; f.run.conclusion = 'success';
     f.runs.push({ ...f.run, id: 21, path: '.github/workflows/other.yml', conclusion: 'failure' });
     let diagnoses = 0; f.engine.agents.run = async () => { diagnoses++; return { outcome: 'needs-human', issue: 0, summary: 'Other workflow failed', receipts: [] } as any; };
-    await expect(f.delivery.recoverMergeCI(f.job)).rejects.toThrow('Other workflow');
+    await expect(claimedDelivery(f.store, f.job, () => f.delivery.recoverMergeCI(f.job))).rejects.toThrow('Other workflow');
     expect(diagnoses).toBe(1); expect(f.writes()).toBe(1);
 });
 test('green Actions cannot bypass an earlier unresolved PM issue/card recovery attempt', async () => {

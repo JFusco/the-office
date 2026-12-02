@@ -1,0 +1,51 @@
+import { createHash } from 'node:crypto';
+import { lstatSync, writeFileSync } from 'node:fs';
+import type { WorkflowLogInput, WorkflowLogOwner } from '../../../../src/contracts/workflow-log-input';
+import type { GitHubDelivery } from '../../pipeline/github-delivery';
+import { auditGhOptions, logArchiveLimit, supportedGh } from '../../recovery/workflow-audit/transport';
+import { ghLaunchProfile, ProfileGap } from './launch-profile';
+import { logDestination } from './destination';
+import { receiptSchema, type LogReceipt, type ReceiptReason } from './receipt';
+
+/** Only the caller that saved this reservation calls capture. A failed receipt save leaves a reservation. */
+export async function captureWorkflowLog(delivery: GitHubDelivery, owner: WorkflowLogOwner, candidate?: string): Promise<WorkflowLogInput> {
+    const { store } = delivery, cwd = store.project.repo, paths = logDestination(store.dataRoot, owner, true);
+    const receipt: LogReceipt = { version: 1, owner, destination: 'attempt-logs.zip', profile: 'github.com-raw-attempt-logs-v1',
+        implicitGhCache: 'unobserved', soleWriter: 'undetermined', disposition: 'unknown', reason: 'observation-incomplete', before: 'unobserved' };
+    let refused = false;
+    try {
+        if (lstatSync(paths.archive, { throwIfNoEntry: false })) { receipt.before = 'present'; throw new ProfileGap('destination-pre-existed'); }
+        receipt.before = 'absent';
+        const profile = ghLaunchProfile(cwd, candidate);
+        receipt.executable = { name: 'gh', sha256: profile.sha256 };
+        const opts = { ...auditGhOptions, cwd, timeout: 15000, env: { ...auditGhOptions.env, GH_HOST: 'github.com' },
+            onGitHubRefusal: () => { refused = true; } };
+        const version = profile.launch(['--version']);
+        const text = await delivery.execute(profile.binary, ['--version'], { ...opts, checkLaunch: version.check });
+        version.finish();
+        if (refused) throw new ProfileGap('provider-refused');
+        if (text.split('\n', 1)[0].match(/^gh version (\S+)(?: |$)/)?.[1] !== supportedGh) throw new ProfileGap('version-unsupported');
+        receipt.executable.version = supportedGh;
+        const args = ['api', '--hostname', 'github.com', '--method', 'GET',
+            `repos/${owner.repository}/actions/runs/${owner.run}/attempts/${owner.attempt}/logs`, '--allow-escape-sequences'];
+        const get = profile.launch([...args], paths.archive, logArchiveLimit);
+        await delivery.execute(profile.binary, args, { ...opts, stdoutLimit: logArchiveLimit, stdoutPath: paths.archive, checkLaunch: get.check,
+            observeBinaryWrite: { invocation: owner.invocation, checkDestination: paths.check, completed: w => { receipt.writer = w; } } });
+        get.finish(); paths.check();
+        if (refused) throw new ProfileGap('provider-refused');
+        if (receipt.writer?.result === 'matched' && receipt.writer.childPid && receipt.writer.officePid === process.pid) {
+            receipt.reason = 'observed'; receipt.disposition = 'office-write';
+        } else receipt.reason = writerGap(receipt.writer);
+    } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === 'EEXIST') { receipt.before = 'present'; receipt.reason = 'destination-pre-existed'; }
+        else receipt.reason = refused ? 'provider-refused' : e instanceof ProfileGap ? e.reason : receipt.writer ? writerGap(receipt.writer) : 'command-failed';
+    }
+    paths.check();
+    const text = JSON.stringify(receiptSchema.parse(receipt));
+    writeFileSync(paths.receipt, text, { flag: 'wx', mode: 0o600 });
+    return { version: 1, state: 'complete', owner, disposition: receipt.disposition, receiptSha256: createHash('sha256').update(text).digest('hex') };
+}
+function writerGap(writer: LogReceipt['writer']): ReceiptReason {
+    const result = writer?.result;
+    return !result || result === 'incomplete' || result === 'matched' ? 'observation-incomplete' : result;
+}

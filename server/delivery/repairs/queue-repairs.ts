@@ -19,6 +19,9 @@ import type { GitHubDelivery } from '../pipeline/github-delivery';
 import { hasUncertainEffects } from '../pipeline/github-delivery';
 import { adoptedReviewCandidate } from './adopted-review-candidate';
 import { reconcileMergeScannerRetry, retryMergeScanner } from './merge-scanner-retry';
+import { firstDiagnosticAssignment, watchCurrentMergeActions } from './workflow-log/assignment';
+import { inspectWorkflowLog } from './workflow-log/inspect';
+import { exactMergePushRuns, selectLogAttempt, type LogSelection } from './workflow-log/select-attempt';
 import { reconcileCIDiagnosis } from './reconcile-ci-diagnosis';
 
 export async function queueConflictRepair(this: GitHubDelivery, key: string, reason: 'conflicts' | 'ci' = 'conflicts') {
@@ -73,6 +76,9 @@ export async function queueCIRepair(this: GitHubDelivery, job: TicketJob) {
 }
 
 export async function recoverMergeCI(this: GitHubDelivery, job: TicketJob) {
+    const priorAttempt = job.ciRecoveryAttemptAt;
+    const first = !priorAttempt && harnessDelivers(this.store, job) ? firstDiagnosticAssignment(this, job) : undefined;
+    let selection: LogSelection = { reason: 'incomplete-inventory' };
     const p = await this.verifyPR(job, true);
     if (!p.merged_at || !job.mergeCommit || p.merge_commit_sha !== job.mergeCommit)
         throw new Error('Merged CI recovery identity changed');
@@ -82,14 +88,10 @@ export async function recoverMergeCI(this: GitHubDelivery, job: TicketJob) {
     if (harnessDelivers(this.store, job) && !job.ciFollowupKey && settledDiagnosis) {
         await reconcileMergeScannerRetry(this, job);
         const page = await this.api(`actions/runs?head_sha=${job.mergeCommit}&per_page=100`);
-        if (!Array.isArray(page.workflow_runs) || page.total_count !== page.workflow_runs.length || page.total_count > 100)
-            throw new Error('Merge Actions coverage is incomplete');
-        const actual = page.workflow_runs.filter((run: any) => run.head_sha === job.mergeCommit && run.event === 'push' && run.head_branch === this.store.project.target);
-        if (actual.length && (actual.some((run: any) => run.status !== 'completed') || actual.every((run: any) => ['success', 'skipped', 'neutral'].includes(run.conclusion)))) {
-            job.status = 'watching';
-            job.detail = 'Exact-merge Actions are running or passed; normal observation will verify every run before closeout. Prior failures and retry effects retained.';
-            this.store.save(); return;
-        }
+        const actual = exactMergePushRuns(page, this.store.project.target, job.mergeCommit);
+        if (!actual) throw new Error('Merge Actions coverage is incomplete');
+        if (watchCurrentMergeActions(this.store, job, actual)) return;
+        selection = selectLogAttempt(page, this.store.project.repository, this.store.project.target, job.mergeCommit);
     }
     if (harnessDelivers(this.store, job) && settledDiagnosis && await retryMergeScanner(this, job)) return;
     if (job.ciFollowupKey) {
@@ -97,12 +99,24 @@ export async function recoverMergeCI(this: GitHubDelivery, job: TicketJob) {
         return;
     }
     const schema = z.object({ outcome: z.enum(['repair-issue', 'needs-human']), issue: z.number().int().min(0), summary: z.string(), receipts: z.array(z.object({ id: z.string(), action: z.string(), target: z.string(), verified: z.boolean(), uncertain: z.boolean(), detail: z.string() }).strict()) }).strict();
-    const priorAttempt = job.ciRecoveryAttemptAt;
-    if (!priorAttempt) job.ciRecoveryAssignee = humanDefaultAssignee(this.store);
-    job.ciRecoveryAttemptAt ||= new Date().toISOString();
-    this.store.save();
+    let logInstruction = 'Read current AGENTS, actual failed push run/job logs and issue acceptance.';
+    if (first) {
+        const assign = await first(selection);
+        if (!assign) return;
+        logInstruction = 'Read current AGENTS and issue acceptance. ' + assign();
+    } else if (job.ciDiagnosticAssignment) {
+        logInstruction = 'Read the original assignment and its retained workflow-log input only. Do not fetch workflow logs again.';
+        if (job.ciDiagnosticAssignment.disposition === 'excerpts') {
+            const { reason } = inspectWorkflowLog(this.store, job);
+            if (reason !== 'observed') logInstruction += ` The retained workflow-log excerpts are unavailable (${reason}).`;
+        }
+    } else {
+        if (!priorAttempt) job.ciRecoveryAssignee = humanDefaultAssignee(this.store);
+        job.ciRecoveryAttemptAt ||= new Date().toISOString();
+        this.store.save();
+    }
     const marker = `Office CI recovery ${job.id} ${job.mergeCommit}`;
-    const result = await this.engine.agents.run('pm', `Diagnose post-merge CI for ${job.prUrl} at EXACT merge commit ${job.mergeCommit}. Read current AGENTS, actual failed push run/job logs and issue acceptance. Preserve the original failure; do not rerun Actions, edit source, reopen the completed issue or claim the old run passed. This is Joe's authorized hands-off CI repair workflow. Classify source/check defects versus access, billing, environment or provider failures. For source defects, use GitHub Issue Creator at ${GITHUB_ISSUE_SKILL} to create or adopt ONE concrete scoped repair issue in ${this.store.project.repository}, with no assignees (the harness assigns the issue after verifying creation), labeled with discovered repository labels, linked to the exact failed runs/merged PR/commit and acceptance checks. Include exact marker ${JSON.stringify(marker)} on its own line. Read existing matching issues/comments first to prevent duplicates. Add the verified issue's existing/new card to ${this.store.project.githubProject?.url} in its discovered Ready lane, then read back issue, body and card. Return repair-issue only after every effect is verified; the normal Office developer/reviewer/QA/merge workflow owns implementation. Do not merge, release, push or bypass protections. If the failure requires credentials, payment, new permissions or an ambiguous/out-of-scope decision, return needs-human with exact next owner and steps, issue=0. Never invent a source edit for an infrastructure failure.
+    const result = await this.engine.agents.run('pm', `Diagnose post-merge CI for ${job.prUrl} at EXACT merge commit ${job.mergeCommit}. ${logInstruction} Preserve the original failure; do not rerun Actions, edit source, reopen the completed issue or claim the old run passed. This is Joe's authorized hands-off CI repair workflow. Classify source/check defects versus access, billing, environment or provider failures. For source defects, use GitHub Issue Creator at ${GITHUB_ISSUE_SKILL} to create or adopt ONE concrete scoped repair issue in ${this.store.project.repository}, with no assignees (the harness assigns the issue after verifying creation), labeled with discovered repository labels, linked to the exact failed runs/merged PR/commit and acceptance checks. Include exact marker ${JSON.stringify(marker)} on its own line. Read existing matching issues/comments first to prevent duplicates. Add the verified issue's existing/new card to ${this.store.project.githubProject?.url} in its discovered Ready lane, then read back issue, body and card. Return repair-issue only after every effect is verified; the normal Office developer/reviewer/QA/merge workflow owns implementation. Do not merge, release, push or bypass protections. If the failure requires credentials, payment, new permissions or an ambiguous/out-of-scope decision, return needs-human with exact next owner and steps, issue=0. Never invent a source edit for an infrastructure failure.
 ${priorAttempt ? 'READ-BACK ONLY: an earlier recovery attempt exists. Do not create or mutate anything. Reconcile that exact attempt from its saved session and current provider records; adopt only its uniquely verified existing repair issue. An empty search does not prove no issue was created.' : 'The persisted attempt marker precedes the only issue/card creation attempt. Every attempted write needs a verified/uncertain receipt; never retry an uncertain mutation.'}
 Save no source changes. Prior job/evidence: ${JSON.stringify(job)}.`, schema, { readOnly: !!priorAttempt, ticket: job.key, stage: 'ci-recovery', requestId: job.id, timeout: 15 * 60 * 1000 });
     if (result.outcome !== 'repair-issue' || !result.issue || (!!job.ciRecoveryAssignee && !result.receipts.length) || result.receipts.some(r => r.uncertain || !r.verified))
