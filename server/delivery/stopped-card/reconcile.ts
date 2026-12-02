@@ -74,6 +74,10 @@ export async function reconcileStoppedCard(delivery: GitHubDelivery, job: Ticket
         }
         guard();
         if (admitted) assertBoardContinuation(store, job);
+        if (required) {
+            const refusal = claimReturn();
+            if (refusal) throw new Error(refusal);
+        }
         card.phase = 'released';
         store.save();
     }

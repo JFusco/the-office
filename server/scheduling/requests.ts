@@ -257,7 +257,8 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
                 const original = delivery.jobs.find(job => job.key === request.key && job.status !== 'cancelled');
                 if (original && blockedBoardId(original) && request.boardPreflightId !== blockedBoardId(original))
                     throw new Error('The original board recovery cannot authorize this later stop');
-                if (request.boardPreflightId) await reconcileBoardPreflight(delivery, request, ownership);
+                if (request.boardPreflightId) await reconcileBoardPreflight(delivery, request, ownership,
+                    () => coordinator.sessionBridge?.forProject(store, request.key, request.id));
                 else if (!await adoptAttributedWriter(delivery,request,ownership) && !await reconcileBoardPreflight(delivery,request,ownership) &&
                     !await reconcileStoppedBaseUpdate(delivery, request)) await delivery.reconcileBaseUpdate(request.key);
                 break;

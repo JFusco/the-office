@@ -182,3 +182,70 @@ test.each(['only original admission', 'unrelated accounting', 'same-job competit
             await f.expectOneReturnAndWriter();
         }
     });
+
+test.each(['working', 'completed'] as const)('a distinct claim reaches the pump while the return claim is still %s', async state => {
+    const f = await originalOwnershipStop(), { x } = f, old = structuredClone(x.job());
+    await f.resume();
+    scheduleStoppedCards(x.store);
+    const request = f.cardRequest();
+    const claim = x.store.claimWork({ kind: 'reconciliation', projectId: x.store.project.id, id: request.id }, 'scheduler', request.action)!;
+    if (state === 'completed') {
+        await withAssignment(claim, 'delivery', () => executeRequest(x.store, x.engine, x.coordinator, request));
+        expect(request.status).toBe('completed');
+        expect(x.job().stoppedCard?.phase).toBe('released');
+    } else request.status = 'working';
+    const rival = enqueueRequest(x.store, 'reconcile-review', old.key, x.prior[0].id);
+    rival.status = 'working';
+    const other = x.store.claimWork({ kind: 'reconciliation', projectId: x.store.project.id, id: rival.id }, 'other', rival.action)!;
+    x.store.save();
+    const writes = x.f.state.mutations.length;
+    await pump(f);
+    expect(x.store.activeClaims()).toEqual(expect.arrayContaining([claim, other]));
+    if (state === 'working') {
+        expect(x.job().status).toBe('queued');
+        expect(x.job().baseBoardPreflight!.blockedContinuation!.refusal).toBeUndefined();
+        expect(request.status).toBe('working');
+    } else {
+        expect(x.job()).toMatchObject({ status: 'blocked', detail: old.detail, stop: old.stop });
+        expect(currentOutbox(x.store).find(i => i.id === 'ticket-job:' + old.id)).toMatchObject({ status: 'open', role: 'pm' });
+        x.store.finishClaim(claim.id, 'completed');
+        x.store.finishClaim(other.id, 'completed');
+        rival.status = 'completed';
+        x.store.save();
+        x.reopen();
+        await pump(f);
+        expect(x.job().status).toBe('blocked');
+    }
+    expect(x.f.state.mutations).toHaveLength(writes);
+    expect(x.work).not.toHaveBeenCalled();
+});
+
+test('ownership appearing after the return Effect verifies spends the episode before card release', async () => {
+    const f = await originalOwnershipStop(), { x } = f, old = structuredClone(x.job());
+    await f.resume();
+    const id = 'harness:' + old.id + ':stopped-card:' + old.stoppedCard!.id + ':return';
+    const writes = x.f.state.mutations.length;
+    let changed = false;
+    x.afterRead(query => {
+        if (query.includes('timelineItems') && x.store.getEffect(id)?.status === 'verified') {
+            x.owner('owned');
+            changed = true;
+        }
+    });
+    await f.returnCard();
+    expect(changed).toBe(true);
+    x.reopen();
+    expect(x.job()).toMatchObject({ status: 'blocked', stop: old.stop, detail: old.detail, stoppedCard: { phase: 'commented' } });
+    expect(currentOutbox(x.store).find(i => i.id === 'ticket-job:' + old.id)).toMatchObject({ status: 'open', role: 'pm' });
+    const effect = x.store.getEffect(id);
+    expect(effect).toMatchObject({ status: 'verified', receipt: { item: x.issue.id, option: 'progress' } });
+    x.owner('clear');
+    vi.setSystemTime(new Date(Date.parse(f.cardRequest().stop!.at) + 61_000));
+    scheduleStoppedCards(x.store);
+    await pump(f);
+    x.reopen();
+    expect(x.job()).toMatchObject({ status: 'blocked', stop: old.stop, detail: old.detail });
+    expect(x.store.getEffect(id)).toEqual(effect);
+    expect(x.f.state.mutations).toHaveLength(writes + 1);
+    expect(x.work).not.toHaveBeenCalled();
+});

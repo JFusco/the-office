@@ -12,24 +12,48 @@ import { originalOwnershipStop } from '../../support/original-ownership-stop';
 
 afterEach(() => { vi.useRealTimers(); cleanupFakes(); });
 
-test('restart between admission and claim retirement preserves the queued handoff', async () => {
-    const { x, expectOneReturnAndWriter } = await originalOwnershipStop();
-    await x.observe();
-    const request = x.request();
-    const claim = x.store.claimWork({ kind: 'reconciliation', projectId: x.store.project.id, id: request.id },
-        'schedule', request.action)!;
-    await withAssignment(claim, 'delivery', () => executeRequest(x.store, x.engine, x.coordinator, request));
-    x.reopen();
-    expect(x.request()).toMatchObject({ id: request.id, status: 'completed' });
-    expect(x.job().status).toBe('queued');
-    expect(x.store.activeClaims()).toContainEqual(claim);
-    x.store.recover();
-    x.reopen();
-    expect(x.store.db.prepare('SELECT status FROM work_claims WHERE id=?').get(claim.id)?.status).toBe('interrupted');
-    expect(x.request()).toMatchObject({ id: request.id, status: 'completed' });
-    expect(x.job().status).toBe('queued');
-    await expectOneReturnAndWriter();
-});
+test.each([
+    { hasId: true, previousClaim: false }, { hasId: true, previousClaim: true },
+    { hasId: false, previousClaim: false }, { hasId: false, previousClaim: true },
+])('restart between admission and claim retirement, saved ID=$hasId, previous claim=$previousClaim',
+    async ({ hasId, previousClaim }) => {
+        const { x, expectOneReturnAndWriter, cardRequest } = await originalOwnershipStop(), old = structuredClone(x.job());
+        await x.observe();
+        const request = x.request();
+        const ref = { kind: 'reconciliation' as const, projectId: x.store.project.id, id: request.id };
+        if (previousClaim) {
+            const prior = x.store.claimWork(ref, 'schedule', request.action)!;
+            x.store.finishClaim(prior.id, 'completed');
+        }
+        const claim = x.store.claimWork(ref, 'schedule', request.action)!;
+        await withAssignment(claim, 'delivery', () => executeRequest(x.store, x.engine, x.coordinator, request));
+        expect(request.boardBlockAdmission?.claim).toBe(claim.id);
+        if (!hasId) delete request.boardBlockAdmission!.claim;
+        x.store.save();
+        const writes = x.f.state.mutations.length;
+        x.reopen();
+        expect(x.request()).toMatchObject({ id: request.id, status: 'completed' });
+        expect(x.job().status).toBe('queued');
+        expect(x.store.activeClaims()).toContainEqual(claim);
+        x.store.recover();
+        x.reopen();
+        expect(x.store.db.prepare('SELECT status FROM work_claims WHERE id=?').get(claim.id)?.status).toBe('interrupted');
+        expect(x.request()).toMatchObject({ id: request.id, status: 'completed' });
+        if (hasId) {
+            expect(x.job().status).toBe('queued');
+            await expectOneReturnAndWriter();
+        } else {
+            expect(x.job()).toMatchObject({ status: 'blocked', stop: old.stop, detail: old.detail });
+            expect(currentOutbox(x.store).find(i => i.id === 'ticket-job:' + old.id)).toMatchObject({ status: 'open', role: 'pm' });
+            await x.observe();
+            scheduleStoppedCards(x.store);
+            expect(cardRequest().status).toBe('completed');
+            expect(x.job().baseBoardPreflight!.blockedContinuation!.refusal).toBeTruthy();
+            expect(x.store.getEffect('harness:' + old.id + ':stopped-card:' + old.stoppedCard!.id + ':return')).toBeFalsy();
+            expect(x.f.state.mutations).toHaveLength(writes);
+            expect(x.work).not.toHaveBeenCalled();
+        }
+    });
 
 test.each([false, true])('service process exits after the delivery starts working, worker recorded=%s', async started => {
     const { x, resume, returnCard } = await originalOwnershipStop(), old = structuredClone(x.job());

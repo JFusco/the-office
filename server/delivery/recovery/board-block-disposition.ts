@@ -21,11 +21,12 @@ export function restoreBlockedDecision(store: Store, job: TicketJob, reason: str
         proof && (job.head !== proof.head || job.pr !== proof.pr || proof.stepCount !== job.steps.length)) return false;
     try { assertNoBoardPreflightWriter(store, job, dispatchAt); } catch { return false; }
     const claims = store.activeClaims(), assignment = currentAssignment()?.claim;
-    const owns = (claim: typeof claims[number]) => {
+    const owns = (claim: typeof claims[number], inFlightOnly = false) => {
         const subject = resolveDeliveryWork(store, claim.work);
         return subject.kind === 'job' && subject.job === job && (
             claim.work.kind === 'delivery' && claim.stage === 'update-base' ||
-            subject.request?.action === 'reconcile-stopped-card' && subject.request.head === job.stoppedCard!.id);
+            subject.request?.action === 'reconcile-stopped-card' && subject.request.head === job.stoppedCard!.id &&
+            !(inFlightOnly && subject.request.status === 'completed' && job.stoppedCard!.phase === 'released'));
     };
     if (mode === 'claim' && (!assignment || !claims.some(claim => isDeepStrictEqual(claim, assignment) && owns(claim)))) return false;
     const competing = () => claims.some(claim => {
@@ -38,7 +39,7 @@ export function restoreBlockedDecision(store: Store, job: TicketJob, reason: str
             !!store.state.coordination?.requests?.some(r => r.id === claim.work.id && r.key === job.key));
     });
     if (mode === 'startup' && !(job.status === 'queued' && competing())) {
-        const original = claims.filter(owns);
+        const original = claims.filter(claim => owns(claim));
         if (original.length !== 1) return false;
         const subject = resolveDeliveryWork(store, original[0].work);
         const interruptedWriterGate = job.status === 'working' && original[0].work.kind === 'delivery';
@@ -46,7 +47,7 @@ export function restoreBlockedDecision(store: Store, job: TicketJob, reason: str
             subject.request.action === 'reconcile-stopped-card' && !!priorMove(store, job, job.stoppedCard, true)?.dispatchedAt;
         if (!interruptedWriterGate && !interruptedReturn) return false;
     }
-    if (mode === 'waiting' && (job.status !== 'queued' || claims.some(owns) ||
+    if (mode === 'waiting' && (job.status !== 'queued' || claims.some(claim => owns(claim, true)) ||
         !holdReason(store.project, job.key) && !holdReason(store.project, `GH-${job.pr}`) && !competing() &&
         !store.state.workLog.some(w => w.requestId === job.id && ['running', 'stopping'].includes(w.status)))) return false;
     store.transition('board-continuation-refused', `${job.key}: Morgan retains the original ownership stop. ${reason}`, () => {

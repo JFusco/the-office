@@ -69,3 +69,22 @@ test.each(['ticket hold', 'return proof'] as const)('a disagreeing admission tim
     expect(x.work).not.toHaveBeenCalled();
     expect(x.f.state.mutations).toHaveLength(writes);
 });
+
+test('ownership appearing during the second admission timeline read preserves the original decision', async () => {
+    const { x, resume } = await originalOwnershipStop(), old = structuredClone(x.job());
+    const writes = x.f.state.mutations.length;
+    let reads = 0;
+    x.afterRead(query => {
+        if (query.includes('timelineItems') && ++reads === 2) x.owner('owned');
+    });
+    const request = await resume();
+    expect(reads).toBe(2);
+    x.reopen();
+    expect(x.request()).toMatchObject({ id: request.id, status: 'blocked', detail: expect.stringContaining('ownership') });
+    expect(x.request().boardBlockAdmission).toBeUndefined();
+    expect(x.job()).toMatchObject({ status: 'blocked', stop: old.stop, detail: old.detail });
+    expect(x.job().baseBoardPreflight!.blockedContinuation).toBeUndefined();
+    expect(currentOutbox(x.store).find(i => i.id === 'ticket-job:' + old.id)).toMatchObject({ status: 'open', role: 'pm' });
+    expect(x.f.state.mutations).toHaveLength(writes);
+    expect(x.work).not.toHaveBeenCalled();
+});

@@ -1,5 +1,5 @@
 import { blockedBoardHistory, blockedBoardId } from './board-block-history';
-import { assertBlockedBoardWork, proveBlockedBoard } from './board-block-proof';
+import { assertBlockedBoardWork, blockedOwnerRefusal, proveBlockedBoard } from './board-block-proof';
 import { holdReason } from '../../office/project-holds';
 import { deliveryInputSha256 } from '../../github/github-context';
 import { digest } from '../../store/readback-evidence';
@@ -57,7 +57,8 @@ export function boardPreflightCandidate(store: Store, job: TicketJob): { id: str
 }
 
 /** Settle the original landed transitions by read-back, then queue the same update-base stage. */
-export async function reconcileBoardPreflight(delivery: GitHubDelivery, request: HarnessRequest, ownership: BoardPreflightOwnership): Promise<boolean> {
+export async function reconcileBoardPreflight(delivery: GitHubDelivery, request: HarnessRequest, ownership: BoardPreflightOwnership,
+    currentOwner?: () => Awaited<ReturnType<BoardPreflightOwnership>>): Promise<boolean> {
     const { store } = delivery, jobs = delivery.jobs.filter(job => job.key === request.key && job.status !== 'cancelled'), [job] = jobs;
     if (request.status === 'completed') return false;
     if (!request.boardPreflightId && (!job || !(boardStop(job) || stoppedContinuation(job)) || request.head && !/^[a-f0-9]{40}$/.test(request.head))) return false;
@@ -101,6 +102,10 @@ export async function reconcileBoardPreflight(delivery: GitHubDelivery, request:
     const detail = blocked ? 'Morgan verified the original ownership stop. The stopped-card claim must prove its return before the original update-base writer.' : 'Original In progress board transition read back before this update-base writer started. Same stage queued with prior evidence and repair budget retained.';
     store.transition('board-preflight-reconciled', `${job.key}: ${detail}`, () => {
         assertCurrent();
+        if (blocked) {
+            const refusal = blockedOwnerRefusal(store, job, currentOwner?.());
+            if (refusal) throw new Error(refusal);
+        }
         for (const update of pending) {
             update.status = 'verified';
             update.detail = `Original board transition verified by read-back; no mutation repeated. Prior failure retained: ${update.detail}`;
