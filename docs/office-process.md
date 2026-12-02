@@ -154,6 +154,14 @@ the issue and closes it: completed when fixed, not planned when dismissed. A wri
 confirm is never repeated; the record stays blocked, reaches the outbox, and settles once a person
 moves the card or files the issue with the marker.
 
+Before a tracked alert issue starts its first implementation writer, the delivery claim reads the exact
+alert and verifies the marked issue, its admitted owner and any automatic pickup card. An actionable
+open alert enters ordinary delivery. A fixed alert leaves a receipt on the original queued job and
+waits for closeout to verify the landed fix. A dismissed or withdrawn alert, an unavailable read or
+conflicting ownership keeps the job pending. Eligible reads are spaced five minutes apart and honor
+a later GitHub reset. After a verified reopen, the same job may enter ordinary writer admission.
+A covering delivery keeps ownership while its closeout is pending.
+
 When the Jira intake source is the configured project list, the harness reads it itself and no
 model runs for the mailbox check. TWG marks a further page with a cursor and the last page with
 nothing, so the list is read in key order, each page asking for keys after the last one, until a

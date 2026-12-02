@@ -215,7 +215,21 @@ export interface ImplementationContinuation {
     round: number;
     maxRounds: 3;
 }
+interface DependabotWriterBinding {
+    projectId: string;
+    repository: string;
+    jobId: string;
+    issue: number;
+    trackingId: string;
+    alert: number;
+}
+
 export interface TicketJob {
+    /** Exact tracking identity saved before the first alert read. */
+    dependabotWriterBinding?: DependabotWriterBinding;
+    /** GitHub's fixed observation on the original job; closeout obtains independent proof. */
+    dependabotWriterObservation?: DependabotWriterBinding & { state: 'fixed'; observedAt: string; fixedAt: string | null };
+    dependabotWriterWait?: { reason: string; nextCheckAt: string; fixedHandoff: boolean };
     stageEnqueuedAt?: string;
     technicalReviewWriter?: import('../server/delivery/pipeline/technical-review/assignment').WriterHandoff;
     technicalReviewResume?: { attempt: string; head: string; pickup: string };

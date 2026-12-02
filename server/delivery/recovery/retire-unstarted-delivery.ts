@@ -1,6 +1,9 @@
 import { isDeepStrictEqual } from 'node:util';
 import { workKey, type TicketJob } from '../../../src/shared';
+import { pendingIssueAssignment } from '../../github/pending-issue-assignment';
+import { unsettledEffects } from '../../operations/unsettled-effects';
 import type { Store } from '../../store/store';
+import { coveringDeliveryOwnsAlert, fixedWriterHandoff, saveWriterBinding, trackedFirstWriter, trackingRow } from '../intake/dependabot/writer-observation';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
 
 /** A source lifecycle change can retire an empty queue record, never attempted work. */
@@ -16,10 +19,23 @@ export function unstartedDelivery(store: Store, job: TicketJob): boolean {
             workKey({ projectId: store.project.id, kind: 'delivery', id: job.id }));
 }
 
+function alertReconciliationOwnsDelivery(store: Store, job: TicketJob): boolean {
+    if (fixedWriterHandoff(store, job)) return true;
+    if (!trackedFirstWriter(store, job)) return false;
+    const row = trackingRow(store, job);
+    if (!row || job.branch || coveringDeliveryOwnsAlert(row)) return true;
+    return pendingIssueAssignment(store, row.issue) || unsettledEffects(store).attempts.has(row.id);
+}
+
 /** Reads only GitHub; cancelling the duplicate record does not claim Office completion. */
 export async function retireUnstartedDelivery(delivery: GitHubDelivery, job: TicketJob, issue?: any): Promise<boolean> {
     const { store } = delivery;
     if (store.state.paused || !unstartedDelivery(store, job)) return false;
+    if (issue == null && !job.dependabotWriterBinding && trackedFirstWriter(store, job)) {
+        const row = trackingRow(store, job);
+        if (row) saveWriterBinding(store, job, row);
+    }
+    if (alertReconciliationOwnsDelivery(store, job)) return false;
     const prior = structuredClone(job);
     issue ??= await delivery.api(`issues/${Number(job.key.slice(3))}`);
     if (issue.state !== 'closed' && !(job.existingPR && job.pr)) return false;
@@ -34,9 +50,10 @@ export async function retireUnstartedDelivery(delivery: GitHubDelivery, job: Tic
         if (current.number === job.pr && current.state === 'closed' && current.merged_at && current.merge_commit_sha)
             reason = `Linked PR #${job.pr} is merged`;
     }
-    if (!reason || delivery.jobs.find(current => current.id === job.id) !== job ||
-        !isDeepStrictEqual(job, prior) || !unstartedDelivery(store, job) || store.state.paused ||
-        prior.status !== 'working' && store.activeClaims().some(claim => claim.work.id === job.id))
+    if (!reason || store.state.paused || delivery.jobs.find(current => current.id === job.id) !== job ||
+        !isDeepStrictEqual(job, prior) || !unstartedDelivery(store, job) ||
+        prior.status !== 'working' && store.activeClaims().some(claim => claim.work.id === job.id) ||
+        alertReconciliationOwnsDelivery(store, job))
         return false;
     store.transaction(() => {
         job.status = 'cancelled';
