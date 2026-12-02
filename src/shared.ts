@@ -476,6 +476,12 @@ export interface DependabotAdoption { bot?: 'pin-courier' | 'wiki-sync'; id: str
     redos?: BotRedo[] }
 /** The bot-owned way one conflicted head is recovered: a wiki workflow run, a Dependabot command or Renovate's own rebase control. */
 export type BotRedoRoute = 'wiki-sync.yml' | 'wiki-issue-sync.yml' | 'dependabot-rebase' | 'renovate-checkbox' | 'renovate-requested' | 'renovate-unavailable';
+export interface WikiInventoryWait {
+    job: string; adoption: string; pr: number; head: string; effect: string; run: number; attempt: number;
+    base: string; target: string;
+    /** Equal base and target seen by the observer. The resumed merge claim binds itself before reading the proof. */
+    admitted?: { aligned: string; effects: string; claim?: string; hold?: string };
+}
 /**
  * One conflicted head of an adopted bot PR and the bot's own redo for it (`server/delivery/repairs/bot-redo/`). Kept on
  * the adoption so it outlives a delivery job. Each head gets one request; its Effect (`effectId`) owns the provider receipt.
@@ -495,7 +501,7 @@ export interface BotRedo {
     /** The verified wiki workflow run and what was last read of it. */
     run?: { id: number; url: string; attempt?: number; status?: string; conclusion?: string; completedAt?: string };
     /** A successful wiki run that left this head unchanged: a numbered PR's containment check or a maintenance PR's weekly wait. */
-    sameHead?: { kind: 'numbered' | 'maintenance'; at: string; proof?: string };
+    sameHead?: { kind: 'numbered' | 'maintenance'; at: string; proof?: string; inventoryWait?: WikiInventoryWait };
     /** The PR closed without merge while this redo was open; the closer is named only on a matching provider event. */
     closed?: { at: string; closedAt: string; head: string; closer: string; attributed: boolean };
     /** A qualified, linked replacement head; binds the exact request Effect it settles. */
