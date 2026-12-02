@@ -1,11 +1,11 @@
 import { generateKeyPairSync, randomUUID, sign } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fakeGitHub, HEAD } from '../../support/fake-github';
 import { assessmentDomain, assessmentSubject } from '../../../../../server/delivery/closeout/covered-alert/assessment';
 import { originalWriter } from '../../../../../server/delivery/closeout/covered-alert/original-writer';
 import { boundCheckFiles } from '../../../../../server/workers/bound-checks';
-import { digest, ownedPath, sha } from '../../../../../server/store/readback-evidence';
+import { artifact, digest, ownedPath, sha } from '../../../../../server/store/readback-evidence';
 import type { DependabotAlertIssue, WorkTime } from '../../../../../src/shared';
 
 const at = '2026-10-31T12:00:00.000Z';
@@ -17,6 +17,8 @@ export function nativeFixture(
 ) {
     const f = fakeGitHub(issue, { onDisk: true }),
         { store } = f;
+    // The current worker seals a canonical directory even when the OS temporary path is a symlink.
+    if (accepted === 'pr-read') store.dataRoot = realpathSync(store.dataRoot);
     const job = f.candidate({
         stage: 'implement',
         status: 'blocked',
@@ -117,8 +119,9 @@ export function nativeFixture(
     const seal = (mutate: (envelope: Record<string, any>) => void = () => {}) => {
         const envelope = {
             session, provider: work.provider, model: null, writerRouteSha256: work.writerRouteSha256,
-            checks: boundCheckFiles(store, binding as Parameters<typeof boundCheckFiles>[1],
-                result as unknown as Parameters<typeof boundCheckFiles>[2]),
+            checks: accepted === 'pr-read'
+                ? boundCheckFiles(store, binding as Parameters<typeof boundCheckFiles>[1], result as unknown as Parameters<typeof boundCheckFiles>[2])
+                : [{ kind: 'checks', head: HEAD, file: artifact(store, checkPath) }],
             result: structuredClone(result)
         };
         mutate(envelope);
