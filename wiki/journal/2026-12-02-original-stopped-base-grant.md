@@ -59,3 +59,8 @@ refresh and reproduced a charge. Admission now checks the checkout after
 that refresh. The stopped-card return uses the same synchronous dispatch
 callback as the pre-writer board recovery. Each caller checks ownership for
 its own job and episode. [Admission and return fixtures](../../tests/unit/delivery/recovery/fresh-target/flow.test.ts)
+
+The final read-back fixture distinguished a complete empty Status page from
+a page containing an unreadable field entry. A null node had stranded the
+dispatched move. Morgan now keeps its receipt available for the next complete
+read. [Status revision decoder](../../server/delivery/stopped-card/status-revision.ts)

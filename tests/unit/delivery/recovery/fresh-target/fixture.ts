@@ -54,6 +54,7 @@ export async function freshFixture(independent=false){
     const live={head:input.retained,source:input.published,target:input.target,card:'block',revision:input.stopAt,owner:'JFusco',prNode:'pr61',
         checks:commands,model:0,push:0,moves:0,moreFieldValues:false,unreadableStatus:false,missingStatusOption:false,statusItem:'card',dirtyCheckout:false,omitLast:false,readback:true,prReadsBehind:0,prHead:undefined as string | undefined,reviewHead:integrated,
         checkPoll: undefined as 'passed' | 'text' | 'omitted chars' | 'different session' | 'nonzero' | 'still running' | 'input' | undefined,
+        statusValueNodes: undefined as unknown[] | undefined,
         mutationId: (id: string) => id,
         finished:()=>{},before:(()=>{}) as (...args: Parameters<Execute>)=>void};
     const repo=f.store.project.repository,job=f.job;
@@ -102,7 +103,10 @@ export async function freshFixture(independent=false){
                     {id:'status',name:'Status',options:f.state.lanes}],pageInfo:{hasNextPage:false}}}}}});
                 if(query.includes('items(first'))return JSON.stringify({data:{node:{items:{nodes:[{id:'card',content:{__typename:'Issue',number:23,repository:{nameWithOwner:repo}}}],pageInfo:{hasNextPage:false}}}}});
                 if (live.unreadableStatus && query.includes('updatedAt optionId')) return '{"data":{"node":';
-                return JSON.stringify({data:{node:node()}});
+                const item = node();
+                if (live.statusValueNodes && query.includes('updatedAt optionId'))
+                    return JSON.stringify({data:{node:{...item, fieldValues:{...item.fieldValues, nodes:live.statusValueNodes}}}});
+                return JSON.stringify({data:{node:item}});
             }
         }
         throw new Error('Unexpected fixture command '+p+' '+args.join(' '));

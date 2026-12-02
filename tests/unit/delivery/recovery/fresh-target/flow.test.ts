@@ -546,6 +546,59 @@ describe.each(['issue', 'PR'] as const)('explicit %s hold on the final card move
     });
 });
 
+test.each(['null node', 'empty page', 'non-single-select value'] as const)(
+    'distinguishes incomplete from absent Status on a complete post-hold page (%s)', async shape => {
+        const f = await freshFixture();
+        await reviewed(f);
+        await f.run();
+        await cardRequest(f);
+        const id = freshReviewMoveId(f.job), key = f.job.key, prior = HOLDS[key];
+        const originalSteps = structuredClone(f.job.steps);
+        try {
+            f.live.before = (program, args, options) => {
+                if (f.live.moves === 2 && isStatusRevisionRead(program, args, options)) HOLDS[key] = 'Wait for owner';
+            };
+            await deliveryPoll(f);
+            const saved = f.store.getEffect(id);
+            expect(saved).toMatchObject({ status: 'uncertain', receipt: { mutation: id } });
+            expect(saved?.dispatchedAt).toBeTruthy();
+            expect(f.job.freshTarget?.phase).toBe('finish-draft');
+            f.reopen();
+            delete HOLDS[key];
+            let reads = 0;
+            f.live.before = (program, args, options) => {
+                if (f.store.getEffect(id)?.status === 'uncertain' && isStatusRevisionRead(program, args, options)) reads++;
+            };
+            // The query selects only an inline fragment on a single-select value. Other unions return {}.
+            f.live.statusValueNodes = shape === 'null node' ? [null] : shape === 'empty page' ? [] : [{}];
+            await deliveryPoll(f);
+            expect(reads).toBe(1);
+            f.reopen();
+            expect(f.store.getEffect(id)).toEqual(saved);
+            expect(f.job.steps).toEqual(originalSteps);
+            const incomplete = shape === 'null node';
+            expect(f.job.freshTarget?.phase, f.job.freshTarget?.failure?.reason).toBe(incomplete ? 'finish-draft' : 'held');
+            f.live.statusValueNodes = [{}, {field:{id:'status'}, id:'field-value', updatedAt:f.live.revision, optionId:'review'}];
+            await deliveryPoll(f);
+            expect(reads).toBe(incomplete ? 2 : 1);
+            if (incomplete) {
+                expect(f.store.getEffect(id)).toMatchObject({ status: 'verified', receipt: saved!.receipt, dispatchedAt: saved!.dispatchedAt });
+                expect(f.job.steps.slice(originalSteps.length).map(step => step.stage)).toEqual(['draft']);
+                expect(f.job.freshTarget?.phase).toBe('complete');
+            } else {
+                expect(f.store.getEffect(id)).toEqual(saved);
+                expect(f.job.steps).toEqual(originalSteps);
+            }
+            expect(finalIntents(f, id)).toEqual([{ id }]);
+            expect(conflictRefreshesUsed(f.job)).toBe(1);
+            expect(f.live).toMatchObject({ model: 2, moves: 2, push: 1 });
+        } finally {
+            if (prior === undefined) delete HOLDS[key];
+            else HOLDS[key] = prior;
+        }
+    },
+);
+
 test.each(['clear', 'competing'])('checks %s session ownership after the last pre-send Status read', async ownership => {
     const f = await freshFixture();
     await reviewed(f);

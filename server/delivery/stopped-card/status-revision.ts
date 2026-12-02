@@ -15,7 +15,11 @@ export async function statusRevision(store: Store, execute: Execute, item: strin
 export function statusRevisionFrom(data: unknown, item: string, field: string) {
     const option = cardStatusFrom(data, item, field);
     const { node } = data as { node: { fieldValues: { nodes: { id: string; updatedAt: string; field?: { id: string } }[] } } };
-    const matches = node.fieldValues.nodes.filter(value => value?.field?.id === field);
+    const values = node.fieldValues.nodes;
+    // A non-single-select value can be {} under this query. A missing node cannot identify its field.
+    if (values.some(value => value === null || typeof value !== 'object' || Array.isArray(value)))
+        throw new IncompleteCardStatusRead('Incomplete issue-card Status revision');
+    const matches = values.filter(value => value.field?.id === field);
     if (!matches.length) return { option, revision: '' };
     const [value] = matches;
     if (matches.length !== 1 || typeof option !== 'string' || !option || typeof value.id !== 'string' || !value.id || !Number.isFinite(Date.parse(value.updatedAt)))

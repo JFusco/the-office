@@ -900,7 +900,8 @@ An explicit hold on the issue or PR defers the next scheduler claim, including
 read-back of a board mutation that already dispatched. The pending Effect
 keeps its original ID and dispatch evidence across restart. When the hold is
 lifted, the first eligible poll reads the original mutation and field revision.
-Uncertain evidence keeps the Effect pending. Pause and drain still apply.
+An unreadable field entry keeps the Effect pending for a later complete read.
+A complete page showing no Status value holds advancement. Pause and drain still apply.
 
 CMS GH-195 has already spent all three charges. The saved uncertain-effect
 stop, the SHA named by the Git error, the target parent in the historical merge,
