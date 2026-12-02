@@ -46,7 +46,8 @@ export function closedImplementation() {
             const path = resolve(nextDir,name);
             writeFileSync(path,readFileSync(path,'utf8').replaceAll(work.id,id).replaceAll(work.claimId!,claim.id));
         }
-        job.writerRestarts = [{workId:work.id, stage:'implement', at:work.endedAt, accepted:HEAD, abandoned:HEAD, ref:''}];
+        const previous = f.store.state.workLog!.at(-1)!;
+        (job.writerRestarts ??= []).push({workId:previous.id, stage:'implement', at:previous.endedAt, accepted:HEAD, abandoned:HEAD, ref:''});
         f.store.state.workLog!.push(run);
         return run;
     }
