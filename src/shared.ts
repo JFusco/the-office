@@ -50,7 +50,15 @@ export interface OfficeProject {
     /** Automation sources whose open PRs the Office adopts without a person moving each card. Omitted on a hands-off GitHub project: all of them; `[]`: none. */
     autoAdopt?: ('dependabot' | 'pin-courier' | 'wiki-sync')[];
 }
+export interface PickupBoardValue {
+    project: string;
+    field: string;
+    item: string;
+    option: string;
+    revision: string;
+}
 export interface AssignedIssue {
+    pickupBoard?: PickupBoardValue;
     dashboardDisposition?: 'informational' | 'unverified' | 'candidate';
     /** GitHub owners observed together in the complete issue read. */
     assignees?: string[];
@@ -325,7 +333,8 @@ export interface TicketJob {
      * (`readBackChecked`), the read-back state of an outstanding finishing pass (`readBackQueued`), and the
      * sent-write state a continuation with nothing left to read was last queued for (`continuationQueued`).
      */
-    parked?: { stage: string; reason: string; at: string; published: boolean; release?: ReleaseWait; releaseCheckedAt?: string; releaseBaselineAt?: string; releaseFound?: string; instruction?: string; marker?: string;
+    refusalPickup?: { step: number; lane: string; observed?: PickupBoardValue; claim?: string; dispatched?: true };
+    parked?: { refusalStep?: number; stage: string; reason: string; at: string; published: boolean; release?: ReleaseWait; releaseCheckedAt?: string; releaseBaselineAt?: string; releaseFound?: string; instruction?: string; marker?: string;
         technicalReview?: { attempt: string; step: number; head: string; pickup: string; blockVerified?: boolean; supersededAt?: string };
         metadata?: import('./contracts/metadata-park').MetadataParkBinding; unconfirmed?: { write: string; error: string }[]; stopped?: string; commentReadError?: string; readBackChecked?: number; readBackQueued?: string; continuationQueued?: string };
     /** Unpublished harness-worded parks released for a fresh review, each with when and why (`server/delivery/parking/release-metadata-park.ts`). */
@@ -396,6 +405,13 @@ export interface TicketJob {
     steps: {
         workerId?: string;
         nativeResultSha256?: string;
+        /** A blocked writer's refused reduction and the exact facts on which the Office parked or stopped. */
+        implementRefusal?: {
+            claim: string; workers: string[]; resultSha256: string; inputSha256: string;
+            candidate: { id: string; stage: string; head: string; branch: string; worktree: string; candidateBase?: string; checkoutSha256?: string };
+            reason: string; diagnostic?: string; accepted?: Prerequisite[]; dependencyKeys?: string[]; resumed?: true;
+            card?: { project: string; field: string; item: string; pickup: string; pickupOption: string; block: string; prs: string[] };
+        };
         writerProposalSha256?: string;
         quotaWriter?: true;
         boundWriterSha256?: string;
@@ -578,6 +594,7 @@ export interface GitHubBoard {
         repository: string;
         state: string;
         status: string;
+        pickupBoard?: PickupBoardValue;
     }[];
 }
 export interface GitHubIssue {

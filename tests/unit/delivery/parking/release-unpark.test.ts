@@ -165,3 +165,20 @@ test('after one unpark, a card a person returns to Block is not moved again', as
     expect(await unparkReleasedWaits(f.store, execute, f.delivery.jobs, pickup, later(3))).toEqual([]);
     expect(f.state.cards[0].status).toBe('block');
 });
+
+test('a delayed release observation cannot return a replacement refused implementation park', async () => {
+    const f = fakeGitHub(), job = f.candidate({ stage: 'implement', status: 'blocked' });
+    const at = f.store.clock.now();
+    job.parked = { stage: 'implement', published: true, reason: 'release wait', at: at.toISOString(),
+        release: { registry: 'npm', package: 'example', minimum: '2.0.0' }, releaseBaselineAt: at.toISOString() };
+    f.state.cards[0].status = 'block';
+    const execute: typeof f.delivery.execute = async (program, args, options) => {
+        if (program !== 'npm') return f.execute(program, args, options);
+        f.store.state.coordination!.jobs = [{ ...structuredClone(job), parked: {
+            stage: 'implement', published: true, reason: 'owner pickup', at: at.toISOString(), refusalStep: 0 } }];
+        return JSON.stringify(['2.0.0']);
+    };
+    expect(await unparkReleasedWaits(f.store, execute, [job], { enabled: true, status: 'Ready' }, at)).toEqual([]);
+    expect(f.state.mutations).toHaveLength(0);
+    expect(f.store.state.coordination!.jobs![0].parked).toMatchObject({ refusalStep: 0, reason: 'owner pickup' });
+});

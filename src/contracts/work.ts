@@ -15,6 +15,8 @@ export interface DeliveryAdmission {
 }
 export type CompletionCondition = 'issue-closed' | 'job-completed' | 'pr-merged';
 export interface DependencyObservation {
+    /** The GitHub Issues response identified an issue and carried no pull_request marker. */
+    githubIssue?: true;
     target: WorkRef;
     condition: CompletionCondition;
     exists: boolean;
@@ -45,6 +47,7 @@ export type CountedCause = BlockedCause | 'awaiting-repair';
 /** Harness-classified reason a stage stopped. Labels the stop only; it grants no retry or authority. */
 export type StopKind = 'provider-checks' | 'pr-not-ready' | 'source-closed' | 'uncertain-effect' | 'transient' | 'paused' | 'hold' | 'authority' | 'release-marker' | 'unclassified';
 export interface StopReason {
+    implementRefusalStep?: number;
     kind: StopKind;
     at: string;
     /** Present only when the original update-base claim witnessed a pre-dispatch provider read fail. */

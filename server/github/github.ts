@@ -1,3 +1,4 @@
+import { boardStatusIdentity, issueBoardValue } from './issue-board-value';
 import { command } from '../workers/process';
 import type { Store } from '../store/store';
 import type { GitHubBoard, GitHubPR, GitHubState, Ticket } from '../../src/shared';
@@ -29,10 +30,11 @@ export class GitHubMonitor {
     let refusal:string|undefined;
     const refused=(message:string)=>{refusal=message;onGitHubRefusal?.(message);};
     try{
-      let after:string|null=null,board:GitHubBoard|undefined;
+      let after:string|null=null,board:GitHubBoard|undefined,firstIdentity:string|undefined,consistent=true;
+      const cursors=new Set<string>();
       do{
         check?.();
-        const query=`query($owner:String!,$number:Int!,$after:String){rateLimit{cost} user(login:$owner){projectV2(number:$number){title url shortDescription readme fields(first:100){nodes{... on ProjectV2SingleSelectField{name options{name}}} pageInfo{hasNextPage}} items(first:100,after:$after){nodes{id fieldValues(first:100){nodes{... on ProjectV2ItemFieldSingleSelectValue{name field{... on ProjectV2SingleSelectField{name}}}} pageInfo{hasNextPage}} content{... on Issue{number title url state repository{nameWithOwner}}}} pageInfo{hasNextPage endCursor}}}}}`;
+        const query=`query($owner:String!,$number:Int!,$after:String){rateLimit{cost} user(login:$owner){projectV2(number:$number){id title url shortDescription readme fields(first:100){nodes{... on ProjectV2SingleSelectField{id name options{id name}}} pageInfo{hasNextPage}} items(first:100,after:$after){nodes{id fieldValues(first:100){nodes{... on ProjectV2ItemFieldSingleSelectValue{id updatedAt optionId name field{... on ProjectV2SingleSelectField{id name}}}} pageInfo{hasNextPage}} content{... on Issue{number title url state repository{nameWithOwner}}}} pageInfo{hasNextPage endCursor}}}}}`;
         const args=['api','graphql','-f',`query=${query}`,'-f',`owner=${config.owner}`,'-F',`number=${config.number}`];
         if(after)args.push('-f',`after=${after}`);
         if(after===null)onFirstPage?.();
@@ -43,15 +45,22 @@ export class GitHubMonitor {
         const status=p.fields.nodes.find((f:any)=>f?.name==='Status');
         if(!status?.options?.length)throw new Error('Project Status lanes are unavailable');
         board??={title:p.title,url:p.url,description:p.shortDescription||'',readme:p.readme||'',observedAt:new Date().toISOString(),error:'',lanes:status.options.map((o:any)=>o.name),items:[]};
+        const identity=p.url===config.url ? boardStatusIdentity(p) : undefined;
+        const key=JSON.stringify(identity);
+        if(after===null)firstIdentity=key;
+        else if(key!==firstIdentity)consistent=false;
         for(const item of p.items.nodes){
           if(item.fieldValues.pageInfo.hasNextPage)throw new Error('Project item fields are incomplete');
           const issue=item.content;if(!issue?.repository)continue;
-          board.items.push({id:item.id,number:issue.number,title:issue.title,url:issue.url,repository:issue.repository.nameWithOwner,state:issue.state,status:item.fieldValues.nodes.find((v:any)=>v.field?.name==='Status')?.name||'No status'});
+          const pickupBoard=issueBoardValue(identity,item);
+          board.items.push({...(pickupBoard && {pickupBoard}),id:item.id,number:issue.number,title:issue.title,url:issue.url,repository:issue.repository.nameWithOwner,state:issue.state,status:item.fieldValues.nodes.find((v:any)=>v.field?.name==='Status')?.name||'No status'});
         }
         const next=p.items.pageInfo;
-        if(next.hasNextPage&&(!next.endCursor||next.endCursor===after))throw new Error('Project item pagination did not advance');
+        if(next.hasNextPage&&(!next.endCursor||cursors.has(next.endCursor)))throw new Error('Project item pagination did not advance');
+        if(next.hasNextPage)cursors.add(next.endCursor);
         after=next.hasNextPage?next.endCursor:null;
       }while(after);
+      if(!consistent)for(const item of board!.items)delete item.pickupBoard;
       return board;
     }catch(e){if(heldBy(e))throw e;return {...previous,title:previous?.title||this.store.project.name,url:config.url,description:previous?.description||'',readme:previous?.readme||'',observedAt:previous?.observedAt||'',lanes:previous?.lanes||[],items:previous?.items||[],error:boardReadFailure(e,refusal)};}
   }

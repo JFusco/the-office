@@ -1225,6 +1225,25 @@ A hands-off job that stopped at the start of update-base because that move was r
 again once; the board move comes before any source work, so nothing is repeated
 (`server/delivery/recovery/parked-card-refusal.ts`).
 
+When an implementation worker reports a blocker and requests reduced review, the Office
+keeps the rejected request on the original worker step. Morgan sees the blocker and
+the review refusal together. The effective review and validation requirements continue
+to apply to the retained candidate.
+
+A structured board decision can park this job once when the current dependency graph
+accepts its prerequisites and the completed developer assignment confirms the original
+result. The decision comment and each issue or pull request card move have separate
+Effect receipts.
+An evidence gap, a changed input or an unsettled write keeps the job stopped. For a
+published provider wait, Morgan watches the project-qualified prerequisites. An owner
+returns the card to the configured pickup lane after the prerequisites are satisfied.
+The assignment poll records the project, issue card, Status field, pickup option and
+the revision of the owner's return. Before moving the card, the Office rechecks
+that revision, the admitted owner and the original checkout. Before a new developer
+run it verifies its own In progress revision. A withdrawn pickup leaves the decision
+with Morgan. Reobserving the original result preserves the current disposition and
+reads back only writes belonging to that decision.
+
 When a later published conflict update stops on an uncertain In progress move, the IT
 read-back binds its request to that board attempt. Earlier accepted update-base
 results stay with the job. Their completed workers, saved candidate inputs and

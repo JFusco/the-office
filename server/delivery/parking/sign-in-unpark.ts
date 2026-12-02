@@ -16,7 +16,7 @@ export const MAX_SIGN_IN_UNPARKS = 2;
 /** The job's last step when it is the QA setup stop it is parked on: an environment wait on the current head. */
 function waitingStep(job: TicketJob) {
     const step = job.steps.at(-1);
-    if (job.status !== 'blocked' || !job.parked?.published || job.parked.release || !step || job.parked.stage !== step.stage || (job.signInUnparks || 0) >= MAX_SIGN_IN_UNPARKS) return;
+    if (job.status !== 'blocked' || !job.parked?.published || job.parked.refusalStep !== undefined || job.parked.release || !step || job.parked.stage !== step.stage || (job.signInUnparks || 0) >= MAX_SIGN_IN_UNPARKS) return;
     return environmentWait(step.result) && step.result.commit === job.head && job.signInUnparkedStep !== job.steps.length - 1 ? step : undefined;
 }
 

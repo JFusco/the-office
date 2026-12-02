@@ -11,7 +11,7 @@ export interface CommentReceipt { id: number; url: string }
 
 /** The park's comment Effect key: the job's step count when it parked, as its marker has it. */
 export const parkCommentKey = (job: Pick<TicketJob, 'steps' | 'parked'>) =>
-    `park-comment:${job.parked?.metadata ? job.parked.metadata.step + 1 : job.steps.length}`;
+    `park-comment:${job.parked?.refusalStep !== undefined ? job.parked.refusalStep + 1 : job.parked?.metadata ? job.parked.metadata.step + 1 : job.steps.length}`;
 /** The full body a harness-worded park posts: the marker and reason, a blank line, the instruction. */
 export const parkCommentBody = (parked: Pick<NonNullable<TicketJob['parked']>, 'marker' | 'reason' | 'instruction'>) => `${parked.marker}: ${parked.reason}\n\n${parked.instruction}`;
 const issueUrl = (store: Store, issue: number) => `https://github.com/${store.project.repository}/issues/${issue}`;
@@ -67,7 +67,7 @@ export function assertCommentIntent(store: Store, job: TicketJob, intent: Effect
  * the issue is adopted with no POST. Only a conclusively unsent comment with no match on any page is posted, when
  * `post` allows it, after `guard` passes. Returns the comment read back.
  */
-export async function settleParkComment(store: Store, execute: Execute, job: TicketJob, comment: ParkComment, options: { payload: Record<string, unknown>; guard: () => void | Promise<void>; post: boolean }): Promise<CommentReceipt> {
+export async function settleParkComment(store: Store, execute: Execute, job: TicketJob, comment: ParkComment, options: { payload: Record<string, unknown>; guard: () => void | Promise<void>; post: boolean; claim?: () => void }): Promise<CommentReceipt> {
     const key = parkCommentKey(job), id = activeEffectId(store, `harness:${job.id}:${key}`), prior = store.getEffect(id);
     if (prior) assertCommentIntent(store, job, prior, comment.issue, options.payload);
     const read = () => readParkComment(store, execute, comment, store.getEffect(id)?.receipt);
@@ -79,7 +79,7 @@ export async function settleParkComment(store: Store, execute: Execute, job: Tic
     const sent = !!prior && ['dispatching', 'uncertain'].includes(prior.status);
     const existing = sent ? null : await read();
     if (!sent && !existing && !options.post) throw new Error('No decision comment is on the issue, and this park may not post one');
-    return harnessEffect(store, job, { key, operation: 'github-issue-comment', target: issueUrl(store, comment.issue), payload: options.payload, guard: options.guard,
+    return harnessEffect(store, job, { key, operation: 'github-issue-comment', target: issueUrl(store, comment.issue), payload: options.payload, guard: options.guard, claim: options.claim && (() => { options.claim!(); return undefined; }),
         dispatch: async () => {
             if (!existing) await execute('gh', ['api', `repos/${store.project.repository}/issues/${comment.issue}/comments`, '--method', 'POST', '-f', `body=${comment.body}`], { cwd: store.project.repo, timeout: 60000 });
             const found = await read();

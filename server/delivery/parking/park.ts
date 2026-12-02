@@ -1,3 +1,5 @@
+import { publishRefusalPark } from './publish-refusal-park';
+import type { DependencyStores } from '../pipeline/dependencies';
 import { moveLane } from '../board/move-lane';
 import { assertDeliveryMayMutate } from '../harness/guards';
 import { harnessEffect } from '../harness/effect';
@@ -18,7 +20,8 @@ export type { HarnessPark } from './record-metadata-park';
  * Effect keyed to this park's step, and the decision comment is posted last, once every card reads in Block
  * (`advance-metadata-park.ts`).
  */
-export async function park(delivery: GitHubDelivery, job: TicketJob, result: StageResult, harness?: HarnessPark): Promise<void> {
+export async function park(delivery: GitHubDelivery, job: TicketJob, result: StageResult, harness?: HarnessPark | { refusalStores: () => DependencyStores }): Promise<void> {
+    if (harness && 'refusalStores' in harness) return publishRefusalPark(delivery, job, harness.refusalStores);
     if (harness) {
         recordMetadataPark(delivery, job, harness);
         try { return await advanceMetadataPark(delivery, job); }

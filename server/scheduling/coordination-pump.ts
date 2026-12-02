@@ -62,7 +62,7 @@ export async function pump(this: Coordinator, selection?: string | { kind: 'deli
         const job = next();
         if (job) {
             if (writer ? job !== tracked || !writer.current() : job.id === tracked?.id) return;
-            const step = () => trackedFirstWriter(this.store, job) ? delivery.step(job, this.dependencyStores) : delivery.step(job);
+            const step = () => delivery.step(job, this.dependencyStores);
             await withGitHubSource(deliverySource(job.stage), () => captureGitHubFailures(step));
             return;
         }
