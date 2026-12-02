@@ -35,7 +35,7 @@ test.each(['wrong second parent', 'dirty', 'unreadable', 'racing head', 'two inc
     });
 
 test.each(['job object', 'running claim'])('displacement of the %s during capture preserves the successor and suppresses the stale stop', async scenario => {
-    let updatedAt = '';
+    const timestampsAtDisplacement: (string | undefined)[] = [];
     const f = await interrupted(false, {duringRead: (f, _args, pass) => {
         if (pass !== 2) return;
         const job = f.job;
@@ -47,11 +47,12 @@ test.each(['job object', 'running claim'])('displacement of the %s during captur
             f.store.claimWork({kind:'delivery', projectId:f.store.project.id, id:job.id}, 'successor', 'update-base', 'delivery');
             job.detail = 'successor disposition';
         }
-        updatedAt = job.updatedAt;
+        timestampsAtDisplacement.push(job.updatedAt);
     }});
     const successor = f.store.state.coordination!.jobs!.find(j => j.id === f.job.id)!;
     expect(successor.detail).toBe('successor disposition');
-    expect(successor.updatedAt).toBe(updatedAt);
+    expect(timestampsAtDisplacement).toHaveLength(1);
+    expect(successor.updatedAt).toBe(timestampsAtDisplacement[0]);
     expect(successor.staleDraftRefresh!.failure).toBeUndefined();
     expect(successor.publishedTargets![0].failedCandidate).toBeUndefined();
 });
