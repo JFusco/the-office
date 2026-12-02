@@ -59,6 +59,9 @@ test('both paths read an option-only return against the saved item and unique ar
         target: 'Block', status: 'verified' as const, stage: job.stage, head: job.head, at: published.at, detail: ''
     };
     job.boardUpdates = [archived, { ...archived, item: 'issue-card', field: 'status' }];
+    const marker = 'Office release ' + job.id + ':' + job.steps.length;
+    const comment = savedReturn(f, job, 'comment', f.issueUrl, { marker });
+    f.store.putEffect({ ...comment, status: 'verified', receipt: { id: 7, url: f.issueUrl + '#issuecomment-7' } });
     f.store.putEffect(lane);
     const reads: string[] = [];
     let status = 'block';
@@ -86,9 +89,20 @@ test('both paths read an option-only return against the saved item and unique ar
     await expect(readAttemptedReturn(f.store, execute, job)).rejects.toThrow(/Status field evidence/);
     expect(reads).toEqual(['original-card']);
     job.boardUpdates.pop();
-    await readAttemptedReturn(f.store, execute, job);
+    expect(await returnCardToPickup(f.store, execute, job, 'Ready', release)).toBeNull();
     expect(reads).toEqual(['original-card', 'original-card']);
+    await readAttemptedReturn(f.store, execute, job);
     expect(f.store.getEffect(lane.id)).toMatchObject({ status: 'verified', receipt: { item: 'original-card', option: 'ready' } });
+    expect(f.state.mutations).toEqual([]);
+});
+
+test('a verified historical comment alone cannot authorize another lane move', async () => {
+    const f = fakeGitHub(), job = f.candidate({ status: 'blocked', parked: { ...published } });
+    f.state.cards[0].status = 'block';
+    const marker = 'Office release ' + job.id + ':' + job.steps.length;
+    const comment = savedReturn(f, job, 'comment', f.issueUrl, { marker });
+    f.store.putEffect({ ...comment, status: 'verified', receipt: { id: 7, url: f.issueUrl + '#issuecomment-7' } });
+    await expect(returnCardToPickup(f.store, f.execute, job, 'Ready', release)).rejects.toThrow(/attributable/);
     expect(f.state.mutations).toEqual([]);
 });
 

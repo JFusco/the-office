@@ -1,3 +1,4 @@
+import { basename, dirname, resolve } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import { claimedDelivery, registerDeliveryFixture } from '../../../../fixtures/delivery-claim';
 import { harnessCloseout } from '../../../../../server/delivery/closeout/closeout';
@@ -49,8 +50,12 @@ test('attributes issue creation, assignment and board writes to the saved origin
     expect(check()).toBe(false);
 });
 
-test('accounts for the normal owner closeout issue close and both Done moves', async () => {
+test('accounts for the owner issue close, both Done moves, and remote branch removal', async () => {
     const f = providerFixture(), { owner, store, delivery, record, job } = f;
+    owner.branch = 'codex/111-cover-alert';
+    owner.worktree = resolve(dirname(store.project.repo), basename(store.project.repo) + '-worktrees', '111-cover-alert');
+    f.pr.head.ref = owner.branch;
+    f.state.remote[owner.branch] = owner.head;
     const prCard = { id: 'pull-card', kind: 'PullRequest', number: owner.pr, status: 'review' };
     f.state.cards.push(prCard);
     f.state.cards.find(card => card.id === 'owner-card')!.status = 'review';
@@ -69,6 +74,8 @@ test('accounts for the normal owner closeout issue close and both Done moves', a
     const collected = () => coveredEffects(store, record, job, owner, '', subjects);
     const lane = collected().find(e => e.operation === 'github-project-status' && e.target.endsWith(':pull-card'))!;
     const close = collected().find(e => e.operation === 'github-issue-close')!;
+    const removal = collected().find(e => e.operation === 'git-remote-branch-delete')!;
+    expect(removal).toMatchObject({ target: 'refs/heads/' + owner.branch, receipt: { deleted: true } });
     const pending = async (effect: typeof lane) => {
         store.putEffect(effect);
         await expect(f.poll()).rejects.toThrow(/historical Effect|Unsettled subject Effect/);
@@ -82,6 +89,10 @@ test('accounts for the normal owner closeout issue close and both Done moves', a
     await pending({ ...close, target: f.issue.html_url });
     await pending({ ...close, status: 'uncertain' });
     store.putEffect(close);
+    await pending({ ...removal, target: 'refs/heads/foreign' });
+    await pending({ ...removal, expectedState: { key: 'remove-remote:foreign' } });
+    await pending({ ...removal, status: 'uncertain' });
+    store.putEffect(removal);
     await f.poll();
     expect(job.status).toBe('cancelled');
     expect(f.writes).toEqual(['note', 'close']);

@@ -1,6 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { DependabotAlertIssue, EffectIntent, TicketJob } from '../../../../src/shared';
 import type { Store } from '../../../store/store';
+import { notOwned } from '../../candidate/remove-candidate';
+import { maintenanceCandidate } from '../../candidate/maintenance-candidate';
 import { admittedOwners } from '../../intake/admitted-assignees';
 import { laneEffectKey } from '../../board/lane-effect';
 import { activeEffectId } from '../../harness/effect';
@@ -151,6 +153,11 @@ export function accountedWrite(
                         r.html_url === owner.prUrl &&
                         r.head?.sha === p.sha))
             );
+        case 'git-remote-branch-delete':
+            return covering && sha(owner.mergeCommit) && !!owner.branch &&
+                harnessWrite('remove-remote:' + owner.branch) && e.target === 'refs/heads/' + owner.branch &&
+                isDeepStrictEqual(p, { branch: owner.branch }) && isDeepStrictEqual(r, { deleted: true }) &&
+                ((!owner.adoptedRepairCheckout && !notOwned(store, owner)) || !!maintenanceCandidate(store, owner));
         case 'git-push':
             return (
                 covering &&

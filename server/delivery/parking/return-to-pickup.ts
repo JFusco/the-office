@@ -48,7 +48,6 @@ export async function returnCardToPickup(store: Store, execute: Execute, job: Ti
             throw new Error('The original parked return comment is still unverified.');
     };
     const stored = store.getEffect<{ marker: string; body?: string; author?: string }>(commentId());
-    if (stored?.dispatchedAt) await reconcileComment(stored);
 
     const laneKey = reason.slug + '-lane:' + attempt;
     const matchesCurrentLane = (target: ReturnType<typeof returnLaneTarget>) =>
@@ -62,6 +61,7 @@ export async function returnCardToPickup(store: Store, execute: Execute, job: Ti
     };
     const earlier = savedLane();
     if (attemptedReturn(earlier)) return settleLane(earlier);
+    if (stored?.dispatchedAt) await reconcileComment(stored);
     if (await cardStatus(store, execute, card.id, field.fieldId) !== block.id) return null;
 
     const body = stored?.payload.body || marker + ': ' + reason.body(pickup[0].name);
