@@ -1,0 +1,102 @@
+[
+  {
+    "issue": 115,
+    "alert": "dependabot-alert-65",
+    "job": "536fe020-c4a1-40f8-8e02-2dd39614175a",
+    "pm": "delivery:536fe020-c4a1-40f8-8e02-2dd39614175a",
+    "outbox": "ticket-job:536fe020-c4a1-40f8-8e02-2dd39614175a",
+    "run": "4f58ece5-5c4c-4de4-9cab-44f07536f7b3",
+    "session": "01a23787-26eb-7f52-84a0-fc05c22abcfb",
+    "resultDigest": "1ef95e1b6afbafbf262d743bb62631edb7b96fb891efcf59f3fb07197bdf18a7"
+  },
+  {
+    "issue": 116,
+    "alert": "dependabot-alert-64",
+    "job": "57adc9a3-d033-4e93-b456-07d8dca110e3",
+    "pm": "delivery:57adc9a3-d033-4e93-b456-07d8dca110e3",
+    "outbox": "ticket-job:57adc9a3-d033-4e93-b456-07d8dca110e3",
+    "run": "ffad032d-68c6-41ca-84c4-062f6231c4ca",
+    "session": "01a2378b-bc2f-7c73-981e-23a94e32a50d",
+    "resultDigest": "0d601f9dfc56f42b88c6ea01192afee6524527f2dfdc3c7b3c609a810260fc54"
+  },
+  {
+    "issue": 117,
+    "alert": "dependabot-alert-63",
+    "job": "ffd53fa7-1f80-48e7-ba5d-79f5519a90e6",
+    "pm": "delivery:ffd53fa7-1f80-48e7-ba5d-79f5519a90e6",
+    "outbox": "ticket-job:ffd53fa7-1f80-48e7-ba5d-79f5519a90e6",
+    "run": "02ed1e9d-210b-4ef7-a8a1-d3c62548db2e",
+    "session": "01a2378f-378e-7fa2-92dc-bdf0ed2c1274",
+    "resultDigest": "6cbd86abeb3d303d194658c0e98da5a2e2de1704395595e5776eaa4e21eff4f7"
+  },
+  {
+    "issue": 118,
+    "alert": "dependabot-alert-60",
+    "job": "b2867631-f201-4c38-8a67-4edaee457a37",
+    "pm": "delivery:b2867631-f201-4c38-8a67-4edaee457a37",
+    "outbox": "ticket-job:b2867631-f201-4c38-8a67-4edaee457a37",
+    "run": "09945be9-b602-45b7-8503-ad4237d047d9",
+    "session": "01a23792-7bb3-7350-b91d-8b00034cf5a8",
+    "resultDigest": "87165a14fab8bf01effcf693682661a004bc08a5147bd20f4c751d3dcb4acdee"
+  },
+  {
+    "issue": 119,
+    "alert": "dependabot-alert-58",
+    "job": "5c4e6abd-b735-45a9-972d-9355d7e0bc5a",
+    "pm": "delivery:5c4e6abd-b735-45a9-972d-9355d7e0bc5a",
+    "outbox": "ticket-job:5c4e6abd-b735-45a9-972d-9355d7e0bc5a",
+    "run": "3410b8f1-186c-4df2-b36d-9bd9e36fb2ac",
+    "session": "01a23795-095e-7172-831c-8d5f16beabbe",
+    "resultDigest": "bdc3083e8a4da661c0133483c6efbe9cdf89fe988eeb13dea203152cc904c4a5"
+  },
+  {
+    "issue": 120,
+    "alert": "dependabot-alert-57",
+    "job": "6f17f58a-5c9e-42a5-a965-866c4c3b5e71",
+    "pm": "delivery:6f17f58a-5c9e-42a5-a965-866c4c3b5e71",
+    "outbox": "ticket-job:6f17f58a-5c9e-42a5-a965-866c4c3b5e71",
+    "run": "36c5b1e1-4ebb-41c8-9e51-9316d7b7ba9d",
+    "session": "01a23798-6c29-7510-813c-4f2eaa9a247f",
+    "resultDigest": "7af0e1503ebab03caf1722c13fdd0e427be76f82e9910ca7a0e4d6bbf0c80637"
+  },
+  {
+    "issue": 121,
+    "alert": "dependabot-alert-56",
+    "job": "23d12042-87e3-4ba2-bdb3-008a51d8bfbf",
+    "pm": "delivery:23d12042-87e3-4ba2-bdb3-008a51d8bfbf",
+    "outbox": "ticket-job:23d12042-87e3-4ba2-bdb3-008a51d8bfbf",
+    "run": "6c3c45bc-cc2b-463e-ae79-b2f4ab6210df",
+    "session": "01a2379b-8042-7662-9ccd-f3a600cadba9",
+    "resultDigest": "49a544599a1659ebfcda1e025e09d7877b16421ea597a5302afd9836fae4e434"
+  },
+  {
+    "issue": 122,
+    "alert": "dependabot-alert-55",
+    "job": "2942c867-721e-48c3-883c-8ebf0baf2df0",
+    "pm": "delivery:2942c867-721e-48c3-883c-8ebf0baf2df0",
+    "outbox": "ticket-job:2942c867-721e-48c3-883c-8ebf0baf2df0",
+    "run": "6a1a8367-dae8-4d93-a731-bb5f603548c7",
+    "session": "01a2379e-d661-7263-ab5f-c138899a9685",
+    "resultDigest": "9f7814d0a4d1651ad53d945323f80a71b479389aadc2fcc6211ef43a78fcb2fa"
+  },
+  {
+    "issue": 123,
+    "alert": "dependabot-alert-53",
+    "job": "b22ea78e-5e01-4b8e-a161-6646f34c59f7",
+    "pm": "delivery:b22ea78e-5e01-4b8e-a161-6646f34c59f7",
+    "outbox": "ticket-job:b22ea78e-5e01-4b8e-a161-6646f34c59f7",
+    "run": "ad3aae87-2694-4857-83d1-653a86f8bc46",
+    "session": "01a237a2-59ea-7ad1-b069-8b4e25706b14",
+    "resultDigest": "e35deabf01512ac2a3167150dec22ab311c05f21209e10014baeaae34e9f899d"
+  },
+  {
+    "issue": 124,
+    "alert": "dependabot-alert-52",
+    "job": "32fdfa94-0278-449a-83aa-cb4b2c455eda",
+    "pm": "delivery:32fdfa94-0278-449a-83aa-cb4b2c455eda",
+    "outbox": "ticket-job:32fdfa94-0278-449a-83aa-cb4b2c455eda",
+    "run": "49e6fd25-c59c-48bb-b036-02208ad17f97",
+    "session": "01a237a6-5e54-7260-bd36-b76bce737bb1",
+    "resultDigest": "0d264e707522fa47a30aefbddc4cb25ffe4a0f9601809c7d7c9ae237043800bf"
+  }
+]
