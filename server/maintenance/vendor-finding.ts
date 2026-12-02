@@ -3,7 +3,9 @@ import { z } from 'zod';
 
 const text = z.string().trim().min(1);
 export const vendorFinding = z.object({
-    issue: z.number().int().nonnegative(), sourceId: text, sourceUrl: z.string().url(), locator: text,
+    issue: z.number().int().nonnegative(), sourceId: text,
+    // Codex sees the plain output string. Office applies URL validation first.
+    sourceUrl: z.string().url().pipe(z.string()), locator: text,
     passage: text, profile: text, change: text, checks: z.array(text).min(1), lockDecision: text,
     title: text, labels: z.array(text).min(1),
 }).strict();
