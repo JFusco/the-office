@@ -6,7 +6,7 @@ import type {Store} from './store';
 import type {WorkTime} from '../../src/shared';
 export const sha=(value:string)=>createHash('sha256').update(value).digest('hex');
 export const digest=(value:unknown)=>sha(JSON.stringify(value));
-export function terminationObservation(store: Store, work: WorkTime) {
+export function terminationObservation(store: Pick<Store, 'clock'>, work: WorkTime) {
     if (!work.processId || !Number.isSafeInteger(work.processId) || work.processId < 1 || processGroupAlive(work.processId))
         throw new Error('Confirmed owned worker group termination required');
     return { workerId: work.id, nativeSessionId: work.sessionId, processGroupId: work.processId,
@@ -26,7 +26,7 @@ export function ownedPath(store: Pick<Store, 'dataRoot'>, path: string) {
         return { path: current, dev: stat.dev, ino: stat.ino };
     });
 }
-export function artifact(store: Store, path: string) { return rootArtifact(store.dataRoot, path); }
+export function artifact(store: Pick<Store, 'dataRoot'>, path: string) { return rootArtifact(store.dataRoot, path); }
 /** A separately verified candidate root may contain immutable tracked source references. */
 export function rootArtifact(dataRoot: string, path: string) { return readRootArtifact(dataRoot, path).file; }
 /** The same artifact with the bytes its hash was taken from, for a caller that goes on to parse what it verified. */

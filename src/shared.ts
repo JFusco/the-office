@@ -528,7 +528,7 @@ export interface SupersededWikiClose {
     partial?: string;
 }
 /** A Dependabot alert the harness turned into an issue because no pull request came for it. */
-export interface DependabotAlertIssue { id: string; alert: number; package: string; issue: number; status: 'tracking' | 'tracked' | 'resolved' | 'blocked'; detail: string; at: string }
+export interface DependabotAlertIssue { covered?: import('./contracts/covered-alert').CoveredAlert; id: string; alert: number; package: string; issue: number; status: 'tracking' | 'tracked' | 'resolved' | 'blocked'; detail: string; at: string }
 export interface Coordination {
     humanDefaultAssignee?: string;
     /** Stopped work a harness repair in progress covers, by work kind and ID (see RepairWait). Absent when there is none. */

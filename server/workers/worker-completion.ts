@@ -11,14 +11,29 @@ import type {Store} from '../store/store';
 import type {WorkTime} from '../../src/shared';
 import type {continuationWorkerProof} from '../delivery/recovery/implementation/continuation-evidence';
 /** A completed transport is not a passed task. Failures never acquire this receipt in catch/finally. */
-export function completedExecution(store:Store,work:WorkTime){
- if(work.executionStatus!=='completed'||!work.endedAt||!work.sessionId)return false;
- const dir=resolve(store.dataRoot,'sessions',work.id);
- if(['error.json','output-error.json'].some(name=>existsSync(resolve(dir,name))))return false;
- try{const result=artifact(store,resolve(dir,'result.json')),proof=artifact(store,resolve(dir,'execution-completion.json'));
-  const saved=JSON.parse(readFileSync(proof.path,'utf8'));
-  return saved.workerId===work.id&&saved.session===work.sessionId&&saved.provider===work.provider&&saved.resultSha256===result.sha256;
- }catch{return false;}
+export function completedExecution(store:Pick<Store,'dataRoot'>,work:WorkTime){
+ return !!completedResult(store,work);
+}
+/** The exact result bytes whose SHA-256 the worker's completion receipt seals. */
+export function completedResult(store: Pick<Store, 'dataRoot'>, work: WorkTime) {
+    if (work.executionStatus !== 'completed' || !work.endedAt || !work.sessionId) return;
+    const dir = resolve(store.dataRoot, 'sessions', work.id);
+    if (['error.json', 'output-error.json'].some(name => existsSync(resolve(dir, name)))) return;
+    try {
+        const read = (name: string) => {
+            const path = resolve(dir, name), ownership = ownedPath(store, path), leaf = ownership.at(-1)!;
+            const file = readBoundedBytesNoFollowSync(path, 8 * 1024 * 1024);
+            if ('bytes' in file && file.identity.dev === leaf.dev && file.identity.ino === leaf.ino &&
+                isDeepStrictEqual(ownedPath(store, path), ownership))
+                return file;
+        };
+        const result = read('result.json'), proof = read('execution-completion.json');
+        if (!result || !proof) return;
+        const saved = JSON.parse(proof.bytes.toString('utf8'));
+        if (saved.workerId === work.id && saved.session === work.sessionId &&
+            saved.provider === work.provider && saved.resultSha256 === result.sha256)
+            return result;
+    } catch { /* Unavailable or substituted completion evidence. */ }
 }
 /** Full retained Claude tool inventory. Repeated records are permitted only byte-equivalent by tool identity. */
 export function claudeExecution(store:Store,work:WorkTime,cwd:string,nativePath:string,root=resolve(homedir(),'.claude','projects'),options?:{scopeRepairOriginal:ReturnType<typeof continuationWorkerProof>}){
@@ -55,7 +70,7 @@ export function executionProof(store:Store,work:WorkTime,cwd:string){
  try{return {kind:'legacy-native' as const,native:claudeExecution(store,work,cwd,resolve(homedir(),'.claude','projects',cwd.replace(/[^a-zA-Z0-9-]/g,'-'),`${work.sessionId}.jsonl`))};}catch{return undefined;}
 }
 /** Retained offline tool inventory for a terminated failed reader; it never asserts no effects. */
-export function offlineNativeEvidence(store:Store,work:WorkTime,cwd:string,roots={claude:resolve(homedir(),'.claude','projects'),codex:resolve(homedir(),'.codex','sessions')},includeOutputs=false,allowEmptyForInvestigation=false){
+export function offlineNativeEvidence(store:Pick<Store,'dataRoot'>,work:WorkTime,cwd:string,roots={claude:resolve(homedir(),'.claude','projects'),codex:resolve(homedir(),'.codex','sessions')},includeOutputs=false,allowEmptyForInvestigation=false){
  if(!work.sessionId||!work.endedAt||!Number.isFinite(Date.parse(work.startedAt)))throw new Error('Original offline native identity missing');
  let root:string,path:string;
  if(work.provider==='claude'){root=roots.claude;path=resolve(root,cwd.replace(/[^a-zA-Z0-9-]/g,'-'),`${work.sessionId}.jsonl`);}

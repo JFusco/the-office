@@ -81,3 +81,22 @@ test('an ordinary guard, including one with its own optional parameter, is calle
     await harnessEffect(f.store, job, { key: 'k', operation: 'op', target: 't', payload: {}, guard, dispatch: async () => ({ ok: true }), readBack: async () => ({ ok: true }) });
     expect(calls).toEqual([[], []]);
 });
+
+test.each(['original protected', 'board claim refused'])('both dispatch guards apply when %s', async reason => {
+    const f = fakeGitHub(), job = f.candidate();
+    const id = 'harness:' + job.id + ':guarded';
+    const calls: string[] = [];
+    await expect(harnessEffect(f.store, job, {
+        key: 'guarded', operation: 'op', target: 't', payload: {}, guard: () => {},
+        assertCurrent: () => {
+            if (f.store.getEffect(id)?.status !== 'prepared') return;
+            calls.push('original');
+            if (reason === 'original protected') throw new Error(reason);
+        },
+        claim: () => { calls.push('board'); return 'board claim refused'; },
+        dispatch: async () => { calls.push('dispatch'); return { ok: true }; },
+        readBack: async () => null
+    })).rejects.toThrow(reason);
+    expect(calls).toEqual(reason === 'original protected' ? ['original'] : ['original', 'board']);
+    expect(f.store.getEffect(id)?.dispatchedAt).toBeFalsy();
+});
