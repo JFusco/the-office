@@ -13,7 +13,7 @@ export function historyInventory(store: CacheStore, job: TicketJob) {
     const requests = (store.state.coordination?.requests || []).filter(r => r.key === job.key);
     const aliases = [job.prUrl, job.head, store.project.repository + ':' + job.branch, ...requests.map(r => r.id),
         ...workers.flatMap(w => [w.id, w.claimId, w.sessionId, w.requestId])].filter((s): s is string => !!s);
-    const related = subjectEffects(store, job, aliases, { populatedOnly: true, boardAliases: false });
+    const related = subjectEffects(store, job, aliases, { populatedOnly: true, boardAliases: false, boardHeadAlias: false });
     const row = store.db.prepare('SELECT id,work_key,status,body FROM effects WHERE id=?');
     const effects = related.map(e => {
         const r = row.get(e.id) as LedgerRow | undefined;

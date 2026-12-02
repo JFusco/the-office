@@ -51,6 +51,27 @@ test('a prepared Status Effect alone blocks application and restores both follow
     expect(visible(f)).toEqual([false,'open']);
 });
 
+test('a prepared Status Effect sharing the head restores follow-up only on the exact card', async () => {
+    const { f, apply, approve, binding } = await fixture();
+    f.job.head = 'a'.repeat(40);
+    binding.jobDigest = jobFingerprint(f.job);
+    approve();
+    f.store.state.coordination!.jobs!.push({ ...f.job, id:'another-job', key:'GH-99', pr:99, status:'completed', boardUpdates:[] });
+    const prepare = (item: string) => preparedBoardEffect(f, exact.field, exact.project + ':' + item, {
+        ...exact, item, option:'ready', head:f.job.head,
+    });
+
+    const clear = prepare('other-item');
+    await apply();
+    f.reopen(false);
+    expect(visible(f)).toEqual([true,'resolved']);
+
+    clear();
+    prepare(exact.item);
+    f.reopen(false);
+    expect(visible(f)).toEqual([false,'open']);
+});
+
 test('a board card alias alone leaves an Effect for another field outside this decision', async () => {
     const { f, apply, approve, binding } = await fixture();
     f.job.boardUpdates = [{ ...exact, option:'done', target:'Done', status:'verified',
