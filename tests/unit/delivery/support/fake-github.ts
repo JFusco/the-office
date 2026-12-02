@@ -35,18 +35,19 @@ export function editDescription(pr: any, body: string, at = new Date(Date.UTC(20
 }
 
 /** Stateful, synthetic GitHub + git + board for hands-off delivery tests. Never touches a real provider. */
-export function fakeGitHub(issueNumber = 5, options: { onDisk?: boolean } = {}) {
+export function fakeGitHub(issueNumber = 5, options: { onDisk?: boolean; repository?: string } = {}) {
+    const repository = options.repository ?? REPOSITORY;
     const root = mkdtempSync(resolve(tmpdir(), 'office-delivery-'));
     const repo = resolve(root, 'cms-field-vocabulary');
     mkdirSync(repo, { recursive: true });
-    const project = { ...projectById('cms-field-vocabulary'), repo, repository: REPOSITORY, target: 'main', githubProject: { owner: 'JFusco', number: 6, url: 'https://github.com/users/JFusco/projects/6' } };
+    const project = { ...projectById('cms-field-vocabulary'), repo, repository, target: 'main', githubProject: { owner: 'JFusco', number: 6, url: 'https://github.com/users/JFusco/projects/6' } };
     const storePath = options.onDisk ? resolve(root, 'office.sqlite') : ':memory:';
     let store = new Store(storePath, project, resolve(root, 'data'));
     cleanup.push(() => { try { store.close(); } catch { /* already closed by reopen */ } rmSync(root, { recursive: true, force: true }); });
     store.state.coordination = coordination();
     store.state.coordination.pickup = { enabled: true, status: 'Ready' };
-    store.state.tickets.push({ key: `GH-${issueNumber}`, summary: 'Restore release scans', type: 'GitHub issue', status: 'open', statusId: '', assignee: 'JFusco', subtask: false, boardMember: true, url: `https://github.com/${REPOSITORY}/issues/${issueNumber}`, updated: '', stage: 'mailbox', activity: 'waiting', blocker: '', runId: '', attempt: 0, commit: '', branch: '', worktree: '', previewUrl: '', prId: 0, results: {}, findings: [], evidence: [], pilot: false, observedAt: '' });
-    const issueUrl = `https://github.com/${REPOSITORY}/issues/${issueNumber}`;
+    store.state.tickets.push({ key: `GH-${issueNumber}`, summary: 'Restore release scans', type: 'GitHub issue', status: 'open', statusId: '', assignee: 'JFusco', subtask: false, boardMember: true, url: `https://github.com/${repository}/issues/${issueNumber}`, updated: '', stage: 'mailbox', activity: 'waiting', blocker: '', runId: '', attempt: 0, commit: '', branch: '', worktree: '', previewUrl: '', prId: 0, results: {}, findings: [], evidence: [], pilot: false, observedAt: '' });
+    const issueUrl = `https://github.com/${repository}/issues/${issueNumber}`;
     const state = {
         issue: { number: issueNumber, html_url: issueUrl, title: '[Bug] Restore release scans', state: 'open', updated_at: '2026-10-31T12:00:00Z', assignees: [{ login: 'JFusco' }] } as any,
         prs: [] as any[],
@@ -72,7 +73,7 @@ export function fakeGitHub(issueNumber = 5, options: { onDisk?: boolean } = {}) 
         targetTip: BASE,
         /** What the release-marker walk (`git log -z`) returns; empty is a range with no commit. */
         markerLog: '',
-        repo: { full_name: REPOSITORY, default_branch: 'main', allow_merge_commit: true } as any,
+        repo: { full_name: repository, default_branch: 'main', allow_merge_commit: true } as any,
         user: 'JFusco',
         /** Attempted writes, recorded before the remote state changes. */
         mutations: [] as { method: string; target: string; args: string[] }[],
@@ -101,7 +102,7 @@ export function fakeGitHub(issueNumber = 5, options: { onDisk?: boolean } = {}) 
         const line = `${program} ${args.join(' ')}`;
         if (program === 'git') {
             const [cmd, ...rest] = args;
-            if (cmd === 'remote') return `https://github.com/${REPOSITORY}.git\n`;
+            if (cmd === 'remote') return `https://github.com/${repository}.git\n`;
             if (cmd === 'fetch') return '';
             // A complete synthetic history; the release-marker walk reads it as such.
             if (cmd === 'rev-parse' && rest[0] === '--is-shallow-repository') return 'false\n';
@@ -131,8 +132,8 @@ export function fakeGitHub(issueNumber = 5, options: { onDisk?: boolean } = {}) 
             if (args[1] === 'list') return JSON.stringify(state.prs.filter(pr => (args.includes('--base') ? pr.base.ref === flag('--base') : pr.head.ref === flag('--head')) && (flag('--state') === 'all' || pr.state === flag('--state'))).map(prJson));
             if (args[1] === 'create') {
                 const number = 200 + state.prs.length, branch = flag('--head');
-                state.prs.push({ number, html_url: `https://github.com/${REPOSITORY}/pull/${number}`, state: 'open', draft: true, title: flag('--title'), body: options.input, head: { sha: state.remote[branch], ref: branch, repo: { full_name: REPOSITORY } }, base: { ref: flag('--base'), sha: BASE, repo: { full_name: REPOSITORY } }, merged_at: null, merge_commit_sha: null, updated_at: '2026-10-31T12:00:00Z' });
-                return `https://github.com/${REPOSITORY}/pull/${number}\n`;
+                state.prs.push({ number, html_url: `https://github.com/${repository}/pull/${number}`, state: 'open', draft: true, title: flag('--title'), body: options.input, head: { sha: state.remote[branch], ref: branch, repo: { full_name: repository } }, base: { ref: flag('--base'), sha: BASE, repo: { full_name: repository } }, merged_at: null, merge_commit_sha: null, updated_at: '2026-10-31T12:00:00Z' });
+                return `https://github.com/${repository}/pull/${number}\n`;
             }
             if (args[1] === 'ready') { state.prs.find(pr => pr.number === Number(args[2])).draft = false; return ''; }
             if (args[1] === 'view') return JSON.stringify({ closingIssuesReferences: prJson(state.prs.find(pr => pr.number === Number(args[2]))).closingIssuesReferences });
@@ -143,20 +144,20 @@ export function fakeGitHub(issueNumber = 5, options: { onDisk?: boolean } = {}) 
             const path = args.find((arg, i) => i > 0 && !arg.startsWith('-') && !['-X', '-H', '--method', '-f'].includes(args[i - 1])) || args[1];
             if (path === 'user') return JSON.stringify({ login: state.user });
             const verb = method(args), f = fields(args);
-            if (path === `repos/${REPOSITORY}`) return JSON.stringify(state.repo);
+            if (path === `repos/${repository}`) return JSON.stringify(state.repo);
             const dispatch = path.match(/\/actions\/workflows\/([^/]+)\/dispatches$/);
             if (dispatch && verb === 'POST') {
                 const id = 7000 + state.runs.length, inputs = Object.fromEntries(Object.entries(f).filter(([k]) => k.startsWith('inputs[')).map(([k, v]) => [k.slice(7, -1), v]));
-                const run = { id, path: `.github/workflows/${dispatch[1]}`, event: 'workflow_dispatch', head_branch: f.ref, head_sha: state.targetTip, status: 'queued', conclusion: null, created_at: store.clock.now().toISOString(), updated_at: store.clock.now().toISOString(), html_url: `https://github.com/${REPOSITORY}/actions/runs/${id}`, repository: { full_name: REPOSITORY }, inputs };
+                const run = { id, path: `.github/workflows/${dispatch[1]}`, event: 'workflow_dispatch', head_branch: f.ref, head_sha: state.targetTip, status: 'queued', conclusion: null, created_at: store.clock.now().toISOString(), updated_at: store.clock.now().toISOString(), html_url: `https://github.com/${repository}/actions/runs/${id}`, repository: { full_name: repository }, inputs };
                 state.runs.push(run); state.onDispatch(dispatch[1], inputs, run);
-                return JSON.stringify({ workflow_run_id: id, run_url: `https://api.github.com/repos/${REPOSITORY}/actions/runs/${id}`, html_url: run.html_url });
+                return JSON.stringify({ workflow_run_id: id, run_url: `https://api.github.com/repos/${repository}/actions/runs/${id}`, html_url: run.html_url });
             }
             const runRead = path.match(/\/actions\/runs\/(\d+)$/);
             if (runRead) { const run = state.runs.find(r => r.id === Number(runRead[1])); if (!run) throw new Error('HTTP 404: Not Found'); return JSON.stringify(run); }
             const conversation = path.match(/\/issues\/(\d+)\/comments(?:\?|$)/);
             if (conversation && f.body !== undefined) {
                 const number = Number(conversation[1]), pull = state.prs.some(pr => pr.number === number), id = 900 + state.comments.length;
-                const comment = { id, html_url: number === issueNumber ? `${issueUrl}#issuecomment-${id}` : `https://github.com/${REPOSITORY}/${pull ? 'pull' : 'issues'}/${number}#issuecomment-${id}`, issue_url: `https://api.github.com/repos/${REPOSITORY}/issues/${number}`, user: { login: state.user }, body: f.body };
+                const comment = { id, html_url: number === issueNumber ? `${issueUrl}#issuecomment-${id}` : `https://github.com/${repository}/${pull ? 'pull' : 'issues'}/${number}#issuecomment-${id}`, issue_url: `https://api.github.com/repos/${repository}/issues/${number}`, user: { login: state.user }, body: f.body };
                 state.comments.push(comment); return JSON.stringify(comment);
             }
             if (conversation) return JSON.stringify([state.comments.filter(c => c.issue_url ? c.issue_url.endsWith(`/issues/${conversation[1]}`) : number(conversation) === issueNumber)]);
@@ -209,7 +210,7 @@ export function fakeGitHub(issueNumber = 5, options: { onDisk?: boolean } = {}) 
                 return JSON.stringify(pr);
             }
             // GitHub names each side's repository; a synthetic same-repository PR saved without one gets this repository's.
-            if (path.includes('/pulls/')) { const pr = state.prs.find(pr => path.endsWith(`/pulls/${pr.number}`)); return JSON.stringify(pr && pr.head && !pr.head.repo ? { ...pr, head: { ...pr.head, repo: { full_name: REPOSITORY } } } : pr); }
+            if (path.includes('/pulls/')) { const pr = state.prs.find(pr => path.endsWith(`/pulls/${pr.number}`)); return JSON.stringify(pr && pr.head && !pr.head.repo ? { ...pr, head: { ...pr.head, repo: { full_name: repository } } } : pr); }
             if (path.includes('actions/runs')) return JSON.stringify({ total_count: state.runs.length, workflow_runs: state.runs });
             if (path.endsWith('/branches/main')) return JSON.stringify({ name: 'main', protected: false });
             if (path.includes('/rulesets')) return JSON.stringify([[]]);
@@ -222,7 +223,7 @@ export function fakeGitHub(issueNumber = 5, options: { onDisk?: boolean } = {}) 
     function graphql({ query, variables }: { query: string; variables: any }) {
         if (query.includes('OfficePickupClosingIssues')) {
             const pr = state.prs.find(p => p.number === variables.pr);
-            return { data: { repository: { nameWithOwner: REPOSITORY, pullRequest: pr && { number: pr.number, url: pr.html_url,
+            return { data: { repository: { nameWithOwner: repository, pullRequest: pr && { number: pr.number, url: pr.html_url,
                 closingIssuesReferences: { nodes: prJson(pr).closingIssuesReferences, pageInfo: { hasNextPage: false } } } } } };
         }
         if (query.includes('mergeStateStatus')) { const pr = state.prs.find(p => p.number === variables.number); return { data: { repository: { pullRequest: pr && { headRefOid: pr.head.sha, baseRefName: pr.base.ref, mergeStateStatus: pr.mergeStateStatus ?? 'CLEAN', reviewDecision: null, reviewThreads: { nodes: pr.threads ?? [], pageInfo: { hasNextPage: false } } } } } }; }
@@ -231,7 +232,7 @@ export function fakeGitHub(issueNumber = 5, options: { onDisk?: boolean } = {}) 
         if (query.includes('editor{') && !query.includes('userContentEdits')) { const pr = state.prs.find(p => p.number === variables.number); return { data: { repository: { pullRequest: pr && { id: `PR_${pr.number}`, url: pr.html_url, state: pr.merged_at ? 'MERGED' : pr.state === 'open' ? 'OPEN' : 'CLOSED', headRefOid: pr.head.sha, body: pr.body, lastEditedAt: pr.lastEditedAt ?? '2026-11-25T00:00:00Z', editor: pr.editor ?? null, closingIssuesReferences: { nodes: linked(pr) ? [{ number: issueNumber, url: issueUrl }] : [], pageInfo: { hasNextPage: false } } } } } }; }
         if (query.includes('userContentEdits')) {
             const pr = state.prs.find(p => p.number === variables.number);
-            return { data: { repository: { nameWithOwner: REPOSITORY, pullRequest: pr ? descriptionNode(pr) : null } } };
+            return { data: { repository: { nameWithOwner: repository, pullRequest: pr ? descriptionNode(pr) : null } } };
         }
         if (query.includes('addProjectV2ItemById')) { const id = `card-${variables.content}`; if (!state.cards.some(c => c.id === id)) state.cards.push({ id, kind: 'Issue', number: issueNumber, status: 'backlog' }); return { data: { addProjectV2ItemById: { item: { id } } } }; }
         if (query.startsWith('mutation')) {
@@ -246,7 +247,7 @@ export function fakeGitHub(issueNumber = 5, options: { onDisk?: boolean } = {}) 
             return { data: { updateProjectV2ItemFieldValue: { projectV2Item: { id: card.id } } } };
         }
         if (query.includes('fields(first')) return { data: { user: { projectV2: { id: 'project', fields: { nodes: [{ id: 'status', name: 'Status', options: state.lanes }], pageInfo: { hasNextPage: false } } } } } };
-        if (query.includes('items(first')) return { data: { node: { items: { nodes: state.cards.map(card => ({ id: card.id, content: { __typename: card.kind, number: card.number, repository: { nameWithOwner: REPOSITORY } } })), pageInfo: { hasNextPage: false } } } } };
+        if (query.includes('items(first')) return { data: { node: { items: { nodes: state.cards.map(card => ({ id: card.id, content: { __typename: card.kind, number: card.number, repository: { nameWithOwner: repository } } })), pageInfo: { hasNextPage: false } } } } };
         const card = state.cards.find(c => c.id === variables.item)!;
         return { data: { node: statusNode(card, query) } };
     }
@@ -256,7 +257,7 @@ export function fakeGitHub(issueNumber = 5, options: { onDisk?: boolean } = {}) 
             pageInfo: { hasNextPage: false } } };
     }
     let engine = new Engine(store);
-    const board = async () => ({ title: 'CMS', url: 'https://github.com/users/JFusco/projects/6', description: '', readme: '', observedAt: '', error: '', lanes: state.lanes.map(l => l.name), items: state.cards.filter(c => c.kind === 'Issue').map(c => ({ id: c.id, number: c.number, title: '', url: issueUrl, repository: REPOSITORY, state: state.issue.state, status: state.lanes.find(l => l.id === c.status)!.name })) });
+    const board = async () => ({ title: 'CMS', url: 'https://github.com/users/JFusco/projects/6', description: '', readme: '', observedAt: '', error: '', lanes: state.lanes.map(l => l.name), items: state.cards.filter(c => c.kind === 'Issue').map(c => ({ id: c.id, number: c.number, title: '', url: issueUrl, repository, state: state.issue.state, status: state.lanes.find(l => l.id === c.status)!.name })) });
     engine.github.board = board;
     let delivery = new GitHubDelivery(store, engine, execute as any);
     /** An on-disk store closed and opened again against the same synthetic remote, as after a restart. */
