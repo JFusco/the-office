@@ -3,7 +3,7 @@ import { workKey } from '../../../../src/shared';
 import type { GitHubDelivery } from '../../pipeline/github-delivery';
 import { unstartedDelivery } from '../../recovery/retire-unstarted-delivery';
 import { readRepo } from '../../intake/dependabot/qualify';
-import { landedFix } from './landed-fix';
+import { landedFix, MergeAfterAlertFix } from './landed-fix';
 
 interface FixedObservation {
     state: 'fixed';
@@ -52,14 +52,17 @@ export function fixedPrewriter(delivery: GitHubDelivery, job: TicketJob, record:
     return hint;
 }
 
+export function matchesFixedObservation(hint: FixedObservation, fixedAt: string): boolean {
+    return Date.parse(fixedAt) <= Date.parse(hint.observedAt) && (hint.fixedAt === null || fixedAt === hint.fixedAt);
+}
+
 export async function prewriterOwner(delivery: GitHubDelivery, record: DependabotAlertIssue, hint: FixedObservation) {
     const { store, execute } = delivery,
         a = await readRepo(store, execute, 'dependabot/alerts/' + record.alert);
     const manifest = a.dependency?.manifest_path;
     if (
         a.state !== 'fixed' ||
-        (hint.fixedAt !== null && a.fixed_at !== hint.fixedAt) ||
-        !Number.isFinite(Date.parse(a.fixed_at)) ||
+        !matchesFixedObservation(hint, a.fixed_at) ||
         a.number !== record.alert ||
         a.dependency?.package?.name !== record.package ||
         typeof manifest !== 'string' ||
@@ -85,12 +88,13 @@ export async function prewriterOwner(delivery: GitHubDelivery, record: Dependabo
     const fixes: TicketJob[] = [];
     for (const candidate of candidates) {
         try {
-            await landedFix(delivery, record, candidate, '', false);
+            await landedFix(delivery, record, candidate, '', false, a.fixed_at);
             fixes.push(candidate);
         } catch (e) {
+            if (e instanceof MergeAfterAlertFix) continue;
             if (!(e instanceof Error) || e.message !== 'This pull has no surviving fix for the exact alert.') throw e;
         }
     }
     if (fixes.length !== 1) throw new Error('No unique Office delivery accounts for the prewriter fix.');
-    return fixes[0];
+    return { owner: fixes[0], fixedAt: String(a.fixed_at) };
 }

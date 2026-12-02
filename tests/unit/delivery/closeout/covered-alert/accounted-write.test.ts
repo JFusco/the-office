@@ -1,4 +1,8 @@
 import { afterEach, expect, test } from 'vitest';
+import { claimedDelivery, registerDeliveryFixture } from '../../../../fixtures/delivery-claim';
+import { harnessCloseout } from '../../../../../server/delivery/closeout/closeout';
+import { coveredEffects } from '../../../../../server/delivery/closeout/covered-alert/effects';
+import { coveredSubjects } from '../../../../../server/delivery/closeout/covered-alert/owner';
 import { cleanupFakes } from '../../support/fake-github';
 import { accountedWrite } from '../../../../../server/delivery/closeout/covered-alert/accounted-write';
 import { providerFixture } from './provider-fixture';
@@ -7,7 +11,7 @@ test('attributes issue creation, assignment and board writes to the saved origin
     const f = providerFixture();
     await expect(f.poll()).rejects.toThrow(/assessment/);
     const e: any = {
-        work: { kind: 'delivery', id: f.record.id },
+        work: { kind: 'delivery', id: f.record.id, projectId: f.store.project.id },
         attemptId: f.record.id,
         dispatchedAt: '2026-11-01T00:01:00Z',
         status: 'verified',
@@ -33,7 +37,7 @@ test('attributes issue creation, assignment and board writes to the saved origin
     Object.assign(e, {
         operation: 'github-issue-assign',
         id: 'assignment',
-        work: { kind: 'issue', id: String(f.record.issue) },
+        work: { kind: 'issue', id: String(f.record.issue), projectId: f.store.project.id },
         attemptId: 'assignment',
         target: f.issue.html_url,
         authorization: 'office-harness',
@@ -43,4 +47,42 @@ test('attributes issue creation, assignment and board writes to the saved origin
     expect(check()).toBe(true);
     e.receipt.assignees = ['other'];
     expect(check()).toBe(false);
+});
+
+test('accounts for the normal owner closeout issue close and both Done moves', async () => {
+    const f = providerFixture(), { owner, store, delivery, record, job } = f;
+    const prCard = { id: 'pull-card', kind: 'PullRequest', number: owner.pr, status: 'review' };
+    f.state.cards.push(prCard);
+    f.state.cards.find(card => card.id === 'owner-card')!.status = 'review';
+    f.ownerIssue.state = 'open';
+    f.state.runs.push({
+        name: 'Quality', head_sha: owner.mergeCommit, event: 'push', head_branch: 'main', status: 'completed', conclusion: 'success'
+    });
+    registerDeliveryFixture(store, owner);
+    expect((await claimedDelivery(store, owner, () => harnessCloseout(delivery, owner, f.root))).outcome).toBe('passed');
+    expect(f.ownerIssue.state).toBe('closed');
+    expect(f.state.cards.slice(1).map(card => card.status)).toEqual(['done', 'done']);
+    await expect(f.poll()).rejects.toThrow(/assessment/);
+    f.assess();
+
+    const subjects = await coveredSubjects(delivery, job, record, owner);
+    const collected = () => coveredEffects(store, record, job, owner, '', subjects);
+    const lane = collected().find(e => e.operation === 'github-project-status' && e.target.endsWith(':pull-card'))!;
+    const close = collected().find(e => e.operation === 'github-issue-close')!;
+    const pending = async (effect: typeof lane) => {
+        store.putEffect(effect);
+        await expect(f.poll()).rejects.toThrow(/historical Effect|Unsettled subject Effect/);
+        expect(f.writes).toEqual([]);
+        expect(job.status).toBe('blocked');
+    };
+    for (const change of [{ item: 'foreign-card' }, { field: 'foreign-field' }, { option: 'foreign-option' }]) {
+        await pending({ ...lane, payload: { ...(lane.payload as object), ...change } });
+    }
+    store.putEffect(lane);
+    await pending({ ...close, target: f.issue.html_url });
+    await pending({ ...close, status: 'uncertain' });
+    store.putEffect(close);
+    await f.poll();
+    expect(job.status).toBe('cancelled');
+    expect(f.writes).toEqual(['note', 'close']);
 });

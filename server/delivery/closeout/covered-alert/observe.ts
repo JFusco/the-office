@@ -22,7 +22,7 @@ import { coveredIssueReadback } from './issue-readback';
 import { landedFix } from './landed-fix';
 import { originalWriter } from './original-writer';
 import { coveredSubjects, coveringOwner } from './owner';
-import { fixedPrewriter, prewriterOwner } from './prewriter';
+import { fixedPrewriter, matchesFixedObservation, prewriterOwner } from './prewriter';
 import { coverageRows } from './projections';
 
 export interface AlertContext {
@@ -56,7 +56,8 @@ export async function observeCoveredAlert(context: AlertContext, record: Dependa
     if (!hint && (!job.stop || !['blocked', 'interrupted'].includes(job.status) || !job.worktree)) return;
     const prior = structuredClone(job),
         original = hint ? undefined : originalWriter(store, job, context.roots);
-    const owner = original ? coveringOwner(delivery, job, original.pr) : await prewriterOwner(delivery, record, hint!);
+    const lead = hint && await prewriterOwner(delivery, record, hint);
+    const owner = original ? coveringOwner(delivery, job, original.pr) : lead!.owner;
     const ownerBefore = structuredClone(owner);
     const authority = () => {
         if (!isDeepStrictEqual(prior, job) || !isDeepStrictEqual(ownerBefore, owner))
@@ -99,7 +100,7 @@ export async function observeCoveredAlert(context: AlertContext, record: Dependa
         });
     if (owner.status !== 'completed' || !owner.mergeCommit) return;
     const fix = await landedFix(delivery, record, owner, original?.cited ?? '', original?.observedOpen === true);
-    if (hint?.fixedAt && fix.fixedAt !== hint.fixedAt)
+    if (hint && (!matchesFixedObservation(hint, fix.fixedAt) || fix.fixedAt !== lead?.fixedAt))
         throw new Error('The fixed observation refers to a different alert episode.');
     const currentProof = () => {
         authority();
@@ -117,7 +118,7 @@ export async function observeCoveredAlert(context: AlertContext, record: Dependa
     const local = (active?: string) => {
         if (!isDeepStrictEqual(proof, currentProof())) throw new Error('Independent assessment changed.');
         settledOriginalBoard(store, job, subjects.issue.url);
-        const effects = coveredEffects(store, record, job, owner, active);
+        const effects = coveredEffects(store, record, job, owner, active, subjects);
         coverageRows(store, job, !!original, false);
         return effects;
     };
@@ -132,7 +133,9 @@ export async function observeCoveredAlert(context: AlertContext, record: Dependa
             current.board !== binding.board ||
             current.field !== binding.field ||
             current.card !== binding.card ||
-            current.ownerCard !== binding.ownerCard
+            current.ownerCard !== binding.ownerCard ||
+            current.ownerPrCard !== subjects.ownerPrCard ||
+            current.doneOption !== subjects.doneOption
         )
             throw new Error('Covered issue or board identity changed.');
         if (original) {
@@ -195,4 +198,5 @@ export async function observeCoveredAlert(context: AlertContext, record: Dependa
         coverageRows(store, job, !!original, true);
         store.emit('covered-alert-retired', job.detail, 'pm', job.key);
     });
+    return job.key;
 }

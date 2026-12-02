@@ -1,8 +1,9 @@
 import { afterEach, expect, test } from 'vitest';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { cleanupFakes } from '../../support/fake-github';
 import { digest, sha } from '../../../../../server/store/readback-evidence';
 import { nativeFixture } from './native-fixture';
+import { providerFixture } from './provider-fixture';
 import rows from './historical-identities.json';
 afterEach(cleanupFakes);
 
@@ -35,3 +36,24 @@ test('binds an accepted open PR to its saved head and rejects substituted native
     );
     expect(f.source).toThrow();
 });
+
+test.each(['removed check', 'replaced check', 'modified check', 'different result', 'different writer'])(
+    'a valid completion seal cannot hide a %s before assessment',
+    async (change) => {
+        const f = providerFixture(true);
+        expect(f.source().accepted).toBe(true);
+        if (change === 'removed check') unlinkSync(f.checkPath);
+        if (change === 'replaced check') {
+            const path = f.checkPath + '.new';
+            writeFileSync(path, readFileSync(f.checkPath));
+            renameSync(path, f.checkPath);
+        }
+        if (change === 'modified check') writeFileSync(f.checkPath, '{}');
+        if (change === 'different result') f.seal(envelope => { envelope.result.summary = 'Another result'; });
+        if (change === 'different writer') f.seal(envelope => { envelope.writerRouteSha256 = 'f'.repeat(64); });
+        expect(f.assess).toThrow(/sealed worker/);
+        await expect(f.poll()).rejects.toThrow(/sealed worker/);
+        expect(f.job.status).toBe('blocked');
+        expect(f.writes).toEqual([]);
+    }
+);
