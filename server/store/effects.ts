@@ -27,6 +27,8 @@ export interface EffectOperation<T, R> {
     authorization: string;
     payload: T;
     expectedState: unknown;
+    /** Synchronous ownership check before recording a new intent and its admission. */
+    admit?: () => void;
     preflight: () => Promise<void>;
     dispatch: (payload: T) => Promise<R>;
     verify: (receipt: R, payload: T) => Promise<boolean | EffectVerification>;
@@ -48,6 +50,7 @@ export class Effects {
         if (!intent) intent = this.store.transaction(() => {
             const saved = this.store.getEffect<T>(operation.id);
             if (saved) return saved;
+            operation.admit?.();
             created = true;
             const fresh: EffectIntent<T> = {
                 id: operation.id || randomUUID(), work: operation.work, attemptId: operation.attemptId,
