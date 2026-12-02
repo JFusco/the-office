@@ -7,7 +7,7 @@ import { CurrentOfficeQAReportSchema, OfficeQAReportSchema } from '../qa/report-
 import { ReleaseWaitSchema } from './release-wait-schema';
 
 const EvidenceSchema = z.object({
-    id: z.string(), kind: z.enum(['screenshot', 'browser', 'checks', 'review', 'provider', 'deployment', 'jira', 'pr']),
+    id: z.string(), kind: z.enum(['screenshot', 'browser', 'checks', 'review', 'provider', 'deployment', 'jira', 'pr', 'pr-read']),
     summary: z.string(), path: z.string(), commit: z.string(), environment: z.string(), url: z.string(), observedAt: z.string(),
 }).strict();
 const ReceiptSchema = z.object({
