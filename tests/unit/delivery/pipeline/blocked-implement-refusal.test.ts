@@ -173,10 +173,12 @@ test('concurrent observations across the linked PR read preserve the later dispo
         x.delivery.mergedOutside = async () => {
             if (++observations > 1) return false;
             const { id, stage, head, branch, worktree, candidateBase } = x.job;
-            const context = { job: x.job, result: structuredClone(x.raw), beforeWorkers: new Set<string>(),
+            const context: StageContext = { job: x.job, result: structuredClone(x.raw), beforeWorkers: new Set<string>(),
+                project: x.store.project, root: x.f.artifactRoot(x.job), issue: x.f.state.issue, role: 'developer',
+                continuation: undefined, reviewStart: undefined, technicalPhase: false,
                 candidateAtStart: JSON.stringify({ id, stage, head, branch, worktree }), candidateBaseAtStart: candidateBase,
                 refusalCheckout: checkoutIdentity(worktree), inputSha256: deliveryInputSha256(x.store, x.job.key),
-                dependencyStores: x.stores } as StageContext;
+                dependencyStores: x.stores };
             expect(await retainBlockedRefusal(x.delivery, context, new Error(APPROACH_GUARD_REJECTION), {})).toBe('retained');
             x.job.detail = 'Current disposition after publication';
             x.job.updatedAt = '2026-11-30T01:23:45Z';
