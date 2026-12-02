@@ -1,9 +1,9 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { z } from 'zod';
 import { migrateSnapshot } from '../../../server/store/migrations';
-import { terminalCandidates } from '../../../server/knowledge/retrospective-triggers';
+import { completedId, terminalCandidates } from '../../../server/knowledge/retrospective-triggers';
 import { maintenanceBlockedId, maintenanceCompletedId } from '../../../server/knowledge/maintenance-triggers';
 import { scheduledRetrospectives } from '../../../server/knowledge/scheduled-retrospectives';
 import { runRetrospective, type KnowledgeRunner } from '../../../server/knowledge/run-retrospective';
@@ -16,14 +16,23 @@ import { maintenanceSubject } from '../../../server/knowledge/maintenance-subjec
 import { selectLessons, lessonPurpose } from '../../../server/knowledge/lesson-selection';
 const knowledgeContext = (store: Parameters<typeof selectLessons>[0], stage?: string) => selectLessons(store, { stage }).text;
 import { WorkerRuntime } from '../../../server/workers/worker-runtime';
+import { SessionBridge, type LiveSession } from '../../../server/workers/session-bridge';
+import { sessionInventoryGuidance } from '../../../server/workers/session-inventory-guidance';
+import { officeCapacity } from '../../../server/office/projects';
+import { apiRoute } from '../../../server/office/http/api-routes';
+import { Scheduler } from '../../../server/scheduling/scheduler';
+import { scheduledWork, type OfficeEntry } from '../../../server/scheduling/scheduled-work';
 import type { command } from '../../../server/workers/process';
 import type { Lesson, MaintenanceRun } from '../../../src/shared';
-import { knowledgeStore, maintenanceResult, maintenanceRun } from './knowledge-fixture';
+import { job, knowledgeStore, maintenanceResult, maintenanceRun } from './knowledge-fixture';
 import { captureMaintenanceStep } from '../../../server/knowledge/maintenance-learning';
 import { maintainLearning } from '../../../server/knowledge/learning-maintenance';
 
 const cleanup: (() => void)[] = [];
-afterEach(() => cleanup.splice(0).forEach(fn => fn()));
+afterEach(() => {
+    vi.unstubAllEnvs();
+    cleanup.splice(0).forEach(fn => fn());
+});
 function setup(projectId = 'cms-field-vocabulary') { const fixture = knowledgeStore(projectId); cleanup.push(fixture.close); return fixture; }
 const never: KnowledgeRunner = async () => { throw new Error('Harper must not run here'); };
 
@@ -213,4 +222,111 @@ test('weekly delivery metrics never count maintenance runs as deliveries', () =>
     );
     const metrics = deliveryMetrics(store, new Date('2026-11-01T00:00:00Z'), new Date('2026-11-08T00:00:00Z'));
     expect(metrics).toMatchObject({ completed: 0, parked: 0, retired: 0, repairBudgets: 0, retrospectives: 2 });
+});
+
+function inventoryUrl(guidance: string): URL {
+    return new URL(guidance.match(/OFFICE SESSION BRIDGE \(read only\): GET (\S+)\. /)![1]);
+}
+
+async function runInventoryRetrospective(store: ReturnType<typeof setup>['store'], requestId: string) {
+    vi.stubEnv('CODEX_HOME', store.dataRoot);
+    const threadId = crypto.randomUUID();
+    const self: LiveSession = {
+        id: threadId, provider: 'codex', cwd: store.project.repo, project: 'brain',
+        title: 'Fixture Harper', branch: '', status: 'active', source: 'fixture',
+    };
+    const sessions = new SessionBridge(() => [store]);
+    sessions.current = {
+        observedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 45_000).toISOString(),
+        complete: true, sources: [], sessions: [
+            self,
+            { ...self, id: 'ticket-owner', title: 'Fixture developer', ticket: 'GH-12' },
+            { ...self, id: 'other-project', project: 'cms-field-vocabulary', cwd: '/fixture/other-project' },
+        ],
+    };
+    vi.spyOn(sessions, 'refresh').mockResolvedValue(sessions.current);
+    const stores = new Map([[store.project.id, store]]);
+    const context = { store, project: store.project.id, offices: { sessions, stores: () => stores } } as Parameters<typeof apiRoute>[2];
+    const openInventory = async (url: URL) => (await apiRoute(new Request(url), url, context))!;
+    let observation: {
+        prompt: string; url: URL; response: Response; control: Response;
+        running?: { sessionId: string; requestId: string; ticket: string; status: string };
+    } | undefined;
+    const execute: typeof command = async (_program, _args, options = {}) => {
+        const prompt = String(options.input || '');
+        const url = inventoryUrl(prompt);
+        options.onLine?.(JSON.stringify({ type: 'thread.started', thread_id: threadId }));
+        const running = store.state.workLog?.find(row => row.requestId === requestId);
+        const controlUrl = new URL(url);
+        controlUrl.searchParams.set('requestId', 'other-request');
+        observation = { prompt, url, response: await openInventory(url), control: await openInventory(controlUrl),
+            running: running && { sessionId: running.sessionId, requestId: running.requestId, ticket: running.ticket, status: running.status } };
+        options.onLine?.(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: '{"summary":"Reviewed","lessons":[]}' } }));
+        return '';
+    };
+    const capacity = officeCapacity();
+    const runtime = new WorkerRuntime(store, execute, capacity);
+    const entry = { store, engine: { knowledgeAgents: runtime }, conversations: {} } as OfficeEntry;
+    const items = scheduledWork(entry, stores, store.clock.now(), 'knowledge').filter(item => item.work.id === requestId);
+    expect(items).toHaveLength(1);
+    await new Scheduler(capacity, store.clock, 'knowledge').pump([{ store, items }]);
+    expect(store.state.knowledge!.retrospectives).toContainEqual(expect.objectContaining({ id: requestId, summary: 'Reviewed' }));
+    expect(observation).toBeDefined();
+    return { ...observation!, threadId, openInventory };
+}
+
+test.each([
+    { source: 'retained daily run', key: 'CMS maintenance' },
+    { source: 'historical weekly record', key: 'CMS maintenance (weekly)' },
+])('Harper gets project inventory for a $source without losing the assignment identity', async ({ source, key }) => {
+    const { store } = setup('brain');
+    const run = blockedRun({ weekly: source === 'historical weekly record' });
+    const requestId = maintenanceBlockedId(run);
+    if (run.weekly) {
+        store.state.knowledge!.pending.push({
+            id: requestId, jobId: run.id, key, trigger: 'blocked', subject: 'maintenance',
+            source: { kind: 'maintenance', id: run.id }, createdAt: run.endedAt,
+            event: { stage: run.stage, head: '', steps: run.steps.length, reason: 'Retained fixture' },
+            attempts: 0, nextAt: '', lastError: '',
+        });
+    } else {
+        seedRun(store, run);
+    }
+    const { prompt, url, response, control, running, threadId, openInventory } = await runInventoryRetrospective(store, requestId);
+    expect(response.status).toBe(200);
+    expect(url.pathname).toBe('/api/sessions');
+    expect(Object.fromEntries(url.searchParams)).toEqual({ project: 'brain', requestId });
+    expect(prompt).toContain(`"key":"${key}"`);
+    expect(prompt).toContain('Assignment-specific ownership remains unverified even when the inventory is fresh and complete.');
+    expect(running).toEqual({ status: 'running', sessionId: threadId, requestId, ticket: key });
+    expect(store.state.knowledge!.retrospectives).toContainEqual(expect.objectContaining({ id: requestId, key, jobId: run.id, subject: 'maintenance' }));
+    expect(await response.json()).toMatchObject({
+        project: 'brain', key: '', complete: true, fresh: true, sessions: [{ id: 'ticket-owner' }],
+        ownership: {
+            status: 'not-requested',
+            matches: [],
+            detail: 'Project inventory provides context only. Assignment-specific ownership was not checked and remains unverified.',
+        },
+    });
+    expect(control.status).toBe(200);
+    expect((await control.json()).sessions.map((session: LiveSession) => session.id)).toEqual([threadId, 'ticket-owner']);
+
+    const invalidUrl = inventoryUrl(sessionInventoryGuidance(store.project, { ticket: key, requestId }, url.port));
+    expect(invalidUrl.searchParams.get('ticket')).toBe(key);
+    const invalid = await openInventory(invalidUrl);
+    expect(invalid.status).toBe(400);
+    expect(await invalid.json()).toEqual({ error: 'Invalid ticket key' });
+});
+
+test('Harper still requests ticket-scoped ownership for a genuine ticket', async () => {
+    const { store } = setup('brain');
+    const done = job({ status: 'completed' });
+    store.state.coordination!.jobs!.push(done);
+    const requestId = completedId(done);
+    const { url, response } = await runInventoryRetrospective(store, requestId);
+    expect(Object.fromEntries(url.searchParams)).toEqual({ project: 'brain', ticket: done.key, requestId });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+        project: 'brain', key: done.key, ownership: { status: 'owned', matches: [{ id: 'ticket-owner' }] },
+    });
 });

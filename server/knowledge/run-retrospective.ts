@@ -12,6 +12,7 @@ import type { z } from 'zod';
 import type { PendingRetrospective } from '../../src/shared';
 import type { Store } from '../store/store';
 import { currentAssignment } from '../workers/assignment-context';
+import type { SessionInventoryAssignment } from '../workers/session-inventory-guidance';
 import { acceptRetrospective } from './accept-retrospective';
 import { retrospectiveFacts } from './retrospective-facts';
 import { retrospectivePrompt } from './retrospective-prompt';
@@ -28,7 +29,16 @@ const FIRST_DELAY = 5 * 60 * 1000, MAX_DELAY = 6 * 60 * 60 * 1000;
 /** Capped exponential backoff; each batch has at most five total attempts. */
 export const retryDelay = (attempts: number) => Math.min(MAX_DELAY, FIRST_DELAY * 2 ** Math.max(0, attempts - 1));
 
-export interface KnowledgeRunOptions { readOnly: true; effortKind: 'administrative'; stage: 'retrospective' | 'knowledge-rollup'; requestId: string; ticket: string; cwd: string; enqueuedAt: string; timeout: number }
+export interface KnowledgeRunOptions extends Pick<SessionInventoryAssignment, 'sessionInventoryScope'> {
+    readOnly: true;
+    effortKind: 'administrative';
+    stage: 'retrospective' | 'knowledge-rollup';
+    requestId: string;
+    ticket: string;
+    cwd: string;
+    enqueuedAt: string;
+    timeout: number;
+}
 /** Harper's model call, injected so tests never reach a provider. */
 export type KnowledgeRunner = <T>(prompt: string, schema: z.ZodType<T>, opts: KnowledgeRunOptions) => Promise<T>;
 
@@ -81,7 +91,11 @@ export async function runRetrospective(store: Store, run: KnowledgeRunner, id: s
         pending = store.state.knowledge?.pending.find(entry => entry.id === id);
         if (!pending) return;
         const packet = freezeLearningPacket(store, pending, folder, () => {const facts=withDemand(appendLearningFacts(retrospectiveFacts(store, subject, pending!), pending!),demandFacts(store.state.knowledge,subject,summary=>missedQueries(store.dataRoot,summary)));return withBrainOverlap(context?withElsewhere(facts,otherProjectLessons(context,store.project.id)):facts,overlap);});
-        const result = RetrospectiveResultSchema.parse(await run(retrospectivePrompt(packet, store.project.repo), RetrospectiveResultSchema, { readOnly: true, effortKind: 'administrative', stage: 'retrospective', requestId: id, ticket: subject.key, cwd: harperFolder(store, learningDigest(id)), enqueuedAt: pending.createdAt, timeout: RETROSPECTIVE_TIMEOUT }));
+        const result = RetrospectiveResultSchema.parse(await run(retrospectivePrompt(packet, store.project.repo), RetrospectiveResultSchema, {
+            readOnly: true, effortKind: 'administrative', stage: 'retrospective', requestId: id, ticket: subject.key,
+            ...(subject.kind === 'maintenance' ? { sessionInventoryScope: 'project' } : {}),
+            cwd: harperFolder(store, learningDigest(id)), enqueuedAt: pending.createdAt, timeout: RETROSPECTIVE_TIMEOUT,
+        }));
         acceptRetrospective(store, pending, packet, result, currentAssignment()?.claim.id || randomUUID(), propose && (lessons => propose(store, id, lessons)));
     }
     catch (error) {
