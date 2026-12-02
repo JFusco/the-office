@@ -1164,6 +1164,7 @@ export interface OfficeConfigSummary {
     holds: { key: string; reason: string }[];
 }
 export interface OfficeSnapshot {
+    workflowCacheDisposition?: import('./contracts/workflow-cache-disposition').WorkflowCacheDisposition;
     preferences?: OfficePreferences;
     features?: import('./contracts/features').Feature[];
     featureQuestions?: import('./contracts/features').FeatureQuestionProjection[];
@@ -1222,6 +1223,7 @@ export interface OfficeSnapshot {
         project: string;
         projectName: string;
         job: TicketJob;
+        cacheInvestigationEnded?: true;
         writerRecovery?: import('./contracts/writer-restart').WriterRecoveryView;
     }[];
     pmQueue?: {
