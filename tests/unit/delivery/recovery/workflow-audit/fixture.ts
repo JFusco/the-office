@@ -159,11 +159,12 @@ export function auditFixture() {
     const originalCommand = 'gh api repos/' + repo + '/actions/runs/' + runId;
     const writeNative = (options: {
         cache?: boolean; error?: boolean; noOutput?: boolean; returnedAttempt?: number; root?: string;
-        commandAttempt?: number; malformedText?: 'header' | 'result';
+        cacheLogRuns?: number[]; commandAttempt?: number; malformedText?: 'header' | 'result';
     } = {}) => {
         const command = options.commandAttempt === undefined ? originalCommand : originalCommand + '/attempts/' + options.commandAttempt;
         const commands = [command, 'gh api other'];
         const results = [JSON.stringify(providerRun(options.returnedAttempt ?? 1)), '{}'];
+        for (const run of options.cacheLogRuns || []) { commands.push('gh run view ' + run + ' --attempt 1 --log'); results.push(''); }
         if (options.cache) {
             commands.push('gh --version', 'printf "%s\\n" "$XDG_CACHE_HOME" "$HOME"');
             results.push('gh version 2.100.0 (2026-09-03)\n', (options.root ?? root) + '\n/unused\n');
@@ -186,7 +187,7 @@ export function auditFixture() {
     const request = { runId, job: jobId, stopAt: job.stop!.at, originalAttempt: 1, comparisonAttempt: 2 };
     const opts = { cacheRoot, nativeRoots, configIsCurrent: () => true };
     onTestFinished(() => { store.close(); rmSync(root, { recursive: true, force: true }); });
-    return { root, cacheRoot, provider, calls, nativePath, writeNative, request, work,
+    return { root, cacheRoot, nativeRoots, provider, calls, nativePath, writeNative, request, work,
         archivePath: join(cacheRoot, 'run-log-' + runId + '-1796009588.zip'),
         audit: (override?: Partial<typeof request>, extra?: Partial<Parameters<typeof auditStoppedWorkflow>[3]>) =>
             auditStoppedWorkflow(delivery, key, { ...request, ...override }, { ...opts, ...extra }),
@@ -195,7 +196,7 @@ export function auditFixture() {
             saveResult();
         },
         intercept: (read: typeof onRead) => { onRead = read; },
-        reopen() { store.save(); store.close(); store = new Store(db, project, root); engine = new Engine(store); delivery = new GitHubDelivery(store, engine, execute); job = delivery.jobs[0]; },
+        reopen(save = true) { if (save) store.save(); store.close(); store = new Store(db, project, root); engine = new Engine(store); delivery = new GitHubDelivery(store, engine, execute); job = delivery.jobs[0]; },
         get job(): TicketJob { return job; }, get store() { return store; }, get engine() { return engine; },
     };
 }
