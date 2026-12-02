@@ -14,13 +14,13 @@ export interface MaintenanceSubjectFacts {
 }
 
 /** One CMS maintenance run as a retrospective subject. Stage results map onto the shared step shape; no findings or CI repairs exist. */
-export function maintenanceSubject(store: Pick<Store, 'dataRoot'>, run: MaintenanceRun): RetrospectiveSubject {
+export function maintenanceSubject(store: Pick<Store, 'dataRoot'>, run: MaintenanceRun, bounded?: string): RetrospectiveSubject {
     const artifactsRoot = resolve(store.dataRoot, 'runs', run.id), last = run.steps.at(-1);
     const head = (step: MaintenanceRun['steps'][number] | undefined) => step?.result.candidates.at(-1)?.head || '';
-    return { kind: 'maintenance', id: run.id, key: maintenanceKey(run), status: run.status, stage: run.stage, detail: last?.result.blocker || run.error || last?.result.summary || '',
+    return { kind: 'maintenance', id: run.id, key: maintenanceKey(run), status: run.status, stage: run.stage, detail: bounded || last?.result.blocker || run.error || last?.result.summary || '',
         issueUrl: '', pr: 0, prUrl: '', head: head(last), approach: last?.result.approach || undefined,
         steps: run.steps.map(step => ({ stage: step.stage, result: { outcome: step.result.outcome, summary: step.result.summary, blocker: step.result.blocker, commit: head(step), findings: [], receipts: step.result.receipts || [], evidence: [], resolution: null } })),
         decisions: run.decisions || [], ciRepairs: [], timing: run.timing || [], reroutes: run.steps.filter(step => step.result.outcome === 'reroute').length,
-        maintenance: { weekly: run.weekly, error: run.error, artifactsRoot,
+        maintenance: { weekly: run.weekly, error: bounded ?? run.error, artifactsRoot,
             steps: run.steps.map(step => ({ role: step.role, at: step.at, ledger: step.result.ledger, candidates: step.result.candidates.length, checks: step.result.checks?.length || 0 })) } };
 }

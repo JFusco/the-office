@@ -63,11 +63,11 @@ export function queueCTOHandoff(this: Conversations, human: TeamMessage, reply: 
     this.store.emit('cto-handoff-queued', `Avery's direction is queued for Morgan in ${this.store.project.name}.`, 'pm');
 }
 
-export async function pumpCTO(this: Conversations) {
+export async function pumpCTO(this: Conversations, id?: string) {
     const agents = this.engine.ctoAgents;
     if (this.runningCTO || agents.active.size || this.store.state.paused)
         return;
-    const message = this.store.state.messages.find(m => ['human', 'pm'].includes(m.from) && m.to === 'cto' && m.status === 'queued');
+    const message = this.store.state.messages.find(m => (!id || m.id === id) && ['human', 'pm'].includes(m.from) && m.to === 'cto' && m.status === 'queued');
     if (!message || !this.store.claim(this.ctoOwner, Date.now(), 'cto-chat'))
         return;
     this.runningCTO = true;
@@ -75,6 +75,7 @@ export async function pumpCTO(this: Conversations) {
     message.status = 'working';
     this.store.emit('message-started', 'Avery is reading your message.', 'cto', message.ticket);
     try {
+        if (this.finishScopedVendorAlias(message)) return;
         if (message.from === 'pm' && !acceptedGoalReport(this.store, message.goalReport)) {
             message.status = 'answered';
             this.store.emit('cto-report-skipped', 'Routine delivery report retained in history; no mapped goal update was supplied.', 'pm', message.ticket);

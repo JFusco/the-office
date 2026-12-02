@@ -94,6 +94,10 @@ export function planSync(current: readonly Incident[], observed: ReadonlyMap<str
         const next = `r${incident.revision + 1}`;
         const record = (kind: IncidentEvent['kind'], body: Record<string, unknown>, subject = '') => { events.push({ id: eventId(id, kind, subject, next), incident: id, at, kind, body }); changed = true; };
         if (!before) record('incident-observed', { fingerprint: print, cause: incident.cause });
+        else if (seen?.boundedCause && incident.cause.text !== seen.cause.text) {
+            incident.cause = seen.cause;
+            changed = true;
+        }
 
         const known = new Map(incident.subjects.map(subject => [subjectKey(subject), subject]));
         for (const [key, { subject, sources, evidence, contributions }] of seen?.subjects ?? []) {

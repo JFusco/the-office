@@ -4,7 +4,7 @@ import type { Contributions } from './subject-contributions';
 
 /** One subject as the readable sources reported it, with what each of them said of it (`contributions`, owner included). */
 export interface ObservedSubject { subject: IncidentSubject; sources: IncidentSource[]; evidence: string; expected: ExpectedWait | null; contributions: Contributions }
-export interface ObservedIncident { fingerprint: string; cause: IncidentCause; subjects: Map<string, ObservedSubject> }
+export interface ObservedIncident { fingerprint: string; cause: IncidentCause; boundedCause?: true; subjects: Map<string, ObservedSubject> }
 
 /**
  * Turns what the sources reported into one entry per cause. A stop two sources both saw is one
@@ -45,9 +45,10 @@ export function groupCandidates(candidates: readonly IncidentCandidate[], attrib
     }
     const incidents = new Map<string, ObservedIncident>();
     for (const [key, { candidate, subject, sources, evidence, expected, contributions }] of subjects) {
-        const print = fingerprint(candidate.cause, candidate.subject);
+        const print = candidate.originalFingerprint ?? fingerprint(candidate.cause, candidate.subject);
         let incident = incidents.get(print);
         if (!incident) incidents.set(print, incident = { fingerprint: print, cause: candidate.cause, subjects: new Map() });
+        if (candidate.originalFingerprint) { incident.cause = candidate.cause; incident.boundedCause = true; }
         incident.subjects.set(key, { subject, sources, evidence, expected, contributions });
     }
     return incidents;

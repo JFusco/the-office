@@ -1,11 +1,12 @@
 import {scanClaudeToolRecords} from './claude-tool-inventory';
-import {existsSync,readFileSync,readdirSync,lstatSync} from 'node:fs';
+import {existsSync,readFileSync,lstatSync} from 'node:fs';
 import {resolve,relative,isAbsolute,sep} from 'node:path';
 import {homedir} from 'node:os';
 import {isDeepStrictEqual} from 'node:util';
 import {artifact,rootArtifact,ownedPath} from '../store/readback-evidence';
 import {sanitizeObject} from '../office/security';
 import {readBoundedBytesNoFollowSync} from '../store/owned-artifact';
+import {findOfflineCodexSession} from './offline-codex-session';
 import type {Store} from '../store/store';
 import type {WorkTime} from '../../src/shared';
 import type {continuationWorkerProof} from '../delivery/recovery/implementation/continuation-evidence';
@@ -59,9 +60,7 @@ export function offlineNativeEvidence(store:Pick<Store,'dataRoot'>,work:WorkTime
  let root:string,path:string;
  if(work.provider==='claude'){root=roots.claude;path=resolve(root,cwd.replace(/[^a-zA-Z0-9-]/g,'-'),`${work.sessionId}.jsonl`);}
  else if(work.provider==='codex'){
-  root=roots.codex;const matches:string[]=[];
-  for(const delta of [-1,0,1]){const dir=resolve(root,new Date(Date.parse(work.startedAt)+delta*86400000).toISOString().slice(0,10).replaceAll('-','/'));if(!existsSync(dir))continue;const names=readdirSync(dir);if(names.length>10000)throw new Error('Native offline directory exceeds bound');matches.push(...names.filter(n=>n.endsWith(`-${work.sessionId}.jsonl`)).map(n=>resolve(dir,n)));}
-  if(matches.length!==1)throw new Error('One original offline native session required');path=matches[0];
+  root=roots.codex;path=findOfflineCodexSession(root,work);
  }else throw new Error('Unknown offline provider');
  const ownership=ownedPath({dataRoot:root},path),read=readBoundedBytesNoFollowSync(path,8*1024*1024);
  if(!('bytes' in read)||!isDeepStrictEqual(ownedPath({dataRoot:root},path),ownership))throw new Error('Original offline native artifact unavailable or changed');
