@@ -90,6 +90,7 @@ test.each(['paused', 'disabled'])('reopening a %s delivery-only project clears i
     const previous = { id: 'prior', date: '2026-12-02', dueAt: '2026-12-02T22:00:00Z', requestedAt: '2026-12-02T22:00:00Z',
         startedAt: '2026-12-02T22:01:00Z', endedAt: '2026-12-02T22:01:01Z', status: 'blocked' as const, runId: '', detail: 'Original handover evidence is missing.' };
     initial.coordinator.state.checkpoints.push(previous);
+    initial.store.state.intake.schedule = 'Daily · 5:00 PM America/New_York · deeper review due Monday';
     initial.coordinator.state.nextDueAt = due.toISOString();
     initial.store.state.paused = mode === 'paused';
     initial.coordinator.state.enabled = mode !== 'disabled';
@@ -102,9 +103,11 @@ test.each(['paused', 'disabled'])('reopening a %s delivery-only project clears i
     const { store, coordinator } = f.reopen(initial.store);
     expect(store.state.intake.schedule).toBe('No daily checkpoint scheduled');
     expect(coordinator.state.nextDueAt).toBe('');
-    store.state.paused = false;
-    coordinator.activate(activated);
+    expect((coordinator.state.requests ?? []).filter(request => request.action === 'poll')).toEqual([]);
+    if (mode === 'paused') store.state.paused = false;
+    else coordinator.activate(activated);
     await tickAcrossDates(coordinator);
+    expect(coordinator.state.requests).toContainEqual(expect.objectContaining({ action: 'poll', status: 'queued' }));
     store.state.outbox = currentOutbox(store);
     store.save();
 
