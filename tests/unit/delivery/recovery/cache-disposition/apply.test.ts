@@ -86,3 +86,21 @@ test('the separately identified successor cache keeps the exact two follow-ups o
     expect(followups(f)).toEqual({pm:['delivery:' + f.job.id],action:['open']});
     expect(execute).not.toHaveBeenCalled(); expect(owner).not.toHaveBeenCalled();
 });
+
+test('a successor cache discovered after settlement restores both follow-ups and preserves the receipt', async () => {
+    const { f, approve, apply, binding, execute, owner } = await fixture();
+    approve();
+    const receipt = await apply();
+    const savedReceipt = structuredClone(f.store.state.workflowCacheDisposition);
+    expect(savedReceipt).toEqual(receipt);
+    expect(followups(f)).toEqual({ pm: [], action: ['resolved'] });
+
+    execute.mockClear();
+    owner.mockClear();
+    binding.cacheRuns = [...binding.cacheRuns, 46347855032];
+
+    expect(followups(f)).toEqual({ pm: ['delivery:' + f.job.id], action: ['open'] });
+    expect(f.store.state.workflowCacheDisposition).toEqual(savedReceipt);
+    expect(execute).not.toHaveBeenCalled();
+    expect(owner).not.toHaveBeenCalled();
+});
