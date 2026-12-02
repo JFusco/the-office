@@ -368,7 +368,7 @@ the claimed check records both commits against the original job, adoption, head 
 verified workflow attempt. The job watches for matching commits. A fresh observation
 under current merge authority admits one full containment check. Restart recovery
 may restore this wait for its exact interrupted read-only claim after verifying the
-original ownership and Effect ledger. A ticket hold that stops a resumed proof stays authoritative.
+original ownership and Effect ledger. A hold on the tracking issue or PR stops a resumed proof.
 After release, the observer checks the specific hold, completed claim and settled
 Effects before the job can resume its wait or run another proof.
 

@@ -110,10 +110,14 @@ test('a settled Effect change invalidates only the unused admission', async () =
     expect(f.job.status).toBe('cancelled');
 });
 
-test.each(['aligned', 'divergent', 'changed ledger', 'different stop'])('a hold during a resumed proof (%s)', async mode => {
+test.each([
+    ['ticket', 'aligned'], ['ticket', 'divergent'], ['ticket', 'changed ledger'], ['ticket', 'different stop'],
+    ['PR', 'aligned'], ['PR', 'divergent'],
+])('a %s hold during a resumed proof (%s)', async (subject, mode) => {
     const f = await wikiInventoryFixture(); await f.mismatch();
     f.pr.base.sha = TIP; await f.observe();
-    const key = f.job.key, previous = HOLDS[key], writes = f.state.mutations.length, count = f.claims().length;
+    const key = subject === 'PR' ? `GH-${f.job.pr}` : f.job.key;
+    const previous = HOLDS[key], writes = f.state.mutations.length, count = f.claims().length;
     f.state.fail = (_p, args) => {
         if (args[1]?.includes('/git/trees/')) HOLDS[key] = 'Fixture hold during inventory proof';
         return false;
@@ -121,6 +125,7 @@ test.each(['aligned', 'divergent', 'changed ledger', 'different stop'])('a hold 
     try {
         await f.pump();
         expect(f.job).toMatchObject({ status: 'blocked', stop: { kind: 'hold' } });
+        expect(f.job.detail).toBe(`Error: ${key} is held: Fixture hold during inventory proof`);
         expect(f.wait()?.admitted).toMatchObject({ claim: f.claims().at(-1), hold: f.job.detail });
         await f.observe(); await f.pump();
         expect(f.job.status).toBe('blocked');

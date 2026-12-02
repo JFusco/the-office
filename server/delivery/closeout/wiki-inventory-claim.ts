@@ -40,10 +40,19 @@ export function wikiInventoryClaim(delivery: GitHubDelivery, job: TicketJob, rec
     if (admitted) store.transaction(() => { admitted.claim = claim!.id; });
     return {
         assertCurrent,
-        recordHold(detail: string) {
-            const reason = holdReason(store.project, job.key);
-            if (admitted && admitted.claim === claim!.id && reason && detail === `Error: ${job.key} is held: ${reason}`)
-                store.transaction(() => { admitted.hold = detail; });
+        recordHold(error: unknown) {
+            if (!admitted || admitted.claim !== claim!.id || !(error instanceof Error)) return error;
+            for (const key of [job.key, `GH-${job.pr}`]) {
+                const reason = holdReason(store.project, key);
+                if (!reason) continue;
+                const message = `${key} is held: ${reason}`;
+                const prHold = key === `GH-${job.pr}` && error.message === 'Delivery authority unavailable: Explicit human hold';
+                if (!prHold && error.message !== message) continue;
+                const stop = prHold ? new Error(message, { cause: error }) : error;
+                store.transaction(() => { admitted.hold = String(stop); });
+                return stop;
+            }
+            return error;
         },
         releaseForRetry() {
             if (wait && admitted?.claim === claim!.id) store.transaction(() => { delete sameHead.inventoryWait; });

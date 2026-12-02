@@ -85,7 +85,7 @@ agree, the same job can claim one fresh full proof under its current merge autho
 A changed head still goes through ordinary replacement qualification. After a restart,
 a resumed proof interrupted during its reads can return to watching on confirmed
 divergence when its exact claim, original wait and settled Effect ledger still match.
-If a ticket hold stops a resumed proof, the observer waits for its release. It
+If a hold on the tracking issue or PR stops a resumed proof, the observer waits for its release. It
 checks the recorded hold, the completed claim and the original Effect ledger
 before admitting another proof on aligned commits or returning to watching.
 

@@ -423,11 +423,11 @@ export async function continueSupersededWikiPR(delivery: GitHubDelivery, job: Ti
         try { if (!await firstCheck(delivery, job, found.record, found.redo, check)) return true; }
         catch (error) {
             check.assertCurrent();
-            const kind = classifyStop(error, delivery.store.state.paused);
-            if (kind === 'hold') check.recordHold(String(error));
-            else if (!delivery.store.state.paused && (error instanceof RetryableInventoryRefusal || kind === 'transient'))
+            const stop = check.recordHold(error);
+            const kind = classifyStop(stop, delivery.store.state.paused);
+            if (!delivery.store.state.paused && (stop instanceof RetryableInventoryRefusal || kind === 'transient'))
                 check.releaseForRetry();
-            throw error;
+            throw stop;
         }
     }
     await closeSuperseded(delivery, job, root);
