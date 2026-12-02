@@ -1,7 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
 import { workKey, type TicketJob } from '../../../src/shared';
 import { pendingIssueAssignment } from '../../github/pending-issue-assignment';
-import { unsettledEffects } from '../../operations/unsettled-effects';
+import { holdReason } from '../../office/project-holds';
+import { intakeUnderWay } from '../intake/intake-under-way';
 import type { Store } from '../../store/store';
 import { alertIssueHasActiveOwner, captureWriterBinding, coveringDeliveryOwnsAlert, fixedWriterHandoff, trackedFirstWriter, trackingRow } from '../intake/dependabot/writer-observation';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
@@ -23,9 +24,9 @@ function alertReconciliationOwnsDelivery(store: Store, job: TicketJob): boolean 
     if (fixedWriterHandoff(store, job)) return true;
     if (!trackedFirstWriter(store, job)) return false;
     const row = trackingRow(store, job);
-    if (!row || job.branch || coveringDeliveryOwnsAlert(row)) return true;
+    if (!row || job.branch || holdReason(store.project, job.key) || coveringDeliveryOwnsAlert(row)) return true;
     return alertIssueHasActiveOwner(store, job.key) ||
-        pendingIssueAssignment(store, row.issue) || unsettledEffects(store).attempts.has(row.id);
+        pendingIssueAssignment(store, row.issue) || intakeUnderWay(store, store.state.coordination?.jobs ?? []).alert(row);
 }
 
 /** Reads only GitHub; cancelling the duplicate record does not claim Office completion. */

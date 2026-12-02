@@ -160,10 +160,10 @@ open alert enters ordinary delivery. A fixed alert leaves a receipt on the origi
 waits for closeout to verify the landed fix. A dismissed or withdrawn alert, an unavailable read or
 conflicting ownership keeps the job pending. Eligible reads are spaced five minutes apart and honor
 a later GitHub reset. After a verified reopen, the same job may enter ordinary writer admission.
-The original job saves a validated tracking identity at enqueue, or before the pump filters historical
-jobs, so a missing tracking row keeps it waiting across restart. A covering delivery keeps ownership
-while its closeout is pending. Closed-issue retirement yields to a queued or working request or a
-running or stopping worker for the same tracked ticket.
+The original job saves a validated tracking identity at enqueue. Startup recovery and the delivery
+pump capture that identity for historical jobs before selection, so a missing row keeps them waiting. A covering delivery keeps ownership
+while its closeout is pending. Closed-issue retirement rechecks ticket holds, active alert intake, requests and workers
+for the same ticket before reading the issue and before cancelling the job.
 
 When the Jira intake source is the configured project list, the harness reads it itself and no
 model runs for the mailbox check. TWG marks a further page with a cursor and the last page with

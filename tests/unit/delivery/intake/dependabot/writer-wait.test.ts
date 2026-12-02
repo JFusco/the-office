@@ -4,6 +4,7 @@ import { cleanupFakes, REPOSITORY } from '../../support/fake-github';
 import { GitHubDelivery } from '../../../../../server/delivery/pipeline/github-delivery';
 import { Store } from '../../../../../server/store/store';
 import { projectById } from '../../../../../server/office/projects';
+import * as holds from '../../../../../server/office/project-holds';
 import { currentAssignment } from '../../../../../server/workers/assignment-context';
 import { retireInactiveDeliveries } from '../../../../../server/delivery/recovery/retire-unstarted-delivery';
 import { enqueueRequest } from '../../../../../server/scheduling/requests';
@@ -359,5 +360,62 @@ test.each([
     expect(o.store.state.workLog).toMatchObject([{ id: 'fixture-worker', requestId: 'separate-request', ticket, status }]);
     expect(o.job).toMatchObject({ id: jobId, status: disposition,
         steps: disposition === 'queued' ? [] : [{ stage: 'source-lifecycle-readback' }] });
+    expect(o.f.state.mutations).toEqual([]);
+});
+
+test('startup binds a historical tracked job before a scheduler tick can skip its retained branch', async () => {
+    const o = alertWriterFixture();
+    o.store.transaction(() => {
+        delete o.job.dependabotWriterBinding;
+        o.job.branch = 'codex/retained';
+    });
+    const r = o.reopen();
+    const step = vi.spyOn(GitHubDelivery.prototype, 'step');
+    await r.tick();
+    expect(r.worker).not.toHaveBeenCalled();
+    r.store.transaction(() => { r.store.state.coordination!.alertIssues!.splice(0, 1); });
+    const restarted = o.reopen();
+    await restarted.tick();
+    expect(restarted.job).toMatchObject({ id: o.job.id, status: 'queued', branch: 'codex/retained', steps: [],
+        dependabotWriterBinding: { jobId: o.job.id, issue: 5, alert: 57, trackingId: o.record.id } });
+    expect(step).not.toHaveBeenCalled();
+    expect(restarted.worker).not.toHaveBeenCalled();
+    expect(o.controls.reads).toBe(0);
+    expect(o.f.state.mutations).toEqual([]);
+});
+
+test.each(['before', 'during'] as const)('a ticket hold applied %s the closed issue read preserves the tracked original', async when => {
+    const o = alertWriterFixture();
+    o.f.state.issue.state = 'closed';
+    o.f.state.issues[6] = { ...o.f.state.issue, number: 6, html_url: 'https://github.com/' + REPOSITORY + '/issues/6' };
+    o.delivery.enqueue('GH-6', 0);
+    let held = when === 'before';
+    vi.spyOn(holds, 'holdReason').mockImplementation((_project, key) => held && key === 'GH-5' ? 'Fixture hold' : undefined);
+    const read = o.delivery.api.bind(o.delivery);
+    const api = vi.spyOn(o.delivery, 'api').mockImplementation(async path => {
+        const result = await read(path);
+        if (path === 'issues/5') held = true;
+        return result;
+    });
+    await retireInactiveDeliveries(o.delivery);
+    expect(api.mock.calls.flat()).toEqual(when === 'before' ? ['issues/6'] : ['issues/5','issues/6']);
+    expect(o.job).toMatchObject({ status: 'queued', steps: [] });
+    expect(o.delivery.jobs.find(job => job.key === 'GH-6')?.status).toBe('cancelled');
+    expect(o.f.state.mutations).toEqual([]);
+});
+
+test.each(['tracking','tracked'] as const)('retirement respects %s intake on the exact issue without a pending Effect', async status => {
+    const o = alertWriterFixture();
+    o.store.state.coordination!.alertIssues![0].status = status;
+    o.f.state.issue.state = 'closed';
+    const api = vi.spyOn(o.delivery, 'api');
+    await retireInactiveDeliveries(o.delivery);
+    if (status === 'tracking') {
+        expect(api).not.toHaveBeenCalled();
+        expect(o.job).toMatchObject({ status: 'queued', steps: [] });
+    } else {
+        expect(api.mock.calls).toEqual([['issues/5']]);
+        expect(o.job).toMatchObject({ status: 'cancelled', steps: [{ stage: 'source-lifecycle-readback' }] });
+    }
     expect(o.f.state.mutations).toEqual([]);
 });
