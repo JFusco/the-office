@@ -12,6 +12,8 @@ export interface HarnessEffect<R> {
     payload: Record<string, unknown>;
     /** Runs before admission and again at the end of preflight, with no arguments unless marked by `effectIdGuard`. */
     guard: () => void | Promise<void>;
+    /** Synchronous local authority at intent creation and dispatch claim. */
+    assertCurrent?: () => void;
     /** A refusal observed synchronously as Effects claims the prepared intent leaves it unsent. */
     claim?: () => string | undefined;
     /** Performs the single write and returns its receipt or, by default, the canonical read-back. */
@@ -55,7 +57,7 @@ const runGuard = (guard: () => void | Promise<void>, id: string) =>
     NEEDS_EFFECT_ID in guard ? (guard as (activeEffectId?: string) => void | Promise<void>)(id) : guard();
 
 /** A rejected preflight never dispatched, and an attempt read back as never landed is settled: a later attempt may use a fresh intent id. */
-export function activeEffectId(store: Store, base: string): string {
+export function activeEffectId(store: Pick<Store, 'getEffect'>, base: string): string {
     for (let attempt = 0; ; attempt++) {
         const id = attempt ? `${base}:retry-${attempt}` : base;
         const intent = store.getEffect(id);
@@ -91,8 +93,12 @@ export async function harnessEffect<R>(store: Store, job: Pick<TicketJob, 'id'>,
         id, work: { projectId: store.project.id, kind: 'delivery', id: job.id }, attemptId: job.id,
         operation: effect.operation, target: effect.target, authorization: 'office-harness',
         payload: effect.payload, expectedState: { key: effect.key },
+        admit: effect.assertCurrent,
         preflight: async () => { await runGuard(effect.guard, id); },
-        claim: effect.claim,
+        claim: () => {
+            effect.assertCurrent?.();
+            return effect.claim?.();
+        },
         dispatch: () => effect.dispatch(id),
         verify: async receipt => {
             const verified = effect.verify ? await effect.verify(receipt) : receipt !== null && receipt !== undefined;

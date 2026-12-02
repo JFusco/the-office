@@ -1,3 +1,4 @@
+import { protectedAlertOriginal } from '../closeout/covered-alert/protect-original';
 import { restoreBlockedDecision } from '../recovery/board-block-disposition';
 import { assertBoardAdmissionBinding, assertBoardContinuation, blockedBoardEpisodeId, completedBoardContinuation } from '../recovery/board-block-history';
 import { stopReason } from '../pipeline/stop-reason';
@@ -17,10 +18,11 @@ import type { HarnessRequest, TicketJob } from '../../../src/shared';
 export async function reconcileStoppedCard(delivery: GitHubDelivery, job: TicketJob, request: HarnessRequest, ownership?: BoardPreflightOwnership, currentOwner?: () => Awaited<ReturnType<BoardPreflightOwnership>>) {
     const { store, execute } = delivery, card = job.stoppedCard;
     if (!card || card.phase === 'released') return;
+    if (protectedAlertOriginal(store, job)) return;
     const head = job.head;
     const guard = () => {
         assertMayMutate(store, delivery.jobs, job, head);
-        if (store.state.draining || job.parked || job.stoppedCard !== card || store.project.repository !== card.repository || job.pr && holdReason(store.project, `GH-${job.pr}`))
+        if (protectedAlertOriginal(store,job) || store.state.draining || job.parked || job.stoppedCard !== card || store.project.repository !== card.repository || job.pr && holdReason(store.project, `GH-${job.pr}`))
             throw new Error('Stopped delivery card ownership changed');
         const claim = currentAssignment()?.claim;
         const subject = claim && resolveDeliveryWork(store, claim.work);
@@ -103,7 +105,7 @@ export async function runStoppedCardRequest(delivery: GitHubDelivery, request: H
     catch (error) {
         const claim = currentAssignment()?.claim;
         const subject = claim && resolveDeliveryWork(store, claim.work);
-        if (!episode || job.status !== 'queued' || !card || card.phase !== 'commented' || job.stoppedCard !== card ||
+        if (protectedAlertOriginal(store, job) || !episode || job.status !== 'queued' || !card || card.phase !== 'commented' || job.stoppedCard !== card ||
             job.baseBoardPreflight !== proof || proof?.blockedContinuation !== saved || saved?.writerClaim || admitted?.boardBlockWriterClaim ||
             episode !== (completedBoardContinuation(store, job)?.boardPreflightId ?? blockedBoardEpisodeId(job)) || job.head !== (proof?.head ?? admitted?.head) ||
             subject?.kind !== 'job' || subject.job !== job || subject.request !== request || request.status !== 'working' ||
