@@ -2,6 +2,7 @@ import { enqueueCaseReadback } from '../../delivery/recovery/qa-case/selection';
 import { GitHubDelivery } from '../../delivery/pipeline/github-delivery';
 import { inspectDashboard } from '../../delivery/recovery/dashboard/observation';
 import { enqueueDashboardRetirement } from '../../delivery/recovery/dashboard/retire';
+import { auditStoppedWorkflow } from '../../delivery/recovery/workflow-audit/audit';
 import { inspectRetainedCandidate } from '../../delivery/recovery/retained-candidate/assess';
 import { integratePublishedTarget } from '../../delivery/recovery/published-target/admit';
 import { continuePublishedDraft } from '../../delivery/recovery/unsent-draft/continue-published';
@@ -51,10 +52,14 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
         const body = await req.text();
         if (body.length > 4096)
             return json({ error: 'Command is too large' }, 413);
-        const { action, key, scheduled, authorization, pickup, assignee, notifications, time, merges, replacementProject, replacementId, messageId, checkpointId, head, timeClassification, timeScope, discovery, closeoutSupervisionProof, qaCaseSelection, lessonId, knowledge, channel, slackSupersession, lessonPromotion, prMetadataRecovery, dashboardRetirement, historyRetirement, implementationContinuation, qaPlanRetry, qaHandoff, appTrial, unsentDraft, staleDraft, publishedDraft, publishedTarget, retainedCandidate } = JSON.parse(body);
+        const { action, key, scheduled, authorization, pickup, assignee, notifications, time, merges, replacementProject, replacementId, messageId, checkpointId, head, timeClassification, timeScope, discovery, closeoutSupervisionProof, qaCaseSelection, lessonId, knowledge, channel, slackSupersession, lessonPromotion, prMetadataRecovery, dashboardRetirement, historyRetirement, implementationContinuation, qaPlanRetry, qaHandoff, appTrial, unsentDraft, staleDraft, publishedDraft, publishedTarget, retainedCandidate, workflowAudit } = JSON.parse(body);
         if (key && (typeof key !== 'string' || !validTicket(store.project, key)))
             return json({ error: 'Issue key does not belong to this project' }, 400);
         switch (action) {
+            case 'audit-stopped-workflow':
+                if (url.searchParams.get('project') !== store.project.id || !coordinator)
+                    throw new Error('An exact GitHub project is required for stopped workflow audit');
+                return json(await auditStoppedWorkflow(new GitHubDelivery(store, engine, coordinator.execute), key, workflowAudit), 200);
             case 'inspect-retained-candidate':
                 if (!coordinator) throw new Error('Project coordinator unavailable');
                 return json(await inspectRetainedCandidate(new GitHubDelivery(store, engine, coordinator.execute), key, retainedCandidate), 200);

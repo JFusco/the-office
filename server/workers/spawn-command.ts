@@ -33,6 +33,8 @@ export type CommandOptions = {
     interruptFirst?: boolean;
     interruptGraceMs?: number;
     readOnly?: boolean;
+    /** Retain quota accounting and holds without issuing a follow-up rate-limit probe. */
+    probeGitHubQuota?: boolean;
     input?: string;
     /** Exclusive file for binary stdout from a read-only command. */
     stdoutPath?: string;

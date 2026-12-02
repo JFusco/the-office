@@ -284,6 +284,7 @@ export interface TicketJob {
     ciFollowupKey?: string;
     ciRecoveryAttemptAt?: string;
     ciRecoveryAssignee?: string;
+    workflowRecoveryAudits?: import('./contracts/workflow-recovery-audit').WorkflowRecoveryAudit[];
     ciRecoveryNoWriteProof?: { attemptAt: string; originalWorkerId: string; readerWorkerId: string; evidencePath: string; sha256: string };
     mergeScannerRetry?: { runId: number; attempt: number; head: string; evidencePath: string };
     repairReason?: 'conflicts' | 'ci' | 'source';

@@ -5,6 +5,7 @@ import {homedir} from 'node:os';
 import {isDeepStrictEqual} from 'node:util';
 import {artifact,rootArtifact,ownedPath} from '../store/readback-evidence';
 import {sanitizeObject} from '../office/security';
+import {readBoundedBytesNoFollowSync} from '../store/owned-artifact';
 import type {Store} from '../store/store';
 import type {WorkTime} from '../../src/shared';
 import type {continuationWorkerProof} from '../delivery/recovery/implementation/continuation-evidence';
@@ -53,7 +54,7 @@ export function executionProof(store:Store,work:WorkTime,cwd:string){
  try{return {kind:'legacy-native' as const,native:claudeExecution(store,work,cwd,resolve(homedir(),'.claude','projects',cwd.replace(/[^a-zA-Z0-9-]/g,'-'),`${work.sessionId}.jsonl`))};}catch{return undefined;}
 }
 /** Retained offline tool inventory for a terminated failed reader; it never asserts no effects. */
-export function offlineNativeEvidence(store:Store,work:WorkTime,cwd:string,roots={claude:resolve(homedir(),'.claude','projects'),codex:resolve(homedir(),'.codex','sessions')}){
+export function offlineNativeEvidence(store:Store,work:WorkTime,cwd:string,roots={claude:resolve(homedir(),'.claude','projects'),codex:resolve(homedir(),'.codex','sessions')},includeOutputs=false){
  if(!work.sessionId||!work.endedAt||!Number.isFinite(Date.parse(work.startedAt)))throw new Error('Original offline native identity missing');
  let root:string,path:string;
  if(work.provider==='claude'){root=roots.claude;path=resolve(root,cwd.replace(/[^a-zA-Z0-9-]/g,'-'),`${work.sessionId}.jsonl`);}
@@ -62,7 +63,9 @@ export function offlineNativeEvidence(store:Store,work:WorkTime,cwd:string,roots
   for(const delta of [-1,0,1]){const dir=resolve(root,new Date(Date.parse(work.startedAt)+delta*86400000).toISOString().slice(0,10).replaceAll('-','/'));if(!existsSync(dir))continue;const names=readdirSync(dir);if(names.length>10000)throw new Error('Native offline directory exceeds bound');matches.push(...names.filter(n=>n.endsWith(`-${work.sessionId}.jsonl`)).map(n=>resolve(dir,n)));}
   if(matches.length!==1)throw new Error('One original offline native session required');path=matches[0];
  }else throw new Error('Unknown offline provider');
- const file=rootArtifact(root,path),records=readFileSync(path,'utf8').trim().split('\n').map(line=>JSON.parse(line)),calls=new Map<string,{id:string;name:string;input:unknown}>(),outputs=new Map<string,unknown>();
+ const ownership=ownedPath({dataRoot:root},path),read=readBoundedBytesNoFollowSync(path,8*1024*1024);
+ if(!('bytes' in read)||!isDeepStrictEqual(ownedPath({dataRoot:root},path),ownership))throw new Error('Original offline native artifact unavailable or changed');
+ const file={path,sha256:read.sha256,ownership},records=read.bytes.toString('utf8').trim().split('\n').map(line=>JSON.parse(line)),calls=new Map<string,{id:string;name:string;input:unknown}>(),outputs=new Map<string,unknown>();
  const add=(call:{id:string;name:string;input:unknown})=>{if(!call.id||!call.name||calls.has(call.id)&&!isDeepStrictEqual(calls.get(call.id),call))throw new Error('Conflicting original offline tool identity');calls.set(call.id,call);};
  const output=(id:string,value:unknown)=>{if(!id||outputs.has(id)&&!isDeepStrictEqual(outputs.get(id),value))throw new Error('Conflicting original offline output');outputs.set(id,value);};
  if(work.provider==='codex'){
@@ -73,5 +76,5 @@ export function offlineNativeEvidence(store:Store,work:WorkTime,cwd:string,roots
   for(const p of r.message?.content||[]){if(p.type==='tool_use')add({id:p.id,name:p.name,input:p.input});if(p.type==='tool_result')output(p.tool_use_id,p);}
  }
  if(!calls.size||calls.size>512||calls.size!==outputs.size||[...calls.keys()].some(id=>!outputs.has(id))||[...outputs.keys()].some(id=>!calls.has(id)))throw new Error('Complete paired offline native execution is required; unknown/incomplete transport remains stopped');
- return {root,file,recordCount:records.length,calls:[...calls.values()]};
+ return {root,file,recordCount:records.length,calls:[...calls.values()],...(includeOutputs?{outputs}:{})};
 }
