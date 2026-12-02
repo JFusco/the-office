@@ -6,7 +6,9 @@ import { assertRefreshEvidence } from '../recovery/stale-draft/evidence';
 import { assertBoundDraft, assertRecoveredDraftAuthority } from '../recovery/unsent-draft/resume';
 import { assertIssueOwner } from '../stopped-card/issue-owner';
 import { assertDraftLane } from '../recovery/unsent-draft/facts';
+import { readFinalMove } from '../recovery/unsent-draft/read-final-move';
 import { recoveredReviewLane } from '../recovery/unsent-draft/review-lane';
+import { deliveryHumanHeld } from '../harness/delivery-authority';
 import { moveLane } from '../board/move-lane';
 import { harnessStageResult, receipt } from '../harness/stage-result';
 import { assertDeliveryMayMutate } from '../harness/guards';
@@ -17,25 +19,36 @@ import { activeRetry } from '../attempts/retry-binding';
 import { boardRecoveryDraft } from './board-recovery-draft';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
 import type { StageResult, TicketJob } from '../../../src/shared';
+import type { Store } from '../../store/store';
+import type { StatusTarget } from '../board/status-write-receipt';
 
 export const freshReviewMoveId = (job: TicketJob) =>
     'harness:' + job.id + ':draft:' + job.head + ':in-review:lane:' + job.freshTarget!.card.route!.item;
 
+function assertFreshReviewReadAllowed(store: Store, job: TicketJob, id: string) {
+    if (deliveryHumanHeld(store, job)) throw new EffectUncertainError(id, 'Explicit human hold defers final board read-back');
+    if (store.state.paused || store.state.draining) throw new EffectUncertainError(id, 'Final board read-back waits while paused or draining');
+}
+
 /** A sent lane change can be settled from its original receipt even after authority to advance is lost. */
 export async function reconcileFreshReviewMove(delivery: GitHubDelivery, job: TicketJob) {
     const { store, execute } = delivery, episode = job.freshTarget!;
-    const id = freshReviewMoveId(job), effect = store.getEffect(id);
+    const id = freshReviewMoveId(job), effect = store.getEffect<Partial<StatusTarget>>(id), route = episode.card.route!;
     if (!effect?.dispatchedAt || !['dispatching', 'uncertain'].includes(effect.status)) return;
+    const option = effect.payload?.option;
     if (job.head !== episode.integrated || episode.input.job !== job.id || episode.input.pr !== job.pr ||
         episode.project !== store.project.id || episode.repository !== store.project.repository ||
-        episode.card.route?.item !== job.stoppedCard?.route?.item || episode.returned !==
+        route.item !== job.stoppedCard?.route?.item || typeof option !== 'string' || !option || episode.returned !==
         'harness:' + job.id + ':stopped-card:' + episode.card.id + ':return')
         throw new Error('The registered final review move changed identity');
     const read: typeof execute = async (...args) => {
+        assertFreshReviewReadAllowed(store, job, id);
         try { return await execute(...args); }
         catch (error) { throw new EffectUncertainError(id, String(error)); }
     };
-    await recoveredReviewLane(store, job, read, () => checkFreshTarget(delivery, job, id), false, false);
+    await readFinalMove(store, job, `draft:${job.head}:in-review`,
+        { project: route.project, item: route.item, field: route.field, option }, read,
+        async () => { assertFreshReviewReadAllowed(store, job, id); });
 }
 
 /** The start-of-draft provenance read: the operator's viewer, or a repository read an installation token can answer. */
@@ -75,6 +88,7 @@ export async function harnessDraft(delivery: GitHubDelivery, job: TicketJob, roo
         if (item!==fresh.card.route!.item) throw new Error('The original issue card changed');
         await verifyFresh(ownId);
         await assertDraftLane(store,job,execute,true,ownId);
+        checkFreshTarget(delivery, job, ownId);
     } : recovery && !recovery.completedAt ? async (item: string, ownId: string) => {
         if (job.staleDraftRefresh && item !== recovery.card.route!.item) throw new Error('The approved issue card changed');
         await checkPublishedRefs(store, job, execute);
@@ -94,7 +108,16 @@ export async function harnessDraft(delivery: GitHubDelivery, job: TicketJob, roo
             await recoveredReviewLane(store, job, execute, settleGuard, true);
             settleGuard();
         } };
-    const lane = await moveLane(store, execute, job, 'In review', guard, fresh || job.staleDraftRefresh && beforeCardWrite ? 0 : publication.pr,
+    // Let the mutation reply reach Effects before applying the hold to its independent Status read.
+    const moveExecute: typeof execute = finalId ? async (program, args, options) => {
+        const effect = options?.readOnly && store.getEffect(finalId);
+        if (!effect || effect.status !== 'dispatching' || !effect.receipt) return execute(program, args, options);
+        assertFreshReviewReadAllowed(store, job, finalId);
+        const result = await execute(program, args, options);
+        assertFreshReviewReadAllowed(store, job, finalId);
+        return result;
+    } : execute;
+    const lane = await moveLane(store, moveExecute, job, 'In review', guard, fresh || job.staleDraftRefresh && beforeCardWrite ? 0 : publication.pr,
         { id: admittedLane?.id ?? `draft:${head}:in-review`, boundIssue, beforeCardWrite });
     const boardUrl = store.project.githubProject?.url || '';
     const result = harnessStageResult(job, root, {

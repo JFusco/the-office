@@ -30,6 +30,10 @@ export interface DeliveryAuthorityInput {
     context?: { project: string; key: string; complete: boolean; fresh: boolean; ownership?: { status: string }; [key: string]: unknown };
 }
 
+export function deliveryHumanHeld(store: Store, job: TicketJob): boolean {
+    return !!(holdReason(store.project, job.key) || job.pr && holdReason(store.project, `GH-${job.pr}`));
+}
+
 /** The original attempts still requiring read-back, with accepted and salvaged history excluded. */
 export function incompleteDeliveryWriters(store: Store, job: TicketJob, own?: WorkTime[]) {
     return (store.state.workLog || []).filter(w => w.requestId === job.id && ['github-implement', 'github-update-base', 'github-scope-repair'].includes(w.stage) &&
@@ -48,7 +52,7 @@ export function assessDeliveryEligibility(store: Store, job: TicketJob, input: D
     if (dashboard) blockers.push(dashboard);
     if (store.state.paused) blockers.push('Project is paused');
     if (store.state.draining) blockers.push('Office is draining');
-    if (holdReason(store.project, job.key) || job.pr && holdReason(store.project, `GH-${job.pr}`)) blockers.push('Explicit human hold');
+    if (deliveryHumanHeld(store, job)) blockers.push('Explicit human hold');
     if (input.context && (input.context.project !== store.project.id || input.context.key !== job.key)) blockers.push('Context subject does not match delivery');
     for (const claim of store.activeClaims()) {
         const subject = resolveDeliveryWork(store, claim.work);

@@ -7,6 +7,8 @@ import { GitHubDelivery } from '../../../../../server/delivery/pipeline/github-d
 import { original } from '../../../../../server/delivery/recovery/attributed-writer/original';
 import { admitFreshTarget } from '../../../../../server/delivery/recovery/fresh-target/admit';
 import * as release from '../../../../../server/office/release-identity';
+import * as publication from '../../../../../server/delivery/publication/read-command';
+import { withAmendmentOwnership } from '../../../../../server/delivery/recovery/implementation/delivery-ownership';
 import { digest,sha } from '../../../../../server/store/readback-evidence';
 import type { Execute } from '../../../../../server/delivery/publication/original-git';
 import { Store } from '../../../../../server/store/store';
@@ -38,7 +40,10 @@ export async function freshFixture(independent=false){
         pr:f.job.pr,stopAt:f.job.stop!.at,stopSha256:digest([f.job.stop,f.job.detail]),published:f.job.head,retained:f.result.commit,
         checkedTarget:original.targetHead,target:refs.current,snapshot:original.targetHead,owner:'JFusco',release:'1'.repeat(40)};
     const serving={status:'verified' as const,commit:input.release,hash:'local-test',manifestDigest:'manifest',operation:'deploy',activatedAt:input.stopAt};
-    vi.spyOn(release,'releaseIdentity').mockReturnValue(serving);
+    const startup = { hash: serving.hash };
+    vi.spyOn(publication, 'publicationRuntimeHash').mockImplementation(() => startup.hash);
+    const releaseCheck = vi.spyOn(release, 'releaseIdentity').mockImplementation(({ loadedHash }) =>
+        loadedHash === serving.hash ? serving : { status: 'unknown', reason: 'Startup hash differs from the release records' });
     f.request.status='completed';
     const config=resolve(f.root,'gh-test'); mkdirSync(config);writeFileSync(resolve(config,'config.yml'),'version: 1\n');vi.stubEnv('GH_CONFIG_DIR',config);
     const reader=reads({project:f.store.project,job:f.job,legacy:false} as Fixture);
@@ -47,7 +52,7 @@ export async function freshFixture(independent=false){
     const commands=['pnpm run verify:ci','pnpm test'];
     f.store.project.checks=[{name:'tests',command:['pnpm','test']}];
     const live={head:input.retained,source:input.published,target:input.target,card:'block',revision:input.stopAt,owner:'JFusco',prNode:'pr61',
-        checks:commands,model:0,push:0,moves:0,omitLast:false,readback:true,prReadsBehind:0,reviewHead:integrated,
+        checks:commands,model:0,push:0,moves:0,omitLast:false,readback:true,prReadsBehind:0,prHead:undefined as string | undefined,reviewHead:integrated,
         checkPoll: undefined as 'passed' | 'text' | 'omitted chars' | 'different session' | 'nonzero' | 'still running' | 'input' | undefined,
         mutationId: (id: string) => id,
         finished:()=>{},before:(()=>{}) as (...args: Parameters<Execute>)=>void};
@@ -83,7 +88,7 @@ export async function freshFixture(independent=false){
             if(args[1]==='user')return JSON.stringify({login:'JFusco'});
             if(args[1]?.endsWith('/issues/23')) return JSON.stringify({number:23,node_id:'issue23',html_url:url+'/issues/23',state:'open',assignees:[{login:live.owner,type:'User'}]});
             if(args[1]?.endsWith('/pulls/61')) return JSON.stringify({number:61,node_id:live.prNode,html_url:job.prUrl,state:'open',draft:false,
-                head:{sha:live.prReadsBehind>0 && live.prReadsBehind-- ? input.published : live.source,ref:job.branch,repo:{full_name:repo}},base:{sha:input.snapshot,ref:f.store.project.target,repo:{full_name:repo}}});
+                head:{sha:live.prReadsBehind>0 && live.prReadsBehind-- ? input.published : live.prHead ?? live.source,ref:job.branch,repo:{full_name:repo}},base:{sha:input.snapshot,ref:f.store.project.target,repo:{full_name:repo}}});
             if(args[1]?.includes('/compare/'))return JSON.stringify({base:input.snapshot,common:input.snapshot,status:'ahead'});
             if(args[0]==='pr')return JSON.stringify({closingIssuesReferences:[{url:url+'/issues/23'}]});
             if(args[1]==='graphql'){
@@ -171,7 +176,10 @@ export async function freshFixture(independent=false){
         delivery = new GitHubDelivery(store, engine, execute, bridge);
         attach();
     };
-    const run=()=>claimedDelivery(store,current,()=>delivery.step(current),false);
+    const run=()=>withAmendmentOwnership(async () => {
+        await f.bridge.refresh();
+        return f.bridge.forProject();
+    }, () => claimedDelivery(store,current,()=>delivery.step(current),false));
     const admit=(identity:()=>release.ReleaseIdentity=()=>serving)=>admitFreshTarget(store,current.key,input,execute,identity,bridge);
-    return {f,live,input,integrated,execute,serving,admit,run,reopen,get store(){return store;},get job(){return current;},get delivery(){return delivery;},get engine(){return engine;}};
+    return {f,live,input,integrated,execute,serving,startup,releaseCheck,admit,run,reopen,get store(){return store;},get job(){return current;},get delivery(){return delivery;},get engine(){return engine;}};
 }

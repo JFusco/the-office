@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import type { GitHubDelivery } from '../../pipeline/github-delivery';
 import type { TicketJob } from '../../../../src/shared';
 import { currentAssignment } from '../../../workers/assignment-context';
-import { requireDeliveryAuthority } from '../../harness/delivery-authority';
+import { deliveryHumanHeld, requireDeliveryAuthority } from '../../harness/delivery-authority';
 import { retiredStageClaim } from '../published-target/retired-claim';
 import { candidatePushes } from '../unsent-draft/admission';
 import { publishCandidate } from '../../publication/publish-pr';
@@ -101,8 +101,10 @@ export async function runFreshTargetStage(delivery: GitHubDelivery, job: TicketJ
                 return effect?.dispatchedAt && ['uncertain', 'dispatching'].includes(effect.status);
             };
             const readingPush = phase === 'publish' && saved.push && (pending(saved.push.id) || error instanceof FreshTargetPRPending);
-            const readingLane = phase === 'finish-draft' && error instanceof EffectUncertainError &&
-                error.intentId === freshReviewMoveId(owner) && pending(error.intentId);
+            const finalId = phase === 'finish-draft' ? freshReviewMoveId(owner) : undefined;
+            const readingLane = finalId && pending(finalId) &&
+                (deliveryHumanHeld(store, owner) || store.state.paused || store.state.draining ||
+                    error instanceof EffectUncertainError && error.intentId === finalId);
             if (!readingPush && !readingLane) {
                 saved.phase = 'held';
                 if (!saved.verifiedPush) {

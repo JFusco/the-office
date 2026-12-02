@@ -12,12 +12,13 @@ import { requireDeliveryAuthority } from '../../harness/delivery-authority';
 import { hasStatusWriteReceipt } from '../../board/status-write-receipt';
 import { currentAssignment } from '../../../workers/assignment-context';
 import { originalGit } from '../../publication/original-git';
+import { FreshTargetPRPending, publicationRuntimeHash } from '../../publication/read-command';
 import { remoteRefs } from '../../publication/marker-publication';
 import { verifyRepairCandidate } from '../../repairs/delivery-repairs';
 import { publishedOwnership } from '../published-target/ownership';
 import { assertDraftLane, draftLaneReceipt } from '../unsent-draft/facts';
 import { clearSessions, freshRequirements, localAuthority, originalEvidence, requiredChecks } from './guards';
-import { originalPush } from './push';
+import { originalPush, verifiedFreshPush } from './push';
 import { freshSubject } from './eligibility';
 import { claimedFreshTarget } from './stage';
 
@@ -30,10 +31,10 @@ export function checkFreshTarget(delivery: GitHubDelivery, job: TicketJob, allow
     }
     localAuthority(store, job, allowedEffect);
     clearSessions(store, job, delivery.sessionBridge);
-    const live = releaseIdentity({ root: ROOT, dataRoot: DATA, loadedHash: episode.loadedHash });
-    const history = originalEvidence(store, job, input.worker, input.published);
+    const live = releaseIdentity({ root: ROOT, dataRoot: DATA, loadedHash: publicationRuntimeHash() });
     if (live.status !== 'verified' || live.commit !== input.release || live.hash !== episode.loadedHash)
         throw new Error('The serving release no longer matches the fresh target grant');
+    const history = originalEvidence(store, job, input.worker, input.published);
     if (episode.id !== digest(input) || freshSubject(store, job, input) !== 'accessibility' ||
         episode.project !== store.project.id || episode.repository !== store.project.repository || episode.targetBranch !== store.project.target ||
         episode.branch !== job.branch || episode.worktree !== job.worktree || job.head !== (episode.integrated || input.published))
@@ -95,7 +96,8 @@ export async function verifyFreshTarget(delivery: GitHubDelivery, job: TicketJob
     checkFreshTarget(delivery, job, allowedEffect);
     const { pr, fingerprint } = await publishedOwnership(store, job, execute, input.owner);
     const allowed = publication === 'original' ? [input.published] : publication === 'published' ? [episode.integrated] : [input.published, episode.integrated];
-    if (fingerprint !== episode.ownership || !allowed.includes(pr.head.sha) || ![input.snapshot, input.target].includes(pr.base.sha))
+    const stalePublication = publication === 'published' && episode.phase === 'publish' && pr.head.sha === input.published;
+    if (fingerprint !== episode.ownership || !(allowed.includes(pr.head.sha) || stalePublication) || ![input.snapshot, input.target].includes(pr.base.sha))
         throw new Error('Original PR, target or human ownership changed');
     const head = candidate || episode.integrated || input.retained, git = originalGit(execute, job.worktree);
     await verifyRepairCandidate(store.project, { ...job, head }, execute);
@@ -112,4 +114,8 @@ export async function verifyFreshTarget(delivery: GitHubDelivery, job: TicketJob
     }
     checkFreshTarget(delivery, job, allowedEffect);
     if (!currentAssignment()?.claim) throw new Error('Original scheduled authority is required');
+    if (stalePublication) {
+        verifiedFreshPush(store, job);
+        throw new FreshTargetPRPending(`PR #${job.pr} still reports its original head after the verified push`);
+    }
 }

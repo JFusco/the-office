@@ -1,13 +1,15 @@
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { resolve } from 'node:path';
 import { freshFixture } from './fixture';
 import { admitFreshTarget } from '../../../../../server/delivery/recovery/fresh-target/admit';
 import { cleanupFakes } from '../../support/fake-github';
 import { conflictRefreshesUsed } from '../../../../../server/delivery/repairs/conflict-refresh-budget';
-import { LOCAL_BINDINGS } from '../../../../../server/office/config';
+import { HOLDS, LOCAL_BINDINGS } from '../../../../../server/office/config';
 import { freshTargetRunnable } from '../../../../../server/delivery/recovery/fresh-target/stage';
 import { resumingDraft } from '../../../../../server/delivery/recovery/unsent-draft/resume';
 import { scheduledWork } from '../../../../../server/scheduling/scheduled-work';
+import { Scheduler } from '../../../../../server/scheduling/scheduler';
+import { Coordinator } from '../../../../../server/scheduling/coordination';
 import { scheduleStoppedCards } from '../../../../../server/delivery/stopped-card/schedule';
 import { currentAssignment, withAssignment } from '../../../../../server/workers/assignment-context';
 import { runStoppedCardRequest } from '../../../../../server/delivery/stopped-card/reconcile';
@@ -65,6 +67,25 @@ async function cardRequest(f:Fixture) {
     catch (error) { request.status = 'blocked'; throw error; }
     finally {f.store.finishClaim(claim.id,'completed');f.store.save();}
 }
+
+async function deliveryPoll(f: Fixture, afterClaim?: () => void) {
+    const { store, engine } = f;
+    const coordinator = new Coordinator(store, engine, f.execute);
+    coordinator.sessionBridge = f.delivery.sessionBridge as Coordinator['sessionBridge'];
+    const items = scheduledWork({ store, engine, coordinator, conversations: {} as never }, coordinator.dependencyStores());
+    if (afterClaim) {
+        const item = items.find(item => item.work.kind === 'delivery' && item.work.id === f.job.id)!;
+        const execute = item.execute;
+        item.execute = () => { afterClaim(); return execute(); };
+    }
+    await new Scheduler(engine.capacity, store.clock).pump([{ store, items }]);
+}
+
+const isStatusRevisionRead = (program: string, args: string[], options?: Parameters<Fixture['execute']>[2]) =>
+    program === 'gh' && args[1] === 'graphql' && options?.readOnly && options.input?.includes('updatedAt optionId');
+
+const finalIntents = (f: Fixture, id: string) =>
+    f.store.db.prepare('SELECT id FROM effects WHERE id = ? OR instr(id, ?) = 1').all(id, id + ':retry-');
 
 test('reserves the original job once, retains the commented card and completes its ordered publication and return',async()=>{
     const f=await freshFixture(),history=structuredClone(f.job.steps),old=structuredClone(f.job.repairRelease);
@@ -312,7 +333,7 @@ test.each(['matching receipt', 'wrong mutation', 'changed revision'] as const)(
     },
 );
 
-test.each(['matching revision', 'changed revision', 'matching revision after target drift', 'changed revision after target drift'] as const)(
+test.each(['matching revision', 'changed revision', 'matching revision after target drift', 'changed revision after target drift', 'renamed lane'] as const)(
     'reopens an uncertain final In review Effect with a %s', async proof => {
         const f = await freshFixture();
         await reviewed(f);
@@ -332,14 +353,16 @@ test.each(['matching revision', 'changed revision', 'matching revision after tar
         expect(f.job.freshTarget?.phase, f.job.freshTarget?.failure?.reason).toBe('finish-draft');
         if (proof.startsWith('changed revision')) f.live.revision = '2099-01-01T00:00:00Z';
         if (proof.endsWith('after target drift')) f.live.target = '9'.repeat(40);
+        if (proof === 'renamed lane') f.f.state.lanes.find(option => option.id === 'review')!.name = 'Peer review';
         f.reopen();
         expect(freshTargetRunnable(f.job)).toBe(true);
         await f.run();
         const completed = proof === 'matching revision';
         expect(f.job.freshTarget?.phase, f.job.freshTarget?.failure?.reason).toBe(completed ? 'complete' : 'held');
-        expect(f.store.getEffect(id)?.status).toBe(proof.startsWith('matching revision') ? 'verified' : 'uncertain');
+        expect(f.store.getEffect(id)?.status).toBe(proof.startsWith('changed revision') ? 'uncertain' : 'verified');
         if (proof === 'matching revision after target drift') expect(f.job.freshTarget?.failure?.reason).toMatch(/target moved/i);
-        expect(f.store.db.prepare('SELECT id FROM effects WHERE instr(id, ?) = 1').all(id)).toEqual([{ id }]);
+        if (proof === 'renamed lane') expect(f.job.freshTarget?.failure?.reason).toMatch(/exactly one "In review"/);
+        expect(finalIntents(f, id)).toEqual([{ id }]);
         expect(conflictRefreshesUsed(f.job)).toBe(1);
         expect(await runFreshTargetStage(f.delivery, f.job)).toBe(!completed);
         expect(f.job.steps.filter(step => step.stage === 'draft')).toHaveLength(draftCount + Number(completed));
@@ -347,6 +370,127 @@ test.each(['matching revision', 'changed revision', 'matching revision after tar
         expect(f.live.push).toBe(1);
     },
 );
+
+describe.each(['issue', 'PR'] as const)('explicit %s hold on the final card move', subject => {
+    test.each(['after claim', 'during reconciliation', 'during first verification'] as const)('%s', async timing => {
+        const f = await freshFixture();
+        await reviewed(f);
+        await f.run();
+        await cardRequest(f);
+        const id = freshReviewMoveId(f.job), key = subject === 'issue' ? f.job.key : 'GH-' + f.job.pr;
+        const baseline = () => ({
+            claims: f.store.db.prepare('SELECT id FROM work_claims ORDER BY id').all(),
+            workers: f.store.state.workLog,
+            steps: f.job.steps,
+            disposition: [f.job.status, f.job.stop, f.job.detail],
+            pushes: f.live.push, moves: f.live.moves, revision: f.live.revision,
+        });
+        const hold = () => { HOLDS[key] = 'Fixture human hold'; };
+        const priorHold = HOLDS[key];
+        let receiptAtHold: ReturnType<typeof f.store.getEffect>;
+        let reads = 0;
+        const capture = () => {
+            receiptAtHold = f.store.getEffect(id);
+            hold();
+        };
+        try {
+            f.live.before = (program, args, options) => {
+                if (f.live.moves !== 2 || !isStatusRevisionRead(program, args, options)) return;
+                reads++;
+                if (timing === 'during first verification') capture();
+                else throw new Error('First final revision read unavailable');
+            };
+            await deliveryPoll(f);
+            expect(reads).toBe(1);
+            const pending = f.store.getEffect(id)!;
+            expect(pending).toMatchObject({ id, status: 'uncertain', receipt: { mutation: id, option: 'review', revision: JSON.stringify(['field-value', f.live.revision]) } });
+            expect(pending.dispatchedAt).toBeTruthy();
+            if (timing !== 'during first verification') {
+                f.live.before = (program, args, options) => {
+                    if (!isStatusRevisionRead(program, args, options)) return;
+                    reads++;
+                    capture();
+                };
+                await deliveryPoll(f, timing === 'after claim' ? () => {
+                    expect(currentAssignment()!.claim.work.id).toBe(f.job.id);
+                    capture();
+                } : undefined);
+            }
+            expect(reads).toBe(timing === 'during reconciliation' ? 2 : 1);
+            expect(receiptAtHold!).toMatchObject({ id, dispatchedAt: pending.dispatchedAt, receipt: pending.receipt,
+                status: timing === 'during first verification' ? 'dispatching' : 'uncertain' });
+            expect(f.job.freshTarget?.phase, f.job.freshTarget?.failure?.reason).toBe('finish-draft');
+            expect(f.job.freshTarget?.failure?.reason).toMatch(/explicit human hold/i);
+            const held = structuredClone(baseline());
+            const pendingWhileHeld = f.store.getEffect(id);
+            await deliveryPoll(f);
+            f.reopen();
+            await deliveryPoll(f);
+            expect(reads).toBe(timing === 'during reconciliation' ? 2 : 1);
+            expect(baseline()).toEqual(held);
+            expect(f.job.freshTarget?.phase).toBe('finish-draft');
+            expect(f.store.getEffect(id)).toEqual(pendingWhileHeld);
+            expect(finalIntents(f, id)).toEqual([{ id }]);
+
+            delete HOLDS[key];
+            const firstReads: { id: string; item: string }[] = [];
+            let unavailable = subject === 'issue' && timing === 'after claim';
+            f.live.before = (program, args, options) => {
+                if (!isStatusRevisionRead(program, args, options) || f.store.getEffect(id)?.status !== 'uncertain') return;
+                const { variables } = JSON.parse(options!.input!);
+                firstReads.push({ id: f.store.getEffect(id)!.id, item: variables.item });
+                if (unavailable) throw new Error('Final revision still unavailable');
+            };
+            await deliveryPoll(f);
+            expect(firstReads).toEqual([{ id, item: 'card' }]);
+            if (unavailable) {
+                expect(f.store.getEffect(id)).toEqual(pendingWhileHeld);
+                expect(f.job.freshTarget?.phase).toBe('finish-draft');
+                unavailable = false;
+                await deliveryPoll(f);
+                expect(firstReads).toEqual([{ id, item: 'card' }, { id, item: 'card' }]);
+            }
+            expect(f.store.getEffect(id)).toMatchObject({ id, status: 'verified', dispatchedAt: pending.dispatchedAt, receipt: pending.receipt });
+            expect(f.job.freshTarget?.phase, f.job.freshTarget?.failure?.reason).toBe('complete');
+            expect(f.job.steps.slice(held.steps.length).map(step => step.stage)).toEqual(['draft']);
+            expect(f.store.state.workLog).toEqual(held.workers);
+            expect(f.live.push).toBe(1);
+            expect(f.live.moves).toBe(2);
+            expect(finalIntents(f, id)).toEqual([{ id }]);
+        } finally {
+            if (priorHold === undefined) delete HOLDS[key];
+            else HOLDS[key] = priorHold;
+        }
+    });
+});
+
+test.each(['clear', 'competing'])('checks %s session ownership after the last pre-send Status read', async ownership => {
+    const f = await freshFixture();
+    await reviewed(f);
+    await f.run();
+    await cardRequest(f);
+    const id = freshReviewMoveId(f.job), returnedRevision = f.live.revision, stepCount = f.job.steps.length;
+    let checked = false;
+    f.live.before = (program, args, options) => {
+        if (f.store.getEffect(id)?.status !== 'prepared' || !isStatusRevisionRead(program, args, options)) return;
+        checked = true;
+        f.f.live.owner = ownership;
+    };
+    await f.run();
+    expect(checked).toBe(true);
+    const clear = ownership === 'clear';
+    expect(f.job.freshTarget?.phase, f.job.freshTarget?.failure?.reason).toBe(clear ? 'complete' : 'held');
+    expect(f.store.getEffect(id)?.status).toBe(clear ? 'verified' : 'rejected');
+    expect(!!f.store.getEffect(id)?.dispatchedAt).toBe(clear);
+    expect(f.job.steps).toHaveLength(stepCount + Number(clear));
+    expect(f.live.moves).toBe(clear ? 2 : 1);
+    expect(f.live.card).toBe(clear ? 'review' : 'progress');
+    if (!clear) {
+        expect(f.live.revision).toBe(returnedRevision);
+        expect(f.job.freshTarget?.failure?.reason).toMatch(/clear ownership/);
+    }
+    expect(finalIntents(f, id)).toEqual([{ id }]);
+});
 
 test.each(['writer','lead'])('adopts the completed %s on its retired claim after reopen without a second launch',async role=>{
     const f=await freshFixture();await f.admit();
@@ -389,6 +533,32 @@ test('a release change at the admission transaction records a durable hold with 
     expect(conflictRefreshesUsed(f.job)).toBe(0);expect(f.job.freshTarget).toBeUndefined();
 });
 
+test('the serving startup hash must match both release records and the reopened grant', async () => {
+    const f = await freshFixture();
+    const grant = await f.admit();
+    const original = resolve(f.f.root, 'admitted-original.sqlite'), changed = resolve(f.f.root, 'admitted-changed.sqlite');
+    f.store.db.prepare('VACUUM INTO ?').run(original);
+    f.store.db.prepare('VACUUM INTO ?').run(changed);
+
+    f.startup.hash = 'different-startup';
+    f.reopen(changed);
+    expect(f.job.freshTarget).toEqual(grant);
+    const workers = structuredClone(f.store.state.workLog);
+    await deliveryPoll(f);
+    expect(f.releaseCheck).toHaveBeenLastCalledWith(expect.objectContaining({ loadedHash: 'different-startup' }));
+    expect(f.job.freshTarget).toMatchObject({ phase: 'held', failure: { reason: expect.stringContaining('serving release') } });
+    expect(f.store.state.workLog).toEqual(workers);
+    expect(f.live).toMatchObject({ model: 0, push: 0, moves: 0, head: f.input.retained });
+
+    f.startup.hash = f.serving.hash;
+    f.reopen(original);
+    expect(f.job.freshTarget).toEqual(grant);
+    await deliveryPoll(f);
+    expect(f.releaseCheck).toHaveBeenLastCalledWith(expect.objectContaining({ loadedHash: f.serving.hash }));
+    expect(f.job.freshTarget?.phase, f.job.freshTarget?.failure?.reason).toBe('review');
+    expect(f.live).toMatchObject({ model: 1, push: 0, moves: 0 });
+});
+
 test('runs the approach-selected independent validation on the integrated head before a publication claim',async()=>{
     const f=await freshFixture(true);await f.admit();await f.run();await f.run();
     expect(f.job.freshTarget?.phase,f.job.freshTarget?.failure?.reason).toBe('validate');
@@ -426,6 +596,32 @@ test.each(['overlapping job', 'competing session'] as const)('a matching assigne
     expect(conflictRefreshesUsed(f.job)).toBe(0);
     expect(f.live.model).toBe(0);
     expect(f.live.push).toBe(0);
+});
+
+test.each(['clear', 'competing'])('checks %s session ownership after the bound writer’s final Git read', async ownership => {
+    const f = await freshFixture();
+    await f.admit();
+    let checked = false;
+    f.live.before = (program, args) => {
+        if (program !== 'git' || args[0] !== 'status' || !args.includes('--porcelain=v2')) return;
+        checked = true;
+        expect(f.store.state.workLog?.some(worker => worker.status === 'running' &&
+            worker.claimId === f.job.freshTarget?.writerClaim)).toBe(true);
+        f.f.live.owner = ownership;
+    };
+    await deliveryPoll(f);
+    expect(checked).toBe(true);
+    if (ownership === 'clear') {
+        expect(f.job.freshTarget?.phase, f.job.freshTarget?.failure?.reason).toBe('review');
+        expect(f.live).toMatchObject({ model: 1, push: 0, moves: 0 });
+    } else {
+        f.reopen();
+        await deliveryPoll(f);
+        expect(f.job.freshTarget).toMatchObject({ phase: 'held', failure: { reason: expect.stringContaining('clear ownership') } });
+        expect(f.job.freshTarget?.writer).toBeUndefined();
+        expect(f.live).toMatchObject({ model: 0, push: 0, moves: 0, head: f.input.retained });
+    }
+    expect(conflictRefreshesUsed(f.job)).toBe(1);
 });
 
 test.each(['target','owner','revision'])('holds a completed writer when %s changes before result acceptance',async drift=>{
@@ -480,23 +676,64 @@ test('polls the PR again after a whole stale read window without dispatching ano
     expect(conflictRefreshesUsed(f.job)).toBe(1);
 });
 
-test.each(['restored', 'different PR', 'different owner', 'advanced target', 'forbidden'] as const)(
+test.each(['stale PR', 'third PR head', 'source moved', 'target moved'] as const)(
+    'rechecks the verified push after a fresh publication read followed by %s', async drift => {
+        const f = await freshFixture();
+        await reviewed(f);
+        const id = 'harness:' + f.job.id + ':push:' + f.integrated;
+        let verifiedPRReads = 0, refReadsAfterFinalPR = 0;
+        f.live.before = (program, args) => {
+            if (program === 'git' && args[0] === 'ls-remote' && verifiedPRReads === 2) refReadsAfterFinalPR++;
+            if (program !== 'gh' || !args[1]?.endsWith('/pulls/61') || f.store.getEffect(id)?.status !== 'verified') return;
+            if (++verifiedPRReads !== 2) return;
+            if (drift === 'third PR head') f.live.prHead = '8'.repeat(40);
+            else f.live.prReadsBehind = 1;
+            if (drift === 'source moved') f.live.source = '8'.repeat(40);
+            if (drift === 'target moved') f.live.target = '8'.repeat(40);
+        };
+        await f.run();
+        const originalPush = f.store.getEffect(id);
+        expect(originalPush?.status).toBe('verified');
+        expect(verifiedPRReads).toBe(2);
+        const stale = drift === 'stale PR';
+        expect(refReadsAfterFinalPR).toBe(drift === 'third PR head' ? 0 : 1);
+        expect(f.job.freshTarget?.phase, f.job.freshTarget?.failure?.reason).toBe(stale ? 'publish' : 'held');
+        expect(f.job.freshTarget?.failure?.reason).toMatch(stale ? /still reports its original head/ :
+            drift === 'third PR head' ? /Original PR/ : /Live source or target moved/);
+        f.reopen();
+        f.live.before = () => {};
+        if (stale) {
+            stoppedSelectors(f);
+            await f.run();
+            expect(f.job.freshTarget).toMatchObject({ phase: 'return-card', verifiedPush: id });
+        } else {
+            await deliveryPoll(f);
+            expect(f.job.freshTarget?.phase).toBe('held');
+        }
+        expect(f.store.getEffect(id)).toEqual(originalPush);
+        expect(pushIntents(f)).toEqual([{ id }]);
+        expect(f.live).toMatchObject({ push: 1, moves: 0 });
+    },
+);
+
+test.each(['restored', 'restored after HTTP 500', 'different PR', 'different owner', 'advanced target', 'forbidden'] as const)(
     'keeps a verified push while its original PR read is unavailable, then observes %s', async outcome => {
         const f = await freshFixture();
         await reviewed(f);
         const id = 'harness:' + f.job.id + ':push:' + f.job.head;
+        const status = outcome === 'restored after HTTP 500' ? 500 : 503;
         let failedReads = 0;
         f.live.before = (program, args) => {
             if (program === 'gh' && args[1]?.endsWith('/pulls/61') && f.store.getEffect(id)?.status === 'verified') {
                 failedReads++;
-                throw new Error('gh: HTTP 503 unavailable');
+                throw new Error(status === 500 ? 'gh exited 1: Error: HTTP 500: unavailable' : 'gh: HTTP 503 unavailable');
             }
         };
         await f.run();
         expect(failedReads).toBe(2);
         const originalPush = f.store.getEffect(id);
         expect(originalPush?.status).toBe('verified');
-        expect(f.job.freshTarget).toMatchObject({ phase: 'publish', failure: { reason: expect.stringContaining('503') } });
+        expect(f.job.freshTarget).toMatchObject({ phase: 'publish', failure: { reason: expect.stringContaining(String(status)) } });
         f.reopen();
         stoppedSelectors(f);
         // The next poll can hit the same outage during its ownership read.
@@ -511,8 +748,8 @@ test.each(['restored', 'different PR', 'different owner', 'advanced target', 'fo
                 throw new Error('gh: HTTP 403 forbidden');
         };
         await f.run();
-        expect(f.job.freshTarget?.phase, f.job.freshTarget?.failure?.reason).toBe(outcome === 'restored' ? 'return-card' : 'held');
-        if (outcome === 'restored') expect(f.job.freshTarget?.verifiedPush).toBe(id);
+        expect(f.job.freshTarget?.phase, f.job.freshTarget?.failure?.reason).toBe(outcome.startsWith('restored') ? 'return-card' : 'held');
+        if (outcome.startsWith('restored')) expect(f.job.freshTarget?.verifiedPush).toBe(id);
         else expect(f.job.freshTarget?.verifiedPush).toBeUndefined();
         expect(f.store.getEffect(id)).toEqual(originalPush);
         expect(pushIntents(f)).toEqual([{ id }]);
@@ -521,3 +758,20 @@ test.each(['restored', 'different PR', 'different owner', 'advanced target', 'fo
         expect(conflictRefreshesUsed(f.job)).toBe(1);
     },
 );
+
+test('HTTP 500 holds publication before a verified push exists', async () => {
+    const f = await freshFixture();
+    await reviewed(f);
+    let failedReads = 0;
+    f.live.before = (program, args) => {
+        if (program === 'gh' && args[1]?.endsWith('/pulls/61')) {
+            failedReads++;
+            throw new Error('gh: HTTP 500 unavailable');
+        }
+    };
+    await f.run();
+    expect(failedReads).toBe(1);
+    expect(f.job.freshTarget).toMatchObject({ phase: 'held', failure: { reason: expect.stringContaining('HTTP 500') } });
+    expect(pushIntents(f)).toEqual([]);
+    expect(f.live).toMatchObject({ push: 0, moves: 0 });
+});
