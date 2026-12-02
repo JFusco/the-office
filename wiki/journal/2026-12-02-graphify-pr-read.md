@@ -1,6 +1,8 @@
 ---
 topics: [context-wiki-and-ci]
 plans: [2026-12-02-bound-the-graphify-pr-identity-read-back-44cdaa060e.md]
+issue: 'https://github.com/jfusco/the-office/issues/1085'
+issues: ['https://github.com/jfusco/the-office/issues/1085']
 ---
 # Read back the Graphify pull request after a leased push
 
