@@ -15,7 +15,7 @@ export function refusedWriter(f = fakeGitHub(5,{onDisk:true}), dispatched?: Work
     const refusal: NonNullable<WorkTime['quotaRefusal']> = {worker,project:f.store.project.id,account:'a'.repeat(64),replaySafe:true,
         at:end,until:new Date(now.getTime()+600000).toISOString(),window:'seven_day',basis:'provider'};
     const work = {id:worker,requestId:job.id,sessionId:worker,stage:'github-implement',ticket:job.key,lane:'delivery',provider:'claude',role:'developer',
-        status:'failed',processId:2147483646,claimId:claim.id,quotaRefusal:refusal,startedAt:end,endedAt:end,
+        status:'failed',processId:2147483646,claimId:claim.id,quotaRefusal:refusal,startedAt:dispatched?.claimedAt ?? end,endedAt:end,
         failure:{category:'uncertain-effect',dispatched:true,detail:'Provider terminal refusal'}} as WorkTime;
     f.store.state.workLog = [work];
     const dir = resolve(f.store.dataRoot,'sessions',worker);

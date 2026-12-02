@@ -8,7 +8,7 @@ import * as holds from '../../../../../server/office/project-holds';
 import { currentAssignment } from '../../../../../server/workers/assignment-context';
 import { retireInactiveDeliveries } from '../../../../../server/delivery/recovery/retire-unstarted-delivery';
 import { enqueueRequest } from '../../../../../server/scheduling/requests';
-import type { EffectIntent } from '../../../../../src/shared';
+import { workKey, type EffectIntent, type WorkClaim } from '../../../../../src/shared';
 afterEach(() => { vi.restoreAllMocks(); cleanupFakes(); });
 
 test.each(['alert collision','issue collision','successor','branch','tracking Effect','delivery Effect','covering owner'] as const)('%s is visible before reserving a claim', async change => {
@@ -234,6 +234,17 @@ test.each([
     expect(o.f.state.mutations).toEqual([]);
 });
 
+test('an unmarked retired claim preserves ordinary closed-issue retirement', async () => {
+    const o = alertWriterFixture();
+    const claim = o.store.claimWork({ projectId: o.store.project.id, kind: 'delivery', id: o.job.id }, 'fixture', 'implement')!;
+    o.store.finishClaim(claim.id, 'completed');
+    o.f.state.issue.state = 'closed';
+    await retireInactiveDeliveries(o.delivery);
+    expect(o.job).toMatchObject({ status: 'cancelled', steps: [{ stage: 'source-lifecycle-readback' }] });
+    expect(o.worker).not.toHaveBeenCalled();
+    expect(o.f.state.mutations).toEqual([]);
+});
+
 test('cross-project prerequisite lost during the read does not authorize a fixed receipt', async () => {
     const o = alertWriterFixture(), other = new Store(':memory:',projectById('brain'),o.f.root);
     try {
@@ -417,5 +428,73 @@ test.each(['tracking','tracked'] as const)('retirement respects %s intake on the
         expect(api.mock.calls).toEqual([['issues/5']]);
         expect(o.job).toMatchObject({ status: 'cancelled', steps: [{ stage: 'source-lifecycle-readback' }] });
     }
+    expect(o.f.state.mutations).toEqual([]);
+});
+
+test.each([
+    ['stopping observation error', 'before'], ['claim-linked Effect', 'during'],
+    ['changed index', 'before'], ['null marker', 'during'], ['running body', 'before'],
+] as const)('%s %s the closed issue read preserves the pending original', async (fault, when) => {
+    const o = alertWriterFixture();
+    o.controls.alert.state = 'dismissed';
+    await o.tick();
+    expect(o.job.dependabotWriterWait?.fixedHandoff).toBe(false);
+    const r = o.reopen();
+    const { body } = r.store.db.prepare('SELECT body FROM work_claims').get() as { body: string };
+    const claim: WorkClaim = JSON.parse(body);
+    expect(claim).toMatchObject({ status: 'completed', dependabotAdmissionOnly: { disposition: 'pending' } });
+    expect(r.store.activeClaims()).toEqual([]);
+    o.f.state.issue.state = 'closed';
+    const contradict = () => {
+        if (fault === 'claim-linked Effect') {
+            const at = r.store.clock.now().toISOString();
+            r.store.putEffect({ id: 'claim-effect', work: { ...claim.work, id: 'other-job' }, attemptId: 'other-attempt',
+                operation: 'github-issue-comment', target: 'other-target', authorization: 'fixture',
+                status: 'uncertain', payload: { nested: [claim.id] }, expectedState: {},
+                createdAt: at, dispatchedAt: at, verifiedAt: '', receipt: null, error: '', elapsedMs: null });
+            return;
+        }
+        if (fault === 'changed index') {
+            r.store.db.prepare('UPDATE work_claims SET work_key=? WHERE id=?').run(workKey({ ...claim.work, id: 'other-job' }), claim.id);
+            return;
+        }
+        if (fault === 'stopping observation error') claim.stoppingObservationError = 'Unconfirmed process';
+        if (fault === 'null marker') Object.assign(claim, { dependabotAdmissionOnly: null });
+        if (fault === 'running body') Object.assign(claim, { status: 'running', endedAt: '' });
+        r.store.db.prepare('UPDATE work_claims SET body=? WHERE id=?').run(JSON.stringify(claim), claim.id);
+    };
+    if (when === 'before') contradict();
+    const read = r.delivery.api.bind(r.delivery);
+    const api = vi.spyOn(r.delivery, 'api').mockImplementation(async path => {
+        const issue = await read(path);
+        if (when === 'during') contradict();
+        return issue;
+    });
+    const original = structuredClone(r.job);
+    await retireInactiveDeliveries(r.delivery);
+    expect(api.mock.calls).toEqual(when === 'before' ? [] : [['issues/5']]);
+    expect(r.job).toEqual(original);
+    expect(r.store.state.events).not.toContainEqual(expect.objectContaining({ kind: 'github-delivery-retired' }));
+    expect(r.worker).not.toHaveBeenCalled();
+    expect(o.f.state.mutations).toEqual([]);
+});
+
+
+test.each(['before', 'during'] as const)('contradictory process evidence %s a reopened alert read prevents the first writer', async when => {
+    const o = alertWriterFixture();
+    o.controls.alert.state = 'dismissed';
+    await o.tick();
+    const first = o.store.db.prepare('SELECT id FROM work_claims').get() as {id: string};
+    const contradict = () => o.store.db.prepare(`UPDATE work_claims SET body=json_set(body,'$.stoppingObservationError',?) WHERE id=?`)
+        .run('Unconfirmed original termination', first.id);
+    o.advance();
+    o.open();
+    if (when === 'before') contradict();
+    else o.controls.beforeRead = contradict;
+    await o.tick();
+    expect(o.controls.reads).toBe(when === 'before' ? 1 : 2);
+    expect(o.job).toMatchObject({status:'queued', steps:[]});
+    expect(o.project().claimEligible?.()).toBe(false);
+    expect(o.worker).not.toHaveBeenCalled();
     expect(o.f.state.mutations).toEqual([]);
 });

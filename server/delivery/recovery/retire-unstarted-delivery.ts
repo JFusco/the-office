@@ -4,6 +4,7 @@ import { pendingIssueAssignment } from '../../github/pending-issue-assignment';
 import { holdReason } from '../../office/project-holds';
 import { intakeUnderWay } from '../intake/intake-under-way';
 import type { Store } from '../../store/store';
+import { conflictingAlertAdmissionClaim } from '../intake/dependabot/admission-only-claim';
 import { alertIssueHasActiveOwner, captureWriterBinding, coveringDeliveryOwnsAlert, fixedWriterHandoff, trackedFirstWriter, trackingRow } from '../intake/dependabot/writer-observation';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
 
@@ -25,7 +26,7 @@ function alertReconciliationOwnsDelivery(store: Store, job: TicketJob): boolean 
     if (!trackedFirstWriter(store, job)) return false;
     const row = trackingRow(store, job);
     if (!row || job.branch || holdReason(store.project, job.key) || coveringDeliveryOwnsAlert(row)) return true;
-    return alertIssueHasActiveOwner(store, job.key) ||
+    return conflictingAlertAdmissionClaim(store, job) || alertIssueHasActiveOwner(store, job.key) ||
         pendingIssueAssignment(store, row.issue) || intakeUnderWay(store, store.state.coordination?.jobs ?? []).alert(row);
 }
 
@@ -51,10 +52,10 @@ export async function retireUnstartedDelivery(delivery: GitHubDelivery, job: Tic
     }
     if (!reason || store.state.paused || delivery.jobs.find(current => current.id === job.id) !== job ||
         !isDeepStrictEqual(job, prior) || !unstartedDelivery(store, job) ||
-        prior.status !== 'working' && store.activeClaims().some(claim => claim.work.id === job.id) ||
-        alertReconciliationOwnsDelivery(store, job))
+        prior.status !== 'working' && store.activeClaims().some(claim => claim.work.id === job.id))
         return false;
-    store.transaction(() => {
+    return store.transaction(() => {
+        if (alertReconciliationOwnsDelivery(store, job)) return false;
         job.status = 'cancelled';
         job.updatedAt = store.clock.now().toISOString();
         job.detail = `${reason}; retired the unstarted Office queue record. No Office delivery work or external action was replayed.`;
@@ -66,8 +67,8 @@ export async function retireUnstartedDelivery(delivery: GitHubDelivery, job: Tic
             previewUrl: '', worktree: '', branch: '', prId: job.pr, qaRunDir: '', paidRuns: 0, blocker: '',
         } });
         store.emit('github-delivery-retired', job.detail, 'pm', job.key);
+        return true;
     });
-    return true;
 }
 
 export async function retireInactiveDeliveries(delivery: GitHubDelivery): Promise<void> {

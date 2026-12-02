@@ -5,6 +5,24 @@ import { retiredStageClaim } from '../../recovery/published-target/retired-claim
 
 type ClaimStore = Pick<Store, 'db' | 'project' | 'state'>;
 
+/** Include original delivery claims whose indexed work key disagrees with their retained identity. */
+export function originalAlertClaimRows(store: Pick<Store, 'db' | 'project'>, job: TicketJob) {
+    const key = workKey({ projectId: store.project.id, kind: 'delivery', id: job.id });
+    return store.db.prepare(`SELECT id,work_key,body FROM work_claims
+        WHERE work_key = ? OR CASE WHEN json_valid(body) THEN
+            (json_extract(body,'$.work.projectId') = ? AND json_extract(body,'$.work.kind') = 'delivery'
+                AND json_extract(body,'$.work.id') = ?)
+            OR (json_type(body,'$.dependabotAdmissionOnly') IS NOT NULL
+                AND (json_extract(body,'$.work.id') = ? OR json_extract(body,'$.dependabotAdmissionOnly.jobId') = ?))
+        END ORDER BY rowid`).all(key, store.project.id, job.id, job.id, job.id) as { id: string; work_key: string; body: string }[];
+}
+
+function admissionMarker(binding: DependabotWriterBinding, claimId: string,
+    disposition: 'fixed' | 'pending', decidedAt: string): NonNullable<WorkClaim['dependabotAdmissionOnly']> {
+    const { projectId, repository, jobId, issue, trackingId, alert } = binding;
+    return { projectId, repository, jobId, issue, trackingId, alert, claimId, disposition, decidedAt };
+}
+
 function hasDispatchEvidence(store: ClaimStore, claim: WorkClaim) {
     if (Object.hasOwn(claim, 'stoppingGroups') || Object.hasOwn(claim, 'stoppingObservationError') ||
         store.state.workLog?.some(work => work.claimId === claim.id || !work.claimId && work.requestId === claim.work.id)) return true;
@@ -22,9 +40,10 @@ export function stampAlertAdmissionOnlyClaim(store: Store, job: TicketJob, claim
     if (!store.db.isTransaction || claim.work.id !== job.id || claim.work.projectId !== store.project.id ||
         claim.work.kind !== 'delivery' || claim.lane !== 'delivery' || claim.stage !== 'implement' || claim.status !== 'running' ||
         Object.hasOwn(claim, 'dependabotAdmissionOnly') || !isDeepStrictEqual(binding, job.dependabotWriterBinding) ||
+        claim.endedAt !== '' || typeof claim.claimedAt !== 'string' ||
         !(now.getTime() >= Date.parse(claim.claimedAt)) || hasDispatchEvidence(store, claim))
         throw new Error('The original running alert admission claim is required.');
-    const marker = { ...binding, claimId: claim.id, disposition, decidedAt: now.toISOString() };
+    const marker = admissionMarker(binding, claim.id, disposition, now.toISOString());
     const result = store.db.prepare(`UPDATE work_claims SET body=? WHERE id=? AND work_key=? AND status='running' AND body=?`)
         .run(JSON.stringify({ ...claim, dependabotAdmissionOnly: marker }), claim.id, workKey(claim.work), JSON.stringify(claim));
     if (result.changes !== 1) throw new Error('The running alert admission claim changed before the decision.');
@@ -43,9 +62,24 @@ export function verifiedAlertAdmissionOnlyClaim(store: ClaimStore, job: TicketJo
         binding.trackingId !== 'dependabot-alert-' + binding.alert ||
         !['fixed', 'pending'].includes(marker.disposition) || typeof marker.decidedAt !== 'string' ||
         typeof claim.claimedAt !== 'string' || typeof claim.endedAt !== 'string' ||
-        !isDeepStrictEqual(marker, { ...binding, claimId, disposition: marker.disposition, decidedAt: marker.decidedAt }) ||
+        !isDeepStrictEqual(marker, admissionMarker(binding, claimId, marker.disposition, marker.decidedAt)) ||
         !(Date.parse(claim.claimedAt) <= Date.parse(marker.decidedAt) && Date.parse(marker.decidedAt) <= Date.parse(claim.endedAt)) ||
         hasDispatchEvidence(store, claim))
         throw new Error('Contradictory no-dispatch evidence on the original alert admission claim.');
     return true;
+}
+
+
+/** Both the writer and generic cancellation yield to contradictory evidence on earlier admission claims. */
+export function conflictingAlertAdmissionClaim(store: ClaimStore, job: TicketJob): boolean {
+    const key = workKey({ projectId: store.project.id, kind: 'delivery', id: job.id });
+    try {
+        for (const row of originalAlertClaimRows(store, job)) {
+            if (row.work_key !== key) return true;
+            verifiedAlertAdmissionOnlyClaim(store, job, row.id);
+        }
+    } catch {
+        return true;
+    }
+    return false;
 }

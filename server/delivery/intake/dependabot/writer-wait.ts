@@ -1,6 +1,7 @@
 import type { TicketJob, WorkEligibility } from '../../../../src/shared';
 import type { Store } from '../../../store/store';
 import { pendingIssueAssignment } from '../../../github/pending-issue-assignment';
+import { conflictingAlertAdmissionClaim } from './admission-only-claim';
 import { intakeUnderWay } from '../intake-under-way';
 import { unstartedDelivery } from '../../recovery/retire-unstarted-delivery';
 import { alertIssueHasActiveOwner, coveringDeliveryOwnsAlert, trackedFirstWriter, trackingRow } from './writer-observation';
@@ -28,5 +29,6 @@ export function alertWriterWait(store: Store, job: TicketJob, now: Date): WorkEl
         return wait('Another worker or request owns the tracked issue.');
     const saved = job.dependabotWriterWait;
     if (saved && Date.parse(saved.nextCheckAt) > now.getTime()) return wait(saved.reason, saved.nextCheckAt);
+    if (conflictingAlertAdmissionClaim(store, job)) return wait('An earlier admission claim has contradictory evidence.');
     return null;
 }

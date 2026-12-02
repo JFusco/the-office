@@ -2,6 +2,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import type { EffectIntent, WorkClaim, WorkTime } from '../../../../../src/shared';
 import { verifiedAlertAdmissionOnlyClaim } from '../../../../../server/delivery/intake/dependabot/admission-only-claim';
 import { settledAttempts } from '../../../../../server/delivery/recovery/owner-completion/attempts';
+import { currentAssignment } from '../../../../../server/workers/assignment-context';
 import { alertWriterFixture } from '../../support/alert-writer';
 import { cleanupFakes } from '../../support/fake-github';
 
@@ -30,7 +31,7 @@ test('fixed and pending decisions keep their own claims across recovery while th
     expect(r.worker).not.toHaveBeenCalled();
 });
 
-test.each(['zero rows', 'after stamp'] as const)('the wait and claim roll back together on %s', async failure => {
+test.each(['zero rows', 'after stamp', 'ended running claim', 'invalid claim time'] as const)('the wait and claim roll back together on %s', async failure => {
     const o = alertWriterFixture();
     await o.pump();
     const original = structuredClone(o.job);
@@ -40,13 +41,18 @@ test.each(['zero rows', 'after stamp'] as const)('the wait and claim roll back t
         if (failure === 'zero rows') {
             o.store.db.exec(`CREATE TEMP TRIGGER ignore_stamp BEFORE UPDATE OF body ON work_claims
                 WHEN json_type(NEW.body,'$.dependabotAdmissionOnly') IS NOT NULL BEGIN SELECT RAISE(IGNORE); END`);
-        } else {
+        } else if (failure === 'after stamp') {
             const save = o.store.save.bind(o.store);
             vi.spyOn(o.store, 'save').mockImplementation(() => {
                 if (o.store.activeClaims().some(c => c.dependabotAdmissionOnly?.disposition === 'pending'))
                     throw new Error('Fixture failure before commit');
                 save();
             });
+        } else {
+            const { claim } = currentAssignment()!;
+            if (failure === 'ended running claim') claim.endedAt = o.store.clock.now().toISOString();
+            else Object.assign(claim, { claimedAt: 2026 });
+            o.store.db.prepare('UPDATE work_claims SET body=? WHERE id=?').run(JSON.stringify(claim), claim.id);
         }
     };
     await expect(o.pump()).rejects.toThrow();
@@ -57,6 +63,25 @@ test.each(['zero rows', 'after stamp'] as const)('the wait and claim roll back t
     expect(r.job.dependabotWriterObservation).toEqual(original.dependabotWriterObservation);
     expect(o.worker).not.toHaveBeenCalled();
     expect(o.f.state.mutations).toEqual([]);
+});
+
+test('only the six known binding fields can be stamped or read back', async () => {
+    const o = alertWriterFixture();
+    o.store.transaction(() => { Object.assign(o.job.dependabotWriterBinding!, { unexpected: 'fixture' }); });
+    const r = o.reopen();
+    expect(r.job.dependabotWriterBinding).toHaveProperty('unexpected', 'fixture');
+    await r.tick();
+    const row = r.store.db.prepare('SELECT body FROM work_claims').get() as { body: string };
+    const claim: WorkClaim = JSON.parse(row.body);
+    expect(claim.dependabotAdmissionOnly).toEqual({
+        projectId: r.store.project.id, repository: r.store.project.repository, jobId: r.job.id,
+        issue: o.record.issue, trackingId: o.record.id, alert: o.record.alert,
+        claimId: claim.id, disposition: 'fixed', decidedAt: r.store.clock.now().toISOString(),
+    });
+    expect(verifiedAlertAdmissionOnlyClaim(r.store, r.job, claim.id)).toBe(true);
+    Object.assign(claim.dependabotAdmissionOnly!, { unexpected: 'fixture' });
+    r.store.db.prepare('UPDATE work_claims SET body=? WHERE id=?').run(JSON.stringify(claim), claim.id);
+    expect(() => verifiedAlertAdmissionOnlyClaim(r.store, r.job, claim.id)).toThrow('Contradictory no-dispatch evidence');
 });
 
 test.each(['null marker', 'another alert', 'other claim', 'other job', 'future decision', 'wrong disposition',

@@ -1,22 +1,17 @@
 import { readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { workKey, type TicketJob } from '../../../../src/shared';
+import type { TicketJob } from '../../../../src/shared';
 import { ownedPath, terminationObservation } from '../../../store/readback-evidence';
 import type { Store } from '../../../store/store';
 import { historicalRefusal } from './historical-refusal';
 import { readWriterReceipts, requireAssignedCandidate } from '../../attempts/quota/original-receipts';
-import { verifiedAlertAdmissionOnlyClaim } from '../../intake/dependabot/admission-only-claim';
+import { originalAlertClaimRows, verifiedAlertAdmissionOnlyClaim } from '../../intake/dependabot/admission-only-claim';
 import { retiredStageClaim } from '../published-target/retired-claim';
 
 const results = ['result.json', 'unaccepted-result.json', 'completed-output.json', 'execution-completion.json', 'output-error.json'];
 
-export function originalClaims(store: Store, job: TicketJob) {
-    const key = workKey({ projectId: store.project.id, kind: 'delivery', id: job.id });
-    return store.db.prepare('SELECT id,body FROM work_claims WHERE work_key=? ORDER BY rowid').all(key) as {id: string; body: string}[];
-}
-
 /** A restart proves what happened to the checkout. Each dispatched writer must also account for its own native session. */
-export function settledAttempts(store: Store, job: TicketJob, original = originalClaims(store, job)) {
+export function settledAttempts(store: Store, job: TicketJob, original = originalAlertClaimRows(store, job)) {
     const claims: typeof original = [];
     for (const claim of original) {
         if (!verifiedAlertAdmissionOnlyClaim(store, job, claim.id)) claims.push(claim);
