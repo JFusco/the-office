@@ -49,3 +49,18 @@ test.each([true, false])('Brain native issue assignments block GitHub promotion 
         scope: 'all',
     });
 });
+
+test.each([true, false])('Brain nightly comment and Status publishers preserve the first blockers with hands-off=%s', handsOff => {
+    const project = { provider: 'github' } as const;
+    const module = 'server/maintenance/brain/brain-maintenance.ts';
+    const comment = sharedPublishers(project, handsOff, 'comment');
+    const status = sharedPublishers(project, handsOff, 'board-status');
+    expect(comment[0]?.module).toBe('server/maintenance/maintenance.ts');
+    expect(status[0]?.module).toBe('server/delivery/board/move-lane.ts');
+    expect(comment).toContainEqual({ adapter: '', module, mutation: 'rest-issue-comment', publisher: 'worker', scope: 'all' });
+    expect(status).toContainEqual({ adapter: '', module, mutation: 'graphql-update-single-select', publisher: 'worker', scope: 'all' });
+    expect(routeOf(project, '')).toBeUndefined();
+    expect(WRITE_INVENTORY).toContainEqual({
+        adapter: 'github-issue-create', module: 'server/maintenance/vendor-issue.ts', mutation: 'rest-create-issue', publisher: 'harness',
+    });
+});
