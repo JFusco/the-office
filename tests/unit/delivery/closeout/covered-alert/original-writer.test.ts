@@ -57,3 +57,10 @@ test.each(['removed check', 'replaced check', 'modified check', 'different resul
         expect(f.writes).toEqual([]);
     }
 );
+
+test('reads the current sealed pr-read observation and refuses a changed retained file', () => {
+    const f = nativeFixture(114, undefined, 'pr-read');
+    expect(f.source()).toMatchObject({ pr: 109, accepted: true, observedOpen: true });
+    writeFileSync(f.outputs + '/existing-pr.json', '{}');
+    expect(f.source).toThrow(/sealed worker/);
+});

@@ -1,7 +1,7 @@
 import { actionInventory } from './action-inventory';
 import { readdirSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { dirname, resolve } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { workKey, type StageResult, type TicketJob } from '../../../../src/shared';
 import type { Store } from '../../../store/store';
@@ -160,7 +160,7 @@ export function originalWriter(
             typeof e.url === 'string' &&
             e.url.startsWith(prefix) &&
             /^[1-9]\d*$/.test(e.url.slice(prefix.length)) &&
-            (e.kind === 'pr' || e.kind === 'provider')
+            (e.kind === 'pr' || e.kind === 'provider' || (!!accepted && e.kind === 'pr-read'))
     );
     requireProof(
         observations.length === 1 && dirname(observations[0].path) === outputs && /^[a-f0-9]{40}$/.test(observations[0].commit),
@@ -186,12 +186,13 @@ export function originalWriter(
             'The sealed worker result or writer binding changed.'
         );
         const checks = result.evidence
-            .filter((e) => e.kind === 'checks' || (binding.route.stage === 'implement' && e.kind === 'pr'))
+            .filter((e) => e.kind === 'checks' || (binding.route.stage === 'implement' && (e.kind === 'pr' || e.kind === 'pr-read')))
             .map((e) => {
                 const file = files.find((f) => f.path === e.path);
                 requireProof(
                     file && e.commit === result.commit && /^[a-f0-9]{40}$/.test(e.commit) &&
-                        (e.kind !== 'pr' || e.path === resolve(outputs, 'pr.json')),
+                        (e.kind !== 'pr' || e.path === resolve(outputs, 'pr.json')) &&
+                        (e.kind !== 'pr-read' || basename(e.path).toLowerCase() !== 'pr.json'),
                     'Missing or substituted sealed worker check.'
                 );
                 return { kind: e.kind, head: e.commit, file };

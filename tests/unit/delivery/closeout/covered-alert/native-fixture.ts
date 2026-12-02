@@ -4,14 +4,15 @@ import { dirname, resolve } from 'node:path';
 import { fakeGitHub, HEAD } from '../../support/fake-github';
 import { assessmentDomain, assessmentSubject } from '../../../../../server/delivery/closeout/covered-alert/assessment';
 import { originalWriter } from '../../../../../server/delivery/closeout/covered-alert/original-writer';
-import { artifact, digest, ownedPath, sha } from '../../../../../server/store/readback-evidence';
+import { boundCheckFiles } from '../../../../../server/workers/bound-checks';
+import { digest, ownedPath, sha } from '../../../../../server/store/readback-evidence';
 import type { DependabotAlertIssue, WorkTime } from '../../../../../src/shared';
 
 const at = '2026-10-31T12:00:00.000Z';
 export function nativeFixture(
     issue = 115,
     historical?: { run: string; session: string; job: string; alert: string },
-    accepted = false,
+    accepted: boolean | 'pr-read' = false,
     active = false
 ) {
     const f = fakeGitHub(issue, { onDisk: true }),
@@ -109,14 +110,15 @@ export function nativeFixture(
         qaRunDir: '',
         receipts: [],
         evidence: [
-            { kind: accepted ? 'provider' : 'pr', url, path: proofPath, commit: HEAD },
+            { kind: accepted === 'pr-read' ? 'pr-read' : accepted ? 'provider' : 'pr', url, path: proofPath, commit: HEAD },
             ...(accepted ? [{ kind: 'checks', path: checkPath, commit: HEAD }] : [])
         ]
     };
     const seal = (mutate: (envelope: Record<string, any>) => void = () => {}) => {
         const envelope = {
             session, provider: work.provider, model: null, writerRouteSha256: work.writerRouteSha256,
-            checks: [{ kind: 'checks', head: HEAD, file: artifact(store, checkPath) }],
+            checks: boundCheckFiles(store, binding as Parameters<typeof boundCheckFiles>[1],
+                result as unknown as Parameters<typeof boundCheckFiles>[2]),
             result: structuredClone(result)
         };
         mutate(envelope);
