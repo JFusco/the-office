@@ -45,8 +45,8 @@ function heldForRepair(store: Store, item: BlockerFollowup): boolean {
 }
 /** `key`: what the action due is about (`handoff-admission.ts`; a maintenance run's stop, `maintenance-handoff-key.ts`). One open hand-off per follow-up, admitted only when that changed. */
 function handoff(store: Store, item: BlockerFollowup, evidence: HandoffEvidence, key: string, original?: TeamMessage) {
-    if (original && vendorReadbackAction(store.state, original.actionId, original.id) ||
-        item.source.kind === 'maintenance' && vendorReadbackAction(store.state, `maintenance:${item.source.id}`) ||
+    if (original && vendorReadbackAction(store.state, original.actionId, original.id, true) ||
+        item.source.kind === 'maintenance' && vendorReadbackAction(store.state, `maintenance:${item.source.id}`, undefined, true) ||
         item.source.kind === 'investigation' && store.state.it?.investigations?.some(entry => entry.id === item.source.id && vendorReadbackInvestigation(store.state, entry))) return;
     // Nothing new is due; a follow-up whose earlier hand-offs predate the key waits until one can be recorded.
     if (item.handoffMaterialKey === key || item.handoffMaterialKey === undefined && harperRequests(item, store.state.messages).length) return;

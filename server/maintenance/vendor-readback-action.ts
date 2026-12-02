@@ -56,19 +56,20 @@ export function vendorReadbackInvestigation(state: Pick<ActionState, 'project' |
 }
 
 export function vendorReadbackAction(state: ActionState, action: string, messageId?: string, includeUnowned = false) {
+    const maintenance = (id: string) => state.maintenance?.runs.find(run => {
+        if (run.id !== id) return false;
+        const route = vendorReadbackRoute(state, run);
+        return route?.mode === 'scoped' || includeUnowned && route?.mode === 'ordinary-unowned';
+    });
     const match = (kind: string, id: string) => {
-        if (kind === 'maintenance') return state.maintenance?.runs.find(run => {
-            if (run.id !== id) return false;
-            const route = vendorReadbackRoute(state, run);
-            return route?.mode === 'scoped' || includeUnowned && route?.mode === 'ordinary-unowned';
-        });
+        if (kind === 'maintenance') return maintenance(id);
         if (kind === 'checkpoint') {
             const checkpoint = state.coordination?.checkpoints.find(row => row.id === id);
             return checkpoint && state.maintenance?.runs.find(run => requiresVendorReadback(state, run) && vendorCheckpointMirror(run, checkpoint));
         }
         if (kind !== 'harper' || !messageId) return undefined;
         const handoff = state.knowledge?.followups?.find(row => row.id === id && (row.handoffId === messageId || row.handoffIds?.includes(messageId)));
-        if (handoff?.source.kind === 'maintenance') return state.maintenance?.runs.find(run => run.id === handoff.source.id && requiresVendorReadback(state, run));
+        if (handoff?.source.kind === 'maintenance') return maintenance(handoff.source.id);
         if (handoff?.source.kind !== 'investigation') return undefined;
         const investigation = state.it?.investigations?.find(row => row.id === handoff.source.id && row.source.kind === 'worker');
         if (!investigation) return undefined;
