@@ -94,3 +94,10 @@ target. The report binds the original merge and its check evidence, preserves
 the saved stop and allowances, and distinguishes local object availability from
 provider ancestry. Running the assessment leaves the original delivery and
 provider state intact. [Superseded base assessment](../journal/2026-12-02-superseded-base-assessment.md)
+
+## Accessibility workflow cache disposition
+
+Avery owns the local application of Joe’s December 2 decision for GH-39. The accepted
+audit covers attempt 1 of run `46347775605`. The original reader also fetched logs for
+run `46347855032`, whose cache evidence awaits Avery’s validation. This wider
+uncertainty keeps the original PM and outbox items active. [Decision and verification](../journal/2026-12-02-workflow-cache-disposition.md).

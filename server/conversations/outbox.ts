@@ -29,7 +29,7 @@ export function conversationResolved(state: OfficeSnapshot, message: TeamMessage
 export const ADOPTION_STALLED_MS = 5 * 60 * 1000;
 export type WriterReads = (job: TicketJob) => WriterRecoveryView | undefined;
 // Reconcile a durable tray against observable work, never against an acknowledgement.
-export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: import('../incidents/repair/freeze-reads').FreezeReads | null, retries?: RetryReads, writerReads?: WriterReads): HumanAction[] {
+export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: import('../incidents/repair/freeze-reads').FreezeReads | null, retries?: RetryReads, writerReads?: WriterReads, cacheDecision?: (job: TicketJob) => string | undefined): HumanAction[] {
     const outbox = (state.outbox || []).map(a => ({ ...a }));
     const now = at.toISOString(), current = new Set<string>();
     // Work a harness repair in progress covers is not a person's to read back while that wait holds; its item returns when the wait ends.
@@ -131,6 +131,12 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: im
             item(`ticket-job:${j.id}`, `${j.key} needs a decision on the board`, `${j.parked.reason}\nMove the card back to Ready to resume ${j.parked.stage}.`, 'pm', j.key, j.prUrl);
         // A stop the Office retries by itself is not Joe's, from the moment it happens; retries are not planned while paused.
         else if (['blocked', 'interrupted'].includes(j.status) && !retrying(j) && !awaitingRepair('delivery', j.id)) {
+            const ended = cacheDecision?.(j);
+            if (ended) {
+                const old = outbox.find(a => a.id === `ticket-job:${j.id}`);
+                if (old) old.detail = ended;
+                continue;
+            }
             const writer = writerReads?.(j);
             item(`ticket-job:${j.id}`, writer ? `${j.key} · ${writer.phase}` : `Read back ${j.key} delivery`,
                 `${writer?.detail || ownerCompletionDetail(j)}${retryReason(j)}`, 'pm', j.key, j.prUrl, undefined, writer?.next);

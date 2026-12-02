@@ -2,6 +2,7 @@ import type { HumanAction, OfficeSnapshot } from '../../src/shared';
 import { freezeReads } from '../incidents/repair/freeze-reads';
 import { deliveryRetryDecisions } from '../delivery/attempts/delivery-retry';
 import type { Store } from '../store/store';
+import { currentCacheDisposition } from '../delivery/recovery/cache-disposition/current';
 import { projectOutbox, type WriterReads } from './outbox';
 
 /**
@@ -12,5 +13,9 @@ import { projectOutbox, type WriterReads } from './outbox';
  */
 export function currentOutbox(store: Pick<Store, 'db' | 'project' | 'state' | 'clock' | 'activeClaims'>, state: OfficeSnapshot = store.state, writerReads?: WriterReads): HumanAction[] {
     const at = store.clock.now();
-    return projectOutbox(state, at, freezeReads(store, at), deliveryRetryDecisions(store, at), writerReads);
+    return projectOutbox(state, at, freezeReads(store, at), deliveryRetryDecisions(store, at), writerReads, job => {
+        if (!store.state.workflowCacheDisposition || job.id !== store.state.workflowCacheDisposition.job) return;
+        const original = store.state.coordination?.jobs?.find(j => j.id === job.id);
+        return original && currentCacheDisposition(store, original)?.summary;
+    });
 }
