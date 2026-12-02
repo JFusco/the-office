@@ -18,6 +18,7 @@ import { ctoInputRecovered } from './cto-input-resolution';
 import { isSavedPlanFollowup } from '../../src/conversations/saved-plan-followup';
 import { ownerStepItems, sameOwnerSteps } from './owner-step-items';
 import { metadataParkAction } from './metadata-park-action';
+import type { WriterRecoveryView } from '../../src/contracts/writer-restart';
 import { capabilityBlockedReviews, latestReviews } from './capability-blocked';
 export function conversationResolved(state: OfficeSnapshot, message: TeamMessage): boolean {
     return !!message.resolvedBy || ctoInputRecovered(state, message) || state.messages.some(reply => reply.actionId === `message:${message.id}` && reply.from === 'pm' && reply.status === 'answered' &&
@@ -26,8 +27,9 @@ export function conversationResolved(state: OfficeSnapshot, message: TeamMessage
 }
 /** Backstop for a hang without a restart: adoption is a few provider calls, so one unfinished this long needs a look. */
 export const ADOPTION_STALLED_MS = 5 * 60 * 1000;
+export type WriterReads = (job: TicketJob) => WriterRecoveryView | undefined;
 // Reconcile a durable tray against observable work, never against an acknowledgement.
-export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: import('../incidents/repair/freeze-reads').FreezeReads | null, retries?: RetryReads): HumanAction[] {
+export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: import('../incidents/repair/freeze-reads').FreezeReads | null, retries?: RetryReads, writerReads?: WriterReads): HumanAction[] {
     const outbox = (state.outbox || []).map(a => ({ ...a }));
     const now = at.toISOString(), current = new Set<string>();
     // Work a harness repair in progress covers is not a person's to read back while that wait holds; its item returns when the wait ends.
@@ -39,15 +41,15 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: im
         ? deliveryRetryPending(j, at, retries) && (!state.paused || !!j.retry?.nextAt)
         : !!j.retry?.nextAt || readRetryPending(j, at) && !state.paused;
     const retryReason = (j: TicketJob) => { const decision = retries?.(j); return decision && decidedFor(decision, j) && ['ineligible', 'exhausted'].includes(decision.state) ? `\nAutomatic retry: ${decision.reason}.` : ''; };
-    function item(id: string, title: string, detail: string, role: Role, ticket = '', url = '', ownerSteps?: HumanAction['ownerSteps']) {
+    function item(id: string, title: string, detail: string, role: Role, ticket = '', url = '', ownerSteps?: HumanAction['ownerSteps'], nextAction?: string) {
         current.add(id);
         const old = outbox.find(a => a.id === id);
         if (old) {
-            if (old.detail !== detail || old.title !== title || old.status !== 'open' || !sameOwnerSteps(old.ownerSteps, ownerSteps))
-                Object.assign(old, { title, detail, role, ticket, url, status: 'open', updatedAt: now }, ownerSteps && { ownerSteps });
+            if (old.detail !== detail || old.title !== title || old.status !== 'open' || old.nextAction !== nextAction || !sameOwnerSteps(old.ownerSteps, ownerSteps))
+                Object.assign(old, { title, detail, role, ticket, url, status: 'open', updatedAt: now, nextAction }, ownerSteps && { ownerSteps });
         }
         else
-            outbox.unshift({ id, title, detail, role, ticket, url, status: 'open', createdAt: now, updatedAt: now, ...(ownerSteps && { ownerSteps }) });
+            outbox.unshift({ id, title, detail, role, ticket, url, status: 'open', createdAt: now, updatedAt: now, ...(nextAction && { nextAction }), ...(ownerSteps && { ownerSteps }) });
     }
     // A follow-up with steps only the owner can do is its own item; the others stay joined below.
     const { items: onlyYou, rest: itFollowUps } = ownerStepItems(state.it?.reports.at(-1)?.followUps.filter(f => f.owner === 'You') || []);
@@ -128,8 +130,11 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: im
         else if (j.status === 'blocked' && j.parked?.published && j.detail.startsWith('Decision needed'))
             item(`ticket-job:${j.id}`, `${j.key} needs a decision on the board`, `${j.parked.reason}\nMove the card back to Ready to resume ${j.parked.stage}.`, 'pm', j.key, j.prUrl);
         // A stop the Office retries by itself is not Joe's, from the moment it happens; retries are not planned while paused.
-        else if (['blocked', 'interrupted'].includes(j.status) && !retrying(j) && !awaitingRepair('delivery', j.id))
-            item(`ticket-job:${j.id}`, `Read back ${j.key} delivery`, `${ownerCompletionDetail(j)}${retryReason(j)}`, 'pm', j.key, j.prUrl);
+        else if (['blocked', 'interrupted'].includes(j.status) && !retrying(j) && !awaitingRepair('delivery', j.id)) {
+            const writer = writerReads?.(j);
+            item(`ticket-job:${j.id}`, writer ? `${j.key} · ${writer.phase}` : `Read back ${j.key} delivery`,
+                `${writer?.detail || ownerCompletionDetail(j)}${retryReason(j)}`, 'pm', j.key, j.prUrl, undefined, writer?.next);
+        }
     }
     for (const j of state.coordination?.jobs || [])
         if (j.candidateCleanup?.status === 'pending')

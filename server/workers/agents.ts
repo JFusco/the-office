@@ -42,7 +42,7 @@ import { ReplySchema, ConversationResultSchema } from '../conversations/conversa
 import { GOAL_REPORT_GUIDANCE, goalReportContext } from '../leadership/goal-reporting';
 import { SlackResultSchema, SlackVerificationSchema } from '../conversations/slack';
 import { claudeArguments, ClaudeStream, DEVELOPER_MODEL, DEVELOPER_EFFORT } from './claude';
-import type { Role, Stage, Ticket, TeamMessage, SlackDelivery, StageResult } from '../../src/shared';
+import type { HumanAction, Role, Stage, Ticket, TeamMessage, SlackDelivery, StageResult } from '../../src/shared';
 import { timeReport } from '../../src/timing/timing';
 import { contextPacket, PROJECTS, type OfficeCapacity } from '../office/projects';
 import { githubFollowupPrompt, canFileGithubIssue, GITHUB_ISSUE_SKILL } from '../github/github-context';
@@ -55,6 +55,7 @@ import { CurrentResultSchema, KnowledgeQAResultSchema, KnowledgeResultSchema, Of
 export * from './stage-result-schema';
 const IntakeSchema = z.object({ tickets: z.array(z.object({ key: z.string(), summary: z.string(), type: z.string(), status: z.string(), statusId: z.string(), assignee: z.string(), subtask: z.boolean(), boardMember: z.boolean(), url: z.string(), updated: z.string() }).strict()), summary: z.string(), complete: z.boolean(), blocker: z.string() }).strict();
 export class Agents extends WorkerRuntime {
+    readWriterOutbox?: () => HumanAction[];
     override async run<T>(role: Role, task: string, schema: z.ZodType<T>, opts: Parameters<WorkerRuntime['run']>[3] = {}): Promise<T> {
         bindGitHubQA(this.store, opts);
         // Native workers receive one strict object schema; legacy parsing is only for saved results.
@@ -88,7 +89,7 @@ export class Agents extends WorkerRuntime {
         if (role === 'cto')
             return this.run('cto', ctoChatPrompt(promptStore, message, goalReportContext(this.ctoContext(), message, this.store.project.id), brief) + guidance, ConversationResultSchema, { cwd: message.from === 'pm' ? this.store.project.repo : ROOT, readOnly: true, crossProjectRead: message.from !== 'pm', ticket: message.ticket, stage: 'conversation', requestId: message.requestId, enqueuedAt: brief ? undefined : message.createdAt, timeout: 15 * 60 * 1000 });
         if (this.store.project.provider === 'github')
-            return this.run(role, githubFollowupPrompt(promptStore, role, message, brief) + guidance, ConversationResultSchema, { cwd: this.store.project.repo, ticket: message.ticket, stage: deferredPickup(this.store.state, message.ticket, defaultPickupStatus(this.store.project)) ? 'deferred-conversation' : message.actionId ? 'conversation-readback' : 'conversation', requestId: message.requestId, enqueuedAt: brief ? undefined : message.createdAt, readOnly: !canFileGithubIssue(role, message, brief), effortKind: canFileGithubIssue(role, message, brief) || message.actionId.startsWith('message:') ? 'administrative' : undefined, timeout: 15 * 60 * 1000 });
+            return this.run(role, githubFollowupPrompt(promptStore, role, message, brief, this.readWriterOutbox) + guidance, ConversationResultSchema, { cwd: this.store.project.repo, ticket: message.ticket, stage: deferredPickup(this.store.state, message.ticket, defaultPickupStatus(this.store.project)) ? 'deferred-conversation' : message.actionId ? 'conversation-readback' : 'conversation', requestId: message.requestId, enqueuedAt: brief ? undefined : message.createdAt, readOnly: !canFileGithubIssue(role, message, brief), effortKind: canFileGithubIssue(role, message, brief) || message.actionId.startsWith('message:') ? 'administrative' : undefined, timeout: 15 * 60 * 1000 });
         const ticket = message.ticket ? this.store.ticket(message.ticket) : null;
         const history = promptStore.state.messages.filter(m => m.id !== message.id && (message.ticket ? m.ticket === message.ticket : !m.ticket)).slice(-24);
         return this.run(role, cecChatPrompt(promptStore, role, message, brief, ticket, history) + guidance, ConversationResultSchema, { ticket: message.ticket, stage: 'conversation', requestId: message.requestId, enqueuedAt: brief ? undefined : message.createdAt, readOnly: role !== 'pm' || !ticket, timeout: 15 * 60 * 1000 });

@@ -39,6 +39,10 @@ export function ticketProgress(snapshot: OfficeSnapshot, project: string, key: s
     if (job?.status === 'completed') return {phase: 'Delivery complete', owner: '', next: '', state: 'passed', visit};
     if (job?.mergeApprovalRequired)
         return {phase: 'Needs your approval', owner: 'You', next: 'Review PR #' + job.pr, state: 'waiting', visit};
+    if (row?.writerRecovery) {
+        const { phase, owner, next, queuedWait } = row.writerRecovery;
+        return { phase, owner, next, state: queuedWait ? 'waiting' : 'blocked', visit };
+    }
     const eligibility = row && snapshot.progression?.find(p => p.work.projectId === project && row.id === p.work.kind + ':' + p.work.id)?.eligibility;
     const ordinaryWatch = job?.status === 'watching' && !job.ciFollowupKey && !job.dependsOnPR &&
         !row?.blockedBy?.length && !row?.waitingOnPrerequisite &&

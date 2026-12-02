@@ -68,7 +68,7 @@ export class QuotaRouting {
         const prior = job.accountQuotaWait;
         const unavailable = prior?.unavailable && prior.worker === hold.worker && prior.stage === job.stage && Date.parse(prior.until) > now.getTime();
         if (!unavailable && quotaRoute(store,job.id,hold)) return;
-        return {state:'waiting' as const,reason:unavailable ? prior.detail : 'Claude account usage limit. No qualified Codex route for this stage.',
+        return {state:'waiting' as const,writerQuotaWait:true as const,reason:unavailable ? prior.detail : 'Claude account usage limit. No qualified Codex route for this stage.',
             owner:'Alex',nextCheckAt: new Date(Math.min(Date.parse(unavailable ? prior.until : hold.until),Math.max(now.getTime()+1000,this.last.checkedAt + 30000))).toISOString()};
     }
 }

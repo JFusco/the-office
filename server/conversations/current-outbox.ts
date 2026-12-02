@@ -2,7 +2,7 @@ import type { HumanAction, OfficeSnapshot } from '../../src/shared';
 import { freezeReads } from '../incidents/repair/freeze-reads';
 import { deliveryRetryDecisions } from '../delivery/attempts/delivery-retry';
 import type { Store } from '../store/store';
-import { projectOutbox } from './outbox';
+import { projectOutbox, type WriterReads } from './outbox';
 
 /**
  * A project's outbox as it reads now, for every place it is saved or served, and for validating a reply to one of
@@ -10,7 +10,7 @@ import { projectOutbox } from './outbox';
  * read as and the current delivery retry decision of each job, and the project's current writes are read from its
  * own store. `state` is given when the caller serves a scoped copy of the project's state.
  */
-export function currentOutbox(store: Pick<Store, 'db' | 'project' | 'state' | 'clock' | 'activeClaims'>, state: OfficeSnapshot = store.state): HumanAction[] {
+export function currentOutbox(store: Pick<Store, 'db' | 'project' | 'state' | 'clock' | 'activeClaims'>, state: OfficeSnapshot = store.state, writerReads?: WriterReads): HumanAction[] {
     const at = store.clock.now();
-    return projectOutbox(state, at, freezeReads(store, at), deliveryRetryDecisions(store, at));
+    return projectOutbox(state, at, freezeReads(store, at), deliveryRetryDecisions(store, at), writerReads);
 }

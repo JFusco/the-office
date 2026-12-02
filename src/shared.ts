@@ -1013,7 +1013,8 @@ export interface HumanAction {
     role: Role;
     ticket: string;
     url: string;
-    status: 'open' | 'resolved';
+    status: 'open' | 'resolved' | 'watching';
+    nextAction?: string;
     createdAt: string;
     updatedAt: string;
     /** Set when only the owner can clear this item: why, the steps and what shows it worked. */
@@ -1201,6 +1202,7 @@ export interface OfficeSnapshot {
         project: string;
         projectName: string;
         job: TicketJob;
+        writerRecovery?: import('./contracts/writer-restart').WriterRecoveryView;
     }[];
     pmQueue?: {
         project: string;
