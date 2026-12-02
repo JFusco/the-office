@@ -12,11 +12,14 @@ and explicit holds still prevent adoption.
 Qualification requires the installed BOT_TOKEN account (JFusco, numeric ID
 486049), same-repository head and configured target, canonical title/body,
 complete Actions-authored/committed history (numeric ID 41898282), and complete
-changes limited to `wiki/**/*.md` and `scripts/wiki/graph/data/graph.json`.
-A numbered, missed-merges or weekly title may end with exactly one
-` [skip release]` (a repository whose release policy marks wiki PRs). No other
-suffix or prefix qualifies.
-Renames must stay within that scope. A numbered reconciliation must refer to a
+changes limited to Markdown under `wiki/` and the workflow's generated graph.
+For numbered PRs in `JFusco/ui-design-brain`, the branch supplies the parent
+number in the exact title `docs(wiki): reconcile merged PR #<parent>`. That
+workflow can change `scripts/graph/data/graph.json` and may produce a Markdown-only
+diff. The standard numbered title is `docs(wiki): reconcile PR #<parent>`.
+Standard numbered and maintenance PRs use `scripts/wiki/graph/data/graph.json`
+and may append exactly one ` [skip release]` to their canonical title.
+Both paths of a rename must qualify under the same workflow. A numbered reconciliation must refer to a
 merged, non-wiki parent on the configured target. The workflow uses unsigned
 local Actions commits, so GitHub signature verification is not its provenance
 contract.
@@ -69,7 +72,8 @@ workflow reused its commit and only reset the body.
   complete file list between two reads of its head and base. It compares Git tree entries
   at the PR head and the target tip. Each added or modified path must have the same type,
   mode and object, each removed path must be absent at both commits, and both ends of a
-  rename are checked on their own. `wiki/connections.md` and the graph JSON are exempt
+  rename are checked on their own. `wiki/connections.md` and
+  `scripts/wiki/graph/data/graph.json` are exempt
   only when both commits carry the inspected `scripts/wiki/build-graph.cjs`. An incomplete,
   truncated or inconsistent inventory leaves the PR open with the reason recorded. A failed
   provider read leaves the proof pending for the next claim.
