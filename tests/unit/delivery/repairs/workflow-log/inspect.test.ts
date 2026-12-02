@@ -1,4 +1,5 @@
-import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { lstatSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect,test } from 'vitest';
 import { Store } from '../../../../../server/store/store';
@@ -112,4 +113,15 @@ test.each(['missing','changed','swapped','refusal'])('inspects %s archive/receip
     const count = f.gets.length;
     expect(inspectWorkflowLog(f.store,f.job).reason).toBe(scenario === 'refusal' ? 'command-failed' : scenario === 'swapped' ? 'receipt-mismatch' : 'missing-archive-evidence');
     expect(f.gets).toHaveLength(count);
+});
+
+test.skipIf(process.platform !== 'darwin').each(['archive', 'receipt'] as const)('rejects a retained %s with an ACL grant despite private mode bits', async artifact => {
+    const f = logFixture();
+    f.job.ciDiagnosticInput = await captureWorkflowLog(f.delivery, f.owner);
+    expect(inspectWorkflowLog(f.store, f.job).reason).toBe('observed');
+    const path = logDestination(f.root, f.owner)[artifact];
+    execFileSync('/bin/chmod', ['+a', 'group:everyone allow read', path], { timeout: 2000 });
+    expect(lstatSync(path).mode & 0o777).toBe(0o600);
+    expect(inspectWorkflowLog(f.store, f.job)).toEqual({ reason: `missing-${artifact}-evidence` });
+    expect(f.gets).toHaveLength(1);
 });

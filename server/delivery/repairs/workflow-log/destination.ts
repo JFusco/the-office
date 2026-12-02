@@ -1,7 +1,24 @@
-import { lstatSync, mkdirSync, realpathSync } from 'node:fs';
+import { lstatSync, mkdirSync, realpathSync, type Stats } from 'node:fs';
 import { join } from 'node:path';
 import type { WorkflowLogOwner } from '../../../../src/contracts/workflow-log-input';
+import { executableAclsExcludeGrants } from './executable-acl';
 import { ownerSchema } from './receipt';
+
+type FileIdentity = Pick<Stats, 'dev' | 'ino' | 'size'> & { ctimeMs?: number };
+
+function sameFile(stat: Stats, expected: FileIdentity) {
+    return stat.dev === expected.dev && stat.ino === expected.ino && stat.size === expected.size &&
+        (expected.ctimeMs === undefined || stat.ctimeMs === expected.ctimeMs);
+}
+
+export function checkPrivateLogFile(path: string, expected?: FileIdentity) {
+    const stat = lstatSync(path);
+    if (!stat.isFile() || stat.uid !== process.getuid!() || stat.nlink !== 1 || (stat.mode & 0o777) !== 0o600 ||
+        (expected && !sameFile(stat, expected)) ||
+        !executableAclsExcludeGrants([{ path, dev: stat.dev, ino: stat.ino }]) || !sameFile(lstatSync(path), stat))
+        throw new Error('Unsafe workflow-log file');
+    return stat;
+}
 
 /** Only the private invocation directory contains log bytes. Existing ticket parents may be searchable. */
 export function logDestination(dataRoot: string, owner: WorkflowLogOwner, create = false) {
@@ -9,7 +26,7 @@ export function logDestination(dataRoot: string, owner: WorkflowLogOwner, create
     const root = realpathSync(dataRoot), parts = ['ticket-work', owner.job, 'workflow-log-' + owner.invocation];
     const uid = process.getuid!();
     function directories(make: boolean) {
-        const ids: string[] = [];
+        const nodes: { path: string; dev: number; ino: number }[] = [];
         let path = root;
         for (const part of ['', ...parts]) {
             path = join(path, part);
@@ -20,9 +37,10 @@ export function logDestination(dataRoot: string, owner: WorkflowLogOwner, create
             const s = lstatSync(path);
             if (realpathSync(path) !== path || !s.isDirectory() || s.uid !== uid ||
                 (s.mode & (part === parts.at(-1) ? 0o077 : 0o022))) throw new Error('Unsafe workflow-log directory');
-            ids.push(s.dev + '/' + s.ino);
+            nodes.push({ path, dev: s.dev, ino: s.ino });
         }
-        return ids.join(':');
+        if (!executableAclsExcludeGrants(nodes)) throw new Error('Unsafe workflow-log directory ACL');
+        return nodes.map(({ dev, ino }) => dev + '/' + ino).join(':');
     }
     const expected = directories(create), dir = join(root, ...parts);
     return { archive: join(dir, 'attempt-logs.zip'), receipt: join(dir, 'receipt.json'),

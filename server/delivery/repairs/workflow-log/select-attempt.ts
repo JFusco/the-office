@@ -4,7 +4,18 @@ type Selection = { run: number; attempt: number } | { reason: WorkflowLogGap };
 export function exactMergePushRuns(page: any, branch: string, merge: string): any[] | undefined {
     if (!Array.isArray(page?.workflow_runs) || page.total_count !== page.workflow_runs.length || page.total_count > 100)
         return;
-    return page.workflow_runs.filter((r: any) => r?.event === 'push' && r.head_sha === merge && r.head_branch === branch);
+    const matches = [];
+    for (const run of page.workflow_runs) {
+        const { event, head_sha: sha, head_branch: headBranch } = run ?? {};
+        const knownEvent = typeof event === 'string' && event.trim().length > 0;
+        const knownSha = typeof sha === 'string' && /^[a-f0-9]{40}$/.test(sha);
+        const knownBranch = typeof headBranch === 'string' && headBranch.trim().length > 0;
+        if ((knownEvent && event !== 'push') || (knownSha && sha !== merge) || (knownBranch && headBranch !== branch))
+            continue;
+        if (!knownEvent || !knownSha || !knownBranch) return;
+        matches.push(run);
+    }
+    return matches;
 }
 
 export function selectLogAttempt(page: any, repository: string, branch: string, merge: string): Selection {

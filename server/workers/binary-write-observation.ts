@@ -13,6 +13,7 @@ export type WriteObservation = {
 export interface ObserveBinaryWrite {
     invocation: string;
     checkDestination: () => void;
+    checkArchive?: (identity: BinaryFileIdentity) => void;
     completed: (result: WriteObservation) => void;
 }
 const identity = ({ dev, ino, size }: BinaryFileIdentity) => ({ dev, ino, size });
@@ -21,6 +22,7 @@ const identity = ({ dev, ino, size }: BinaryFileIdentity) => ({ dev, ino, size }
 export function observeBinaryWrite(fd: number, path: string, limit: number, hooks: ObserveBinaryWrite) {
     const first = fstatSync(fd), uid = process.getuid!(), hash = createHash('sha256');
     const valid = first.isFile() && first.uid === uid && first.nlink === 1 && (first.mode & 0o777) === 0o600 && first.size === 0;
+    hooks.checkArchive?.(first);
     let accepted = 0, final: BinaryFileIdentity | undefined, result: WriteObservation['result'] = 'incomplete';
     let named: WriteObservation['named'];
     return {
@@ -38,6 +40,7 @@ export function observeBinaryWrite(fd: number, path: string, limit: number, hook
                 const read = readBoundedBytesNoFollowSync(path, limit, uid);
                 if (!('bytes' in read)) { if (read.reason === 'changed' || read.reason === 'too-large') result = 'conflicting-bytes'; return; }
                 hooks.checkDestination();
+                hooks.checkArchive?.(read.identity);
                 named = { identity: identity(read.identity), sha256: read.sha256 };
                 if (read.identity.dev !== first.dev || read.identity.ino !== first.ino) result = 'conflicting-identity';
                 else if (held.size !== accepted || read.bytes.length !== accepted || read.sha256 !== hash.copy().digest('hex')) result = 'conflicting-bytes';
