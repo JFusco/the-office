@@ -18,7 +18,13 @@ const query = `query OfficeOwnerClosure($owner:String!, $name:String!, $number:I
 export async function closingPull(delivery: GitHubDelivery, job: TicketJob) {
     const {store} = delivery, {repository, target} = store.project;
     const [owner, name] = repository.split('/'), number = Number(job.key.slice(3));
-    const issue = (await projectGraphql(store, delivery.execute, query, {owner, name, number}))?.repository?.issue;
+    let data;
+    try {
+        data = await projectGraphql(store, delivery.execute, query, {owner, name, number});
+    } catch {
+        throw new Error('Could not read back the issue closure.');
+    }
+    const issue = data?.repository?.issue;
     const url = 'https://github.com/' + repository + '/issues/' + number;
     if (issue?.number !== number || issue.url !== url) throw new Error('Missing canonical issue read-back.');
     if (issue.state === 'OPEN') return;
@@ -30,7 +36,15 @@ export async function closingPull(delivery: GitHubDelivery, job: TicketJob) {
         closer?.__typename !== 'PullRequest' || !Number.isSafeInteger(closer.number) || closer.number < 1 ||
         closer.url !== 'https://github.com/' + repository + '/pull/' + closer.number)
         throw new Error('Missing closing pull request on the latest issue closure.');
-    const pull = await delivery.verifyPR({...job, pr: closer.number, prUrl: closer.url}, true);
+    let pull;
+    try {
+        pull = await delivery.verifyPR({...job, pr: closer.number, prUrl: closer.url}, true);
+    } catch (error) {
+        const message = error instanceof Error ? error.message : '';
+        if (['Canonical PR identity is unavailable', 'PR repository or target does not match this project',
+            'PR is not natively linked to this exact project issue'].includes(message)) throw new Error(message);
+        throw new Error('Could not read back the closing PR.');
+    }
     if (pull.number !== closer.number || pull.html_url !== closer.url || pull.state !== 'closed' || pull.merged !== true ||
         !Number.isFinite(Date.parse(pull.merged_at)) || !mergedByOwner(delivery, pull) || mergedByOfficeBot(store, pull) ||
         pull.base?.repo?.full_name !== repository || pull.base.ref !== target || pull.head?.repo?.full_name !== repository ||
