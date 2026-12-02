@@ -1,5 +1,9 @@
+import { tmpdir } from 'node:os';
+import { Agents } from '../../../../../server/workers/agents';
+import { LOCAL_BINDINGS } from '../../../../../server/office/config';
+import { cms } from '../../../workers/bound-writer/fixtures';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { vi } from 'vitest';
 import { publishedFixture } from '../published-target/fixture';
@@ -36,10 +40,55 @@ export function failedWriter(store: Store, job: TicketJob, claim: WorkClaim, fai
     return {id, outputs, dir};
 }
 
-export async function interrupted(review = false) {
-    const f = await publishedFixture({issue: 189, job: randomUUID()});
+type PublishedFixture = Awaited<ReturnType<typeof publishedFixture>>;
+export interface InterruptedProducer {
+    failure?: string;
+    unbound?: boolean;
+    postponeAccounting?: boolean;
+    checkout?: (f: PublishedFixture) => void;
+    duringRead?: (f: PublishedFixture, args: string[], count: number) => void;
+}
+
+export async function interrupted(review = false, producer?: InterruptedProducer) {
+    if (producer) vi.stubEnv('TMPDIR', realpathSync(tmpdir()));
+    const f = await publishedFixture({issue: 189, job: producer ? cms.job : randomUUID()});
     f.job.prUrl = f.state.prs[0].html_url;
+    let now = f.store.clock.now().getTime() + 1000;
+    if (producer) f.store.clock = { ...f.store.clock, now: () => new Date(now) };
     f.advance('new-target.md'); await f.admit();
+    if (producer) {
+        now += 1000;
+        vi.stubEnv('CODEX_HOME', resolve(f.store.dataRoot, 'synthetic-codex'));
+        const original = LOCAL_BINDINGS.delivery;
+        LOCAL_BINDINGS.delivery = { writerRoutes: producer.unbound ? [] : [cms] };
+        const checks: {args: string[]; optionalLocks?: string}[] = [];
+        let rejected = false;
+        const execute: Execute = async (program, args, options) => {
+            if (rejected && program === 'git' && args[0] === 'status' && args.includes('-z')) {
+                checks.push({args, optionalLocks: options?.env?.GIT_OPTIONAL_LOCKS});
+                producer.duringRead?.(f, args, checks.length);
+            }
+            return f.execute(program, args, options);
+        };
+        const accounting = producer.postponeAccounting && vi.spyOn(f.store, 'recordRunEvidence').mockImplementation(() => 'missing');
+        f.engine.agents = new Agents(f.store, async (program, args, options) => {
+            if (!['codex','claude'].includes(program)) return execute(program, args, options);
+            if (args[0] === 'mcp') return '[]';
+            options?.onSpawn?.(2147483646);
+            options?.onLine?.(JSON.stringify({type: 'thread.started', thread_id: randomUUID()}));
+            options?.onLine?.(JSON.stringify({type: 'turn.started'}));
+            if (producer.checkout) producer.checkout(f);
+            else f.git(['merge','--no-ff','-q','-m','original retained merge',f.state.targetTip]);
+            rejected = true;
+            throw new Error(producer.failure ?? 'The original writer stopped after merging.');
+        });
+        try { await f.run(execute); } finally {
+            if (accounting) accounting.mockRestore();
+            if (original) LOCAL_BINDINGS.delivery = original;
+            else delete LOCAL_BINDINGS.delivery;
+        }
+        return { ...f, head: f.git(['rev-parse','HEAD']).trim(), captureChecks: checks };
+    }
     if (review) await f.model();
     const failure = 'The bound Codex writer has no single completed native turn';
     const stub = vi.spyOn(f.engine.agents, 'run').mockImplementation(async () => {
@@ -54,7 +103,7 @@ export async function interrupted(review = false) {
     try { await f.run(); } finally { stub.mockRestore(); }
     const head = f.git(['rev-parse','HEAD']).trim();
     f.store.save();
-    return {...f, head};
+    return {...f, head, captureChecks: []};
 }
 
 export async function assess(store: Store, job: TicketJob, head: string, execute: Execute) {

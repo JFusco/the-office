@@ -1,4 +1,4 @@
-import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { priorMove } from '../../../../../server/delivery/stopped-card/board-write';
@@ -16,10 +16,10 @@ test('a competing claim, missing native proof and a replaced returned revision e
     const claim = f.store.claimWork({projectId: f.store.project.id, kind: 'delivery', id: f.job.id}, 'competing owner', 'update-base', 'delivery')!;
     await held(/running update-base/);
     f.store.finishClaim(claim.id, 'completed');
-    const native = join(f.store.dataRoot, 'sessions', f.input.worker, 'error.json'), contents = readFileSync(native);
-    unlinkSync(native);
+    const native = join(f.store.dataRoot, 'sessions', f.input.worker, 'error.json'), missing = native + '.unavailable';
+    renameSync(native, missing);
     await held(/original|artifact|ENOENT|evidence/i);
-    writeFileSync(native, contents);
+    renameSync(missing, native);
     const field = priorMove(f.store, f.job, f.job.stoppedCard!, true)!;
     const receipt = field.receipt as {revision: string};
     const changed = '2099-01-01T00:00:00.000Z';

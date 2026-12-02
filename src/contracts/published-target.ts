@@ -17,6 +17,7 @@ export interface PublishedTargetEpisode {
     previousDraft?: UnsentDraftRecovery;
     previousDigest: string;
     supersededAt?: string;
+    failedCandidate?: FailedCandidateReceipt;
     observations?: PublishedTargetObservation[];
     readbackClaim?: { stage: string; original: string; current: string };
     refusedPush?: { effect: string; claim: string; intent: string; head: string; expectedOld: string };
@@ -44,5 +45,12 @@ export interface PublishedTargetObservation {
     ownership: string;
     field: { item: string; field: string; option: string; revision: string };
     effects: { digest: string; count: number };
+    seal: string;
+}
+
+/** Captured by the original running claim before the ordinary refresh stop. */
+export interface FailedCandidateReceipt {
+    job: string; episode: string; retained: string; at: string; detailDigest: string;
+    native: { worker: string; session: string; provider: string; claim: string; identity: string; binding: string; artifacts: string[] };
     seal: string;
 }

@@ -1,30 +1,24 @@
-import { realpathSync } from 'node:fs';
+import { checkoutReader } from '../superseded-base/checkout';
 import { isDeepStrictEqual } from 'node:util';
 import { admittedIssueIdentity, publishedFingerprint } from './ownership';
 import { inspectionReads } from '../superseded-base/provider-transport';
 import { canonicalProvider } from '../superseded-base/provider-proof';
 import { assertDraftLane } from '../unsent-draft/facts';
-import { originalGit, localGitRunner, type Execute } from '../../publication/original-git';
-import { verifyRepairCandidate } from '../../repairs/delivery-repairs';
+import { originalGit, type Execute } from '../../publication/original-git';
 import type { Store } from '../../../store/store';
 import type { TicketJob } from '../../../../src/shared';
 import type { PublishedTargetAdvance, PublishedTargetEpisode } from '../../../../src/contracts/published-target';
 
-async function checkout(store: Store, job: TicketJob, head: string, execute: Execute) {
-    const git = originalGit(execute, job.worktree);
-    if (realpathSync(job.worktree) === realpathSync(store.project.repo) ||
-        realpathSync((await git(['rev-parse', '--show-toplevel'])).trim()) !== realpathSync(job.worktree))
-        throw new Error('The retained checkout root changed.');
-    await verifyRepairCandidate(store.project, { ...job, head }, localGitRunner(execute));
-}
-
 /** Inspect refs, native closing link, admitted issue/PR ownership and returned field twice without journaling publication reads. */
 export async function advanceProof(store: Store, job: TicketJob, episode: PublishedTargetEpisode,
     input: PublishedTargetAdvance, from: string, raw: Execute) {
-    await checkout(store, job, input.retained, raw);
+    const checkout = checkoutReader(store.project, job, raw);
+    const identity = await checkout.identity();
+    if (identity?.head !== input.retained || !await checkout.clean(input.retained)) throw new Error('The retained candidate changed or is dirty.');
+    const merge = await checkout.parents(input.retained, episode.input.baseline);
+    if (!merge || merge.target !== input.admittedTarget) throw new Error('The retained merge parents changed.');
+    const parents = [merge.accepted, merge.target];
     const git = originalGit(raw, job.worktree);
-    const parents = (await git(['show', '-s', '--format=%P', input.retained, '--'])).trim().split(' ');
-    if (!isDeepStrictEqual(parents, [episode.input.baseline, input.admittedTarget])) throw new Error('The retained merge parents changed.');
     await git(['merge-base', '--is-ancestor', input.published, input.retained]);
     const read = await inspectionReads(raw, store.project.repo);
     const repo = store.project.repository, issuePath = 'repos/' + repo + '/issues/' + job.key.slice(3), prPath = 'repos/' + repo + '/pulls/' + job.pr;
@@ -55,6 +49,7 @@ export async function advanceProof(store: Store, job: TicketJob, episode: Publis
     if (relationship !== 'advanced') throw new Error('The target is not a verified strict descendant of its predecessor.');
     const second = await pass();
     if (!isDeepStrictEqual(first, second)) throw new Error('The provider refs changed during inspection.');
-    await checkout(store, job, input.retained, raw);
+    if (!isDeepStrictEqual(identity, await checkout.identity()) || !await checkout.clean(input.retained))
+        throw new Error('The retained candidate changed or is dirty.');
     return { parents, ...second, ancestry: { from, to: input.target, relationship } } as const;
 }

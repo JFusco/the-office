@@ -54,6 +54,7 @@ export async function recordPublishedTargetAdvance(store: Store, key: unknown, v
             const current = history(named);
             const raced = current.find(o => o.id === id);
             if (raced) observation = raced;
+            if (observation && observation.id !== current.at(-1)?.id) throw new Error('A later saved observation supersedes this target.');
             const after = local();
             if (!observation && (current.at(-1)?.id ?? '') !== input.previous) throw new Error('The preceding observation changed.');
             if (after.episode !== named || after.fingerprint !== before.fingerprint) throw new Error('The original delivery or native writer evidence changed.');
@@ -73,6 +74,6 @@ export async function recordPublishedTargetAdvance(store: Store, key: unknown, v
         });
         return report();
     } catch (error) {
-        return report(error instanceof Error ? error.message : 'Observation evidence is unavailable.');
+        return report(error instanceof Error && error.message.trim() ? error.message : 'Observation evidence is unavailable.');
     }
 }

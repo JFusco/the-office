@@ -1,15 +1,15 @@
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { vi } from 'vitest';
-import { interrupted } from '../retained-candidate/fixture';
+import { interrupted, type InterruptedProducer } from '../retained-candidate/fixture';
 import { commandRoute } from '../../../../../server/office/http/commands';
 import { GitHubCalls } from '../../../../../server/github/github-calls';
 import { Offices } from '../../../../../server/scheduling/offices';
 import type { Execute } from '../../../../../server/delivery/publication/original-git';
 import type { PublishedTargetAdvance } from '../../../../../src/contracts/published-target';
 
-export async function advanceFixture() {
-    const f = await interrupted();
+export async function advanceFixture(producer: InterruptedProducer = {}) {
+    const f = await interrupted(false, producer);
     const { job, store } = f, episode = job.publishedTargets!.at(-1)!;
     const config = join(realpathSync(store.dataRoot), 'inspection-gh');
     mkdirSync(config);
@@ -17,7 +17,6 @@ export async function advanceFixture() {
     vi.stubEnv('GH_CONFIG_DIR', config);
     // Distinguish the original publication stop from the subsequent native writer failure, even on a fixed clock.
     const failure = job.staleDraftRefresh!.failure!;
-    failure.at = new Date(Math.max(Date.parse(failure.at), Date.parse(episode.input.failureAt) + 1000)).toISOString();
     let now = Date.parse(failure.at) + 1000;
     const clock = { ...store.clock, now: () => new Date(now) };
     store.clock = clock;
@@ -29,11 +28,18 @@ export async function advanceFixture() {
         retained: f.head, admittedTarget: episode.input.target, target: tip, release: f.replacement.commit, previous: '' };
     function reader() {
         const state = { target: tip, base: tip, head: input.published, mergeable: false as boolean | null, refuse: false,
-            onCompare: () => {}, onBoard: (_pass: number) => {}, boardReads: 0, ownerAdded: false, compareBase: '' };
+            onCompare: (() => {}) as () => void | Promise<void>, onBoard: (_pass: number) => {}, boardReads: 0, onStatus: (_n: number) => {}, ownerAdded: false, compareBase: '' };
         const calls: string[][] = [];
+        const checks: { args: string[]; optionalLocks?: string }[] = [];
         const raw: Execute = async (program, args, options) => {
             if (!options?.readOnly) throw new Error('Unexpected mutation in the assessment.');
-            if (program === 'git') return f.execute(program, args, options);
+            if (program === 'git') {
+                if (args[0] === 'status' && args.includes('-z')) {
+                    checks.push({ args, optionalLocks: options.env?.GIT_OPTIONAL_LOCKS });
+                    state.onStatus(checks.length);
+                }
+                return f.execute(program, args, options);
+            }
             if (program !== 'gh') throw new Error('Unexpected inspection executable');
             calls.push(args);
             if (args[0] === '--version') return 'gh version 2.100.0 (fixture)';
@@ -58,7 +64,7 @@ export async function advanceFixture() {
                 const [base, target] = path.split('/compare/')[1].split('...');
                 const common = f.git(['merge-base', base, target]).trim();
                 state.compareBase = base;
-                state.onCompare();
+                await state.onCompare();
                 return JSON.stringify({ url: 'https://api.github.com/' + path, base, tip: target, mergeBase: common,
                     status: common === base ? 'ahead' : 'diverged', ahead: 1, behind: common === base ? 0 : 1, total: 1, returned: 1 });
             }
@@ -80,7 +86,7 @@ export async function advanceFixture() {
             const response = await commandRoute(req, url, { store: activeStore, offices, loadedRevision: {hash: f.replacement.hash} } as never);
             return response!.json();
         });
-        return { controls: state, calls, call, quota: () => ({ ledger: meter.ledger.report(), samples: meter.quota.report(), hold: meter.governor.hold() }) };
+        return { controls: state, checks, calls, call, quota: () => ({ ledger: meter.ledger.report(), samples: meter.quota.report(), hold: meter.governor.hold() }) };
     }
     return { ...f, input, episode, clock, reader, setNow: (time: number) => { now = time; }, ...reader() };
 }

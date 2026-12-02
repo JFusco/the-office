@@ -1,3 +1,4 @@
+import { verifiedFailure } from '../published-target/failure-receipt';
 import { isDeepStrictEqual } from 'node:util';
 import { digest } from '../../../store/readback-evidence';
 import { sealedHistory, sealedRefresh } from '../published-target/history';
@@ -32,11 +33,12 @@ export function retainedEpisode(store: Store, job: TicketJob, head: string) {
     if (writer.result && (writer.result.commit !== head || writer.result.outcome !== 'passed' ||
         writer.result.prId !== job.pr || writer.result.branch !== job.branch || writer.result.worktree !== job.worktree))
         throw new Error('The native result does not match the retained candidate.');
+    const stableFailure = episode.failedCandidate && verifiedFailure(episode.failedCandidate, writer.native, saved.failure, job.id, episode.id, head);
     const accepted = !!saved.writerStep, step = job.steps.at(-1)!;
     if (accepted && (!writer.result || step.workerId !== writer.info.id || step.nativeResultSha256 !== digest(writer.result) ||
         !isDeepStrictEqual(step.result, writer.result)) ||
-        !accepted && (saved.reviewClaim || writer.failure && writer.failure !== saved.failure.detail))
+        !accepted && (saved.reviewClaim || !episode.failedCandidate && writer.failure && writer.failure !== saved.failure.detail))
         throw new Error('The original worker has no matching accepted result or stop.');
     const reviewClaim = saved.reviewClaim && retiredStageClaim(store, job, 'review', saved.reviewClaim);
-    return { episode, saved, writer, accepted, reviewClaim };
+    return { episode, saved, writer, stableFailure, accepted, reviewClaim };
 }

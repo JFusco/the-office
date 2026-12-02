@@ -1,3 +1,5 @@
+import { writeFileSync, unlinkSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { cleanupFakes } from '../../support/fake-github';
 import { advanceFixture } from './advance-fixture';
@@ -11,6 +13,9 @@ test('unchanged targets, stale PR snapshots, changed heads or assignments and in
         expect(report).toMatchObject({observation: null, assessment: {evidence: 'unverified', reasons: expect.arrayContaining([expect.stringMatching(reason)])}});
         expect(f.episode.observations).toBeUndefined();
     };
+    f.controls.onBoard = () => { throw new Error(''); };
+    await held(/Observation evidence is unavailable/);
+    f.controls.onBoard = () => {};
     f.controls.target = f.controls.base = f.input.admittedTarget;
     await held(/strict descendant/, {...f.input, target: f.controls.target});
     f.controls.target = f.input.target;
@@ -45,5 +50,21 @@ test('switching only the local candidate to another clean head during the final 
     expect(await f.call()).toMatchObject({ observation: null, assessment: {reasons: expect.arrayContaining([expect.stringMatching(/candidate changed/)])} });
     expect(f.controls.boardReads).toBe(2);
     expect(f.git(['status', '--porcelain'])).toBe('');
+    expect(f.episode.observations).toBeUndefined();
+});
+
+test('porcelain binds HEAD and all untracked files on the final checkout read', async () => {
+    const f = await advanceFixture();
+    const hidden = join(f.job.worktree, 'hidden-by-user-setting');
+    f.git(['config', 'status.showUntrackedFiles', 'no']);
+    writeFileSync(hidden, 'untracked');
+    expect(await f.call()).toMatchObject({ observation: null, assessment: {evidence: 'unverified'} });
+    unlinkSync(hidden);
+    const before = f.checks.length;
+    f.controls.onStatus = count => {
+        if (count === before + 2) f.commit({'changed.md':'clean head'}, 'docs: moved during final status');
+    };
+    expect(await f.call()).toMatchObject({ observation: null, assessment: {evidence: 'unverified'} });
+    expect(f.checks).toHaveLength(before + 2);
     expect(f.episode.observations).toBeUndefined();
 });

@@ -114,15 +114,36 @@ test('history advances only from its last observed tip, including competing requ
     expect(results.every(r => r.assessment.allowance.used === 4)).toBe(true);
 });
 
-test('a clean replacement with identical tree and parents cannot change the retained candidate of the chain', async () => {
-    const f = await advanceFixture(), {observation} = await f.call();
-    const C = f.advance('successor.md');
-    f.controls.target = f.controls.base = C;
+test('the original receipt binds the first retained SHA as well as later observations', async () => {
+    const f = await advanceFixture();
     f.git(['commit', '--amend', '-q', '-m', 'a replacement merge']);
-    const different = f.git(['rev-parse', 'HEAD']).trim();
-    expect(f.git(['show', '-s', '--format=%T %P', different])).toBe(f.git(['show', '-s', '--format=%T %P', f.head]));
+    const different = f.git(['rev-parse', 'HEAD']).trim(), original = f.head;
+    expect(f.git(['show', '-s', '--format=%T %P', different])).toBe(f.git(['show', '-s', '--format=%T %P', original]));
+    expect(await f.call({...f.input, retained: different})).toMatchObject({observation: null,
+        assessment: {reasons: expect.arrayContaining([expect.stringMatching(/original retained head/)])}});
+    expect(f.episode.observations).toBeUndefined();
+    f.git(['reset','--hard',original]);
+    const {observation} = await f.call();
+    const C = f.advance('successor.md');
+    f.git(['reset','--hard',different]);
+    f.controls.target = f.controls.base = C;
     expect(await f.call({...f.input, previous: observation.id, target: C, retained: different})).toMatchObject({
         observation: null, assessment: {reasons: expect.arrayContaining([expect.stringMatching(/original retained head/)])}
     });
     expect(f.episode.observations).toEqual([observation]);
+});
+
+test('a successor arriving during replay and a later provider rewind cannot reverify historical B', async () => {
+    const f = await advanceFixture(), B = (await f.call()).observation;
+    const C = f.advance('later.md'), next = f.reader();
+    next.controls.base = next.controls.target = C;
+    f.controls.onCompare = async () => {
+        const successor = await next.call({...f.input, previous: B.id, target: C});
+        expect(successor.assessment.evidence).toBe('verified');
+    };
+    const held = {observation: B, assessment: { evidence: 'unverified', allowance: {used: 4}, reasons: expect.arrayContaining([expect.stringMatching(/later saved observation/)]) }};
+    expect(await f.call()).toMatchObject(held);
+    f.controls.onCompare = () => {};
+    expect(await f.call()).toMatchObject(held);
+    expect(f.episode.observations?.map(o => o.input.target)).toEqual([f.input.target, C]);
 });

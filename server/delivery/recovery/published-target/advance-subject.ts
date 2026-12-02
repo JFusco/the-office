@@ -12,15 +12,32 @@ import type { PublishedTargetAdvance } from '../../../../src/contracts/published
 
 /** Only the named, terminated original writer may remain unread while Morgan records evidence. */
 export function advanceSubject(store: Store, job: TicketJob, input: PublishedTargetAdvance, serving: ReleaseIdentity) {
-    const { episode, saved, writer, accepted } = retainedEpisode(store, job, input.retained);
+    if (!job.publishedTargets?.at(-1)?.failedCandidate)
+        throw new Error('Missing original failed-candidate receipt from a supported bound writer.');
+    const { episode, saved, writer, accepted, stableFailure } = retainedEpisode(store, job, input.retained);
     if (serving.status !== 'verified' || serving.commit !== input.release) throw new Error('The serving release changed.');
-    if (episode.id !== input.episode || episode.supersededAt || episode.input.published !== input.published ||
+    if (!stableFailure || episode.id !== input.episode || episode.supersededAt || episode.input.published !== input.published ||
         episode.input.target !== input.admittedTarget || saved.failure!.at !== input.failureAt || saved.failure!.uncertainIntent ||
         !writer.failure || writer.result || accepted || saved.reviewClaim || writer.info.id !== input.worker ||
-        writer.info.claim !== input.claim || writer.info.status === 'completed' || saved.failure!.detail !== writer.failure)
+        writer.info.claim !== input.claim || writer.info.status === 'completed')
         throw new Error('The failed unpublished writer, retired claim, or original target changed.');
+    const field = failedWriterOwnership(store, job, input.worker, episode.input.revision);
+    const immutable = digest(writer.native);
+    const first = episode.observations?.[0];
+    if (first && (first.input.retained !== input.retained || first.input.worker !== input.worker ||
+        first.input.claim !== input.claim || first.input.failureAt !== input.failureAt ||
+        first.writer.session !== writer.info.session || first.writer.fingerprint !== immutable))
+        throw new Error('The original retained head or failed writer differs from the first observation.');
+    return { episode, failure: stableFailure, writer: { id: input.worker, claim: input.claim, session: writer.info.session!,
+        provider: writer.info.provider, fingerprint: immutable }, field,
+        fingerprint: digest([{ ...job, publishedTargets: job.publishedTargets?.map(({ observations: _observations, ...grant }) => grant) },
+            store.project, serving, writer.fingerprint]) };
+}
+
+/** Capture and later observation set aside only this original writer's readback blocker. */
+export function failedWriterOwnership(store: Store, job: TicketJob, worker: string, revisionAtAdmission: string) {
     const incomplete = incompleteDeliveryWriters(store, job);
-    if (incomplete.length !== 1 || incomplete[0].id !== input.worker)
+    if (incomplete.length !== 1 || incomplete[0].id !== worker)
         throw new Error('The original failed writer is no longer the sole incomplete writer.');
     const jobs = store.state.coordination?.jobs ?? [];
     if (job.parked || job.prMetadataRepair || job.repairCycle || job.mergeAttempt || job.mergeApprovalRequired ||
@@ -35,15 +52,7 @@ export function advanceSubject(store: Store, job: TicketJob, input: PublishedTar
     if (blockers.length || repairFreeze(store.state, {kind: 'delivery', id: job.id}, now, freezeReads(store, now)))
         throw new Error('Delivery is held: ' + (blockers.join(', ') || 'repair wait'));
     const { route, revision, option } = draftLaneReceipt(store, job, true);
-    if (revision !== episode.input.revision) throw new Error('The original returned issue revision changed.');
+    if (revision !== revisionAtAdmission) throw new Error('The original returned issue revision changed.');
     assertFieldSettled(store, route, '');
-    const first = episode.observations?.[0];
-    if (first && (first.input.retained !== input.retained || first.input.worker !== input.worker ||
-        first.input.claim !== input.claim || first.input.failureAt !== input.failureAt ||
-        first.writer.session !== writer.info.session || first.writer.fingerprint !== writer.fingerprint))
-        throw new Error('The original retained head or failed writer differs from the first observation.');
-    return { episode, failure: saved.failure!, writer: { id: input.worker, claim: input.claim, session: writer.info.session!,
-        provider: writer.info.provider, fingerprint: writer.fingerprint }, field: { item: route.item, field: route.field, option, revision },
-        fingerprint: digest([{ ...job, publishedTargets: job.publishedTargets?.map(({ observations: _observations, ...grant }) => grant) },
-            store.project, serving, writer.fingerprint]) };
+    return { item: route.item, field: route.field, option, revision };
 }
