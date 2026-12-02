@@ -10,9 +10,9 @@ test('successful CEC assignment evidence retains its own timestamp and expires',
 });
 test('paused or disabled projects are not described as overdue even with old failures', () => {
     const s = snapshot(); s.coordination!.listener.error = 'old failure'; s.paused = true;
-    expect(listenerHealth(s, now)).toMatchObject({ status: 'unknown', statusLabel: 'Paused' });
+    expect(listenerHealth(s, now)).toMatchObject({ status: 'unknown', statusLabel: 'Paused', detail: 'Assignment checks wait until this project resumes.' });
     s.paused = false; s.coordination!.enabled = false;
-    expect(listenerHealth(s, now)?.statusLabel).toBe('Not enabled');
+    expect(listenerHealth(s, now)).toMatchObject({ statusLabel: 'Not enabled', detail: 'Assignment checks wait until the listener is enabled.' });
 });
 test('pending scheduler checks are explicit and missing history never gets the report timestamp', () => {
     const s = snapshot(); s.coordination!.listener.lastCheckedAt = '';

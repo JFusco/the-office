@@ -112,3 +112,9 @@ Avery owns the local application of Joe’s December 2 decision for GH-39. The a
 audit covers attempt 1 of run `46347775605`. The original reader also fetched logs for
 run `46347855032`, whose cache evidence awaits Avery’s validation. This wider
 uncertainty keeps the original PM and outbox items active. [Decision and verification](../journal/2026-12-02-workflow-cache-disposition.md).
+
+## Daily checkpoint eligibility
+
+Daily work requires a handler for the project. Azure mailbox intake, Brain maintenance, CMS follow-up
+and the registered Accessibility source scan each use the configured Eastern calendar. Delivery-only
+GitHub projects keep assignment polling and their existing checkpoint history. [Admission and ownership](../journal/2026-12-02-daily-checkpoint-admission.md)
