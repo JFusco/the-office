@@ -2,9 +2,9 @@ import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { closedImplementation } from './fixture';
 
-export function historicalFixture(count = 4, modernLast = false) {
-    const setup = closedImplementation(), {f, job, work, nextAttempt} = setup;
-    const workers = [work, ...Array.from({length:count - 1}, nextAttempt)];
+export function historicalFixture(count = 4, modernLast = false, setup = closedImplementation(), advanceWriterClock?: (ms: number) => void) {
+    const {f, job, work, nextAttempt} = setup;
+    const workers = [work, ...Array.from({length:count - 1}, () => nextAttempt(advanceWriterClock))];
     const home = realpathSync(f.root), projects = resolve(home, '.claude', 'projects');
     const root = resolve(projects, job.worktree.replace(/[^a-zA-Z0-9-]/g, '-'));
     mkdirSync(root, {recursive:true});
@@ -16,9 +16,12 @@ export function historicalFixture(count = 4, modernLast = false) {
             edit(data);
             writeFileSync(file, JSON.stringify(data));
         }
-        const start = Date.parse(worker.startedAt) - (count - index) * 10000;
-        worker.startedAt = new Date(start).toISOString();
-        worker.endedAt = new Date(start + 8000).toISOString();
+        if (!advanceWriterClock) {
+            const start = Date.parse(worker.startedAt) - (count - index) * 10000;
+            worker.startedAt = new Date(start).toISOString();
+            worker.endedAt = new Date(start + 8000).toISOString();
+        }
+        const start = Date.parse(worker.startedAt);
         const at = new Date(start + 6500).toISOString();
         const instruction = 'Implement ONLY this issue in the Office-created worktree ' + job.worktree + ' on branch ' + job.branch +
             ' (from origin/main ' + job.candidateBase + '). Read the issue.';
