@@ -2,7 +2,6 @@
   "10": "outbox.ts",
   "19": "digest",
   "21": "ref_node_crypto",
-  "22": "bot-redo/request.ts",
   "28": "overseer-launch.mjs",
   "33": "OfficeScene.tsx",
   "34": "jiraBinding",
