@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { crc32 } from 'node:zlib';
 import { onTestFinished, vi } from 'vitest';
 import { Store } from '../../../../../server/store/store';
 import { Engine } from '../../../../../server/scheduling/engine';
@@ -51,13 +52,34 @@ export function definition(text = workflowText) {
         sha: createHash('sha1').update('blob ' + bytes.length + '\0').update(bytes).digest('hex') };
 }
 export const empty = Buffer.from('504b0506000000000000000000000000000000000000', 'hex');
-export function zipWithName(name: string) {
+export function zipWithName(name: string, data = Buffer.alloc(0), descriptor?: 'signed' | 'unsigned') {
     const filename = Buffer.from(name), local = Buffer.alloc(30), central = Buffer.alloc(46), end = Buffer.from(empty);
     local.writeUInt32LE(0x04034b50); local.writeUInt16LE(filename.length, 26);
     central.writeUInt32LE(0x02014b50); central.writeUInt16LE(filename.length, 28);
+    const crc = crc32(data);
+    central.writeUInt32LE(crc, 16);
+    central.writeUInt32LE(data.length, 20);
+    central.writeUInt32LE(data.length, 24);
+    const trailer = Buffer.alloc(descriptor === 'signed' ? 16 : descriptor ? 12 : 0);
+    if (descriptor) {
+        local.writeUInt16LE(8, 6);
+        central.writeUInt16LE(8, 8);
+        if (descriptor === 'signed') trailer.writeUInt32LE(0x08074b50);
+        central.copy(trailer, trailer.length - 12, 16, 28);
+    } else {
+        central.copy(local, 14, 16, 28);
+    }
     end.writeUInt16LE(1, 8); end.writeUInt16LE(1, 10);
-    end.writeUInt32LE(central.length + filename.length, 12); end.writeUInt32LE(local.length + filename.length, 16);
-    return Buffer.concat([local, filename, central, filename, end]);
+    end.writeUInt32LE(central.length + filename.length, 12);
+    end.writeUInt32LE(local.length + filename.length + data.length + trailer.length, 16);
+    return Buffer.concat([local, filename, data, trailer, central, filename, end]);
+}
+export function zipWithOverlappingData(name: string) {
+    const bytes = zipWithName(name);
+    const directory = bytes.readUInt32LE(bytes.length - 6);
+    bytes.writeUInt32LE(1, 18);
+    bytes.writeUInt32LE(1, directory + 20);
+    return bytes;
 }
 export function auditFixture() {
     const root = mkdtempSync(join(realpathSync(tmpdir()), 'office-workflow-test-')), cacheRoot = join(root, 'gh');
@@ -131,8 +153,12 @@ export function auditFixture() {
     const nativeDirectory = join(nativeRoots.codex, work.startedAt.slice(0, 10).replaceAll('-', '/')); mkdirSync(nativeDirectory, { recursive: true });
     const nativePath = join(nativeDirectory, 'rollout-' + sessionId + '.jsonl');
     const originalCommand = 'gh api repos/' + repo + '/actions/runs/' + runId;
-    const writeNative = (options: { cache?: boolean; error?: boolean; noOutput?: boolean; returnedAttempt?: number; root?: string } = {}) => {
-        const commands = [originalCommand, 'gh api other'];
+    const writeNative = (options: {
+        cache?: boolean; error?: boolean; noOutput?: boolean; returnedAttempt?: number; root?: string;
+        commandAttempt?: number; malformedText?: 'header' | 'result';
+    } = {}) => {
+        const command = options.commandAttempt === undefined ? originalCommand : originalCommand + '/attempts/' + options.commandAttempt;
+        const commands = [command, 'gh api other'];
         const results = [JSON.stringify(providerRun(options.returnedAttempt ?? 1)), '{}'];
         if (options.cache) {
             commands.push('gh --version', 'printf "%s\\n" "$XDG_CACHE_HOME" "$HOME"');
@@ -145,9 +171,11 @@ export function auditFixture() {
                 input: 'const cmds=' + JSON.stringify(commands) + ';\nconst r=await Promise.allSettled(cmds.map(cmd=>tools.exec_command({cmd,max_output_tokens:5000})));r.forEach(text);' } },
         ];
         if (!options.noOutput) records.push({ type: 'response_item', payload: { type: 'custom_tool_call_output', call_id: callId,
-            output: [{ type: 'input_text', text: 'Script completed\n' }, ...results.map((output, index) => ({ type: 'input_text', text: JSON.stringify({
-                status: 'fulfilled', value: { exit_code: !index && options.error ? 1 : 0, output },
-            }) }))] } });
+            output: [{ type: 'input_text', text: options.malformedText === 'header' ? 42 : 'Script completed\n' },
+                ...results.map((output, index) => {
+                    const text = JSON.stringify({ status: 'fulfilled', value: { exit_code: !index && options.error ? 1 : 0, output } });
+                    return { type: 'input_text', text: index === 0 && options.malformedText === 'result' ? [text] : text };
+                })] } });
         writeFileSync(nativePath, records.map(row => JSON.stringify(row)).join('\n'));
     };
     writeNative(); store.save();

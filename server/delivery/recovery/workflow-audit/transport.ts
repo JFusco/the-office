@@ -37,30 +37,37 @@ export async function readWorkflowBinary(execute: GitHubDelivery['execute'], arg
 export function workflowAuditTransport(delivery: GitHubDelivery, now = () => performance.now(), configIsCurrent = ghConfigIsCurrent) {
     const deadline = now() + 90_000, { execute, store } = delivery;
     const args = (path: string) => ['api', '--hostname', 'github.com', '--method', 'GET', 'repos/' + store.project.repository + '/' + path];
-    const opts = (remaining: number) => ({ ...auditGhOptions, cwd: store.project.repo, timeout: Math.max(1, Math.min(15_000, remaining)) });
-    let ready = false;
-    async function request<T>(read: (remaining: number) => Promise<T>): Promise<ProviderRead<T>> {
+    const opts = { ...auditGhOptions, cwd: store.project.repo };
+    const budgetExhausted = new Error('Workflow audit read budget exhausted');
+    const dispatch: GitHubDelivery['execute'] = (program, argv, options) => {
         const remaining = deadline - now();
-        if (remaining <= 0) return { reason: 'budget-exhausted' };
-        if (!ready) return { reason: 'provider-transport-unavailable' };
+        if (remaining <= 0) throw budgetExhausted;
+        return execute(program, argv, { ...options, timeout: Math.min(15_000, remaining) });
+    };
+    let ready = false;
+    async function request<T>(read: () => Promise<T>): Promise<ProviderRead<T>> {
+        if (now() >= deadline) return { reason: 'budget-exhausted' };
+        if (!ready || !configIsCurrent()) return { reason: 'provider-transport-unavailable' };
         try {
-            const value = await read(remaining);
+            const value = await read();
             return now() > deadline ? { reason: 'budget-exhausted' } : { value };
-        } catch { return { reason: now() >= deadline ? 'budget-exhausted' : 'provider-read-unavailable' }; }
+        } catch (error) {
+            return { reason: error === budgetExhausted || now() >= deadline ? 'budget-exhausted' : 'provider-read-unavailable' };
+        }
     }
     return {
         async establish() {
-            if (!configIsCurrent() || now() >= deadline) return;
+            if (!configIsCurrent()) return;
             try {
-                const output = await execute('gh', ['--version'], opts(deadline - now()));
+                const output = await dispatch('gh', ['--version'], opts);
                 ready = output.split('\n', 1)[0].split(/\s+/)[2] === supportedGh && configIsCurrent();
             } catch { /* Provider access remains unavailable. */ }
         },
         json(path: string): Promise<ProviderRead<unknown>> {
-            return request(async remaining => JSON.parse(await execute('gh', args(path), opts(remaining))));
+            return request(async () => JSON.parse(await dispatch('gh', args(path), opts)));
         },
         binary(path: string, limit: number) {
-            return request(remaining => readWorkflowBinary(execute, args(path), opts(remaining), limit));
+            return request(() => readWorkflowBinary(dispatch, args(path), opts, limit));
         },
     };
 }

@@ -23,13 +23,13 @@ export function historicalPrLink(store: Store, job: TicketJob) {
     if (verified.length !== 1) return unavailable;
     const [e] = verified;
     const target = 'https://github.com/' + repository + '/issues/' + issue, marker = 'Office delivery ' + job.id;
-    const payload = e.payload as { issue?: number; pr?: number; marker?: string; body?: string; author?: string } | null;
-    const receipt = e.receipt as { id?: number; url?: string } | null;
+    const payload = e.payload as Record<string, unknown> | null;
+    const receipt = e.receipt as Record<string, unknown> | null;
     if (e.target !== target || e.attemptId !== job.id || !e.work || workKey(e.work) !== workKey(work) ||
         e.operation !== 'github-issue-comment' || (e.expectedState as { key?: unknown } | null)?.key !== key ||
         payload?.issue !== issue || payload.pr !== pr || payload.marker !== marker ||
-        !payload.body?.startsWith(marker + ': Draft PR ' + url + ' is linked to this issue. ') ||
-        !payload.author || !/^[\w-]+(?:\[bot\])?$/.test(payload.author) || !receipt?.id ||
-        !Number.isSafeInteger(receipt.id) || receipt.id < 1 || receipt.url !== target + '#issuecomment-' + receipt.id) return unavailable;
+        typeof payload.body !== 'string' || !payload.body.startsWith(marker + ': Draft PR ' + url + ' is linked to this issue. ') ||
+        typeof payload.author !== 'string' || !/^[\w-]+(?:\[bot\])?$/.test(payload.author) ||
+        typeof receipt?.id !== 'number' || !Number.isSafeInteger(receipt.id) || receipt.id < 1 || receipt.url !== target + '#issuecomment-' + receipt.id) return unavailable;
     return { value: { kind: 'draft-link-effect' as const, id: e.id, sha256: digest(e) } };
 }

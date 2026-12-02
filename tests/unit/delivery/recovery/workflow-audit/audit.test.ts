@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
-import { auditFixture, empty, later, link, merge, providerRun, refreshJob, repo, runId, zipWithName } from './fixture';
+import { auditFixture, empty, later, link, logs, merge, providerRun, refreshJob, repo, runId, zipWithName, zipWithOverlappingData } from './fixture';
 import type { EffectIntent } from '../../../../../src/shared';
 
 const runPath = 'actions/runs/' + runId;
@@ -50,6 +50,50 @@ test.each([{ error: true }, { noOutput: true }, { returnedAttempt: 2 }])('an unp
     expect(audit.original).toEqual({ reason: options.returnedAttempt ? 'attempt-linkage-mismatch' : 'attempt-linkage-unavailable' });
     expect(audit.comparison).toMatchObject({ value: { number: 2, checkout: { value: { commit: later } } } });
     expect(f.calls.some(call => call.args[5]?.endsWith('/attempts/1/logs'))).toBe(false);
+});
+
+test.each([2, 1])('an attempt-2 retained GET binds only a matching response for attempt %s', async returnedAttempt => {
+    const f = auditFixture();
+    f.retainTarget('https://github.com/' + repo + '/' + attempt(1));
+    f.writeNative({ cache: true, commandAttempt: 2, returnedAttempt });
+    writeFileSync(f.archivePath, empty);
+    const audit = await f.audit();
+    expect(audit.comparison).toMatchObject({ value: { number: 2, checkout: { value: { commit: later } } } });
+    if (returnedAttempt === 2) {
+        expect(audit).toMatchObject({ original: { reason: 'attempt-linkage-mismatch' },
+            providerArchive: { reason: 'attempt-linkage-unavailable' }, cache: { disposition: 'attempt-linkage-unavailable' },
+            originalEffect: 'uncertain' });
+        expect(f.calls.some(call => call.args[5]?.endsWith('/' + archivePath))).toBe(false);
+    } else {
+        expect(audit.original).toMatchObject({ value: { number: 1, witnesses: [] } });
+        expect(audit.cache.disposition).toBe('verified-empty');
+    }
+});
+
+test.each(['header', 'result', undefined] as const)('retained batch text controls original linkage (%s)', async malformedText => {
+    const f = auditFixture();
+    f.writeNative({ malformedText });
+    const audit = await f.audit();
+    expect(audit.comparison).toMatchObject({ value: { number: 2, checkout: { value: { commit: later } } } });
+    expect(audit.originalEffect).toBe('uncertain');
+    if (malformedText) {
+        expect(audit.original).toEqual({ reason: 'attempt-linkage-unavailable' });
+        expect(audit.providerArchive).toEqual({ reason: 'attempt-linkage-unavailable' });
+        expect(audit.cache).toEqual({ disposition: 'attempt-linkage-unavailable' });
+        expect(f.calls.some(call => call.args[5]?.endsWith('/' + archivePath))).toBe(false);
+    } else {
+        expect(audit.original).toMatchObject({ value: { number: 1, witnesses: [{ callId: expect.any(String) }] } });
+    }
+});
+
+test('a mid-audit config change preserves the completed provider fact', async () => {
+    const f = auditFixture();
+    let current = true;
+    f.intercept(path => { if (path === 'pulls/37') current = false; });
+    const audit = await f.audit(undefined, { configIsCurrent: () => current });
+    expect(audit).toMatchObject({ mergedPr: { value: { number: 37, merge } },
+        run: { reason: 'provider-transport-unavailable' }, comparison: { reason: 'provider-transport-unavailable' } });
+    expect(f.calls.map(call => call.args[5] ?? call.args[0])).toEqual(['--version', 'repos/' + repo + '/pulls/37']);
 });
 
 test('wrong requested identity is rejected or recorded as unavailable without attributing the provider run', async () => {
@@ -107,6 +151,20 @@ test.each(['key', 'pr', 'comment', 'uncertain', 'provider'] as const)('invalid d
     expect(f.store.getEffect(effect.id)).toEqual(effect);
 });
 
+test.each([
+    { payload: { body: 123 } },
+    { payload: { author: ['fixture-user'] } },
+    { receipt: { id: '77' } },
+])('a malformed retained draft link preserves REST merge facts (%j)', async fields => {
+    const f = auditFixture(), effect = draftEffect(f);
+    if ('payload' in fields) Object.assign(effect.payload as object, fields.payload);
+    if ('receipt' in fields) Object.assign(effect.receipt as object, fields.receipt);
+    f.store.putEffect(effect);
+    const audit = await f.audit();
+    expect(audit).toMatchObject({ historicalPr: { reason: 'pr-link-unavailable' },
+        mergedPr: { value: { number: 37, merge } }, original: { reason: 'pr-link-unavailable' } });
+});
+
 test.each(['missing-local-cache', 'verified-empty', 'verified-nonempty', 'invalid-zip', 'cache-byte-mismatch',
     'historical-cli-or-cache-root-unconfirmed', 'cache-timing-mismatch', 'provider-archive-unavailable', 'ambiguous-attempt-cache-key',
     'attempt-inventory-unavailable'] as const)('preserves the original effect for %s', async expected => {
@@ -131,6 +189,34 @@ test.each(['missing-local-cache', 'verified-empty', 'verified-nonempty', 'invali
     expect(proof.originalEffect).toBe('uncertain');
     expect(f.job.ciRecoveryNoWriteProof).toBeUndefined();
     if (existsSync(f.archivePath)) expect(readFileSync(f.archivePath)).toEqual(local);
+});
+
+test.each(['overlapping data', 'conflicting local sizes'] as const)('a ZIP with %s invalidates matching provider and local archives', async variant => {
+    const f = auditFixture();
+    f.writeNative({ cache: true });
+    const bytes = variant === 'overlapping data' ? zipWithOverlappingData('refresh.txt') : zipWithName('refresh.txt');
+    if (variant === 'conflicting local sizes') {
+        bytes.writeUInt32LE(1, 18);
+        bytes.writeUInt32LE(1, 22);
+    }
+    f.provider[archivePath] = bytes;
+    writeFileSync(f.archivePath, bytes);
+    const audit = await f.audit();
+    expect(audit.providerArchive).toMatchObject({ reason: 'invalid-zip', archive: { sha256: expect.any(String) } });
+    expect(audit.cache).toMatchObject({ disposition: 'invalid-zip', local: { sha256: audit.providerArchive.archive?.sha256 } });
+});
+
+test.each([true, false])('a cancelled original attempt links checkout only when freshness ran (%s)', async ranFreshness => {
+    const f = auditFixture();
+    const originalJob = structuredClone(refreshJob);
+    originalJob.id += 1;
+    originalJob.run_attempt = 1;
+    originalJob.steps[1].conclusion = 'cancelled';
+    f.provider[jobs(1)] = { total_count: 1, jobs: [originalJob] };
+    f.provider['actions/jobs/' + originalJob.id + '/logs'] = ranFreshness ? logs : logs.subarray(0, logs.lastIndexOf(10));
+    const audit = await f.audit();
+    expect(audit.original).toMatchObject({ value: { number: 1, conclusion: 'cancelled', checkout: ranFreshness
+        ? { value: { commit: later } } : { reason: 'inspected-checkout-unavailable' } } });
 });
 
 test('an incomplete or duplicate job inventory cannot provide checkout evidence', async () => {

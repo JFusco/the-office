@@ -44,18 +44,23 @@ export function originalWorkflowEvidence(store: Store, job: TicketJob, binding: 
     };
     const explicitAttempts = locatorNumbers('attempts'), jobIds = locatorNumbers('job');
     let native: ReturnType<typeof offlineNativeEvidence> | undefined;
-    if (locators.includes(runUrl) || explicitAttempts.length) {
+    if (locators.includes(runUrl) || explicitAttempts.length || jobIds.length) {
         try { native = offlineNativeEvidence(store, work, store.project.repo, roots, true); }
         catch { /* The retained diagnosis may still have an explicit attempt locator. */ }
     }
     const runCommand = 'gh api repos/' + binding.repository + '/actions/runs/' + binding.run;
-    const observed = native ? [undefined, ...new Set([requested, ...explicitAttempts])].flatMap(attempt =>
-        nativeReads(native, runCommand + (attempt ? '/attempts/' + attempt : '')).flatMap(read => {
-            try {
-                const run = bindRun(JSON.parse(read.output), binding, attempt);
-                return run ? [{ run, witness: witness(read) }] : [];
-            } catch { return []; }
-        })) : [];
+    const attemptPrefix = runCommand + '/attempts/';
+    const qualifiedAttempt = (command: string) => {
+        if (!command.startsWith(attemptPrefix)) return undefined;
+        const suffix = command.slice(attemptPrefix.length), attempt = Number(suffix);
+        return Number.isSafeInteger(attempt) && attempt > 0 && String(attempt) === suffix ? attempt : undefined;
+    };
+    const observed = native ? nativeReads(native, command => command === runCommand || qualifiedAttempt(command) !== undefined).flatMap(read => {
+        try {
+            const run = bindRun(JSON.parse(read.output), binding, qualifiedAttempt(read.command));
+            return run ? [{ run, witness: witness(read) }] : [];
+        } catch { return []; }
+    }) : [];
     const selected = new Set([...explicitAttempts, ...observed.map(entry => entry.run.run_attempt)]);
     const observations = observed.map(entry => entry.run);
     const valid = selected.size === 1 && selected.has(requested) &&

@@ -2,6 +2,15 @@ import { createHash } from 'node:crypto';
 import { sanitize } from '../../../office/security';
 
 const endSignature = 0x06054b50, directorySignature = 0x02014b50, entrySignature = 0x04034b50;
+const descriptorSignature = 0x08074b50, descriptorFlag = 1 << 3;
+
+function descriptorEnd(bytes: Buffer, offset: number, limit: number, crc: number, compressed: number, uncompressed: number) {
+    const matches = (at: number) => at + 12 <= limit && bytes.readUInt32LE(at) === crc &&
+        bytes.readUInt32LE(at + 4) === compressed && bytes.readUInt32LE(at + 8) === uncompressed;
+    // An unsigned descriptor can start with a CRC equal to the optional signature.
+    if (matches(offset)) return offset + 12;
+    if (offset + 16 <= limit && bytes.readUInt32LE(offset) === descriptorSignature && matches(offset + 4)) return offset + 16;
+}
 
 /** Inventory a bounded, single-disk ZIP without opening or extracting its entries. */
 export function zipInventory(bytes: Buffer) {
@@ -15,18 +24,28 @@ export function zipInventory(bytes: Buffer) {
     if (bytes.readUInt32LE(end + 4) || bytes.readUInt16LE(end + 8) !== entries || entries > 256 ||
         start + size !== end || !entries && (start !== 0 || size !== 0)) return undefined;
     const names: { sha256: string; display: string }[] = [];
+    const extents: { start: number; end: number }[] = [];
     let cursor = start;
     for (let index = 0; index < entries; index++) {
         if (cursor + 46 > end || bytes.readUInt32LE(cursor) !== directorySignature) return undefined;
         const length = bytes.readUInt16LE(cursor + 28), nameStart = cursor + 46;
         const next = nameStart + length + bytes.readUInt16LE(cursor + 30) + bytes.readUInt16LE(cursor + 32);
-        const local = bytes.readUInt32LE(cursor + 42);
+        const local = bytes.readUInt32LE(cursor + 42), flags = bytes.readUInt16LE(cursor + 8);
+        const crc = bytes.readUInt32LE(cursor + 16), compressed = bytes.readUInt32LE(cursor + 20), uncompressed = bytes.readUInt32LE(cursor + 24);
         if (!length || length > 512 || next > end || bytes.readUInt16LE(cursor + 34) ||
-            bytes.readUInt32LE(cursor + 20) === 0xffffffff || bytes.readUInt32LE(cursor + 24) === 0xffffffff ||
+            compressed === 0xffffffff || uncompressed === 0xffffffff ||
             local + 30 > start || bytes.readUInt32LE(local) !== entrySignature) return undefined;
+        const descriptor = (flags & descriptorFlag) !== 0;
+        const agrees = (value: number, expected: number) => value === expected || descriptor && value === 0;
         const name = bytes.subarray(nameStart, nameStart + length);
-        if (bytes.readUInt16LE(local + 26) !== length || local + 30 + length + bytes.readUInt16LE(local + 28) > start ||
+        const dataEnd = local + 30 + length + bytes.readUInt16LE(local + 28) + compressed;
+        if (bytes.readUInt16LE(local + 6) !== flags || bytes.readUInt16LE(local + 8) !== bytes.readUInt16LE(cursor + 10) ||
+            !agrees(bytes.readUInt32LE(local + 14), crc) || !agrees(bytes.readUInt32LE(local + 18), compressed) ||
+            !agrees(bytes.readUInt32LE(local + 22), uncompressed) || bytes.readUInt16LE(local + 26) !== length || dataEnd > start ||
             !name.equals(bytes.subarray(local + 30, local + 30 + length))) return undefined;
+        const entryEnd = descriptor ? descriptorEnd(bytes, dataEnd, start, crc, compressed, uncompressed) : dataEnd;
+        if (entryEnd === undefined || extents.some(extent => local < extent.end && extent.start < entryEnd)) return undefined;
+        extents.push({ start: local, end: entryEnd });
         names.push({ sha256: createHash('sha256').update(name).digest('hex'), display: sanitize(name.toString('utf8').replace(/\p{Cc}/gu, '')) });
         cursor = next;
     }

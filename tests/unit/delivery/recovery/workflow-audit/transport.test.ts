@@ -2,9 +2,18 @@ import { existsSync, mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { ghConfigIsCurrent, readWorkflowBinary, workflowAuditTransport } from '../../../../../server/delivery/recovery/workflow-audit/transport';
 import type { GitHubDelivery } from '../../../../../server/delivery/pipeline/github-delivery';
+
+vi.mock('node:fs', async importOriginal => {
+    const fs = await importOriginal<typeof import('node:fs')>();
+    return { ...fs, mkdtempSync: vi.fn(fs.mkdtempSync) };
+});
+
+function fixtureDelivery(execute: GitHubDelivery['execute']) {
+    return { execute, store: { project: { repository: 'Fixture/repo', repo: process.cwd() } } } as GitHubDelivery;
+}
 
 test('the existing CLI config is observed without writing or accepting aliases', () => {
     const dir = mkdtempSync(join(realpathSync(tmpdir()), 'office-audit-config-'));
@@ -45,8 +54,7 @@ test('read budget stops dispatch after delayed termination and owns scratch unti
         await blocked;
         throw new Error('Termination completed after the budget');
     };
-    const transport = workflowAuditTransport({ execute, store: { project: { repository: 'Fixture/repo', repo: process.cwd() } } } as GitHubDelivery,
-        () => clock, () => true);
+    const transport = workflowAuditTransport(fixtureDelivery(execute), () => clock, () => true);
     await transport.establish();
     expect(await transport.json('pulls/1')).toEqual({ value: { kept: true } });
     const pending = transport.binary('actions/runs/1/attempts/1/logs', 64);
@@ -58,6 +66,82 @@ test('read budget stops dispatch after delayed termination and owns scratch unti
     expect(await pending).toEqual({ reason: 'budget-exhausted' });
     expect(existsSync(scratch)).toBe(false);
     expect(calls).toHaveLength(2);
+});
+
+test('each JSON or binary GET requires current CLI configuration', async () => {
+    let current = true;
+    const calls: string[] = [];
+    const execute: GitHubDelivery['execute'] = async (_program, args) => {
+        calls.push(args[0]);
+        if (args[0] === '--version') return 'gh version 2.100.0\n';
+        current = false;
+        return '{"kept":true}';
+    };
+    const transport = workflowAuditTransport(fixtureDelivery(execute), () => 0, () => current);
+    await transport.establish();
+    expect(await transport.json('pulls/1')).toEqual({ value: { kept: true } });
+    expect(await transport.binary('actions/runs/1/attempts/1/logs', 64)).toEqual({ reason: 'provider-transport-unavailable' });
+    expect(await transport.json('actions/runs/1')).toEqual({ reason: 'provider-transport-unavailable' });
+    expect(calls).toEqual(['--version', 'api']);
+});
+
+test.each([
+    ['JSON configuration', 'json', 2, 0],
+    ['binary configuration', 'binary', 2, 0],
+    ['binary scratch setup', 'binary', 0, 2],
+] as const)('the deadline can expire during %s before dispatch', async (_phase, kind, configDelay, scratchDelay) => {
+    const fs = await vi.importActual<typeof import('node:fs')>('node:fs');
+    let clock = 0, scratch = '';
+    const execute = vi.fn<GitHubDelivery['execute']>(async () => 'gh version 2.100.0\n');
+    const transport = workflowAuditTransport(fixtureDelivery(execute), () => clock, () => {
+            if (clock > 0) clock += configDelay;
+            return true;
+        });
+    await transport.establish();
+    execute.mockClear();
+    clock = 89_999;
+    if (kind === 'binary') {
+        vi.mocked(mkdtempSync).mockImplementationOnce(prefix => {
+            scratch = fs.mkdtempSync(prefix);
+            clock += scratchDelay;
+            return scratch;
+        });
+    }
+    const result = kind === 'binary' ? await transport.binary('logs', 64) : await transport.json('pulls/1');
+    expect(result).toEqual({ reason: 'budget-exhausted' });
+    expect(execute).not.toHaveBeenCalled();
+    if (kind === 'binary') {
+        expect(scratch).toBeTruthy();
+        expect(existsSync(scratch)).toBe(false);
+    }
+});
+
+test.each(['json', 'binary'] as const)('a dispatched %s GET uses the remaining budget at dispatch', async kind => {
+    const fs = await vi.importActual<typeof import('node:fs')>('node:fs');
+    let clock = 0;
+    const execute = vi.fn<GitHubDelivery['execute']>(async (_program, args, options) => {
+        if (args[0] === '--version') return 'gh version 2.100.0\n';
+        if (options?.stdoutPath) writeFileSync(options.stdoutPath, '{}', { flag: 'wx' });
+        return '{}';
+    });
+    const transport = workflowAuditTransport(fixtureDelivery(execute), () => clock, () => {
+            if (clock > 0) clock += 100;
+            return true;
+        });
+    await transport.establish();
+    execute.mockClear();
+    clock = 89_000;
+    if (kind === 'binary') {
+        vi.mocked(mkdtempSync).mockImplementationOnce(prefix => {
+            const scratch = fs.mkdtempSync(prefix);
+            clock += 300;
+            return scratch;
+        });
+    }
+    const result = kind === 'binary' ? await transport.binary('logs', 64) : await transport.json('pulls/1');
+    expect(result).toHaveProperty('value');
+    expect(execute).toHaveBeenCalledExactlyOnceWith('gh', expect.arrayContaining(['--method', 'GET']),
+        expect.objectContaining({ timeout: kind === 'binary' ? 600 : 900 }));
 });
 
 test('a FIFO without a writer is rejected without blocking the process', () => {
