@@ -135,13 +135,21 @@ export async function ensurePickupCard(store: Store, execute: Execute, record: {
  * else (dismissed, auto_dismissed) as not planned.
  */
 export async function closeAlertIssue(store: Store, execute: Execute, record: { id: string }, issue: number, alert: number, state: string, guard: Guard, covered?: {
-    assertCurrent?: () => void; comment: (body: string) => Promise<{commented: boolean} | null>; closure: () => Promise<{closed: boolean} | null>;
+    assertCurrent?: () => void; comment: (body: string) => Promise<{ commented: true; id: number } | null>; closure: () => Promise<{closed: boolean} | null>;
 }): Promise<void> {
     const fixed = state === 'fixed', note = alertClosureNotice(alert,state);
     const commented = covered ? () => covered.comment(note) : async () => (await readRepo(store, execute, `issues/${issue}/comments?per_page=100`, true)).some((c: any) => String(c.body || '').includes(`office-dependabot-alert-closed:${alert}`)) ? { commented: true } : null;
-    if (covered || !await commented()) await harnessEffect(store, record, {
+    if (covered || !await commented()) await harnessEffect<{ commented: boolean; id?: number }>(store, record, {
         key: 'close-comment', operation: 'github-issue-comment', target: `${store.project.repository}#${issue}`, payload: { alert }, guard, assertCurrent:covered?.assertCurrent,
-        dispatch: async () => { await execute('gh', ['api', `repos/${store.project.repository}/issues/${issue}/comments`, '-X', 'POST', '-f', `body=${note}`], { cwd: store.project.repo, timeout: 60000 }); return readBackOrThrow(commented, `Closing note on #${issue}`); },
+        dispatch: async () => {
+            const raw = await execute('gh', ['api', `repos/${store.project.repository}/issues/${issue}/comments`, '-X', 'POST', '-f', `body=${note}`], { cwd: store.project.repo, timeout: 60000 });
+            if (!covered) return readBackOrThrow(commented, `Closing note on #${issue}`);
+            const posted = JSON.parse(raw);
+            if (!Number.isSafeInteger(posted?.id) || posted.id <= 0)
+                throw new Error(`Closing note on #${issue} returned no comment ID`);
+            return { commented: true, id: posted.id };
+        },
+        verify: covered && (async (receipt) => (await readBackOrThrow(() => covered.comment(note), `Closing note on #${issue}`)).id === receipt.id),
         readBack: commented,
     });
     const closed = covered?.closure ?? (async () => (await readRepo(store, execute, `issues/${issue}`)).state === 'closed' ? { closed: true } : null);

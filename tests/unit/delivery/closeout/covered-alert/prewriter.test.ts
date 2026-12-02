@@ -45,7 +45,7 @@ test('owner discovery skips a confirmed later merge and holds on unreadable plau
     f.delivery.jobs.push(later);
     let fail = 0;
     f.delivery.execute = async (program, args, options) => {
-        if (program === 'git' && args[0] === 'log') return later.mergeCommit + '\n' + f.owner.mergeCommit + '\n';
+        if (program === 'git' && args[0] === 'log' && args.includes('-n')) return later.mergeCommit + '\n' + f.owner.mergeCommit + '\n';
         if (fail && args[1]?.endsWith('/pulls/' + fail)) throw new Error('Incomplete provider read');
         if (args[1]?.endsWith('/pulls/' + later.pr)) return JSON.stringify(pull);
         return f.execute(program, args, options);

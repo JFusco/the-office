@@ -65,6 +65,7 @@ export async function coveredSubjects(delivery: GitHubDelivery, job: TicketJob, 
     const other = cards.filter((c) => c.kind === 'Issue' && c.number === ownerNumber);
     const pull = cards.filter((c) => c.kind === 'PullRequest' && c.number === owner.pr);
     const done = field.options.filter((option) => option.name.trim().toLowerCase() === 'done');
+    const review = field.options.filter((option) => option.name.trim().toLowerCase() === 'in review');
     if (
         own.length !== 1 ||
         other.length !== 1 ||
@@ -83,6 +84,7 @@ export async function coveredSubjects(delivery: GitHubDelivery, job: TicketJob, 
         card: own[0].id,
         ownerCard: other[0].id,
         ownerPrCard: pull[0]?.id,
-        doneOption: done.length === 1 ? done[0].id : undefined
+        doneOption: done.length === 1 ? done[0].id : undefined,
+        inReviewOption: review.length === 1 ? review[0].id : undefined
     };
 }

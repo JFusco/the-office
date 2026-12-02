@@ -135,7 +135,8 @@ export async function observeCoveredAlert(context: AlertContext, record: Dependa
             current.card !== binding.card ||
             current.ownerCard !== binding.ownerCard ||
             current.ownerPrCard !== subjects.ownerPrCard ||
-            current.doneOption !== subjects.doneOption
+            current.doneOption !== subjects.doneOption ||
+            current.inReviewOption !== subjects.inReviewOption
         )
             throw new Error('Covered issue or board identity changed.');
         if (original) {

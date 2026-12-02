@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from 'vitest';
-import { readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
-import { cleanupFakes } from '../../support/fake-github';
+import { readFileSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { cleanupFakes, HEAD } from '../../support/fake-github';
 import { digest, sha } from '../../../../../server/store/readback-evidence';
 import { nativeFixture } from './native-fixture';
 import { providerFixture } from './provider-fixture';
@@ -61,6 +61,70 @@ test.each(['removed check', 'replaced check', 'modified check', 'different resul
 test('reads the current sealed pr-read observation and refuses a changed retained file', () => {
     const f = nativeFixture(114, undefined, 'pr-read');
     expect(f.source()).toMatchObject({ pr: 109, accepted: true, observedOpen: true });
-    writeFileSync(f.outputs + '/existing-pr.json', '{}');
+    writeFileSync(f.proofPath, '{}');
     expect(f.source).toThrow(/sealed worker/);
+});
+
+test('the sealed local check identifies a different PR head that lands via rebase', async () => {
+    const observed = '7'.repeat(40);
+    const f = providerFixture('pr-read', { pull: { headRefOid: observed }, format: 'json' });
+    const { delivery, owner, pr } = f;
+    owner.head = pr.head.sha = observed;
+    Object.assign(pr, { commits: 1 });
+    const parent = 'd'.repeat(40);
+    f.state.prCommits[owner.pr] = [{ sha: observed, parents: [{ sha: parent }] }];
+    const diffs: string[][] = [];
+    delivery.execute = async (program, args, options) => {
+        if (program === 'git' && args[0] === 'show') return parent;
+        if (program === 'git' && args[0] === 'diff') {
+            diffs.push(args.slice(-2));
+            return 'Synthetic fixing patch';
+        }
+        return f.execute(program, args, options);
+    };
+    expect(new Set([HEAD, observed, owner.mergeCommit]).size).toBe(3);
+    expect(f.assess()).toMatchObject({ pr: owner.pr, cited: observed, observedOpen: true });
+    await f.poll();
+    expect(diffs).toContainEqual([parent, observed]);
+    expect(diffs).toContainEqual([parent, owner.mergeCommit]);
+    expect(f.job.status).toBe('cancelled');
+    expect(f.writes).toEqual(['note', 'close']);
+});
+
+test.each([
+    { pull: { number: 999 } },
+    { pull: { url: 'https://github.com/example/other/pull/109' } },
+    { proposalOnly: true }
+])('a sealed substituted observation or publication proposal cannot close the issue (%j)', async (evidence) => {
+    const f = providerFixture('pr-read', evidence);
+    await expect(f.poll()).rejects.toThrow(/PR (read|observation)/);
+    expect(f.job.status).toBe('blocked');
+    expect(f.writes).toEqual([]);
+});
+
+test.each(['json', 'tsv'] as const)('reads the current %s output of an already merged PR', (format) => {
+    const mergeCommit = 'c'.repeat(40);
+    const f = nativeFixture(114, undefined, 'pr-read', false, { format, pull: { state: 'MERGED', mergeCommit } });
+    expect(f.source()).toMatchObject({ pr: f.pr, cited: mergeCommit, observedOpen: false });
+});
+
+test.each(['unchanged', 'replacement', 'symlink'])('a nested sealed PR read is checked when %s', async (change) => {
+    const f = providerFixture('pr-read', { path: 'reads/covering.json' });
+    expect(f.assess()).toMatchObject({ pr: f.pr.number, cited: HEAD, observedOpen: true });
+    if (change === 'unchanged') {
+        await f.poll();
+        expect(f.job.status).toBe('cancelled');
+        expect(f.writes).toEqual(['note', 'close']);
+        return;
+    }
+    const other = f.proofPath + '.copy';
+    writeFileSync(other, readFileSync(f.proofPath));
+    if (change === 'replacement') renameSync(other, f.proofPath);
+    else {
+        unlinkSync(f.proofPath);
+        symlinkSync(other, f.proofPath);
+    }
+    await expect(f.poll()).rejects.toThrow(/sealed worker|symbolic links/);
+    expect(f.job.status).toBe('blocked');
+    expect(f.writes).toEqual([]);
 });

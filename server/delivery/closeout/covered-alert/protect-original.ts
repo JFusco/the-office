@@ -1,11 +1,13 @@
 import type { TicketJob } from '../../../../src/shared';
 import type { Store } from '../../../store/store';
 import { originalWriter } from './original-writer';
+import { pendingCoveredBinding } from './pending-binding';
 
 const recognized = new WeakMap<TicketJob, string>();
 
 /** Recognition can preserve a stopped candidate. It never authorizes closeout. */
 export function protectedAlertOriginal(store: Store, job: TicketJob): boolean {
+    if (pendingCoveredBinding(store, job)) return true;
     if (job.stage !== 'implement' || !['blocked', 'interrupted'].includes(job.status) || job.pr || job.existingPR)
         return false;
     const records = store.state.coordination?.alertIssues?.filter(
@@ -13,16 +15,6 @@ export function protectedAlertOriginal(store: Store, job: TicketJob): boolean {
     );
     if (records?.length !== 1) return false;
     const [record] = records;
-    const covered = record.covered;
-    if (
-        covered?.job === job.id &&
-        !covered.retired &&
-        covered.project === store.project.id &&
-        covered.repository === store.project.repository &&
-        covered.issue === record.issue &&
-        covered.alert === record.alert
-    )
-        return true;
     const stopped = job.stop?.at || (job.parked?.published && job.parked.at);
     if (!stopped) return false;
     const workers = store.state.workLog?.filter((w) => w.requestId === job.id && w.stage === 'github-implement');

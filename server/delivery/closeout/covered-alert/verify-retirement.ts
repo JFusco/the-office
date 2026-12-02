@@ -7,6 +7,7 @@ import type { Store } from '../../../store/store';
 import type { Execute } from '../../board/project-graphql';
 import { activeEffectId } from '../../harness/effect';
 import { alertClosureNotice } from '../../intake/dependabot/alert-issue';
+import { matchesCoveredCloseIntent } from './effects';
 import { coveredIssueReadback } from './issue-readback';
 import { coverageRows } from './projections';
 
@@ -37,6 +38,8 @@ export async function verifyRetirement(path: string, project: Store['project'], 
             job.key !== 'GH-' + record.issue ||
             binding.issue !== record.issue ||
             binding.alert !== record.alert ||
+            !binding.issueNode ||
+            binding.issueNode !== retired.issueNode ||
             record.id !== 'dependabot-alert-' + binding.alert
         )
             throw new Error('Missing exact persisted closeout.');
@@ -64,10 +67,14 @@ export async function verifyRetirement(path: string, project: Store['project'], 
                 !state.outbox.some((row) => row.id === rows.outbox && row.ticket === job.key && row.status === 'resolved'))
         )
             throw new Error('Persisted projection differs from retirement.');
-        for (const key of ['close-comment', 'close']) {
+        for (const key of ['close-comment', 'close'] as const) {
             const id = activeEffectId(store, 'harness:' + record.id + ':' + key),
                 effect = store.getEffect(id);
-            if (!retired.effects.includes(id) || effect?.status !== 'verified' || effect.work.id !== record.id)
+            const receipt = effect?.receipt as { id?: number; event?: number } | null | undefined;
+            const providerId = key === 'close' ? receipt?.event : receipt?.id;
+            if (!retired.effects.includes(id) || effect?.id !== id || effect.status !== 'verified' || !effect.dispatchedAt ||
+                !matchesCoveredCloseIntent(store, record, effect, key) || !Number.isSafeInteger(providerId) ||
+                providerId !== (key === 'close' ? retired.closeEvent : retired.comment))
                 throw new Error('Missing verified original close Effect.');
         }
         return { store, record, binding, retired, rows };

@@ -16,13 +16,12 @@ export function coveredIssueReadback(
     const afterDispatch = (date: string, dispatched: string) =>
         Number.isFinite(Date.parse(date)) && Date.parse(date) >= Math.floor(Date.parse(dispatched) / 1000) * 1000;
     async function comment(body: string) {
-        const effect = intent('close-comment'),
-            marker = '<!-- office-dependabot-alert-closed:' + record.alert + ' -->';
+        const marker = '<!-- office-dependabot-alert-closed:' + record.alert + ' -->';
         const comments = (await readRepo(store, execute, path + '/comments?per_page=100', true)).filter((c: any) =>
             String(c.body || '').includes(marker)
         );
         if (!comments.length) return null;
-        const c = comments[0];
+        const c = comments[0], effect = intent('close-comment');
         if (
             comments.length !== 1 ||
             !effect?.dispatchedAt ||
@@ -35,8 +34,9 @@ export function coveredIssueReadback(
         )
             throw new Error('Closing comment lacks attributable fixed-state evidence.');
         const saved = effect.receipt as { id?: number } | null;
-        if (effect.status === 'verified' && saved?.id !== c.id) throw new Error('The verified closing comment was replaced.');
-        return { commented: true, id: Number(c.id) };
+        if ((saved?.id !== undefined || effect.status === 'verified') && saved?.id !== c.id)
+            throw new Error('The saved closing comment was replaced.');
+        return { commented: true as const, id: Number(c.id) };
     }
     async function closure() {
         const source = await readRepo(store, execute, path);
@@ -61,8 +61,8 @@ export function coveredIssueReadback(
         )
             throw new Error('Tracking issue closure or reopening requires reconciliation.');
         const saved = effect.receipt as { event?: number } | null;
-        if (lifecycle.length !== 1 || (effect.status === 'verified' && saved?.event !== event.id))
-            throw new Error('The verified issue closure was replaced.');
+        if (lifecycle.length !== 1 || ((saved?.event !== undefined || effect.status === 'verified') && saved?.event !== event.id))
+            throw new Error('The saved issue closure was replaced.');
         return { closed: true, event: Number(event.id) };
     }
     return { comment, closure };

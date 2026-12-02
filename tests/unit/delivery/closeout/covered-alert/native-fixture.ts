@@ -13,7 +13,8 @@ export function nativeFixture(
     issue = 115,
     historical?: { run: string; session: string; job: string; alert: string },
     accepted: boolean | 'pr-read' = false,
-    active = false
+    active = false,
+    evidence: { path?: string; proposalOnly?: boolean; pull?: Record<string, unknown>; format?: 'json' | 'tsv' } = {}
 ) {
     const f = fakeGitHub(issue, { onDisk: true }),
         { store } = f;
@@ -43,10 +44,10 @@ export function nativeFixture(
     const roots = { claude: resolve(f.root, 'claude'), codex: resolve(f.root, 'codex') };
     const dir = resolve(store.dataRoot, 'sessions', worker),
         outputs = resolve(store.dataRoot, 'ticket-work', job.id, 'writer-checks-' + worker);
-    const proofPath = resolve(outputs, 'existing-pr.json'),
+    const proofPath = resolve(outputs, evidence.proposalOnly ? 'pr.json' : evidence.path ?? 'existing-pr.json'),
         prefix = 'https://github.com/' + store.project.repository;
     mkdirSync(dir, { recursive: true });
-    mkdirSync(outputs, { recursive: true });
+    mkdirSync(dirname(proofPath), { recursive: true });
     const binding = {
         claim: claim.id,
         route: { ticket: job.key, job: job.id, repository: store.project.repository, project: store.project.id, stage: 'implement' },
@@ -93,13 +94,11 @@ export function nativeFixture(
         repository: store.project.repository,
         role: work.role
     });
-    writeFileSync(
-        proofPath,
-        JSON.stringify({
-            exit: 0,
-            stdout: JSON.stringify({ number: pr, url, state: 'OPEN', baseRefName: 'main', headRefOid: HEAD })
-        })
-    );
+    const pull = { number: pr, url, state: 'OPEN', baseRefName: 'main', headRefOid: HEAD, mergeCommit: '', ...evidence.pull };
+    const bytes = evidence.proposalOnly ? JSON.stringify({ title: 'fix: Update dependency', body: 'Closes #114' }) :
+        evidence.format === 'tsv' ? [pull.number, pull.url, pull.state, pull.mergeCommit].join('\t') :
+        evidence.format === 'json' ? JSON.stringify(pull) : JSON.stringify({ exit: 0, stdout: JSON.stringify(pull) });
+    writeFileSync(proofPath, bytes);
     const checkPath = resolve(outputs, 'check.json');
     if (accepted) writeFileSync(checkPath, JSON.stringify({ exit: 0, stdout: 'Passed' }));
     const result = {
@@ -112,7 +111,7 @@ export function nativeFixture(
         qaRunDir: '',
         receipts: [],
         evidence: [
-            { kind: accepted === 'pr-read' ? 'pr-read' : accepted ? 'provider' : 'pr', url, path: proofPath, commit: HEAD },
+            { kind: accepted === 'pr-read' && !evidence.proposalOnly ? 'pr-read' : accepted === true ? 'provider' : 'pr', url, path: proofPath, commit: HEAD },
             ...(accepted ? [{ kind: 'checks', path: checkPath, commit: HEAD }] : [])
         ]
     };
@@ -215,5 +214,5 @@ export function nativeFixture(
         return original;
     }
     store.save();
-    return { ...f, job, record, work, claim, pr, outputs, checkPath, seal, roots, source, native, records, raw, assess, assessmentPath, authority };
+    return { ...f, job, record, work, claim, pr, outputs, proofPath, checkPath, seal, roots, source, native, records, raw, assess, assessmentPath, authority };
 }

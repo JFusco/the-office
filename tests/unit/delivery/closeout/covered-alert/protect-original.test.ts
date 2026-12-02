@@ -8,6 +8,7 @@ import { observeCoveredAlert } from '../../../../../server/delivery/closeout/cov
 import { withAssignment } from '../../../../../server/workers/assignment-context';
 import { park } from '../../../../../server/delivery/parking/park';
 import { resumeParked } from '../../../../../server/delivery/parking/resume';
+import { returnCardToPickup } from '../../../../../server/delivery/parking/return-to-pickup';
 import { retireBacklogged } from '../../../../../server/delivery/parking/retire-backlogged';
 import { stoppedWriter, writerRestartCandidate } from '../../../../../server/delivery/attempts/restart-writer';
 import type { AssignedIssue } from '../../../../../src/shared';
@@ -43,13 +44,17 @@ test('a normal published park protects an accepted duplicate before binding, whi
     expect(control.status).toBe('queued');
 });
 
-test.each(['changed session', 'missing worker', 'additional worker'])('a persisted binding survives %s', async (change) => {
+test.each(['changed session', 'missing worker', 'additional worker', 'ambiguous records'])('a persisted binding survives %s', async (change) => {
     const f = providerFixture();
     await expect(f.poll()).rejects.toThrow(/assessment/);
     f.assess();
     if (change === 'changed session') f.work.sessionId = 'other';
     if (change === 'missing worker') f.store.state.workLog = [];
     if (change === 'additional worker') f.store.state.workLog!.push({ ...f.work, id: 'other' });
+    if (change === 'ambiguous records') {
+        f.store.state.coordination!.alertIssues!.push({ ...f.record, alert: 70, id: 'dependabot-alert-70', covered: undefined });
+        f.job.parked = { published: true, stage: f.job.stage, at: f.job.stop!.at, reason: 'wait' };
+    }
     f.store.save();
     const { store, delivery } = f.reopen();
     delivery.execute = f.execute;
@@ -57,15 +62,20 @@ test.each(['changed session', 'missing worker', 'additional worker'])('a persist
     const record = store.state.coordination!.alertIssues![0];
     const stores = () => new Map([[store.project.id, store]]);
     expect(protectedAlertOriginal(store, job)).toBe(true);
-    job.parked = { published: true, stage: job.stage, at: job.stop!.at, reason: 'wait' };
+    const park = job.parked ??= { published: true, stage: job.stage, at: job.stop!.at, reason: 'wait' };
     expect(resumeParked(store, delivery.jobs, [assignment(job.key, 'Ready')], pickup, stores(), store.clock.now())).toEqual([]);
+    expect(job.parked).toBe(park);
+    expect(job.status).toBe('blocked');
+    const run = vi.fn(async () => { throw new Error('Unexpected provider call'); });
+    await expect(returnCardToPickup(store, run, job, 'Ready', { slug: 'release', label: 'Release', body: () => 'Ready' }))
+        .rejects.toThrow(/parked job changed/);
     delete job.parked;
     if (change !== 'missing worker') expect(stoppedWriter(store, job, () => false)).toBeTruthy();
     expect(writerRestartCandidate(store, job, new Date(Date.parse(f.work.endedAt) + 60 * 60 * 1000), () => false)).toBeNull();
-    const run = vi.fn(async () => { throw new Error('Unexpected cleanup'); });
     expect(await retireBacklogged(store, run, delivery.jobs, [assignment(job.key, 'Backlog')])).toEqual([]);
     expect(run).not.toHaveBeenCalled();
-    await expect(observeCoveredAlert({ ...f.context, delivery, stores }, record)).rejects.toThrow();
+    await expect(observeCoveredAlert({ ...f.context, delivery, stores }, record)).rejects
+        .toThrow(change === 'ambiguous records' ? /Another delivery owns/ : /./);
     expect(job.status).toBe('blocked');
     expect(record.status).toBe('tracked');
     expect(record.covered?.retired).toBeUndefined();
