@@ -4,7 +4,10 @@ import type { WriteQualification } from '../../../src/contracts/write-identity';
 import { executeGitHubWrite, reconcileGitHubWrite } from '../../github/identity/write-boundary';
 import { settleNotLanded } from './resend-not-landed';
 
+import type { MetadataPatchObserver, PatchRead } from '../publication/observe-metadata-patch';
+
 export interface HarnessEffect<R> {
+    patchObserver?: MetadataPatchObserver;
     /** Stable per job and candidate, e.g. `push:<head>`. */
     key: string;
     operation: string;
@@ -19,7 +22,7 @@ export interface HarnessEffect<R> {
     /** When supplied, verifies the provider receipt after Effects has persisted it. */
     verify?: (receipt: R) => Promise<boolean>;
     /** Read-only: the canonical receipt when the write is observable, otherwise null. */
-    readBack: () => Promise<R | null>;
+    readBack: PatchRead<R>;
     /**
      * Only for an absolute write, which cannot apply twice: read-only, true when the target still shows the
      * state from before the attempt, so the attempt did not land. The write is then sent once more under a
@@ -76,7 +79,7 @@ export async function harnessEffect<R>(store: Store, job: Pick<TicketJob, 'id'>,
     if (prior && ['dispatching', 'uncertain'].includes(prior.status)) {
         // Read back under the intent's own saved writer (`server/github/identity/write-boundary.ts`).
         const verified = await reconcileGitHubWrite<R | null>(store, id, async () => {
-            const receipt = await effect.readBack();
+            const receipt = effect.patchObserver ? await effect.patchObserver.read(id, 'reconciliation', effect.readBack) : await effect.readBack();
             return { verified: receipt !== null, receipt, qualification: await evidence(receipt) };
         });
         if (verified)
@@ -98,5 +101,5 @@ export async function harnessEffect<R>(store: Store, job: Pick<TicketJob, 'id'>,
             const verified = effect.verify ? await effect.verify(receipt) : receipt !== null && receipt !== undefined;
             return verified && effect.qualify ? { verified, qualification: await evidence(receipt) } : verified;
         },
-    }, { preState: effect.preState ?? effect.readBack, board: effect.board, field: effect.field, credentialCheck: effect.credentialCheck });
+    }, { patchObserver: effect.patchObserver, preState: effect.preState ?? effect.readBack, board: effect.board, field: effect.field, credentialCheck: effect.credentialCheck });
 }
