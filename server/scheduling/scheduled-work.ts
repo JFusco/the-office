@@ -1,6 +1,6 @@
 import { vendorReadbackConversationHistory } from '../conversations/vendor-readback-history';
 import { vendorReadbackDetail } from '../../src/contracts/vendor-review-readback';
-import { requiresVendorReadback, vendorReadbackAction } from '../maintenance/vendor-readback-action';
+import { localVendorReadback, requiresVendorReadback, vendorReadbackAction } from '../maintenance/vendor-readback-action';
 import { finishVendorReadbackAlias } from '../maintenance/pre-tool-vendor-readback';
 import { originalAdoption } from '../delivery/recovery/attributed-writer/receipt';
 import { resumingDraft } from '../delivery/recovery/unsent-draft/resume';
@@ -205,7 +205,7 @@ export function scheduledWork(entry: OfficeEntry, stores: DependencyStores, now 
         add('maintenance', run, run.stage, run.requestedAt, 3, () => engine.drainMaintenance(run.id), adjudicated ?? history(supersededRun(run, store.state.maintenance!.runs), ['maintenance', run.id]), run.timing);
         if (run.blockerFollowup)
             add('continuation', { id: run.id, status: run.blockerFollowup.status, detail: run.blockerFollowup.detail }, 'repair-followup', run.requestedAt, 1, () => coordinator!.pump({ kind: 'followup', id: run.id }));
-        if (!vendor && run.readbackRetry && ['blocked', 'interrupted'].includes(run.status) && !run.readbackRetry.exhausted)
+        if (!localVendorReadback(store.state, run, true) && run.readbackRetry && ['blocked', 'interrupted'].includes(run.status) && !run.readbackRetry.exhausted)
             add('reconciliation', { id: `recovery:${run.id}`, status: 'queued' }, 'maintenance-readback', run.requestedAt, 2, () => coordinator!.pump({ kind: 'recovery', id: run.id }), run.readbackRetry.nextAt && Date.parse(run.readbackRetry.nextAt) > now.getTime() ? eligible('waiting', 'Read retry backoff is active') : null);
     }
     for (const continuation of c.continuations || [])

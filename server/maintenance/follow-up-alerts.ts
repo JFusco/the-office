@@ -7,7 +7,7 @@ import { leftToNextRun } from './single-missed-run';
 
 export function maintenanceNeedsFollowup(state: OfficeSnapshot, run: MaintenanceRun): boolean {
     return !run.retirement && ['blocked', 'interrupted'].includes(run.status) &&
-        (!run.readbackRetry || !!run.readbackRetry.exhausted) && !maintenanceSuperseded(state, run);
+        (!run.readbackRetry || !!run.readbackRetry.exhausted || localVendorReadback(state, run, true)) && !maintenanceSuperseded(state, run);
 }
 
 /**

@@ -452,10 +452,15 @@ test.each(['blocked', 'reroute'] as const)('an ordinary %s without its worker ca
     checkpoint.detail = 'Independent checkpoint stop';
     expect(currentOutbox(f.store).find(row => row.id === checkpointAction)).toMatchObject({ status: 'open', detail: checkpoint.detail });
     run.readbackRetry = { attempts: 1, nextAt: when(60), history: [], exhausted: false };
-    expect(currentOutbox(f.store).find(row => row.id === checkpointAction)?.status).toBe('open');
-    delete run.readbackRetry;
+    const primaryAction = `maintenance:${run.id}`;
+    expect(currentOutbox(f.store).filter(row => row.status === 'open').map(row => row.id))
+        .toEqual(expect.arrayContaining([checkpointAction, primaryAction]));
     checkpoint.detail = run.error;
-    expect(currentOutbox(f.store).some(row => row.id === checkpointAction && row.status === 'open')).toBe(false);
+    const actions = currentOutbox(f.store).filter(row => row.status === 'open');
+    expect(actions.find(row => row.id === primaryAction)).toBeDefined();
+    expect(actions.find(row => row.id === checkpointAction)).toBeUndefined();
+    const queue = scheduledWork({ store: f.store, engine: {} as Engine, conversations: {} as Conversations }, new Map(), new Date(when(61)));
+    expect(queue.some(item => item.work.id === `recovery:${run.id}`)).toBe(false);
     const investigation = { ...diagnosis(f), status: 'blocked' as const };
     f.store.state.it = { status: 'monitoring', checkedAt: '', nextCheckAt: '', reports: [], recoveries: {}, services: [], investigations: [investigation] };
     reconcileBlockerFollowups(f.store);
