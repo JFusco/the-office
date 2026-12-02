@@ -11,11 +11,12 @@ import { projectOutbox, type WriterReads } from './outbox';
  * read as and the current delivery retry decision of each job, and the project's current writes are read from its
  * own store. `state` is given when the caller serves a scoped copy of the project's state.
  */
-export function currentOutbox(store: Pick<Store, 'db' | 'project' | 'state' | 'clock' | 'activeClaims'>, state: OfficeSnapshot = store.state, writerReads?: WriterReads): HumanAction[] {
+export function currentOutbox(store: Pick<Store, 'db' | 'project' | 'state' | 'clock' | 'activeClaims'>, state: OfficeSnapshot = store.state,
+    writerReads?: WriterReads, { suppressCacheFollowup = true } = {}): HumanAction[] {
     const at = store.clock.now();
-    return projectOutbox(state, at, freezeReads(store, at), deliveryRetryDecisions(store, at), writerReads, job => {
+    return projectOutbox(state, at, freezeReads(store, at), deliveryRetryDecisions(store, at), writerReads, suppressCacheFollowup ? job => {
         if (!store.state.workflowCacheDisposition || job.id !== store.state.workflowCacheDisposition.job) return;
         const original = store.state.coordination?.jobs?.find(j => j.id === job.id);
         return original && currentCacheDisposition(store, original)?.summary;
-    });
+    } : undefined);
 }

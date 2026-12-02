@@ -26,11 +26,15 @@ export function approvedDecision(): CacheDecision {
         inventoryDigest: '7d54e55f9ea0e4f74049fc4fa64f95241178b4be998aae5f7060fdf28682233a', filesDigest: '9710b126108c2fc37a7fa9a40a88e67e822ccfde3de01f5110d406cfd8e0bdad', cacheRuns: [subject.run, 46347855032] };
 }
 
-export function matchesDecision(receipt: WorkflowCacheDisposition, authority: CacheDecision) {
+export function matchesDecision(receipt: WorkflowCacheDisposition, authority: CacheDecision, mergeCommit: string | undefined) {
+    const { delivery } = receipt, root = 'https://github.com/' + subject.repository;
     return receipt.version === 1 && receipt.project === subject.project && receipt.repository === subject.repository &&
         receipt.key === subject.key && receipt.job === subject.job && receipt.run === subject.run && receipt.cache === cache &&
         receipt.audit === authority.audit && receipt.stopAt === authority.stopAt && receipt.jobDigest === authority.jobDigest &&
         receipt.inventoryDigest === authority.inventoryDigest && receipt.summary === decision.summary &&
         receipt.decisionBy === decision.decisionBy && receipt.decisionDate === decision.decisionDate &&
-        receipt.appliedBy === decision.appliedBy && Number.isFinite(Date.parse(receipt.appliedAt));
+        receipt.appliedBy === decision.appliedBy && Number.isFinite(Date.parse(receipt.appliedAt)) &&
+        !!delivery && delivery.issue === root + '/issues/' + subject.key.slice(3) && delivery.pull === root + '/pull/' + subject.pr &&
+        delivery.merge === mergeCommit &&
+        [delivery.merge, delivery.project, delivery.item, delivery.field, delivery.done].every(id => typeof id === 'string' && id.trim().length > 0);
 }

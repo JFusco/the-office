@@ -52,6 +52,33 @@ test('a failed commit leaves projected-only alert and PM follow-up active after 
     expect(followups(f)).toEqual({pm:['delivery:' + f.job.id],action:['open']});
 });
 
+test.each(['delivery','field','project','item','done','issue','pull','merge'] as const)(
+    'a saved receipt with invalid %s evidence cannot suppress follow-up or replay', async field => {
+        const { f, approve, apply, execute, owner } = await fixture(); approve();
+        const receipt = await apply();
+        if (field === 'delivery') Reflect.deleteProperty(f.store.state.workflowCacheDisposition!, field);
+        else if (field === 'field') Reflect.deleteProperty(f.store.state.workflowCacheDisposition!.delivery, field);
+        else f.store.state.workflowCacheDisposition!.delivery[field] = {
+            project:' ', item:'', done:'', issue:receipt.delivery.issue + '0',
+            pull:receipt.delivery.pull + '0', merge:'0'.repeat(40),
+        }[field];
+        if (field === 'delivery' || field === 'field') {
+            const { project, item, field: statusField, done } = receipt.delivery;
+            f.store.state.coordination!.jobs!.push({
+                ...f.job, id:'another-job', key:'GH-99', pr:99, status:'completed',
+                boardUpdates:[{ project, item, field:statusField, option:done, target:'Done', status:'pending',
+                    stage:f.job.stage, head:f.job.head, at:receipt.appliedAt, detail:'Awaiting read-back' }],
+            });
+        }
+        f.store.save();
+        f.reopen(false);
+        expect(followups(f)).toEqual({pm:['delivery:' + f.job.id],action:['open']});
+        execute.mockClear(); owner.mockClear();
+        await expect(apply()).rejects.toThrow('conflicting historical disposition');
+        expect(execute).not.toHaveBeenCalled(); expect(owner).not.toHaveBeenCalled();
+    },
+);
+
 test('the separately identified successor cache keeps the exact two follow-ups open before provider reads', async () => {
     const {f,approve,apply,execute,owner} = await fixture([runId,46347855032]); approve();
     await expect(apply()).rejects.toThrow('Avery must validate the separate cache read for workflow run 46347855032');

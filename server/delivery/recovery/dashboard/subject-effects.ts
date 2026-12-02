@@ -26,9 +26,14 @@ export function dashboardEffects(store: Store, job: TicketJob) {
 }
 
 /** Look beyond the job work key: assignment, accounting and board work can have their own work and attempt IDs. */
-export function subjectEffects(store: Pick<Store, 'db' | 'project'>, job: TicketJob, additional: string[] = [], populatedOnly = false) {
+export function subjectEffects(store: Pick<Store, 'db' | 'project'>, job: TicketJob, additional: string[] = [],
+    { populatedOnly = false, boardAliases = true } = {}) {
     const url = 'https://github.com/' + store.project.repository + '/issues/' + job.key.slice(3);
-    const ids = new Set([job.key, job.id, job.branch, job.worktree, url, ...additional, ...(job.boardUpdates || []).flatMap(u => [u.item, u.project + ':' + u.item])]);
+    const ids = new Set([job.key, job.id, job.branch, job.worktree, url, ...additional]);
+    if (boardAliases) for (const update of job.boardUpdates || []) {
+        ids.add(update.item);
+        ids.add(update.project + ':' + update.item);
+    }
     if (populatedOnly) ids.delete('');
     const hasIdentity = (v: unknown): boolean => typeof v === 'string' ? ids.has(v) || v.startsWith(url + '#') :
         !!v && typeof v === 'object' && Object.values(v).some(hasIdentity);

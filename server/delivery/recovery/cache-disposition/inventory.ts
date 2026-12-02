@@ -1,5 +1,6 @@
 import { canonicalDigest } from '../../../github/identity/route-entry';
 import { workKey, type TicketJob } from '../../../../src/shared';
+import type { WorkflowCacheDisposition } from '../../../../src/contracts/workflow-cache-disposition';
 import type { Store } from '../../../store/store';
 import { subjectEffects } from '../dashboard/subject-effects';
 
@@ -12,7 +13,7 @@ export function historyInventory(store: CacheStore, job: TicketJob) {
     const requests = (store.state.coordination?.requests || []).filter(r => r.key === job.key);
     const aliases = [job.prUrl, job.head, store.project.repository + ':' + job.branch, ...requests.map(r => r.id),
         ...workers.flatMap(w => [w.id, w.claimId, w.sessionId, w.requestId])].filter((s): s is string => !!s);
-    const related = subjectEffects(store, job, aliases, true);
+    const related = subjectEffects(store, job, aliases, { populatedOnly: true, boardAliases: false });
     const row = store.db.prepare('SELECT id,work_key,status,body FROM effects WHERE id=?');
     const effects = related.map(e => {
         const r = row.get(e.id) as LedgerRow | undefined;
@@ -30,4 +31,19 @@ export function historyInventory(store: CacheStore, job: TicketJob) {
         return [[r.id, r.work_key, r.status, body]];
     });
     return canonicalDigest({ workers, requests, effects, claims: boundClaims });
+}
+
+/** An intent may be prepared before its writer adds a boardUpdates row. Match the durable target. */
+export function hasUnsettledStatusEffect(store: CacheStore, board: WorkflowCacheDisposition['delivery']) {
+    return !!store.db.prepare(`SELECT 1 FROM effects
+        WHERE status IN ('prepared', 'dispatching', 'uncertain')
+        AND json_extract(body, '$.work.projectId') = :projectId
+        AND json_extract(body, '$.operation') = 'github-project-status'
+        AND COALESCE(json_extract(body, '$.payload.project'), json_extract(body, '$.writer.binding.board'),
+            CASE WHEN json_extract(body, '$.target') = :target THEN :board END) = :board
+        AND COALESCE(json_extract(body, '$.payload.item'),
+            CASE WHEN json_extract(body, '$.target') IN (:target, :item) THEN :item END) = :item
+        AND COALESCE(json_extract(body, '$.payload.field'), json_extract(body, '$.writer.binding.field')) = :field
+        LIMIT 1`).get({ projectId: store.project.id, board: board.project, item: board.item, field: board.field,
+        target: board.project + ':' + board.item });
 }

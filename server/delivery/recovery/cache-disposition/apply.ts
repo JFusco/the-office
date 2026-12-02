@@ -23,8 +23,10 @@ export async function endCacheInvestigation(delivery: GitHubDelivery, body: unkn
         throw new Error('Only Joe’s named December 2 decision can be applied');
     function previous() {
         const saved = store.state.workflowCacheDisposition;
-        if (saved && !matchesDecision(saved, authority)) throw new Error('A conflicting historical disposition is already saved');
-        return saved && structuredClone(saved);
+        if (!saved) return;
+        const job = store.state.coordination?.jobs?.find(j => j.id === subject.job);
+        if (!matchesDecision(saved, authority, job?.mergeCommit)) throw new Error('A conflicting historical disposition is already saved');
+        return structuredClone(saved);
     }
     const saved = previous();
     if (saved) return saved;
