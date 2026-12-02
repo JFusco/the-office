@@ -1,7 +1,12 @@
 import { pendingCoveredBinding } from '../closeout/covered-alert/pending-binding';
 import { isDeepStrictEqual } from 'node:util';
 import { workKey, type TicketJob } from '../../../src/shared';
+import { pendingIssueAssignment } from '../../github/pending-issue-assignment';
+import { holdReason } from '../../office/project-holds';
+import { intakeUnderWay } from '../intake/intake-under-way';
 import type { Store } from '../../store/store';
+import { conflictingAlertAdmissionClaim } from '../intake/dependabot/admission-only-claim';
+import { alertIssueHasActiveOwner, captureWriterBinding, coveringDeliveryOwnsAlert, fixedWriterHandoff, trackedFirstWriter, trackingRow } from '../intake/dependabot/writer-observation';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
 
 /** A source lifecycle change can retire an empty queue record, never attempted work. */
@@ -17,10 +22,21 @@ export function unstartedDelivery(store: Store, job: TicketJob): boolean {
             workKey({ projectId: store.project.id, kind: 'delivery', id: job.id }));
 }
 
+function alertReconciliationOwnsDelivery(store: Store, job: TicketJob): boolean {
+    if (fixedWriterHandoff(store, job)) return true;
+    if (!trackedFirstWriter(store, job)) return false;
+    const row = trackingRow(store, job);
+    if (!row || job.branch || holdReason(store.project, job.key) || coveringDeliveryOwnsAlert(row)) return true;
+    return conflictingAlertAdmissionClaim(store, job) || alertIssueHasActiveOwner(store, job.key) ||
+        pendingIssueAssignment(store, row.issue) || intakeUnderWay(store, store.state.coordination?.jobs ?? []).alert(row);
+}
+
 /** Reads only GitHub; cancelling the duplicate record does not claim Office completion. */
 export async function retireUnstartedDelivery(delivery: GitHubDelivery, job: TicketJob, issue?: any): Promise<boolean> {
     const { store } = delivery;
     if (store.state.paused || pendingCoveredBinding(store, job) || !unstartedDelivery(store, job)) return false;
+    if (issue == null) captureWriterBinding(store, job);
+    if (alertReconciliationOwnsDelivery(store, job)) return false;
     const prior = structuredClone(job);
     issue ??= await delivery.api(`issues/${Number(job.key.slice(3))}`);
     if (issue.state !== 'closed' && !(job.existingPR && job.pr)) return false;
@@ -35,11 +51,12 @@ export async function retireUnstartedDelivery(delivery: GitHubDelivery, job: Tic
         if (current.number === job.pr && current.state === 'closed' && current.merged_at && current.merge_commit_sha)
             reason = `Linked PR #${job.pr} is merged`;
     }
-    if (!reason || delivery.jobs.find(current => current.id === job.id) !== job ||
-        !isDeepStrictEqual(job, prior) || pendingCoveredBinding(store, job) || !unstartedDelivery(store, job) || store.state.paused ||
+    if (!reason || store.state.paused || delivery.jobs.find(current => current.id === job.id) !== job ||
+        !isDeepStrictEqual(job, prior) || !unstartedDelivery(store, job) ||
         prior.status !== 'working' && store.activeClaims().some(claim => claim.work.id === job.id))
         return false;
-    store.transaction(() => {
+    return store.transaction(() => {
+        if (pendingCoveredBinding(store, job) || alertReconciliationOwnsDelivery(store, job)) return false;
         job.status = 'cancelled';
         job.updatedAt = store.clock.now().toISOString();
         job.detail = `${reason}; retired the unstarted Office queue record. No Office delivery work or external action was replayed.`;
@@ -51,8 +68,8 @@ export async function retireUnstartedDelivery(delivery: GitHubDelivery, job: Tic
             previewUrl: '', worktree: '', branch: '', prId: job.pr, qaRunDir: '', paidRuns: 0, blocker: '',
         } });
         store.emit('github-delivery-retired', job.detail, 'pm', job.key);
+        return true;
     });
-    return true;
 }
 
 export async function retireInactiveDeliveries(delivery: GitHubDelivery): Promise<void> {

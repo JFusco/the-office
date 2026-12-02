@@ -9,9 +9,9 @@ import type { closingPull } from './closing-pull';
 import type { settledAttempts } from './attempts';
 
 /** Inspect subject writes across every attempt and the owner’s closing PR, including a different Office job. */
-export function settledWrites(store: Store, job: TicketJob, pull: NonNullable<Awaited<ReturnType<typeof closingPull>>>, attempts: ReturnType<typeof settledAttempts>) {
+export function settledWrites(store: Store, job: TicketJob, pull: NonNullable<Awaited<ReturnType<typeof closingPull>>>, attempts: ReturnType<typeof settledAttempts>, claimIds: string[] = []) {
     const effects = subjectEffects(store, job, [pull.url, pull.branch, store.project.repository + ':' + pull.branch,
-        store.project.repository + ':' + job.branch, ...attempts.flatMap(a => [a.worker, a.claim, a.session])]);
+        store.project.repository + ':' + job.branch, ...claimIds, ...attempts.flatMap(a => [a.worker, a.claim, a.session])]);
     for (const e of effects) {
         if (e.status !== 'verified' && !(e.status === 'rejected' && (!e.dispatchedAt || e.notLandedAt)))
             throw new Error(`Missing settled Effect ${e.id} (${e.operation}, ${e.status}).`);

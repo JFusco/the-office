@@ -154,6 +154,22 @@ the issue and closes it: completed when fixed, not planned when dismissed. A wri
 confirm is never repeated; the record stays blocked, reaches the outbox, and settles once a person
 moves the card or files the issue with the marker.
 
+Before a tracked alert issue starts its first implementation writer, the delivery claim reads the exact
+alert and verifies the marked issue, its admitted owner and any automatic pickup card. An actionable
+open alert enters ordinary delivery. A fixed alert leaves a receipt on the original queued job and
+waits for closeout to verify the landed fix. A dismissed or withdrawn alert, an unavailable read or
+conflicting ownership keeps the job pending. Eligible reads are spaced five minutes apart and honor
+a later GitHub reset. After a verified reopen, the same job may enter ordinary writer admission.
+The original job saves a validated tracking identity at enqueue. Startup recovery and the delivery
+pump capture that identity for historical jobs before selection, so a missing row keeps them waiting. A covering delivery keeps ownership
+while its closeout is pending. Closed-issue retirement rechecks ticket holds, active alert intake, requests and workers
+for the same ticket before reading the issue and before cancelling the job.
+A fixed or pending read stamps its existing implementation claim in the same transaction as its wait.
+After a verified reopen, stopped-writer recovery can account for these earlier checks separately from
+actual writer attempts. It verifies the original job and claim identities, their order, and the absence
+of workers, stopping evidence and Effects on those checks. Each actual writer still needs its own
+refusal and restart evidence. The queued fixed-alert handoff requires separate proof of the landed fix.
+
 A stopped implementation can identify an existing PR on another delivery that fixes the same
 Dependabot alert. The alert poll records both issue cards and the original job, stop, worker,
 session and covering owner. The owning delivery continues to handle its rebase, review and

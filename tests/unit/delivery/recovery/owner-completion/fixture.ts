@@ -1,10 +1,11 @@
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
+import { ATTEMPT_DELAYS_MS } from '../../../../../server/delivery/attempts/attempt-backoff';
 import { refusedWriter } from '../../attempts/quota/refused-writer';
 import { HEAD } from '../../support/fake-github';
 
-export function closedImplementation() {
-    const setup = refusedWriter(), {f, job, work, link, dir} = setup;
+export function closedImplementation(setup = refusedWriter()) {
+    const {f, job, work, link, dir} = setup;
     job.candidateBase = HEAD;
     job.head = '';
     job.prUrl = '';
@@ -36,18 +37,26 @@ export function closedImplementation() {
         }
         return f.execute(program, args, opts);
     };
-    function nextAttempt() {
+    function nextAttempt(advanceWriterClock?: (ms: number) => void) {
+        const previous = f.store.state.workLog!.at(-1)!;
+        advanceWriterClock?.(ATTEMPT_DELAYS_MS[job.writerRestarts?.length ?? 0]!);
+        const restartedAt = advanceWriterClock ? f.store.clock.now().toISOString() : previous.endedAt;
+        advanceWriterClock?.(1000);
         const claim = f.store.claimWork({projectId:f.store.project.id,kind:'delivery',id:job.id},'fixture','implement','delivery')!;
+        advanceWriterClock?.(8000);
         f.store.finishClaim(claim.id,'completed');
         const id = crypto.randomUUID(), run = {...work,id,sessionId:id,claimId:claim.id,quotaRefusal:{...work.quotaRefusal!,worker:id}};
+        if (advanceWriterClock) {
+            run.startedAt = claim.claimedAt;
+            run.endedAt = f.store.clock.now().toISOString();
+        }
         const nextDir = resolve(dirname(dir),id);
         cpSync(dir,nextDir,{recursive:true});
         for (const name of ['assignment.json','assignment-identity.json','provider-completion.json']) {
             const path = resolve(nextDir,name);
             writeFileSync(path,readFileSync(path,'utf8').replaceAll(work.id,id).replaceAll(work.claimId!,claim.id));
         }
-        const previous = f.store.state.workLog!.at(-1)!;
-        (job.writerRestarts ??= []).push({workId:previous.id, stage:'implement', at:previous.endedAt, accepted:HEAD, abandoned:HEAD, ref:''});
+        (job.writerRestarts ??= []).push({workId:previous.id, stage:'implement', at:restartedAt, accepted:HEAD, abandoned:HEAD, ref:''});
         f.store.state.workLog!.push(run);
         return run;
     }
