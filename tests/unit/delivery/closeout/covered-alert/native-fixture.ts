@@ -1,0 +1,197 @@
+import { generateKeyPairSync, randomUUID, sign } from 'node:crypto';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fakeGitHub, HEAD } from '../../support/fake-github';
+import { assessmentDomain, assessmentSubject } from '../../../../../server/delivery/closeout/covered-alert/assessment';
+import { originalWriter } from '../../../../../server/delivery/closeout/covered-alert/original-writer';
+import { digest, ownedPath } from '../../../../../server/store/readback-evidence';
+import type { DependabotAlertIssue, WorkTime } from '../../../../../src/shared';
+
+const at = '2026-10-31T12:00:00.000Z';
+export function nativeFixture(
+    issue = 115,
+    historical?: { run: string; session: string; job: string; alert: string },
+    accepted = false
+) {
+    const f = fakeGitHub(issue, { onDisk: true }),
+        { store } = f;
+    const job = f.candidate({
+        stage: 'implement',
+        status: 'blocked',
+        head: '',
+        candidateBase: HEAD,
+        stop: { kind: 'human-decision', at, reason: 'Read original', next: 'Read original' } as any
+    });
+    if (historical) {
+        job.id = historical.job;
+        job.admission!.jobId = job.id;
+    }
+    const alert = historical ? Number(historical.alert.slice('dependabot-alert-'.length)) : accepted ? 67 : 65;
+    const worker = historical?.run ?? randomUUID(),
+        session = historical?.session ?? randomUUID();
+    const claim = store.claimWork(
+        { projectId: store.project.id, kind: 'delivery', id: job.id },
+        'fixture',
+        'implement',
+        'delivery'
+    )!;
+    store.finishClaim(claim.id, 'completed');
+    const roots = { claude: resolve(f.root, 'claude'), codex: resolve(f.root, 'codex') };
+    const dir = resolve(store.dataRoot, 'sessions', worker),
+        outputs = resolve(store.dataRoot, 'ticket-work', job.id, 'writer-checks-' + worker);
+    const proofPath = resolve(outputs, 'existing-pr.json'),
+        prefix = 'https://github.com/' + store.project.repository;
+    mkdirSync(dir, { recursive: true });
+    mkdirSync(outputs, { recursive: true });
+    const binding = {
+        claim: claim.id,
+        route: { ticket: job.key, job: job.id, repository: store.project.repository, project: store.project.id },
+        cwd: job.worktree,
+        head: HEAD,
+        branch: job.branch,
+        outputs,
+        outputIdentity: digest(ownedPath(store, outputs))
+    };
+    const work = {
+        id: worker,
+        requestId: job.id,
+        ticket: job.key,
+        role: 'developer',
+        lane: 'delivery',
+        stage: 'github-implement',
+        provider: 'codex',
+        claimId: claim.id,
+        sessionId: session,
+        startedAt: at,
+        endedAt: at,
+        processId: 2_000_000_000,
+        writerRouteSha256: digest(binding),
+        status: accepted ? 'blocked' : 'failed',
+        ...(accepted ? { executionStatus: 'completed' } : {})
+    } as WorkTime;
+    store.state.workLog!.push(work);
+    const pr = accepted ? 109 : 110,
+        url = prefix + '/pull/' + pr;
+    const put = (name: string, value: unknown) => writeFileSync(resolve(dir, name), JSON.stringify(value));
+    put('assignment.json', {
+        id: worker,
+        claimId: claim.id,
+        work: claim.work,
+        stage: work.stage,
+        scope: { worktree: job.worktree, repository: store.project.repository },
+        writerBinding: binding
+    });
+    put('assignment-identity.json', {
+        attemptId: worker,
+        threadId: session,
+        requestId: job.id,
+        projectId: store.project.id,
+        repository: store.project.repository,
+        role: work.role
+    });
+    writeFileSync(
+        proofPath,
+        JSON.stringify({
+            exit: 0,
+            stdout: JSON.stringify({ number: pr, url, state: 'OPEN', baseRefName: 'main', headRefOid: HEAD })
+        })
+    );
+    const result = {
+        outcome: 'blocked',
+        prId: 0,
+        commit: HEAD,
+        worktree: job.worktree,
+        branch: job.branch,
+        qaRunDir: '',
+        receipts: [],
+        evidence: [{ kind: accepted ? 'provider' : 'pr', url, path: proofPath, commit: HEAD }]
+    };
+    if (accepted) {
+        put('result.json', result);
+        put('execution-completion.json', { workerId: worker, session, provider: 'codex', resultSha256: digest(result) });
+        job.steps.push({
+            stage: 'implement',
+            workerId: worker,
+            boundWriterSha256: work.writerRouteSha256,
+            nativeResultSha256: digest(result),
+            result
+        } as any);
+    } else put('error.json', { provider: 'codex', session, error: 'Error: The original worker PR proposal filename is required' });
+    const raw = JSON.stringify(result, null, 2);
+    const records = [
+        { type: 'session_meta', payload: { id: session, cwd: job.worktree } },
+        {
+            type: 'response_item',
+            payload: { type: 'message', role: 'user', content: [{ text: [worker, job.id, job.key, job.worktree, HEAD].join(' ') }] }
+        },
+        { type: 'response_item', payload: { type: 'custom_tool_call', name: 'exec', call_id: 'call1', input: 'git status' } },
+        {
+            type: 'event_msg',
+            payload: {
+                type: 'item_completed',
+                item: {
+                    type: 'CommandExecution',
+                    id: 'cmd1',
+                    cwd: job.worktree,
+                    command: 'git status',
+                    status: 'completed',
+                    exit_code: 0,
+                    aggregated_output: 'clean'
+                }
+            }
+        },
+        {
+            type: 'response_item',
+            payload: { type: 'custom_tool_call_output', call_id: 'call1', output: [{ type: 'input_text', text: 'clean' }] }
+        },
+        { type: 'response_item', payload: { type: 'message', role: 'assistant', phase: 'final_answer', content: [{ text: raw }] } },
+        { type: 'event_msg', payload: { type: 'task_complete', last_agent_message: raw } }
+    ];
+    const native = resolve(roots.codex, '2026/10/31', 'rollout-' + session + '.jsonl');
+    mkdirSync(dirname(native), { recursive: true });
+    writeFileSync(native, records.map((r) => JSON.stringify(r)).join('\n') + '\n');
+    const record: DependabotAlertIssue = {
+        id: 'dependabot-alert-' + alert,
+        issue,
+        alert,
+        package: 'pkg',
+        status: 'tracked',
+        at,
+        detail: ''
+    };
+    store.state.coordination!.alertIssues = [record];
+    const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+    const authority = {
+        project: store.project.id,
+        repository: store.project.repository,
+        assessor: 'reconciliation',
+        publicKey: publicKey.export({ type: 'spki', format: 'pem' }).toString()
+    };
+    const source = () => originalWriter(store, job, roots);
+    const assessmentPath = resolve(store.dataRoot, 'reconciliation/covered-alerts', job.id, worker + '.json');
+    function assess(mutate: (p: any) => void = () => {}) {
+        const original = source();
+        const payload = {
+            version: 1,
+            assessor: authority.assessor,
+            assessedAt: at,
+            subject: assessmentSubject(store, job, record, original),
+            actions: original.actions.map((a) => ({
+                ...a,
+                action: 'Read checkout status',
+                outcome: 'Git reported a clean checkout',
+                disposition: 'read',
+                evidence: [a.output]
+            })),
+            obligations: []
+        };
+        mutate(payload);
+        const value = JSON.stringify(payload),
+            signature = sign(null, Buffer.from(assessmentDomain + value), privateKey).toString('base64');
+        mkdirSync(dirname(assessmentPath), { recursive: true });
+        writeFileSync(assessmentPath, JSON.stringify({ payload: value, signature }), { mode: 0o600 });
+        return original;
+    }
+    store.save();
+    return { ...f, job, record, work, pr, roots, source, native, records, raw, assess, assessmentPath, authority };
+}

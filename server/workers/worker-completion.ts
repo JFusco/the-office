@@ -10,7 +10,7 @@ import type {Store} from '../store/store';
 import type {WorkTime} from '../../src/shared';
 import type {continuationWorkerProof} from '../delivery/recovery/implementation/continuation-evidence';
 /** A completed transport is not a passed task. Failures never acquire this receipt in catch/finally. */
-export function completedExecution(store:Store,work:WorkTime){
+export function completedExecution(store:Pick<Store,'dataRoot'>,work:WorkTime){
  if(work.executionStatus!=='completed'||!work.endedAt||!work.sessionId)return false;
  const dir=resolve(store.dataRoot,'sessions',work.id);
  if(['error.json','output-error.json'].some(name=>existsSync(resolve(dir,name))))return false;
@@ -54,7 +54,7 @@ export function executionProof(store:Store,work:WorkTime,cwd:string){
  try{return {kind:'legacy-native' as const,native:claudeExecution(store,work,cwd,resolve(homedir(),'.claude','projects',cwd.replace(/[^a-zA-Z0-9-]/g,'-'),`${work.sessionId}.jsonl`))};}catch{return undefined;}
 }
 /** Retained offline tool inventory for a terminated failed reader; it never asserts no effects. */
-export function offlineNativeEvidence(store:Store,work:WorkTime,cwd:string,roots={claude:resolve(homedir(),'.claude','projects'),codex:resolve(homedir(),'.codex','sessions')},includeOutputs=false){
+export function offlineNativeEvidence(store:Pick<Store,'dataRoot'>,work:WorkTime,cwd:string,roots={claude:resolve(homedir(),'.claude','projects'),codex:resolve(homedir(),'.codex','sessions')},includeOutputs=false){
  if(!work.sessionId||!work.endedAt||!Number.isFinite(Date.parse(work.startedAt)))throw new Error('Original offline native identity missing');
  let root:string,path:string;
  if(work.provider==='claude'){root=roots.claude;path=resolve(root,cwd.replace(/[^a-zA-Z0-9-]/g,'-'),`${work.sessionId}.jsonl`);}

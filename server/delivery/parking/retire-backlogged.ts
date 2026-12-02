@@ -1,3 +1,4 @@
+import { protectedAlertOriginal } from '../closeout/covered-alert/protect-original';
 import { hasUncertainEffects } from '../pipeline/github-delivery';
 import { initialBacklog } from '../board/initial-backlog';
 import { pendingIssueAssignment } from '../../github/pending-issue-assignment';
@@ -21,10 +22,10 @@ export async function retireBacklogged(store: Store, execute: typeof command, jo
     const retired: string[] = [];
     const backlog = (job: TicketJob) => assigned.find(issue => issue.key === job.key)?.pickupStatus?.trim().toLowerCase() === 'backlog';
     // A pending retirement cleanup belongs to the Backlog decision; it is withdrawn when the card or job moves on.
-    for (const job of jobs.filter(job => job.candidateCleanup?.status === 'pending' && job.status !== 'completed' && (!STOPPED.includes(job.status) || !backlog(job))))
+    for (const job of jobs.filter(job => !protectedAlertOriginal(store,job) && job.candidateCleanup?.status === 'pending' && job.status !== 'completed' && (!STOPPED.includes(job.status) || !backlog(job))))
         delete job.candidateCleanup;
     for (const job of jobs.filter(job => STOPPED.includes(job.status))) {
-        if (!backlog(job) || initialManualStart(store.project.id, job) || initialBacklog(store.project.id, job))
+        if (protectedAlertOriginal(store,job) || !backlog(job) || initialManualStart(store.project.id, job) || initialBacklog(store.project.id, job))
             continue;
         const { head, branch, worktree } = job;
         const rejected = rejectedDraftPushes(store, job);
@@ -38,7 +39,7 @@ export async function retireBacklogged(store: Store, execute: typeof command, jo
         // Cleanup awaits Git and GitHub; a job requeued meanwhile is no longer this decision's to retire.
         const guard = () => {
             assertMayMutate(store, jobs, job, head);
-            if (!STOPPED.includes(job.status) || (unpublished && (job.branch !== branch || job.worktree !== worktree)) ||
+            if (protectedAlertOriginal(store,job) || !STOPPED.includes(job.status) || (unpublished && (job.branch !== branch || job.worktree !== worktree)) ||
                 needsReconciliation(store, job, unpublished, settlingPushId))
                 throw new Error(`${job.key} changed before Backlog retirement`);
         };
@@ -46,7 +47,7 @@ export async function retireBacklogged(store: Store, execute: typeof command, jo
             continue;
         settlingPushId = '';
         const removal = await removeCandidate(store, execute, job, guard, unpublished ? head : '', unpublished).catch(error => error instanceof Error ? error : new Error(String(error)));
-        if (!STOPPED.includes(job.status))
+        if (!STOPPED.includes(job.status) || protectedAlertOriginal(store,job))
             continue; // Requeued while cleanup ran; nothing to record against this decision.
         recordCandidateCleanup(store, job, removal);
         if (removal instanceof Error)

@@ -1,3 +1,4 @@
+import { protectedAlertOriginal } from '../closeout/covered-alert/protect-original';
 import { statusRevision } from './status-revision';
 import { isDeepStrictEqual } from 'node:util';
 import { setCardStatus, type Execute } from '../board/project-graphql';
@@ -37,6 +38,7 @@ export async function writeBoard(store: Store, execute: Execute, job: TicketJob,
         return value.option === option ? { item: route.item, option, revision: value.revision } : null;
     };
     await harnessEffect(store, job, { key, operation: 'github-project-status', target, payload, board: route.project, field: route.field,
+        assertCurrent: () => { if (protectedAlertOriginal(store,job)) throw new Error('Covered original keeps its stopped card.'); },
         guard: async () => {
             await preflight();
             assertFieldSettled(store, route, activeEffectId(store, `harness:${job.id}:${key}`));

@@ -241,7 +241,7 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
                 await adoptDependencyBot(this.store, this.execute, this.state.jobs!, this.pickup, wikiSync, inventory);
             });
             // An alert Dependabot left without a pull request becomes an issue; admission below picks it up like any other.
-            await withGitHubSource('alerts', () => trackDependabotAlerts(this.store, this.execute, this.state.jobs!, this.pickup, undefined, inventory));
+            await withGitHubSource('alerts', () => trackDependabotAlerts(this.store, this.execute, this.state.jobs!, this.pickup, undefined, inventory, undefined, {delivery,stores:() => this.dependencyStores()}));
             const linked = new Set<string>();
             await withGitHubSource('discovery', () => delivery.discover(assigned, inventory, linkedPickup(this, delivery, assigned, linked)));
             if (handsOff(this.store)) {

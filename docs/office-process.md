@@ -154,6 +154,43 @@ the issue and closes it: completed when fixed, not planned when dismissed. A wri
 confirm is never repeated; the record stays blocked, reaches the outbox, and settles once a person
 moves the card or files the issue with the marker.
 
+A stopped implementation can identify an existing PR on another delivery that fixes the same
+Dependabot alert. The alert poll records both issue cards and the original job, stop, worker,
+session and covering owner. The owning delivery continues to handle its rebase, review and
+merge. The original keeps its retained work. Writer restart, Backlog retirement and park return
+check the original before taking action. A sign-in return reserves its one try durably before
+its first write. A previously dispatched card return can acquire only its original readback.
+
+For a historical worker, reconciliation inspects the full private native session, including
+the actions taken, their terminal outcomes and any outstanding work. An independent assessor
+signs those findings. Reconciliation can run
+`pnpm exec tsx scripts/covered-alert-inventory.ts PROJECT JOB` on its private host to read the
+original identity, retained artifact hashes and operation fingerprints. The Office verifies
+the versioned [assessment schema](../server/delivery/closeout/covered-alert/assessment.ts).
+Each signed row includes the matching input and output hashes, an action description,
+an outcome, its evidence hashes and a disposition of `read` or `accounted-local`. Unresolved
+obligations, unknown actions, missing evidence or an uncertain write keep the job pending.
+
+The project operator binds a reconciliation assessor through `delivery.alertAssessors` in the
+private Office bindings. Each entry contains `project`, `repository`, `assessor` and a
+canonical PEM Ed25519 `publicKey`. Reconciliation retains its private key outside the Office
+and worker roots. Its private receipt lives under the project data root at
+`reconciliation/covered-alerts/JOB/WORKER.json` with owner-only permissions. The envelope
+contains the exact JSON `payload` string and a base64 `signature` over the UTF-8 bytes of
+`office.covered-alert.native-assessment.v1`, one newline, then the payload. Receipt installation
+and the live per-original verification belong to reconciliation.
+
+Before closing, the Office reads the fixed alert, the PR merge into the configured target,
+and the affected package in the lockfile before landing, at landing and at the current target.
+It checks original checkout ownership, unpublished work, holds and related Effects. An unstarted
+job with an active first-writer fixed handoff uses the same provider and landed-fix proof.
+The Office verifies its comment and completed issue closure through the existing Effects and
+retires the original as cancelled. Its receipt identifies the original PM row and resolved outbox
+action. Reconciliation can verify one original after restart with
+`pnpm exec tsx scripts/verify-covered-alert.ts PROJECT JOB`. It reads the saved job, receipt
+and Effects, the current projections and GitHub's issue lifecycle and exact comment. A
+completed closeout stays final.
+
 When the Jira intake source is the configured project list, the harness reads it itself and no
 model runs for the mailbox check. TWG marks a further page with a cursor and the last page with
 nothing, so the list is read in key order, each page asking for keys after the last one, until a

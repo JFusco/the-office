@@ -1,3 +1,4 @@
+import { protectedAlertOriginal } from '../closeout/covered-alert/protect-original';
 import { priorMove } from './board-write';
 import { assertMayMutate } from '../harness/guards';
 import { requireDeliveryAuthority, resolveDeliveryWork } from '../harness/delivery-authority';
@@ -16,7 +17,7 @@ export async function reconcileStoppedCard(delivery: GitHubDelivery, job: Ticket
     const head = job.head;
     const guard = () => {
         assertMayMutate(store, delivery.jobs, job, head);
-        if (store.state.draining || job.parked || job.stoppedCard !== card || store.project.repository !== card.repository || job.pr && holdReason(store.project, `GH-${job.pr}`))
+        if (protectedAlertOriginal(store,job) || store.state.draining || job.parked || job.stoppedCard !== card || store.project.repository !== card.repository || job.pr && holdReason(store.project, `GH-${job.pr}`))
             throw new Error('Stopped delivery card ownership changed');
         const claim = currentAssignment()?.claim;
         const subject = claim && resolveDeliveryWork(store, claim.work);

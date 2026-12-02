@@ -1,0 +1,102 @@
+import { DatabaseSync } from 'node:sqlite';
+import { isDeepStrictEqual } from 'node:util';
+import type { EffectIntent, OfficeSnapshot, WorkClaim } from '../../../../src/shared';
+import { systemClock } from '../../../office/clock';
+import { readSaved, savedText } from '../../../store/saved-state';
+import type { Store } from '../../../store/store';
+import type { Execute } from '../../board/project-graphql';
+import { activeEffectId } from '../../harness/effect';
+import { alertClosureNotice } from '../../intake/dependabot/alert-issue';
+import { coveredIssueReadback } from './issue-readback';
+import { coverageRows } from './projections';
+
+/** Reconciliation checks one persisted terminal receipt against GitHub and both original projections. */
+export async function verifyRetirement(path: string, project: Store['project'], jobId: string, execute: Execute) {
+    const db = new DatabaseSync(path, { readOnly: true });
+    function selected() {
+        const saved = savedText(readSaved(db));
+        if (!saved) throw new Error('Missing persisted project state.');
+        const state: OfficeSnapshot = JSON.parse(saved);
+        const jobs = state.coordination?.jobs?.filter((j) => j.id === jobId);
+        const records = state.coordination?.alertIssues?.filter((r) => r.covered?.job === jobId);
+        const job = jobs?.[0],
+            record = records?.[0],
+            binding = record?.covered,
+            retired = binding?.retired;
+        if (
+            jobs?.length !== 1 ||
+            records?.length !== 1 ||
+            !job ||
+            !record ||
+            !binding ||
+            !retired ||
+            record.status !== 'resolved' ||
+            job.status !== 'cancelled' ||
+            binding.repository !== project.repository ||
+            binding.project !== project.id ||
+            job.key !== 'GH-' + record.issue ||
+            binding.issue !== record.issue ||
+            binding.alert !== record.alert ||
+            record.id !== 'dependabot-alert-' + binding.alert
+        )
+            throw new Error('Missing exact persisted closeout.');
+        const store = {
+            db,
+            project,
+            state,
+            clock: systemClock,
+            getEffect<T = unknown>(id: string): EffectIntent<T> | undefined {
+                const row = db.prepare('SELECT body FROM effects WHERE id=?').get(id);
+                return row && JSON.parse(String(row.body));
+            },
+            activeClaims(): WorkClaim[] {
+                return db
+                    .prepare("SELECT body FROM work_claims WHERE status IN ('running','stopping')")
+                    .all()
+                    .map((row) => JSON.parse(String(row.body)));
+            }
+        };
+        const rows = coverageRows(store, job, !!binding.worker, true);
+        if (
+            rows.pm !== retired.pm ||
+            rows.outbox !== retired.outbox ||
+            (binding.worker &&
+                !state.outbox.some((row) => row.id === rows.outbox && row.ticket === job.key && row.status === 'resolved'))
+        )
+            throw new Error('Persisted projection differs from retirement.');
+        for (const key of ['close-comment', 'close']) {
+            const id = activeEffectId(store, 'harness:' + record.id + ':' + key),
+                effect = store.getEffect(id);
+            if (!retired.effects.includes(id) || effect?.status !== 'verified' || effect.work.id !== record.id)
+                throw new Error('Missing verified original close Effect.');
+        }
+        return { store, record, binding, retired, rows };
+    }
+    try {
+        db.exec('BEGIN');
+        const before = selected();
+        db.exec('COMMIT');
+        const read = coveredIssueReadback({ store: before.store, execute }, before.record, before.retired.issueNode);
+        const comment = await read.comment(alertClosureNotice(before.record.alert, 'fixed')),
+            closed = await read.closure();
+        db.exec('BEGIN');
+        const after = selected();
+        if (
+            comment?.id !== after.retired.comment ||
+            closed?.event !== after.retired.closeEvent ||
+            !isDeepStrictEqual(before.binding, after.binding)
+        )
+            throw new Error('The provider or persisted retirement has changed.');
+        return {
+            project: project.id,
+            job: jobId,
+            issue: after.record.issue,
+            alert: after.record.alert,
+            ...after.rows,
+            comment: comment.id,
+            closed: closed.event
+        };
+    } finally {
+        db.close();
+    }
+}

@@ -23,7 +23,7 @@ export async function commentOnStop(store: Store, execute: Execute, job: TicketJ
         if (matches.length !== 1 || !Number.isSafeInteger(c.id) || c.id <= 0 || c.html_url !== `${target}#issuecomment-${c.id}`) throw new Error('Stopped delivery comment needs reconciliation');
         return { id: c.id, url: c.html_url };
     };
-    await harnessEffect(store, job, { key, operation: 'github-issue-comment', target, payload: { body }, guard: async () => { guard(); await assertIssueOwner(store, execute, job); guard(); }, readBack: read,
+    await harnessEffect(store, job, { key, operation: 'github-issue-comment', target, payload: { body }, assertCurrent:guard, guard: async () => { guard(); await assertIssueOwner(store, execute, job); guard(); }, readBack: read,
         dispatch: async () => {
             await execute('gh', ['api', path, '--method', 'POST', '-f', `body=${body}`], { cwd: store.project.repo });
             return read();

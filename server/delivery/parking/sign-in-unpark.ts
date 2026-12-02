@@ -1,3 +1,4 @@
+import { returnSelection } from './return-selection';
 import { resolve } from 'node:path';
 import { holdReason } from '../../office/project-holds';
 import { environmentWait } from '../../cec/qa/environment-wait';
@@ -33,15 +34,21 @@ export async function unparkSignedIn(store: Store, execute: Execute, jobs: Ticke
     for (const job of jobs) {
         const step = waitingStep(job);
         if (!step || holdReason(store.project, job.key)) continue;
+        const selection = returnSelection(store,job);
+        if (!selection.current() || store.db.prepare('SELECT 1 FROM sign_in_return_tries WHERE selection=?').get(selection.value)) continue;
         const record = readSignInWait(step.result, resolve(store.dataRoot, 'ticket-work', job.id));
         if (!record || signInState(await pages(record.port), record) !== 'signed-in') continue;
-        // Marked before any write: one try per park, so a write that cannot be confirmed is not read for again on every poll.
-        job.signInUnparkedStep = job.steps.length - 1;
-        store.save();
+        if (!selection.current() || waitingStep(job) !== step) continue;
+        const reserved = store.db.prepare('INSERT OR IGNORE INTO sign_in_return_tries(selection, job, at) VALUES(?,?,?)')
+            .run(selection.value,job.id,store.clock.now().toISOString());
+        if (!reserved.changes) continue;
         try {
             const lane = await returnCardToPickup(store, execute, job, pickup.status, { slug: 'sign-in', label: 'Sign-in unpark',
                 body: name => `The browser QA left open for sign-in is now in the application. The Office is moving the card back to ${name} to resume from ${job.parked!.stage}; QA checks the signed-in actor itself.` });
             // A card a person already moved out of Block is theirs.
+            if (!selection.current()) continue;
+            job.signInUnparkedStep = job.steps.length - 1;
+            store.save();
             if (lane === null) continue;
             job.signInUnparks = (job.signInUnparks || 0) + 1;
             store.emit('delivery-sign-in-unparked', `${job.key}: sign-in observed in the waiting browser; card moved back to ${lane}.`, 'qa', job.key);
@@ -49,6 +56,9 @@ export async function unparkSignedIn(store: Store, execute: Execute, jobs: Ticke
             moved.push(job.key);
         }
         catch (error) {
+            if (!selection.current()) continue;
+            job.signInUnparkedStep = job.steps.length - 1;
+            store.save();
             store.emit('sign-in-unpark-unavailable', `${job.key}: sign-in was observed but the card was not moved: ${String(error)}. It stays in Block for a person.`, 'pm', job.key);
         }
     }

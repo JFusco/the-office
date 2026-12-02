@@ -18,6 +18,11 @@ export function settledWrites(store: Store, job: TicketJob, pull: NonNullable<Aw
         if ((e.dispatchedAt || e.status === 'verified') && ['git-push','github-pr-create','github-merge'].includes(e.operation))
             throw new Error('Office publication or merge must be accounted for: ' + e.id);
     }
+    settledOriginalBoard(store,job,pull.issue);
+    return effects;
+}
+
+export function settledOriginalBoard(store: Store, job: TicketJob, issue: string) {
     if (job.boardUpdates?.some(b => b.status !== 'verified')) throw new Error('Unverified board update.');
     if (job.stoppedCard) {
         const card = job.stoppedCard, move = priorMove(store, job, card, false);
@@ -31,9 +36,8 @@ export function settledWrites(store: Store, job: TicketJob, pull: NonNullable<Aw
             !isDeepStrictEqual(payload, {project:route.project,item:route.item,field:route.field,option:route.block}) ||
             field?.item !== route.item || field.option !== route.block || !field.revision ||
             comment?.status !== 'verified' || comment.operation !== 'github-issue-comment' || comment.work.kind !== 'delivery' || comment.work.id !== job.id ||
-            comment.attemptId !== job.id || comment.target !== pull.issue || !Number.isSafeInteger(posted?.id) ||
-            posted!.url !== pull.issue + '#issuecomment-' + posted!.id)
+            comment.attemptId !== job.id || comment.target !== issue || !Number.isSafeInteger(posted?.id) ||
+            posted!.url !== issue + '#issuecomment-' + posted!.id)
             throw new Error('Missing settled board move and comment for the original stopped card.');
     }
-    return effects;
 }
