@@ -244,7 +244,7 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
             const retired = await withGitHubSource('alerts', () =>
                 trackDependabotAlerts(this.store, this.execute, this.state.jobs!, this.pickup, undefined, inventory, undefined,
                     { delivery, stores: () => this.dependencyStores() }));
-            if (retired.size) assigned = assigned.filter(issue => !retired.has(issue.key));
+            if (retired) assigned = assigned.filter(issue => !retired.has(issue.key));
             const linked = new Set<string>();
             await withGitHubSource('discovery', () => delivery.discover(assigned, inventory, linkedPickup(this, delivery, assigned, linked)));
             if (handsOff(this.store)) {

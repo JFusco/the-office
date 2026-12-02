@@ -22,9 +22,9 @@ const unavailable = new WeakMap<object, string>();
  * the alert, open or closed, is never duplicated or reopened. Nothing here stops the rest of the poll.
  * With `underWay` (a GitHub quota hold) only those records are worked on; no new alert is taken up.
  */
-export async function trackDependabotAlerts(store: Store, execute: Execute, jobs: readonly TicketJob[], pickup: PickupPolicy, now = new Date(), inventory?: PullInventory, underWay?: (record: DependabotAlertIssue) => boolean, context?: AlertContext): Promise<Set<string>> {
+export async function trackDependabotAlerts(store: Store, execute: Execute, jobs: readonly TicketJob[], pickup: PickupPolicy, now = new Date(), inventory?: PullInventory, underWay?: (record: DependabotAlertIssue) => boolean, context?: AlertContext): Promise<Set<string> | undefined> {
     const retired = new Set<string>();
-    if (!handsOff(store) || store.state.paused || store.state.draining) return retired;
+    if (!handsOff(store) || store.state.paused || store.state.draining) return;
     const guard = () => { if (store.state.paused || store.state.draining) throw new Error('Office paused before a Dependabot alert write'); };
     let open: DependabotAlert[];
     try {
@@ -35,7 +35,7 @@ export async function trackDependabotAlerts(store: Store, execute: Execute, jobs
         const detail = `Dependabot alerts could not be read; skipped this poll: ${String(error)}`;
         if (unavailable.get(store) !== detail) store.emit('dependabot-alerts-unavailable', detail, 'pm', '');
         unavailable.set(store, detail);
-        return retired;
+        return;
     }
     const records = store.state.coordination!.alertIssues ??= [];
     const taken = (record: DependabotAlertIssue | undefined) => !underWay || !!record && underWay(record);
@@ -88,5 +88,5 @@ export async function trackDependabotAlerts(store: Store, execute: Execute, jobs
         catch (error) { settle(store, record, 'blocked', `Issue #${record.issue} for the resolved Dependabot alert #${record.alert} could not be closed: ${String(error)}`); }
     }
     store.save();
-    return retired;
+    return retired.size ? retired : undefined;
 }
