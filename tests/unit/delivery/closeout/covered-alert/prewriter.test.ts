@@ -4,6 +4,7 @@ import { cleanupFakes } from '../../support/fake-github';
 import { stampAlertAdmissionOnlyClaim } from '../../../../../server/delivery/intake/dependabot/admission-only-claim';
 import { saveWriterBinding } from '../../../../../server/delivery/intake/dependabot/writer-observation';
 import { fixedPrewriter, prewriterOwner } from '../../../../../server/delivery/closeout/covered-alert/prewriter';
+import { observeCoveredAlert } from '../../../../../server/delivery/closeout/covered-alert/observe';
 import { verifyRetirement } from '../../../../../server/delivery/closeout/covered-alert/verify-retirement';
 import { prewriterFixture } from './provider-fixture';
 afterEach(cleanupFakes);
@@ -77,9 +78,28 @@ test('a malformed completed admission keeps the fixed handoff queued until its e
     await expect(f.poll()).rejects.toThrow(/different covered delivery/);
     pending();
 
-    update.run(saved.body, claim.id);
-    await f.poll();
-    expect(job.status).toBe('cancelled');
+    const reopened = f.reopen();
+    reopened.delivery.execute = f.execute;
+    const current = reopened.store.state.coordination!.alertIssues![0];
+    const original = reopened.delivery.jobs.find(j => j.id === job.id)!;
+    const context = { ...f.context, delivery: reopened.delivery, stores: () => new Map([[reopened.store.project.id, reopened.store]]) };
+    const poll = () => observeCoveredAlert(context, current);
+    await expect(poll()).rejects.toThrow(/different covered delivery/);
+    expect(original.status).toBe('queued');
+    expect(f.writes).toEqual([]);
+    for (const key of ['close-comment', 'close'])
+        expect(reopened.store.getEffect('harness:' + record.id + ':' + key)).toBeUndefined();
+
+    reopened.store.db.prepare('UPDATE work_claims SET body=? WHERE id=?').run(saved.body, claim.id);
+    const originalClaims = current.covered!.queuedClaims!;
+    delete current.covered!.queuedClaims;
+    reopened.store.save();
+    await expect(poll()).rejects.toThrow(/different covered delivery/);
+    expect(f.writes).toEqual([]);
+    current.covered!.queuedClaims = originalClaims;
+    reopened.store.save();
+    await poll();
+    expect(original.status).toBe('cancelled');
     const restarted = f.reopen().store;
     const verify = () => verifyRetirement(resolve(f.root, 'office.sqlite'), restarted.project, job.id, f.execute);
     const alter = restarted.db.prepare('UPDATE work_claims SET body=? WHERE id=?');
