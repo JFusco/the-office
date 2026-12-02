@@ -19,7 +19,7 @@ const done = (path: string, bytes: Buffer): BoundedRead => ({ path, sha256: crea
  */
 export function readBoundedNoFollowSync(path: string, maxBytes: number, { singleLink = false }: { singleLink?: boolean } = {}): BoundedRead {
     let fd: number;
-    try { fd = openSync(path, FLAGS); } catch (error) { return { reason: reasonOf(error) }; }
+    try { fd = openSync(path, FLAGS | constants.O_NONBLOCK); } catch (error) { return { reason: reasonOf(error) }; }
     try {
         const stat = fstatSync(fd);
         // With `singleLink`, a file that another name also reaches is not the caller's own.
@@ -45,13 +45,13 @@ function byteIdentity(stat: Stats) {
 }
 
 /** Read and hash the same stable bytes, with a nonblocking open before checking the file type. */
-export function readBoundedBytesNoFollowSync(path: string, maxBytes: number): BoundedBytes {
+export function readBoundedBytesNoFollowSync(path: string, maxBytes: number, expectedUid?: number): BoundedBytes {
     let fd: number;
     try { fd = openSync(path, FLAGS | constants.O_NONBLOCK); }
     catch (error) { return { reason: reasonOf(error) }; }
     try {
         const before = fstatSync(fd);
-        if (!before.isFile() || before.nlink !== 1) return { reason: 'not-owned' };
+        if (!before.isFile() || before.nlink !== 1 || expectedUid !== undefined && before.uid !== expectedUid) return { reason: 'not-owned' };
         if (before.size > maxBytes) return { reason: 'too-large' };
         const bytes = Buffer.alloc(before.size);
         let total = 0;
