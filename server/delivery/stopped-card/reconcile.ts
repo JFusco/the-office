@@ -39,6 +39,10 @@ export async function reconcileStoppedCard(delivery: GitHubDelivery, job: Ticket
         // A spent episode can only read its previously dispatched return.
         await moveStoppedCard(store, execute, job, card, true, guard, () => false);
         guard();
+        if (refusal) {
+            const occupied = blockedOwnerRefusal(store, job, currentOwner?.());
+            if (occupied) throw new Error(occupied);
+        }
         card.phase = 'released';
         store.save();
         return;
@@ -65,7 +69,13 @@ export async function reconcileStoppedCard(delivery: GitHubDelivery, job: Ticket
             if (!ownership) throw new Error('Fresh original-issue ownership is required for the stopped-card return');
             await proveBlockedBoard(delivery, job, 'returning', ownership, guard);
         };
-        const claimReturn = () => blockedOwnerRefusal(store, job, currentOwner?.());
+        const claimReturn = () => {
+            try {
+                if (!admitted || assertBoardContinuation(store, job) !== admitted)
+                    return 'The original admission changed before the stopped-card return';
+            } catch (error) { return String(error); }
+            return blockedOwnerRefusal(store, job, currentOwner?.());
+        };
         const moved = await moveStoppedCard(store, execute, job, card, true, guard, shouldBlock,
             required ? verify : undefined, required ? claimReturn : undefined);
         if (required) {
@@ -73,7 +83,7 @@ export async function reconcileStoppedCard(delivery: GitHubDelivery, job: Ticket
             await proveBlockedBoard(delivery, job, 'returned', ownership, guard);
         }
         guard();
-        if (admitted) assertBoardContinuation(store, job);
+        if (admitted && !required) assertBoardContinuation(store, job);
         if (required) {
             const refusal = claimReturn();
             if (refusal) throw new Error(refusal);

@@ -239,13 +239,59 @@ test('ownership appearing after the return Effect verifies spends the episode be
     expect(currentOutbox(x.store).find(i => i.id === 'ticket-job:' + old.id)).toMatchObject({ status: 'open', role: 'pm' });
     const effect = x.store.getEffect(id);
     expect(effect).toMatchObject({ status: 'verified', receipt: { item: x.issue.id, option: 'progress' } });
+    x.store.recover();
+    async function retryReceipt() {
+        vi.setSystemTime(new Date(Date.parse(f.cardRequest().stop!.at) + 61_000));
+        scheduleStoppedCards(x.store);
+        expect(f.cardRequest().status).toBe('queued');
+        await pump(f);
+        x.reopen();
+        expect(x.job()).toMatchObject({ status: 'blocked', stop: old.stop, detail: old.detail });
+        expect(currentOutbox(x.store).find(i => i.id === 'ticket-job:' + old.id)).toMatchObject({ status: 'open', role: 'pm' });
+        expect(x.store.getEffect(id)).toEqual(effect);
+        expect(x.f.state.mutations).toHaveLength(writes + 1);
+        expect(x.work).not.toHaveBeenCalled();
+    }
+    await retryReceipt();
+    expect(f.cardRequest().status).toBe('blocked');
+    expect(x.job().stoppedCard?.phase).toBe('commented');
     x.owner('clear');
-    vi.setSystemTime(new Date(Date.parse(f.cardRequest().stop!.at) + 61_000));
+    await x.observe();
+    await retryReceipt();
+    expect(f.cardRequest().status).toBe('completed');
+    expect(x.job().stoppedCard?.phase).toBe('released');
+});
+
+test.each([
+    { hasId: true, previousClaim: false }, { hasId: true, previousClaim: true },
+    { hasId: false, previousClaim: false }, { hasId: false, previousClaim: true },
+])('pump after admission claim retirement, saved ID=$hasId, previous claim=$previousClaim', async ({ hasId, previousClaim }) => {
+    const f = await originalOwnershipStop(), { x } = f, old = structuredClone(x.job());
+    await x.observe();
+    const request = x.request(), ref = { kind: 'reconciliation' as const, projectId: x.store.project.id, id: request.id };
+    if (previousClaim) {
+        const prior = x.store.claimWork(ref, 'schedule', request.action)!;
+        x.store.finishClaim(prior.id, 'completed');
+    }
+    await x.execute(request);
+    expect(request.boardBlockAdmission?.claim).toBeTruthy();
+    expect(x.store.activeClaims()).toHaveLength(0);
+    if (!hasId) delete request.boardBlockAdmission!.claim;
+    x.store.save();
+    x.reopen();
+    const writes = x.f.state.mutations.length;
     scheduleStoppedCards(x.store);
     await pump(f);
     x.reopen();
-    expect(x.job()).toMatchObject({ status: 'blocked', stop: old.stop, detail: old.detail });
-    expect(x.store.getEffect(id)).toEqual(effect);
-    expect(x.f.state.mutations).toHaveLength(writes + 1);
-    expect(x.work).not.toHaveBeenCalled();
+    if (hasId) {
+        expect(x.job().stoppedCard?.phase).toBe('released');
+        await x.runStage();
+        expect(x.work).toHaveBeenCalledTimes(1);
+        expect(x.f.state.mutations).toHaveLength(writes + 1);
+    } else {
+        expect(x.job()).toMatchObject({ status: 'blocked', stop: old.stop, detail: old.detail });
+        expect(currentOutbox(x.store).find(i => i.id === 'ticket-job:' + old.id)).toMatchObject({ status: 'open', role: 'pm' });
+        expect(x.f.state.mutations).toHaveLength(writes);
+        expect(x.work).not.toHaveBeenCalled();
+    }
 });

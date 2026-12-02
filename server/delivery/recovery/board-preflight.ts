@@ -1,4 +1,4 @@
-import { blockedBoardHistory, blockedBoardId } from './board-block-history';
+import { assertBoardAdmissionClaim, blockedBoardHistory, blockedBoardId } from './board-block-history';
 import { assertBlockedBoardWork, blockedOwnerRefusal, proveBlockedBoard } from './board-block-proof';
 import { holdReason } from '../../office/project-holds';
 import { deliveryInputSha256 } from '../../github/github-context';
@@ -103,6 +103,7 @@ export async function reconcileBoardPreflight(delivery: GitHubDelivery, request:
     store.transition('board-preflight-reconciled', `${job.key}: ${detail}`, () => {
         assertCurrent();
         if (blocked) {
+            assertBoardAdmissionClaim(store, job, request, claim.id, blocked.stop.at);
             const refusal = blockedOwnerRefusal(store, job, currentOwner?.());
             if (refusal) throw new Error(refusal);
         }

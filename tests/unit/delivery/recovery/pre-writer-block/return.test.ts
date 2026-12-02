@@ -3,7 +3,7 @@ import { currentOutbox } from '../../../../../server/conversations/current-outbo
 import { scheduleStoppedCards } from '../../../../../server/delivery/stopped-card/schedule';
 import { cleanupFakes } from '../../support/fake-github';
 import { originalOwnershipStop } from '../../support/original-ownership-stop';
-import type { RepairWait } from '../../../../../src/shared';
+import { workKey, type RepairWait, type WorkClaim } from '../../../../../src/shared';
 
 afterEach(() => { vi.useRealTimers(); cleanupFakes(); });
 
@@ -244,18 +244,52 @@ test.each(['before return', 'before writer'] as const)('a contradictory admissio
     expect(x.work).not.toHaveBeenCalled();
 });
 
-test('a digest-only admission binds the return and writer to the original request', async () => {
-    const { x, resume, expectOneReturnAndWriter } = await originalOwnershipStop();
-    const request = await resume();
-    expect(request.status).toBe('completed');
-    delete request.boardBlockAdmission;
-    x.store.save();
-    x.reopen();
-    await expectOneReturnAndWriter();
-    const saved = x.store.state.coordination!.requests!.find(r => r.id === request.id)!;
-    expect(saved.boardBlockWriterClaim).toBeTruthy();
-    expect(saved.boardBlockWriterClaim).toBe(x.job().baseBoardPreflight!.blockedContinuation!.writerClaim);
-});
+const retiredClaimFaults = ['digest only', 'missing ID, one row', 'missing ID, two rows', 'missing row',
+    'other request', 'wrong indexed work', 'wrong body ID', 'wrong lane', 'wrong stage', 'wrong chronology'];
+
+test.each(retiredClaimFaults.flatMap(fault => ['before return', 'before writer'].map(phase => ({ phase, fault }))))(
+    '$fault in the retired admission claim $phase preserves the original decision', async ({ phase, fault }) => {
+        const { x, resume, returnCard } = await originalOwnershipStop(), old = structuredClone(x.job());
+        const request = await resume(), binding = request.boardBlockAdmission!, id = binding.claim!;
+        const effectId = 'harness:' + old.id + ':stopped-card:' + old.stoppedCard!.id + ':return';
+        if (phase === 'before writer') {
+            await returnCard();
+            expect(x.store.getEffect(effectId)?.status).toBe('verified');
+        }
+        const previous = x.store.getEffect(effectId), writes = x.f.state.mutations.length;
+        const ref = { kind: 'reconciliation' as const, projectId: x.store.project.id, id: request.id };
+        const db = x.store.db;
+        if (fault === 'digest only') delete request.boardBlockAdmission;
+        else if (fault.startsWith('missing ID')) {
+            if (fault === 'missing ID, two rows') {
+                const extra = x.store.claimWork(ref, 'schedule', request.action)!;
+                x.store.finishClaim(extra.id, 'completed');
+            }
+            delete binding.claim;
+        } else if (fault === 'missing row') db.prepare('DELETE FROM work_claims WHERE id=?').run(id);
+        else if (fault === 'other request') {
+            const prior = workKey({ ...ref, id: x.job().baseBoardPreflight!.requestId });
+            binding.claim = String(db.prepare('SELECT id FROM work_claims WHERE work_key=?').get(prior)!.id);
+        } else if (fault === 'wrong indexed work') db.prepare('UPDATE work_claims SET work_key=? WHERE id=?').run('another-request', id);
+        else {
+            const claim: WorkClaim = JSON.parse(String(db.prepare('SELECT body FROM work_claims WHERE id=?').get(id)!.body));
+            if (fault === 'wrong body ID') claim.id = 'another-claim';
+            if (fault === 'wrong lane') claim.lane = 'operations';
+            if (fault === 'wrong stage') claim.stage = 'reconcile-review';
+            if (fault === 'wrong chronology') claim.endedAt = old.stop!.at;
+            db.prepare('UPDATE work_claims SET body=? WHERE id=?').run(JSON.stringify(claim), id);
+        }
+        x.store.save();
+        x.reopen();
+        if (phase === 'before return') await returnCard();
+        else await x.runStage();
+        x.reopen();
+        expect(x.job(), fault).toMatchObject({ status: 'blocked', detail: old.detail, stop: old.stop });
+        expect(currentOutbox(x.store).find(i => i.id === 'ticket-job:' + old.id), fault).toMatchObject({ status: 'open', role: 'pm' });
+        expect(x.store.getEffect(effectId), fault).toEqual(previous);
+        expect(x.f.state.mutations, fault).toHaveLength(writes);
+        expect(x.work, fault).not.toHaveBeenCalled();
+    });
 
 test.each(['prepared return', 'writer reservation'] as const)(
     'a competing cached owner appearing during the final timeline read refuses the %s', async boundary => {

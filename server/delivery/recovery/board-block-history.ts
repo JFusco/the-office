@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { workKey, type TicketJob, type WorkClaim } from '../../../src/shared';
+import { workKey, type HarnessRequest, type TicketJob, type WorkClaim } from '../../../src/shared';
 import type { Store } from '../../store/store';
 import { digest } from '../../store/readback-evidence';
 import { deliveryInputSha256 } from '../../github/github-context';
@@ -50,21 +50,44 @@ export function historicalBlockDecision(job: TicketJob) {
     } catch { /* An incomplete stop supplies no historical decision. */ }
 }
 
+/** The request records exactly which claim admitted it. A completed request can outlive a service restart during claim retirement. */
+export function assertBoardAdmissionClaim(store: Store, job: TicketJob, request: HarnessRequest, id: string | undefined, stopAt: string) {
+    const row = id ? store.db.prepare('SELECT id,work_key,status,body FROM work_claims WHERE id=?').get(id) as
+        { id: string; work_key: string; status: string; body: string } | undefined : undefined;
+    const claim: WorkClaim | undefined = row && JSON.parse(row.body);
+    const work = { projectId: store.project.id, kind: 'reconciliation' as const, id: request.id };
+    if (!row || !claim || row.id !== id || claim.id !== id || row.work_key !== workKey(work) ||
+        !isDeepStrictEqual(claim.work, work) || row.status !== claim.status || claim.lane !== 'delivery' ||
+        request.lane !== 'delivery' || request.action !== 'reconcile-base-update' || claim.stage !== request.action ||
+        request.key !== job.key || request.head !== job.head)
+        throw new Error('The original admission needs its exact recorded delivery-lane reconciliation claim');
+    const requested = Date.parse(request.requestedAt), began = Date.parse(claim.claimedAt), ended = Date.parse(claim.endedAt);
+    const now = store.clock.now().getTime();
+    const admitting = request.status === 'working' && claim.status === 'running' && claim.endedAt === '';
+    const retired = request.status === 'completed' && ['completed', 'interrupted'].includes(claim.status) && began <= ended && ended <= now;
+    if (!(Date.parse(stopAt) <= requested && requested <= began && began <= now && (admitting || retired)))
+        throw new Error('The recorded admission claim does not cover the original request in this phase');
+}
+
 /** A request-side refusal survives a missing or subsequently restored job proof. */
 export function assertBoardContinuation(store: Store, job: TicketJob) {
     const request = completedBoardContinuation(store, job);
-    const saved = job.baseBoardPreflight?.blockedContinuation;
-    if (request?.boardBlockAdmission) {
-        const decision = historicalBlockDecision(job), copy = request.boardBlockAdmission;
-        if (!decision || copy.stop !== undefined && !isDeepStrictEqual(copy.stop, decision.stop) ||
-            copy.detail !== undefined && copy.detail !== decision.detail)
-            throw new Error('The copied ownership decision disagrees with its bound stopped-card record');
-    }
-    if (request && job.baseBoardPreflight?.acceptedHead)
+    if (!request) return;
+    const proof = job.baseBoardPreflight, saved = proof?.blockedContinuation, link = request.boardBlockAdmission;
+    if (proof?.acceptedHead)
         throw new Error('The pending board continuation still has its original head and no accepted update-base result');
-    if (request && (request.boardBlockRefusal || request.boardBlockWriterClaim || !saved ||
-        saved.request !== request.id || saved.id !== request.boardPreflightId || saved.episode !== job.stoppedCard?.id))
+    if (request.boardBlockRefusal || request.boardBlockWriterClaim || !proof || !saved ||
+        saved.request !== request.id || saved.id !== request.boardPreflightId || saved.episode !== job.stoppedCard?.id)
         throw new Error('The consumed board recovery needs its original unspent pre-writer proof');
+    const bound = store.state.coordination?.requests?.filter(r => r.id === request.id || r.boardPreflightId === request.boardPreflightId);
+    if (bound?.length !== 1 || bound[0] !== request || !link || link.job !== job.id ||
+        link.episode !== saved.episode || link.original !== proof.requestId || link.pr !== job.pr || link.branch !== job.branch ||
+        link.worktree !== job.worktree || link.stepCount !== job.steps.length || link.dispatchAt !== proof.dispatchAt)
+        throw new Error('The original admission needs its exact job and request binding');
+    const decision = historicalBlockDecision(job);
+    if (!decision || !isDeepStrictEqual(link.stop, decision.stop) || link.detail !== decision.detail)
+        throw new Error('The copied ownership decision disagrees with its bound stopped-card record');
+    assertBoardAdmissionClaim(store, job, request, link.claim, decision.stop.at);
     return request;
 }
 
@@ -112,12 +135,8 @@ export function blockedBoardHistory(store: Store, job: TicketJob, phase: BlockRe
     if (!original || requests!.length !== 1 || original.action !== 'reconcile-base-update' || original.status !== 'completed' ||
         original.key !== job.key || original.head !== head || original.lane !== 'delivery' || original.boardPreflightId !== originalId)
         throw new Error('The completed original board-preflight request binding changed');
-    if (saved) {
-        const bound = store.state.coordination?.requests?.filter(r => r.id === saved.request || r.boardPreflightId === saved.id);
-        const admitted = assertBoardContinuation(store, job);
-        if (!admitted || bound?.length !== 1 || bound[0] !== admitted || admitted.lane !== 'delivery')
-            throw new Error('The consumed continuation no longer has its completed bound request');
-    }
+    if (saved && !assertBoardContinuation(store, job))
+        throw new Error('The consumed continuation no longer has its completed bound request');
     const requestClaim = completedRequestClaim(store, original.id);
     if (!(Date.parse(proof.stopAt) <= Date.parse(original.requestedAt) && Date.parse(original.requestedAt) <= Date.parse(requestClaim.claimedAt)))
         throw new Error('Original board recovery chronology changed');

@@ -23,8 +23,8 @@ human edits, including moves away and back in one provider second. The issue
 tracks harness behavior. Morgan owns the live recovery. [Office #1062](https://github.com/JFusco/the-office/issues/1062)
 
 The completed admission records its scheduler claim ID. During review, the
-coordinator retained the requirement for an explicit ID when a live claim must
-be identified at restart. The earlier base-board preflight shipped on main. The first writer of the
+coordinator retained the requirement for an explicit ID at each fresh handoff, including
+after the admission claim retires. The earlier base-board preflight shipped on main. The first writer of the
 completed pre-writer Block admission appears on this issue branch, as verified
 against main through `cbd8d132` and its reachable source history. A sole plausible claim in a fixture therefore
 supplies insufficient authority to continue. Morgan retains the original

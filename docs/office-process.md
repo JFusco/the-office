@@ -1201,14 +1201,17 @@ A refusal before writer admission restores the original stop and its
 preserve that decision if a restart, hold or competing claim interrupts the
 handoff. The ordinary unfenced pump checks for competition before selecting the
 next claim. Startup checks the queued job before retiring competing claims.
-It retires the completed admission's own claim normally.
+It retires the completed admission's own claim normally. The persisted admission
+claim ID must still identify its original claim row at each fresh handoff.
 Unrelated accounting work can overlap the handoff. The completed request and
 the job must identify the same stopped-card episode at both the fresh return
 and writer admission. If the job loses its proof, Morgan's poll reads the
 episode and refusal from the completed request and honors any repair wait.
 If the return cannot restore the original stop from its evidence,
 the request records its refusal on the job while it still owns the handoff.
-A fresh return waits for the first complete session inventory after startup.
+A spent return can read back its existing Effect while another owner is present.
+The local card stays pending until ownership clears. The original refusal stays
+with Morgan. A fresh return waits for the first complete session inventory after startup.
 If the service stops during a dispatched return, Morgan retains the
 decision while the existing Effect is read back. The episode stays spent.
 Once the writer is admitted, its original claim, result checks, review and

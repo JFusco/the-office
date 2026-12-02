@@ -69,12 +69,14 @@ export function resumedBoardPreflight(delivery: GitHubDelivery, job: TicketJob, 
             assertCurrent();
             if (final) store.transaction(() => {
                 assertCurrent();
+                if (!admitted || assertBoardContinuation(store, job) !== admitted)
+                    throw new Error('The original admission changed before writer reservation');
                 const refusal = blockedOwnerRefusal(store, job, inventory?.forProject(store, job.key));
                 if (refusal) throw new Error(refusal);
                 const claim = currentAssignment()?.claim;
                 if (!claim || claim.work.kind !== 'delivery' || claim.work.id !== job.id || claim.stage !== 'update-base')
                     throw new Error('The original writer requires its running update-base claim');
-                if (admitted) admitted.boardBlockWriterClaim = claim.id;
+                admitted.boardBlockWriterClaim = claim.id;
                 saved!.blockedContinuation!.writerClaim = claim.id;
                 store.save();
             });
