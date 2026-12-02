@@ -1,3 +1,4 @@
+import { pendingCoveredBinding } from '../closeout/covered-alert/pending-binding';
 import { isDeepStrictEqual } from 'node:util';
 import { workKey, type TicketJob } from '../../../src/shared';
 import { pendingIssueAssignment } from '../../github/pending-issue-assignment';
@@ -33,7 +34,7 @@ function alertReconciliationOwnsDelivery(store: Store, job: TicketJob): boolean 
 /** Reads only GitHub; cancelling the duplicate record does not claim Office completion. */
 export async function retireUnstartedDelivery(delivery: GitHubDelivery, job: TicketJob, issue?: any): Promise<boolean> {
     const { store } = delivery;
-    if (store.state.paused || !unstartedDelivery(store, job)) return false;
+    if (store.state.paused || pendingCoveredBinding(store, job) || !unstartedDelivery(store, job)) return false;
     if (issue == null) captureWriterBinding(store, job);
     if (alertReconciliationOwnsDelivery(store, job)) return false;
     const prior = structuredClone(job);
@@ -55,7 +56,7 @@ export async function retireUnstartedDelivery(delivery: GitHubDelivery, job: Tic
         prior.status !== 'working' && store.activeClaims().some(claim => claim.work.id === job.id))
         return false;
     return store.transaction(() => {
-        if (alertReconciliationOwnsDelivery(store, job)) return false;
+        if (pendingCoveredBinding(store, job) || alertReconciliationOwnsDelivery(store, job)) return false;
         job.status = 'cancelled';
         job.updatedAt = store.clock.now().toISOString();
         job.detail = `${reason}; retired the unstarted Office queue record. No Office delivery work or external action was replayed.`;
