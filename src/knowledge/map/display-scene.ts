@@ -1,7 +1,7 @@
 import type { KnowledgeMap, KnowledgeNode } from '../../contracts/knowledge-views';
 import { knowledgeGroups } from './grouping';
 import { connectionSummary } from './connection-summary';
-import { stablePosition } from './layout';
+import { segmentedRingLayout } from './layout';
 
 export interface DisplayNode extends KnowledgeNode { visible: boolean; emphasized: boolean; position: { x: number; y: number; z: number } }
 /** `activity` and `technical` opt employee assignments and external Brain notes into the map. */
@@ -19,7 +19,7 @@ export function selectRecord(prior: MapSelection, node: KnowledgeNode): MapSelec
 }
 
 /** Bounded view projection. All entity IDs and detail edges retain their original persisted identities. */
-export function displayScene(data: KnowledgeMap, selection: MapSelection) {
+export function displayScene(data: KnowledgeMap, selection: MapSelection, layout = segmentedRingLayout(data.nodes)) {
     const eligible = data.nodes.filter(n => (selection.filter === 'all' || n.kind === selection.filter) && included(selection, n.kind));
     const groups = knowledgeGroups(eligible), group = groups.find(g => g.id === selection.group), selected = eligible.find(n => n.id === selection.selected);
     const query = selection.query.trim().toLowerCase();
@@ -38,15 +38,12 @@ export function displayScene(data: KnowledgeMap, selection: MapSelection) {
     const emphasizedIds = new Set(selected ? [selected.id, ...neighborIds] : []);
     // Keep every entity at its original stable coordinates while the camera flies to it.
     // Filters change visibility, never graph identity or routing.
-    // Clusters key on the top-level domain, like the browse groups, so 'cms/a' and 'cms/b' share one cluster.
-    const domainOf = (n: KnowledgeNode) => n.domains?.[0]?.split('/')[0] || '';
-    const domains = [...new Set(data.nodes.flatMap(n => n.kind === 'technical' && domainOf(n) ? [domainOf(n)] : []))].sort();
     const nodes: DisplayNode[] = data.nodes.map(n => ({ ...n,
         visible: selected ? eligibleIds.has(n.id)||selectedIds.has(n.id) : visibleIds.has(n.id),
         emphasized: selected ? emphasizedIds.has(n.id) : true,
-        position: n.kind === 'project' ? {x: 0, y: 0, z: 0} : stablePosition(n.id, n.kind, domainOf(n), domains),
+        position: layout.positions.get(n.id)!,
     }));
     const edges = data.edges.filter(e => (selected ? (e.source === selected.id || e.target === selected.id) && selectedIds.has(e.source) && selectedIds.has(e.target) : visibleIds.has(e.source) && visibleIds.has(e.target)));
 
-    return { groups, group, selected, pageGroups, pageNodes, page, pages, total, neighborCount, revealedCount, browsingNodes, scene: { ...data, nodes, edges } };
+    return { groups, group, selected, pageGroups, pageNodes, page, pages, total, neighborCount, revealedCount, browsingNodes, scene: { ...data, nodes, edges, sectors: layout.sectors } };
 }

@@ -4,12 +4,12 @@ import { knowledgeLayout } from '../../tokens/knowledge-layout';
 import { focusOverlayMotion } from './focus-overlay-motion';
 import type { OrbitControls } from 'three-stdlib';
 import { sceneColors } from '../../tokens/scene-colors';
-import { knowledgeCameraDuration, knowledgeMaxFrameStep, knowledgeOrbitIdle, knowledgeOrbitSpeed, knowledgeTapSlop } from '../../tokens/motion';
+import { knowledgeCameraDuration, knowledgeMaxFrameStep, knowledgeTapSlop } from '../../tokens/motion';
 import type { KnowledgeNode } from '../../contracts/knowledge-views';
 import type { ConstellationView } from './Constellation';
 import { nodeVisuals } from './node-visuals';
-import { mapAtmosphere } from './atmosphere';
-import { cameraTarget, overviewDistance } from './camera-target';
+import { ringGuides } from './ring-guides';
+import { cameraTarget, fitOverview } from './camera-target';
 import { flightPose, type CameraPose } from './camera-flight';
 import { focusOverlayPosition, type FocusOverlayLayout } from './focus-overlay-position';
 
@@ -21,12 +21,11 @@ export function createConstellation(container: HTMLElement, select: (node: Knowl
     const renderer = graph.renderer(), controls = graph.controls() as OrbitControls;
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     controls.enableDamping = true; controls.dampingFactor = .08;
-    controls.autoRotateSpeed = knowledgeOrbitSpeed;
     let cleaned = false, frameId = 0, previous = 0, view: ConstellationView | undefined, focusId: string | undefined;
-    let dragging = false, hovered = false, pointerInside = false, lastInteraction = 0;
+    let hovered = false, pointerInside = false;
     let flight: { from: CameraPose; to: CameraPose; elapsed: number } | undefined;
-    let visuals: ReturnType<typeof nodeVisuals> | undefined, atmosphere: ReturnType<typeof mapAtmosphere> | undefined, resize: ResizeObserver | undefined;
-    /** Seconds of ambient motion (drift, twinkle, orbiting dust). It stands still whenever motion is not allowed. */
+    let visuals: ReturnType<typeof nodeVisuals> | undefined, guides: ReturnType<typeof ringGuides> | undefined, resize: ResizeObserver | undefined;
+    /** The clock advances node drift, twinkle and link motion. */
     let ambient = 0, moving = false, particles = 0;
     let overlayLayout: FocusOverlayLayout | undefined;
     const ray=new Raycaster(), pointer=new Vector2();
@@ -38,7 +37,6 @@ export function createConstellation(container: HTMLElement, select: (node: Knowl
         if (cleaned) return; cleaned = true; cancelAnimationFrame(frameId); resize?.disconnect();
         document.removeEventListener('visibilitychange', visibility);
         controls.removeEventListener('start', stopFlight);
-        controls.removeEventListener('end', endInteraction);
         container.removeEventListener('pointerenter', enter);
         container.removeEventListener('pointerleave', leave);
         container.removeEventListener('pointermove', move, true);
@@ -47,33 +45,28 @@ export function createConstellation(container: HTMLElement, select: (node: Knowl
         container.removeEventListener('pointercancel', cancelTap, true);
         annotation?.dispose();
         if (overlay) overlay.hidden = true;
-        graph.pauseAnimation(); atmosphere?.dispose(); graph._destructor(); visuals?.dispose(); renderer.dispose(); renderer.forceContextLoss(); container.replaceChildren();
+        graph.pauseAnimation(); guides?.dispose(); graph._destructor(); visuals?.dispose(); renderer.dispose(); renderer.forceContextLoss(); container.replaceChildren();
     };
     const frame = (now: number) => {
         if (cleaned || document.hidden) return;
         const delta = previous ? now - previous : 0; previous = now;
-        if (!lastInteraction) lastInteraction = now;
         if (flight) {
             flight.elapsed += Math.max(0, Math.min(delta, knowledgeMaxFrameStep));
             const pose = flightPose(flight.from, flight.to, flight.elapsed, knowledgeCameraDuration);
             graph.cameraPosition(pose.position, pose.lookAt, 0);
-            if (flight.elapsed >= knowledgeCameraDuration) { flight = undefined; lastInteraction = now; }
+            if (flight.elapsed >= knowledgeCameraDuration) flight = undefined;
         }
         // Check only the last notified sprite: the library has two independent hover caches.
         if(pointerInside&&hoverId){ray.setFromCamera(pointer,graph.camera() as PerspectiveCamera);hovered=!!visuals?.hit(hoverId,ray);}else hovered=false;
         visuals?.hover(hovered?hoverId:'');renderer.domElement.classList.toggle('clickable',hovered);
-        controls.autoRotate = !!view && !view.reduced && !view.paused && !flight && !dragging && now - lastInteraction > knowledgeOrbitIdle;
-        // Like Brain, ambient drift and link particles continue through hover, focus and camera navigation.
-        // Explicit pause and reduced motion still hold them in place.
         moving = !!view && !view.reduced && !view.paused;
         if (moving) ambient += Math.max(0, Math.min(delta, knowledgeMaxFrameStep)) / 1000;
-        atmosphere?.update(ambient, !!view?.focusId, view?.reduced || view?.paused ? 1 : 1 - Math.exp(-Math.min(delta, 50) / 260));
+        guides?.update(!!view?.focusId, view?.reduced || view?.paused ? 1 : 1 - Math.exp(-Math.min(delta, 50) / 260));
         visuals?.update(view, graph.camera() as PerspectiveCamera, container, delta, ambient);
         annotation?.render(focusOverlayPosition(view?.data.nodes.find(n => n.id === view?.focusId), graph.camera() as PerspectiveCamera, container.clientWidth, container.clientHeight, overlayLayout));
         frameId = requestAnimationFrame(frame);
     };
-    function stopFlight() { flight = undefined; dragging = true; controls.autoRotate = false; lastInteraction = previous; }
-    function endInteraction() { dragging = false; lastInteraction = previous; }
+    function stopFlight() { flight = undefined; }
     function move(event?: PointerEvent) {
         if(!event)return;
         if(tap&&event.pointerId===tap.id&&Math.hypot(event.clientX-tap.x,event.clientY-tap.y)>knowledgeTapSlop)tap=undefined;
@@ -100,7 +93,7 @@ export function createConstellation(container: HTMLElement, select: (node: Knowl
     try {
         annotation=focusOverlayMotion(overlay);
         visuals = nodeVisuals(palette);
-        atmosphere = mapAtmosphere(graph.scene(), palette);
+        guides = ringGuides(graph.scene(), palette.brainConnection);
         graph.backgroundColor(palette.brainBackground).nodeThreeObject(raw => visuals!.create(raw as never))
             .nodeVisibility(raw => (raw as { visible: boolean }).visible)
             .nodeLabel('') // The canvas owns hover/selection captions; avoid a duplicate HTML tooltip.
@@ -111,17 +104,22 @@ export function createConstellation(container: HTMLElement, select: (node: Knowl
             .linkDirectionalParticleSpeed(() => moving ? .004 : 0)
             .enableNodeDrag(false).showNavInfo(false).cooldownTicks(0)
             .onNodeHover(node => { hoverId=node?.id?.toString()||''; });
-        graph.cameraPosition({x: 0, y: 0, z: overviewDistance});
         controls.addEventListener('start', stopFlight);
-        controls.addEventListener('end', endInteraction);
         container.addEventListener('pointerenter', enter);
         container.addEventListener('pointerleave', leave);
         container.addEventListener('pointermove', move, true);
         container.addEventListener('pointerdown', startTap, true);
         container.addEventListener('pointerup', finishTap, true);
         container.addEventListener('pointercancel', cancelTap, true);
+        let lastFit = 0;
         const fit = () => {
             graph.width(container.clientWidth).height(container.clientHeight);
+            const overview = fitOverview(container.clientWidth / container.clientHeight, (graph.camera() as PerspectiveCamera).fov);
+            if (!view?.focusId && overview.position.z !== lastFit) {
+                stopFlight();
+                graph.cameraPosition(overview.position, overview.lookAt, 0);
+            }
+            lastFit = overview.position.z;
             if (overlay) {
                 const panel = container.closest('[data-brain-map-frame]')?.querySelector<HTMLElement>('[data-brain-list-frame]'), bounds=panel?.getBoundingClientRect();
                 overlayLayout = { ...spacing!, occupied: bounds && bounds.left<container.getBoundingClientRect().right && bounds.top<container.getBoundingClientRect().bottom ? bounds.width+spacing!.gap*2 : 0 };
@@ -132,18 +130,17 @@ export function createConstellation(container: HTMLElement, select: (node: Knowl
         return { dispose, update(next) {
             if (cleaned) return;
             const dataChanged = view?.data !== next.data;
+            if (view?.data.sectors !== next.data.sectors) guides?.setSectors(next.data.sectors);
             const motionDisabled = next.reduced && !view?.reduced;
             if (next.paused && !view?.paused && flight) { graph.cameraPosition(flight.to.position, flight.to.lookAt, 0); flight = undefined; }
-            if (dataChanged || next.paused !== view?.paused) lastInteraction = previous;
             view = next;
-            controls.autoRotate = false;
             // The library steps particles before this runtime's frame, so stop them now rather than one frame late.
             if (next.reduced || next.paused) moving = false;
             if (dataChanged) {
                 const old = new Map(graph.graphData().nodes.map(n => [n.id, n]));
                 visuals!.retain(new Set(next.data.nodes.map(n => n.id)));
                 const nodes = next.data.nodes.map(n => Object.assign(old.get(n.id) || {}, n, { ...n.position, fx: n.position.x, fy: n.position.y, fz: n.position.z }));
-                graph.linkOpacity(next.focusId ? .9 : .4).linkWidth(next.focusId ? 1.2 : .6);
+                graph.linkOpacity(next.focusId ? .9 : .3).linkWidth(next.focusId ? 1.2 : .6);
                 graph.graphData({ nodes, links: next.data.edges.map(e => ({...e})) });
                 graph.nodeVisibility(raw => (raw as { visible: boolean }).visible);
             }
