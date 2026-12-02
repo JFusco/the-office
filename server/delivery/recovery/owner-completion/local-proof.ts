@@ -7,6 +7,7 @@ import { notOwned } from '../../candidate/remove-candidate';
 import { assessDeliveryEligibility } from '../../harness/delivery-authority';
 import { dependencyEligibility, validatePrerequisites, type DependencyStores } from '../../pipeline/dependencies';
 import type { GitHubDelivery } from '../../pipeline/github-delivery';
+import { originalAlertClaimRows } from '../../intake/dependabot/admission-only-claim';
 import { settledAttempts } from './attempts';
 import type { closingPull } from './closing-pull';
 
@@ -36,7 +37,8 @@ export function localProof(delivery: GitHubDelivery, job: TicketJob, pull: NonNu
     const ownership = notOwned(store, job);
     if (ownership || !/^[a-f0-9]{40}$/.test(job.candidateBase ?? '') || job.head && job.head !== job.candidateBase)
         throw new Error(ownership || 'Missing original unchanged candidate base.');
-    const attempts = settledAttempts(store, job);
-    const effects = settledWrites(store, job, pull, attempts);
-    return {attempts, effects};
+    const claims = originalAlertClaimRows(store, job);
+    const attempts = settledAttempts(store, job, claims);
+    const effects = settledWrites(store, job, pull, attempts, claims.map(claim => claim.id));
+    return {attempts, effects, claims};
 }

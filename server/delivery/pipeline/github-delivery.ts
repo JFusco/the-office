@@ -1,4 +1,7 @@
 import { WikiInventoryClaimDisplaced } from '../closeout/wiki-inventory-claim';
+import { writerAdmission } from '../intake/dependabot/writer-admission';
+import { captureWriterBinding } from '../intake/dependabot/writer-observation';
+import { implementationLane } from '../intake/automatic-lane';
 import { resumedBoardPreflight } from '../recovery/board-preflight-resume';
 import { assertTechnicalReviewRecheckSafe } from './technical-review/recheck-safety';
 import { currentAssignment as currentReviewAssignment } from '../../workers/assignment-context';
@@ -127,8 +130,10 @@ export class GitHubDelivery {
         if (owners) job.admittedAssignees = [...owners];
         if (admission) job.admission = { ...admission, projectId: this.store.project.id, jobId: job.id, key, at: job.requestedAt };
         job.improvementId = this.store.state.knowledge?.improvements?.find(item => item.providerId === key)?.id;
-        this.jobs.push(job);
-        this.store.emit('github-delivery-queued', `${key} queued for ${pr ? 'Lead PR review' : 'development'}.`, 'pm', key);
+        this.store.transition('github-delivery-queued', `${key} queued for ${pr ? 'Lead PR review' : 'development'}.`, () => {
+            this.jobs.push(job);
+            captureWriterBinding(this.store, job);
+        }, 'pm', key);
     }
     async reconcileNativeDelivery(key: string) { return reconcileNativeDelivery.call(this, key); }
     async api(path: string) { return JSON.parse(await this.execute('gh', ['api', `repos/${this.store.project.repository}${path ? `/${path}` : ''}`], { cwd: this.store.project.repo, timeout: 60000, readOnly: true })); }
@@ -156,8 +161,10 @@ export class GitHubDelivery {
     /** Refresh asynchronous facts, then repeat synchronous grant/claim/evidence fences at persistence. */
     async continuationGuard(job: TicketJob,reconciliation?:import('../../../src/shared').HarnessRequest) { return continuationGuard.call(this, job, reconciliation); }
     async queueSourceRepair(job: TicketJob, result: StageResult, root: string) { return queueSourceRepair.call(this, job, result, root); }
-    async step(job: TicketJob) {
+    async step(job: TicketJob, stores?: () => import('./dependencies').DependencyStores) {
         if (waitingForCard(job)) { scheduleStoppedCards(this.store); return; }
+        const alertDecision = writerAdmission(this, job, stores);
+        if (alertDecision && !(await alertDecision)()) return;
         bindDelivery(this.store, job, job.id);
         // The job working, a pending release-marker correction bound to this claim, and the stage event commit together.
         const refreshing = refreshStage(job);
@@ -202,13 +209,11 @@ export class GitHubDelivery {
             }
             if (await publishTechnicalReviewPark(this, job)) return;
             if (job.stage === 'implement' && job.automaticStatus) {
-                const rule = this.store.state.coordination!.pickup, board = await this.engine.github.board();
+                const board = await this.engine.github.board();
                 if (!board || board.error)
                     throw new Error(board?.error || 'Board unavailable');
                 const status = board.items.find(i => i.repository === project.repository && i.number === issue.number)?.status;
-                // A hands-off job may continue in In progress only after its own verified move there.
-                const continuing = handsOff(this.store) && /^in progress$/i.test(status || '') && !!job.boardUpdates?.some(update => update.status === 'verified' && /^in progress$/i.test(update.target));
-                if (rule?.enabled === false || (!handsOff(this.store) || !job.admittedAssignees || !['Backlog','Ready'].includes(job.automaticStatus)) && rule?.status !== job.automaticStatus || status !== job.automaticStatus && !continuing)
+                if (!implementationLane(this.store, job, status))
                     throw new Error('Automatic pickup rule or live board lane changed before implementation');
             }
             if (harnessDelivers(this.store, job) && job.stage === 'implement') {

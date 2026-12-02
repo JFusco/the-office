@@ -1,4 +1,4 @@
-import type { AssignedIssue } from '../../../src/shared';
+import type { AssignedIssue, TicketJob } from '../../../src/shared';
 import type { IntakeContext } from './admission';
 import { handsOff } from '../harness/scope';
 
@@ -18,4 +18,13 @@ export function automaticLane({ store, state, pickup }: IntakeContext, issue: As
     return !!store.db.prepare(`SELECT 1 FROM events WHERE json_extract(body,'$.kind') = 'delivery-retired'
         AND json_extract(body,'$.ticket') = ? AND json_extract(body,'$.at') >= ? AND json_extract(body,'$.message') = ?
         GROUP BY json_extract(body,'$.message') HAVING count(*) = 1`).get(issue.key, prior.requestedAt, message);
+}
+
+/** The original automatic pickup still permits this implementation, including its own verified board move. */
+export function implementationLane(store: IntakeContext['store'], job: TicketJob, status: string | undefined) {
+    const rule = store.state.coordination!.pickup;
+    const continuing = handsOff(store) && /^in progress$/i.test(status || '') &&
+        !!job.boardUpdates?.some(update => update.status === 'verified' && /^in progress$/i.test(update.target));
+    const originalLane = handsOff(store) && job.admittedAssignees && ['Backlog', 'Ready'].includes(job.automaticStatus || '');
+    return rule?.enabled !== false && (originalLane || rule?.status === job.automaticStatus) && (status === job.automaticStatus || continuing);
 }
