@@ -8,6 +8,7 @@ import type { MaintenanceRun } from '../../src/shared';
 import type { FeatureManifestItem, FeatureOperation } from '../../src/contracts/features';
 import type { PublicationReceipt } from '../features/publication';
 import { maintenanceIntakeOwner } from './intake-owner';
+import { weeklyAppCreate } from './vendor-issue-creator';
 import { vendorIssueDraft, vendorIssueEvidence, type VendorFinding } from './vendor-finding';
 
 interface Issue { number: number; node_id: string; html_url: string; state: string; title: string; body: string | null; pull_request?: unknown }
@@ -54,7 +55,11 @@ export async function resolveVendorIssue(store: Store, run: MaintenanceRun, find
             store.save();
             return undefined;
         },
-        dispatch: () => publisher.dispatch(item, operation, '', marker),
+        dispatch: async () => {
+            const appCreate = weeklyAppCreate(store.project, store.getEffect(effectId));
+            const receipt = await publisher.dispatch(item, operation, '', marker);
+            return appCreate ? { ...receipt, cmsCreateOrigin: 'post' } : receipt;
+        },
         verify: async () => (await publisher.readBack(store.getEffect(effectId)!)).verified,
     });
     const issue: Issue = await readRepo(store, execute, 'issues/' + receipt.key.slice(3));

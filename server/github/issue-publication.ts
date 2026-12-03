@@ -1,4 +1,5 @@
 import { savedAuthor } from './identity/office-authors';
+import { readVendorIssueCreator, weeklyAppCreate } from '../maintenance/vendor-issue-creator';
 import { humanDefaultAssignee } from './identity/human-default-assignee';
 import { FeatureError } from '../features/progression/failure';
 import { z } from 'zod';
@@ -88,7 +89,9 @@ export class GitHubIssuePublisher implements FeaturePublisher {
         return this.receipt(issue);
     }
     async verify(receipt: PublicationReceipt, op: FeatureOperation, intent?: Readonly<EffectIntent>) {
-        const issue = await this.issue(receipt.key);
+        return this.verifyIssue(await this.issue(receipt.key), receipt, op, intent);
+    }
+    private async verifyIssue(issue: any, receipt: PublicationReceipt, op: FeatureOperation, intent?: Readonly<EffectIntent>) {
         if (issue.html_url !== receipt.url || receipt.url !== `https://github.com/${this.store.project.repository}/issues/${number(receipt.key)}` || issue.number !== Number(number(receipt.key)) || issue.pull_request || issue.state !== 'open') return false;
         const additive = !intent || (intent.payload as { additiveOwners?: boolean }).additiveOwners === true;
         if (op.kind === 'create' && intent && issue.user?.login !== savedAuthor(intent)) return false;
@@ -121,6 +124,9 @@ export class GitHubIssuePublisher implements FeaturePublisher {
     }
     async readBack(intent: Readonly<EffectIntent>) {
         const payload = intent.payload as { operation: FeatureOperation; key: string; marker: string };
+        if (weeklyAppCreate(this.store.project, intent))
+            return readVendorIssueCreator(this.store.project, intent, () => this.allIssues(), key => this.issue(key),
+                (issue, receipt) => this.verifyIssue(issue, receipt, payload.operation, intent));
         let key = payload.key;
         if (payload.operation.kind === 'create') {
             const matches = (await this.allIssues()).filter(i => String(i.body).split(/\r?\n/).some(line => line.trim() === payload.marker));

@@ -83,7 +83,12 @@ issue. Vendor review returns the exact official passage, affected profile, propo
 required checks and source-lock decision for each finding.
 The Office saves those drafts and looks for the same finding across open and closed issues.
 Ambiguous or closed matches go in the ledger. A new issue goes through Effects and is read
-back under its saved writer. Automatic intake waits for the handoff. Ordinary board pickup
+back under its saved writer. For an App create, the unique marked issue in the complete list
+and a direct read of that issue must agree on its identity, content and saved bot login and
+numeric account ID. A verified receipt with `cmsCreateOrigin: post` ties the issue to the
+original POST response. A verified `discovery` receipt settles the handoff after a lost
+response. Earlier verified receipts without an origin keep their unknown provenance.
+Automatic intake waits for the handoff. Ordinary board pickup
 preserves human owners and handles assignment, implementation, review, push and PR creation.
 An interrupted handoff resumes its saved findings after read-back. Older proposal writers
 retain their original issue, PR and recovery records. Daily CMS board follow-up is separate.

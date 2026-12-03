@@ -93,10 +93,10 @@ export async function reconcileSourceEffects(store: Store, run: MaintenanceRun, 
     const pending = sourceEffects(store, run.id).filter(unsettled);
     if (!pending.length) return;
     for (const effect of pending) {
-        const verified = await reconcileGitHubWrite<unknown>(store, effect.id, async () => {
-            if (effect.operation === 'github-issue-create' && run.issueHandoff) {
-                const marker = (effect.payload as { marker: string }).marker;
-                return new GitHubIssuePublisher(store, { id: run.id, marker: () => marker }, execute).readBack(effect);
+        const verified = await reconcileGitHubWrite<unknown>(store, effect.id, async intent => {
+            if (intent.operation === 'github-issue-create' && run.issueHandoff) {
+                const marker = (intent.payload as { marker: string }).marker;
+                return new GitHubIssuePublisher(store, { id: run.id, marker: () => marker }, execute).readBack(intent);
             }
             if (effect.operation === 'github-issue-assign') {
                 const number = Number(effect.target.split('/').at(-1));
