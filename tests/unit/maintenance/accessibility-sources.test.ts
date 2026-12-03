@@ -4,7 +4,7 @@ import { assertStrictOutputSchema } from '../../../server/workers/structured-out
 import { execFileSync } from 'node:child_process';
 import { constants, createCipheriv, createHash, generateKeyPairSync, publicEncrypt, randomBytes } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { backup } from 'node:sqlite';
@@ -12,6 +12,7 @@ import { savePickup } from '../../../server/delivery/intake/pickup';
 import { Store } from '../../../server/store/store';
 import { projectById } from '../../../server/office/projects';
 import { projectPolicy } from '../../../server/office/project-policy';
+import * as projectHolds from '../../../server/office/project-holds';
 import { GitHubMaintenance } from '../../../server/maintenance/maintenance';
 import { coordination } from '../../../server/scheduling/coordination';
 import type { command } from '../../../server/workers/process';
@@ -19,6 +20,7 @@ import { observationMarker, type ManifestRow, type ScanOrigin } from '../../../s
 import { sha } from '../../../server/store/readback-evidence';
 import { reconcileSourceEffects, sourceHandoff } from '../../../server/maintenance/accessibility-sources';
 import { savedState } from '../store/saved-state-fixture';
+import { captureSourceReview, QualifiedSourceReviewAgents, sourceReviewOpenInputs, type SourceReviewCapture } from '../workers/source-review-fixture';
 
 const project = {
     ...projectById('cms-field-vocabulary'), id: 'accessibility-standards', name: 'Accessibility Standards',
@@ -29,11 +31,14 @@ const source = 'https://www.w3.org/TR/WCAG22/';
 const wcagSource = source;
 const issueUrl = `https://github.com/${project.repository}/issues/7`;
 const roots: { store: Store; path: string }[] = [];
-afterEach(() => roots.splice(0).forEach(({ store, path }) => { store.close(); rmSync(path, { recursive: true, force: true }); }));
+afterEach(() => {
+    vi.restoreAllMocks();
+    roots.splice(0).forEach(({ store, path }) => { store.close(); rmSync(path, { recursive: true, force: true }); });
+});
 
 function setup({ status = 'completed', retrieval = false, wrongAssignee = false, boardDrift = false, absentReviewed = false,
     equalPassage = false, legacy = false, rolling = false, captured = false, repeated = false, wireProducer = '', apg = false } = {}) {
-    const path = mkdtempSync(join(tmpdir(), 'office-accessibility-'));
+    const path = realpathSync(mkdtempSync(join(tmpdir(), 'office-accessibility-')));
     const store = new Store(':memory:', { ...project, repo: path }, path);
     roots.push({ store, path });
     store.state.paused = false;
@@ -342,6 +347,71 @@ test('the reported registration resolves to a daily hands-off 4 p.m. checkpoint 
     expect(projectPolicy(project, inputs)).toMatchObject({
         handsOff: true, merge: 'harness', checkpoint: { hour: 16, weekends: true },
     });
+});
+
+test.each(['clear', 'duplicate', 'hold', 'APG index'] as const)('the selected reader preserves its saved assessment at handoff (%s)', async scenario => {
+    const apg = scenario === 'APG index';
+    const f = setup({ apg });
+    if (apg) f.assessment.findings[0].disposition = 'leave-unchanged';
+    const run = f.maintenance.request(true);
+    const captured: SourceReviewCapture[] = [], findings: unknown[] = [];
+    const repo = join(f.store.dataRoot, 'fixture-repo');
+    mkdirSync(repo);
+    f.store.project.repo = repo;
+    class Reader extends QualifiedSourceReviewAgents {
+        override async run<T>(role: Parameters<QualifiedSourceReviewAgents['run']>[0], task: string, schema: z.ZodType<T>,
+            opts: Parameters<QualifiedSourceReviewAgents['run']>[3] = {}) {
+            const projection = JSON.parse(task.split('\n').at(-1)!) as {
+                observations: Pick<Parameters<typeof sourceReviewOpenInputs>[4][number], 'id' | 'issue' | 'marker' | 'locators'>[];
+            };
+            const observations = projection.observations.map(item => ({
+                ...item, destinations: f.baseRow.observed?.links ?? [], expectedManifestEntries: f.baseRow.expectedLinks ?? [],
+            }));
+            this.qualification = sourceReviewOpenInputs(f.store, run.id, repo, opts.artifactsRoot!, observations).decision;
+            const result = await f.runAgent(role, task, schema) as { findings: unknown[] };
+            findings.push(...result.findings);
+            return super.run(role, task, schema, opts);
+        }
+    }
+    f.maintenance.agents = new Reader(f.store, captureSourceReview(captured, findings));
+    await f.maintenance.pump(run.id);
+    expect(run.error).toBe('');
+    expect(run.status).toBe('queued');
+    expect(run.steps.map(step => step.stage)).toEqual(['source-review']);
+    const [savedReview] = savedState(f.store).maintenance!.runs[0].steps;
+    expect(savedReview.result).toMatchObject({ findings: [{ issue: 7, disposition: f.assessment.findings[0].disposition }] });
+    expect(captured).toHaveLength(1);
+    expect(captured[0].args).toContain('default_permissions="office_source_review"');
+    expect(captured[0].input).toContain('Use the supplied issue owners and active candidates');
+    expect(f.provider.writes).toEqual([]);
+    const originalIssue = structuredClone(f.issue);
+    if (scenario === 'duplicate') {
+        f.issues.push({ ...f.issue, number: 8, node_id: 'source-issue-8', html_url: issueUrl.replace(/7$/, '8') });
+    }
+    if (scenario === 'hold') {
+        const holdsFor = projectHolds.holdsFor;
+        vi.spyOn(projectHolds, 'holdsFor').mockImplementation((project, inputs) =>
+            ({ ...holdsFor(project, inputs), 'GH-7': 'synthetic source review hold' }));
+    }
+    await f.maintenance.pump(run.id);
+    expect(run.steps.map(step => step.stage)).toEqual(['source-review', 'source-handoff']);
+    expect(run.steps[0]).toEqual(savedReview);
+    expect(captured).toHaveLength(1);
+    expect(f.runAgent).toHaveBeenCalledTimes(1);
+    const handoff = run.steps[1].result;
+    if (scenario === 'duplicate') {
+        expect(run.status).toBe('blocked');
+        expect(handoff.blocker).toContain('GH-8 has an ambiguous open scanner issue marker');
+    } else {
+        expect(run.status).toBe('completed');
+        if (scenario === 'hold') expect(handoff.ledger).toContain(`${issueUrl} left in place (GH-7 is held: synthetic source review hold)`);
+    }
+    expect(f.provider.writes).toEqual(scenario === 'clear' ? ['assign', 'add-card', 'move-card'] : []);
+    if (scenario !== 'clear') {
+        expect(f.issue).toEqual(originalIssue);
+        expect(handoff.receipts).toEqual([]);
+        expect(f.store.db.prepare('SELECT id FROM effects').all()).toEqual([]);
+    }
 });
 
 test('the checkpoint saves a read-only assessment and verifies the issue, assignee and Ready card through Effects', async () => {

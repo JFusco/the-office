@@ -1,9 +1,17 @@
 import type { ModelRoute } from '../telemetry/model-routes';
 
 /** Keep native exec streaming; this change deliberately introduces no App Server. */
-export function codexArguments(schemaPath: string, cwd: string, readOnly: boolean, route?: Pick<ModelRoute, 'model' | 'effort'>): string[] {
+export function codexArguments(schemaPath: string, cwd: string, readOnly: boolean, route?: Pick<ModelRoute, 'model' | 'effort'>, sourceReviewDeny?: string): string[] {
     const args = ['exec', '--json', '--skip-git-repo-check', '--color', 'never', '--output-schema', schemaPath, '--cd', cwd];
     // Exactly one model and one effort, so a run never silently inherits ~/.codex/config.toml.
     if (route) args.push('--model', route.model, '-c', `model_reasoning_effort="${route.effort}"`);
+    if (sourceReviewDeny !== undefined) {
+        if (!readOnly || !route) throw new Error('Restricted source review requires an explicit Codex reader route');
+        return [...args, '--ignore-user-config', '--ignore-rules',
+            '-c', 'default_permissions="office_source_review"',
+            '-c', `permissions.office_source_review={extends=":read-only",filesystem={${JSON.stringify(sourceReviewDeny)}="deny"}}`,
+            '-c', 'approval_policy="never"', '-c', 'web_search="disabled"',
+            '-c', 'agents.enabled=false', '-c', 'features.multi_agent=false', '-c', 'features.multi_agent_v2=false'];
+    }
     return readOnly ? [...args, '--sandbox', 'read-only', '-c', 'approval_policy="on-request"', '-c', 'approvals_reviewer="auto_review"'] : [...args, '--approve-for-me'];
 }

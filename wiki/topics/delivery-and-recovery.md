@@ -1,5 +1,7 @@
 # GitHub delivery and recovery
 
+Accessibility PM source review has a closed native read-boundary route. The selected fixture verifies the original comparison and local work-state inventory before dispatch, with approval escalation disabled. Production qualification and retained fragments are separate decisions. [Accessibility source-review boundary](../journal/2026-12-03-accessibility-source-review-boundary.md)
+
 An open checkpoint follow-up shows its saved stop and current maintenance linkage in the Outbox. Missing linkage leaves work history unverified, including after a Store restore. [Checkpoint work history](../journal/2026-12-03-checkpoint-work-history.md)
 
 The alert poll can prove a fix from an isolated Git repository when its project checkout lacks the current target. Queued owner discovery, landing attribution and retirement recheck the same target. [Covered-alert history](../journal/2026-12-02-covered-alert-history.md)
