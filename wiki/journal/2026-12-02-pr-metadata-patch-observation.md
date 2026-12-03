@@ -1,6 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-12-02-office-1094-prospective-pr-metadata-patch-receipts-d856ecc24f.md]
+issue: 'https://github.com/jfusco/the-office/issues/1094'
+issues: ['https://github.com/jfusco/the-office/issues/1094']
 ---
 
 # Record what an App metadata PATCH observed
