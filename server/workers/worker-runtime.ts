@@ -56,6 +56,7 @@ import { persistReaderAnalysis } from './reader-analysis';
 import { handoffGuidance } from './handoff-guidance';
 import { parseWorkerResult } from './parse-result';
 import { sessionInventoryGuidance, type SessionInventoryAssignment } from './session-inventory-guidance';
+import { assertSourceReviewCommand, isSourceReviewTarget, qualifySourceReview, type OpenSourceReview } from './source-review-boundary';
 export class WorkerRuntime {
     quota?: QuotaRouting;
     knowledgeContext?:import('../knowledge/context').KnowledgeContext;
@@ -69,6 +70,8 @@ export class WorkerRuntime {
         if (capacity)
             this.active = capacity.active;
     }
+    // Opening this route needs the real review inventory and live executable qualification.
+    protected sourceReviewGate(): OpenSourceReview | undefined { return undefined; }
     async run<T>(role: Role, task: string, schema: z.ZodType<T>, opts: SessionInventoryAssignment & {
         cwd?: string;
         featureContext?: { id: string; revision: number; attemptId: string; baseline: import('../../src/contracts/features').FeatureBaseline };
@@ -94,6 +97,9 @@ export class WorkerRuntime {
         if (assignment && assignment.claim.work.projectId !== this.store.project.id)
             throw new Error('Claim belongs to another project');
         const claim = assignment?.claim || this.store.activeClaims().find(claim => claim.work.id === opts.requestId || claim.work.id === `ticket:${opts.ticket}`);
+        const decision = isSourceReviewTarget(this.store, role, opts.stage) ? this.sourceReviewGate() : undefined;
+        const boundarySchema = decision && z.toJSONSchema(schema, { target: 'draft-7' });
+        const sourceBoundary = decision && qualifySourceReview(this.store, decision, opts, task, boundarySchema, claim);
         const queueRow = claim ? this.store.db.prepare('SELECT body FROM queue_timings WHERE claim_id=?').get(claim.id) as {
             body: string;
         } | undefined : undefined;
@@ -110,7 +116,7 @@ export class WorkerRuntime {
             (!deliverySubject.request || deliverySubject.request.action === 'reconcile-pr-metadata' ||
                 deliverySubject.request.action === 'reconcile-base-update' && opts.stage === 'stopped-base-update-audit') ? deliverySubject.job : undefined;
         const registeredDelivery = registeredJob && assessDeliveryAuthority(this.store, registeredJob).authorized;
-        task += `\nEFFECT RECEIPTS: Preserve schema validation and approval rejections proven to occur before execution in diagnostic evidence. They are not unverified writes. A transport failure after dispatch is an uncertain mutation and remains blocked until independently reconciled. Never infer non-execution from a negative search.\nCURRENT IT DIAGNOSTICS (advisory observations scoped to this assignment; history and retry budgets are retained evidence, not present faults or authority. Preserve actual ownership, provider, hold and effect gates; stale IT history alone is not a dispatch blocker or permission for a new IT check): ${JSON.stringify(assignmentDiagnostics(this.store, { role, ticket: opts.ticket, requestId: opts.requestId }))}\n${registeredDelivery ? 'DELIVERY OWNERSHIP: The harness verified this assignment against its registered delivery claim and current holds. Optional chat context may be unavailable; that does not require exhaustive chat inspection or a claim of complete visibility. Preserve actual known competing writers, human holds, private candidate identity, exact source/head and provider fences. Do not probe native Codex runtimes, create a daemon, change provider configuration or infer source acceptance from this assignment. The harness alone authorizes and records publication, merges and recovery effects.' : sessionInventoryGuidance(this.store.project, opts, process.env.OFFICE_PORT || '4318')}`;
+        task += `\nEFFECT RECEIPTS: Preserve schema validation and approval rejections proven to occur before execution in diagnostic evidence. They are not unverified writes. A transport failure after dispatch is an uncertain mutation and remains blocked until independently reconciled. Never infer non-execution from a negative search.\nCURRENT IT DIAGNOSTICS (advisory observations scoped to this assignment; history and retry budgets are retained evidence, not present faults or authority. Preserve actual ownership, provider, hold and effect gates; stale IT history alone is not a dispatch blocker or permission for a new IT check): ${JSON.stringify(assignmentDiagnostics(this.store, { role, ticket: opts.ticket, requestId: opts.requestId }))}\n${registeredDelivery ? 'DELIVERY OWNERSHIP: The harness verified this assignment against its registered delivery claim and current holds. Optional chat context may be unavailable; that does not require exhaustive chat inspection or a claim of complete visibility. Preserve actual known competing writers, human holds, private candidate identity, exact source/head and provider fences. Do not probe native Codex runtimes, create a daemon, change provider configuration or infer source acceptance from this assignment. The harness alone authorizes and records publication, merges and recovery effects.' : sourceBoundary?.ownership ?? sessionInventoryGuidance(this.store.project, opts, process.env.OFFICE_PORT || '4318')}`;
         const lessons = selectLessons(this.store, { stage: opts.stage, paths: opts.featureContext?.baseline.scope });
         if (lessons.text) task += `\n${lessons.text}`;
         task += `\n${personaContext(role)}`;
@@ -118,9 +124,10 @@ export class WorkerRuntime {
         opts = { ...opts, cwd: opts.cwd || this.store.project.repo, readOnly: profile.readOnly };
         assertWorkerLane(role, opts.stage || 'assignment', profile.readOnly, assignment);
         task += `\nCAPABILITY PROFILE: ${JSON.stringify(profile)}. Native stages retain their named required workflows. Restricted readers may not perform writes; save plans/reviews in the structured result for the harness to persist.`;
-        const jsonSchema = z.toJSONSchema(schema, { target: 'draft-7' });
+        const jsonSchema = boundarySchema ?? z.toJSONSchema(schema, { target: 'draft-7' });
         const id = crypto.randomUUID();
         const original = boundWriter(this.store,role,opts,profile.name,id,true);
+        if (sourceBoundary && (profile.name !== 'reader' || original)) throw new Error('Accessibility source review requires a fresh native reader');
         const selected = role === 'developer' && this.quota && !original
             ? await selectQuotaAssignment(this.quota,this.store,this.execute,opts,profile.name) : undefined;
         if (selected && (this.active.has(role) || this.active.size >= 3)) throw new Error('Agent capacity is occupied');
@@ -218,7 +225,7 @@ export class WorkerRuntime {
                 this.store.agent(role, { model: route.model, effort: route.effort });
                 this.store.checkpointWork(id, this.store.clock.monotonic() - started, { model: route.model, effort: route.effort, requestedModel: route.model, requestedEffort: route.effort });
             }
-            const args = claude ? claudeArguments(jsonSchema, id, !!opts.readOnly, [opts.cwd || ROOT, this.store.project.provider === 'azure' ? ROOT : this.store.dataRoot, readingProject.repo, ...(this.store.project.provider === 'azure' ? [SKILLS.jira, SKILLS.qa] : [dirname(GITHUB_ISSUE_SKILL)])], opts.resumeSession) : codexArguments(schemaPath, opts.cwd || ROOT, !!opts.readOnly, route!);
+            const args = claude ? claudeArguments(jsonSchema, id, !!opts.readOnly, [opts.cwd || ROOT, this.store.project.provider === 'azure' ? ROOT : this.store.dataRoot, readingProject.repo, ...(this.store.project.provider === 'azure' ? [SKILLS.jira, SKILLS.qa] : [dirname(GITHUB_ISSUE_SKILL)])], opts.resumeSession) : codexArguments(schemaPath, opts.cwd || ROOT, !!opts.readOnly, route!, sourceBoundary?.denied);
             const desktopArguments = slackDesktopArguments(claude ? 'claude' : 'codex', profile.name);
             args.push(...desktopArguments);
             if (binding) {
@@ -256,10 +263,12 @@ export class WorkerRuntime {
             guardPendingWriter();
             if (selected) requireCurrentQuota(selected,this.quota!,this.store);
             const completedPrompt = opts.slackSend ? `${assignment}
-EXECUTION: Filesystem remains read-only. The sole permitted external mutation is the exact one Slack message authorized above, using the connected Slack send tool. No other writes, retries, or configuration changes.` : opts.readOnly && !claude ? `${assignment}
+EXECUTION: Filesystem remains read-only. The sole permitted external mutation is the exact one Slack message authorized above, using the connected Slack send tool. No other writes, retries, or configuration changes.` : sourceBoundary ? `${assignment}\n${sourceBoundary.execution}` : opts.readOnly && !claude ? `${assignment}
 READ-ONLY EXECUTION: Keep filesystem writes prohibited. Native TWG reads may require network access outside the default sandbox. Use the normal per-command approval request for the exact read command and endpoint; automatic review handles that request. Do not change sandbox/configuration, enable unrestricted access, write files, or request a mutation during this read-only assignment. A rejected approval remains a blocker. Do not repeat denied provider operations or request broader permissions. ${opts.stage === 'github-lead-pr' ? 'For GitHub readiness, use the verified native policy packet in this handoff. When it proves the target is unprotected and no rulesets exist, an earlier connector denial for the unused administrative protection endpoint is retained as a diagnostic; it does not invalidate the successful permitted policy reads. Missing required policy evidence still blocks.' : 'A provider permission denial remains a blocker.'}` : assignment;
             const cliInput = opts.technicalReview ? await opts.technicalReview.issue({ attempt: id, dir, prompt: completedPrompt, schemaPath }) : completedPrompt;
-            const raw = await this.execute(claude ? 'claude' : 'codex', args, { ...launchPolicy, ...(environment ? { env: environment } : {}), cwd: opts.cwd || ROOT, input: cliInput, timeout: opts.timeout ?? 45 * 60 * 1000, ...(failureTurn && { onOutput: failureTurn.output }), inactivityTimeout: opts.inactivityTimeout, interruptFirst: claude, signal: controller.signal, onLifecycle: diagnostic => { if (!retainLifecycle(dir, diagnostic)) this.store.emit('worker-diagnostic-unavailable', 'Worker lifecycle diagnostic could not be retained; execution outcome unchanged.', role, opts.ticket); }, onStragglersTerminated: group => this.store.emit('activity', `Stopped leftover helper processes (group ${group}) after a clean exit.`, role, opts.ticket), onSpawn: pid => { this.store.checkpointWork(id, this.store.clock.monotonic() - started, { processId: pid }); }, onLine: line => {
+            const program = claude ? 'claude' : 'codex', cwd = opts.cwd || ROOT;
+            if (sourceBoundary) assertSourceReviewCommand(program, args, { ...launchPolicy, cwd }, sourceBoundary, schemaPath, route);
+            const raw = await this.execute(program, args, { ...launchPolicy, ...(environment ? { env: environment } : {}), cwd, input: cliInput, timeout: opts.timeout ?? 45 * 60 * 1000, ...(failureTurn && { onOutput: failureTurn.output }), inactivityTimeout: opts.inactivityTimeout, interruptFirst: claude, signal: controller.signal, onLifecycle: diagnostic => { if (!retainLifecycle(dir, diagnostic)) this.store.emit('worker-diagnostic-unavailable', 'Worker lifecycle diagnostic could not be retained; execution outcome unchanged.', role, opts.ticket); }, onStragglersTerminated: group => this.store.emit('activity', `Stopped leftover helper processes (group ${group}) after a clean exit.`, role, opts.ticket), onSpawn: pid => { this.store.checkpointWork(id, this.store.clock.monotonic() - started, { processId: pid }); }, onLine: line => {
                     try {
                         const e = JSON.parse(line);
                         if (e.type === 'turn.started' || e.type === 'assistant') dispatchExposure(this.store, id);
