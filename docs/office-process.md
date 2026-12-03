@@ -1671,6 +1671,17 @@ admission evidence. A card already in a human lane stays there. Model and metada
 parks keep their own decision comments and card-based resume. Watching checks, pauses
 and pending automatic read or writer retries produce no general stopped-card move.
 
+An ongoing bot redo stop with a saved binding keeps its recorded time and card key
+through repeated observations and temporary PR read failures. Binding a historical stop
+preserves its key and requires both the prior job detail and the redo's saved cause to
+match the reported cause. If a failed PR read overwrites that detail before the stop is
+bound, reporting the same cause on recovery creates a fresh stop at the recovery time.
+Its episode ID gives it a new card key even when the clock reading is the same. If the
+released card's key initially matches the job's saved key, recovery can admit one extra
+stopped-card request. If those keys already differ, the scheduler can admit a replacement
+during the failed poll. If that card is reconciled and released and its request completes
+before recovery, the new key can admit a second extra request.
+
 The job's normal recovery decides when work continues. The next stage waits for the
 saved card operation. If the Office still sees its card in Block, it returns it to
 the saved option. An observed human move out releases that return for the episode,

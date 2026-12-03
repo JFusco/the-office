@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { stopReason } from '../../pipeline/stop-reason';
 import type { Store } from '../../../store/store';
 import type { BotRedo, TicketJob } from '../../../../src/shared';
@@ -7,10 +8,20 @@ export function waitOnBot(job: TicketJob, detail: string): void {
     job.stage = 'merge'; job.status = 'watching'; job.detail = detail; delete job.stop;
 }
 
-/** A stop is reported once: the job is blocked in merge, and an event is emitted only when the stop changed. */
+/** Keep the first observation of an ongoing blocked episode. The redo logs a cause when it changes. */
 export function reportStop(store: Store, job: TicketJob, redo: BotRedo, stop: string): void {
+    const current = job.stop;
+    const prior = current?.botRedo;
+    const next = stopReason(new Error(stop), false, store.clock.now());
+    const binding = { job: job.id, head: job.head, redoHead: redo.sha, cause: stop };
+    // A matching historical stop keeps its original card key.
+    const same = current && job.stage === 'merge' && job.status === 'blocked' &&
+        (prior ? prior.job === binding.job && prior.head === binding.head && prior.redoHead === binding.redoHead && prior.cause === stop :
+            job.head === redo.sha && job.detail === stop && redo.stop === stop &&
+                current.kind === next.kind && Number.isFinite(Date.parse(current.at)));
+    if (same) current.botRedo ??= binding;
+    else job.stop = { ...next, botRedo: { ...binding, episode: randomUUID() } };
     job.stage = 'merge'; job.status = 'blocked'; job.detail = stop;
-    job.stop = stopReason(new Error(stop), false, store.clock.now());
     if (redo.stop === stop) return;
     redo.stop = stop;
     store.emit('bot-redo-stopped', `${job.key}: ${stop}`, 'pm', job.key);
