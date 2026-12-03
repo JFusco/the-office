@@ -254,7 +254,10 @@ export function fakeGitHub(issueNumber = 5, options: { onDisk?: boolean; reposit
     function statusNode(card: (typeof state.cards)[number], query: string) {
         return { id: card.id, fieldValues: { nodes: [{ field: { id: 'status' }, optionId: card.status,
             ...(query.includes('updatedAt optionId') ? { id: `value-${card.id}`, updatedAt: card.editedAt || CREATED } : {}) }],
-            pageInfo: { hasNextPage: false } } };
+            pageInfo: { hasNextPage: false } },
+            ...(query.includes('assignees(first:100)') && { project: { id: 'project' },
+                content: { __typename: card.kind, number: card.number, url: state.issue.html_url,
+                    state: state.issue.state.toUpperCase(), assignees: { nodes: state.issue.assignees, pageInfo: { hasNextPage: false } } } }) };
     }
     let engine = new Engine(store);
     const board = async () => ({ title: 'CMS', url: 'https://github.com/users/JFusco/projects/6', description: '', readme: '', observedAt: '', error: '', lanes: state.lanes.map(l => l.name), items: state.cards.filter(c => c.kind === 'Issue').map(c => ({ id: c.id, number: c.number, title: '', url: issueUrl, repository, state: state.issue.state, status: state.lanes.find(l => l.id === c.status)!.name })) });

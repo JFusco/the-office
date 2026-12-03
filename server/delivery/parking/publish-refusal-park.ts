@@ -1,8 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
-import { statusField, projectCards } from '../board/project-graphql';
+import { cardStatus, statusField, projectCards } from '../board/project-graphql';
 import { currentAssignment } from '../../workers/assignment-context';
 import { recordParked } from '../../knowledge/record-trigger';
-import { moveLane, resolveLane } from '../board/move-lane';
+import { laneName, moveLane, movableLane, resolveLane } from '../board/move-lane';
 import { assertMayMutate } from '../harness/guards';
 import { requireDeliveryAuthority } from '../harness/delivery-authority';
 import { openJobOwner } from '../intake/open-job-owner';
@@ -26,8 +26,8 @@ async function refusalCards(delivery: GitHubDelivery, job: TicketJob, pickup: st
     if (issues.length !== 1 || prs.length > 1 || cards.some(card => !card.id) || new Set(cards.map(c => c.id)).size !== cards.length)
         throw new Error('The original issue and pull request cards are ambiguous');
     if (!await openJobOwner(store, execute, job, true)) throw new Error('The issue lost its admitted owner');
-    return { project: field.projectId, field: field.fieldId, item: issues[0].id, pickup, pickupOption: options[0].id, block,
-        prs: prs.map(card => card.id) };
+    return { binding: { project: field.projectId, field: field.fieldId, item: issues[0].id, pickup,
+        pickupOption: options[0].id, block, prs: prs.map(card => card.id) }, options: field.options };
 }
 
 /** Bind the original board before the decision comment, and verify its membership at each authorized move. */
@@ -43,23 +43,30 @@ export async function publishRefusalPark(delivery: GitHubDelivery, job: TicketJo
         assertRefusalBinding(store, job, index, stores());
     };
     guard();
-    const original = await refusalCards(delivery, job, pickup!);
+    const { binding: original } = await refusalCards(delivery, job, pickup!);
     const members = [original.item, ...original.prs];
     store.transaction(() => { guard(); step.implementRefusal!.card = original; store.save(); });
     const verify = async () => {
         guard();
-        if (!isDeepStrictEqual(original, await refusalCards(delivery, job, pickup!)))
+        const { binding, options } = await refusalCards(delivery, job, pickup!);
+        if (!isDeepStrictEqual(original, binding))
             throw new Error('The original refusal board or card membership changed');
         guard();
+        return options;
     };
     const issue = Number(job.key.slice(3)), marker = parked.marker!, body = parkCommentBody(parked), author = parkCommentAuthor(store, job);
     await settleParkComment(store, execute, job, { issue, marker, body, author },
-        { payload: { marker, issue, body, author }, guard: verify, claim: guard, post: true });
+        { payload: { marker, issue, body, author }, guard: async () => { await verify(); }, claim: guard, post: true });
     await verify();
     const lane = await moveLane(store, execute, job, 'Block', guard, job.pr, { ...parkLaneOperation(job), retainIntent: true, claim: guard,
         beforeCardWrite: async item => {
             if (!members.includes(item)) throw new Error('The original refusal card changed');
-            await verify();
+            const options = await verify();
+            if (item === original.item) {
+                const current = await cardStatus(store, execute, item, original.field);
+                if (!movableLane(laneName(options, current)))
+                    throw new Error('The owner moved the issue card outside the lanes eligible for Block');
+            }
         } });
     await verify();
     store.transaction(() => {

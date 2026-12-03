@@ -2,6 +2,7 @@ import { afterEach, expect, test } from 'vitest';
 import { cleanupFakes } from '../support/fake-github';
 import { refusalFixture } from '../support/refusal-fixture';
 import { scheduleStoppedCards } from '../../../../server/delivery/stopped-card/schedule';
+import { repeatRefusal } from '../../../../server/delivery/pipeline/blocked-implement-refusal';
 
 afterEach(cleanupFakes);
 
@@ -74,3 +75,111 @@ test.each(['same revision', 'returned again', 'owner removed', 'owner removed af
             expect(x.run).toHaveBeenCalledTimes(1);
         } finally { x.upstream.close(); }
     });
+
+test('a Ready observation invalidated during the poll cannot consume the published park', async () => {
+    const x = refusalFixture();
+    try {
+        await x.perform(); x.reopen(); x.closed(x.proposed);
+        const card = x.f.state.cards[0];
+        card.status = 'ready'; card.editedAt = '2026-11-01T12:00:00Z';
+        const parked = structuredClone(x.job.parked), mutations = x.f.state.mutations.length;
+        const listener = await x.poll(undefined, () => {
+            card.status = 'review'; card.editedAt = '2026-11-01T12:01:00Z';
+            card.status = 'ready'; card.editedAt = '2026-11-01T12:02:00Z';
+        });
+        expect(listener.error).toBe('');
+        x.reopen();
+        expect(x.job).toMatchObject({ status: 'blocked', parked });
+        expect(x.job.refusalPickup).toBeUndefined();
+        expect(x.store.state.events.filter(event => event.kind === 'delivery-resumed')).toHaveLength(0);
+        expect(x.f.state.mutations).toHaveLength(mutations);
+        expect(x.run).toHaveBeenCalledTimes(1);
+        await x.poll();
+        await x.poll();
+        expect(x.job.status).toBe('queued');
+        expect(x.store.state.events.filter(event => event.kind === 'delivery-resumed')).toHaveLength(1);
+        await x.perform();
+        expect(x.run).toHaveBeenCalledTimes(2);
+    } finally { x.upstream.close(); }
+});
+
+test.each(['HEAD during lane preflight', 'dirty during lane preflight', 'HEAD during receipt read',
+    'dirty during receipt read', 'owner during receipt read'])('pickup with %s stops before dispatch', async mode => {
+    const x = refusalFixture();
+    try {
+        await x.perform(); x.reopen(); x.closed(x.proposed);
+        const card = x.f.state.cards[0];
+        card.status = 'ready';
+        const listener = await x.poll();
+        expect(listener.error).toBe('');
+        expect(x.job.status).toBe('queued');
+        x.reopen();
+        if (mode.startsWith('owner')) {
+            x.job.existingPR = true;
+            delete x.job.admittedAssignees;
+        }
+        const atReceipt = mode.endsWith('receipt read'), before = x.f.state.mutations.length;
+        let reads = 0, changed = false;
+        const execute = x.delivery.execute;
+        x.delivery.execute = async (program, args, options) => {
+            if (args[1] === 'graphql' && options?.readOnly && options.input?.includes('updatedAt optionId')) {
+                if ((atReceipt && options.input.includes('assignees(first:100)')) || (!atReceipt && ++reads === 2)) {
+                    if (mode.startsWith('owner')) x.f.state.issue.assignees = [];
+                    if (mode.startsWith('HEAD')) x.f.state.local.head = '1'.repeat(40);
+                    if (mode.startsWith('dirty')) x.f.state.local.dirty = true;
+                    changed = true;
+                }
+            }
+            return execute(program, args, options);
+        };
+        await x.perform();
+        x.reopen();
+        expect(changed).toBe(true);
+        expect(x.job.status).toBe('blocked');
+        expect(x.job.refusalPickup?.dispatched).toBeFalsy();
+        expect(x.run).toHaveBeenCalledTimes(1);
+        expect(x.f.state.mutations).toHaveLength(before + Number(atReceipt));
+        const effect = x.store.getEffect('harness:' + x.job.id + ':refusal-pickup:0:lane:' + card.id);
+        if (atReceipt) {
+            expect(card.status).toBe('progress');
+            expect(effect).toMatchObject({ status: 'verified', receipt: { item: card.id, option: 'progress' } });
+        } else {
+            expect(card.status).toBe('ready');
+            expect(effect?.dispatchedAt).toBeFalsy();
+        }
+    } finally { x.upstream.close(); }
+});
+
+test('a later ordinary implement park gets its own pickup after a refusal pickup was spent', async () => {
+    const x = refusalFixture();
+    try {
+        const card = x.f.state.cards[0];
+        x.job.automaticStatus = 'Ready'; card.status = 'ready';
+        await x.perform(); x.reopen(); x.closed(x.proposed);
+        const first = x.job.steps[0], refusal = first.implementRefusal!;
+        const origin = { claim: refusal.claim, workers: refusal.workers, writer: first.workerId };
+        const original = structuredClone(first.result);
+        card.status = 'ready';
+        await x.poll();
+        expect(x.job.status).toBe('queued');
+
+        x.raw.approach = structuredClone(x.job.approach);
+        x.raw.blocker = 'A later ordinary decision needs the owner.';
+        await x.perform();
+        x.reopen();
+        expect(x.job.parked).toMatchObject({ stage: 'implement', published: true, reason: x.raw.blocker });
+        expect(x.job.parked?.refusalStep).toBeUndefined();
+        expect(x.job.refusalPickup).toBeUndefined();
+        await expect(repeatRefusal(x.delivery, x.job, origin, original)).resolves.toBe(true);
+        expect(x.run).toHaveBeenCalledTimes(2);
+        expect(x.job.steps).toHaveLength(2);
+
+        card.status = 'ready';
+        await x.poll();
+        expect(x.job.status).toBe('queued');
+        await x.perform();
+        expect(x.run).toHaveBeenCalledTimes(3);
+        expect(x.job.steps[0].result).toEqual(original);
+        expect(x.job.steps[0].implementRefusal?.resumed).toBe(true);
+    } finally { x.upstream.close(); }
+});

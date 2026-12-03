@@ -4,6 +4,8 @@ import { matchingOwner } from '../intake/admitted-assignees';
 import { holdReason } from '../../office/project-holds';
 import { dependencyEligibility, type DependencyStores } from '../pipeline/dependencies';
 import { hasUncertainEffects } from '../pipeline/github-delivery';
+import { statusRevision } from '../stopped-card/status-revision';
+import type { Execute } from '../board/project-graphql';
 import type { Store } from '../../store/store';
 import type { AssignedIssue, TicketJob } from '../../../src/shared';
 
@@ -13,41 +15,62 @@ export function resumeParked(store: Store, jobs: TicketJob[], assigned: Assigned
     if (!pickup.enabled) return resumed;
     for (const job of jobs) {
         const parked = job.parked, technical = parked?.technicalReview;
-        if (!parked || protectedAlertOriginal(store,job) || job.status !== 'blocked' || (!parked.published && !technical?.supersededAt)) continue;
+        if (!parked || parked.refusalStep !== undefined || protectedAlertOriginal(store,job) || job.status !== 'blocked' || (!parked.published && !technical?.supersededAt)) continue;
         const lane = assigned.find(issue => issue.key === job.key)?.pickupStatus;
         if (lane !== pickupStatus || holdReason(store.project, job.key) || job.steps.some(step => hasUncertainEffects(step.stage, step.result)) || dependencyEligibility(job.prerequisites || [], stores, now))
             continue;
         if (technical && (technical.head !== job.head || parked.published && technical.pickup !== pickupStatus)) continue;
         if (technical) job.technicalReviewResume = { attempt: technical.attempt, head: technical.head, pickup: pickupStatus };
-        if (parked.refusalStep !== undefined) {
-            const step = parked.refusalStep;
-            if (store.state.paused || store.state.draining || job.stage !== 'implement' || parked.stage !== 'implement') continue;
-            const card = job.steps[step]?.implementRefusal?.card;
-            const matches = assigned.filter(issue => issue.key === job.key);
-            const issue = matches[0], observed = issue?.pickupBoard;
-            if (matches.length !== 1 || issue.url !== 'https://github.com/' + store.project.repository + '/issues/' + job.key.slice(3) ||
-                !issue.assignees || !matchingOwner(job, issue.assignees.map(login => ({ login }))) ||
-                !card || card.pickup !== lane || !observed?.revision || !card.project || !card.field || !card.item || !card.pickupOption ||
-                card.project !== observed.project || card.field !== observed.field || card.item !== observed.item || card.pickupOption !== observed.option)
-                continue;
-            try { assertRefusalBinding(store, job, step, stores, now); } catch { continue; }
-            store.transaction(() => {
-                job.steps[step].implementRefusal!.resumed = true;
-                job.refusalPickup = { step, lane, observed: { ...observed } };
-                delete job.parked;
-                job.status = 'queued';
-                job.detail = `Card returned to ${lane}; resuming implement on the same candidate.`;
-                store.emit('delivery-resumed', `${job.key}: ${job.detail}`, 'pm', job.key);
-            });
-            resumed.push(job.key);
-            continue;
-        }
         const stage = parked.stage;
         delete job.parked;
         job.status = 'queued';
         job.detail = `Card returned to ${pickupStatus}; resuming ${stage} on the same candidate.`;
         store.emit('delivery-resumed', `${job.key}: ${job.detail}`, 'pm', job.key);
         resumed.push(job.key);
+    }
+    return resumed;
+}
+
+/** Refusal parks require a current Status revision before a poll can consume the published decision. */
+export async function resumeRefusalParks(store: Store, execute: Execute, jobs: TicketJob[], assigned: AssignedIssue[], stores: () => DependencyStores): Promise<string[]> {
+    const resumed: string[] = [];
+    for (const job of jobs) {
+        const parked = job.parked, step = parked?.refusalStep;
+        if (step === undefined || !parked?.published) continue;
+        const matches = assigned.filter(issue => issue.key === job.key);
+        const [issue] = matches, observed = issue?.pickupBoard, lane = issue?.pickupStatus;
+        if (matches.length !== 1 || !lane || !observed?.revision ||
+            issue.url !== `https://github.com/${store.project.repository}/issues/${job.key.slice(3)}`) continue;
+        const eligible = () => {
+            const rule = store.state.coordination?.pickup, card = job.steps[step]?.implementRefusal?.card;
+            if (!rule?.enabled || rule.status !== lane || !card || card.pickup !== lane ||
+                !card.project || !card.field || !card.item || !card.pickupOption ||
+                card.project !== observed.project || card.field !== observed.field || card.item !== observed.item ||
+                card.pickupOption !== observed.option || !issue.assignees ||
+                !matchingOwner(job, issue.assignees.map(login => ({ login }))) ||
+                store.state.paused || store.state.draining || store.state.coordination?.jobs?.find(current => current.id === job.id) !== job ||
+                job.parked !== parked || !parked.published || parked.refusalStep !== step ||
+                job.status !== 'blocked' || job.stage !== 'implement' || parked.stage !== 'implement' ||
+                protectedAlertOriginal(store, job) || holdReason(store.project, job.key)) return false;
+            try { assertRefusalBinding(store, job, step, stores(), store.clock.now()); } catch { return false; }
+            return true;
+        };
+        if (!eligible()) continue;
+        try {
+            const live = await statusRevision(store, execute, observed.item, observed.field);
+            if (live.option !== observed.option || live.revision !== observed.revision) continue;
+        } catch { continue; }
+        const queued = store.transaction(() => {
+            if (!eligible()) return false;
+            job.steps[step].implementRefusal!.resumed = true;
+            job.refusalPickup = { step, lane, observed: { ...observed } };
+            delete job.parked;
+            job.status = 'queued';
+            job.detail = `Card returned to ${lane}; resuming implement on the same candidate.`;
+            store.emit('delivery-resumed', `${job.key}: ${job.detail}`, 'pm', job.key);
+            return true;
+        });
+        if (queued) resumed.push(job.key);
     }
     return resumed;
 }

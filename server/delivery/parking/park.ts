@@ -32,6 +32,9 @@ export async function park(delivery: GitHubDelivery, job: TicketJob, result: Sta
     const guard = () => assertDeliveryMayMutate(store, delivery.jobs, job, head);
     guard();
     const release = result.resolution?.kind === 'provider-wait' ? result.resolution.release : undefined;
+    const pickup = job.refusalPickup;
+    if (job.stage === 'implement' && pickup?.dispatched && pickup.step < job.steps.length - 1)
+        delete job.refusalPickup;
     job.parked = { stage: job.stage, reason, at: new Date().toISOString(), published: false, ...(release ? { release } : {}) };
     job.detail = `Decision needed: ${reason}`;
     store.save();

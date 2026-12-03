@@ -2,7 +2,7 @@ import { mkdirSync, renameSync, rmSync } from 'node:fs';
 import { afterEach, expect, test, vi } from 'vitest';
 import { CREATED, cleanupFakes } from '../support/fake-github';
 import { refusalFixture } from '../support/refusal-fixture';
-import { resumeParked } from '../../../../server/delivery/parking/resume';
+import { resumeRefusalParks } from '../../../../server/delivery/parking/resume';
 import { returnCardToPickup } from '../../../../server/delivery/parking/return-to-pickup';
 import { unparkReleasedWaits } from '../../../../server/delivery/parking/release-unpark';
 import { unparkSignedIn } from '../../../../server/delivery/parking/sign-in-unpark';
@@ -33,9 +33,9 @@ function unsettled(x: Fixture, status: 'verified' | 'uncertain') {
 }
 function resume(x: Fixture) {
     const card = x.f.state.cards[0];
-    return resumeParked(x.store, [x.job], [{ key: x.job.key, url: x.f.issueUrl, assignees: ['JFusco'], pickupStatus: 'Ready',
+    return resumeRefusalParks(x.store, x.delivery.execute, [x.job], [{ key: x.job.key, url: x.f.issueUrl, assignees: ['JFusco'], pickupStatus: 'Ready',
         pickupBoard: { project: 'project', field: 'status', item: card.id, option: 'ready',
-            revision: JSON.stringify(['value-' + card.id, card.editedAt || CREATED]) } } as AssignedIssue], pickup, x.stores(), x.store.clock.now());
+            revision: JSON.stringify(['value-' + card.id, card.editedAt || CREATED]) } } as AssignedIssue], x.stores);
 }
 const uncertainReceipt = { id: 'unread', action: 'write', target: 'fixture', detail: 'Lost response', verified: false, uncertain: true };
 
@@ -103,20 +103,20 @@ test('pickup uses fresh issue-kind evidence and the exact retained job, then adm
         // A recently cached closed issue from a legacy reader has no kind proof. Observe it again.
         x.upstream.state.coordination!.dependencyObservations = [{ target: x.proposed.target, condition: 'issue-closed',
             exists: true, complete: true, version: 'old', error: '', observedAt: new Date(at - 120000).toISOString() }];
-        expect(resume(x)).toEqual([]);
-        await observe(-120000); expect(resume(x)).toEqual([]);
+        expect(await resume(x)).toEqual([]);
+        await observe(-120000); expect(await resume(x)).toEqual([]);
         response.state = 'closed'; response.pull_request = {};
-        await observe(-60000); expect(resume(x)).toEqual([]);
+        await observe(-60000); expect(await resume(x)).toEqual([]);
         delete response.pull_request;
         await observe(0);
         const previous = x.job.prerequisites!;
-        x.job.prerequisites = []; expect(resume(x)).toEqual([]); x.job.prerequisites = previous;
-        x.job.candidateBase = 'e'.repeat(40); expect(resume(x)).toEqual([]); x.job.candidateBase = 'b'.repeat(40);
-        unsettled(x, 'uncertain'); expect(resume(x)).toEqual([]); unsettled(x, 'verified');
-        x.job.boardUpdates!.at(-1)!.status = 'uncertain'; expect(resume(x)).toEqual([]); x.job.boardUpdates!.at(-1)!.status = 'verified';
+        x.job.prerequisites = []; expect(await resume(x)).toEqual([]); x.job.prerequisites = previous;
+        x.job.candidateBase = 'e'.repeat(40); expect(await resume(x)).toEqual([]); x.job.candidateBase = 'b'.repeat(40);
+        unsettled(x, 'uncertain'); expect(await resume(x)).toEqual([]); unsettled(x, 'verified');
+        x.job.boardUpdates!.at(-1)!.status = 'uncertain'; expect(await resume(x)).toEqual([]); x.job.boardUpdates!.at(-1)!.status = 'verified';
         x.f.state.cards[0].status = 'ready';
-        expect(resume(x)).toEqual([x.job.key]);
-        expect(resume(x)).toEqual([]);
+        expect(await resume(x)).toEqual([x.job.key]);
+        expect(await resume(x)).toEqual([]);
         expect(x.job.automaticStatus).toBe('Backlog');
         await x.perform();
         expect(x.run).toHaveBeenCalledTimes(2);
@@ -129,8 +129,8 @@ test.each(['missing checkout', 'replaced checkout', 'backlog', 'review', 'authen
     try {
         await x.perform(); x.reopen();
         x.closed(x.proposed); x.f.state.cards[0].status = 'ready';
-        if (mode === 'authenticated input') { humanInput(x); expect(resume(x)).toEqual([]); return; }
-        expect(resume(x)).toEqual([x.job.key]);
+        if (mode === 'authenticated input') { humanInput(x); expect(await resume(x)).toEqual([]); return; }
+        expect(await resume(x)).toEqual([x.job.key]);
         const retained = { head: x.job.head, branch: x.job.branch, worktree: x.job.worktree, candidateBase: x.job.candidateBase };
         const mutations = x.f.state.mutations.length, calls = x.f.state.calls.length;
         if (mode === 'missing checkout') rmSync(x.job.worktree, { recursive: true });
@@ -141,7 +141,8 @@ test.each(['missing checkout', 'replaced checkout', 'backlog', 'review', 'authen
             let reads = 0;
             const execute = x.delivery.execute;
             x.delivery.execute = async (program, args, options) => {
-                if (program === 'git' && args[0] === 'status' && ++reads === 2) x.f.state.cards[0].status = mode;
+                if (args[1] === 'graphql' && options?.input?.includes('updatedAt optionId') && ++reads === 2)
+                    x.f.state.cards[0].status = mode;
                 return execute(program, args, options);
             };
         }
@@ -151,6 +152,31 @@ test.each(['missing checkout', 'replaced checkout', 'backlog', 'review', 'authen
         expect(x.f.state.mutations).toHaveLength(mutations);
         expect(x.f.state.calls.slice(calls)).not.toEqual(expect.arrayContaining([expect.stringMatching(/worktree add|pnpm install|git fetch/)]));
         expect(x.run).toHaveBeenCalledTimes(1);
+    } finally { x.upstream.close(); }
+});
+
+test('a human move to Backlog during refusal preflight preserves the comment and blocks the Status write', async () => {
+    const x = refusalFixture();
+    try {
+        let readMovable = false, moved = false;
+        const execute = x.delivery.execute;
+        x.delivery.execute = async (program, args, options) => {
+            const output = await execute(program, args, options);
+            if (x.f.state.comments.length && args[1] === 'graphql' && options?.input?.includes('fieldValues(first'))
+                readMovable = true;
+            if (readMovable && args[1] === 'graphql' && options?.input?.includes('items(first')) {
+                x.f.state.cards[0].status = 'backlog';
+                moved = true;
+            }
+            return output;
+        };
+        await x.perform();
+        x.reopen();
+        expect(moved).toBe(true);
+        expect(x.f.state.cards[0].status).toBe('backlog');
+        expect(x.f.state.mutations.filter(write => write.target === 'project')).toHaveLength(1);
+        expect(x.store.getEffect('harness:' + x.job.id + ':park-comment:1')?.status).toBe('verified');
+        expect(x.job.parked?.published).toBe(false);
     } finally { x.upstream.close(); }
 });
 
@@ -222,9 +248,9 @@ test('a local delivery prerequisite retains its exact original job across alias 
         original.key = 'GH-77';
         x.upstream.state.coordination!.jobs.push(replacement);
         x.f.state.cards[0].status = 'ready';
-        expect(resume(x)).toEqual([]);
+        expect(await resume(x)).toEqual([]);
         expect(x.job.parked?.published).toBe(true);
         x.upstream.state.coordination!.jobs = [{ ...original, key: 'GH-376', status: 'completed' }];
-        expect(resume(x)).toEqual([x.job.key]);
+        expect(await resume(x)).toEqual([x.job.key]);
     } finally { x.upstream.close(); }
 });

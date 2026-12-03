@@ -75,14 +75,18 @@ export function refusalFixture() {
             }), pageInfo: { hasNextPage: false } },
         };
     }
-    async function poll(edit?: (page: ReturnType<typeof boardPage>) => void) {
+    async function poll(edit?: (page: ReturnType<typeof boardPage>) => void, afterBoardRead?: () => void) {
         const page = boardPage();
         edit?.(page);
         const monitor = new GitHubMonitor(runtime.store, async (_program, args) => {
             expect(args.find(arg => arg.startsWith('query='))).toContain('updatedAt optionId');
             return JSON.stringify({ data: { user: { projectV2: page } } });
         });
-        runtime.engine.github.board = monitor.board.bind(monitor);
+        runtime.engine.github.board = async (...args) => {
+            const board = await monitor.board(...args);
+            afterBoardRead?.();
+            return board;
+        };
         const coordinator = new Coordinator(runtime.store, runtime.engine, async (program, args, options) => {
             if (args[1]?.includes('/issues?state=open')) return JSON.stringify([[f.state.issue]]);
             return runtime.delivery.execute(program, args, options);

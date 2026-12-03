@@ -1231,18 +1231,20 @@ the review refusal together. The effective review and validation requirements co
 to apply to the retained candidate.
 
 A structured board decision can park this job once when the current dependency graph
-accepts its prerequisites and the completed developer assignment confirms the original
-result. The decision comment and each issue or pull request card move have separate
-Effect receipts.
+accepts its prerequisites and the completed developer assignment seals the original
+result. The pickup option must differ from In progress. The decision comment and each
+issue or pull request card move have separate Effect receipts. The Office rechecks that
+the issue card is still in an eligible lane immediately before moving it to Block.
 An evidence gap, a changed input or an unsettled write keeps the job stopped. For a
 published provider wait, Morgan watches the project-qualified prerequisites. An owner
 returns the card to the configured pickup lane after the prerequisites are satisfied.
-The assignment poll records the project, issue card, Status field, pickup option and
-the revision of the owner's return. Before moving the card, the Office rechecks
-that revision, the admitted owner and the original checkout. Before a new developer
-run it verifies its own In progress revision. A withdrawn pickup leaves the decision
-with Morgan. Reobserving the original result preserves the current disposition and
-reads back only writes belonging to that decision.
+The assignment poll saves the pickup only after the live issue card matches the observed
+project, card, Status field, option and revision. Before moving the card, the Office
+rechecks the pickup revision, admitted owner and original checkout. Before launching
+the developer it reads its own In progress revision and current issue ownership together,
+then verifies the checkout. A withdrawn pickup leaves the decision with Morgan.
+A later ordinary park has its own pickup. Reobserving the original result preserves
+the current disposition and reads back only writes belonging to that decision.
 
 When a later published conflict update stops on an uncertain In progress move, the IT
 read-back binds its request to that board attempt. Earlier accepted update-base

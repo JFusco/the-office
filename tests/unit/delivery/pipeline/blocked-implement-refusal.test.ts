@@ -1,9 +1,12 @@
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { cleanupFakes } from '../support/fake-github';
 import { dependency, refusalFixture } from '../support/refusal-fixture';
 import { APPROACH_GUARD_REJECTION, nextJobStage } from '../../../../server/delivery/pipeline/approach';
 import { resolve } from 'node:path';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import * as ownedArtifact from '../../../../server/store/owned-artifact';
+import { currentAssignment } from '../../../../server/workers/assignment-context';
+import { claimedDelivery } from '../../../fixtures/delivery-claim';
 import { deliveryInputSha256 } from '../../../../server/github/github-context';
 import { checkoutIdentity } from '../../../../server/delivery/pipeline/technical-review/checkout';
 import type { StageContext } from '../../../../server/delivery/pipeline/accept-stage-result';
@@ -114,6 +117,35 @@ test('a changed returned prerequisite lacks the completed writer’s proof and i
     } finally { x.upstream.close(); }
 });
 
+test.each(['sealed', 'substituted'])('only the %s worker result is checked against the original completion', async mode => {
+    const x = refusalFixture(), read = ownedArtifact.readBoundedBytesNoFollowSync;
+    const dir = resolve(x.store.dataRoot, 'sessions', 'writer-1');
+    const resultPath = resolve(dir, 'result.json'), completionPath = resolve(dir, 'execution-completion.json');
+    const replacement = { ...x.raw, prerequisites: [dependency('brain', '99')] };
+    let substituted = false;
+    const spy = vi.spyOn(ownedArtifact, 'readBoundedBytesNoFollowSync').mockImplementation((path, ...options) => {
+        const value = read(path, ...options);
+        if (path === completionPath && 'bytes' in value) {
+            const output = JSON.parse(readFileSync(resultPath, 'utf8'));
+            writeFileSync(resultPath, JSON.stringify({ ...output, result: replacement }));
+            substituted = true;
+        }
+        return value;
+    });
+    try {
+        const run = x.run.getMockImplementation()!;
+        x.run.mockImplementation(async () => {
+            const result = await run();
+            return mode === 'sealed' ? result : replacement;
+        });
+        await x.perform();
+        expect(substituted).toBe(true);
+        expect(x.f.state.comments).toHaveLength(Number(mode === 'sealed'));
+        expect(x.job.steps[0].result.prerequisites).toEqual(mode === 'sealed' ? [x.proposed] : replacement.prerequisites);
+        expect(x.job.parked?.published ?? false).toBe(mode === 'sealed');
+    } finally { spy.mockRestore(); x.upstream.close(); }
+});
+
 test('a later implement stop supersedes a locally retained refusal without another worker step', async () => {
     const x = refusalFixture();
     try {
@@ -174,11 +206,10 @@ test('concurrent observations across the linked PR read preserve the later dispo
             if (++observations > 1) return false;
             const { id, stage, head, branch, worktree, candidateBase } = x.job;
             const context: StageContext = { job: x.job, result: structuredClone(x.raw), beforeWorkers: new Set<string>(),
-                project: x.store.project, root: x.f.artifactRoot(x.job), issue: x.f.state.issue, role: 'developer',
-                continuation: undefined, reviewStart: undefined, technicalPhase: false,
                 candidateAtStart: JSON.stringify({ id, stage, head, branch, worktree }), candidateBaseAtStart: candidateBase,
                 refusalCheckout: checkoutIdentity(worktree), inputSha256: deliveryInputSha256(x.store, x.job.key),
-                dependencyStores: x.stores };
+                dependencyStores: x.stores, project: x.store.project, root: x.f.root, issue: x.f.state.issue,
+                role: 'developer', continuation: undefined, reviewStart: undefined, technicalPhase: false };
             expect(await retainBlockedRefusal(x.delivery, context, new Error(APPROACH_GUARD_REJECTION), {})).toBe('retained');
             x.job.detail = 'Current disposition after publication';
             x.job.updatedAt = '2026-11-30T01:23:45Z';
@@ -194,6 +225,47 @@ test('concurrent observations across the linked PR read preserve the later dispo
         expect(x.f.state.cards.map(card => card.status)).toEqual(['block', 'block']);
         expect(x.f.state.comments).toHaveLength(1);
         expect(x.f.state.mutations.map(write => write.target)).toEqual([expect.stringMatching(/comments$/), 'project', 'project']);
+    } finally { x.upstream.close(); }
+});
+
+test('displacing the implement claim during the linked PR read leaves the successor untouched', async () => {
+    const x = refusalFixture();
+    try {
+        x.job.existingPR = true; x.job.pr = 42; x.job.automaticStatus = '';
+        x.f.state.cards[0].status = 'progress';
+        let successor: typeof x.job | undefined;
+        x.delivery.mergedOutside = async () => {
+            x.store.finishClaim(currentAssignment()!.claim.id, 'completed');
+            const updatedAt = '2026-11-30T01:23:45Z';
+            Object.assign(x.job, { stage: 'review', status: 'queued', detail: 'Successor review',
+                updatedAt, stop: { at: updatedAt, kind: 'hold' } });
+            x.store.save();
+            successor = structuredClone(x.job);
+            return false;
+        };
+        await claimedDelivery(x.store, x.job, () => x.delivery.step(x.job, x.stores));
+        expect(successor).toBeDefined();
+        expect(x.job).toEqual(successor);
+        expect(x.job.steps).toHaveLength(0);
+        expect(x.f.state.comments).toHaveLength(0);
+        expect(x.f.state.mutations).toHaveLength(0);
+    } finally { x.upstream.close(); }
+});
+
+test('In progress as the pickup lane leaves an actionable local refusal before publication', async () => {
+    const x = refusalFixture();
+    try {
+        x.store.state.coordination!.pickup!.status = 'In progress';
+        await x.perform(); x.reopen();
+        expect(x.job.status).toBe('blocked');
+        expect(views(x).pm.detail).toContain('Configure a pickup lane other than In progress');
+        expect(x.job.parked).toBeUndefined();
+        expect(x.job.prerequisites).toEqual([x.previous]);
+        expect(x.f.state.comments).toHaveLength(0);
+        const writes = x.f.state.mutations.length;
+        await x.poll();
+        expect(x.f.state.mutations).toHaveLength(writes);
+        expect(x.run).toHaveBeenCalledTimes(1);
     } finally { x.upstream.close(); }
 });
 

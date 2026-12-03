@@ -4,10 +4,10 @@ import type { TicketJob } from '../../../src/shared';
 import { readCandidate } from '../candidate/create-candidate';
 import { assertMayMutate } from '../harness/guards';
 import { requireDeliveryAuthority } from '../harness/delivery-authority';
-import { openJobOwner } from '../intake/open-job-owner';
+import { openJobOwner, verifyOwnedIssueStatus } from '../intake/open-job-owner';
 import { resolveLane, moveLane } from '../board/move-lane';
 import { statusField, projectCards } from '../board/project-graphql';
-import { hasStatusWriteReceipt, verifyStatusWrite } from '../board/status-write-receipt';
+import { hasStatusWriteReceipt } from '../board/status-write-receipt';
 import { statusRevision } from '../stopped-card/status-revision';
 import { activeEffectId } from '../harness/effect';
 import { laneEffectKey } from '../board/lane-effect';
@@ -48,10 +48,13 @@ export async function prepareRefusalPickup(delivery: GitHubDelivery, job: Ticket
             options[0].id !== card.pickupOption || resolveLane(current, 'In progress').id !== progress.id)
             throw new Error('The original board field or pickup lane changed');
         const cards = await projectCards(store, execute, field.projectId, [{ kind: 'Issue', number: Number(job.key.slice(3)) }]);
-        if (cards.length !== 1 || cards[0].id !== card.item || !await openJobOwner(store, execute, job, true))
-            throw new Error('The original issue card or admitted owner changed');
+        if (cards.length !== 1 || cards[0].id !== card.item)
+            throw new Error('The original issue card changed');
     };
-    await checkout(); await verifyCard();
+    const verifyOwner = async () => {
+        if (!await openJobOwner(store, execute, job, true)) throw new Error('The original issue owner changed');
+    };
+    await checkout(); await verifyCard(); await verifyOwner();
     const before = await statusRevision(store, execute, card.item, card.field);
     if (!pickup.observed || before.option !== lane[0].id || before.revision !== pickup.observed?.revision ||
         pickup.observed.project !== card.project || pickup.observed.field !== card.field || pickup.observed.item !== card.item || pickup.observed.option !== card.pickupOption) throw new Error('The returned issue card left the pickup lane');
@@ -61,18 +64,21 @@ export async function prepareRefusalPickup(delivery: GitHubDelivery, job: Ticket
     const operation = { id: 'refusal-pickup:' + pickup.step, boundCard: target, pickupFrom: { item: card.item, option: card.pickupOption }, claim: local,
         beforeCardWrite: async (item: string) => {
             if (item !== card.item) throw new Error('The returned issue card changed');
-            await checkout(); await verifyCard();
+            await verifyCard(); await verifyOwner();
             const live = await statusRevision(store, execute, card.item, card.field);
             if (live.option !== before.option || live.revision !== before.revision) throw new Error('The owner moved the issue card after pickup');
+            await checkout();
             local();
         } };
     await moveLane(store, execute, job, 'In progress', local, 0, operation);
     return async () => {
-        local(); await checkout(); await verifyCard();
+        local(); await verifyCard();
         const id = activeEffectId(store, 'harness:' + job.id + ':' + laneEffectKey(operation, card.item));
         const effect = store.getEffect(id);
         if (effect?.status !== 'verified' || !hasStatusWriteReceipt(effect.receipt, target, id) ||
-            !await verifyStatusWrite(store, execute, target, effect.receipt)) throw new Error('The verified In progress card changed before implementation');
+            !await verifyOwnedIssueStatus(store, execute, job, target, effect.receipt))
+            throw new Error('The verified In progress card or admitted issue owner changed before implementation');
+        await checkout();
         local();
         store.transaction(() => { local(); pickup.dispatched = true; store.save(); });
     };

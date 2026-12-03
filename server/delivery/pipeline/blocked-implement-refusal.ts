@@ -65,11 +65,18 @@ export async function retainBlockedRefusal(delivery: GitHubDelivery, context: St
         : origin.writer && originalRefusalResult(store, job, origin.writer, result);
     const writer = proven ? origin.writer : undefined;
     const step = { ...proof, ...(writer && { workerId: writer, nativeResultSha256: resultSha256 }), stage: 'implement', result: structuredClone(result), implementRefusal: refusal };
+    const claim = currentAssignment()?.claim;
     const merged = !!(job.existingPR && job.pr && needsDecision(result, job) && await delivery.mergedOutside(job));
     let publish = false, observed = false;
     store.transaction(() => {
-        if (observedRefusal(job, origin, result)) { observed = true; return; }
-        if (delivery.jobs.find(item => item.id === job.id) !== job) throw new Error('Delivery ownership changed before the refusal was saved');
+        const current = delivery.jobs.find(item => item.id === job.id);
+        if (observedRefusal(current ?? job, origin, result) || current !== job ||
+            job.stage !== 'implement' || job.status !== 'working' || claim?.id !== origin.claim ||
+            claim.stage !== 'implement' || claim.status !== 'running' ||
+            !store.activeClaims().some(saved => isDeepStrictEqual(saved, claim))) {
+            observed = true;
+            return;
+        }
         job.steps.push(step);
         try {
             if (!harnessDelivers(store, job)) throw new Error('Hands-off parking is disabled for this delivery');
@@ -91,6 +98,8 @@ export async function retainBlockedRefusal(delivery: GitHubDelivery, context: St
             if (!store.project.githubProject) throw new Error('No configured project board');
             const pickup = store.state.coordination?.pickup;
             if (!pickup?.enabled || !pickup.status) throw new Error('No configured pickup lane');
+            if (pickup.status.trim().toLowerCase() === 'in progress')
+                throw new Error('Configure a pickup lane other than In progress to allow a verified implementation resume');
             refusal.dependencyKeys = accepted.map(dep => dependencyKey(dep, stores));
             refusal.accepted = structuredClone(accepted);
             job.prerequisites = structuredClone(accepted);
