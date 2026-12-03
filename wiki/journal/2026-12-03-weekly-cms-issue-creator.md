@@ -1,6 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-12-03-verify-the-app-creator-on-weekly-cms-issues-3d432f3131.md]
+issue: 'https://github.com/jfusco/the-office/issues/1164'
+issues: ['https://github.com/jfusco/the-office/issues/1164']
 ---
 
 # Verify the App creator on a weekly CMS issue
