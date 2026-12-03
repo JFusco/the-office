@@ -16,9 +16,10 @@ function fixture() {
 afterEach(() => cleanups.splice(0).forEach(close => close()));
 
 const claimMessage = `${dispositionAction} claimed by the scheduler.`;
+const checkpointClaimMessage = 'checkpoint claimed by the scheduler.';
 const claimKey = (f: ReturnType<typeof fixture>, id: string) => workKey({ projectId: f.project.id, kind: 'reconciliation', id });
 
-function appendCandidate(f: ReturnType<typeof fixture>, ticket: string, message: unknown) {
+function appendCandidate(f: ReturnType<typeof fixture>, ticket: unknown, message: unknown) {
     const body = { id: 0, at: f.clock.now().toISOString(), kind: 'work-claimed', ticket, message };
     const inserted = f.store.db.prepare('INSERT INTO events(body) VALUES(?)').run(JSON.stringify(body));
     const id = Number(inserted.lastInsertRowid);
@@ -43,11 +44,43 @@ test('the original dispatch search crosses both the replay page and recent snaps
 test('an unqualified finish and another checkpoint dispatch do not match the original dispatch', async () => {
     const f = fixture();
     f.store.emit('checkpoint-finished', f.checkpoint().detail, 'pm');
-    f.store.emit('work-claimed', 'checkpoint claimed by the scheduler.', undefined, 'another-checkpoint');
+    f.store.emit('work-claimed', checkpointClaimMessage, undefined, 'another-checkpoint');
+    f.store.emit('work-claimed', claimMessage, undefined, 'another-disposition');
     appendCandidate(f, 'another-checkpoint', undefined);
     expect((await f.post())?.status).toBe(202);
     await f.pump();
     expect(f.action().status).toBe('resolved');
+});
+
+const unreadableTickets = [['missing', undefined], ['blank', ' \t'], ['non-string', 123]] as const;
+
+test.each(unreadableTickets)('an original scheduler stage with a %s ticket prevents admission', async (_shape, ticket) => {
+    const f = fixture();
+    appendCandidate(f, ticket, checkpointClaimMessage);
+    f.reopen();
+    await expect(f.post()).rejects.toThrow('retained scheduler ticket is unreadable');
+    expect(f.requests()).toEqual([]);
+    expect(f.checkpoint().disposition).toBeUndefined();
+    expect(f.action().status).toBe('open');
+});
+
+test.each(unreadableTickets)('a disposition scheduler stage with a %s ticket prevents another dispatch', async (_shape, ticket) => {
+    const f = fixture();
+    expect((await f.post())?.status).toBe(202);
+    const id = f.requests()[0].id, selection = f.items();
+    expect(selection.find(item => item.work.id === id)?.eligibility.state).toBe('runnable');
+    appendCandidate(f, ticket, claimMessage);
+    await expect(f.post()).rejects.toThrow('retained scheduler ticket is unreadable');
+    await f.pump(selection);
+    f.reopen();
+    await expect(f.post()).rejects.toThrow('retained scheduler ticket is unreadable');
+    expect(f.items().find(item => item.work.id === id)?.eligibility.state).toBe('blocked');
+    await f.pump();
+    expect(f.store.db.prepare('SELECT id FROM work_claims UNION ALL SELECT claim_id FROM queue_timings').all()).toEqual([]);
+    expect(f.store.db.prepare("SELECT 1 FROM events WHERE json_extract(body,'$.kind')='work-claimed' AND json_extract(body,'$.message')=?").all(claimMessage))
+        .toHaveLength(1);
+    expect(f.checkpoint().disposition).toBeUndefined();
+    expect(f.action().status).toBe('open');
 });
 
 test.each([

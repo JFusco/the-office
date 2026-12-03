@@ -5,7 +5,7 @@ import { subjectKey } from '../../../../src/contracts/incidents';
 import { currentOutbox } from '../../../../server/conversations/current-outbox';
 import { waitKey } from '../../../../server/incidents/repair/repair-wait';
 import { checkpointDigest } from '../../../../server/operations/checkpoint-disposition/receipt';
-import { admissionJournalMarker, admissionCursor, recordAdmission } from '../../../../server/store/admission-journal';
+import { admissionJournalMarker, admissionCursor, admissionsSince, recordAdmission } from '../../../../server/store/admission-journal';
 import { workLedgerMarker } from '../../../../server/store/work-ledger-continuity';
 import { dispositionFixture, episode } from './fixture';
 
@@ -187,6 +187,41 @@ test.each(['effect', 'claim', 'request', 'delivery'] as const)('a retained orpha
     const f = fixture();
     recordAdmission(f.store.db, kind, 'missing-record', f.clock.now().toISOString());
     await expect(f.post()).rejects.toThrow(`retained ${kind} admission has no unique matching work record`);
+    expect(f.requests()).toEqual([]);
+    expect(f.action().status).toBe('open');
+});
+
+test('an orphaned admission cannot be relabeled as independent retained work at the same sequence', async () => {
+    const f = fixture(), unrelated = effect(f, 'uncertain', 'unrelated-attempt');
+    f.store.putEffect(unrelated);
+    recordAdmission(f.store.db, 'effect', 'later-orphan', unrelated.createdAt);
+    const rows = admissionsSince(f.store.db, 0), marker = admissionJournalMarker(f.store.db);
+    await expect(f.post()).rejects.toThrow('retained effect admission has no unique matching work record');
+    f.advance();
+    for (const [field, replacement] of [
+        ['ref', unrelated.id], ['kind', 'claim'], ['seq', 2], ['at', f.clock.now().toISOString()],
+    ] as const) {
+        expect(() => f.store.db.prepare(`UPDATE admissions SET ${field}=? WHERE seq=?`).run(replacement, rows[0].seq))
+            .toThrow('Retained admission identity cannot be changed');
+    }
+    expect(admissionsSince(f.store.db, 0)).toEqual(rows);
+    expect(admissionJournalMarker(f.store.db)).toEqual(marker);
+    f.reopen();
+    expect(admissionsSince(f.store.db, 0)).toEqual(rows);
+    expect(admissionJournalMarker(f.store.db)).toEqual(marker);
+    await expect(f.post()).rejects.toThrow('retained effect admission has no unique matching work record');
+    expect(f.requests()).toEqual([]);
+    expect(f.checkpoint().disposition).toBeUndefined();
+    expect(f.action().status).toBe('open');
+});
+
+test('loss of the admission identity guard breaks continuity even if the journal rows are intact', async () => {
+    const f = fixture(), initial = admissionJournalMarker(f.store.db)!;
+    f.store.db.exec('DROP TRIGGER guard_admission_identity');
+    expect(admissionJournalMarker(f.store.db)).toBeUndefined();
+    f.reopen();
+    expect(admissionJournalMarker(f.store.db)).toEqual({ ...initial, discontinuous: true });
+    await expect(f.post()).rejects.toThrow('admission journal has an unexplained sequence gap');
     expect(f.requests()).toEqual([]);
     expect(f.action().status).toBe('open');
 });

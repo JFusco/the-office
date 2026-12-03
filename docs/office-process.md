@@ -3845,7 +3845,8 @@ high-water marker tracks committed event appends. A lost tail, changed event,
 or unverified event-table replacement keeps the case held. The admissions
 export binds the owning journal generation and its sequence at the interval
 boundary. A marker outside the admissions table tracks each committed sequence
-and retains evidence of a reset. Retire the old marker while its admissions
+and retains evidence of a reset. An admission’s sequence, kind, reference
+and timestamp are immutable. Retire the old marker while its admissions
 are still available. The Store then saves its final watermark and exact
 journal through that sequence in `admission_journal_handoffs`, and links the
 next generation when its marker is created. In that interval, the Store
@@ -3870,7 +3871,8 @@ operations lane. Any related claim or surviving dispatch record blocks
 disposition, including an ended original claim. The operation’s exact current
 claim, event and timing are verified together at application. A retained claim
 event naming the bound ticket must carry a readable scheduler stage before it
-can be excluded. The transaction
+can be excluded. An event with the bound stage must identify a readable ticket.
+The transaction
 adds one receipt and resolves the same saved PM alert. The checkpoint retains
 its original ID, stopped state and explanation. The receipt remains readable
 when startup interrupts generic request completion. Read-back also requires the

@@ -113,12 +113,18 @@ export function initializeStoreSchema(db: DatabaseSync): void {
             SELECT RAISE(ABORT,'Only exact saved admissions can be restored during a journal handoff');
         END;
     UPDATE admission_journal_marker SET discontinuous=1
-        WHERE NOT EXISTS (SELECT 1 FROM sqlite_schema WHERE type='trigger' AND name='mark_admission_append' AND tbl_name='admissions');
+        WHERE (SELECT COUNT(*) FROM sqlite_schema WHERE type='trigger' AND tbl_name='admissions'
+            AND name IN ('mark_admission_append','guard_admission_identity'))<>2;
     CREATE TRIGGER IF NOT EXISTS mark_admission_append AFTER INSERT ON admissions
         BEGIN
             UPDATE admission_journal_marker
                 SET discontinuous=discontinuous OR NEW.seq<>last_seq+1, last_seq=MAX(last_seq,NEW.seq)
                 WHERE id=1;
+        END;
+    CREATE TRIGGER IF NOT EXISTS guard_admission_identity BEFORE UPDATE ON admissions
+        WHEN OLD.seq IS NOT NEW.seq OR OLD.kind IS NOT NEW.kind OR OLD.ref IS NOT NEW.ref OR OLD.at IS NOT NEW.at
+        BEGIN
+            SELECT RAISE(ABORT,'Retained admission identity cannot be changed');
         END;
     INSERT OR IGNORE INTO admission_journal_marker(id,generation,last_seq,discontinuous)
         VALUES(1,lower(hex(randomblob(16))),COALESCE((SELECT seq FROM sqlite_sequence WHERE name='admissions'),0),0);

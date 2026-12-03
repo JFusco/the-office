@@ -28,7 +28,8 @@ export function admissionsSince(db: DatabaseSync, cursor: number): Admission[] {
 
 export function admissionJournalMarker(db: DatabaseSync): AdmissionJournalMarker | undefined {
     const marker = db.prepare(`SELECT generation,last_seq,discontinuous FROM admission_journal_marker WHERE id=1
-        AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type='trigger' AND name='mark_admission_append' AND tbl_name='admissions')`)
+        AND (SELECT COUNT(*) FROM sqlite_schema WHERE type='trigger' AND tbl_name='admissions'
+            AND name IN ('mark_admission_append','guard_admission_identity'))=2`)
         .get() as { generation: string; last_seq: number; discontinuous: number } | undefined;
     if (marker) return { generation: marker.generation, sequence: marker.last_seq, discontinuous: marker.discontinuous !== 0 };
 }

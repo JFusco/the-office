@@ -82,13 +82,13 @@ test.each(['episode only', 'different row at the same sequence', 'complete histo
         const prior = admissionsSince(f.store.db, 0);
         expect(prior).toEqual([{ seq: 1, kind: 'effect', ref: 'later-orphan', at }]);
         f.store.db.exec("DELETE FROM admission_journal_marker; DELETE FROM admissions; DELETE FROM sqlite_sequence WHERE name='admissions'");
-        if (transfer !== 'episode only') {
+        if (transfer === 'complete history') {
             const insert = f.store.db.prepare('INSERT INTO admissions(seq,kind,ref,at) VALUES(?,?,?,?)');
             insert.run(prior[0].seq, prior[0].kind, prior[0].ref, prior[0].at);
         }
         f.reopen();
         if (transfer === 'different row at the same sequence')
-            f.store.db.prepare('UPDATE admissions SET ref=? WHERE seq=?').run('replacement-effect', prior[0].seq);
+            recordAdmission(f.store.db, 'effect', 'replacement-effect', at);
         const current = admissionJournalMarker(f.store.db)!;
         expect(current.generation).not.toBe(previous.generation);
         expect(admissionJournalHandoff(f.store.db, previous.generation)).toEqual({
