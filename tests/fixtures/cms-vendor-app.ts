@@ -37,7 +37,10 @@ export function vendorAppFixture() {
     const reads: string[] = [];
     f.hooks.afterPost = () => {
         expect(currentPrincipal()).toBe('app:' + APP.installationId);
-        expect(store.getEffect(createId)).toMatchObject({ status: 'dispatching', writer: { principal: 'app', login: APP.botLogin, botId: APP.botId } });
+        expect(store.getEffect(createId)).toMatchObject({
+            status: 'dispatching', dispatchedAt: expect.stringMatching(/\S/),
+            writer: { principal: 'app', login: APP.botLogin, botId: APP.botId },
+        });
         f.state.issue.user = { login: APP.botLogin, id: APP.botId };
         if (control.losePost) throw Error('Lost POST');
     };
@@ -49,13 +52,15 @@ export function vendorAppFixture() {
         }
         return f.execute(program, args, opts);
     };
-    function reopen() {
+    function reopen({ repository, runner = execute }: { repository?: string; runner?: typeof execute } = {}) {
+        // The on-disk fixture reopens with this project object.
+        if (repository !== undefined) store.project.repository = repository;
         const next = f.reopen();
         store = next.store;
         const recoveryTokens = { token: async () => { await control.beforeRecoveryToken?.(); return { token: SYNTHETIC_TOKEN }; } } as unknown as InstallationTokens;
         bindGitHubIdentity(store, { config: () => undefined, tokens: () => recoveryTokens });
-        const maintenance = new GitHubMaintenance(store, next.engine.agents, execute);
+        const maintenance = new GitHubMaintenance(store, next.engine.agents, runner);
         return { store, maintenance, run: store.state.maintenance!.runs.find(run => run.id === f.run.id)! };
     }
-    return { ...f, control, execute, reads, reopen, create: () => resolveVendorIssue(store, f.run, finding, execute) };
+    return { ...f, control, execute, reads, reopen, create: (runner = execute) => resolveVendorIssue(store, f.run, finding, runner) };
 }

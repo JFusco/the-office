@@ -13,8 +13,27 @@ test('normal CMS App publication persists independently verified POST origin', a
     const f = vendorAppFixture();
     expect((await f.create()).issue?.number).toBe(5);
     const { store } = f.reopen();
-    expect(store.getEffect(createId)).toMatchObject({ status: 'verified', receipt: { key: 'GH-5', cmsCreateOrigin: 'post' } });
+    expect(store.getEffect(createId)).toMatchObject({
+        status: 'verified', receipt: { key: 'GH-5', url: f.issueUrl, cmsCreateOrigin: 'post' },
+    });
     expect(store.getEffect(createId)?.qualification).toBeUndefined();
+    expect(f.posts()).toBe(1);
+});
+
+test('ordinary create preserves its POST receipt when the exact creator ID conflicts', async () => {
+    const f = vendorAppFixture();
+    const exactPath = `repos/${f.store.project.repository}/issues/5`;
+    const runner: typeof f.execute = async (program, args, options) => {
+        const response = await f.execute(program, args, options);
+        if (args[1] !== exactPath) return response;
+        const issue = JSON.parse(response);
+        return JSON.stringify({ ...issue, user: { ...issue.user, id: APP.botId + 1 } });
+    };
+    await expect(f.create(runner)).rejects.toThrow('Independent read-back did not verify the saved operation');
+    const { store } = f.reopen();
+    expect(store.getEffect(createId)).toMatchObject({
+        status: 'uncertain', receipt: { key: 'GH-5', url: f.issueUrl, cmsCreateOrigin: 'post' },
+    });
     expect(f.posts()).toBe(1);
 });
 
@@ -32,6 +51,35 @@ test.each(['post', 'discovery'] as const)('restart retains %s origin under the s
     expect(store.getEffect(createId)).toMatchObject({ status: 'verified', receipt: { key: 'GH-5', url: f.state.issue.html_url, cmsCreateOrigin: origin } });
     expect(store.getEffect(createId)?.qualification).toBeUndefined();
     expect(f.reads).toEqual(['app:' + APP.installationId, 'app:' + APP.installationId]);
+    expect(f.posts()).toBe(1);
+});
+
+test('restart refuses discovery in a different repository after a lost POST response', async () => {
+    const f = vendorAppFixture();
+    const { id: projectId, repository: originalRepository } = f.store.project;
+    f.control.losePost = true;
+    await expect(f.create()).rejects.toThrow('Lost POST');
+    const attempted = f.store.getEffect(createId);
+    expect(attempted).toMatchObject({
+        status: 'uncertain', receipt: null, target: originalRepository,
+        writer: { principal: 'app', repository: originalRepository, binding: { target: originalRepository } },
+    });
+    f.run.status = 'blocked';
+    f.store.save();
+
+    const repository = 'another/repo';
+    const endpoint = `repos/${repository}/issues`;
+    const issue = { ...f.state.issue, html_url: `https://github.com/${repository}/issues/5` };
+    const runner: typeof f.execute = async (program, args, options) => {
+        if (args[1] === `${endpoint}?state=all&per_page=100`) return JSON.stringify([[issue]]);
+        if (args[1] === `${endpoint}/5`) return JSON.stringify(issue);
+        return f.execute(program, args, options);
+    };
+    const { store, maintenance, run } = f.reopen({ repository, runner });
+    expect(store.project).toMatchObject({ id: projectId, repository });
+    expect(store.getEffect(createId)).toEqual(attempted);
+    await expect(maintenance.reconcile(run.id)).rejects.toThrow('remains unverified after readback');
+    expect(store.getEffect(createId)).toEqual(attempted);
     expect(f.posts()).toBe(1);
 });
 
@@ -90,31 +138,66 @@ test('each incomplete or contradictory App observation refuses the same attempte
     }
     const operator = { ...raw, user: { login: 'JFusco', id: APP.botId } };
     expect((await read([[operator]], operator, { ...original, writer: { ...original.writer!, login: '' } })).verified).toBe(false);
+    f.store.updateEffect(createId, 'uncertain', row => { Reflect.deleteProperty(row.writer!, 'login'); });
+    const missingLogin = f.store.getEffect(createId)!;
+    expect(missingLogin.writer).not.toHaveProperty('login');
+    expect((await read([[operator]], operator, missingLogin)).verified).toBe(false);
     expect(f.store.getEffect(createId)).toMatchObject({ status: 'uncertain', receipt: null });
     expect(f.posts()).toBe(1);
 });
 
-test.each(['before snapshot', 'during list'] as const)('restart preserves a late POST receipt arriving %s', async timing => {
+test('exact read-back refuses GH-6 in place of the saved GH-5 POST receipt', async () => {
+    const f = vendorAppFixture();
+    f.control.interruptVerify = true;
+    await expect(f.create()).rejects.toThrow('Read interrupted');
+    const intent = f.store.getEffect(createId)!;
+    const receipt = { key: 'GH-5', url: f.issueUrl, cmsCreateOrigin: 'post' };
+    expect(intent.receipt).toEqual(receipt);
+    const repository = f.store.project.repository;
+    const endpoint = `repos/${repository}/issues`;
+    const other = { ...f.state.issue, number: 6, html_url: `https://github.com/${repository}/issues/6` };
+    const exactPaths: string[] = [];
+    const reader = new GitHubIssuePublisher(f.store, { id: f.run.id, marker: () => '' }, async (_, args) => {
+        const path = args[1];
+        if (path === `${endpoint}?state=all&per_page=100`) return JSON.stringify([[f.state.issue]]);
+        exactPaths.push(path);
+        if (path === `${endpoint}/5` || path === `${endpoint}/6`) return JSON.stringify(other);
+        throw new Error(`Unexpected issue path: ${path}`);
+    });
+    expect(await reader.readBack(intent)).toEqual({ verified: false, receipt });
+    expect(exactPaths).toEqual([`${endpoint}/5`]);
+});
+
+test.each([
+    { timing: 'before snapshot', key: 'GH-5', firstPassVerified: true },
+    { timing: 'before snapshot', key: 'GH-6', firstPassVerified: false },
+    { timing: 'during list', key: 'GH-5', firstPassVerified: false },
+])('restart handles a late $key POST receipt arriving $timing', async ({ timing, key, firstPassVerified }) => {
     const f = vendorAppFixture();
     f.control.losePost = true; await expect(f.create()).rejects.toThrow();
     f.run.status = 'blocked'; f.store.save();
     const { store, run, maintenance } = f.reopen();
-    const late = { key: timing === 'before snapshot' ? 'GH-6' : 'GH-5', url: f.state.issue.html_url };
+    const late = { key, url: f.issueUrl };
+    const verified = { status: 'verified', receipt: { ...late, cmsCreateOrigin: 'post' } };
     let reached!: () => void, release!: () => void;
     const ready = new Promise<void>(resolve => { reached = resolve; });
     const gate = new Promise<void>(resolve => { release = resolve; });
     const pause = async () => { reached(); await gate; };
     if (timing === 'before snapshot') f.control.beforeRecoveryToken = pause;
     else f.control.afterList = pause;
-    const recovery = expect(maintenance.reconcile(run.id)).rejects.toThrow();
+    const reconciliation = maintenance.reconcile(run.id);
+    const recovery = firstPassVerified
+        ? expect(reconciliation).resolves.toMatchObject({ status: 'queued' })
+        : expect(reconciliation).rejects.toThrow('remains unverified after readback');
     await ready;
-    store.updateEffect(createId, 'uncertain', row => { row.receipt = late; });
+    const saved = store.updateEffect(createId, 'uncertain', row => { row.receipt = late; });
     release();
     await recovery;
-    expect(store.getEffect(createId)).toMatchObject({ status: 'uncertain', receipt: late });
+    expect(saved?.receipt).toEqual(late);
+    expect(store.getEffect(createId)).toMatchObject(firstPassVerified ? verified : { status: 'uncertain', receipt: late });
     if (timing === 'during list') {
         await maintenance.reconcile(run.id);
-        expect(store.getEffect(createId)).toMatchObject({ status: 'verified', receipt: { ...late, cmsCreateOrigin: 'post' } });
+        expect(store.getEffect(createId)).toMatchObject(verified);
     }
     expect(f.posts()).toBe(1);
 });
