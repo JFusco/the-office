@@ -46,6 +46,47 @@ test('the disposition leaves independently attributed Effects intact', async () 
     expect(f.execute).not.toHaveBeenCalled();
 });
 
+test.each([
+    ['missing', undefined],
+    ['empty', ''],
+    ['whitespace only', '  '],
+    ['numeric', 42],
+    ['object-valued', { id: 'independent-attempt' }],
+] as const)('an uncertain Effect with a %s attempt identity cannot be excluded by work key alone', async (_shape, attemptId) => {
+    const f = fixture(), retained = effect(f, 'uncertain', 'independent-attempt');
+    f.store.putEffect(retained);
+    recordAdmission(f.store.db, 'effect', retained.id, retained.createdAt);
+    f.store.db.prepare('UPDATE effects SET body=? WHERE id=?').run(JSON.stringify({ ...retained, attemptId }), retained.id);
+    f.reopen();
+    await expect(f.post()).rejects.toThrow('retained Effect attempt identity is unreadable');
+    expect(f.requests()).toEqual([]);
+    expect(f.checkpoint().disposition).toBeUndefined();
+    expect(f.action().status).toBe('open');
+});
+
+test.each(['missing', 'independently identified'])('an uncertain Effect added after claim is %s', async shape => {
+    const f = fixture();
+    expect((await f.post())?.status).toBe(202);
+    const request = f.requests()[0], retained = effect(f, 'uncertain', 'independent-attempt');
+    f.store.listeners.add(event => {
+        if (event.kind !== 'work-claimed' || event.ticket !== request.id) return;
+        f.store.putEffect(retained);
+        recordAdmission(f.store.db, 'effect', retained.id, retained.createdAt);
+        if (shape === 'missing')
+            f.store.db.prepare("UPDATE effects SET body=json_remove(body,'$.attemptId') WHERE id=?").run(retained.id);
+    });
+    await f.pump();
+    if (shape === 'missing') {
+        expect(f.requests()[0]).toMatchObject({ status: 'blocked', detail: expect.stringContaining('retained Effect attempt identity is unreadable') });
+        expect(f.checkpoint().disposition).toBeUndefined();
+        expect(f.action().status).toBe('open');
+    } else {
+        expect(f.store.getEffect(retained.id)).toEqual(retained);
+        expect(f.action().status).toBe('resolved');
+    }
+    expect(f.execute).not.toHaveBeenCalled();
+});
+
 test.each([true, false])('the independent run requires two readable request dates (%s)', async valid => {
     const f = fixture();
     const later = '2026-12-03T19:00:00.000Z';

@@ -49,6 +49,8 @@ export function verifyCheckpointInventory(store: Store, checkpoint: DailyCheckpo
     const effects = ledger(store, 'effects', (row, effect: EffectIntent) => {
         if (!effect.work || workKey(effect.work) !== row.work_key || effect.id !== row.id || effect.status !== row.status)
             throw Error('An Effect cannot be attributed to its recorded work');
+        if (typeof effect.attemptId !== 'string' || !effect.attemptId || effect.attemptId.trim() !== effect.attemptId)
+            throw Error('A retained Effect attempt identity is unreadable');
         if (work(effect.work) || related(effect.id) || related(effect.attemptId) || related(effect.target))
             throw Error('Related Effect history prevents checkpoint disposition');
         return effect;

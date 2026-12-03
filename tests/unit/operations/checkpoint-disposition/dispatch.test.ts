@@ -1,11 +1,11 @@
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import { HOLDS } from '../../../../server/office/config';
-import { dispositionAction } from '../../../../server/operations/checkpoint-disposition/receipt';
+import { checkpointDigest, dispositionAction } from '../../../../server/operations/checkpoint-disposition/receipt';
 import { enqueueRequest } from '../../../../server/scheduling/requests';
 import type { HarnessRequest } from '../../../../src/contracts/work';
 import { workKey } from '../../../../src/contracts/work';
-import { dispositionFixture } from './fixture';
+import { dispositionFixture, episode } from './fixture';
 
 const cleanups: (() => void)[] = [];
 function fixture() {
@@ -39,6 +39,52 @@ test('an unqualified finish and another checkpoint dispatch do not match the ori
     f.store.emit('work-claimed', 'checkpoint claimed by the scheduler.', undefined, 'another-checkpoint');
     expect((await f.post())?.status).toBe(202);
     await f.pump();
+    expect(f.action().status).toBe('resolved');
+});
+
+test('an unreadable timing value cannot establish that the original was never claimed', async () => {
+    const f = fixture();
+    Object.assign(f.checkpoint(), { timing: { stage: 'checkpoint', claimedAt: episode.endedAt } });
+    f.reopen();
+    await expect(f.post(undefined, { ...f.body, checkpointSha256: checkpointDigest(f.checkpoint()) }))
+        .rejects.toThrow('retained timing is unreadable');
+    expect(f.requests()).toEqual([]);
+    expect(f.checkpoint().disposition).toBeUndefined();
+    expect(f.action().status).toBe('open');
+});
+
+test.each([
+    ['an unwrapped timing record', { stage: dispositionAction, claimedAt: episode.endedAt }],
+    ['an empty string', ''],
+    ['null', null],
+] as const)('the saved request with %s refuses repeat and claim through restart', async (_description, timing) => {
+    const f = fixture();
+    expect((await f.post())?.status).toBe(202);
+    const request = f.requests()[0], selection = f.items();
+    expect(selection.find(item => item.work.id === request.id)?.eligibility.state).toBe('runnable');
+    Object.assign(request, { timing });
+    await expect(f.post()).rejects.toThrow('retained timing is unreadable');
+    await f.pump(selection);
+    f.reopen();
+    expect(f.requests()[0].timing).toEqual(timing);
+    await expect(f.post()).rejects.toThrow('retained timing is unreadable');
+    expect(f.items().find(item => item.work.id === request.id)?.eligibility.state).toBe('blocked');
+    await f.pump();
+    expect(f.store.db.prepare('SELECT 1 FROM work_claims UNION ALL SELECT 1 FROM queue_timings').all()).toEqual([]);
+    expect(f.store.retainedEventIds('work-claimed', request.id, claimMessage)).toEqual([]);
+    expect(f.checkpoint().disposition).toBeUndefined();
+    expect(f.action().status).toBe('open');
+});
+
+test.each(['absent', 'empty array'])('the first claim accepts %s timing on the saved request', async shape => {
+    const f = fixture();
+    expect((await f.post())?.status).toBe(202);
+    if (shape === 'empty array') f.requests()[0].timing = [];
+    f.reopen();
+    expect((await f.post())?.status).toBe(202);
+    await f.pump();
+    expect(f.requests()[0].timing).toHaveLength(1);
+    expect(f.store.retainedEventIds('work-claimed', f.requests()[0].id, claimMessage)).toHaveLength(1);
     expect(f.action().status).toBe('resolved');
 });
 
@@ -114,6 +160,31 @@ test.each(['extra claim event', 'extra embedded timing', 'different embedded tim
         expect(f.action().status).toBe('open');
     },
 );
+
+test.each(['array-like timing', 'incomplete matching copies'])('application refuses %s for the current claim', async shape => {
+    const f = fixture();
+    expect((await f.post())?.status).toBe(202);
+    const request = f.requests()[0];
+    f.store.listeners.add(event => {
+        if (event.kind !== 'work-claimed' || event.ticket !== request.id) return;
+        const measured = request.timing![0];
+        if (shape === 'array-like timing') Object.assign(request, { timing: { 0: measured, length: 1 } });
+        else {
+            const partial = { stage: measured.stage, claimedAt: measured.claimedAt };
+            Object.assign(request, { timing: [partial] });
+            f.store.db.prepare('UPDATE queue_timings SET body=? WHERE work_key=?')
+                .run(JSON.stringify(partial), claimKey(f, request.id));
+        }
+    });
+    await f.pump();
+    expect(f.store.retainedEventIds('work-claimed', request.id, claimMessage)).toHaveLength(1);
+    expect(f.requests()[0]).toMatchObject({
+        status: 'blocked',
+        detail: expect.stringContaining(shape === 'array-like timing' ? 'retained timing is unreadable' : 'claim, timing and event do not agree'),
+    });
+    expect(f.checkpoint().disposition).toBeUndefined();
+    expect(f.action().status).toBe('open');
+});
 
 test('selection cannot create dispatch evidence for a now interrupted saved request', async () => {
     const f = fixture();
