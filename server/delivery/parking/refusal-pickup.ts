@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { pickupSelectionOf } from '../../workers/quota/assignment';
 import type { QuotaWait } from '../../workers/quota/routing';
 import { currentAssignment } from '../../workers/assignment-context';
 import type { TicketJob } from '../../../src/shared';
@@ -94,10 +95,12 @@ export async function prepareRefusalPickup(delivery: GitHubDelivery, job: Ticket
     };
     // Quota selection happens before the runtime starts a worker. A worker or an ambiguous failure spends the grant.
     const retainQuotaMove = (wait: QuotaWait, beforeWorkers: ReadonlySet<string>) => {
-        if (wait.dispatched !== false || !claim || pickup !== job.refusalPickup || pickup.claim !== claim || !pickup.dispatched ||
+        const selection = pickupSelectionOf(wait);
+        if (!selection || selection.project !== store.project.id || selection.job !== job.id ||
+            selection.step !== pickup.step || selection.claim !== claim || !claim || pickup !== job.refusalPickup || pickup.claim !== claim || !pickup.dispatched ||
             !store.state.workLog || store.state.workLog.some(work => work.claimId === claim || !beforeWorkers.has(work.id) && work.requestId === job.id) ||
             effectId() !== originalMove || store.getEffect(originalMove)?.status !== 'verified')
-            return new Error('The pickup launch requires reconciliation against its original worker and board move');
+            return;
         pickup.quotaMove = { effect: originalMove, claim };
         delete pickup.dispatched;
         delete pickup.claim;

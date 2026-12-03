@@ -1257,7 +1257,8 @@ A published Backlog pickup retains its checkout while prerequisites or ownership
 prevent resumption. A hold on the issue or its linked pull request also keeps the
 park in place. If quota selection stops before a worker starts, the next eligible
 claim checks the original verified In progress move, owner and checkout before
-launching one worker. A later ordinary park has its own pickup.
+launching one worker. A quota wait from a recorded worker keeps its retry deadline
+and its spent pickup grant. A later ordinary park has its own pickup.
 Reobserving the original result preserves
 the current disposition and reads each attempted write under its saved writer.
 
