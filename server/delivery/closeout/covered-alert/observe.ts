@@ -103,7 +103,7 @@ async function observeOriginal(
     const assess = (evidence: NonNullable<typeof original>) =>
         assessOriginal(store, job, record, evidence, context.assessors ?? LOCAL_BINDINGS.delivery?.alertAssessors ?? []);
     if (original && record.covered && owner.status === 'completed') assess(original);
-    const subjects = await coveredSubjects(delivery, job, record, owner, lead ? execute : undefined);
+    const subjects = await coveredSubjects(delivery, job, record, owner, lead || owner.status === 'completed' ? execute : undefined);
     authority();
     const binding: CoveredAlert = {
         project: store.project.id,

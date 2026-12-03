@@ -7,6 +7,7 @@ import { readBackRequests } from '../../../../../server/delivery/repairs/bot-red
 import { redoBase, type RedoPayload } from '../../../../../server/delivery/repairs/bot-redo/ledger';
 import { checkboxArgs } from '../../../../../server/delivery/repairs/bot-redo/pin-courier-rebase';
 import { observeCoveredAlert } from '../../../../../server/delivery/closeout/covered-alert/observe';
+import { historyLimits } from '../../../../../server/delivery/closeout/covered-alert/history-budget';
 import { stoppedAt } from '../../../../../server/delivery/stopped-card/eligible';
 import { trackDependabotAlerts } from '../../../../../server/delivery/intake/dependabot/track-alerts';
 import { Coordinator } from '../../../../../server/scheduling/coordination';
@@ -306,6 +307,48 @@ test.each(['retained output', 'assessment'])('a nonregular %s holds its original
     expect(f.record.status).toBe('tracked');
     expect(f.record.detail).toMatch(kind === 'assessment' ? /private reconciliation assessment/ : /Original evidence/);
     expect(f.writes).toEqual([]);
+});
+
+test('a stopped writer subject read stops at the deadline and the poll continues', async () => {
+    const f = providerFixture();
+    await expect(f.poll()).rejects.toThrow(/assessment/);
+    expect(f.record.covered?.owner).toBe(f.owner.id);
+    const binding = structuredClone(f.record.covered);
+    f.assess();
+    const other = { ...f.record, id: 'dependabot-alert-76', alert: 76, issue: 199, covered: undefined };
+    f.store.state.coordination!.alertIssues!.push(other);
+    const nextAlert = 'repos/' + f.store.project.repository + '/dependabot/alerts/' + other.alert;
+    const afterDeadline: string[] = [];
+    let elapsed = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => elapsed);
+    const execute: typeof f.delivery.execute = async (program, args, options) => {
+        if (elapsed === historyLimits.ms) afterDeadline.push(program + ' ' + args[0] + ' ' + args[1]);
+        if (program === 'gh' && args[1] === nextAlert) return '{"state":"open"}';
+        const raw = await f.execute(program, args, options);
+        if (program !== 'gh' || args[1] !== 'graphql' || !options?.input) return raw;
+        const { query, variables } = JSON.parse(options.input);
+        if (!query.includes('items(first') || variables.after) return raw;
+        const page = JSON.parse(raw);
+        page.data.node.items.pageInfo = { hasNextPage: true, endCursor: 'next-board-page' };
+        elapsed = historyLimits.ms;
+        return JSON.stringify(page);
+    };
+    f.delivery.execute = execute;
+    try {
+        await trackDependabotAlerts(f.store, execute, f.delivery.jobs, { enabled: true, status: 'Ready' },
+            undefined, undefined, undefined, f.context);
+    } finally { clock.mockRestore(); }
+
+    expect(afterDeadline).toEqual(['gh api ' + nextAlert]);
+    expect(f.writes).toEqual([]);
+    const { store, delivery } = f.reopen();
+    const saved = store.state.coordination!.alertIssues!.find(row => row.id === f.record.id)!;
+    expect(saved.status).toBe('tracked');
+    expect(saved.covered).toEqual(binding);
+    expect(saved.detail).toContain('Covered history unavailable. The observation deadline expired.');
+    expect(delivery.jobs.find(job => job.id === f.job.id)?.status).toBe('blocked');
+    for (const suffix of ['close-comment', 'close'])
+        expect(store.getEffect('harness:' + saved.id + ':' + suffix)).toBeUndefined();
 });
 
 test('the assignment poll admits only the unrelated Ready issue after covered retirement', async () => {
