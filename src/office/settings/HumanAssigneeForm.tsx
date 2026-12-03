@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { officeUrl } from '../../shared';
-import { Button, Select, fieldLabel, selectField } from '../../ui';
+import { Button, Select, fieldLabel, inputField } from '../../ui';
 import { SaveFeedback } from '../SaveFeedback';
 import { useProjectSetting, type ProjectFormProps } from './useProjectSetting';
 
@@ -26,7 +26,7 @@ export function HumanAssigneeForm({ snapshot, refresh }: ProjectFormProps) {
       setValue(selected);
       return true;
     }); }}>
-    <label className={fieldLabel}>Default human assignee<Select className={selectField} value={value} onChange={e => setValue(e.target.value)} disabled={disabled || !users.length}>
+    <label className={fieldLabel}>Default human assignee<Select className={inputField} value={value} onChange={e => setValue(e.target.value)} disabled={disabled || !users.length}>
       {!users.includes(value) && <option value={value} disabled>{value ? value + ' (unavailable)' : 'Select a user'}</option>}
       {users.map(login => <option key={login} value={login}>{login}</option>)}
     </Select></label>
