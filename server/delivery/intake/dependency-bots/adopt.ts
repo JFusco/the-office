@@ -24,7 +24,7 @@ export interface DependencyBot {
     refusalMemo?: RefusalMemo;
 }
 type Guard = () => void;
-type PendingLink = (record: DependabotAdoption) => PendingTrackerLink;
+type PendingLink = (record: DependabotAdoption) => Promise<PendingTrackerLink>;
 
 /**
  * A bot PR the project adopts automatically (./effective-auto-adopt.ts), or whose card a person moved to the pickup
@@ -123,7 +123,7 @@ async function reverify(store: Store, execute: Execute, records: DependabotAdopt
         const live = jobs.some(job => job.key === `GH-${record.issue}` && job.pr === record.pr && !['completed', 'cancelled'].includes(job.status));
         if (!p) continue;
         try {
-            const pending = !live && bot.id === 'pin-courier' && !closesIssue(p.body || '', record.issue) ? pendingLink?.(record) : undefined;
+            const pending = !live && bot.id === 'pin-courier' && !closesIssue(p.body || '', record.issue) ? await pendingLink?.(record) : undefined;
             if (!live && !pending) continue;
             const refused = await bot.refusal(store, execute, p);
             if (refused) {

@@ -21,3 +21,8 @@ The native link on #476 was verified on December 3. GitHub Projects moved the
 original issue card from In review to In progress while processing the update.
 Discovery can follow that exact provider event through the verified link receipt
 and admit the original PR while preserving the issue card's current lane.
+
+Pin Courier rewrote the PR again while its tracker still occupied that automated
+lane. The recorded board event continues to explain the lane across later body
+edits. Each rewrite still needs fresh bot and PR evidence and a verified native
+link before pickup. The earlier link receipts stay intact.

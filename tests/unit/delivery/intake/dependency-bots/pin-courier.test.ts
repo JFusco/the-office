@@ -5,6 +5,7 @@ import { pinCourier } from '../../../../../server/delivery/intake/dependency-bot
 import { adoptDependabot } from '../../../../../server/delivery/intake/dependabot/adopt';
 import { dependabotReviewGuidance } from '../../../../../server/delivery/intake/dependabot/review-guidance';
 import { trackingMarker } from '../../../../../server/delivery/intake/dependabot/tracking-issue';
+import { GitHubDelivery } from '../../../../../server/delivery/pipeline/github-delivery';
 import { pendingTrackerLink } from '../../../../../server/delivery/intake/dependency-bots/pending-tracker-link';
 import type { AssignedIssue } from '../../../../../src/shared';
 import { sharedPullInventory } from '../../../../../server/delivery/intake/shared-pr-inventory';
@@ -245,4 +246,48 @@ test.each(['eligible', 'moved-card', 'already-delivered', 'human-edit', 'uncerta
         await f.delivery.discover([issue], inventory);
         expect(f.delivery.jobs).toHaveLength(1);
         expect(f.delivery.jobs[0]).toMatchObject({ key: 'GH-5', pr: 314, admission: { kind: 'linked-pr' } });
+    });
+
+test.each(['bot', 'human-editor', 'human-move', 'uncertain'] as const)(
+    'a second rewrite before first pickup follows the verified tracker lane for %s', async scenario => {
+        const { f, pr, execute, adopt } = fixture();
+        await adopt();
+        const state = f.store.state.coordination!, adoption = state.adoptions![0];
+        const issue = { key: 'GH-5', url: f.issueUrl, pickupStatus: 'In review', assignees: ['JFusco'] } as AssignedIssue;
+        const context = { store: f.store, state, pickup: state.pickup!, dependencyStores: () => new Map([[f.store.project.id, f.store]]) };
+        let movedAt = '';
+        const actor = { __typename: 'Bot', login: 'github-project-automation', databaseId: 113052574 };
+        const provider = async (program: string, args: string[], options?: any) => {
+            if (args[1] === 'graphql' && JSON.parse(options.input).query.includes('RelinkedTrackerLane'))
+                return JSON.stringify({ data: { repository: { issue: { url: f.issueUrl, timelineItems: { nodes: [{
+                    createdAt: movedAt, previousStatus: 'In review', status: 'In progress', actor,
+                    project: { number: 6, owner: { login: 'JFusco' } },
+                }] } } } } });
+            return execute(program, args, options);
+        };
+        const delivery = new GitHubDelivery(f.store, f.engine, provider);
+        const restore = () => adoptDependencyBot(f.store, provider, delivery.jobs, state.pickup!, pinCourier, undefined, undefined,
+            current => pendingTrackerLink(context, delivery, [issue], current));
+        pr.body = 'First refresh';
+        await restore();
+        expect(pr.body).toBe('Closes #5\n\nFirst refresh');
+        const prior = (f.store.db.prepare('SELECT body FROM effects WHERE id LIKE ?').all(`harness:${adoption.id}:pr-body:314:%:body-%`) as { body: string }[]).map(r => JSON.parse(r.body));
+        expect(prior).toHaveLength(1);
+        movedAt = prior[0].verifiedAt;
+        issue.pickupStatus = 'In progress';
+        f.state.cards.find(card => card.kind === 'Issue')!.status = 'progress';
+        pr.body = 'Second refresh'; pr.head.sha = 'e'.repeat(40);
+        if (scenario === 'human-editor') pr.editor = { __typename: 'User', login: 'JFusco' };
+        if (scenario === 'human-move') actor.__typename = 'User';
+        if (scenario === 'uncertain') f.store.putEffect({ ...prior[0], status: 'uncertain' });
+        await restore();
+        expect(f.delivery.jobs).toHaveLength(0);
+        expect(pr.body).toBe(scenario === 'bot' ? 'Closes #5\n\nSecond refresh' : 'Second refresh');
+        expect(f.state.calls.filter(c => c.includes('PATCH'))).toHaveLength(scenario === 'bot' ? 3 : 2);
+        if (scenario !== 'bot') return;
+        expect(f.store.getEffect(prior[0].id)).toEqual(prior[0]);
+        await delivery.discover([issue]);
+        expect(delivery.jobs).toHaveLength(1);
+        expect(delivery.jobs[0]).toMatchObject({ key: 'GH-5', pr: 314, existingPR: true, automaticStatus: 'In progress', admission: { kind: 'linked-pr' } });
+        expect(f.state.cards.find(card => card.kind === 'Issue')!.status).toBe('progress');
     });
