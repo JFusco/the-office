@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import { dispositionFixture, episode } from './fixture';
+import { currentOutbox } from '../../../../server/conversations/current-outbox';
 import { stoppedCoverage } from '../../../../server/incidents/stopped-coverage';
 import { stoppedRecord } from '../../../../server/incidents/sources/stopped-record';
 import { applyCheckpointDisposition } from '../../../../server/operations/checkpoint-disposition/operation';
@@ -57,6 +58,26 @@ test('the real operations scheduler commits one receipt and resolves the same al
     expect([...stoppedCoverage({ projectId: f.project.id, state: f.store.state, progression }, [], [], new Set())]).toEqual([]);
     for (const { work, stage } of progression.filter(item => [f.checkpoint().id, f.requests()[0].id].includes(item.work.id)))
         expect(stoppedRecord(f.store.state, work, stage)?.standing).toBe('ignored');
+    expect(f.execute).not.toHaveBeenCalled();
+});
+
+test('a different case cannot replace an already queued disposition across restart', async () => {
+    const f = fixture(), alert = structuredClone(f.action());
+    const accepted = await f.post();
+    expect(accepted?.status).toBe(202);
+    const request = structuredClone(f.requests()[0]);
+    expect(await accepted!.json()).toMatchObject({ id: request.id });
+    await expect(f.post(undefined, { ...f.body, caseId: 'a-different-case' }))
+        .rejects.toThrow('A conflicting disposition intent already exists');
+
+    f.reopen();
+    expect(f.requests()).toEqual([request]);
+    expect(f.requests()[0]).toMatchObject({ status: 'queued', checkpointDisposition: { intent: { caseId: f.body.caseId } } });
+    expect(f.store.db.prepare("SELECT ref FROM admissions WHERE kind='request'").all()).toEqual([{ ref: request.id }]);
+    expect(f.store.db.prepare("SELECT 1 FROM events WHERE json_extract(body,'$.kind')='checkpoint-disposition-queued'").all())
+        .toHaveLength(1);
+    expect(f.action()).toEqual(alert);
+    expect(f.checkpoint().disposition).toBeUndefined();
     expect(f.execute).not.toHaveBeenCalled();
 });
 
@@ -139,6 +160,64 @@ test.each(['foreign open alert', 'approved resolved successor'] as const)(
         expect(f.checkpoint().disposition).toEqual(receipt);
         expect(f.store.retainedEventIds('checkpoint-disposed-before-admission', f.checkpoint().id,
             'Morgan’s original checkpoint stopped before maintenance admission. Its PM alert was resolved.')).toHaveLength(1);
+    },
+);
+
+test.each(['duplicate with edit', 'missing with edit', 'duplicate without edit'] as const)(
+    'a committed foreign alert retains mismatch evidence through %s',
+    async variant => {
+        const f = fixture(), originalAlert = structuredClone(f.action());
+        expect((await f.post())?.status).toBe(202);
+        await f.pump();
+        const receipt = structuredClone(f.checkpoint().disposition);
+        const foreign = { ...f.project, repository: 'fixture/other-repository' };
+        f.advance();
+        f.reopen(foreign);
+        expect(f.action()).toEqual(originalAlert);
+        f.requests()[0].status = 'interrupted';
+        const originalRequest = structuredClone(f.requests()[0]);
+        if (variant === 'missing with edit') f.requests().splice(0, 1);
+        else {
+            const unrelated = { ...originalRequest, action: 'check-it' as const, detail: 'Unrelated request with the same ID.' };
+            delete unrelated.checkpointDisposition;
+            f.requests().push(unrelated);
+        }
+        const edited = variant !== 'duplicate without edit';
+        if (edited) f.action().maintenanceReadback = 'original-vendor';
+        const unboundRequests = structuredClone(f.requests());
+        const savedAlert = structuredClone(f.action());
+        f.store.emit('fixture-refresh', 'Refresh while the receipt request is unavailable.');
+        expect(f.requests()).toEqual(unboundRequests);
+        expect(f.action()).toEqual(savedAlert);
+        const projected = currentOutbox(f.store).find(action => action.id === f.action().id);
+        expect(projected?.status).toBe('open');
+        expect(projected?.maintenanceReadback).toBeUndefined();
+        expect(checkpointDispositionReceipt(f.store.state, f.checkpoint())).toBeUndefined();
+        await expect(f.post()).rejects.toThrow('recorded disposition does not match');
+        f.reopen(foreign);
+        expect(f.requests()).toEqual(unboundRequests);
+        expect(f.action()).toEqual(savedAlert);
+
+        f.requests().splice(0, f.requests().length, originalRequest);
+        f.advance();
+        f.reopen();
+        if (edited) {
+            expect(f.action()).toEqual(originalAlert);
+            expect(f.requests()[0].checkpointDispositionAlertMismatch).toBe(true);
+            await expect(f.post()).rejects.toThrow('recorded disposition does not match');
+            f.store.emit('fixture-refresh', 'Refresh after the original request is identifiable.');
+            expect(f.action().status).toBe('open');
+            expect(checkpointDispositionReceipt(f.store.state, f.checkpoint())).toBeUndefined();
+        } else {
+            const returned = await f.post();
+            expect(returned?.status).toBe(200);
+            expect((await returned!.json()).receipt).toEqual(receipt);
+            expect(f.action()).toEqual({ ...originalAlert, status: 'resolved', updatedAt: receipt!.at });
+        }
+        expect(f.checkpoint().disposition).toEqual(receipt);
+        expect(f.store.retainedEventIds('checkpoint-disposed-before-admission', f.checkpoint().id,
+            'Morgan’s original checkpoint stopped before maintenance admission. Its PM alert was resolved.')).toHaveLength(1);
+        expect(f.execute).not.toHaveBeenCalled();
     },
 );
 

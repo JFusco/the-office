@@ -3869,7 +3869,8 @@ reopens with its original open-row fingerprint. Returning to the approved
 repository restores the receipt’s resolution timestamp if that alert still
 matches. Before replacing a saved alert, a guarded refresh records any
 mismatch on the bound request. A later projection that normalizes the alert
-does not restore receipt standing.
+does not restore receipt standing. If the request cannot be uniquely bound,
+refresh retains the mismatched saved alert until the request can be verified.
 
 Morgan retains the historical UI Design Brain checkpoint and its PM alert. The
 release and queue owners verify the original after a separately authorized

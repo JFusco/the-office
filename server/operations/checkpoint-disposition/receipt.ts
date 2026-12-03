@@ -64,18 +64,31 @@ export function reopenForeignCheckpointAlert(state: OfficeSnapshot, checkpoint: 
 
 /** Returns the unique structurally bound receipt and whether its saved alert still matches. */
 export function checkpointReceiptAlertEvidence(state: OfficeSnapshot, checkpoint: DailyCheckpoint, expected?: HarnessRequest) {
+    const evidence = inspectCheckpointReceipt(state, checkpoint, expected);
+    if (evidence?.request) return { ...evidence, request: evidence.request };
+}
+
+/** Gives refresh the saved alert to retain until the receipt's request can be identified. */
+export function checkpointAlertRefreshEvidence(state: OfficeSnapshot, checkpoint: DailyCheckpoint) {
+    const evidence = inspectCheckpointReceipt(state, checkpoint);
+    if (!evidence) return;
+    return { requestId: evidence.receipt.requestId, request: evidence.request, alert: evidence.alert, matches: !!evidence.open };
+}
+
+function inspectCheckpointReceipt(state: OfficeSnapshot, checkpoint: DailyCheckpoint, expected?: HarnessRequest) {
     const result = receiptSchema.safeParse(checkpoint.disposition);
     if (!result.success || state.coordination?.checkpoints.filter(row => row.id === checkpoint.id).length !== 1) return;
     const { kind: _kind, requestId, intentSha256, at, ...binding } = result.data;
     const { intent } = binding;
-    if (intent.checkpointId !== checkpoint.id || intent.checkpointSha256 !== checkpointDigest(checkpoint) ||
+    if (state.project?.provider !== 'github' || intent.project !== state.project.id || intent.checkpointId !== checkpoint.id ||
+        intent.actionId !== checkpointActionId(checkpoint.id) || intent.checkpointSha256 !== checkpointDigest(checkpoint) ||
         intentSha256 !== canonicalDigest(intent)) return;
     const stored = storedDispositionBinding(state, requestId, expected);
-    if (!stored || canonicalDigest(stored.binding) !== canonicalDigest(binding)) return;
+    const request = stored && canonicalDigest(stored.binding) === canonicalDigest(binding) ? stored.request : undefined;
     const alert = savedCheckpointAlert(state, intent.actionId);
     const open = alert?.status === 'open' ? alert : alert?.status === 'resolved' && alert.updatedAt === at
         ? { ...alert, status: 'open' as const, updatedAt: binding.alertUpdatedAt } : undefined;
-    return { receipt: result.data, request: stored.request, alert,
+    return { receipt: result.data, request, alert,
         open: open && canonicalDigest(open) === binding.alertSha256 ? open : undefined };
 }
 
