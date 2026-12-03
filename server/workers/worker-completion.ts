@@ -70,7 +70,7 @@ export function executionProof(store:Store,work:WorkTime,cwd:string){
  try{return {kind:'legacy-native' as const,native:claudeExecution(store,work,cwd,resolve(homedir(),'.claude','projects',cwd.replace(/[^a-zA-Z0-9-]/g,'-'),`${work.sessionId}.jsonl`))};}catch{return undefined;}
 }
 /** Retained offline tool inventory for a terminated failed reader; it never asserts no effects. */
-export function offlineNativeEvidence(store:Pick<Store,'dataRoot'>,work:WorkTime,cwd:string,roots={claude:resolve(homedir(),'.claude','projects'),codex:resolve(homedir(),'.codex','sessions')},includeOutputs=false){
+export function offlineNativeEvidence(store:Pick<Store,'dataRoot'>,work:WorkTime,cwd:string,roots={claude:resolve(homedir(),'.claude','projects'),codex:resolve(homedir(),'.codex','sessions')},includeOutputs=false,allowEmptyForInvestigation=false){
  if(!work.sessionId||!work.endedAt||!Number.isFinite(Date.parse(work.startedAt)))throw new Error('Original offline native identity missing');
  let root:string,path:string;
  if(work.provider==='claude'){root=roots.claude;path=resolve(root,cwd.replace(/[^a-zA-Z0-9-]/g,'-'),`${work.sessionId}.jsonl`);}
@@ -89,6 +89,6 @@ export function offlineNativeEvidence(store:Pick<Store,'dataRoot'>,work:WorkTime
   if(r.sessionId&&r.sessionId!==work.sessionId||r.cwd&&r.cwd!==cwd)throw new Error('Original offline native session mismatch');
   for(const p of r.message?.content||[]){if(p.type==='tool_use')add({id:p.id,name:p.name,input:p.input});if(p.type==='tool_result')output(p.tool_use_id,p);}
  }
- if(!calls.size||calls.size>512||calls.size!==outputs.size||[...calls.keys()].some(id=>!outputs.has(id))||[...outputs.keys()].some(id=>!calls.has(id)))throw new Error('Complete paired offline native execution is required; unknown/incomplete transport remains stopped');
+ if(!calls.size&&!allowEmptyForInvestigation||calls.size>512||calls.size!==outputs.size||[...calls.keys()].some(id=>!outputs.has(id))||[...outputs.keys()].some(id=>!calls.has(id)))throw new Error('Complete paired offline native execution is required; unknown/incomplete transport remains stopped');
  return {root,file,recordCount:records.length,calls:[...calls.values()],...(includeOutputs?{outputs}:{})};
 }

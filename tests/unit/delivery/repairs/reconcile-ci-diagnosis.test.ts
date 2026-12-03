@@ -1,11 +1,14 @@
+import { observeBinaryWrite, type WriteObservation } from '../../../../server/workers/binary-write-observation';
+import { logDestination } from '../../../../server/delivery/repairs/workflow-log/destination';
 import { currentAssignment } from '../../../../server/workers/assignment-context';
 import { claimedDelivery } from '../../../fixtures/delivery-claim';
 import { test, expect, vi } from 'vitest';
-import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, openSync, closeSync, writeSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { ciFixture, newHead } from '../../../fixtures/ci-repair';
 import { workerProfile } from '../../../../server/workers/worker-profiles';
 import * as processes from '../../../../server/workers/process';
+import * as completion from '../../../../server/workers/worker-completion';
 import { digest, rootArtifact } from '../../../../server/store/readback-evidence';
 import { reconcileCIDiagnosis } from '../../../../server/delivery/repairs/reconcile-ci-diagnosis';
 
@@ -94,4 +97,74 @@ test('cache drift during a full audit never saves affirmative proof or settles t
     const read = () => [{ ...cache, sha256: ++reads === 1 ? 'a'.repeat(64) : 'b'.repeat(64) }];
     await expect(claimedDelivery(f.store, f.job, () => reconcileCIDiagnosis(f.delivery, f.job, f.roots, read))).rejects.toThrow('log-cache evidence changed during audit');
     expect(f.job.ciRecoveryNoWriteProof).toBeUndefined(); expect(f.job.ciRecoveryAttemptAt).toBe('2026-11-09T08:00:00Z'); expect(f.calls).toHaveLength(0);
+});
+
+test.each(['opaque worker shell','prospective refusal','missing archive','changed archive','zero calls','unpaired output'])('reconciles %s under the original assignment and full native audit', async mode => {
+    const f = setup(), owner = {project:f.store.project.id,repository:f.store.project.repository,job:f.job.id,merge:newHead,
+        run:123,attempt:1,invocation:crypto.randomUUID()};
+    const paths = logDestination(f.root,owner,true);
+    const archive = Buffer.from('synthetic retained archive'), fd = openSync(paths.archive,'wx',0o600);
+    let writer: WriteObservation | undefined;
+    const observed = observeBinaryWrite(fd,paths.archive,1024,{invocation:owner.invocation,checkDestination:paths.check,completed:r=>{writer=r;}});
+    writeSync(fd,archive); observed.wrote(archive); observed.compare(); closeSync(fd); observed.finish(456,true,true,false);
+    const positive = mode !== 'prospective refusal';
+    const missing = mode === 'missing archive' || mode === 'changed archive';
+    const receipt = {version:1, owner, profile:'github.com-raw-attempt-logs-v1',destination:'attempt-logs.zip',
+        implicitGhCache:'unobserved',soleWriter:'undetermined',before:'absent',...(positive ? {writer,executable:{name:'gh',sha256:'e'.repeat(64),version:'2.100.0'}} : {}),
+        disposition:positive ? 'office-write' as const : 'unknown' as const,reason:positive ? 'observed' : 'configuration-unavailable'};
+    writeFileSync(paths.receipt,JSON.stringify(receipt),{mode:0o600}); if(!positive) rmSync(paths.archive);
+    f.job.ciDiagnosticInput={version:1,state:'complete',owner,receiptSha256:digest(receipt),disposition:receipt.disposition};
+    f.job.ciDiagnosticAssignment={version:1,at:f.job.ciRecoveryAttemptAt!,inputSha256:digest(f.job.ciDiagnosticInput),claim:f.original.claimId,
+        disposition:positive?'excerpts':'gap',reason:positive?'failure-excerpts':'configuration-unavailable'};
+    const empty = mode === 'zero calls', contradictory = mode === 'unpaired output';
+    if (empty || contradictory) {
+        const rows = readFileSync(f.nativePath,'utf8').split('\n');
+        writeFileSync(f.nativePath, [rows[0], ...(contradictory ? [rows[2]] : []),
+            JSON.stringify({type:'event_msg',payload:{type:'task_complete',last_agent_message:'needs-human'}})].join('\n'));
+        f.audit.calls = []; f.audit.nativeSha256 = rootArtifact(f.roots.codex,f.nativePath).sha256;
+    } else if(positive) {
+        // A matching digest on a separate shell ZIP is still no evidence of which process wrote that ZIP.
+        writeFileSync(resolve(f.root,'run-log-123-555.zip'),archive);
+        const rows = readFileSync(f.nativePath,'utf8').split('\n').map(line=>JSON.parse(line));
+        const cmd = JSON.stringify({cmd:'node inspect-project.mjs'}); rows[1].payload.arguments=cmd;
+        writeFileSync(f.nativePath,rows.map(r=>JSON.stringify(r)).join('\n'));
+        f.audit.calls[0].inputSha256=digest(cmd); f.audit.nativeSha256=rootArtifact(f.roots.codex,f.nativePath).sha256;
+    }
+    if (mode === 'missing archive') rmSync(paths.archive);
+    if (mode === 'changed archive') writeFileSync(paths.archive, Buffer.alloc(archive.length));
+    const cacheReader = () => { throw Error('Prospective diagnosis must not read implicit caches'); };
+    // The independent model labels this actual shell call read-only. Its evidence never binds
+    // the executable or effects of that shell, even when the Office's own input was verified.
+    if (!empty && !contradictory) expect(f.audit.calls[0].classification).toBe('read-only');
+    const reader = f.engine.agents.run;
+    const stages: (string | undefined)[] = [];
+    f.engine.agents.run = async (role, prompt, schema, options) => {
+        stages.push(options?.stage);
+        if ((missing || empty) && options?.stage === 'ci-recovery') {
+            expect(options.readOnly).toBe(true);
+            expect(prompt).toContain('READ-BACK ONLY');
+            if (missing) expect(prompt).toContain('The retained workflow-log excerpts are unavailable (missing-archive-evidence).');
+            expect(prompt).toContain('Do not fetch workflow logs again');
+            return { outcome: 'needs-human', issue: 0, summary: 'fixture provider read-back', receipts: [] } as any;
+        }
+        const reason = missing ? 'missing-archive-evidence' : positive ? 'observed' : 'configuration-unavailable';
+        expect(prompt).toContain(`"observed":"${reason}"`);
+        if (missing) expect(prompt).toContain('"excerptEvidenceMissing":true');
+        expect(prompt).toContain('cannot classify any original worker call');
+        return reader(role,prompt,schema,options);
+    };
+    if (missing || empty || contradictory) {
+        const offline = completion.offlineNativeEvidence;
+        vi.spyOn(completion, 'offlineNativeEvidence').mockImplementation((store, work, cwd, _roots, outputs, allowEmpty) => offline(store, work, cwd, f.roots, outputs, allowEmpty));
+        f.delivery.verifyPR = async () => ({ ...f.pr, merged_at: '2026-11-09T01:00:00Z', merge_commit_sha: newHead });
+        const marker = f.job.ciRecoveryAttemptAt;
+        await expect(claimedDelivery(f.store, f.job, () => f.delivery.recoverMergeCI(f.job))).rejects.toThrow(contradictory ? 'paired offline' : 'fixture provider read-back');
+        expect(stages).toEqual(contradictory ? [] : ['ci-recovery-original-readback', 'ci-recovery']);
+        expect(f.job.ciRecoveryAttemptAt).toBe(marker);
+        expect(f.calls).toEqual([]);
+    } else {
+        expect(await claimedDelivery(f.store, f.job, () => reconcileCIDiagnosis(f.delivery, f.job, f.roots, cacheReader))).toBe(false);
+    }
+    expect(f.runs()).toBe(contradictory ? 0 : 1);
+    expect(f.job.ciRecoveryNoWriteProof).toBeUndefined();
 });

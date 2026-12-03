@@ -9,6 +9,7 @@ import { CommandFailure, workerFailure } from './process';
 import { spawn } from 'node:child_process';
 import { closeSync, openSync, writeSync } from 'node:fs';
 import { StringDecoder } from 'node:string_decoder';
+import { observeBinaryWrite, type ObserveBinaryWrite } from './binary-write-observation';
 import { childEnvironment } from './child-environment';
 export type CommandOptions = {
     cwd?: string;
@@ -40,6 +41,9 @@ export type CommandOptions = {
     /** Exclusive file for binary stdout from a read-only command. */
     stdoutPath?: string;
     stdoutLimit?: number;
+    observeBinaryWrite?: ObserveBinaryWrite;
+    /** Sees the actual environment and arguments at the no-shell spawn boundary. */
+    checkLaunch?: (program: string, args: string[], cwd: string | undefined, env: NodeJS.ProcessEnv, output: string | undefined, limit: number | undefined) => void;
     onSpawn?: (pid: number) => void;
     onLine?: (line: string) => void;
     /** Decoded text chunks for callers that retain transcripts. */
@@ -94,13 +98,25 @@ export async function spawnCommand(program: string, args: string[], options: Com
     return new Promise<string>((resolve, reject) => {
         if (options.stdoutPath && !options.readOnly)
             throw new CommandFailure('Binary output files require a read-only command', 'ownership', false);
+        const environment = childEnvironment(options, replaced);
+        options.checkLaunch?.(program, args, options.cwd, environment, options.stdoutPath, options.stdoutLimit);
+        options.observeBinaryWrite?.checkDestination();
         const output = options.stdoutPath ? openSync(options.stdoutPath, 'wx', 0o600) : undefined;
+        let observer: ReturnType<typeof observeBinaryWrite> | undefined, closed = false, partial = false;
+        const closeOutput = () => {
+            if (output === undefined) return;
+            observer?.compare();
+            try { closeSync(output); closed = true; } catch { /* The observer records the close failure. */ }
+        };
         const child = (() => {
             try {
-                return spawn(program, args, { cwd: options.cwd, env: childEnvironment(options, replaced),
+                if (options.observeBinaryWrite && output !== undefined)
+                    observer = observeBinaryWrite(output, options.stdoutPath!, options.stdoutLimit ?? 16 * 1024 * 1024, options.observeBinaryWrite);
+                return spawn(program, args, { cwd: options.cwd, env: environment,
                     stdio: ['pipe', 'pipe', 'pipe'], detached: true });
             } catch (error) {
-                if (output !== undefined) closeSync(output);
+                closeOutput();
+                try { observer?.finish(undefined, closed, false, false); } catch { /* Preserve the launch error. */ }
                 throw error;
             }
         })();
@@ -164,9 +180,11 @@ export async function spawnCommand(program: string, args: string[], options: Com
                     while (offset < data.length) {
                         const written = writeSync(output, data, offset, data.length - offset, null);
                         if (!written) throw new Error('Unable to write command output');
+                        observer?.wrote(data.subarray(offset, offset + written));
                         offset += written;
                     }
                 } catch {
+                    partial = true;
                     stop(new CommandFailure('Unable to save binary command output', 'transient-read', true));
                 }
                 return;
@@ -179,10 +197,9 @@ export async function spawnCommand(program: string, args: string[], options: Com
         child.on('exit', (code, signal) => { lifecycle?.exit(code, signal); if (failure && interruptTimer && !killTimer) terminate(); });
         child.on('error', stop);
         child.on('close', async (code, signal) => {
-            if (output !== undefined) {
-                try { closeSync(output); }
-                catch { stop(new CommandFailure('Unable to finish binary command output', 'transient-read', true)); }
-            }
+            closeOutput();
+            if (output !== undefined && !closed)
+                stop(new CommandFailure('Unable to finish binary command output', 'transient-read', true));
             lifecycle?.close(code, signal); if (line && !failure) lifecycle?.line(line);
             clearTimeout(timer);
             inactivity.clear();
@@ -218,6 +235,8 @@ export async function spawnCommand(program: string, args: string[], options: Com
                 const diagnostic = await lifecycle?.finish(finalFailure instanceof CommandFailure ? finalFailure.category : finalFailure ? 'other' : undefined);
                 if (diagnostic) options.onLifecycle?.(diagnostic);
             } catch { /* Diagnostic capture/persistence never changes the frozen execution disposition. */ }
+            try { observer?.finish(child.pid, closed, !finalFailure, partial); }
+            catch (error) { reject(error); return; }
             if (finalFailure) reject(finalFailure); else resolve(out);
         });
         child.stdin!.on('error', () => { });
