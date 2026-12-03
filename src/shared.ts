@@ -1248,6 +1248,7 @@ export interface OfficeSnapshot {
     github?: GitHubState;
     maintenance?: {
         cmsSourceCoverage?: import('./contracts/cms-source-coverage').CmsSourceCoverageView;
+        cmsSourceHandoff?: import('./contracts/cms-source-coverage').CmsSourceHandoffView;
         runs: MaintenanceRun[];
         lastDaily: string;
         lastWeekly: string;

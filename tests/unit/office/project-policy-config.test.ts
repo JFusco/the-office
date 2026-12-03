@@ -98,3 +98,14 @@ test('the cec project and the legacy cec block must name the same repository and
     // Another project is not compared with the legacy block.
     expect(load({ ...project, id: 'web', provider: 'github', repository: 'example/web', target: 'main' }).projects).toHaveLength(1);
 });
+
+test('the prospective CMS handoff is disabled by default and accepts only a complete CMS project binding', () => {
+    const cms = { id: 'cms-field-vocabulary', provider: 'github' as const };
+    const binding = { repositoryId: 123, workflowId: 456, producerCommit: 'a'.repeat(40), issueNumber: 19, issueNode: 'ISSUE_node_19' };
+    expect(projectPolicy(cms, new Map()).cmsSourceHandoff).toBeUndefined();
+    const policy = parseProjectPolicy(cms, { cmsSourceHandoff: binding });
+    expect(projectPolicy(cms, new Map([[cms.id, policy]])).cmsSourceHandoff).toEqual(binding);
+    expect(() => parseProjectPolicy(web, { cmsSourceHandoff: binding })).toThrow('requires the CMS GitHub project');
+    for (const bad of [{ ...binding, issueNode: '' }, { ...binding, producerCommit: 'main' }, { ...binding, secret: 'unsupported' }])
+        expect(() => parseProjectPolicy(cms, { cmsSourceHandoff: bad })).toThrow('policy.cmsSourceHandoff');
+});

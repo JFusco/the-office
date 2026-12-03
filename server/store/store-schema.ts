@@ -9,6 +9,10 @@ export function initializeStoreSchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS technical_review_job ON technical_review_attempts(project,job);
     CREATE TABLE IF NOT EXISTS feature_assessments (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, ticket_key TEXT NOT NULL, body TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS feature_assessment_ticket ON feature_assessments(project_id,ticket_key);
+    CREATE TABLE IF NOT EXISTS cms_source_handoff_observations (
+        project_id TEXT NOT NULL, subject TEXT NOT NULL, run INTEGER NOT NULL, attempt INTEGER NOT NULL, body TEXT NOT NULL,
+        PRIMARY KEY(project_id,subject,run,attempt)
+    );
     CREATE TABLE IF NOT EXISTS feature_evidence_captures (project_id TEXT NOT NULL,target TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(project_id,target));
     CREATE TABLE IF NOT EXISTS checkpoint_disposition_cases (id TEXT PRIMARY KEY, approval TEXT NOT NULL, custody TEXT NOT NULL, evidence TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS checkpoint_disposition_evidence (id TEXT PRIMARY KEY, body TEXT NOT NULL);

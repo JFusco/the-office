@@ -10,6 +10,7 @@ export interface ProjectPolicy {
     handsOff: boolean;
     /** A hands-off push refuses a `[skip release]` commit that changes the npm package. Opt-in per project. */
     releaseMarkerCheck: boolean;
+    cmsSourceHandoff?: Readonly<NonNullable<ProjectPolicyInput['cmsSourceHandoff']>>;
     /** Daily checkpoint, in America/New_York. */
     checkpoint: { hour: number; weekends: boolean };
     /** Human holds for this project only, by ticket key. The top-level `holds` still applies to every project. */
@@ -35,6 +36,7 @@ export function resolveProjectPolicy(project: Project, input: ProjectPolicyInput
         merge: input.merge ?? (project.provider === 'github' ? 'harness' : 'human'),
         handsOff: input.handsOff ?? before.handsOff ?? false,
         releaseMarkerCheck: input.releaseMarkerCheck ?? before.releaseMarkerCheck ?? false,
+        ...(input.cmsSourceHandoff && { cmsSourceHandoff: Object.freeze({ ...input.cmsSourceHandoff }) }),
         checkpoint: Object.freeze({
             hour: input.checkpoint?.hour ?? before.checkpoint?.hour ?? 17,
             weekends: input.checkpoint?.weekends ?? before.checkpoint?.weekends ?? true,

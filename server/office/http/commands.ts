@@ -44,6 +44,9 @@ import { saveHumanAssignee } from '../../github/identity/assignable-users';
 import { quotaCheck } from '../../github/quota-hold';
 import { command } from '../../workers/process';
 import { publicMaintenanceRun } from '../../maintenance/public-maintenance';
+import { cmsHandoffAction, cmsHandoffSelection } from '../../maintenance/cms-handoff/selection';
+import { verifyCmsHandoff } from '../../maintenance/cms-handoff/verify';
+import { cmsSourceCoverageProject } from '../../../src/contracts/cms-source-coverage';
 
 /** POST /api/commands: operator and harness commands for one project. */
 export async function commandRoute(req: Request, url: URL, context: ServiceContext & RequestContext): Promise<Response | undefined> {
@@ -275,6 +278,14 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
             case 'review-assignment':
                 coordinator!.recheck(key);
                 break;
+            case cmsHandoffAction: {
+                const projects = url.searchParams.getAll('project');
+                const selection = cmsHandoffSelection(body, parsed);
+                if (projects.length !== 1 || projects[0] !== store.project.id || !cmsSourceCoverageProject(store.project) || !selection || !coordinator)
+                    return json({ status: 'held', reason: 'invalid-selection' }, 400);
+                const result = await verifyCmsHandoff(store, selection, coordinator.execute, () => offices.fenced());
+                return json(result, result.status === 'held' ? 409 : 200);
+            }
             case 'maintenance': return json({ accepted: true, run: publicMaintenanceRun(engine.requestMaintenance(scheduled === true)) }, 202);
             case 'check-mail':
                 engine.requestMail(scheduled === true);

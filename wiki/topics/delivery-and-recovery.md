@@ -14,6 +14,8 @@ Weekly CMS maintenance hands evidenced vendor changes to ordinary delivery as ve
 
 Weekly CMS vendor reviews can also leave an unverified, unassigned release-index report in the project-level Maintenance drawer. Each contributing run remains visible. A verified handoff needs independently authenticated captures, a pinned offline comparison and separately verified issue ownership. [CMS source coverage reports](../journal/2026-12-02-cms-source-coverage-reports.md)
 
+The disabled-by-default CMS handoff consumes an authenticated sealed comparison, verifies the existing issue assignment separately and groups dated observations locally. The captured evidence and weekly reports retain separate provenance. [Verified CMS source handoff](../journal/2026-12-02-verified-cms-source-handoff.md)
+
 Codex receives each CMS vendor finding's source URL as a required string. Office validates and cleans it before saving the review, then validates saved findings again at issue handoff. [CMS vendor-review output schema](../journal/2026-12-01-cms-vendor-review-output-schema.md)
 
 The Office gives models implementation and review decisions. The harness owns candidate worktrees, GitHub and board mutations, merge readiness, and closeout. Durable Effects preserve mutation intent and reconcile uncertain outcomes through provider read-back.
