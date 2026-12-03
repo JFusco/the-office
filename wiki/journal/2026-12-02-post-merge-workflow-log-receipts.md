@@ -1,7 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-12-02-prospective-workflow-log-provenance-acd7228323.md]
-issues: ['https://github.com/JFusco/the-office/issues/1096']
+issues: ['https://github.com/jfusco/the-office/issues/1096']
+issue: 'https://github.com/jfusco/the-office/issues/1096'
 ---
 
 # Who wrote the diagnostic archive

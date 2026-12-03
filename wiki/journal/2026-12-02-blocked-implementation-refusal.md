@@ -1,6 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-12-02-preserve-a-blocked-implementation-after-a-review-downgrade-refusal-6bdccca686.md, 2026-12-02-carry-the-original-board-identity-through-ordinary-pickup-41361dcc29.md]
+issue: 'https://github.com/jfusco/the-office/issues/1093'
+issues: ['https://github.com/jfusco/the-office/issues/1093']
 ---
 # Keep the writer's blocker when the Office refuses less review
 
