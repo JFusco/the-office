@@ -16,3 +16,8 @@ description of #476 and removed its closing directive. The original link Effect
 was verified. The ordinary assignment poll can restore that link before the
 first delivery when the assigned tracking card and its current pickup are
 eligible. The existing body revision Effect and native read-back precede discovery.
+
+The native link on #476 was verified on December 3. GitHub Projects moved the
+original issue card from In review to In progress while processing the update.
+Discovery can follow that exact provider event through the verified link receipt
+and admit the original PR while preserving the issue card's current lane.
