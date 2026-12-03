@@ -18,11 +18,15 @@ export function assertCompleteStatusTrace(stderr: string, argv: readonly string[
         throw incomplete();
     if (events.some(row => /^(?:child_|exec)/.test(row.event)))
         throw new HistoryRefusal('Candidate status attempted a subprocess. Checkout cleanliness is unverified.');
-    const [version, start] = events, exit = events.at(-2), end = events.at(-1);
-    if (version?.event !== 'version' || version.evt !== '2' || start?.event !== 'start' ||
-        !isDeepStrictEqual(start.argv, argv) || exit?.event !== 'exit' || exit.code !== 0 ||
+    const [version, start] = events, end = events.at(-1);
+    const exitIndex = events.findIndex(row => row.event === 'exit');
+    if (version?.event !== 'version' || (version.evt !== '2' && version.evt !== '3') || start?.event !== 'start' ||
+        !isDeepStrictEqual(start.argv, argv) || exitIndex < 3 || events[exitIndex].code !== 0 ||
         end?.event !== 'atexit' || end.code !== 0 || events.some(row => row.sid !== version.sid)) throw incomplete();
-    const body = events.slice(2, -2);
+    // Apple Git's v3 emits one passive JSON telemetry record during exit handling.
+    const epilogue = events.slice(exitIndex + 1, -1);
+    if (epilogue.length > 1 || epilogue.some(row => version.evt !== '3' || row.event !== 'data_json')) throw incomplete();
+    const body = events.slice(2, exitIndex);
     if (body.filter(row => row.event === 'cmd_name' && row.name === 'status').length !== 1 ||
         body.some(row => !passive.has(row.event) && !(row.event === 'cmd_name' && row.name === 'status')))
         throw incomplete();
