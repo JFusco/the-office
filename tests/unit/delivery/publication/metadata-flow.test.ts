@@ -11,9 +11,13 @@ import { digest } from '../../../../server/store/readback-evidence';
 import { acceptStageResult } from '../../../../server/delivery/pipeline/accept-stage-result';
 import { deliveryInputSha256 } from '../../../../server/github/github-context';
 import { readDescriptionHistory } from '../../../../server/delivery/publication/description-history';
+import { ownDescription } from '../../../../server/delivery/publication/own-description';
 import { publishMetadata } from '../../../../server/delivery/publication/publish-metadata';
 import { metadataAdmissionRefusal, metadataAppliesToHead } from '../../../../server/delivery/publication/metadata-context';
 import { plan } from '../../../fixtures/ci-repair';
+import { runCIRepair } from '../../../../server/delivery/repairs/run-ci-repair';
+import { usePatchApp } from '../../../fixtures/metadata-patch-app';
+import { APP } from '../../github/identity/support/route-fixture';
 import { resumeParked } from '../../../../server/delivery/parking/resume';
 import { expectedWait } from '../../../../server/incidents/expected-block';
 import { stoppedRecord } from '../../../../server/incidents/sources/stopped-record';
@@ -21,7 +25,7 @@ import { CommandFailure } from '../../../../server/workers/process';
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { INCIDENTS, staleFixture } from '../../../fixtures/stale-description';
-import { editDescription } from '../support/fake-github';
+import { descriptionNode, editDescription } from '../support/fake-github';
 
 function leadResult(f: ReturnType<typeof metadataFixture>, changes: Partial<StageResult> = {}): StageResult {
     return { outcome: 'passed', commit: f.job.head, prId: f.job.pr, branch: f.job.branch, worktree: f.job.worktree,
@@ -35,7 +39,7 @@ async function acceptLead(f: ReturnType<typeof metadataFixture>, result: StageRe
     f.job.stage = 'lead-pr'; f.job.status = 'working';
     const claim = f.store.claimWork({ projectId: f.store.project.id, kind: 'delivery', id: f.job.id }, 'native-lead', 'lead-pr')!;
     const beforeWorkers = new Set(f.store.state.workLog?.map(w => w.id));
-    const native = f.nativeAssessment(result, { stage: 'github-lead-pr', claim });
+    const native = f.nativeAssessment(result, { stage: 'github-lead-pr', claim, store: f.store });
     try {
         await withAssignment(claim, 'delivery', () => acceptStageResult.call(f.delivery, { job: f.job, result, root: f.root, project: f.store.project,
             role: 'lead', issue: f.state.issue, continuation: undefined, reviewStart, beforeWorkers,
@@ -434,6 +438,118 @@ test('a prior PATCH with unproved authorship uses the existing human edit and re
     expect(f.job).toMatchObject({ stage: 'lead-pr', status: 'queued' });
     expect(f.job.parked).toBeUndefined();
     expect(f.writes.patches).toBe(1);
+});
+
+async function completeCIMetadataRepair(f: ReturnType<typeof metadataFixture>) {
+    delete f.job.prMetadataRepair;
+    f.store.finishClaim(f.claim.id, 'completed');
+    f.job.stage = 'lead-pr';
+    f.job.status = 'working';
+    const evidencePath = resolve(f.root, 'ci-failure.json');
+    writeFileSync(evidencePath, JSON.stringify({ pr: f.pr }));
+    f.job.ciRepairs = [{
+        id: 'prior-ci-metadata', phase: 'publish', head: f.job.head, branch: f.job.branch, base: f.pr.base.sha,
+        inputSha256: deliveryInputSha256(f.store, f.job.key), issueUpdatedAt: f.state.issue.updated_at,
+        startedAt: f.store.clock.now().toISOString(), fingerprint: 'fixture-ci-failure', evidencePath,
+        plan: { ...plan('pr-metadata'), ...f.selected },
+    }];
+    expect(await claimedDelivery(f.store, f.job, () => runCIRepair(f.delivery, f.job, f.state.issue, f.root))).toBe(true);
+    expect(f.job.ciRepairs[0].phase).toBe('done');
+    return `harness:${f.job.id}:ci-repair:prior-ci-metadata`;
+}
+
+test.each(['delivery', 'ci'] as const)('a verified %s App PATCH still requires a human edit on the next head after restart', async publisher => {
+    const f = metadataFixture(publisher === 'delivery', { onDisk: true });
+    usePatchApp(f.store);
+    const boundBody = f.pr.body;
+    editDescription(f.pr, `${boundBody}\nEarlier description edit.\n`);
+    editDescription(f.pr, boundBody);
+    const execute = f.delivery.execute;
+    const { edits: baselineEdits } = await readDescriptionHistory(f.store, execute, f.job.pr, true);
+    expect(baselineEdits).toHaveLength(3);
+    const provider = vi.fn<typeof execute>(async (program, args, options) => {
+        if (program === 'gh' && args[1]?.includes('/check-runs'))
+            return JSON.stringify({ total_count: 1, check_runs: [{ id: 10, head_sha: f.pr.head.sha, name: 'unit', status: 'completed', conclusion: 'success' }] });
+        if (program === 'gh' && args[1]?.endsWith('/status'))
+            return JSON.stringify({ sha: f.pr.head.sha, total_count: 0, statuses: [], state: 'success' });
+        const response = await execute(program, args, options);
+        if (program === 'gh' && args.includes('PATCH')) {
+            descriptionNode(f.pr).userContentEdits.nodes[0].editor =
+                { __typename: 'Bot', id: 'BOT_fixture', login: APP.botLogin, databaseId: APP.botId };
+        }
+        return response;
+    });
+    f.delivery.execute = provider;
+    const effectId = publisher === 'delivery' ? await completeMetadataHandoff(f) : await completeCIMetadataRepair(f);
+    const original = f.store.getEffect(effectId);
+    expect(original).toMatchObject({
+        status: 'verified', operation: publisher === 'delivery' ? 'github-pr-metadata' : 'ci-pr-metadata',
+        writer: { principal: 'app', botId: APP.botId },
+        patchObservation: {
+            authorship: 'unproved', before: { history: { head: f.job.head, edits: baselineEdits } },
+            firstRead: {
+                status: 'observed', comparison: 'app-edit-request-window-unknown',
+                after: { history: { head: f.job.head, edits: [
+                    expect.objectContaining({ editor: expect.objectContaining({ type: 'Bot', login: APP.botLogin, databaseId: APP.botId }) }),
+                    ...baselineEdits,
+                ] } },
+            },
+        },
+    });
+    const priorRepair = structuredClone(f.job.prMetadataRepair);
+    const priorCIRepairs = structuredClone(f.job.ciRepairs);
+    f.store.save();
+    const reopened = f.reopen(), job = reopened.delivery.jobs.find(job => job.id === f.job.id)!;
+    const resumed = { ...f, ...reopened, job };
+    reopened.delivery.execute = provider;
+    usePatchApp(reopened.store);
+    expect(reopened.store.getEffect(effectId)).toStrictEqual(original);
+
+    const nextHead = 'd'.repeat(40);
+    job.head = f.pr.head.sha = f.state.local.head = nextHead;
+    const history = await readDescriptionHistory(reopened.store, reopened.delivery.execute, job.pr);
+    expect(history.head).toBe(nextHead);
+    expect(ownDescription(reopened.store, job, history)).toEqual({
+        owned: false, reason: 'the latest Office write of this description has no provable content',
+    });
+    f.state.cards[0].status = 'review';
+    const stopped = leadResult(resumed, { outcome: 'blocked', resolution: null,
+        findings: [{ id: 'pr-metadata', status: 'open', summary: 'Refresh the stale description',
+            expected: 'Describe verification on the current head', actual: 'Describes the prior head', attempts: 0 }] });
+    provider.mockClear();
+    await acceptLead(resumed, stopped);
+    expect(provider.mock.calls.some(([program, args]) => program === 'pnpm' && args.includes('lint:pr'))).toBe(true);
+    expect(provider.mock.calls.some(([program, args, options]) => program === 'gh' && args[1] === 'graphql' &&
+        options?.input?.includes('userContentEdits'))).toBe(true);
+    expect(job).toMatchObject({ status: 'blocked', stage: 'lead-pr',
+        parked: { published: true, metadata: { pr: { head: job.head, contentSha256: digest(f.selected) } } } });
+    expect(f.state.comments).toHaveLength(1);
+    expect(reopened.store.getEffect(effectId)).toStrictEqual(original);
+
+    const editedBody = `${f.selected.body}\nVerified on the current head.\n`;
+    editDescription(f.pr, editedBody);
+    f.state.cards[0].status = 'ready';
+    const assigned = [{ key: job.key, pickupStatus: 'Ready' }] as any;
+    expect(resumeParked(reopened.store, reopened.delivery.jobs, assigned, { enabled: true, status: 'Ready' }, stores(resumed), new Date())).toEqual([job.key]);
+    expect(job).toMatchObject({ status: 'queued', stage: 'lead-pr' });
+    expect(job.parked).toBeUndefined();
+    const model = vi.spyOn(reopened.engine.agents, 'run').mockImplementation(async () => {
+        const current = await reopened.delivery.verifyPR(job);
+        expect(current.body).toBe(editedBody);
+        expect(current.head.sha).toBe(nextHead);
+        return leadResult(resumed) as any;
+    });
+    await claimedDelivery(reopened.store, job, () => reopened.delivery.step(job));
+    expect(job).toMatchObject({ status: 'watching', stage: 'lead-pr' });
+    expect(model).toHaveBeenCalledOnce();
+    expect(model.mock.calls[0][3]).toMatchObject({ stage: 'github-lead-pr', readOnly: true, requestId: job.id });
+    expect(job.steps.at(-1)).toMatchObject({ stage: 'lead-pr', result: { commit: job.head, outcome: 'passed' } });
+    expect(job.prMetadataRepair).toEqual(priorRepair);
+    expect(job.prMetadataRepairHistory).toBeUndefined();
+    expect(job.ciRepairs).toEqual(priorCIRepairs);
+    expect(reopened.store.getEffect(effectId)).toStrictEqual(original);
+    expect(f.writes.patches).toBe(1);
+    expect(provider.mock.calls.some(([program, args]) => program === 'gh' && args.includes('PATCH'))).toBe(false);
 });
 
 test.each([true, false])('a current PR edit the harness may not make parks once with one actionable comment; the edit and the issue card return run a fresh lead-pr (advisory=%s)', async advisory => {

@@ -51,22 +51,23 @@ export function metadataFixture(saved = true, shape: MetadataShape = {}) {
                 closingIssuesReferences: { nodes: links.urls.map(url => ({ url })), pageInfo: { hasNextPage: links.more } } } } } });
         return original(program, args, options);
     }) as typeof original;
-    function nativeAssessment<T = typeof verdict>(result: T = verdict as T, options: { stage?: string; role?: Role; claim?: WorkClaim } = {}) {
-        const now = f.store.clock.now().toISOString(), id = randomUUID(), sessionId = randomUUID(), path = resolve(f.store.dataRoot, 'sessions', id);
+    function nativeAssessment<T = typeof verdict>(result: T = verdict as T, options: { stage?: string; role?: Role; claim?: WorkClaim; store?: typeof f.store } = {}) {
+        const store = options.store ?? f.store;
+        const now = store.clock.now().toISOString(), id = randomUUID(), sessionId = randomUUID(), path = resolve(store.dataRoot, 'sessions', id);
         mkdirSync(path, { recursive: true });
         const assigned = options.claim || claim, role = options.role || 'lead', stage = options.stage || 'github-pr-metadata-assessment', profile = workerProfile(stage, role !== 'developer');
         const worker: WorkTime = { id, role, task: 'Synthetic metadata assessment', ticket: job.key, stage, requestId: job.id,
             sessionId, provider: role === 'developer' ? 'claude' : 'codex', lane: 'delivery', processId: 2147483646,
             model: 'fixture', effort: 'fixture', status: 'completed', executionStatus: 'completed', claimId: assigned.id,
             startedAt: now, lastHeartbeatAt: now, endedAt: now, elapsedMs: 1, queuedMs: 0, inputTokens: null, outputTokens: null, durationUncertain: false, reportedAt: now };
-        (f.store.state.workLog ??= []).push(worker);
+        (store.state.workLog ??= []).push(worker);
         const raw = JSON.stringify({ session: sessionId, provider: worker.provider, result }), resultSha256 = createHash('sha256').update(raw).digest('hex');
         const resultPath = resolve(path, 'result.json'); writeFileSync(resultPath, raw);
         writeFileSync(resolve(path, 'assignment.json'), JSON.stringify({ id, claimId: assigned.id, work: assigned.work, role, stage: worker.stage, lane: 'delivery', profile: profile.name,
             scope: { repository: REPOSITORY, worktree: job.worktree, artifacts: path } }));
-        writeFileSync(resolve(path, 'provider.json'), JSON.stringify({ session: sessionId, role, provider: worker.provider, project: f.store.project.id, repository: REPOSITORY, readOnly: profile.readOnly }));
+        writeFileSync(resolve(path, 'provider.json'), JSON.stringify({ session: sessionId, role, provider: worker.provider, project: store.project.id, repository: REPOSITORY, readOnly: profile.readOnly }));
         writeFileSync(resolve(path, 'capabilities.json'), JSON.stringify(profile));
-        writeFileSync(resolve(path, 'assignment-identity.json'), JSON.stringify({ attemptId: id, requestId: job.id, projectId: f.store.project.id, repository: REPOSITORY, role, threadId: sessionId }));
+        writeFileSync(resolve(path, 'assignment-identity.json'), JSON.stringify({ attemptId: id, requestId: job.id, projectId: store.project.id, repository: REPOSITORY, role, threadId: sessionId }));
         writeFileSync(resolve(path, 'execution-completion.json'), JSON.stringify({ workerId: id, session: sessionId, provider: worker.provider, resultSha256 }));
         return { worker, resultPath, resultSha256 };
     }
