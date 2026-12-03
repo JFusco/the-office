@@ -1062,6 +1062,8 @@ export interface AzurePR {
 }
 export interface HumanAction {
     maintenanceReadback?: 'original-vendor';
+    /** Fingerprint retained while ordinary alert status changes and the disposition request cannot be identified. */
+    checkpointDispositionUnboundAlertSha256?: string;
     id: string;
     title: string;
     detail: string;
