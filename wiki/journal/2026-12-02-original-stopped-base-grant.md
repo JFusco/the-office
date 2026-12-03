@@ -77,3 +77,12 @@ records its hold, the next eligible poll can recover that decision from the
 Effect. An incomplete read leaves the original mutation available for a later
 complete read. Historical rows without the verifier outcome retain their
 existing read-back behavior. [Reopen fixtures](../../tests/unit/delivery/recovery/fresh-target/flow.test.ts)
+
+At the final In review move, an interrupted preparation or an unsent refusal
+holds the original job before the harness can select another Effect. A separate
+fixture reopened after the first complete post-hold Status comparison but
+before the job saved its hold. A later match advanced the draft on that
+checkpoint. The incomplete-page and previously verified controls both passed. The final
+board reader now saves a complete conflicting observation on the original
+Effect. Each matching reader checks the saved intent at settlement.
+[Final move fixtures](../../tests/unit/delivery/recovery/fresh-target/flow.test.ts)

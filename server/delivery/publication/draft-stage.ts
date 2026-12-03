@@ -23,7 +23,7 @@ import type { StageResult, TicketJob } from '../../../src/shared';
 import type { Store } from '../../store/store';
 import type { StatusTarget } from '../board/status-write-receipt';
 
-import { freshReviewMoveId } from '../recovery/fresh-target/final-move';
+import { freshReviewMoveId, recordFinalReviewConflict } from '../recovery/fresh-target/final-move';
 export { freshReviewMoveId };
 
 function assertFreshReviewReadAllowed(store: Store, job: TicketJob, id: string) {
@@ -46,6 +46,8 @@ export async function reconcileFreshReviewMove(delivery: GitHubDelivery, job: Ti
         route.item !== job.stoppedCard?.route?.item || typeof option !== 'string' || !option || episode.returned !==
         'harness:' + job.id + ':stopped-card:' + episode.card.id + ':return')
         throw new Error('The registered final review move changed identity');
+    if (effect.freshReviewConflict)
+        throw new Error('A previous independent Status read conflicted with the original final move');
     if (effect.firstVerification === 'returned-false')
         throw new EffectUncertainError(id, 'The first independent Status read conflicted with the original final move', true);
     const read: typeof execute = async (...args) => {
@@ -56,7 +58,10 @@ export async function reconcileFreshReviewMove(delivery: GitHubDelivery, job: Ti
     try {
         await readFinalMove(store, job, `draft:${job.head}:in-review`,
             { project: route.project, item: route.item, field: route.field, option }, read,
-            async () => { assertFreshReviewReadAllowed(store, job, id); });
+            async () => { assertFreshReviewReadAllowed(store, job, id); }, 'In review', (saved, live) => {
+                assertFreshReviewReadAllowed(store, job, id);
+                recordFinalReviewConflict(store, job, episode, saved, live);
+            });
     } catch (error) {
         if (error instanceof IncompleteCardStatusRead) throw new EffectUncertainError(id, error.message);
         throw error;

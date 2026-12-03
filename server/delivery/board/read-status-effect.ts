@@ -6,7 +6,7 @@ import { statusRevision } from '../stopped-card/status-revision';
 import { reconcileGitHubWrite } from '../../github/identity/write-boundary';
 import type { Execute } from './project-graphql';
 import type { Store } from '../../store/store';
-import type { TicketJob } from '../../../src/shared';
+import type { EffectIntent, TicketJob } from '../../../src/shared';
 
 export function registeredStatusEffect(store: Store, job: TicketJob, operation: string, target: StatusTarget, lane = 'In review') {
     const key = laneEffectKey({ id: operation }, target.item), base = `harness:${job.id}:${key}`;
@@ -26,22 +26,26 @@ export function registeredStatusEffect(store: Store, job: TicketJob, operation: 
 }
 
 /** Identify the one final mutation across retries and settle only its own provider-correlated revision. */
-export async function readStatusEffect(store: Store, job: TicketJob, operation: string, target: StatusTarget, execute: Execute, beforeSettlement?: () => Promise<void>, lane = 'In review') {
+export async function readStatusEffect(store: Store, job: TicketJob, operation: string, target: StatusTarget, execute: Execute, beforeSettlement?: () => Promise<void>, lane = 'In review',
+    recordConflict?: (saved: Readonly<EffectIntent>, live: Awaited<ReturnType<typeof statusRevision>>) => void) {
     const effect = registeredStatusEffect(store, job, operation, target, lane);
     if (!effect) return;
     const receipt = effect.receipt;
     if (effect.status !== 'verified') {
         const settled = await reconcileGitHubWrite(store, effect.id, async saved => {
+            if (recordConflict && (saved.firstVerification === 'returned-false' || saved.freshReviewConflict))
+                throw new Error('An independent Status read already conflicted with the original final move');
             const expected = hasStatusWriteReceipt(receipt, target, effect.id) && isDeepStrictEqual(saved.receipt, receipt) ? receipt : undefined;
             const live = await statusRevision(store, execute, target.item, target.field, expected);
             const verified = !!expected && live.option === expected.option && live.revision === expected.revision;
+            if (expected && !verified) recordConflict?.(saved, live);
             if (verified && beforeSettlement) {
                 await beforeSettlement();
                 const current = store.getEffect(effect.id);
                 if (current?.status !== 'verified' && !isDeepStrictEqual(current, saved))
                     throw new Error('The original final board intent changed during read-back');
             }
-            return { verified, receipt };
+            return { verified, receipt, requireUnchangedIntent: !!recordConflict };
         });
         if (!settled || !isDeepStrictEqual(store.getEffect(effect.id)?.receipt, receipt))
             throw new Error(`The original ${lane} mutation revision remains unverified; it will not be resent`);

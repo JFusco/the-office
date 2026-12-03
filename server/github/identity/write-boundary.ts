@@ -1,6 +1,6 @@
 import type { EffectIntent } from '../../../src/shared';
-import type { EffectWriter, WriteBinding, WriteQualification } from '../../../src/contracts/write-identity';
-import { Effects, type EffectOperation } from '../../store/effects';
+import type { EffectWriter, WriteBinding } from '../../../src/contracts/write-identity';
+import { Effects, type EffectOperation, type EffectReadback } from '../../store/effects';
 import { overlappingAssignment } from '../pending-issue-assignment';
 import type { Store } from '../../store/store';
 import type { GitHubAppConfig } from './app-config';
@@ -183,7 +183,7 @@ export async function executeGitHubWrite<T, R>(store: Store, operation: EffectOp
  * App writer's read-back uses that writer's own token; when it cannot be issued, the intent stays as it is for a later
  * read-back (`CredentialUnavailable`).
  */
-export async function reconcileGitHubWrite<R>(store: Store, id: string, readBack: (intent: Readonly<EffectIntent>) => Promise<{ verified: boolean; receipt: R; qualification?: WriteQualification }>): Promise<boolean> {
+export async function reconcileGitHubWrite<R>(store: Store, id: string, readBack: (intent: Readonly<EffectIntent>) => Promise<EffectReadback<R>>): Promise<boolean> {
     const intent = store.getEffect(id), route = intent && routeOf(store.project, intent.operation, intent.payload);
     const credential = route && intent?.writer && ['dispatching', 'uncertain'].includes(intent.status) ? await savedCredential(githubIdentity(store), route, intent.writer) : undefined;
     return new Effects(store).reconcile<R>(id, credential ? saved => withWriteCredential(credential, () => readBack(saved)) : readBack);

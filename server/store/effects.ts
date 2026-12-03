@@ -16,6 +16,11 @@ export class WriterRefused extends Error {
 }
 /** A successful verification may carry the adapter's actor-bearing evidence; a plain boolean carries none. */
 export interface EffectVerification { verified: boolean; qualification?: WriteQualification }
+export interface EffectReadback<R> extends EffectVerification {
+    receipt: R;
+    /** Commit this positive observation only if the intent still equals the snapshot given to the reader. */
+    requireUnchangedIntent?: boolean;
+}
 export interface EffectOperation<T, R> {
     patchTarget?: import('../../src/contracts/pr-metadata').PatchTarget;
     claimedPatchHistory?: () => import('../../src/contracts/pr-metadata').PatchHistoryRead | undefined;
@@ -173,11 +178,7 @@ export class Effects {
         if (current?.status === 'rejected') throw new Error(current.error || 'Effect was settled as rejected');
         throw new EffectUncertainError(id, 'Another executor already owns this effect; read back its outcome');
     }
-    async reconcile<R>(id: string, readBack: (intent: Readonly<EffectIntent>) => Promise<{
-        verified: boolean;
-        receipt: R;
-        qualification?: WriteQualification;
-    }>): Promise<boolean> {
+    async reconcile<R>(id: string, readBack: (intent: Readonly<EffectIntent>) => Promise<EffectReadback<R>>): Promise<boolean> {
         const intent = this.store.getEffect(id);
         if (!intent)
             throw new Error('Effect intent not found');
@@ -190,6 +191,9 @@ export class Effects {
             return this.store.getEffect(id)?.status === 'verified';
         const verifiedAt = this.store.clock.now().toISOString();
         const applied = this.store.transaction(() => {
+            // A later conflicting Status observation may have committed while this positive read was in flight.
+            const latest = this.store.getEffect(id);
+            if (latest?.freshReviewConflict || (result.requireUnchangedIntent && !isDeepStrictEqual(latest, intent))) return null;
             const updated = this.store.updateEffect(id, ['dispatching', 'uncertain'], current => {
                 current.receipt = result.receipt;
                 current.status = 'verified';

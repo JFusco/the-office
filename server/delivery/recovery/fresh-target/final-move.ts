@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { TicketJob } from '../../../../src/shared';
+import type { EffectIntent, TicketJob } from '../../../../src/shared';
 import { currentAssignment } from '../../../workers/assignment-context';
 import type { Store } from '../../../store/store';
 import { registeredStatusEffect } from '../../board/read-status-effect';
@@ -26,4 +26,21 @@ export function pendingClaimedReviewMove(store: Store, job: TicketJob) {
     if (!hasStatusWriteReceipt(effect.receipt, target, id)) return false;
     try { return registeredStatusEffect(store, job, 'draft:' + job.head + ':in-review', target)?.id === id; }
     catch { return false; }
+}
+
+/** Save a conflicting observation on the still-current original, without changing its native mutation receipt. */
+export function recordFinalReviewConflict(store: Store, job: TicketJob, episode: NonNullable<TicketJob['freshTarget']>,
+    saved: Readonly<EffectIntent>, live: { option?: string; revision: string }) {
+    store.transaction(() => {
+        const current = store.getEffect(saved.id);
+        if (current?.status === 'verified' || current?.freshReviewConflict) return;
+        if (store.state.coordination?.jobs?.find(row => row.id === job.id) !== job || job.freshTarget !== episode ||
+            episode.currentClaim !== currentAssignment()?.claim.id || !pendingClaimedReviewMove(store, job) ||
+            saved.id !== freshReviewMoveId(job) || !isDeepStrictEqual(current, saved))
+            throw new Error('The original final board intent or claimed episode changed during read-back');
+        store.updateEffect(saved.id, ['dispatching', 'uncertain'], row => {
+            row.status = 'uncertain';
+            row.freshReviewConflict = { episode: episode.id, option: live.option ?? null, revision: live.revision };
+        });
+    });
 }

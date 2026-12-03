@@ -955,6 +955,10 @@ later work while that read-back completes. If the push is verified while the
 PR read is unavailable or still shows the previous head, the harness keeps
 the verified push and reads the existing PR again.
 
+If the service restarts after preparing the final In review move and before
+sending it, the job holds with the original unsent Effect. A preflight refusal
+also holds the job on that original Effect. Neither case creates a replacement.
+
 An explicit hold on the issue or PR defers the next scheduler claim, including
 read-back of a board mutation that already dispatched. The pending Effect
 keeps its original ID and dispatch evidence across restart. When the hold is
@@ -964,6 +968,11 @@ another field entry is unreadable. Verification requires a complete, matching
 independent read. An unreadable field identity keeps the Effect pending. A
 positively conflicting Status revision or a complete page showing no Status
 value holds advancement. Pause and drain still apply.
+
+After a complete read of the original mutation shows a conflicting Status
+revision, the Effect retains that observation. Reopening the job preserves
+its hold. A read that finishes after another verifier has already settled the
+Effect preserves the recorded outcome.
 
 CMS GH-195 has already spent all three charges. The saved uncertain-effect
 stop, the SHA named by the Git error, the target parent in the historical merge,

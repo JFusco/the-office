@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { resolve } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import * as gitHubWrite from '../../../../../server/github/identity/write-boundary';
 import { freshFixture } from './fixture';
 import { admitFreshTarget } from '../../../../../server/delivery/recovery/fresh-target/admit';
 import { cleanupFakes } from '../../support/fake-github';
@@ -673,7 +675,12 @@ test.each([
             await deliveryPoll(f);
             expect(reads).toBe(1);
             f.reopen();
-            expect(f.store.getEffect(id)).toEqual(saved);
+            const changed = shape === 'changed revision with null sibling';
+            const option = shape === 'different option with null sibling' ? 'block' : changed ? 'review' : null;
+            const conflict = { episode: f.job.freshTarget!.id, option, revision: option === null ? '' :
+                JSON.stringify(['field-value', changed ? '2099-01-01T00:00:00Z' : f.live.revision]) };
+            const expectedEffect = incomplete ? saved : { ...saved, freshReviewConflict: conflict };
+            expect(f.store.getEffect(id)).toEqual(expectedEffect);
             expect(f.job.steps).toEqual(originalSteps);
             expect(f.job.freshTarget?.phase, f.job.freshTarget?.failure?.reason).toBe(incomplete ? 'finish-draft' : 'held');
             f.live.statusValueNodes = [{}, other, matching];
@@ -684,7 +691,7 @@ test.each([
                 expect(f.job.steps.slice(originalSteps.length).map(step => step.stage)).toEqual(['draft']);
                 expect(f.job.freshTarget?.phase).toBe('complete');
             } else {
-                expect(f.store.getEffect(id)).toEqual(saved);
+                expect(f.store.getEffect(id)).toEqual(expectedEffect);
                 expect(f.job.steps).toEqual(originalSteps);
             }
             expect(finalIntents(f, id)).toEqual([{ id }]);
@@ -748,7 +755,7 @@ test.each(['prepared', 'rejected'] as const)('holds an unsent %s original final 
     expect(conflictRefreshesUsed(f.job)).toBe(1);
 });
 
-test.each(['changed revision', 'incomplete page', 'concurrent verified match'] as const)(
+test.each(['changed revision', 'incomplete page', 'concurrent verified match', 'concurrent saved conflict'] as const)(
     'post-hold conflict checkpoint preserves the original outcome (%s)', async observed => {
         const f = await freshFixture();
         await reviewed(f);
@@ -770,7 +777,9 @@ test.each(['changed revision', 'incomplete page', 'concurrent verified match'] a
             f.live.before = () => {};
             const concurrent = observed === 'concurrent verified match';
             const known = { field: { id: 'status' }, id: 'field-value', optionId: 'review', updatedAt: f.live.revision };
-            f.live.statusValueNodes = observed === 'incomplete page' ? [null, known] : [{...known, updatedAt: '2099-01-01T00:00:00Z'}];
+            const changed = {...known, updatedAt: '2099-01-01T00:00:00Z'};
+            const conflictFirst = observed === 'concurrent saved conflict';
+            f.live.statusValueNodes = observed === 'incomplete page' ? [null, known] : conflictFirst ? [known] : [changed];
             const reconcile = draftStage.reconcileFreshReviewMove;
             let captured = false, compared = 0;
             const wrapper = vi.spyOn(draftStage, 'reconcileFreshReviewMove').mockImplementationOnce(async (delivery, job) => {
@@ -794,35 +803,64 @@ test.each(['changed revision', 'incomplete page', 'concurrent verified match'] a
                 }
                 return response;
             };
+            // Return a matching result to the generic reconciler only after a separate conflicting GET has committed.
+            const originalReconcile = gitHubWrite.reconcileGitHubWrite;
+            let stalePositive = false, competingConflict = '';
+            const beforeCommit = conflictFirst ? vi.spyOn(gitHubWrite, 'reconcileGitHubWrite').mockImplementationOnce(
+                (store, effectId, readBack) => originalReconcile(store, effectId, async saved => {
+                    const result = await readBack(saved);
+                    stalePositive = result.verified;
+                    f.live.statusValueNodes = [changed];
+                    try { await reconcile(f.delivery, f.job); }
+                    catch (error) { competingConflict = String(error); }
+                    return result;
+                }),
+            ) : undefined;
             try { await deliveryPoll(f, undefined, execute); }
-            finally { wrapper.mockRestore(); }
-            expect(captured).toBe(true);
-            expect(compared).toBe(1);
+            finally { wrapper.mockRestore(); beforeCommit?.mockRestore(); }
+
             f.reopen(checkpoint);
-            expect(f.job.freshTarget?.phase).toBe('finish-draft');
-            expect(f.job.steps).toEqual(originalSteps);
-            expect(f.store.getEffect(id)).toMatchObject({
-                status: concurrent ? 'verified' : 'uncertain', receipt: pending.receipt, dispatchedAt: pending.dispatchedAt,
-            });
+            const snapshot = () => {
+                const row = f.store.getEffect(id);
+                return {
+                    id: row?.id, status: row?.status, receipt: row?.receipt, dispatchedAt: row?.dispatchedAt,
+                    conflict: row?.freshReviewConflict ?? null, phase: f.job.freshTarget?.phase,
+                    originalDraftSteps: originalSteps.filter(step => step.stage === 'draft').length,
+                    originalStepsIntact: isDeepStrictEqual(originalSteps, f.job.steps.slice(0, originalSteps.length)),
+                    appended: f.job.steps.slice(originalSteps.length).map(step => step.stage), intents: finalIntents(f, id),
+                    nativeMoves: f.live.moves, nativePushes: f.live.push, workers: f.live.model, charges: conflictRefreshesUsed(f.job),
+                };
+            };
+            const poll = async () => {
+                let claimed = false, error = '';
+                try { await deliveryPoll(f, () => { claimed = true; }); }
+                catch (cause) { error = String(cause); }
+                return { ...snapshot(), claimed, error };
+            };
+            const atCheckpoint = snapshot();
             f.live.statusValueNodes = undefined;
-            let claimed = false;
-            await deliveryPoll(f, () => { claimed = true; });
-            expect(claimed).toBe(true);
-            const conflict = observed === 'changed revision';
-            expect(f.job.freshTarget?.phase, f.job.freshTarget?.failure?.reason).toBe(conflict ? 'held' : 'complete');
+            const firstPoll = await poll();
+            const conflict = observed === 'changed revision' || conflictFirst;
+            let secondPoll;
             if (conflict) {
-                await deliveryPoll(f);
-                expect(f.job.freshTarget?.phase).toBe('held');
-                expect(f.job.steps).toEqual(originalSteps);
-            } else {
-                expect(f.job.steps.slice(originalSteps.length).map(step => step.stage)).toEqual(['draft']);
+                const again = resolve(f.f.root, 'after-first-reopened-poll.sqlite');
+                f.store.db.prepare('VACUUM INTO ?').run(again);
+                f.reopen(again);
+                secondPoll = await poll();
             }
-            expect(f.store.getEffect(id)).toMatchObject({
-                status: conflict ? 'uncertain' : 'verified', receipt: pending.receipt, dispatchedAt: pending.dispatchedAt,
+
+            const recorded = conflict ? {episode: f.job.freshTarget!.id, option: 'review', revision: JSON.stringify(['field-value', changed.updatedAt])} : null;
+            const original = { id, receipt: pending.receipt, dispatchedAt: pending.dispatchedAt, conflict: recorded,
+                originalDraftSteps: originalSteps.filter(step => step.stage === 'draft').length, originalStepsIntact: true,
+                intents: [{ id }], nativeMoves: 2, nativePushes: 1, workers: 2, charges: 1 };
+            const final = { ...original, status: conflict ? 'uncertain' : 'verified', phase: conflict ? 'held' : 'complete',
+                appended: conflict ? [] : ['draft'], error: '' };
+            const outcome = { captured, compared, stalePositive, competingConflict, atCheckpoint, firstPoll, secondPoll };
+            expect(outcome, JSON.stringify(outcome)).toEqual({
+                captured: true, compared: 1, stalePositive: conflictFirst, competingConflict: conflictFirst ? expect.stringContaining('unverified') : '',
+                atCheckpoint: { ...original, status: concurrent ? 'verified' : 'uncertain', phase: 'finish-draft', appended: [] },
+                firstPoll: { ...final, claimed: true }, secondPoll: conflict ? { ...final, claimed: false } : undefined,
             });
-            expect(finalIntents(f, id)).toEqual([{ id }]);
-            expect(f.live).toMatchObject({ model: 2, push: 1, moves: 2 });
-            expect(conflictRefreshesUsed(f.job)).toBe(1);
         } finally {
             if (priorHold === undefined) delete HOLDS[key];
             else HOLDS[key] = priorHold;

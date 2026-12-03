@@ -141,6 +141,8 @@ export interface EffectIntent<T = unknown> {
     elapsedMs: number | null;
     /** The original verifier explicitly returned false. Older rows and unavailable reads omit this observation. */
     firstVerification?: 'returned-false';
+    /** An attributable later Status read conflicted with this fresh-target episode's original final mutation receipt. */
+    freshReviewConflict?: { episode: string; option: string | null; revision: string };
     /** Set when an attempted write was read back as never having landed (`Effects.notLanded`); the intent is then `rejected`. */
     notLandedAt?: string;
     /** The GitHub writer pinned before the intent was created; absent on historical and non-GitHub intents. */
