@@ -70,3 +70,10 @@ The returned client mutation ID and the sole identified target revision
 preserve evidence of the send. An independent read with an unknown field
 identity can reveal a conflicting revision, but only a complete matching read
 can settle the Effect. [Mutation receipt](../../server/delivery/board/status-write-receipt.ts)
+
+The first verifier records an explicit negative result on the original Effect in
+the transaction that marks it uncertain. If the service stops before the job
+records its hold, the next eligible poll can recover that decision from the
+Effect. An incomplete read leaves the original mutation available for a later
+complete read. Historical rows without the verifier outcome retain their
+existing read-back behavior. [Reopen fixtures](../../tests/unit/delivery/recovery/fresh-target/flow.test.ts)
