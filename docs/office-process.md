@@ -1320,6 +1320,14 @@ unedited since.
   description edits can be attributed to the Office. A tie, conflicting records, a newer unprovable
   write or bytes matching only an older write are refused. An unsettled write requires read-back.
   An adopted pull request or a shared editor login cannot establish authorship.
+- A fresh App PATCH from the ordinary metadata or CI publisher stores a supplemental observation
+  on its own Effect. The winning dispatch claim saves the pre-write description history. The first
+  attempted read-back records its source, the PR response, the outcome of content and link checks,
+  and the post-write history or the reason it was unavailable. Reconciliation can verify content
+  later while preserving the first observation. An outside publisher using the same App can set
+  the selected text immediately before the Office request. GitHub can report the same edit in
+  both executions. The receipt therefore records authorship as unproved. Qualification and live
+  certification remain under #629.
 - With no Office write recorded, a completed maintenance run proves a never-edited description it
   created (`server/maintenance/draft-provenance.ts`): its latest passed proposal for the issue and branch
   gives the head; one completed draft worker of the following draft step, bound to its claim,

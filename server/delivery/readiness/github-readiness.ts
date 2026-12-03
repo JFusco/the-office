@@ -46,8 +46,9 @@ export async function readinessPolicy(this: GitHubDelivery, head: string) {
         throw new Error('GitHub ruleset identity or enforcement is unavailable');
     return { repository: project.repository, branch: branch.name, head, observedAt: new Date().toISOString(), branchProtected: branch.protected, rulesets, protectionDetailRequired: branch.protected || rulesets.length > 0 };
 }
-export async function verifyPR(this: GitHubDelivery, job: TicketJob, requireTarget = false, read?: (kind: 'pull-request' | 'issue-links' | 'issue-links-pages') => Promise<any>) {
+export async function verifyPR(this: GitHubDelivery, job: TicketJob, requireTarget = false, read?: (kind: 'pull-request' | 'issue-links' | 'issue-links-pages') => Promise<any>, observed?: (value: unknown) => void) {
     const p = read ? await read('pull-request') : await this.api(`pulls/${job.pr}`);
+    observed?.(p);
     if (!p.head?.sha || !p.html_url?.startsWith(`https://github.com/${this.store.project.repository}/pull/`))
         throw new Error('Canonical PR identity is unavailable');
     if (p.base?.repo?.full_name !== this.store.project.repository || requireTarget && p.base.ref !== this.store.project.target)

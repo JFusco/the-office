@@ -7,8 +7,9 @@ import { metadataProvider, metadataOwnership } from './metadata-provider';
 import { metadataWorkspace } from './metadata-workspace';
 import { savedMetadataAssessment } from './metadata-assessment';
 import { lintPRContent } from './pr-body';
+import { checkPatchReadGuard, observeMetadataPatch, type PatchReadSink } from './observe-metadata-patch';
 import { metadataClaim } from './metadata-claim';
-import { historyBeforeWrite } from './description-continuity';
+import { historyBeforeWrite, matchesBoundDescription } from './description-continuity';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
 
 /**
@@ -50,21 +51,37 @@ export async function publishMetadata(delivery: GitHubDelivery, job: TicketJob):
         await historyBeforeWrite(store, execute, b);
         metadataClaim(delivery, job, claim); assertMetadataBinding(delivery, job);
     };
-    const readBack = async () => {
+    const checkReadIdentity = () => {
         metadataClaim(delivery, job, claim);
         if (job.prMetadataRepair !== r || r.id !== recordId || !isDeepStrictEqual(savedMetadataAssessment(delivery, job), assessment)) throw new Error('Original metadata publication identity changed');
-        const p = await metadataProvider(delivery, job);
-        if (p.title !== selected.title || p.body !== selected.body) return null;
+    };
+    const patchObserver = r.origin === 'lead-pr' ? observeMetadataPatch(store, execute, {
+        repository: b.repository, number: b.pr, url: b.url, base: b.base, branch: b.branch, head: b.head,
+        beforeSha256: b.beforeSha256, selectedSha256: digest({ title: selected.title, body: selected.body }), bodyChanged: b.before.body !== selected.body,
+    }, history => matchesBoundDescription(history, payload.binding), () => {
+        checkReadIdentity();
+        if (!isDeepStrictEqual(r.binding, payload.binding)) throw new Error('Original metadata publication binding changed');
+    }) : undefined;
+    const readBack = async (sink?: PatchReadSink) => {
+        checkPatchReadGuard(sink, checkReadIdentity);
+        const p = await metadataProvider(delivery, job, sink);
+        if (p.title !== selected.title || p.body !== selected.body) {
+            sink?.refused('selected content differs');
+            return null;
+        }
         const [owner, name] = b.repository.split('/');
         const query = 'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){number headRefOid closingIssuesReferences(first:100){nodes{url}pageInfo{hasNextPage}}}}}';
         const response = JSON.parse(await execute('gh', ['api', 'graphql', '--input', '-'], {
             cwd: store.project.repo, input: JSON.stringify({ query, variables: { owner, name, number: b.pr } }), readOnly: true, timeout: 60000,
         }));
-        assertMetadataBinding(delivery, job);
+        checkPatchReadGuard(sink, () => assertMetadataBinding(delivery, job));
         const native = response.data?.repository?.pullRequest, links = native?.closingIssuesReferences;
         const issueUrl = `https://github.com/${b.repository}/issues/${Number(b.key.slice(3))}`;
         if (response.errors?.length || native?.number !== b.pr || native.headRefOid !== b.head || !Array.isArray(links?.nodes) ||
-            links.pageInfo?.hasNextPage !== false || links.nodes.length !== 1 || links.nodes[0]?.url !== issueUrl) return null;
+            links.pageInfo?.hasNextPage !== false || links.nodes.length !== 1 || links.nodes[0]?.url !== issueUrl) {
+            sink?.refused('native closing issue link or head differs');
+            return null;
+        }
         return { head: b.head, title: selected.title, body: selected.body, issueUrl };
     };
     // An already valid captured body needs no provider mutation or synthetic dispatch receipt.
@@ -74,12 +91,13 @@ export async function publishMetadata(delivery: GitHubDelivery, job: TicketJob):
     } else if (prior?.status === 'verified') {
         if (!await readBack()) throw new Error('Previously verified metadata changed; preserve its receipt');
     } else {
-        await harnessEffect(store, job, { key, operation: 'github-pr-metadata', target: b.url, payload, guard, readBack,
-            dispatch: async () => {
-                // A stale-description refresh writes the body alone; the title stays the one the proof bound.
-                await execute('gh', ['api', `repos/${b.repository}/pulls/${b.pr}`, '--method', 'PATCH', '--input', '-'], {
-                    cwd: store.project.repo, input: JSON.stringify(b.staleDescription ? { body: selected.body } : selected), timeout: 60000,
-                });
+        const patch = () => execute('gh', ['api', `repos/${b.repository}/pulls/${b.pr}`, '--method', 'PATCH', '--input', '-'], {
+            cwd: store.project.repo, input: JSON.stringify(b.staleDescription ? { body: selected.body } : selected), timeout: 60000,
+        });
+        await harnessEffect(store, job, { patchObserver, key, operation: 'github-pr-metadata', target: b.url, payload, guard, readBack,
+            dispatch: async id => {
+                if (patchObserver) return patchObserver.dispatch(id, patch, readBack);
+                await patch();
                 return readBack();
             },
         });

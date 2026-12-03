@@ -1,3 +1,5 @@
+import { digest } from '../../store/readback-evidence';
+import { observeMetadataPatch, type PatchReadSink } from '../publication/observe-metadata-patch';
 import { activeEffectId, harnessEffect } from '../harness/effect';
 import { guardCIRepair } from './ci-guard';
 import { assertPushCredential } from '../../github/identity/push-credentials';
@@ -35,17 +37,29 @@ export async function publishCIRepair(delivery: GitHubDelivery, job: TicketJob, 
                 throw new Error('CI retry execution changed');
         }
     };
-    const readBack = async () => {
+    const before = { title: failure.pr.title, body: failure.pr.body };
+    const patchObserver = plan.kind === 'pr-metadata' ? observeMetadataPatch(store, execute, {
+        repository: repo, number: job.pr, url: job.prUrl, base: failure.pr.base.ref, branch: repair.branch, head: repair.head,
+        beforeSha256: digest(before), selectedSha256: digest({ title: plan.title, body: plan.body }),
+        bodyChanged: before.body !== plan.body,
+    }, history => history.title === before.title && history.body === before.body) : undefined;
+    const readBack = async (sink?: PatchReadSink) => {
         if (plan.kind === 'retry') {
             const before = failure.runs.find(r => r.id === plan.runId), run = await delivery.api(`actions/runs/${plan.runId}`);
             return run.head_sha === repair.head && run.id === plan.runId && run.run_attempt > before.run_attempt ? { runId: run.id, attempt: run.run_attempt } : null;
         }
-        const pr = await delivery.verifyPR(job, true);
+        const pr = await delivery.verifyPR(job, true, undefined, sink?.response);
         // The push does not freeze the target branch; its advancing SHA is checked by fresh readiness.
         if (pr.state !== 'open' || pr.head.ref !== repair.branch || pr.head.repo?.full_name !== repo ||
-            pr.base.ref !== failure.pr.base.ref || pr.base.repo?.full_name !== repo) return null;
+            pr.base.ref !== failure.pr.base.ref || pr.base.repo?.full_name !== repo) {
+            sink?.refused('pull request target differs');
+            return null;
+        }
         if (plan.kind === 'commit-messages') return pr.head.sha === repair.repairedHead ? { head: pr.head.sha } : null;
-        return pr.head.sha === repair.head && pr.title === plan.title && pr.body === plan.body ? { head: pr.head.sha, title: pr.title, body: pr.body } : null;
+        if (pr.head.sha === repair.head && pr.title === plan.title && pr.body === plan.body)
+            return { head: pr.head.sha, title: pr.title, body: pr.body };
+        sink?.refused(pr.head.sha !== repair.head ? 'pull request head differs' : 'selected content differs');
+        return null;
     };
     if (plan.kind === 'retry') {
         const run = failure.runs.find(r => r.id === plan.runId);
@@ -68,16 +82,16 @@ export async function publishCIRepair(delivery: GitHubDelivery, job: TicketJob, 
     }
     await harnessEffect(store, job, {
         key: `ci-repair:${repair.id}`, operation: `ci-${plan.kind}`, target: job.prUrl,
-        payload, guard,
+        payload, guard, patchObserver,
         readBack,
         ...(plan.kind === 'commit-messages' && repair.worktree ? { credentialCheck: () => assertPushCredential(store, execute, repair.worktree!) } : {}),
-        dispatch: async () => {
+        dispatch: async id => {
             if (plan.kind === 'commit-messages') {
                 if (!repair.worktree || !/^[a-f0-9]{40}$/.test(repair.repairedHead || '')) throw new Error('Validated reworded candidate required');
                 await assertPushCredential(store, execute, repair.worktree);
                 await execute('git', ['push', `--force-with-lease=refs/heads/${repair.branch}:${repair.head}`, 'origin', `${repair.repairedHead}:refs/heads/${repair.branch}`], { cwd: repair.worktree, timeout: 15 * 60000 });
             } else if (plan.kind === 'pr-metadata') {
-                await execute('gh', ['api', `repos/${repo}/pulls/${job.pr}`, '--method', 'PATCH', '--input', '-'], { cwd: store.project.repo, input: JSON.stringify({ title: plan.title, body: plan.body }), timeout: 60000 });
+                return patchObserver!.dispatch(id, () => execute('gh', ['api', `repos/${repo}/pulls/${job.pr}`, '--method', 'PATCH', '--input', '-'], { cwd: store.project.repo, input: JSON.stringify({ title: plan.title, body: plan.body }), timeout: 60000 }), readBack);
             } else {
                 await execute('gh', ['api', `repos/${repo}/actions/runs/${plan.runId}/rerun-failed-jobs`, '--method', 'POST'], { cwd: store.project.repo, timeout: 60000 });
             }
