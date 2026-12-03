@@ -35,6 +35,7 @@ import { GitHubDelivery } from '../delivery/pipeline/github-delivery';
 import type { AssignedIssue } from '../../src/shared';
 import type { Coordinator } from './coordination';
 import { withGitHubSource } from '../github/call-scope';
+import { finishRecoveryReadPoll, recordRecoveryReadSetupLoss, startRecoveryReadPass, withRecoveryReadPass } from '../github/recovery-read-scope';
 import { githubIssueInventory } from './github-issue-inventory';
 import { humanDefaultAssignee } from '../github/identity/human-default-assignee';
 import { backgroundHold, GRAPHQL_WORK, type QuotaHold } from '../github/quota-governor';
@@ -124,6 +125,8 @@ export async function readGoneTickets(this: Coordinator, keys: string[]): Promis
 }
 /** Returns the GitHub quota hold that deferred this poll's background reads; otherwise nothing. */
 export async function poll(this: Coordinator, now = new Date(), trace = this.pollTimings?.begin()): Promise<QuotaHold | undefined> {
+    const evidence = this.recoveryReadEvidence;
+    const proof = evidence && trace ? this.pollTimings?.takeScheduledClaim(trace) : undefined;
     if (!this.state.enabled || this.store.state.paused || this.polling) {
         trace?.finish('skipped');
         return;
@@ -131,6 +134,7 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
     this.polling = true;
     trace?.start();
     let outcome: 'completed' | 'held' | 'failed' = 'failed';
+    let recoveryReadPass: ReturnType<typeof startRecoveryReadPass>;
     try {
         // Under a GitHub quota hold only protected work runs, and no reader error is written (./held-poll.ts). The
         // assignment read and everything that consumes it depend on the GraphQL board, so both resources count.
@@ -265,7 +269,18 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
                 await admitVerifiedCards(this, delivery, assigned, now, linked);
             }
             await withGitHubSource('dependency-refresh', () => delivery.refreshDependencies(inventory));
-            await withGitHubSource('pr-observation', () => delivery.observe(() => this.dependencyStores()));
+            await withGitHubSource('pr-observation', () => {
+                if (evidence && proof) {
+                    try {
+                        recoveryReadPass = startRecoveryReadPass(evidence, trace, proof.claim, claim =>
+                            this.store.activeClaims().some(saved => saved.id === claim.id && saved.claimedAt === claim.claimedAt &&
+                                saved.status === 'running' && saved.endedAt === '' && saved.stage === 'poll' &&
+                                saved.work.kind === 'reconciliation' && saved.work.projectId === evidence.project &&
+                                saved.work.id === trace?.requestId), proof.lost);
+                    } catch { recordRecoveryReadSetupLoss(evidence); }
+                }
+                return withRecoveryReadPass(recoveryReadPass, () => delivery.observe(() => this.dependencyStores()));
+            });
             await withGitHubSource('merge-notices', () => observeGitHubMergeNotices(delivery, inventory, this.mergeNoticeEvidence));
         }
         for (const review of listener.reviews) if (review.status === 'queued') holdAssessmentIntake(this.store, review);
@@ -283,6 +298,9 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
         this.polling = false;
         try { this.store.save(); }
         catch (error) { outcome = 'failed'; throw error; }
-        finally { trace?.finish(outcome); }
+        finally {
+            trace?.finish(outcome);
+            if (recoveryReadPass) finishRecoveryReadPoll(recoveryReadPass, trace, outcome);
+        }
     }
 }

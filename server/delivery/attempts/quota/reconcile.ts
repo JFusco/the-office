@@ -4,6 +4,7 @@ import { holdReason } from '../../../office/project-holds';
 import { assertOwnership } from '../../../cec/implementation-continuation/intent';
 import { boundCodexArguments } from '../../../workers/bound-codex';
 import { originalWriterStage } from '../../../workers/writer-route-config';
+import { beginRecoveryReadVisit } from '../../../github/recovery-read-scope';
 import { quotaSetting } from '../../../workers/quota/routing';
 import { openJobOwner } from '../../intake/open-job-owner';
 import type { GitHubDelivery } from '../../pipeline/github-delivery';
@@ -39,11 +40,12 @@ export async function quotaRestartGuard(delivery: GitHubDelivery, job: TicketJob
         check();
         // An unsafe writer can still be observed. Resolve native link identities even when its results or Effects are incomplete.
         let linkError: unknown;
-        const linked = await quotaLinkedPR(delivery,job).catch(error => { linkError = error; return undefined; });
+        const visit = beginRecoveryReadVisit();
+        const linked = await quotaLinkedPR(delivery,job,visit,'firstLook').catch(error => { linkError = error; return undefined; });
         check();
         if (linked) observedPR = 'Observed linked PR #' + linked.pr + ' at ' + linked.head.slice(0,12) + '. ';
         const extra = linked ? [linked.url,linked.branch,store.project.repository + ':' + linked.branch] : [];
-        const effects = await readQuotaEffects(delivery,job,work,check,extra);
+        const effects = await readQuotaEffects(delivery,job,work,check,extra,visit);
         check();
         if (linkError) throw linkError;
         const before = quotaOriginal(store,job,work);
@@ -52,7 +54,7 @@ export async function quotaRestartGuard(delivery: GitHubDelivery, job: TicketJob
         const candidate = await readQuotaCandidate(delivery,job,linked);
         check();
         if (!job.pr && linked) {
-            const current = await quotaLinkedPR(delivery,job);
+            const current = await quotaLinkedPR(delivery,job,visit,'preAdoption');
             if (!isDeepStrictEqual(linked,current) || !await openJobOwner(store,delivery.execute,job))
                 throw new Error('PR or issue ownership changed before adoption');
             await assertOwnership(job.key,engine.implementationOwnership);
@@ -101,7 +103,7 @@ export async function quotaRestartGuard(delivery: GitHubDelivery, job: TicketJob
                 await assertOwnership(job.key,engine.implementationOwnership);
                 if (!await openJobOwner(store,delivery.execute,job)) throw new Error('Original human issue ownership changed before restart');
                 await readQuotaCandidate(delivery,job,linked);
-                const latest = await quotaLinkedPR(delivery,job);
+                const latest = await quotaLinkedPR(delivery,job,visit,'postSalvage');
                 if (!isDeepStrictEqual(linked,latest)) throw new Error('Native PR links changed before restart. Reconcile the original job.');
                 check();
             },

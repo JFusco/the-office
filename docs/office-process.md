@@ -2176,6 +2176,17 @@ Counting refuses and reorders nothing; the quota hold below reads its samples an
   request. The first due tick appears immediately as `enqueued`; its claim updates the same row.
   A source span begins on first dispatch after quota admission. A direct poll has no scheduler claim. A missing phase is null. A held or failed poll can show
   a partial set of reads. A skip records the claim when present and leaves the poll start empty.
+- **Stopped-writer read attribution.** The optional local startup setting `recoveryReadAttribution: { "project": "<project-id>" }`
+  selects one configured GitHub project. When enabled, the GitHub health block records the first look, pre-adoption
+  reread, post-salvage reread and original PR-create Effect lookup from a scheduled assignment poll's PR observation.
+  It reports physical counts and inventory outcomes by poll and hour. A due timer can join an existing queued request.
+  Direct, held and IT-owned polls stay outside the attribution. Provider execution, fresh recovery checks and original Effect
+  read-backs still run in their existing order. The report holds up to 4,096 poll, visit and list observations in memory.
+  Startup, lost observations and late completions can leave partial coverage. Physical completions use the call ledger's
+  window. Each purpose shows observed attempts, so a failed paginated call can leave earlier attempts unknown.
+  Unmatched traffic stays in the existing source and family totals. Repeat first looks count only in a complete poll.
+  They measure how often the repository list was read again. Savings require separate evidence of equivalent fresh
+  membership and effective read scope. This setting is off by default.
 - **Interpreting the window.** Maxima measure due-to-enqueue, enqueue-to-claim and read-completion-to-end
   (the poll tail) for intervals ending in the window. Gaps between starts and between the oldest source
   times of completed assignment reads include the preceding observation across the hour boundary.

@@ -37,6 +37,7 @@ export class CallLedger {
         const at = this.now();
         this.expire(at);
         this.entries.push({ at, project, source, family, counts, principal });
+        return at;
     }
     private expire(at: number) {
         const kept = this.entries.findIndex(entry => entry.at > at - this.windowMs);
