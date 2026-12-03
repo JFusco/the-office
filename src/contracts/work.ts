@@ -260,6 +260,7 @@ export interface RepairResume {
 export interface HarnessRequest {
     checkpointDisposition?: import('./checkpoint-disposition').CheckpointDispositionBinding;
     checkpointDispositionRefusal?: string;
+    checkpointDispositionAlertMismatch?: true;
     timing?: QueueTiming[];
     /** Identity of a stopped board write, distinct from a base writer's result recovery. */
     boardPreflightId?: string;

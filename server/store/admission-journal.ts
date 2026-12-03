@@ -11,7 +11,9 @@ export interface AdmissionJournalMarker { generation: string; sequence: number; 
  * advances the separate continuity marker in the same statement, including for standalone inserts.
  */
 export function recordAdmission(db: DatabaseSync, kind: AdmissionKind, ref: string, at: string): void {
-    db.prepare('INSERT INTO admissions(kind,ref,at) VALUES(?,?,?)').run(kind, ref, at);
+    const result = db.prepare(`INSERT INTO admissions(kind,ref,at)
+        SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM admission_journal_marker WHERE id=1)`).run(kind, ref, at);
+    if (Number(result.changes) !== 1) throw Error('The admission journal handoff is in progress');
 }
 
 /** The highest sequence number so far, 0 when nothing was admitted. AUTOINCREMENT keeps it monotonic. */

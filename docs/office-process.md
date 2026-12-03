@@ -3840,7 +3840,9 @@ boundary. A marker outside the admissions table tracks each committed sequence
 and retains evidence of a reset. Retire the old marker while its admissions
 are still available. The Store then saves its final watermark and exact
 journal through that sequence in `admission_journal_handoffs`, and links the
-next generation when its marker is created. An import receipt names those two
+next generation when its marker is created. In that interval, the Store
+refuses ordinary admissions and accepts only exact rows restored from the
+saved handoff. An import receipt names those two
 generations, the preserved interval sequence, and the handoff sequence and
 canonical digest. The restored journal must match the entire saved handoff
 before any later admissions can be assessed. The record
@@ -3860,7 +3862,9 @@ intent. A different repository under the same project ID uses the ordinary
 stop projection. When only the repository changes, the exact resolved alert
 reopens with its original open-row fingerprint. Returning to the approved
 repository restores the receipt’s resolution timestamp if that alert still
-matches.
+matches. Before replacing a saved alert, a guarded refresh records any
+mismatch on the bound request. A later projection that normalizes the alert
+does not restore receipt standing.
 
 Morgan retains the historical UI Design Brain checkpoint and its PM alert. The
 release and queue owners verify the original after a separately authorized

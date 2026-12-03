@@ -3,7 +3,7 @@ import { GitHubDelivery } from '../../../../server/delivery/pipeline/github-deli
 import { canonicalDigest } from '../../../../server/github/identity/route-entry';
 import * as checkpointRoute from '../../../../server/office/daily-checkpoint-route';
 import { dispositionAction } from '../../../../server/operations/checkpoint-disposition/receipt';
-import { admissionJournalHandoff, admissionJournalMarker, admissionsSince, recordAdmission } from '../../../../server/store/admission-journal';
+import { admissionCursor, admissionJournalHandoff, admissionJournalMarker, admissionsSince, recordAdmission } from '../../../../server/store/admission-journal';
 import { dispositionFixture } from './fixture';
 
 const cleanups: (() => void)[] = [];
@@ -83,10 +83,12 @@ test.each(['episode only', 'different row at the same sequence', 'complete histo
         expect(prior).toEqual([{ seq: 1, kind: 'effect', ref: 'later-orphan', at }]);
         f.store.db.exec("DELETE FROM admission_journal_marker; DELETE FROM admissions; DELETE FROM sqlite_sequence WHERE name='admissions'");
         if (transfer !== 'episode only') {
-            const restored = transfer === 'complete history' ? 'later-orphan' : 'replacement-effect';
-            recordAdmission(f.store.db, 'effect', restored, at);
+            const insert = f.store.db.prepare('INSERT INTO admissions(seq,kind,ref,at) VALUES(?,?,?,?)');
+            insert.run(prior[0].seq, prior[0].kind, prior[0].ref, prior[0].at);
         }
         f.reopen();
+        if (transfer === 'different row at the same sequence')
+            f.store.db.prepare('UPDATE admissions SET ref=? WHERE seq=?').run('replacement-effect', prior[0].seq);
         const current = admissionJournalMarker(f.store.db)!;
         expect(current.generation).not.toBe(previous.generation);
         expect(admissionJournalHandoff(f.store.db, previous.generation)).toEqual({
@@ -117,6 +119,44 @@ test.each(['episode only', 'different row at the same sequence', 'complete histo
         }
     },
 );
+
+test('a journal handoff refuses ordinary admissions atomically and accepts exact restoration', async () => {
+    const f = fixture(), previous = admissionJournalMarker(f.store.db)!;
+    const work = { projectId: f.project.id, kind: 'delivery' as const, id: 'unrelated-work' };
+    const retainedClaim = f.store.claimWork(work, 'fixture', 'before-handoff')!;
+    f.store.finishClaim(retainedClaim.id, 'completed');
+    const [prior] = admissionsSince(f.store.db, 0);
+    const claimState = f.store.db.prepare('SELECT id,work_key,status,body FROM work_claims').all();
+    f.store.db.exec('DELETE FROM admission_journal_marker');
+    expect(admissionJournalMarker(f.store.db)).toBeUndefined();
+    expect(() => recordAdmission(f.store.db, 'request', 'untracked-in-gap', f.clock.now().toISOString()))
+        .toThrow('admission journal handoff is in progress');
+    expect(() => f.store.claimWork(work, 'fixture', 'during-handoff'))
+        .toThrow('admission journal handoff is in progress');
+    expect(f.store.db.prepare('SELECT id,work_key,status,body FROM work_claims').all()).toEqual(claimState);
+    expect(admissionsSince(f.store.db, 0)).toEqual([prior]);
+    expect(admissionCursor(f.store.db)).toBe(1);
+
+    f.store.db.exec("DELETE FROM admissions; DELETE FROM sqlite_sequence WHERE name='admissions'");
+    const insert = f.store.db.prepare('INSERT INTO admissions(seq,kind,ref,at) VALUES(?,?,?,?)');
+    expect(() => insert.run(prior.seq, prior.kind, 'not-the-saved-claim', prior.at)).toThrow('Only exact saved admissions can be restored');
+    expect(() => recordAdmission(f.store.db, prior.kind, prior.ref, prior.at)).toThrow('admission journal handoff is in progress');
+    expect(admissionsSince(f.store.db, 0)).toEqual([]);
+    insert.run(prior.seq, prior.kind, prior.ref, prior.at);
+    expect(admissionsSince(f.store.db, 0)).toEqual([prior]);
+    expect(admissionJournalMarker(f.store.db)).toBeUndefined();
+    f.reopen();
+    const successor = admissionJournalMarker(f.store.db)!;
+    expect(admissionJournalHandoff(f.store.db, previous.generation)).toEqual({
+        successor: successor.generation, sequence: prior.seq, admissions: [prior],
+    });
+    importSource(f, 'admissions');
+    expect((await f.post())?.status).toBe(202);
+    await f.pump();
+    expect(admissionJournalMarker(f.store.db)).toEqual({ ...successor, sequence: prior.seq + 2 });
+    expect(f.action().status).toBe('resolved');
+    expect(f.execute).not.toHaveBeenCalled();
+});
 
 test.each([
     ['missing case', 'approval, custody and retained evidence', (f: ReturnType<typeof fixture>) =>

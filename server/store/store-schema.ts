@@ -44,6 +44,19 @@ export function initializeStoreSchema(db: DatabaseSync): void {
         BEGIN
             UPDATE admission_journal_handoffs SET successor=NEW.generation WHERE successor IS NULL;
         END;
+    CREATE TRIGGER IF NOT EXISTS fence_admission_handoff BEFORE INSERT ON admissions
+        WHEN NOT EXISTS (SELECT 1 FROM admission_journal_marker WHERE id=1)
+            AND NOT EXISTS (
+                SELECT 1 FROM admission_journal_handoffs AS handoff, json_each(handoff.body) AS saved
+                WHERE handoff.successor IS NULL AND handoff.discontinuous=0
+                    AND json_array_length(handoff.body)=handoff.last_seq
+                    AND NEW.seq BETWEEN 1 AND handoff.last_seq AND NEW.seq=json_extract(saved.value,'$.seq')
+                    AND NEW.kind=json_extract(saved.value,'$.kind') AND NEW.ref=json_extract(saved.value,'$.ref')
+                    AND NEW.at=json_extract(saved.value,'$.at')
+            )
+        BEGIN
+            SELECT RAISE(ABORT,'Only exact saved admissions can be restored during a journal handoff');
+        END;
     UPDATE admission_journal_marker SET discontinuous=1
         WHERE NOT EXISTS (SELECT 1 FROM sqlite_schema WHERE type='trigger' AND name='mark_admission_append' AND tbl_name='admissions');
     CREATE TRIGGER IF NOT EXISTS mark_admission_append AFTER INSERT ON admissions

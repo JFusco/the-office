@@ -108,6 +108,40 @@ test.each(['unchanged', 'edited resolved successor', 'edited open alert'] as con
     },
 );
 
+test.each(['foreign open alert', 'approved resolved successor'] as const)(
+    'a routing edit on the %s remains a receipt mismatch after projection and restart',
+    async edited => {
+        const f = fixture(), originalAlert = structuredClone(f.action());
+        expect((await f.post())?.status).toBe(202);
+        await f.pump();
+        const receipt = structuredClone(f.checkpoint().disposition);
+        const foreign = { ...f.project, repository: 'fixture/other-repository' };
+        f.advance();
+        if (edited === 'foreign open alert') {
+            f.reopen(foreign);
+            expect(f.action()).toEqual(originalAlert);
+        } else expect(f.action().status).toBe('resolved');
+        expect(f.requests()[0].status).toBe('completed');
+        expect(f.requests()[0].checkpointDispositionAlertMismatch).toBeUndefined();
+        f.action().maintenanceReadback = 'original-vendor';
+        f.store.emit('fixture-refresh', 'Refresh the edited checkpoint action.');
+        expect(f.action().maintenanceReadback).toBeUndefined();
+        expect(f.requests()[0].checkpointDispositionAlertMismatch).toBe(true);
+        if (edited === 'foreign open alert') expect(f.action()).toEqual(originalAlert);
+        expect(f.action().status).toBe('open');
+        f.reopen();
+        await expect(f.post()).rejects.toThrow('recorded disposition does not match');
+        expect(checkpointDispositionReceipt(f.store.state, f.checkpoint())).toBeUndefined();
+        expect(() => applyCheckpointDisposition(f.store, f.requests()[0])).toThrow('recorded disposition does not match');
+        expect(f.requests()[0].checkpointDispositionAlertMismatch).toBe(true);
+        f.store.emit('fixture-refresh', 'Refresh again under the approved repository.');
+        expect(f.action().status).toBe('open');
+        expect(f.checkpoint().disposition).toEqual(receipt);
+        expect(f.store.retainedEventIds('checkpoint-disposed-before-admission', f.checkpoint().id,
+            'Morgan’s original checkpoint stopped before maintenance admission. Its PM alert was resolved.')).toHaveLength(1);
+    },
+);
+
 test('an approved request cannot apply if the repository changes after its scheduler claim', async () => {
     const f = fixture();
     expect((await f.post())?.status).toBe(202);
