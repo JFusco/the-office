@@ -18,7 +18,7 @@ export function nativeFixture(
     historical?: { run: string; session: string; job: string; alert: string },
     accepted: boolean | 'pr-read' = false,
     active = false,
-    evidence: { path?: string; proposalOnly?: boolean; pull?: Record<string, unknown>; format?: 'json' | 'tsv' } = {},
+    evidence: { path?: string; proposalOnly?: boolean; pull?: Record<string, unknown>; format?: 'json' | 'tsv'; candidateHead?: string } = {},
     dispatched?: DispatchedAlertFixture
 ) {
     const f = dispatched?.fake ?? fakeGitHub(issue, { onDisk: true }),
@@ -26,11 +26,12 @@ export function nativeFixture(
     const at = dispatched ? store.clock.now().toISOString() : '2026-10-31T12:00:00.000Z';
     // The current worker seals a canonical directory even when the OS temporary path is a symlink.
     if (accepted === 'pr-read') store.dataRoot = realpathSync(store.dataRoot);
+    const candidateHead = evidence.candidateHead ?? HEAD;
     const job = f.candidate({
         stage: 'implement',
         status: 'blocked',
         head: '',
-        candidateBase: HEAD,
+        candidateBase: candidateHead,
         stop: { kind: 'human-decision', at, reason: 'Read original', next: 'Read original' } as any
     });
     if (historical) {
@@ -58,7 +59,7 @@ export function nativeFixture(
         claim: claim.id,
         route: { ticket: job.key, job: job.id, repository: store.project.repository, project: store.project.id, stage: 'implement' },
         cwd: job.worktree,
-        head: HEAD,
+        head: candidateHead,
         branch: job.branch,
         outputs,
         outputIdentity: digest(ownedPath(store, outputs))
@@ -100,7 +101,7 @@ export function nativeFixture(
         repository: store.project.repository,
         role: work.role
     });
-    const pull = { number: pr, url, state: 'OPEN', baseRefName: 'main', headRefOid: HEAD, mergeCommit: '', ...evidence.pull };
+    const pull = { number: pr, url, state: 'OPEN', baseRefName: 'main', headRefOid: candidateHead, mergeCommit: '', ...evidence.pull };
     const bytes = evidence.proposalOnly ? JSON.stringify({ title: 'fix: Update dependency', body: 'Closes #114' }) :
         evidence.format === 'tsv' ? [pull.number, pull.url, pull.state, pull.mergeCommit].join('\t') :
         evidence.format === 'json' ? JSON.stringify(pull) : JSON.stringify({ exit: 0, stdout: JSON.stringify(pull) });
@@ -111,14 +112,14 @@ export function nativeFixture(
         outcome: 'blocked',
         summary: 'Existing PR carries the fix',
         prId: 0,
-        commit: HEAD,
+        commit: candidateHead,
         worktree: job.worktree,
         branch: job.branch,
         qaRunDir: '',
         receipts: [],
         evidence: [
-            { kind: accepted === 'pr-read' && !evidence.proposalOnly ? 'pr-read' : accepted === true ? 'provider' : 'pr', url, path: proofPath, commit: HEAD },
-            ...(accepted ? [{ kind: 'checks', path: checkPath, commit: HEAD }] : [])
+            { kind: accepted === 'pr-read' && !evidence.proposalOnly ? 'pr-read' : accepted === true ? 'provider' : 'pr', url, path: proofPath, commit: candidateHead },
+            ...(accepted ? [{ kind: 'checks', path: checkPath, commit: candidateHead }] : [])
         ]
     };
     const seal = (mutate: (envelope: Record<string, any>) => void = () => {}) => {
@@ -126,7 +127,7 @@ export function nativeFixture(
             session, provider: work.provider, model: null, writerRouteSha256: work.writerRouteSha256,
             checks: accepted === 'pr-read'
                 ? boundCheckFiles(store, binding as Parameters<typeof boundCheckFiles>[1], result as unknown as Parameters<typeof boundCheckFiles>[2])
-                : [{ kind: 'checks', head: HEAD, file: artifact(store, checkPath) }],
+                : [{ kind: 'checks', head: candidateHead, file: artifact(store, checkPath) }],
             result: structuredClone(result)
         };
         mutate(envelope);
@@ -149,7 +150,7 @@ export function nativeFixture(
         { type: 'session_meta', payload: { id: session, cwd: job.worktree } },
         {
             type: 'response_item',
-            payload: { type: 'message', role: 'user', content: [{ text: [worker, job.id, job.key, job.worktree, HEAD].join(' ') }] }
+            payload: { type: 'message', role: 'user', content: [{ text: [worker, job.id, job.key, job.worktree, candidateHead].join(' ') }] }
         },
         { type: 'response_item', payload: { type: 'custom_tool_call', name: 'exec', call_id: 'call1', input: 'git status' } },
         {

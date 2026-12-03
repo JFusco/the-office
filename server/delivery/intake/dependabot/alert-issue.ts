@@ -135,12 +135,12 @@ export async function ensurePickupCard(store: Store, execute: Execute, record: {
  * else (dismissed, auto_dismissed) as not planned.
  */
 export async function closeAlertIssue(store: Store, execute: Execute, record: { id: string }, issue: number, alert: number, state: string, guard: Guard, covered?: {
-    assertCurrent?: () => void; comment: (body: string) => Promise<{ commented: true; id: number } | null>; closure: () => Promise<{closed: boolean} | null>;
+    assertCurrent?: () => void; credentialCheck?: () => Promise<void>; comment: (body: string) => Promise<{ commented: true; id: number } | null>; closure: () => Promise<{closed: boolean} | null>;
 }): Promise<void> {
     const fixed = state === 'fixed', note = alertClosureNotice(alert,state);
     const commented = covered ? () => covered.comment(note) : async () => (await readRepo(store, execute, `issues/${issue}/comments?per_page=100`, true)).some((c: any) => String(c.body || '').includes(`office-dependabot-alert-closed:${alert}`)) ? { commented: true } : null;
     if (covered || !await commented()) await harnessEffect<{ commented: boolean; id?: number }>(store, record, {
-        key: 'close-comment', operation: 'github-issue-comment', target: `${store.project.repository}#${issue}`, payload: { alert }, guard, assertCurrent:covered?.assertCurrent,
+        key: 'close-comment', operation: 'github-issue-comment', target: `${store.project.repository}#${issue}`, payload: { alert }, guard, assertCurrent: covered?.assertCurrent, credentialCheck: covered?.credentialCheck,
         dispatch: async () => {
             const raw = await execute('gh', ['api', `repos/${store.project.repository}/issues/${issue}/comments`, '-X', 'POST', '-f', `body=${note}`], { cwd: store.project.repo, timeout: 60000 });
             if (!covered) return readBackOrThrow(commented, `Closing note on #${issue}`);
@@ -154,7 +154,7 @@ export async function closeAlertIssue(store: Store, execute: Execute, record: { 
     });
     const closed = covered?.closure ?? (async () => (await readRepo(store, execute, `issues/${issue}`)).state === 'closed' ? { closed: true } : null);
     await harnessEffect(store, record, {
-        key: 'close', operation: 'github-issue-close', target: `${store.project.repository}#${issue}`, payload: { alert }, guard, assertCurrent:covered?.assertCurrent,
+        key: 'close', operation: 'github-issue-close', target: `${store.project.repository}#${issue}`, payload: { alert }, guard, assertCurrent: covered?.assertCurrent, credentialCheck: covered?.credentialCheck,
         dispatch: async () => { await execute('gh', ['api', `repos/${store.project.repository}/issues/${issue}`, '-X', 'PATCH', '-f', 'state=closed', '-f', `state_reason=${fixed ? 'completed' : 'not_planned'}`], { cwd: store.project.repo, timeout: 60000 }); return readBackOrThrow(closed, `Closed state of #${issue}`); },
         readBack: closed,
     });

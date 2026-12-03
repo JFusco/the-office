@@ -214,6 +214,34 @@ Before closing, the Office reads the fixed alert, the PR merge into the configur
 and the affected package in the lockfile before landing, at landing and at the current target.
 It checks original checkout ownership, unpublished work, holds and related Effects. An unstarted
 job with an active first-writer fixed handoff uses the same provider and landed-fix proof.
+
+Both stopped-candidate status reads use the installed Command Line Tools Git under a
+macOS sandbox that forbids child creation, other executable launches, network access and
+filesystem writes. The Office requires a complete native trace with no helper attempt,
+including attempts Git could ignore after a failure. If the sandbox or trace is unavailable,
+or Git needs a helper to inspect an initialized submodule, the Office records an incomplete
+checkout check and keeps the original pending.
+
+The alert poll pins the configured repository, branch and target commit for each observation.
+When the checkout lacks the required history, the Office reads the target and any necessary
+numbered PR head into a temporary bare repository. It verifies the fetched commit IDs and
+runs the same first-parent and lockfile checks there. A queued original also needs exactly
+one attributable covering delivery for the same alert episode. A change in that set of
+deliveries or in the target invalidates the observation.
+
+Each observation has 120 seconds and up to four fetch attempts, including failed attempts.
+Git and its fetch helpers inherit a 64 MiB limit per file during a fetch. The Office allows
+up to 128 MiB of retained scratch for the observation. It checks that total after each
+fetch settles, before reserving space for proof output, and again before reading that
+output. Each raw diff is limited to 16 MiB and each lockfile to 8 MiB. The Office does not
+measure peak disk use, the combined scratch use of concurrent observations, or network bytes.
+
+For a multi-commit PR with a single-parent landing, the Office checks the target branch
+update that ended at the reported landing. The lockfile at the recorded pre-update commit
+must contain the vulnerable version. A missing update, an inconclusive comparison or a
+history read that exceeds its budget keeps the original pending. The poll rechecks the
+target before binding a queued owner, sending a closeout write and recording retirement.
+
 The Office verifies its comment and completed issue closure through the existing Effects and
 retires the original as cancelled. Its receipt identifies the original PM row and resolved outbox
 action. Reconciliation can verify one original after restart with

@@ -3,6 +3,8 @@ import { projectCards, statusField } from '../../board/project-graphql';
 import { matchingOwner } from '../../intake/admitted-assignees';
 import { findAlertIssue, listOwnIssues } from '../../intake/dependabot/alert-issue';
 import { readRepo } from '../../intake/dependabot/qualify';
+import { publicationReadArgs } from '../../publication/read-command';
+import type { Execute } from '../../publication/original-git';
 import type { GitHubDelivery } from '../../pipeline/github-delivery';
 
 export function coveringOwner(delivery: GitHubDelivery, job: TicketJob, pr: number) {
@@ -22,8 +24,8 @@ export function coveringOwner(delivery: GitHubDelivery, job: TicketJob, pr: numb
 }
 
 /** Verify the independently owned PR, original issue and their distinct board cards. */
-export async function coveredSubjects(delivery: GitHubDelivery, job: TicketJob, record: DependabotAlertIssue, owner: TicketJob) {
-    const { store, execute } = delivery;
+export async function coveredSubjects(delivery: GitHubDelivery, job: TicketJob, record: DependabotAlertIssue, owner: TicketJob, readWith?: Execute) {
+    const { store } = delivery, execute = readWith ?? delivery.execute;
     const issue = await findAlertIssue(store, execute, record.alert, record.issue, () => listOwnIssues(store, execute));
     if (!issue?.nodeId || issue.number !== record.issue) throw new Error('The canonical tracking issue is missing or ambiguous.');
     const source = await readRepo(store, execute, 'issues/' + record.issue);
@@ -35,7 +37,10 @@ export async function coveredSubjects(delivery: GitHubDelivery, job: TicketJob, 
         !matchingOwner(job, source.assignees)
     )
         throw new Error('Original tracking issue ownership changed.');
-    const pr = await delivery.verifyPR(owner, true);
+    const pr = await delivery.verifyPR(owner, true, readWith && (async kind =>
+        kind === 'pull-request' ? readRepo(store, execute, 'pulls/' + owner.pr) :
+            JSON.parse(await execute('gh', publicationReadArgs(store.project.repository, kind, owner.pr),
+                { cwd: store.project.repo, timeout: 60000, readOnly: true }))));
     if (
         pr.number !== owner.pr ||
         pr.html_url !== owner.prUrl ||

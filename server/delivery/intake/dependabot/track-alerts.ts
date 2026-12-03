@@ -1,4 +1,10 @@
 import { observeCoveredAlert, type AlertContext } from '../../closeout/covered-alert/observe';
+import { isDeepStrictEqual } from 'node:util';
+import { HistoryRefusal } from '../../closeout/covered-alert/history-budget';
+import { trackingIdentity } from '../../closeout/covered-alert/history-pin';
+import { fixedPrewriter } from '../../closeout/covered-alert/prewriter';
+import { holdReason } from '../../../office/project-holds';
+import { assessDeliveryEligibility } from '../../harness/delivery-authority';
 import { handsOff } from '../../harness/scope';
 import { openDependabotPulls, readRepo } from './qualify';
 import { dependabotAlert, unansweredAlerts, type DependabotAlert } from './alerts';
@@ -64,18 +70,46 @@ export async function trackDependabotAlerts(store: Store, execute: Execute, jobs
             catch (error) { settle(store, record, 'blocked', `Dependabot alert #${alert.number} (${alert.package}) could not be turned into a ticket. The Office looks again each poll but never repeats a write it could not confirm. ${record!.issue ? `Issue #${record!.issue} exists: move its card to ${pickup.status} yourself and the Office carries on.` : `File the issue by hand with the line ${alertMarker(alert.number)} in its body and the Office will use it.`} ${String(error)}`); }
         }
     }
+    const pendingCovered = new Set<number>();
     if (context) for (const record of records.filter(r => r.issue && r.status === 'tracked' && taken(r))) {
+        const original = () => context.delivery.jobs.filter(job => job.key === 'GH-' + record.issue &&
+            !['completed', 'cancelled'].includes(job.status));
+        const initial = original(), job = initial.length === 1 ? initial[0] : undefined;
+        const identity = trackingIdentity(record), stoppedWriter = !!job?.stop && !!job.worktree &&
+            ['blocked', 'interrupted'].includes(job.status) && job.stage === 'implement' && !job.pr && !job.existingPR;
+        let hint: ReturnType<typeof fixedPrewriter> = undefined;
         try {
+            if (job && !holdReason(store.project, job.key))
+                hint = structuredClone(fixedPrewriter(context.delivery, job, record));
             const key = await observeCoveredAlert(context, record);
             if (key) retired.add(key);
         }
         catch (error) {
-            if (!record.covered || record.status === 'resolved') continue;
-            const detail = `Covered alert #${record.alert} awaits its original evidence: ${error instanceof Error ? error.message.slice(0,300) : 'readback unavailable'}`;
-            settle(store,record,'tracked',detail);
+            if (hint || stoppedWriter) pendingCovered.add(identity.alert);
+            const siblings = store.state.coordination?.alertIssues?.filter(r =>
+                r.id === identity.id || r.alert === identity.alert || r.issue === identity.issue);
+            if (record.status !== 'tracked' || siblings?.length !== 1 || siblings[0] !== record ||
+                !isDeepStrictEqual(identity, trackingIdentity(record))) continue;
+            const detail = `Covered alert #${record.alert} awaits its original evidence: ${error instanceof Error ? error.message.slice(0, 300) : 'readback unavailable'}`;
+            if (record.covered) {
+                settle(store, record, 'tracked', detail);
+                continue;
+            }
+            const current = original();
+            if (!(error instanceof HistoryRefusal) || !job || !hint || !taken(record) ||
+                identity.id !== 'dependabot-alert-' + identity.alert || store.state.paused || store.state.draining ||
+                current.length !== 1 || current[0] !== job || holdReason(store.project, job.key)) continue;
+            try {
+                if (!isDeepStrictEqual(hint, fixedPrewriter(context.delivery, job, record)) ||
+                    !assessDeliveryEligibility(store, job).eligible) continue;
+            } catch { continue; }
+            if (record.detail !== detail) {
+                record.detail = detail;
+                store.emit('dependabot-alert-tracked', detail, 'pm', job.key);
+            }
         }
     }
-    for (const record of records.filter(r => !r.covered && r.issue && r.status !== 'resolved' && !open.some(alert => alert.number === r.alert) && taken(r))) {
+    for (const record of records.filter(r => !pendingCovered.has(r.alert) && !r.covered && r.issue && r.status !== 'resolved' && !open.some(alert => alert.number === r.alert) && taken(r))) {
         // A delivery in flight closes its own issue through its pull request.
         if (jobs.some(job => job.key === `GH-${record.issue}` && !['completed', 'cancelled'].includes(job.status))) continue;
         try {
