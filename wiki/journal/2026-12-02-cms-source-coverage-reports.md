@@ -1,8 +1,12 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-12-02-show-reported-cms-source-coverage-gaps-in-maintenance-1f8207e164.md]
-issue: 'https://github.com/JFusco/the-office/issues/1101'
-issues: ['https://github.com/JFusco/the-office/issues/1101', 'https://github.com/JFusco/the-office/issues/1095']
+issue: 'https://github.com/jfusco/the-office/issues/1101'
+issues:
+  [
+    'https://github.com/jfusco/the-office/issues/1101',
+    'https://github.com/jfusco/the-office/issues/1095',
+  ]
 ---
 
 # CMS Maintenance shows reported release-index coverage gaps

@@ -1,7 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-12-02-office-1055-ui-design-brain-wiki-pr-qualification-5b2abf93bf.md]
-issue: 'https://github.com/JFusco/the-office/issues/1055'
+issue: 'https://github.com/jfusco/the-office/issues/1055'
+issues: ['https://github.com/jfusco/the-office/issues/1055']
 ---
 
 # UI Design Brain numbered wiki PRs

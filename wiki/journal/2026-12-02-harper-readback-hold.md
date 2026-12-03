@@ -1,7 +1,8 @@
 ---
 topics: [session-evidence]
 plans: [2026-12-02-scope-terminal-harper-receipt-proof-to-vendor-maintenance-read-back-2e37dee1f5.md]
-issue: 'https://github.com/JFusco/the-office/issues/1073'
+issue: 'https://github.com/jfusco/the-office/issues/1073'
+issues: ['https://github.com/jfusco/the-office/issues/1073']
 ---
 
 # Harper read-back evidence hold

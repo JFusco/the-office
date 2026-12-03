@@ -2,7 +2,8 @@
 date: 2026-12-02
 topics: [delivery-and-recovery]
 plans: [2026-12-02-verify-a-covered-alert-against-an-exact-target-missing-locally-031b8b611d.md]
-issues: ['https://github.com/JFusco/the-office/issues/1116']
+issues: ['https://github.com/jfusco/the-office/issues/1116']
+issue: 'https://github.com/jfusco/the-office/issues/1116'
 ---
 
 # Verify an alert fix when the checkout is behind
