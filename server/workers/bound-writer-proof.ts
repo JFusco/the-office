@@ -13,7 +13,7 @@ import type { BoundWriter } from './bound-writer';
 /** Persisted native proof remains verifiable after the startup configuration is withdrawn. */
 export function proveBoundWriter(store: Store, job: TicketJob, worker: WorkTime, binding: BoundWriter | undefined,
     provider: { writerRouteSha256?: string; model?: string; effort?: string },
-    saved: { writerRouteSha256?: string; provider?: string; result: StageResult; checks?: unknown }, scope: 'published-target' | 'accessibility' | QuotaWriterProof, attribution?: WriterAttribution) {
+    saved: { writerRouteSha256?: string; provider?: string; result: StageResult; checks?: unknown }, scope: 'published-target' | 'accessibility' | 'fresh-target' | QuotaWriterProof, attribution?: WriterAttribution) {
     const r = binding?.route;
     const quota = typeof scope === 'object';
     if (!binding || !r || !(quota ? scope.matches(store,job,worker,binding,saved.result) : permittedWriterRoute(r)) || r.project !== store.project.id || r.repository !== store.project.repository ||
@@ -29,7 +29,12 @@ export function proveBoundWriter(store: Store, job: TicketJob, worker: WorkTime,
         (usage?.observedModels.some(model => model !== r.model) || usage?.observedEfforts.some(effort => effort !== r.effort)) && !attribution?.matches(worker,r.model,r.effort)))
         throw new Error('Native provider evidence disagrees with the approved writer model or effort');
     const root = resolve(store.dataRoot,'ticket-work',job.id);
-    if (scope === 'published-target') {
+    if (scope === 'fresh-target') {
+        const e=job.freshTarget;
+        if (!e || binding.episode!==e.id || e.id!==digest(e.input) || e.writerClaim!==binding.claim || binding.head!==e.input.retained ||
+            binding.target!==e.input.target || r.pr!==job.pr || r.acceptedHead!==e.input.published ||
+            binding.outputs!==resolve(root,'writer-checks-'+worker.id)) throw new Error('The admitted fresh writer binding changed');
+    } else if (scope === 'published-target') {
         const episode = job.publishedTargets?.at(-1);
         if (r.project !== 'cms-field-vocabulary' || !episode || episode.id !== binding.episode ||
             episode.input.job !== job.id || episode.input.baseline !== binding.head || job.staleDraftRefresh?.writerClaim !== binding.claim ||

@@ -49,6 +49,7 @@ export function stoppedWriterRun(store: Pick<Store, 'state'>, job: TicketJob): W
     // A pending release-marker correction keeps its refused checkout for a person.
     if (Object.values(job.releaseMarkerReturns ?? {}).some(item => item.status === 'pending')) return;
     const work = latestWriterRun(store, job);
+    if (work?.claimId && work.claimId === job.freshTarget?.writerClaim) return;
     if (typeof work?.id !== 'string' || !work.id.trim() || work.executionStatus || !['interrupted', 'failed'].includes(work.status) ||
         work.failure && NOT_RETRYABLE.includes(work.failure.category)) return;
     if (job.steps.some(step => step.workerId === work.id) || writerRestarted(job, work.id)) return;

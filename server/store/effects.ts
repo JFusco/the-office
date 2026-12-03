@@ -8,7 +8,7 @@ import type { Store } from './store';
 import { sanitize } from '../office/security';
 import { recordAdmission } from './admission-journal';
 export class EffectUncertainError extends Error {
-    constructor(public intentId: string, detail: string) { super(detail); }
+    constructor(public intentId: string, detail: string, public readonly verificationReturnedFalse = false) { super(detail); }
 }
 /** The dispatch claim refused the pinned writer: the intent is rejected, never dispatched, and keeps its id and audit. */
 export class WriterRefused extends Error {
@@ -16,6 +16,11 @@ export class WriterRefused extends Error {
 }
 /** A successful verification may carry the adapter's actor-bearing evidence; a plain boolean carries none. */
 export interface EffectVerification { verified: boolean; qualification?: WriteQualification }
+export interface EffectReadback<R> extends EffectVerification {
+    receipt: R;
+    /** Commit this positive observation only if the intent still equals the snapshot given to the reader. */
+    requireUnchangedIntent?: boolean;
+}
 export interface EffectOperation<T, R> {
     patchTarget?: import('../../src/contracts/pr-metadata').PatchTarget;
     claimedPatchHistory?: () => import('../../src/contracts/pr-metadata').PatchHistoryRead | undefined;
@@ -27,6 +32,8 @@ export interface EffectOperation<T, R> {
     authorization: string;
     payload: T;
     expectedState: unknown;
+    /** Persist a caller binding with first preparation, before any dispatch. */
+    onPrepared?: (intent: Readonly<EffectIntent<T>>) => void;
     /** Synchronous ownership check before recording a new intent and its admission. */
     admit?: () => void;
     preflight: () => Promise<void>;
@@ -62,6 +69,7 @@ export class Effects {
             if (operation.patchTarget && fresh.writer?.principal === 'app')
                 fresh.patchObservation = { version: 1, target: structuredClone(operation.patchTarget), authorship: 'unproved' };
             this.store.putEffect(fresh);
+            operation.onPrepared?.(fresh);
             recordAdmission(this.store.db, 'effect', fresh.id, fresh.createdAt);
             return fresh;
         });
@@ -115,6 +123,7 @@ export class Effects {
         intent = claim.claimed;
         const started = this.store.clock.monotonic();
         let late = false;
+        let verificationReturnedFalse = false;
         try {
             const receipt = await operation.dispatch(structuredClone(intent.payload));
             // Each transition changes only the fields it owns, and only on the row as it is now.
@@ -123,8 +132,10 @@ export class Effects {
                 return this.settled<R>(id);
             }
             const result = verification(await operation.verify(receipt, intent.payload));
-            if (!result.verified)
+            if (!result.verified) {
+                verificationReturnedFalse = result.verified === false;
                 throw new Error('Independent read-back did not verify the saved operation');
+            }
             const verifiedAt = this.store.clock.now().toISOString(), elapsedMs = Math.max(0, this.store.clock.monotonic() - started);
             const verified = this.store.transaction(() => {
                 const applied = this.store.updateEffect(id, 'dispatching', current => {
@@ -148,6 +159,7 @@ export class Effects {
             const failed = this.store.transaction(() => {
                 const applied = this.store.updateEffect(id, 'dispatching', current => {
                     current.status = 'uncertain';
+                    if (verificationReturnedFalse) current.firstVerification = 'returned-false';
                     current.error = detail;
                     current.elapsedMs = elapsedMs;
                 });
@@ -156,7 +168,7 @@ export class Effects {
             });
             // A late failure never undoes an outcome another executor already settled.
             if (!failed) return this.settled<R>(id);
-            throw new EffectUncertainError(id, detail);
+            throw new EffectUncertainError(id, detail, verificationReturnedFalse);
         }
     }
     /** The outcome another executor settled: a verified receipt, or the saved rejection. */
@@ -166,11 +178,7 @@ export class Effects {
         if (current?.status === 'rejected') throw new Error(current.error || 'Effect was settled as rejected');
         throw new EffectUncertainError(id, 'Another executor already owns this effect; read back its outcome');
     }
-    async reconcile<R>(id: string, readBack: (intent: Readonly<EffectIntent>) => Promise<{
-        verified: boolean;
-        receipt: R;
-        qualification?: WriteQualification;
-    }>): Promise<boolean> {
+    async reconcile<R>(id: string, readBack: (intent: Readonly<EffectIntent>) => Promise<EffectReadback<R>>): Promise<boolean> {
         const intent = this.store.getEffect(id);
         if (!intent)
             throw new Error('Effect intent not found');
@@ -183,6 +191,9 @@ export class Effects {
             return this.store.getEffect(id)?.status === 'verified';
         const verifiedAt = this.store.clock.now().toISOString();
         const applied = this.store.transaction(() => {
+            // A later conflicting Status observation may have committed while this positive read was in flight.
+            const latest = this.store.getEffect(id);
+            if (latest?.freshReviewConflict || (result.requireUnchangedIntent && !isDeepStrictEqual(latest, intent))) return null;
             const updated = this.store.updateEffect(id, ['dispatching', 'uncertain'], current => {
                 current.receipt = result.receipt;
                 current.status = 'verified';

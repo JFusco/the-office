@@ -1,5 +1,5 @@
 import { projectGraphql, type Execute } from './project-graphql';
-import { statusRevision, statusRevisionFields, statusRevisionFrom } from '../stopped-card/status-revision';
+import { statusRevision, statusRevisionFields, observedStatusRevision } from '../stopped-card/status-revision';
 import type { Store } from '../../store/store';
 import type { BoardUpdate } from '../../../src/shared';
 
@@ -17,8 +17,8 @@ export async function writeStatusWithReceipt(store: Store, execute: Execute, tar
     const { item, field, option } = target;
     const response = (await projectGraphql(store, execute, mutation, { ...target, mutation: id }, false))?.updateProjectV2ItemFieldValue;
     if (response?.clientMutationId !== id) throw new Error('Missing Status mutation identity in the provider response');
-    const value = statusRevisionFrom({ node: response.projectV2Item }, item, field);
-    if (value.option !== option || !value.revision) throw new Error('Missing exact Status revision in the mutation response');
+    const { identified: value } = observedStatusRevision({ node: response.projectV2Item }, item, field);
+    if (!value || value.option !== option || !value.revision) throw new Error('Missing exact Status revision in the mutation response');
     return { mutation: id, item, field, option, revision: value.revision };
 }
 
@@ -29,6 +29,6 @@ export function hasStatusWriteReceipt(receipt: unknown, target: StatusTarget, id
 }
 
 export async function verifyStatusWrite(store: Store, execute: Execute, target: StatusTarget, receipt: StatusWriteReceipt): Promise<boolean> {
-    const current = await statusRevision(store, execute, target.item, target.field);
+    const current = await statusRevision(store, execute, target.item, target.field, receipt);
     return current.option === target.option && current.revision === receipt.revision;
 }
