@@ -2,6 +2,7 @@ import { afterEach, expect, test } from 'vitest';
 import type { EffectIntent } from '../../../../src/contracts/work';
 import type { DeliveryRequest, WorkTime } from '../../../../src/shared';
 import { subjectKey } from '../../../../src/contracts/incidents';
+import { currentOutbox } from '../../../../server/conversations/current-outbox';
 import { waitKey } from '../../../../server/incidents/repair/repair-wait';
 import { checkpointDigest } from '../../../../server/operations/checkpoint-disposition/receipt';
 import { recordAdmission } from '../../../../server/store/admission-journal';
@@ -51,16 +52,20 @@ test.each([true, false])('the independent run requires two readable request date
     const requestedAt = valid ? later : 'unknown';
     f.store.state.coordination!.checkpoints.push({
         ...f.checkpoint(), id: 'later', date: '2026-12-03', dueAt: later, requestedAt,
-        startedAt: later, endedAt: later, status: 'completed', runId: 'later-run', detail: 'Independent completion.',
+        startedAt: later, endedAt: later, status: 'blocked', runId: 'later-run', detail: 'Independent checkpoint stopped.',
     });
     f.store.state.maintenance = { ledger: '', lastDaily: '', lastWeekly: '', runs: [{
-        id: 'later-run', checkpointId: 'later', requestedAt, startedAt: later, endedAt: later, status: 'completed',
-        stage: 'complete', error: '', steps: [], weekly: false,
+        id: 'later-run', checkpointId: 'later', requestedAt, startedAt: later, endedAt: later, status: 'blocked',
+        stage: 'follow-up', error: 'Independent maintenance stopped.', steps: [], weekly: false,
     }] };
+    const projected = currentOutbox(f.store);
+    expect(projected.find(action => action.id === f.action().id)).toEqual(f.action());
+    expect(projected.find(action => action.id === 'maintenance:later-run')?.status).toBe('open');
     if (valid) {
         expect((await f.post())?.status).toBe(202);
         await f.pump();
         expect(f.action().status).toBe('resolved');
+        expect(f.store.state.outbox.find(action => action.id === 'maintenance:later-run')?.status).toBe('open');
     } else {
         await expect(f.post()).rejects.toThrow('maintenance run belongs to or cannot be excluded');
         expect(f.action().status).toBe('open');

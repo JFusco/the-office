@@ -173,8 +173,8 @@ test('a mixed-action duplicate invalidates receipt standing before projection re
 test('a transaction failure after the receipt and alert resolution restores both records', async () => {
     const f = fixture(), original = structuredClone(f.checkpoint()), alert = structuredClone(f.action());
     expect((await f.post())?.status).toBe(202);
-    f.store.db.exec(`CREATE TRIGGER fixture_refuse_receipt BEFORE UPDATE OF body ON state_parts
-        WHEN NEW.key='coordination' AND json_type(NEW.body, '$.checkpoints[0].disposition')='object'
+    f.store.db.exec(`CREATE TRIGGER fixture_refuse_receipt BEFORE INSERT ON state_parts
+        WHEN NEW.key='coordination' AND json_extract(NEW.body, '$.checkpoints[0].disposition.kind')='pre-admission-checkpoint'
         BEGIN SELECT RAISE(ABORT, 'fixture rejects the receipt write'); END;`);
     await f.pump();
     expect(f.requests()[0]).toMatchObject({ status: 'blocked', detail: expect.stringContaining('fixture rejects the receipt write') });

@@ -146,7 +146,7 @@ test.each(['assignment poll', 'startup', 'blocked repeat', 'interrupted repeat']
         const request = f.requests()[0];
         if (path === 'blocked repeat') request.status = 'blocked';
         if (path === 'interrupted repeat') request.status = 'interrupted';
-        f.action().maintenanceReadback = 'another-vendor';
+        f.action().maintenanceReadback = 'original-vendor';
         expect(request.checkpointDispositionRefusal).toBeUndefined();
         if (path === 'assignment poll') {
             const { coordinator } = f.entry();
