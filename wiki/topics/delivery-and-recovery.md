@@ -1,5 +1,7 @@
 # GitHub delivery and recovery
 
+The alert poll can prove a fix from an isolated Git repository when its project checkout lacks the current target. Queued owner discovery, landing attribution and retirement recheck the same target. [Covered-alert history](../journal/2026-12-02-covered-alert-history.md)
+
 A refused review downgrade on a blocked implementation keeps the writer’s blocker visible to Morgan. A validated prerequisite can park the issue on its retained candidate and hold pickup until the dependency is satisfied. [Blocked implementation results](../journal/2026-12-02-blocked-implementation-refusal.md)
 
 The first writer for a tracked Dependabot alert needs a current exact open reading. Fixed observations stay on the original job while closeout verifies the covering change. [Alert writer admission](../journal/2026-12-02-dependabot-writer-admission.md) Stopped-writer recovery checks the earlier admission claims before counting actual writer attempts.
