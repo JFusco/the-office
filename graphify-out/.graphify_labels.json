@@ -35,7 +35,6 @@
   "127": "common.cjs",
   "133": "harness-baseline.ts",
   "134": "session-context-file.ts",
-  "136": "entry.ts",
   "139": "build-guest-launcher.mjs",
   "141": "plans.cjs",
   "142": "viewer.js",
