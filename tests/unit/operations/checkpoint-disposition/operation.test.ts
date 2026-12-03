@@ -222,6 +222,38 @@ test.each(['duplicate with edit', 'missing with edit', 'duplicate without edit']
     },
 );
 
+test('an unchanged resolved alert keeps its original open fingerprint through a request collision', async () => {
+    const f = fixture(), originalAlert = structuredClone(f.action());
+    expect((await f.post())?.status).toBe(202);
+    await f.pump();
+    const receipt = structuredClone(f.checkpoint().disposition)!;
+    expect(f.action()).toEqual({ ...originalAlert, status: 'resolved', updatedAt: receipt.at });
+
+    f.advance();
+    const unrelated = { ...f.requests()[0], action: 'check-it' as const, detail: 'An unrelated action with the same ID.' };
+    delete unrelated.checkpointDisposition;
+    f.requests().push(unrelated);
+    const requests = structuredClone(f.requests());
+    f.store.emit('fixture-refresh', 'Project the alert while the receipt request ID is ambiguous.');
+    expect(f.action()).toEqual(originalAlert);
+    await expect(f.post()).rejects.toThrow('recorded disposition does not match');
+    expect(checkpointDispositionReceipt(f.store.state, f.checkpoint())).toBeUndefined();
+    f.reopen();
+    expect(f.action()).toEqual(originalAlert);
+    expect(f.requests()).toEqual(requests);
+
+    f.requests().pop();
+    f.advance();
+    f.reopen();
+    const returned = await f.post();
+    expect(returned?.status).toBe(200);
+    expect((await returned!.json()).receipt).toEqual(receipt);
+    expect(f.action()).toEqual({ ...originalAlert, status: 'resolved', updatedAt: receipt.at });
+    expect(f.requests()).toEqual([requests[0]]);
+    expect(f.store.retainedEventIds('checkpoint-disposed-before-admission', f.checkpoint().id,
+        'Morgan’s original checkpoint stopped before maintenance admission. Its PM alert was resolved.')).toHaveLength(1);
+});
+
 test.each(['routing field', 'status only'] as const)(
     'an ambiguous committed successor persists ordinary open standing and retains the %s mismatch',
     async edit => {

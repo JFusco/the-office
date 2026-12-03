@@ -3875,7 +3875,8 @@ matches. Before replacing a saved alert, a guarded refresh records any
 mismatch on the bound request. A later projection that normalizes the alert
 does not restore receipt standing. If the request cannot be uniquely bound,
 refresh retains the mismatched alert fields with its ordinary projected
-status until the request can be verified.
+status until the request can be verified. If ambiguity reopens an unchanged
+resolved alert, refresh restores its exact original open fingerprint.
 
 Morgan retains the historical UI Design Brain checkpoint and its PM alert. The
 release and queue owners verify the original after a separately authorized

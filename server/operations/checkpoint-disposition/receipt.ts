@@ -72,7 +72,7 @@ export function checkpointReceiptAlertEvidence(state: OfficeSnapshot, checkpoint
 export function checkpointAlertRefreshEvidence(state: OfficeSnapshot, checkpoint: DailyCheckpoint) {
     const evidence = inspectCheckpointReceipt(state, checkpoint);
     if (!evidence) return;
-    return { requestId: evidence.receipt.requestId, request: evidence.request, alert: evidence.alert, matches: !!evidence.open };
+    return { requestId: evidence.receipt.requestId, request: evidence.request, alert: evidence.alert, open: evidence.open };
 }
 
 function inspectCheckpointReceipt(state: OfficeSnapshot, checkpoint: DailyCheckpoint, expected?: HarnessRequest) {

@@ -7,6 +7,7 @@ import { checkpointAlertRefreshEvidence, dispositionAction, savedCheckpointAlert
 /** Retain an alert change before ordinary projection can normalize the old row. */
 export function refreshStoredOutbox(store: Store) {
     const committed = new Set<string>();
+    const reopenedAlerts = new Map<string, HumanAction>();
     const retainedAlerts = new Map<string, HumanAction>();
     const latchedAlerts = new Set<string>();
     for (const checkpoint of store.state.coordination?.checkpoints ?? []) {
@@ -14,7 +15,11 @@ export function refreshStoredOutbox(store: Store) {
         const evidence = checkpointAlertRefreshEvidence(store.state, checkpoint);
         if (!evidence) continue;
         committed.add(evidence.requestId);
-        if (evidence.matches) continue;
+        if (evidence.open) {
+            if (!evidence.request && evidence.alert?.status === 'resolved')
+                reopenedAlerts.set(evidence.open.id, evidence.open);
+            continue;
+        }
         if (evidence.request) {
             evidence.request.checkpointDispositionAlertMismatch = true;
             if (evidence.alert?.checkpointDispositionUnboundAlertSha256) latchedAlerts.add(evidence.alert.id);
@@ -30,7 +35,9 @@ export function refreshStoredOutbox(store: Store) {
         if (!saved || !projected || [saved, projected].some(row => canonicalDigest(row) !== binding.alertSha256))
             request.checkpointDispositionRefusal = 'The original saved checkpoint alert changed before disposition';
     }
-    store.state.outbox = retainedAlerts.size || latchedAlerts.size ? next.map(action => {
+    store.state.outbox = reopenedAlerts.size || retainedAlerts.size || latchedAlerts.size ? next.map(action => {
+        const reopened = reopenedAlerts.get(action.id);
+        if (reopened && action.status === 'open') return reopened;
         const saved = retainedAlerts.get(action.id);
         if (saved) return saved.status === action.status ? saved : {
             ...saved, status: action.status,
