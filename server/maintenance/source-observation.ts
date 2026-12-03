@@ -28,7 +28,7 @@ export const documentProjection = z.object({
 const documentVersion = documentProjection.extend({ edition: z.url().nullable() }).strict();
 export type DocumentVersion = z.infer<typeof documentVersion>;
 export const reviewedSource = z.object({
-    origin, locators: coverage, document: documentVersion, capture: archiveBinding.optional(),
+    origin, locators: coverage, document: documentVersion, capture: archiveBinding.optional(), retainedCopy: sha256.optional(),
 }).strict();
 export const sourceManifest = z.object({
     version: z.literal(1), origin, mode, sealedCapture: z.literal(true).optional(), reportIncluded: z.literal(true).optional(),

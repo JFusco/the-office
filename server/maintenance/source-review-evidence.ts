@@ -1,3 +1,4 @@
+import { readRetainedSource } from './read-retained-source';
 import { writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { z } from 'zod';
@@ -32,7 +33,8 @@ const packetSchema = z.object({
 type Packet = z.infer<typeof packetSchema>;
 export type CheckedSourceIssue = z.infer<typeof record>;
 const packetName = 'source-comparisons.json';
-const packetLimit = 8 * 1024 * 1024;
+// The two verified HTML Standard root passages alone exceed 8 MiB. Keep a finite private read/write bound.
+const packetLimit = 32 * 1024 * 1024;
 
 function unavailable(source: string, scope: SourceRow['locators'], baseline: string | null, observed: string | null, reason: string): SourceComparison {
     return {
@@ -186,6 +188,7 @@ async function prepareComparisonPacket(
                     if (!(error instanceof ExpiredSourceArchive)) throw error;
                     return null;
                 });
+                let savedComparison: SourceComparison | undefined;
                 if (manifest) {
                     const row = manifest.documents.find(candidate => candidate.observation.url === source);
                     if (!row || !matchesScannerObservation(observed, row.observation, marker))
@@ -197,16 +200,29 @@ async function prepareComparisonPacket(
                             || saved.bodyHash !== observed.bodyHash || canonical(saved.scan) !== canonical(binding)
                             || !saved.observation || !matchesScannerObservation(observed, saved.observation.row.observation, marker)) continue;
                         observation = saved.observation;
-                        proof = saved.comparison;
+                        savedComparison = saved.comparison;
                         break;
                     }
                     if (!observation) throw new Error('The bound archive expired without a matching verified private comparison');
                 }
                 const { row } = observation;
                 retrievalFailure = row.observation.status === 'unavailable';
-                accepted = row.reviewed;
-                if (manifest) {
+                const reviewed = row.reviewed;
+                accepted = reviewed;
+                const retained = reviewed?.retainedCopy && !reviewed.capture && !reviewed.document.edition
+                    && !reviewed.document.resolved ? reviewed : null;
+                if (manifest || retained) {
                     const readVersion: typeof readPublisherVersion = async (url, version, scope, directory, runCommand, exactObserved) => {
+                        if (!exactObserved && retained) {
+                            try { return await readRetainedSource(store.dataRoot, url, retained, scope, directory, runCommand); }
+                            catch { return { reason: 'The bound private historical source or receipt could not be verified' }; }
+                        }
+                        if (savedComparison) {
+                            // The expired archive's matching packet still supplies its observed evidence.
+                            const passages = Object.fromEntries(savedComparison.scopes.flatMap(({ fragment, observed }) =>
+                                observed === null ? [] : [[fragment, observed]]));
+                            return { passages, method: savedComparison.observed?.proof };
+                        }
                         const saved = retainedPublisherText(priorComparisons(url), version, scope);
                         if (Object.keys(saved).length === Object.keys(scope).length)
                             return { passages: saved, method: 'private-run-copy' };
@@ -226,7 +242,16 @@ async function prepareComparisonPacket(
                         const fresh = await readPublisherVersion(url, version, scope, directory, runCommand, exactObserved);
                         return { ...fresh, passages: { ...saved, ...fresh.passages } };
                     };
-                    proof = await compareSource(row, root, execute, readVersion);
+                    const comparison = await compareSource(row, root, execute, readVersion);
+                    proof = savedComparison ? {
+                        ...savedComparison,
+                        reviewed: comparison.reviewed,
+                        scopes: comparison.scopes,
+                        gaps: [...comparison.gaps.filter(gap => gap.side === 'reviewed'),
+                            ...savedComparison.gaps.filter(gap => gap.side === 'observed')],
+                    } : comparison;
+                } else if (savedComparison) {
+                    proof = savedComparison;
                 }
                 if (!retrievalFailure && proof.scopes.some(scope => scope.reviewed !== null && scope.observed !== null)) {
                     ({ ineligible, baselineIneligible } = await historyEligibility(archive, latest, binding, observation));
@@ -269,7 +294,7 @@ async function prepareComparisonPacket(
     };
 }
 
-export function savedSourceEvidence(store: Store, run: MaintenanceRun) {
+export function savedSourceEvidence(store: Pick<Store, 'dataRoot'>, run: Pick<MaintenanceRun, 'id' | 'sourceComparison'>) {
     if (!run.sourceComparison) return null;
     if (!/^[a-zA-Z0-9-]+$/.test(run.id)) throw new Error('Accessibility comparison run has invalid ownership');
     const path = resolve(store.dataRoot, 'runs', run.id, packetName);
