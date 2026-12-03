@@ -31,30 +31,32 @@ type Receipt = (at?: number, counts?: CallCounts, missingLedger?: boolean) => vo
 let passes: AsyncLocalStorage<Pass> | undefined;
 let lists: AsyncLocalStorage<List | undefined> | undefined;
 
+function registerGap(pass: Pass) {
+    if (!pass.active || pass.gap?.active) return;
+    const gap = pass.gap ??= { active: false };
+    pass.evidence.registerGap(gap);
+}
+
 function loss(pass: Pass, at?: number, poll = pass.active ? pass.poll : undefined) {
-    if (pass.active && !pass.gap) {
-        pass.gap = { active: false };
-        try { pass.evidence.beginGap(pass.gap); }
-        catch { /* The watermark still advances if registration fails. */ }
-    }
+    registerGap(pass);
     try { pass.evidence.loss(poll, at); }
     catch { /* Observation cannot interrupt recovery. */ }
 }
 
-function observe<T>(pass: Pass, hook: () => T): T | undefined {
+function observe<T>(pass: Pass, hook: () => T, at?: number): T | undefined {
     try { return hook(); }
-    catch { loss(pass, undefined, pass.poll); }
+    catch { loss(pass, at, pass.poll); }
 }
 
 function inScope(evidence: RecoveryReadEvidence) {
     return currentGitHubProject() === evidence.project && currentGitHubSource() === 'pr-observation' && !gitHubSourcePinned();
 }
 
-function current(pass: Pass) {
+function current(pass: Pass, at?: number) {
     const { claim } = pass;
     return pass.active && currentAssignment()?.claim === claim && claim.id === pass.claimId && claim.status === 'running' &&
         claim.endedAt === '' && claim.stage === 'poll' && claim.work.kind === 'reconciliation' && claim.work.id === pass.requestId &&
-        claim.work.projectId === pass.evidence.project && observe(pass, () => pass.claimRunning(claim)) === true;
+        claim.work.projectId === pass.evidence.project && observe(pass, () => pass.claimRunning(claim), at) === true;
 }
 
 export function recordRecoveryReadSetupLoss(evidence: RecoveryReadEvidence) {
@@ -73,7 +75,8 @@ export function startRecoveryReadPass(evidence: RecoveryReadEvidence, trace: Pol
     const pass: Pass = { evidence, claim, claimId: claim.id, requestId: trace.requestId, claimRunning, active: true };
     if (!current(pass)) return pass.gap ? pass : undefined;
     if (!setupLost) pass.poll = observe(pass, () => evidence.start(trace.startedAt!));
-    if (!pass.poll) loss(pass);
+    if (pass.poll) pass.poll.onExpire = () => registerGap(pass);
+    else loss(pass);
     return pass;
 }
 
@@ -83,12 +86,12 @@ export function withRecoveryReadPass<T>(pass: Pass | undefined, work: () => Prom
     const close = () => {
         if (!pass.active) return;
         pass.active = false;
-        if (pass.poll) observe(pass, () => pass.evidence.close(pass.poll!));
-        if (pass.gap?.active) {
-            const gap = pass.gap;
-            try { observe(pass, () => pass.evidence.endGap(gap)); }
-            finally { pass.evidence.releaseGap(gap); }
+        const { poll, gap } = pass;
+        if (poll) {
+            delete poll.onExpire;
+            observe(pass, () => pass.evidence.close(poll));
         }
+        if (gap?.active) observe(pass, () => pass.evidence.closeGap(gap));
     };
     try { return passes.run(pass, work).finally(close); }
     catch (error) { close(); throw error; }
@@ -135,8 +138,8 @@ export function recordRecoveryReadVerdict(list: List | undefined, verdict: ReadV
     if (!list) return;
     const { pass, traversal, acknowledgement } = list;
     if (!inScope(pass.evidence)) return;
-    if (!traversal || !current(pass) || !acknowledgement || (acknowledgement === 'pre-spawn' && verdict !== 'failed')) {
-        loss(pass, list.completionAt);
+    if (!traversal || !current(pass, list.completionAt) || !acknowledgement || (acknowledgement === 'pre-spawn' && verdict !== 'failed')) {
+        invalidate(list);
         return;
     }
     try { pass.evidence.logical(traversal, verdict); }

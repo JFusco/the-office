@@ -40,8 +40,10 @@ export function recoveryReadReport(project: string, ledger: RecoveryReadLedger,
         }
         if (logical) bucket.logical[logical]++;
         if (!read.logical || read.logical.at > to) {
-            if (!poll.expired && (poll.closedAt === undefined || poll.closedAt > to)) diagnostics.inFlight++;
-            else diagnostics.partialTraversals++;
+            const settled = read.physical !== undefined && read.physical.at <= to;
+            const pollOpen = !poll.expired && (poll.closedAt ?? Infinity) > to && (poll.endedAt ?? Infinity) > to;
+            if (settled || !pollOpen) diagnostics.partialTraversals++;
+            else diagnostics.inFlight++;
         }
     }
     const polls = [...byPoll].sort(([a], [b]) => a.startedAt - b.startedAt).map(([poll, counts]) => {

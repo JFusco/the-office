@@ -30,11 +30,11 @@ const inventory = (github: GitHubCalls) => ({ store: { project: selection }, exe
 const claim: WorkClaim = { id: 'private-claim', owner: 'private-owner', work: { id: 'private-request', kind: 'reconciliation', projectId: project },
     status: 'running', stage: 'poll', claimedAt: new Date(0).toISOString(), endedAt: '' };
 
-function observe<T>(github: GitHubCalls, work: () => Promise<T>, claimToUse = claim, now = () => 2) {
+function observe<T>(github: GitHubCalls, work: () => Promise<T>, claimToUse = claim, now = () => 2, claimRunning = () => true) {
     const trace = new PollTrace(claimToUse.work.id, null, 1, now);
     trace.start();
     return withAssignment(claimToUse, 'operations', () => withGitHubSource('pr-observation', async () => {
-        const pass = github.recoveryReads && startRecoveryReadPass(github.recoveryReads, trace, claimToUse, () => true);
+        const pass = github.recoveryReads && startRecoveryReadPass(github.recoveryReads, trace, claimToUse, claimRunning);
         try { return await withRecoveryReadPass(pass, work); }
         finally { trace.finish('completed'); finishRecoveryReadPoll(pass, trace, 'completed'); }
     }, { project }));
@@ -204,6 +204,42 @@ test.each(['logical', 'physical after mutation', 'meter setup'] as const)('%s fa
     expect(await run(true)).toEqual(await run(false));
 });
 
+test('a metered list awaiting validation has settled and loses attribution if the verdict cannot prove its claim', async () => {
+    let now = 0, failProof = false;
+    const metered = gate(), validate = gate();
+    const github = new GitHubCalls(async (_program, _args, options) => {
+        options?.onSpawn?.(4);
+        return '[[{"number":42}],[]]';
+    }, 'same', () => now, undefined, project);
+    const scoped = inventory(github);
+    scoped.execute = async (...args) => {
+        const stdout = await github.run(...args);
+        metered.open();
+        await validate.wait;
+        return stdout;
+    };
+    now = HOUR + 1;
+    const read = observe(github, () => openPullInventory(scoped, beginRecoveryReadVisit(), 'firstLook'), claim, () => now, () => {
+        if (failProof) throw new Error('claim lookup failed');
+        return true;
+    });
+    await metered.wait;
+    try {
+        expect(reports(github).evidence).toMatchObject({
+            status: 'complete', diagnostics: { inFlight: 0, partialTraversals: 1 },
+            hourly: { firstLook: { physical: { invocations: 1, pages: 2 }, logical: noFirstLook.logical } },
+        });
+    } finally {
+        failProof = true;
+        validate.open();
+    }
+    await expect(read).resolves.toEqual([{ number: 42 }]);
+    const { evidence, legacy } = reports(github);
+    expect(legacy.totals).toMatchObject({ invocations: 1, attempts: 2, pages: 2 });
+    expect(evidence).toMatchObject({ status: 'partial', hourly: { firstLook: noFirstLook },
+        polls: [{ purposes: { firstLook: noFirstLook } }], unallocated: { invocations: 1, attempts: 2, pages: 2 } });
+});
+
 test.each(['receipt already pending', 'executor delayed'] as const)('a %s stays unallocated until its receipt expires after closure', async mode => {
     let now = 0;
     const admitted = gate(), dispatch = gate(), dispatched = gate(), finish = gate();
@@ -229,6 +265,9 @@ test.each(['receipt already pending', 'executor delayed'] as const)('a %s stays 
         await admitted.wait;
         now = 10;
     }, claim, () => now);
+    expect(reports(github).evidence).toMatchObject({
+        diagnostics: { inFlight: 0, partialTraversals: 1 }, polls: [{ endedAt: 10, outcome: 'completed' }],
+    });
     now = 11;
     await observe(github, async () => {}, claim, () => now);
     dispatch.open();
@@ -237,7 +276,7 @@ test.each(['receipt already pending', 'executor delayed'] as const)('a %s stays 
     finish.open();
     await expect(read).resolves.toEqual([]);
     expect(raw).toHaveBeenCalledTimes(1);
-    expect(reports(github).evidence).toMatchObject({ polls: [
+    expect(reports(github).evidence).toMatchObject({ diagnostics: { inFlight: 0 }, polls: [
         { purposes: { firstLook: noFirstLook } }, { purposes: { firstLook: noFirstLook } },
     ], unallocated: { invocations: 1 }, status: 'partial' });
     now = HOUR + 11;
@@ -294,6 +333,48 @@ test('an over-age traversal is lost with or without an intervening health report
     const snapshot = await run(true);
     expect(snapshot).toMatchObject({ hourly: { firstLook: noFirstLook }, status: 'partial', unallocated: { invocations: 1 } });
     expect(await run(false)).toEqual(snapshot);
+});
+
+test.each(['refused admission', 'stale handles'] as const)('%s leaves a gap until the active capture settles and its receipt expires', async mode => {
+    let now = 0;
+    const entered = gate(), finish = gate();
+    const raw = vi.fn<Runner>().mockImplementation(async (_program, _args, options) => {
+        options?.onSpawn?.(4);
+        entered.open();
+        await finish.wait;
+        return '[[{"number":42}],[]]';
+    });
+    const github = new GitHubCalls(raw, 'same', () => now, undefined, project);
+    const recorder = github.recoveryReads!;
+    const failedBegin = mode === 'refused admission' ? vi.spyOn(recorder, 'beginGap').mockImplementationOnce(() => {
+        throw new Error('gap registration failed');
+    }) : undefined;
+    if (failedBegin) vi.spyOn(recorder, 'start').mockReturnValueOnce(undefined);
+    now = 1;
+    const read = observe(github, () => openPullInventory(inventory(github), beginRecoveryReadVisit(), 'firstLook'), claim, () => now);
+    await entered.wait;
+    try {
+        if (failedBegin) {
+            expect(failedBegin).toHaveBeenCalledTimes(1);
+            expect(reports(github).evidence?.polls).toEqual([]);
+        } else {
+            expect(reports(github).evidence).toMatchObject({ diagnostics: { inFlight: 1 }, polls: [{ endedAt: null }] });
+        }
+        now = HOUR + 1;
+        expect(reports(github).evidence).toMatchObject({ status: 'partial', polls: [] });
+        now += HOUR + 1;
+        expect(reports(github).evidence).toMatchObject({ status: 'partial', polls: [] });
+    } finally {
+        finish.open();
+    }
+    await expect(read).resolves.toEqual([{ number: 42 }]);
+    expect(raw).toHaveBeenCalledTimes(1);
+    const completion = now;
+    now += HOUR - 1;
+    expect(reports(github).evidence).toMatchObject({ status: 'partial', polls: [],
+        hourly: { firstLook: noFirstLook }, unallocated: { invocations: 1, attempts: 2, pages: 2 } });
+    now = completion + HOUR;
+    expect(reports(github).evidence).toMatchObject({ status: 'complete', unallocated: { invocations: 0, pages: 0 } });
 });
 
 test('pin, ambient project and actual inventory project exclusions preserve complete coverage', async () => {
@@ -440,7 +521,8 @@ test('the disabled runner invokes no capture hooks and preserves the full health
         return { ...body, github: legacyGitHub };
     };
     const enabled = await run(true);
-    const hooks = ['start', 'visit', 'traversal', 'physical', 'logical', 'close', 'finish', 'report', 'beginGap', 'endGap', 'releaseGap', 'loss'] as const;
+    const hooks = ['start', 'visit', 'traversal', 'physical', 'logical', 'close', 'finish', 'report',
+        'registerGap', 'beginGap', 'closeGap', 'endGap', 'releaseGap', 'loss'] as const;
     const spies = hooks.map(hook => vi.spyOn(RecoveryReadEvidence.prototype, hook));
     const meter = vi.spyOn(recoveryScope, 'recoveryReadMeter');
     const meterLoss = vi.spyOn(recoveryScope, 'recoveryReadMeterLoss');

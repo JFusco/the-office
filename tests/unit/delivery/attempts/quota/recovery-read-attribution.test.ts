@@ -25,7 +25,7 @@ type RecoveryCase = 'adopt' | 'salvage' | 'alias' | 'two-effects' | 'effect-race
 type Origin = 'timer' | 'coalesced' | 'manual' | 'held' | 'it' | 'wrong-claim' | 'wrong-project' | 'direct';
 
 async function run(scenario: RecoveryCase, enabled: boolean, origin: Origin = 'timer',
-    fault?: 'proof lookup' | 'settle claim' | 'replace claim') {
+    fault?: 'proof lookup' | 'settle claim' | 'replace claim' | 'release gap') {
     const f = fakeGitHub(5, { onDisk: true });
     const { store, engine } = f, project = store.project.id;
     let now = START;
@@ -104,6 +104,10 @@ async function run(scenario: RecoveryCase, enabled: boolean, origin: Origin = 't
     };
     engine.agents.run = async () => { throw new Error('Unexpected model dispatch'); };
     const github = new GitHubCalls(execute, 'isolated', () => now, undefined, enabled ? project : undefined);
+    const recorder = github.recoveryReads;
+    const releaseGap = fault === 'release gap' && recorder ? vi.spyOn(recorder, 'releaseGap')
+        .mockImplementation(() => { throw new Error('gap release failed'); }) : undefined;
+    if (releaseGap) vi.spyOn(recorder!, 'traversal').mockReturnValueOnce(undefined);
     const timing = github.registerPollTimings(project, () => now), begun = vi.spyOn(timing, 'begin');
     const coordinator = new Coordinator(store, engine, github.run, timing, undefined, github.recoveryReads);
     coordinator.activate(new Date(START));
@@ -176,7 +180,15 @@ async function run(scenario: RecoveryCase, enabled: boolean, origin: Origin = 't
     const trace = begun.mock.results[0]?.value;
     const proofReleased = timing.scheduledClaim(trace) === undefined;
     const report = github.report(), attribution = 'recoveryReadAttribution' in report ? report.recoveryReadAttribution : undefined;
-    return { attribution, calls, duringMerge, afterMerge: await afterMerge?.(), recoveryLists, claimChanged, requestStatus,
+    let beforeExpiry, atExpiry;
+    if (releaseGap) {
+        expect(releaseGap).toHaveBeenCalledTimes(1);
+        now += 3_600_000 - 1;
+        beforeExpiry = recorder!.report(github.ledger.report());
+        now++;
+        atExpiry = recorder!.report(github.ledger.report());
+    }
+    return { attribution, beforeExpiry, atExpiry, calls, duringMerge, afterMerge: await afterMerge?.(), recoveryLists, claimChanged, requestStatus,
         proofReleased, activeClaims: store.activeClaims().map(claim => claim.owner === 'replacement' ? 'replacement' : claim.stage),
         schedulerReleased: capacity.lane === '' && capacity.slots.size === 0, continued,
         state: { status: job.status, stage: job.stage, pr: job.pr, adoption: job.quotaAdoption?.pr,
@@ -223,6 +235,21 @@ test('throwing claim proof lookup keeps the original scheduled poll, merge conti
         continued: 1, recoveryLists: 2, requestStatus: 'completed', proofReleased: true, activeClaims: [], schedulerReleased: true,
     });
     expect(fault.attribution).toMatchObject({ status: 'partial', polls: [], unallocated: { invocations: 2 } });
+});
+
+test('throwing gap release preserves the scheduled poll and the lost receipt expires', async () => {
+    const fault = await run('adopt', true, 'timer', 'release gap'), baseline = await run('adopt', false);
+    expect(fault.calls).toEqual(baseline.calls);
+    expect(fault.state).toEqual(baseline.state);
+    for (const result of [fault, baseline]) expect(result).toMatchObject({
+        continued: 1, recoveryLists: 2, requestStatus: 'completed', proofReleased: true, activeClaims: [], schedulerReleased: true,
+        timing: { outcome: 'completed' },
+    });
+    expect(fault.attribution).toMatchObject({ status: 'partial', unallocated: { invocations: 1, pages: 1 },
+        hourly: { firstLook: { physical: { invocations: 0 }, logical: { accepted: 0 } } },
+        polls: [{ outcome: 'completed', coverage: 'partial' }] });
+    expect(fault.beforeExpiry).toMatchObject({ status: 'partial', unallocated: { invocations: 1, pages: 1 } });
+    expect(fault.atExpiry).toMatchObject({ status: 'complete', unallocated: { invocations: 0, pages: 0 } });
 });
 
 test.each(['settle claim', 'replace claim'] as const)('a suspended scheduled poll stops attributing reads after %s', async fault => {

@@ -13,6 +13,7 @@ export interface RecoveryReadPoll {
     outcome?: PollOutcome;
     incomplete?: true;
     expired?: true;
+    onExpire?: () => void;
 }
 export interface RecoveryReadGap { active: boolean }
 export interface RecoveryReadVisit { kind: 'visit'; poll: RecoveryReadPoll }
@@ -42,18 +43,31 @@ export class RecoveryReadEvidence {
         if (poll && this.records.has(poll)) poll.incomplete = true;
     }
 
-    beginGap(gap: RecoveryReadGap) {
-        if (gap.active) return;
-        this.activeGaps++;
-        gap.active = true;
+    #setGapActive(gap: RecoveryReadGap, active: boolean) {
+        if (gap.active === active) return;
+        gap.active = active;
+        this.activeGaps += active ? 1 : -1;
+    }
+
+    beginGap(gap: RecoveryReadGap) { this.#setGapActive(gap, true); }
+
+    registerGap(gap: RecoveryReadGap) {
+        try { this.beginGap(gap); }
+        catch { this.#setGapActive(gap, true); }
     }
 
     endGap(gap: RecoveryReadGap) { this.releaseGap(gap); }
 
-    releaseGap(gap: RecoveryReadGap) {
-        if (!gap.active) return;
-        gap.active = false;
-        this.activeGaps--;
+    releaseGap(gap: RecoveryReadGap) { this.#setGapActive(gap, false); }
+
+    closeGap(gap: RecoveryReadGap) {
+        try { this.endGap(gap); }
+        finally { this.#setGapActive(gap, false); }
+    }
+
+    private expireCapture(poll: RecoveryReadPoll, at: number) {
+        this.loss(poll, at);
+        poll.onExpire?.();
     }
 
     private expire(at: number) {
@@ -64,7 +78,7 @@ export class RecoveryReadEvidence {
             if (record.kind !== 'traversal') continue;
             if (Math.max(record.startedAt, record.physical?.at ?? -Infinity, record.logical?.at ?? -Infinity) <= cutoff) {
                 const poll = record.visit.poll;
-                if (!record.logical && poll.closedAt === undefined && poll.endedAt === undefined && !poll.expired) this.loss(poll, at);
+                if (!record.logical && poll.closedAt === undefined && poll.endedAt === undefined && !poll.expired) this.expireCapture(poll, at);
                 this.records.delete(record);
             } else visitsWithReads.add(record.visit);
         }
@@ -78,7 +92,7 @@ export class RecoveryReadEvidence {
             if (record.kind !== 'poll' || !old(record)) continue;
             if (record.endedAt === undefined && !record.expired) {
                 record.expired = true;
-                this.loss(record, at);
+                this.expireCapture(record, at);
             }
             if (!pollsWithVisits.has(record)) this.records.delete(record);
         }
