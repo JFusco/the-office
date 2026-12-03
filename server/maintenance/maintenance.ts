@@ -24,7 +24,7 @@ import { maintenancePolicies } from '../github/github-context';
 export const MaintenanceSchema = z.object({ outcome: z.enum(['passed', 'blocked', 'reroute']), approach: ApproachSchema.nullable(), checks: z.array(z.object({ path: z.string(), commit: z.string(), summary: z.string(), kind: z.enum(['checks', 'browser', 'screenshot']), url: z.string() }).strict()), summary: z.string(), ledger: z.string(), blocker: z.string(), receipts: z.array(z.object({ id: z.string(), action: z.string(), target: z.string(), verified: z.boolean(), uncertain: z.boolean(), detail: z.string() }).strict()), candidates: z.array(z.object({ issue: z.number().int().min(0), worktree: z.string(), branch: z.string(), head: z.string(), summary: z.string(), approach: ApproachSchema.nullable() }).strict()) }).strict();
 const VendorReviewSchema = MaintenanceSchema.extend({ findings: vendorFinding.array() });
 const VendorReviewWithCoverageSchema = VendorReviewSchema.extend({ sourceCoverageReport: cmsSourceCoverageSchema });
-const SourceReviewSchema = MaintenanceSchema.extend({ findings: sourceReviewFindings });
+export const SourceReviewSchema = MaintenanceSchema.extend({ findings: sourceReviewFindings });
 export function easternDate(date = new Date()) { return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date); }
 export function weeklyDue(lastWeekly: string, date = new Date()) {
     // Missed Mondays coalesce into the first later wake; a daily poll cannot
