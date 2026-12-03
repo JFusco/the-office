@@ -1,4 +1,9 @@
-import { expect, test } from 'vitest';
+import { refusalFixture } from '../support/refusal-fixture';
+import { cleanupFakes } from '../support/fake-github';
+import { bindGitHubIdentity } from '../../../../server/github/identity/identity-runtime';
+import { InstallationTokens } from '../../../../server/github/identity/installation-token';
+import { currentPrincipal } from '../../../../server/github/identity/write-credential-scope';
+import { expect, test, vi } from 'vitest';
 import { metadataParkFixture } from '../../../fixtures/metadata-park';
 import { parkIntents, readParkWrite, settleParkWrites, unconfirmedWrites, unreadStopWords } from '../../../../server/delivery/parking/park-writes';
 
@@ -61,4 +66,38 @@ test('a PR lane intent with an issue-card payload fails before any provider read
     expect(await settleParkWrites(f.store, f.delivery.execute, f.job)).toEqual([]);
     expect(f.store.getEffect(`${intent.id}:retry-1`)?.status).toBe('verified');
     expect(f.blockMoves()).toEqual(['issue-card>block', 'pr-card>block']);
+});
+
+test('uncertain park comment read-back uses the saved App installation before accessing the provider', async () => {
+    const x = refusalFixture();
+    try {
+        x.f.state.loseResponse = (_p, args) => args.some(a => a.endsWith('/comments')) && args.includes('POST');
+        await x.perform(); x.reopen();
+        const id = 'harness:' + x.job.id + ':park-comment:1', intent = x.store.getEffect<Record<string, unknown>>(id)!;
+        expect(intent.status).toBe('uncertain');
+        const login = 'fixture-office[bot]';
+        x.store.putEffect({ ...intent, payload: { ...intent.payload, author: login }, writer: {
+            principal: 'app', projectId: x.store.project.id, repository: x.store.project.repository, operation: 'comment',
+            appId: 100, installationId: 200, repositoryId: 300, login, grant: { kind: 'activation', activationEffectId: 'fixture' },
+            binding: { adapter: intent.operation, target: intent.target },
+        } });
+        x.f.state.comments[0].user = { login };
+        const principals: string[] = [], mutations = x.f.state.mutations.length;
+        const execute: typeof x.delivery.execute = async (program, args, options) => {
+            principals.push(currentPrincipal());
+            return x.delivery.execute(program, args, options);
+        };
+        bindGitHubIdentity(x.store, { tokens: () => undefined });
+        await expect(settleParkWrites(x.store, execute, x.job)).rejects.toThrow('issuer');
+        expect(principals).toEqual([]);
+        expect(x.store.getEffect(id)?.status).toBe('uncertain');
+        const unused = async (): Promise<never> => { throw new Error('Unexpected synthetic token transport'); };
+        const tokens = new InstallationTokens(100, { read: unused }, unused);
+        vi.spyOn(tokens, 'token').mockImplementation(async request => ({ ...request, expiresAt: Date.now() + 1000000, token: 'fixture' }));
+        bindGitHubIdentity(x.store, { tokens: () => tokens });
+        expect(await settleParkWrites(x.store, execute, x.job)).toEqual([]);
+        expect(principals).toEqual(['app:200']);
+        expect(x.store.getEffect(id)?.status).toBe('verified');
+        expect(x.f.state.mutations).toHaveLength(mutations);
+    } finally { x.upstream.close(); cleanupFakes(); }
 });

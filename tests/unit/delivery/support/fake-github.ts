@@ -109,6 +109,8 @@ export function fakeGitHub(issueNumber = 5, options: { onDisk?: boolean; reposit
             if (cmd === 'rev-parse') return rest[0] === 'HEAD' ? state.local.head : BASE;
             if (cmd === 'cat-file' && rest[0] === '-e') return '';
             if (cmd === 'branch') { if (rest[0] === '-D') { state.localBranches.delete(rest[1]); return ''; } return state.local.branch; }
+            if (cmd === 'status' && rest.includes('--porcelain=v2')) return state.local.status ??
+                `# branch.oid ${state.local.head}\n# branch.head ${state.local.branch}\n${state.local.dirty ? '? changed.txt\n' : ''}`;
             if (cmd === 'status') return state.local.status ?? (state.local.dirty ? ' M file.ts' : '');
             if (cmd === 'for-each-ref') return state.localBranches.has(rest[1].replace('refs/heads/', '')) ? state.local.head : '';
             if (cmd === 'worktree') {
@@ -246,6 +248,10 @@ export function fakeGitHub(issueNumber = 5, options: { onDisk?: boolean; reposit
             }
             return { data: { updateProjectV2ItemFieldValue: { projectV2Item: { id: card.id } } } };
         }
+        if (query.includes('nodes(ids:$items)')) return { data: { nodes: variables.items.map((id: string) => {
+            const card = state.cards.find(item => item.id === id);
+            return card ? statusNode(card, query) : null;
+        }) } };
         if (query.includes('fields(first')) return { data: { user: { projectV2: { id: 'project', fields: { nodes: [{ id: 'status', name: 'Status', options: state.lanes }], pageInfo: { hasNextPage: false } } } } } };
         if (query.includes('items(first')) return { data: { node: { items: { nodes: state.cards.map(card => ({ id: card.id, content: { __typename: card.kind, number: card.number, repository: { nameWithOwner: repository } } })), pageInfo: { hasNextPage: false } } } } };
         const card = state.cards.find(c => c.id === variables.item)!;

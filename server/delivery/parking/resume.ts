@@ -4,7 +4,7 @@ import { matchingOwner } from '../intake/admitted-assignees';
 import { holdReason } from '../../office/project-holds';
 import { dependencyEligibility, type DependencyStores } from '../pipeline/dependencies';
 import { hasUncertainEffects } from '../pipeline/github-delivery';
-import { statusRevision } from '../stopped-card/status-revision';
+import { verifyOwnedIssueStatus } from '../intake/open-job-owner';
 import type { Execute } from '../board/project-graphql';
 import type { Store } from '../../store/store';
 import type { AssignedIssue, TicketJob } from '../../../src/shared';
@@ -57,8 +57,7 @@ export async function resumeRefusalParks(store: Store, execute: Execute, jobs: T
         };
         if (!eligible()) continue;
         try {
-            const live = await statusRevision(store, execute, observed.item, observed.field);
-            if (live.option !== observed.option || live.revision !== observed.revision) continue;
+            if (!await verifyOwnedIssueStatus(store, execute, job, observed, observed.revision)) continue;
         } catch { continue; }
         const queued = store.transaction(() => {
             if (!eligible()) return false;

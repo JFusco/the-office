@@ -1,4 +1,6 @@
 import { afterEach, expect, test } from 'vitest';
+import { claimedDelivery } from '../../../fixtures/delivery-claim';
+import { currentAssignment } from '../../../../server/workers/assignment-context';
 import { cleanupFakes } from '../support/fake-github';
 import { refusalFixture } from '../support/refusal-fixture';
 import { scheduleStoppedCards } from '../../../../server/delivery/stopped-card/schedule';
@@ -76,7 +78,7 @@ test.each(['same revision', 'returned again', 'owner removed', 'owner removed af
         } finally { x.upstream.close(); }
     });
 
-test('a Ready observation invalidated during the poll cannot consume the published park', async () => {
+test.each(['lane revision', 'admitted owner'])('a changed %s during the poll cannot consume the published park', async change => {
     const x = refusalFixture();
     try {
         await x.perform(); x.reopen(); x.closed(x.proposed);
@@ -84,8 +86,11 @@ test('a Ready observation invalidated during the poll cannot consume the publish
         card.status = 'ready'; card.editedAt = '2026-11-01T12:00:00Z';
         const parked = structuredClone(x.job.parked), mutations = x.f.state.mutations.length;
         const listener = await x.poll(undefined, () => {
-            card.status = 'review'; card.editedAt = '2026-11-01T12:01:00Z';
-            card.status = 'ready'; card.editedAt = '2026-11-01T12:02:00Z';
+            if (change === 'admitted owner') x.f.state.issue.assignees = [];
+            else {
+                card.status = 'review'; card.editedAt = '2026-11-01T12:01:00Z';
+                card.status = 'ready'; card.editedAt = '2026-11-01T12:02:00Z';
+            }
         });
         expect(listener.error).toBe('');
         x.reopen();
@@ -94,6 +99,7 @@ test('a Ready observation invalidated during the poll cannot consume the publish
         expect(x.store.state.events.filter(event => event.kind === 'delivery-resumed')).toHaveLength(0);
         expect(x.f.state.mutations).toHaveLength(mutations);
         expect(x.run).toHaveBeenCalledTimes(1);
+        x.f.state.issue.assignees = [{ login: 'JFusco' }];
         await x.poll();
         await x.poll();
         expect(x.job.status).toBe('queued');
@@ -104,7 +110,7 @@ test('a Ready observation invalidated during the poll cannot consume the publish
 });
 
 test.each(['HEAD during lane preflight', 'dirty during lane preflight', 'HEAD during receipt read',
-    'dirty during receipt read', 'owner during receipt read'])('pickup with %s stops before dispatch', async mode => {
+    'dirty during receipt read', 'owner during receipt read', 'owner during lane preflight'])('pickup with %s stops before dispatch', async mode => {
     const x = refusalFixture();
     try {
         await x.perform(); x.reopen(); x.closed(x.proposed);
@@ -123,7 +129,7 @@ test.each(['HEAD during lane preflight', 'dirty during lane preflight', 'HEAD du
         const execute = x.delivery.execute;
         x.delivery.execute = async (program, args, options) => {
             if (args[1] === 'graphql' && options?.readOnly && options.input?.includes('updatedAt optionId')) {
-                if ((atReceipt && options.input.includes('assignees(first:100)')) || (!atReceipt && ++reads === 2)) {
+                if ((atReceipt && card.status === 'progress' && options.input.includes('assignees(first:100)')) || (!atReceipt && ++reads === 2)) {
                     if (mode.startsWith('owner')) x.f.state.issue.assignees = [];
                     if (mode.startsWith('HEAD')) x.f.state.local.head = '1'.repeat(40);
                     if (mode.startsWith('dirty')) x.f.state.local.dirty = true;
@@ -181,5 +187,68 @@ test('a later ordinary implement park gets its own pickup after a refusal pickup
         expect(x.run).toHaveBeenCalledTimes(3);
         expect(x.job.steps[0].result).toEqual(original);
         expect(x.job.steps[0].implementRefusal?.resumed).toBe(true);
+    } finally { x.upstream.close(); }
+});
+
+test.each(['before move', 'after move'])('a displaced linked implementation pickup preserves its queued successor %s', async boundary => {
+    const x = refusalFixture();
+    try {
+        await x.perform(); x.reopen(); x.closed(x.proposed);
+        const card = x.f.state.cards[0];
+        card.status = 'ready';
+        await x.poll(); x.reopen();
+        expect(x.job.status).toBe('queued');
+        x.job.existingPR = true; x.job.pr = 42;
+        let successor: typeof x.job | undefined;
+        const mutations = x.f.state.mutations.length, execute = x.delivery.execute;
+        x.delivery.execute = async (program, args, options) => {
+            const response = await execute(program, args, options);
+            if (!successor && args[1] === 'graphql' && options?.input?.includes('assignees(first:100)') &&
+                card.status === (boundary === 'before move' ? 'ready' : 'progress')) {
+                x.store.finishClaim(currentAssignment()!.claim.id, 'completed');
+                const updatedAt = '2026-11-30T01:23:45Z';
+                Object.assign(x.job, { stage: 'review', status: 'queued', detail: 'Review owns this candidate',
+                    updatedAt, stop: { at: updatedAt, kind: 'hold' } });
+                x.store.save();
+                successor = structuredClone(x.job);
+            }
+            return response;
+        };
+        await claimedDelivery(x.store, x.job, () => x.delivery.step(x.job, x.stores));
+        expect(successor).toBeDefined();
+        expect(x.job).toEqual(successor);
+        expect(x.run).toHaveBeenCalledTimes(1);
+        expect(x.f.state.mutations).toHaveLength(mutations + Number(boundary === 'after move'));
+    } finally { x.upstream.close(); }
+});
+
+test.each(['lane move', 'worker launch'])('checkout branch advancing during the final Git read holds %s', async boundary => {
+    const x = refusalFixture();
+    try {
+        await x.perform(); x.reopen(); x.closed(x.proposed);
+        const card = x.f.state.cards[0];
+        card.status = 'ready'; await x.poll(); x.reopen();
+        const mutations = x.f.state.mutations.length, execute = x.delivery.execute;
+        let revisions = 0, armed = false, changed = false;
+        x.delivery.execute = async (program, args, options) => {
+            if (args[1] === 'graphql' && options?.readOnly && options.input?.includes('updatedAt optionId')) {
+                if (boundary === 'lane move' && ++revisions === 2 || boundary === 'worker launch' &&
+                    card.status === 'progress' && options.input.includes('assignees(first:100)')) armed = true;
+            }
+            if (armed && !changed && program === 'git') {
+                if (args[0] === 'rev-parse' && args[1] === 'HEAD') {
+                    const stale = await execute(program, args, options);
+                    x.f.state.local.head = '1'.repeat(40); changed = true;
+                    return stale;
+                }
+                if (args.includes('--porcelain=v2')) { x.f.state.local.head = '1'.repeat(40); changed = true; }
+            }
+            return execute(program, args, options);
+        };
+        await x.perform(); x.reopen();
+        expect(changed).toBe(true);
+        expect(x.job.status).toBe('blocked');
+        expect(x.run).toHaveBeenCalledTimes(1);
+        expect(x.f.state.mutations).toHaveLength(mutations + Number(boundary === 'worker launch'));
     } finally { x.upstream.close(); }
 });

@@ -12,6 +12,7 @@ import { legacyRecovery, harnessDelivers } from '../harness/scope';
 import { settleParkWrites } from '../parking/park-writes';
 import { needsDecision, park } from '../parking/park';
 import { assertRefusalInputs, type Refusal } from '../parking/refusal-binding';
+import { claimOwnsReview } from './technical-review/writer-handoff';
 import { APPROACH_GUARD_REJECTION } from './approach';
 import type { GitHubDelivery } from './github-delivery';
 import type { StageContext } from './accept-stage-result';
@@ -120,6 +121,12 @@ export async function retainBlockedRefusal(delivery: GitHubDelivery, context: St
         store.save();
     });
     if (observed) return 'observed';
-    if (publish) await park(delivery, job, result, { refusalStores: context.dependencyStores! });
+    if (publish) {
+        try { await park(delivery, job, result, { refusalStores: context.dependencyStores! }); }
+        catch (failure) {
+            if (claim && !claimOwnsReview(store, job, claim, 'implement')) return 'observed';
+            throw failure;
+        }
+    }
     return 'retained';
 }

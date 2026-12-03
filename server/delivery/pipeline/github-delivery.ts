@@ -9,7 +9,7 @@ import { assertTechnicalReviewRecheckSafe } from './technical-review/recheck-saf
 import { currentAssignment as currentReviewAssignment } from '../../workers/assignment-context';
 import { publishTechnicalReviewPark } from '../parking/technical-review-park';
 import { runTechnicalReview } from './technical-review/run-review';
-import { ordinaryWriter, WriterHandoffDisplaced } from './technical-review/writer-handoff';
+import { claimOwnsReview, ordinaryWriter, WriterHandoffDisplaced } from './technical-review/writer-handoff';
 import { creditedTechnicalReview } from './technical-review/review-credit';
 import { accountQuotaWait } from './account-quota-wait';
 import { QuotaWait } from '../../workers/quota/routing';
@@ -181,6 +181,8 @@ export class GitHubDelivery {
         const boardAdmission = completedBoardContinuation(this.store, job);
         let preserveDisposition = false;
         const preflight = basePreflightReads(this.store, job, this.execute);
+        const pickup = job.stage === 'implement' ? job.refusalPickup : undefined;
+        const pickupClaim = pickup && !pickup.dispatched ? currentReviewAssignment()?.claim : undefined;
         const writerClaim = job.stage === 'implement' && ordinaryWriter(this.store, job) ? currentReviewAssignment()?.claim : undefined;
         const writerDisplaced = () => writerClaim && (this.jobs.find(current => current.id === job.id) !== job ||
             !this.store.activeClaims().some(claim => claim.id === writerClaim.id));
@@ -407,6 +409,10 @@ export class GitHubDelivery {
                 return;
             }
             if (error instanceof ConflictingRefusal) { preserveDisposition = true; throw error; }
+            if (pickupClaim && !pickup?.dispatched && !claimOwnsReview(this.store, job, pickupClaim, 'implement')) {
+                preserveDisposition = true;
+                return;
+            }
             if ((blockedEpisode || boardAdmission) && !(blockedEpisode && blockedEpisode.writerClaim) && !boardAdmission?.boardBlockWriterClaim) {
                 const restored = restoreBlockedDecision(this.store, job, String(error), 'claim');
                 const claim = currentReviewAssignment()?.claim;

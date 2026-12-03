@@ -254,3 +254,37 @@ test('a local delivery prerequisite retains its exact original job across alias 
         expect(await resume(x)).toEqual([x.job.key]);
     } finally { x.upstream.close(); }
 });
+
+test.each(['PR moved to Done', 'issue moved after Block', 'PR default lane'])('a linked refusal park respects a current card decision (%s)', async mode => {
+    const x = refusalFixture();
+    try {
+        x.job.existingPR = true; x.job.pr = 42; x.job.automaticStatus = '';
+        const issue = x.f.state.cards[0];
+        issue.status = 'progress';
+        const pr = { id: 'pr-card', kind: 'PullRequest', number: 42, status: 'progress' };
+        x.f.state.cards.push(pr);
+        x.delivery.mergedOutside = async () => false;
+        const execute = x.delivery.execute;
+        let moved = false;
+        x.delivery.execute = async (program, args, options) => {
+            const reply = await execute(program, args, options);
+            if (moved || args[1] !== 'graphql' || !x.f.state.comments.length || issue.status !== 'block') return reply;
+            const request = JSON.parse(options?.input || '{}');
+            if (mode === 'issue moved after Block' && pr.status === 'block') {
+                issue.status = 'review'; moved = true;
+            } else if (mode !== 'issue moved after Block' && request.variables?.item === pr.id && options?.readOnly) {
+                pr.status = mode === 'PR moved to Done' ? 'done' : 'backlog'; moved = true;
+            }
+            return reply;
+        };
+        await x.perform(); x.reopen();
+        expect(moved).toBe(true);
+        expect(x.f.state.comments).toHaveLength(1);
+        expect(x.job.parked?.published).toBe(mode === 'PR default lane');
+        expect(x.store.getEffect('harness:' + x.job.id + ':park-comment:1')?.status).toBe('verified');
+        expect(x.store.getEffect('harness:' + x.job.id + ':park:' + x.job.id + ':1:lane:' + issue.id)?.status).toBe('verified');
+        expect([issue.status, pr.status]).toEqual([mode === 'issue moved after Block' ? 'review' : 'block',
+            mode === 'PR moved to Done' ? 'done' : 'block']);
+        expect(x.f.state.mutations).toHaveLength(mode === 'PR moved to Done' ? 2 : 3);
+    } finally { x.upstream.close(); }
+});

@@ -1234,17 +1234,19 @@ A structured board decision can park this job once when the current dependency g
 accepts its prerequisites and the completed developer assignment seals the original
 result. The pickup option must differ from In progress. The decision comment and each
 issue or pull request card move have separate Effect receipts. The Office rechecks that
-the issue card is still in an eligible lane immediately before moving it to Block.
+each card is still in an eligible lane before moving it to Block. Publication requires
+one final board read showing every participating card in Block.
 An evidence gap, a changed input or an unsettled write keeps the job stopped. For a
 published provider wait, Morgan watches the project-qualified prerequisites. An owner
 returns the card to the configured pickup lane after the prerequisites are satisfied.
-The assignment poll saves the pickup only after the live issue card matches the observed
-project, card, Status field, option and revision. Before moving the card, the Office
-rechecks the pickup revision, admitted owner and original checkout. Before launching
-the developer it reads its own In progress revision and current issue ownership together,
-then verifies the checkout. A withdrawn pickup leaves the decision with Morgan.
+Before saving a pickup, the assignment poll reads the admitted issue owner and pickup
+revision together and confirms the project, card, Status field and option. The Office
+repeats that check before moving the card. Before launching the developer, it reads
+its own In progress revision and current issue ownership together. At both boundaries,
+one Git status verifies the branch, commit and cleanliness of the retained checkout,
+whose directory identity must still match. A withdrawn pickup stays with Morgan.
 A later ordinary park has its own pickup. Reobserving the original result preserves
-the current disposition and reads back only writes belonging to that decision.
+the current disposition and reads each attempted write under its saved writer.
 
 When a later published conflict update stops on an uncertain In progress move, the IT
 read-back binds its request to that board attempt. Earlier accepted update-base

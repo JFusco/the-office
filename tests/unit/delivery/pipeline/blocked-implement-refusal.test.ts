@@ -228,27 +228,35 @@ test('concurrent observations across the linked PR read preserve the later dispo
     } finally { x.upstream.close(); }
 });
 
-test('displacing the implement claim during the linked PR read leaves the successor untouched', async () => {
+test.each(['linked PR read', 'board read', 'after comment'])('displacing the implement claim during the %s leaves the successor untouched', async boundary => {
     const x = refusalFixture();
     try {
         x.job.existingPR = true; x.job.pr = 42; x.job.automaticStatus = '';
         x.f.state.cards[0].status = 'progress';
         let successor: typeof x.job | undefined;
-        x.delivery.mergedOutside = async () => {
+        const displace = () => {
             x.store.finishClaim(currentAssignment()!.claim.id, 'completed');
             const updatedAt = '2026-11-30T01:23:45Z';
             Object.assign(x.job, { stage: 'review', status: 'queued', detail: 'Successor review',
                 updatedAt, stop: { at: updatedAt, kind: 'hold' } });
             x.store.save();
             successor = structuredClone(x.job);
-            return false;
+        };
+        x.delivery.mergedOutside = async () => { if (boundary === 'linked PR read') displace(); return false; };
+        const execute = x.delivery.execute;
+        x.delivery.execute = async (program, args, options) => {
+            const response = await execute(program, args, options);
+            if (!successor && x.job.parked?.refusalStep === 0 && args[1] === 'graphql' &&
+                (boundary === 'board read' || boundary === 'after comment' && x.f.state.comments.length === 1)) displace();
+            return response;
         };
         await claimedDelivery(x.store, x.job, () => x.delivery.step(x.job, x.stores));
         expect(successor).toBeDefined();
         expect(x.job).toEqual(successor);
-        expect(x.job.steps).toHaveLength(0);
-        expect(x.f.state.comments).toHaveLength(0);
-        expect(x.f.state.mutations).toHaveLength(0);
+        expect(x.job.steps).toHaveLength(Number(boundary !== 'linked PR read'));
+        expect(x.f.state.comments).toHaveLength(Number(boundary === 'after comment'));
+        expect(x.f.state.mutations).toHaveLength(Number(boundary === 'after comment'));
+        if (boundary === 'after comment') expect(x.store.getEffect('harness:' + x.job.id + ':park-comment:1')?.status).toBe('verified');
     } finally { x.upstream.close(); }
 });
 

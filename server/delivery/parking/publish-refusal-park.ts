@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { cardStatus, statusField, projectCards } from '../board/project-graphql';
+import { cardsAtStatus, cardStatus, statusField, projectCards } from '../board/project-graphql';
 import { currentAssignment } from '../../workers/assignment-context';
 import { recordParked } from '../../knowledge/record-trigger';
 import { laneName, moveLane, movableLane, resolveLane } from '../board/move-lane';
@@ -62,13 +62,14 @@ export async function publishRefusalPark(delivery: GitHubDelivery, job: TicketJo
         beforeCardWrite: async item => {
             if (!members.includes(item)) throw new Error('The original refusal card changed');
             const options = await verify();
-            if (item === original.item) {
-                const current = await cardStatus(store, execute, item, original.field);
-                if (!movableLane(laneName(options, current)))
-                    throw new Error('The owner moved the issue card outside the lanes eligible for Block');
-            }
+            const current = await cardStatus(store, execute, item, original.field), source = laneName(options, current);
+            const prDefault = original.prs.includes(item) && (!current || source === 'backlog');
+            if (!movableLane(source) && !prDefault)
+                throw new Error('The owner moved the ' + (item === original.item ? 'issue' : 'pull request') + ' card outside the lanes eligible for Block');
         } });
     await verify();
+    if (!await cardsAtStatus(store, execute, members, original.field, original.block))
+        throw new Error('The original cards did not confirm Block');
     store.transaction(() => {
         guard();
         if (!members.every(item => job.boardUpdates?.some(update => update.item === item && update.field === original.field &&

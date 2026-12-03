@@ -10,6 +10,9 @@ import type { BoardUpdate, EffectIntent, TicketJob } from '../../../src/shared';
 /** A write of the park sent and not yet read back, said plainly, with the provider error its attempt left. */
 export interface UnconfirmedWrite { write: string; error: string }
 type Intent = EffectIntent<Record<string, unknown>>;
+function hasParkPayload(intent: Readonly<EffectIntent>): intent is Intent {
+    return !!intent.payload && typeof intent.payload === 'object' && !Array.isArray(intent.payload);
+}
 type LanePayload = { project: string; item: string; field: string; option: string };
 
 /** The park's lane operation: the existing `moveLane` identity, keyed to the job's step count when it parked. */
@@ -97,8 +100,11 @@ export async function readParkWrite(store: Store, execute: Execute, job: TicketJ
  */
 export async function settleParkWrites(store: Store, execute: Execute, job: TicketJob): Promise<UnconfirmedWrite[]> {
     for (const intent of parkIntents(store, job).filter(attempted)) {
-        const receipt = await readParkWrite(store, execute, job, intent);
-        if (receipt !== null) await reconcileGitHubWrite(store, intent.id, async () => ({ verified: true, receipt }));
+        await reconcileGitHubWrite(store, intent.id, async original => {
+            if (!hasParkPayload(original)) throw new Error('Incomplete saved park write');
+            const receipt = await readParkWrite(store, execute, job, original);
+            return { verified: receipt !== null, receipt };
+        });
     }
     for (const update of parkUpdates(job).filter(update => update.status !== 'verified')) {
         const refusal = job.parked?.refusalStep !== undefined;
