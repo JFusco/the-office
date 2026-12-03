@@ -93,6 +93,29 @@ test('text stdout flushes an unfinished UTF-8 sequence once when the pipe ends',
     expect(chunks).toEqual(['A', '\uFFFD']);
 });
 
+test('identical failed turns carry native exit evidence only when the runner did not stop the process', async () => {
+    const transcript = [
+        {type:'thread.started', thread_id:'a008dba1-0c16-43dd-acd9-da592f8659a8'}, {type:'turn.started'},
+        {type:'turn.failed', error:{message:'synthetic failure'}},
+    ].map(event => JSON.stringify(event) + '\n').join('');
+    const finish = 'require("node:fs").writeSync(1, ' + JSON.stringify(transcript) + '); process.exit(23);';
+    for (const stop of [false, true]) {
+        const controller = new AbortController();
+        const script = stop ? 'process.on("SIGTERM", () => {' + finish + '}); console.error("ready"); setInterval(() => {}, 1000);' : finish;
+        let stdout = '';
+        const error = await spawnCommand(process.execPath, ['-e', script], {
+            signal: controller.signal, interruptFirst:false,
+            onOutput(stream, text) {
+                if (stream === 'stdout') stdout += text;
+                if (stream === 'stderr' && text.includes('ready')) controller.abort();
+            },
+        }).catch(e => e);
+        expect(error).toBeInstanceOf(CommandFailure);
+        expect(stdout).toBe(transcript);
+        expect(error.nativeExitCode).toBe(stop ? undefined : 23);
+    }
+});
+
 test.each(['short','partial','close','nonzero','replacement','second writer','exists'])('real Office output writer observes %s against a synthetic local child',async mode => {
     const root = mkdtempSync(join(tmpdir(),'office-leaf-proof-')), path = join(root,'archive');
     const results: WriteObservation[] = [], payload = 'abcdefgh';

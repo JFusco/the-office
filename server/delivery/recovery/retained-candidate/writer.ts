@@ -3,13 +3,19 @@ import { resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { digest, terminationObservation } from '../../../store/readback-evidence';
 import { continuationArtifacts, continuationWorkerProof } from '../implementation/continuation-evidence';
+import { permittedWriterRoute } from '../../../workers/writer-route-config';
 import { retiredStageClaim } from '../published-target/retired-claim';
 import type { Store } from '../../../store/store';
-import type { TicketJob } from '../../../../src/shared';
+import type { TicketJob, WorkClaim } from '../../../../src/shared';
 
 /** The session belongs to this claim. Files a writer left in its output directory cannot complete it. */
 export function retainedWriter(store: Store, job: TicketJob, stage: 'implement' | 'update-base', claimId?: string) {
     const claim = retiredStageClaim(store, job, stage, claimId);
+    return inspectClaimWriter(store, job, stage, claim);
+}
+
+/** The caller has verified this exact running or retired claim. */
+export function inspectClaimWriter(store: Store, job: TicketJob, stage: 'implement' | 'update-base', claim: WorkClaim) {
     const workers = store.state.workLog?.filter(w => w.claimId === claim.id) || [];
     const [work] = workers;
     if (workers.length !== 1 || work.requestId !== job.id || work.ticket !== job.key || work.role !== 'developer' ||
@@ -45,5 +51,18 @@ export function retainedWriter(store: Store, job: TicketJob, stage: 'implement' 
         binding.route.effort !== work.requestedEffort || provider.model !== work.requestedModel || provider.effort !== work.requestedEffort ||
         ['execution-completion.json','result.json','completed-output.json','unaccepted-result.json'].some(name => existsSync(resolve(dir,name))))
         throw new Error('The original failed writer, assignment, or completion evidence needs its own read-back.');
-    return { info, failure: error.error as string, result: null, fingerprint: digest([work, claim, files.map(f => f.file)]) };
+    const turn = error.nativeFailure;
+    const native = turn?.kind === 'failed-native-turn' && turn.session === work.sessionId &&
+        Number.isSafeInteger(turn.nativeExitCode) && turn.nativeExitCode > 0 && turn.nativeExitCode <= 255 &&
+        typeof turn.stdoutSha256 === 'string' && /^[a-f0-9]{64}$/.test(turn.stdoutSha256) &&
+        stage === 'update-base' && binding.episode && permittedWriterRoute(binding.route) &&
+        binding.route.stage === 'update-base' && binding.route.pr === undefined && binding.route.acceptedHead === undefined &&
+        binding.outputs === resolve(store.dataRoot, 'ticket-work', job.id, 'published-target-' + binding.episode) &&
+        typeof binding.outputIdentity === 'string' && /^[a-f0-9]{64}$/.test(binding.outputIdentity) &&
+        !['output-error.json','provider-completion.json'].some(name => existsSync(resolve(dir, name))) ?
+        { worker: work.id, session: work.sessionId, provider: work.provider, claim: claim.id,
+            identity: digest([claim.work, claim.stage, claim.owner, claim.claimedAt, claim.lane,
+                work.role, work.requestId, work.ticket, work.stage, work.lane, work.processId, work.startedAt, work.endedAt, work.status]),
+            binding: digest(binding), artifacts: files.map(f => digest(f.file)) } : null;
+    return { info, failure: error.error as string, native, result: null, fingerprint: digest([work, claim, files.map(f => f.file)]) };
 }

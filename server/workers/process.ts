@@ -30,6 +30,8 @@ export function workerFailure(program: string, code: number | null, stdout: stri
 export class CommandFailure extends Error {
     /** The runner interrupted the process to stop it; anything it reported afterwards answers that interrupt, not its assignment. */
     interrupted = false;
+    /** Nonzero exit observed without a signal, runner stop, or surviving process group. */
+    declare nativeExitCode?: number;
     /** Set for a `provider-limit` (`exit-failure.ts`). */
     retryAt?: string;
     constructor(message: string, public category: import('../../src/shared').FailureCategory, public dispatched: boolean, public code?: 'surviving-subprocesses') { super(message); }

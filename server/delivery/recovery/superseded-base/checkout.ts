@@ -64,5 +64,19 @@ export function checkoutReader(project: OfficeProject, job: TicketJob, execute: 
         return null;
     }
 
-    return { identity, object, parents };
+    async function clean(head: string) {
+        // A single bounded snapshot closes the HEAD/base/dirty race, including hidden untracked files.
+        const status = await read(['status', '--porcelain=v2', '-z', '--branch', '--untracked-files=all', '--ignore-submodules=none']);
+        const rows = status.split('\0');
+        const oid = '# branch.oid ' + head, branch = '# branch.head ' + job.branch;
+        return rows.pop() === '' && rows.filter(r => r === oid).length === 1 && rows.filter(r => r === branch).length === 1 &&
+            rows.every(r => r === oid || r === branch || /^# branch\.(upstream|ab) /.test(r));
+    }
+
+    async function assertAncestor(ancestor: string, head: string) {
+        if (!isSha(ancestor) || !isSha(head)) throw new Error('Ancestry requires two immutable commit IDs.');
+        await read(['merge-base', '--is-ancestor', ancestor, head]);
+    }
+
+    return { identity, object, parents, clean, assertAncestor };
 }

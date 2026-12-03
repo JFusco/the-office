@@ -72,6 +72,12 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
                 const observation = await offices.inspectSupersededBase(store, key, supersededBase);
                 return json(observation, observation.kind === 'invalid-request' || observation.kind === 'invalid-subject' ? 400 : 200);
             }
+            case 'record-published-target-advance': {
+                if (url.searchParams.get('project') !== store.project.id) return json({ kind: 'invalid-request' }, 400);
+                const result = await offices.recordPublishedTargetAdvance(store, key, parsed.publishedTargetAdvance,
+                    () => releaseIdentity({ root: ROOT, dataRoot: DATA, loadedHash: loadedRevision.hash }));
+                return json(result, result.kind === 'published-target-assessment' ? 200 : 400);
+            }
             case 'inspect-retained-candidate':
                 if (!coordinator) throw new Error('Project coordinator unavailable');
                 return json(await inspectRetainedCandidate(new GitHubDelivery(store, engine, coordinator.execute), key, retainedCandidate), 200);

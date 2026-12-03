@@ -95,6 +95,8 @@ A stopped original implementation can retire after native proof of owner deliver
 
 Morgan can inspect an interrupted integration's verified push, retained local merge and original worker separately. A failed writer owes native evidence, and a sealed writer result still requires Sam's exact-head review. [Retained candidate assessment](../journal/2026-12-01-retained-candidate-assessment.md)
 
+Morgan can record a target advance observed after the integration writer failed. The observation preserves the original failed claim, and the separate work assessment shows the missing authority and remaining allowance. [Later target advances](../journal/2026-12-02-later-target-advance.md)
+
 Accessibility Standards maintenance requires the scanner attempt and the exact bound source passages before routing a contract or baseline change. The Office records missing evidence against each original run and retains the original Effect readback rules. [Accessibility source comparison](../journal/2026-12-01-accessibility-source-comparison.md) Exact passage checks use streaming UTF-8 stdout decoding across subprocess chunks. [Observed passage decoding](../journal/2026-12-02-observed-source-utf8.md)
 
 Morgan can inspect a stopped completed base update against the exact current
