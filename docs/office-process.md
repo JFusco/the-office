@@ -3561,6 +3561,18 @@ and [AWS's retry/idempotency guidance](https://aws.amazon.com/builders-library/m
 These support the design distinctions; they do not prove improved Office
 throughput, a successful recovery or an applied lesson.
 
+## Daily checkpoint admission
+
+The coordinator checks the project’s daily handler before calculating the next date or queuing work.
+Each Azure project uses mailbox intake. On GitHub, Brain uses native maintenance, CMS Field Vocabulary
+uses maintenance follow-up, and Accessibility Standards uses the source scan for its registered
+repository. The project’s checkpoint policy supplies the Eastern hour and weekend rule for its
+handler. Delivery-only projects continue assignment polling and show no scheduled checkpoint.
+
+Admission applies to future dates. Existing checkpoint records retain their dispatch and read-back
+paths, including the handover evidence guard on maintenance requests. Morgan owns the December 2
+UI Design Brain checkpoint and its PM outbox read-back ([#1103](https://github.com/JFusco/the-office/issues/1103)).
+
 ## Accessibility Standards checkpoint
 
 The Accessibility Standards project's private Office registration sets
