@@ -5,6 +5,8 @@ import { pinCourier } from '../../../../../server/delivery/intake/dependency-bot
 import { adoptDependabot } from '../../../../../server/delivery/intake/dependabot/adopt';
 import { dependabotReviewGuidance } from '../../../../../server/delivery/intake/dependabot/review-guidance';
 import { trackingMarker } from '../../../../../server/delivery/intake/dependabot/tracking-issue';
+import { pendingTrackerLink } from '../../../../../server/delivery/intake/dependency-bots/pending-tracker-link';
+import type { AssignedIssue } from '../../../../../src/shared';
 import { sharedPullInventory } from '../../../../../server/delivery/intake/shared-pr-inventory';
 
 afterEach(() => { cleanupFakes(); vi.unstubAllEnvs(); });
@@ -219,3 +221,28 @@ test('an uncertain original link settles only by native readback, without any re
     expect(x.f.state.calls.filter(c => c.includes('PATCH'))).toHaveLength(1);
     expect(job.status).toBe('queued');
 });
+
+test.each(['eligible', 'moved-card', 'already-delivered', 'human-edit', 'uncertain'] as const)(
+    'restoring a link before first discovery respects %s and leaves admission to pickup', async scenario => {
+        const { f, pr, execute, adopt } = fixture();
+        await adopt();
+        const state = f.store.state.coordination!, record = state.adoptions![0];
+        const first = f.store.getEffect(`harness:${record.id}:pr-body:314:${HEAD}`)!;
+        const issue = { key: 'GH-5', url: f.issueUrl, pickupStatus: 'In review', assignee: 'JFusco' } as AssignedIssue;
+        const context = { store: f.store, state, pickup: state.pickup!, dependencyStores: () => new Map([[f.store.project.id, f.store]]) };
+        pr.body = 'Bot refreshed its description'; pr.head.sha = 'e'.repeat(40);
+        if (scenario === 'moved-card') f.state.cards.find(c => c.kind === 'Issue')!.status = 'backlog';
+        if (scenario === 'already-delivered') f.delivery.jobs.push({ key: 'GH-5', pr: 314, status: 'completed' } as any);
+        if (scenario === 'human-edit') pr.editor = { __typename: 'User', login: 'Joe' };
+        if (scenario === 'uncertain') { first.status = 'uncertain'; f.store.putEffect(first); }
+        const inventory = sharedPullInventory({ store: f.store, execute: execute as any });
+        await adoptDependencyBot(f.store, execute, f.delivery.jobs, state.pickup!, pinCourier, inventory, undefined,
+            current => pendingTrackerLink(context, f.delivery, [issue], current));
+        expect(f.store.getEffect(first.id)).toEqual(first);
+        expect(f.state.calls.filter(c => c.includes('PATCH'))).toHaveLength(scenario === 'eligible' ? 2 : 1);
+        if (scenario !== 'eligible') return;
+        expect(f.delivery.jobs).toHaveLength(0);
+        await f.delivery.discover([issue], inventory);
+        expect(f.delivery.jobs).toHaveLength(1);
+        expect(f.delivery.jobs[0]).toMatchObject({ key: 'GH-5', pr: 314, admission: { kind: 'linked-pr' } });
+    });

@@ -4,6 +4,7 @@ import { dependabotPR, inPickupLane, readRepo } from '../dependabot/qualify';
 import { ensureReviewCards, ensureTrackingIssue } from '../dependabot/tracking-issue';
 import { closesIssue, linkPR } from '../dependabot/link-pr';
 import { autoAdoptable, autoAdopts, waitsQuietly } from './auto-adopt';
+import type { PendingTrackerLink } from './pending-tracker-link';
 import { relinkPinCourier } from './relink-pin-courier';
 import { MISSING_NATIVE_LINK } from './resume-linked-delivery';
 import { refusalStands, type RefusalMemo } from './refusal-memo';
@@ -23,6 +24,7 @@ export interface DependencyBot {
     refusalMemo?: RefusalMemo;
 }
 type Guard = () => void;
+type PendingLink = (record: DependabotAdoption) => PendingTrackerLink;
 
 /**
  * A bot PR the project adopts automatically (./effective-auto-adopt.ts), or whose card a person moved to the pickup
@@ -32,7 +34,7 @@ type Guard = () => void;
  * Adoption never stops the rest of the poll: its own failures are recorded on the adoption.
  * With `underWay` (a GitHub quota hold) only those records are adopted; no new PR is taken up.
  */
-export async function adoptDependencyBot(store: Store, execute: Execute, jobs: TicketJob[], pickup: PickupPolicy, bot: DependencyBot, inventory?: PullInventory, underWay?: (record: DependabotAdoption) => boolean): Promise<void> {
+export async function adoptDependencyBot(store: Store, execute: Execute, jobs: TicketJob[], pickup: PickupPolicy, bot: DependencyBot, inventory?: PullInventory, underWay?: (record: DependabotAdoption) => boolean, pendingLink?: PendingLink): Promise<void> {
     const handsOffProject = handsOff(store);
     if (!handsOffProject || store.state.paused || store.state.draining)
         return;
@@ -52,7 +54,7 @@ export async function adoptDependencyBot(store: Store, execute: Execute, jobs: T
         for (const p of ready.filter(taken))
             await adoptOne(store, execute, records, p, pickup, guard, bot, auto, inventory);
     }
-    await reverify(store, execute, records, pulls, jobs, guard, bot, inventory);
+    await reverify(store, execute, records, pulls, jobs, guard, bot, inventory, pendingLink);
 }
 
 function settle(store: Store, record: DependabotAdoption, status: DependabotAdoption['status'], detail: string, kind: string): void {
@@ -115,13 +117,14 @@ function withdrawStale(store: Store, records: DependabotAdoption[], pulls: any[]
  * withdraws the adoption, and with it Sam's Dependabot guidance), and a Dependabot rebase that
  * rewrote the body is linked again for its new head.
  */
-async function reverify(store: Store, execute: Execute, records: DependabotAdoption[], pulls: any[], jobs: TicketJob[], guard: Guard, bot: DependencyBot, inventory?: PullInventory): Promise<void> {
+async function reverify(store: Store, execute: Execute, records: DependabotAdoption[], pulls: any[], jobs: TicketJob[], guard: Guard, bot: DependencyBot, inventory?: PullInventory, pendingLink?: PendingLink): Promise<void> {
     for (const record of records.filter(r => r.status === 'adopted' && r.issue)) {
         const p = pulls.find(pull => pull.number === record.pr);
         const live = jobs.some(job => job.key === `GH-${record.issue}` && job.pr === record.pr && !['completed', 'cancelled'].includes(job.status));
-        if (!p || !live)
-            continue;
+        if (!p) continue;
         try {
+            const pending = !live && bot.id === 'pin-courier' && !closesIssue(p.body || '', record.issue) ? pendingLink?.(record) : undefined;
+            if (!live && !pending) continue;
             const refused = await bot.refusal(store, execute, p);
             if (refused) {
                 settle(store, record, 'blocked', `${bot.label} PR #${record.pr} no longer qualifies for adoption: ${refused}. Sam's bot-specific guidance is withdrawn.`, `${bot.id}-blocked`);
@@ -130,7 +133,7 @@ async function reverify(store: Store, execute: Execute, records: DependabotAdopt
             const lostLink = jobs.some(j => j.pr === record.pr && j.key === `GH-${record.issue}` && j.status === 'blocked' && j.detail === MISSING_NATIVE_LINK);
             if (!closesIssue(p.body || '', record.issue) || bot.id === 'pin-courier' && lostLink) {
                 const pr = { ...dependabotPR(p), bot: bot.id }, writeGuard = headGuard(store, execute, p, bot, guard);
-                if (bot.id === 'pin-courier') await relinkPinCourier(store, execute, record, pr, jobs, writeGuard, inventory);
+                if (bot.id === 'pin-courier') await relinkPinCourier(store, execute, record, pr, jobs, writeGuard, inventory, pending);
                 else await linkPR(store, execute, record, pr, record.issue, writeGuard, inventory);
             }
             delete record.relinkError;

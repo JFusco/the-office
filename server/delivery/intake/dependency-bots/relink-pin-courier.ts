@@ -4,6 +4,7 @@ import { holdReason } from '../../../office/project-holds';
 import { harnessEffect } from '../../harness/effect';
 import { readBackOrThrow } from '../../harness/read-retry';
 import { projectGraphql, type Execute } from '../../board/project-graphql';
+import type { PendingTrackerLink } from './pending-tracker-link';
 import { resumeLinkedDelivery } from './resume-linked-delivery';
 import { findTrackingIssue } from '../dependabot/tracking-issue';
 import type { DependabotPR } from '../dependabot/qualify';
@@ -15,14 +16,15 @@ const sha = (value: unknown) => createHash('sha256').update(JSON.stringify(value
 const editorMatches = (editor: any) => editor?.__typename === 'Bot' && editor.login === 'pin-courier' && editor.databaseId === 351979519;
 
 /** A bot may replace its description without changing commits. Preserve the old receipt; link this observed body revision once. */
-export async function relinkPinCourier(store: Store, execute: Execute, record: DependabotAdoption, pr: DependabotPR, jobs: TicketJob[], headGuard: () => Promise<void>, inventory?: Pick<PullInventory, 'invalidate'>): Promise<void> {
+export async function relinkPinCourier(store: Store, execute: Execute, record: DependabotAdoption, pr: DependabotPR, jobs: TicketJob[], headGuard: () => Promise<void>, inventory?: Pick<PullInventory, 'invalidate'>, pending?: PendingTrackerLink): Promise<void> {
     const issue = record.issue, job = jobs.find(j => j.key === `GH-${issue}` && j.pr === pr.number && !['completed', 'cancelled'].includes(j.status));
     const guard = () => {
-        if (!job || !jobs.includes(job) || job.key !== `GH-${issue}` || job.pr !== pr.number || ['completed', 'cancelled'].includes(job.status) ||
+        const owned = job ? jobs.includes(job) && job.key === `GH-${issue}` && job.pr === pr.number && !['completed', 'cancelled'].includes(job.status) : pending?.eligible();
+        if (!owned ||
             store.state.paused || store.state.draining || holdReason(store.project, `GH-${issue}`) || holdReason(store.project, `GH-${pr.number}`) || record.status !== 'adopted' || record.issue !== issue || record.pr !== pr.number || record.bot !== 'pin-courier' ||
-            !store.state.coordination?.adoptions?.includes(record) || job.mergeAttempt ||
-            store.activeClaims().some(c => c.work.kind === 'delivery' && c.work.id === job.id) ||
-            store.state.workLog?.some(w => w.requestId === job.id && ['running', 'stopping'].includes(w.status)))
+            !store.state.coordination?.adoptions?.includes(record) || job?.mergeAttempt ||
+            store.activeClaims().some(c => c.work.kind === 'delivery' && c.work.id === (job?.id ?? record.id)) ||
+            store.state.workLog?.some(w => w.requestId === (job?.id ?? record.id) && ['running', 'stopping'].includes(w.status)))
             throw new Error('Pin Courier link repair is held or its original delivery is active/changed');
     };
     const [owner, name] = store.project.repository.split('/');
@@ -50,7 +52,7 @@ export async function relinkPinCourier(store: Store, execute: Execute, record: D
         } else if (effect.status !== 'verified' && !(effect.status === 'rejected' && !effect.dispatchedAt))
             throw new Error('Prior PR link intent requires reconciliation');
     }
-    if (linked(p, pr.head)) { guard(); resumeLinkedDelivery(store, job!, pr.head); return; }
+    if (linked(p, pr.head)) { guard(); if (job) resumeLinkedDelivery(store, job, pr.head); return; }
     if (!prior().some(e => e.status === 'verified')) throw new Error('No verified original Office link to restore');
     if (p?.url !== pr.url || p.state !== 'OPEN' || p.headRefOid !== pr.head || p.body !== pr.body || !p.id || !Number.isFinite(Date.parse(p.lastEditedAt)) || !editorMatches(p.editor))
         throw new Error('Only a current Pin Courier body rewrite may restore the original issue link; preserve human/unknown edits');
@@ -64,7 +66,7 @@ export async function relinkPinCourier(store: Store, execute: Execute, record: D
     await harnessEffect(store, record, {
         key, operation: 'github-pr-body', target: pr.url, payload: { issue },
         guard: async () => {
-            guard(); await headGuard(); guard();
+            guard(); await headGuard(); await pending?.verifyCard(); guard();
             if (!await findTrackingIssue(store, execute, pr.number, issue, 'pin-courier')) throw new Error('Original tracking issue no longer matches');
             const current = await read(); guard();
             if (sha(current) !== snapshot) throw new Error('PR body/head/editor/link changed before link repair');
@@ -79,5 +81,5 @@ export async function relinkPinCourier(store: Store, execute: Execute, record: D
     });
     // A terminal effect receipt never authorizes claiming that a later overwritten body is still linked.
     if (!await receipt()) throw new Error('Previously verified body revision changed; retain its receipt for reconciliation');
-    guard(); resumeLinkedDelivery(store, job!, pr.head);
+    guard(); if (job) resumeLinkedDelivery(store, job, pr.head);
 }
