@@ -12,11 +12,16 @@ import * as readback from '../../../server/maintenance/maintenance-readback';
 import {GitHubMaintenance} from '../../../server/maintenance/maintenance';
 import {assertStrictOutputSchema} from '../../../server/workers/structured-output';
 import {artifact} from '../../../server/store/readback-evidence';
+import { publicMaintenance } from '../../../server/maintenance/public-maintenance';
+import { coordination } from '../../../server/scheduling/coordination';
+import { CMS_COVERAGE_SOURCE } from '../../../src/contracts/cms-source-coverage';
 const fixtures:{root:string;store:Store}[]=[];
-afterEach(()=>{vi.restoreAllMocks();for(const f of fixtures.splice(0)){f.store.close();rmSync(f.root,{recursive:true,force:true});}});
-function fixture({projectId='brain',stage='brain-maintenance',claimStage=stage,readOnly=false}:{projectId?:string;stage?:string;claimStage?:string;readOnly?:boolean}={}){
- const root=mkdtempSync(resolve(tmpdir(),'office-maint-readback-')),store=new Store(':memory:',{...projectById(projectId),repo:root},resolve(root,'office'));fixtures.push({root,store});
- const run:any={id:'run-original',requestedAt:'',startedAt:'2026-10-30T23:00:00Z',endedAt:'2026-10-30T23:05:00Z',status:'blocked',weekly:false,stage,error:'Original surviving-process uncertainty',steps:[],readbackRetry:{attempts:3,nextAt:'',history:[{at:'before',detail:'Original failure'}],exhausted:true}};
+afterEach(()=>{vi.restoreAllMocks();for(const f of fixtures.splice(0)){if(f.store.db.isOpen) f.store.close();rmSync(f.root,{recursive:true,force:true});}});
+function fixture({projectId='brain',stage='brain-maintenance',claimStage=stage,readOnly=false,runId='run-original',onDisk=false}:{projectId?:string;stage?:string;claimStage?:string;readOnly?:boolean;runId?:string;onDisk?:boolean}={}){
+ const root=mkdtempSync(resolve(tmpdir(),'office-maint-readback-'));
+ const path=onDisk?resolve(root,'office.sqlite'):':memory:',project={...projectById(projectId),repo:root},dataRoot=resolve(root,'office');
+ const store=new Store(path,project,dataRoot),cleanup={root,store};fixtures.push(cleanup);
+ const run:any={id:runId,requestedAt:'',startedAt:'2026-10-30T23:00:00Z',endedAt:'2026-10-30T23:05:00Z',status:'blocked',weekly:false,stage,error:'Original surviving-process uncertainty',steps:[],readbackRetry:{attempts:3,nextAt:'',history:[{at:'before',detail:'Original failure'}],exhausted:true}};
  store.state.maintenance={runs:[run],lastDaily:'',lastWeekly:'',ledger:'historical ledger'};
  const claim=store.claimWork({projectId,kind:'maintenance',id:run.id},'original-owner',claimStage)!;store.finishClaim(claim.id,'completed');
  const work:any={id:'worker-original',role:'pm',ticket:'',task:'Synthetic maintenance',stage,requestId:run.id,claimId:claim.id,lane:'delivery',provider:'codex',sessionId:'session-original',status:'failed',startedAt:run.startedAt,lastHeartbeatAt:run.endedAt,endedAt:run.endedAt,processId:2147483500,elapsedMs:300000,queuedMs:0,inputTokens:null,outputTokens:null,model:'',effort:'',durationUncertain:false,reportedAt:''};store.state.workLog=[work];
@@ -41,7 +46,8 @@ function fixture({projectId='brain',stage='brain-maintenance',claimStage=stage,r
  const readerClaim=store.claimWork({projectId,kind:'reconciliation',id:`recovery:${run.id}`},'reader-owner','maintenance-readback')!;
  vi.spyOn(processes,'processGroupAlive').mockReturnValue(false);
  const roots={codex:nativeRoot,claude:resolve(root,'claude')};const owned=<T>(fn:()=>T)=>withAssignment(readerClaim,'delivery',fn);const prepare=()=>owned(()=>readback.prepareMaintenanceReadback(store,run,roots));
- return {root,store,run,work,dir,put,records,nativePath,nativeSave,roots,readerClaim,owned,prepare};
+ const reopen=()=>{store.close();return cleanup.store=new Store(path,project,dataRoot);};
+ return {root,store,run,work,dir,put,records,nativePath,nativeSave,roots,readerClaim,owned,prepare,reopen};
 }
 function passed(p:readback.MaintenanceReadback['packet']){
  return {originalWorkId:p.originalWorkId,nativeSha256:p.native.file.sha256,completeNativeExecution:true,asyncCommandsComplete:true,delegatedTasksComplete:true,allAttemptedEffectsKnown:true,freshProviderDispositions:true,
@@ -179,4 +185,60 @@ test('historical unaccepted receipt missing detail remains raw without schema de
  const f=fixture(),checkpoint=JSON.parse(readFileSync(resolve(f.dir,'completed-output.json'),'utf8'));delete checkpoint.receipts[0].detail;f.put('completed-output.json',checkpoint);
  const p=f.prepare().packet;expect(p.receipts[0].receipt).toEqual(checkpoint.receipts[0]);expect(p.receipts[0].receipt).not.toHaveProperty('detail');
  expect(p.checkpointMatchesNative).toBe(false);expect(p.receipts[1].receipt).toHaveProperty('detail');expect(f.work.status).toBe('failed');
+});
+
+test('ordinary vendor read-back preserves the original reported gap and its blocked checkpoint', async () => {
+    const f = fixture({ projectId: 'cms-field-vocabulary', stage: 'vendor-review', claimStage: 'follow-up', readOnly: true, runId: crypto.randomUUID(), onDisk: true });
+    const prepare = readback.prepareMaintenanceReadback;
+    vi.spyOn(readback, 'prepareMaintenanceReadback').mockImplementation((store, run) => prepare(store, run, f.roots));
+    const at = new Date(f.work.endedAt).toISOString();
+    const result = { outcome: 'blocked', approach: null, checks: [], summary: 'Reported source gap.', ledger: '',
+        blocker: 'The source coverage is incomplete.', receipts: [], candidates: [], findings: [],
+        sourceCoverageReport: CMS_COVERAGE_SOURCE.report };
+    Object.assign(f.run, { weekly: true, cmsSourceCoverageMode: { version: 1, origin: 'checkpoint' },
+        error: result.blocker, checkpointId: 'synthetic-reciprocal-checkpoint',
+        steps: [{ role: 'pm', stage: 'vendor-review', at, result }] });
+    f.store.state.coordination = coordination();
+    f.store.state.coordination.checkpoints.push({
+        id: f.run.checkpointId, runId: f.run.id, date: '2026-10-30', status: 'blocked', detail: f.run.error,
+        dueAt: at, requestedAt: at, startedAt: f.run.startedAt, endedAt: at,
+    });
+    Object.assign(f.work, { status: 'blocked', executionStatus: 'completed' });
+    unlinkSync(resolve(f.dir, 'error.json'));
+    f.put('result.json', { session: f.work.sessionId, provider: f.work.provider, result });
+    f.put('completed-output.json', result);
+    f.put('execution-completion.json', { workerId: f.work.id, session: f.work.sessionId, provider: f.work.provider,
+        resultSha256: artifact(f.store, resolve(f.dir, 'result.json')).sha256 });
+    f.records.at(-1).payload.last_agent_message = JSON.stringify(result);
+    f.nativeSave();
+    f.store.save();
+    const savedResult = readFileSync(resolve(f.dir, 'result.json'));
+    const oldStep = structuredClone(f.run.steps[0]);
+    const oldCheckpoint = structuredClone(f.store.state.coordination.checkpoints[0]);
+    const view = () => publicMaintenance(f.store.project, f.store.state)?.cmsSourceCoverage;
+    const before = view();
+    expect(before?.contributions).toEqual([{ runId: f.run.id, observedAt: at }]);
+    const worker = vi.fn(async (_role, _prompt, schema, options) => {
+        expect(options).toMatchObject({ stage: 'maintenance-readback', readOnly: true });
+        const proof = f.prepare().packet;
+        return schema.parse({ outcome: 'passed', approach: null, checks: [], summary: 'Original effects accounted for.',
+            ledger: '', blocker: '', receipts: [], candidates: [], coverage: passed(proof) });
+    });
+    const execute = vi.fn();
+    const maintenance = new GitHubMaintenance(f.store, { run: worker } as unknown as import('../../../server/workers/agents').Agents, execute);
+    await f.owned(() => maintenance.reconcile(f.run.id));
+    expect(worker).toHaveBeenCalledTimes(1);
+    expect(execute).not.toHaveBeenCalled();
+    expect(f.run.status).toBe('reconciled');
+    expect(f.run.steps[0]).toEqual(oldStep);
+    expect(f.store.state.coordination.checkpoints[0]).toEqual(oldCheckpoint);
+    expect(readFileSync(resolve(f.dir, 'result.json'))).toEqual(savedResult);
+    expect(view()).toEqual(before);
+
+    const reopened = f.reopen();
+    const savedRun = reopened.state.maintenance?.runs.find(run => run.id === f.run.id);
+    expect(savedRun?.status).toBe('reconciled');
+    expect(savedRun?.steps[0]).toEqual(oldStep);
+    expect(reopened.state.coordination?.checkpoints).toEqual([oldCheckpoint]);
+    expect(publicMaintenance(reopened.project, reopened.state)?.cmsSourceCoverage).toEqual(before);
 });

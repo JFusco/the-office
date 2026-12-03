@@ -78,14 +78,22 @@ A natively linked PR can settle the owners of an existing delivery once.
 Jobs keep their admitted owners across setting changes. A recovered draft verifies
 those owners again before its next board write and before completing the recovery.
 
-Weekly CMS maintenance ends at an issue. Vendor review returns the exact official passage,
-affected profile, proposed change, required checks and source-lock decision for each finding.
+Weekly CMS maintenance hands actionable vocabulary and profile findings off at a verified
+issue. Vendor review returns the exact official passage, affected profile, proposed change,
+required checks and source-lock decision for each finding.
 The Office saves those drafts and looks for the same finding across open and closed issues.
 Ambiguous or closed matches go in the ledger. A new issue goes through Effects and is read
 back under its saved writer. Automatic intake waits for the handoff. Ordinary board pickup
 preserves human owners and handles assignment, implementation, review, push and PR creation.
 An interrupted handoff resumes its saved findings after read-back. Older proposal writers
 retain their original issue, PR and recovery records. Daily CMS board follow-up is separate.
+
+The Maintenance drawer also shows reported release-index coverage gaps from new weekly CMS
+vendor reviews. It groups equivalent reports and lists each contributing run with the
+saved observation time. A report is unverified and unassigned. A verified handoff requires
+authenticated direct captures with retained bodies and redirect history, an offline replay
+against the registry, reviewed lock and extractor at one pinned CMS commit, and separate
+proof of the exact source-to-issue association and current assignment.
 
 Automatic intake also waits while a Brain native run or blocker follow-up owns the card.
 Brain blocker follow-ups pin the human at dispatch. The harness verifies the returned issue,
