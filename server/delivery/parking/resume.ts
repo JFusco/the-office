@@ -1,4 +1,5 @@
 import { protectedAlertOriginal } from '../closeout/covered-alert/protect-original';
+import { harnessDelivers } from '../harness/scope';
 import { assertRefusalBinding } from './refusal-binding';
 import { matchingOwner } from '../intake/admitted-assignees';
 import { holdReason } from '../../office/project-holds';
@@ -51,7 +52,7 @@ export async function resumeRefusalParks(store: Store, execute: Execute, jobs: T
                 store.state.paused || store.state.draining || store.state.coordination?.jobs?.find(current => current.id === job.id) !== job ||
                 job.parked !== parked || !parked.published || parked.refusalStep !== step ||
                 job.status !== 'blocked' || job.stage !== 'implement' || parked.stage !== 'implement' ||
-                protectedAlertOriginal(store, job) || holdReason(store.project, job.key) ||
+                !harnessDelivers(store, job) || protectedAlertOriginal(store, job) || holdReason(store.project, job.key) ||
                 job.pr && holdReason(store.project, 'GH-' + job.pr)) return false;
             try { assertRefusalBinding(store, job, step, stores(), store.clock.now()); } catch { return false; }
             return true;

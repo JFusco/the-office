@@ -183,6 +183,7 @@ export class GitHubDelivery {
         const preflight = basePreflightReads(this.store, job, this.execute);
         const pickup = job.stage === 'implement' ? job.refusalPickup : undefined;
         const pickupClaim = pickup && !pickup.dispatched ? currentReviewAssignment()?.claim : undefined;
+        const pickupDisplaced = () => pickupClaim && !claimOwnsReview(this.store, job, pickupClaim, 'implement');
         const writerClaim = job.stage === 'implement' && ordinaryWriter(this.store, job) ? currentReviewAssignment()?.claim : undefined;
         const writerDisplaced = () => writerClaim && (this.jobs.find(current => current.id === job.id) !== job ||
             !this.store.activeClaims().some(claim => claim.id === writerClaim.id));
@@ -387,7 +388,7 @@ export class GitHubDelivery {
                 preserveDisposition = true;
                 return;
             }
-            if (writerDisplaced()) {
+            if (pickupDisplaced() || writerDisplaced()) {
                 preserveDisposition = true;
                 return;
             }
@@ -410,7 +411,7 @@ export class GitHubDelivery {
                 return;
             }
             if (error instanceof ConflictingRefusal) { preserveDisposition = true; throw error; }
-            if (pickupClaim && !pickup?.dispatched && !claimOwnsReview(this.store, job, pickupClaim, 'implement')) {
+            if (pickupDisplaced()) {
                 preserveDisposition = true;
                 return;
             }

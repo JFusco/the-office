@@ -1,4 +1,6 @@
-import { existsSync, realpathSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Agents } from '../../../../server/workers/agents';
 import { QuotaObservations } from '../../../../server/workers/quota/observations';
@@ -11,6 +13,8 @@ import { cleanupFakes } from '../support/fake-github';
 import { refusalFixture } from '../support/refusal-fixture';
 import { scheduleStoppedCards } from '../../../../server/delivery/stopped-card/schedule';
 import { repeatRefusal } from '../../../../server/delivery/pipeline/blocked-implement-refusal';
+import { originalRefusalResult } from '../../../../server/delivery/pipeline/refusal-worker';
+import type { WorkClaim } from '../../../../src/shared';
 
 afterEach(cleanupFakes);
 
@@ -112,6 +116,41 @@ test.each(['lane revision', 'admitted owner'])('a changed %s during the poll can
         expect(x.store.state.events.filter(event => event.kind === 'delivery-resumed')).toHaveLength(1);
         await x.perform();
         expect(x.run).toHaveBeenCalledTimes(2);
+    } finally { x.upstream.close(); }
+});
+
+test('a switch to legacy recovery during the final Status read leaves the published refusal unconsumed', async () => {
+    const x = refusalFixture();
+    try {
+        await x.perform(); x.reopen(); x.closed(x.proposed);
+        const card = x.f.state.cards[0];
+        card.status = 'ready'; card.editedAt = '2026-11-01T12:00:00Z';
+        const original = structuredClone(x.job), mutations = x.f.state.mutations.length, execute = x.delivery.execute;
+        expect(original.parked).toMatchObject({ published: true, refusalStep: 0 });
+        const recovery = { originalWorkId: 'other', stage: 'implement' as const, head: x.job.candidateBase!,
+            fromHead: x.job.candidateBase!, proofPath: '/fixture', proofSha256: 'b'.repeat(64), findingIds: [],
+            at: x.store.clock.now().toISOString() };
+        let reads = 0;
+        x.delivery.execute = async (program, args, options) => {
+            const reply = await execute(program, args, options);
+            if (options?.input?.includes('assignees(first:100)') && options.input.includes('updatedAt optionId')) {
+                reads++;
+                x.job.savedPrerequisiteHandoff = recovery;
+                x.store.save();
+            }
+            return reply;
+        };
+        expect((await x.poll()).error).toBe('');
+        expect(reads).toBe(1);
+        x.reopen();
+        expect(x.job).toMatchObject({ status: 'blocked', detail: original.detail, parked: original.parked, savedPrerequisiteHandoff: recovery });
+        expect(x.job.stop).toEqual(original.stop);
+        expect(x.job.steps).toEqual(original.steps);
+        expect(x.job.steps[0].implementRefusal?.resumed).toBeUndefined();
+        expect(x.job.refusalPickup).toBeUndefined();
+        expect(x.store.state.events.filter(event => event.kind === 'delivery-resumed')).toHaveLength(0);
+        expect(x.f.state.mutations).toHaveLength(mutations);
+        expect(x.run).toHaveBeenCalledTimes(1);
     } finally { x.upstream.close(); }
 });
 
@@ -225,6 +264,133 @@ test.each(['before move', 'after move'])('a displaced linked implementation pick
         expect(x.job).toEqual(successor);
         expect(x.run).toHaveBeenCalledTimes(1);
         expect(x.f.state.mutations).toHaveLength(mutations + Number(boundary === 'after move'));
+    } finally { x.upstream.close(); }
+});
+
+test.each(['result', 'error'])('a late linked pickup worker %s preserves the queued successor and worker evidence', async outcome => {
+    const x = refusalFixture();
+    try {
+        await x.perform(); x.reopen(); x.closed(x.proposed);
+        const card = x.f.state.cards[0];
+        card.status = 'ready';
+        expect((await x.poll()).error).toBe('');
+        x.reopen();
+        expect(x.job.status).toBe('queued');
+        x.job.existingPR = true; x.job.pr = 42;
+
+        const worker = 'late-pickup-worker', provider = 'claude', failure = new Error('Late worker error');
+        const result = { ...structuredClone(x.raw), blocker: 'Late worker result' };
+        const dir = resolve(x.store.dataRoot, 'sessions', worker), mutations = x.f.state.mutations.length;
+        const effectId = 'harness:' + x.job.id + ':refusal-pickup:0:lane:' + card.id;
+        let releaseWorker!: () => void, workerStarted!: (claim: WorkClaim) => void;
+        const released = new Promise<void>(ready => { releaseWorker = ready; });
+        const started = new Promise<WorkClaim>(ready => { workerStarted = ready; });
+        x.run.mockImplementationOnce(async () => {
+            const { claim } = currentAssignment()!, at = x.store.clock.now().toISOString();
+            const assignment = { id: worker, claimId: claim.id, work: claim.work, role: 'developer' as const,
+                lane: 'delivery' as const, stage: 'github-implement', scope: { worktree: x.job.worktree } };
+            mkdirSync(dir, { recursive: true });
+            writeFileSync(resolve(dir, 'assignment.json'), JSON.stringify(assignment));
+            x.store.beginWork({ id: worker, role: assignment.role, stage: assignment.stage, claimId: claim.id, lane: assignment.lane,
+                task: 'Complete the admitted pickup', ticket: x.job.key, requestId: x.job.id, sessionId: worker, provider, model: 'fixture',
+                effort: 'high', status: 'running', startedAt: at, lastHeartbeatAt: at, endedAt: '', reportedAt: '', elapsedMs: 0,
+                queuedMs: 0, inputTokens: 0, outputTokens: 0, durationUncertain: false });
+            workerStarted(claim);
+            await released;
+            if (outcome === 'error') {
+                writeFileSync(resolve(dir, 'error.json'), JSON.stringify({ session: worker, provider, error: String(failure) }));
+                x.store.finishWork(worker, 'failed', 1);
+                throw failure;
+            }
+            const bytes = JSON.stringify({ session: worker, provider, result });
+            writeFileSync(resolve(dir, 'result.json'), bytes);
+            writeFileSync(resolve(dir, 'execution-completion.json'), JSON.stringify({ workerId: worker, session: worker,
+                provider, resultSha256: createHash('sha256').update(bytes).digest('hex') }));
+            x.store.state.workLog!.find(work => work.id === worker)!.executionStatus = 'completed';
+            x.store.finishWork(worker, 'blocked', 1);
+            return result;
+        });
+
+        const stepping = claimedDelivery(x.store, x.job, () => x.delivery.step(x.job, x.stores));
+        let successor: typeof x.job, effect: ReturnType<typeof x.store.getEffect>, claim: WorkClaim;
+        try {
+            claim = await Promise.race([started, stepping.then(() => { throw new Error('Pickup worker did not launch'); })]);
+            expect(x.job.refusalPickup).toMatchObject({ step: 0, claim: claim.id, dispatched: true });
+            effect = x.store.getEffect(effectId);
+            expect(effect).toMatchObject({ status: 'verified', receipt: { item: card.id, option: 'progress' } });
+            expect(x.store.state.workLog?.find(work => work.id === worker)).toMatchObject({ claimId: claim.id, status: 'running' });
+            x.store.finishClaim(claim.id, 'completed');
+            const updatedAt = '2026-11-30T01:23:45Z';
+            Object.assign(x.job, { stage: 'review', status: 'queued', detail: 'Review owns this candidate',
+                updatedAt, stop: { at: updatedAt, kind: 'hold' } });
+            x.store.save();
+            successor = structuredClone(x.job);
+        } finally { releaseWorker(); await stepping; }
+
+        x.reopen();
+        expect(x.job).toEqual(successor);
+        expect(x.store.getEffect(effectId)).toEqual(effect);
+        expect(x.store.state.workLog?.find(work => work.id === worker)).toMatchObject({ claimId: claim.id,
+            requestId: x.job.id, status: outcome === 'result' ? 'blocked' : 'failed' });
+        expect(JSON.parse(readFileSync(resolve(dir, 'assignment.json'), 'utf8'))).toMatchObject({ claimId: claim.id, work: claim.work });
+        if (outcome === 'result') expect(originalRefusalResult(x.store, x.job, worker, result)).toBe(true);
+        else expect(JSON.parse(readFileSync(resolve(dir, 'error.json'), 'utf8'))).toEqual({ session: worker, provider, error: String(failure) });
+        expect(x.run).toHaveBeenCalledTimes(2);
+        expect(x.f.state.mutations).toHaveLength(mutations + 1);
+    } finally { x.upstream.close(); }
+});
+
+test.each(['accepted', 'rejected'])('an %s implement reroute changes only its matching spent pickup', async outcome => {
+    const x = refusalFixture();
+    try {
+        await x.perform(); x.reopen(); x.closed(x.proposed);
+        const card = x.f.state.cards[0], worktree = x.job.worktree, branch = x.job.branch;
+        card.status = 'ready';
+        expect((await x.poll()).error).toBe('');
+        x.reopen();
+        expect(x.job.status).toBe('queued');
+        const original = structuredClone(x.job.steps[0]), refusal = original.implementRefusal!;
+        const origin = { claim: refusal.claim, workers: refusal.workers, writer: original.workerId };
+        const mutations = x.f.state.mutations.length, effectId = 'harness:' + x.job.id + ':refusal-pickup:0:lane:' + card.id;
+        expect(refusal.resumed).toBe(true);
+        Object.assign(x.raw, { outcome: 'reroute', summary: 'Inspected the approach before changing source.', blocker: '',
+            approach: { ...x.job.approach, reason: 'Document the changed implementation boundary.' },
+            receipts: outcome === 'rejected' ? [{ id: 'receipt', action: 'update', target: 'fixture', verified: true, uncertain: false, detail: '' }] : [],
+            findings: [], evidence: [], resolution: null, prerequisites: null });
+        await x.perform();
+        x.reopen();
+        expect(x.job.steps[0]).toEqual(original);
+        expect(x.job.approach).toMatchObject({ review: 'full', validation: 'browser' });
+        const effect = x.store.getEffect(effectId);
+        expect(effect).toMatchObject({ status: 'verified', receipt: { item: card.id, option: 'progress' } });
+        expect(card.status).toBe('progress');
+        if (outcome === 'rejected') {
+            expect(x.job).toMatchObject({ status: 'blocked', detail: expect.stringContaining('no effects to replay'),
+                refusalPickup: { step: 0, dispatched: true, claim: x.store.state.workLog?.find(work => work.id === 'writer-2')?.claimId } });
+            expect(x.job.steps).toHaveLength(1);
+            expect(x.run).toHaveBeenCalledTimes(2);
+            return;
+        }
+
+        expect(x.job).toMatchObject({ status: 'queued', stage: 'implement', detail: x.raw.approach!.reason, worktree, branch });
+        expect(x.job.refusalPickup).toBeUndefined();
+        expect(x.job.steps).toHaveLength(2);
+        expect(x.job.steps[1]).toMatchObject({ stage: 'implement', result: { outcome: 'reroute', receipts: [], paidRuns: 0 } });
+        Object.assign(x.raw, { outcome: 'blocked', blocker: 'The next worker reached a separate issue.', approach: null });
+        await x.perform();
+        x.reopen();
+        expect(x.run).toHaveBeenCalledTimes(3);
+        expect(x.job).toMatchObject({ status: 'blocked', stage: 'implement', worktree, branch });
+        const assignment = JSON.parse(readFileSync(resolve(x.store.dataRoot, 'sessions', 'writer-3', 'assignment.json'), 'utf8'));
+        expect(assignment).toMatchObject({ scope: { worktree } });
+        expect(assignment.claimId).not.toBe(x.store.state.workLog?.find(work => work.id === 'writer-2')?.claimId);
+        expect(x.store.getEffect(effectId)).toEqual(effect);
+        expect(x.f.state.mutations).toHaveLength(mutations + 1);
+        const successor = structuredClone(x.job);
+        await expect(repeatRefusal(x.delivery, x.job, origin, original.result)).resolves.toBe(true);
+        expect(x.job).toEqual(successor);
+        expect(x.run).toHaveBeenCalledTimes(3);
+        expect(x.f.state.mutations).toHaveLength(mutations + 1);
     } finally { x.upstream.close(); }
 });
 

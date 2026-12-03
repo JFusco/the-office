@@ -1248,19 +1248,24 @@ An evidence gap, a changed input or an unsettled write keeps the job stopped. Fo
 published provider wait, Morgan watches the project-qualified prerequisites. An owner
 returns the card to the configured pickup lane after the prerequisites are satisfied.
 Before saving a pickup, the assignment poll reads the admitted issue owner and pickup
-revision together and confirms the project, card, Status field and option. The Office
-repeats that check before moving the card. Before launching the developer, it reads
-its own In progress revision and current issue ownership together. At both boundaries,
-one Git status verifies the branch, commit and cleanliness of the retained checkout,
-whose directory identity must still match. A withdrawn pickup stays with Morgan.
+revision together and confirms the project, card, Status field and option. The poll
+keeps the park if the job has moved to a legacy recovery route before the pickup is
+saved. The Office repeats the owner and revision check before moving the card. Before
+launching the developer, it reads its own In progress revision and current issue
+ownership together. At both boundaries, one Git status verifies the branch, commit
+and cleanliness of the retained checkout, whose directory identity must still match.
+A withdrawn pickup stays with Morgan.
 A published Backlog pickup retains its checkout while prerequisites or ownership
 prevent resumption. A hold on the issue or its linked pull request also keeps the
 park in place. If quota selection stops before a worker starts, the next eligible
 claim checks the original verified In progress move, owner and checkout before
 launching one worker. A quota wait from a recorded worker keeps its retry deadline
-and its spent pickup grant. A later ordinary park has its own pickup.
-Reobserving the original result preserves
-the current disposition and reads each attempted write under its saved writer.
+and its spent pickup grant. If the exact implementation claim loses ownership, its
+late result or error remains with its worker evidence and leaves the successor alone.
+An accepted implementation reroute clears the matching spent grant when it queues the
+next claim. The next claim uses the ordinary candidate and lane checks. A later
+ordinary park has its own pickup. Reobserving the original result preserves the
+current disposition and reads each attempted write under its saved writer.
 
 When a later published conflict update stops on an uncertain In progress move, the IT
 read-back binds its request to that board attempt. Earlier accepted update-base

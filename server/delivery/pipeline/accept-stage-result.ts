@@ -163,13 +163,20 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
             throw new Error('Resolve new findings before changing the route');
         if (job.steps.filter(s => s.result.outcome === 'reroute' && s.result.commit === result.commit).length >= 3)
             throw new Error('Repeated approach changes need team reconciliation before another worker call');
-        job.steps.push({ ...nativeProof, stage: job.stage, result });
-        learn(true);
-        this.store.emit('review-route-changed', `${job.key}: ${result.approach.reason}`, role, job.key);
-        job.status = 'queued';
-        job.detail = result.approach.reason;
-        if (['review', 'validate'].includes(job.stage))
-            job.stage = deliveryNextStage(job);
+        const reason = result.approach.reason, pickup = job.refusalPickup;
+        const spentPickup = job.stage === 'implement' && pickup?.dispatched && pickup.claim && pickup.claim === currentAssignment()?.claim.id;
+        const acceptReroute = () => {
+            if (spentPickup) delete job.refusalPickup;
+            job.steps.push({ ...nativeProof, stage: job.stage, result });
+            learn(true);
+            this.store.emit('review-route-changed', `${job.key}: ${reason}`, role, job.key);
+            job.status = 'queued';
+            job.detail = reason;
+            if (['review', 'validate'].includes(job.stage))
+                job.stage = deliveryNextStage(job);
+        };
+        if (spentPickup) this.store.transaction(acceptReroute);
+        else acceptReroute();
         return;
     }
     if (job.stage === 'review' && !result.approach && job.approach)
