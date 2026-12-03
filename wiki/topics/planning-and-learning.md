@@ -4,6 +4,8 @@ Feature Discovery produces a reviewable brief. Feature Planner turns an approved
 
 Harper's knowledge loop began as a broader continuous-learning plan. Later deliveries reduced it to demand-driven lessons, retained evidence, and explicit curation outcomes. Use the knowledge-loop document for the current contract and the archived plan for the historical proposal.
 
+Harper reviews intake blockers and changes to prior decisions. Ordinary first pickups remain in the listener history. [Intake learning](../journal/2026-12-03-routine-intake-learning.md)
+
 Harper hands each blocker follow-up to Morgan as one read-only diagnosis at a time, and sends another only when what is due changes. A stopped maintenance run is keyed on its own stop (status, stage and end time), not on its error text: each read-back rewrote that text in new words and earned another paid diagnosis of the same block. Joe chose one diagnosis per stopped run on 2026-11-25, even when a later read-back finds a different write unverified: Morgan's read-back is that diagnosis. A changed prerequisite reaches Morgan through the run that replaces it ([maintenance stop key](../journal/2026-11-26-maintenance-handoff-stop-key.md)).
 
 Harper's maintenance retrospectives use the original request ID to read project session inventory. The worker retains the daily or weekly maintenance label for display. Project coverage supplies context while assignment ownership remains unverified ([maintenance retrospective inventory](../journal/2026-12-01-maintenance-retrospective-inventory.md)).
