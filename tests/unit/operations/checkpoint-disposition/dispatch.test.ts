@@ -54,6 +54,32 @@ test('an unqualified finish and another checkpoint dispatch do not match the ori
 
 const unreadableTickets = [['missing', undefined], ['blank', ' \t'], ['non-string', 123]] as const;
 
+test('a work-claimed event with neither attribution field readable prevents admission', async () => {
+    const f = fixture();
+    appendCandidate(f, undefined, undefined);
+    f.reopen();
+    await expect(f.post()).rejects.toThrow('retained scheduler ticket and stage message are unreadable');
+    expect(f.requests()).toEqual([]);
+    expect(f.checkpoint().disposition).toBeUndefined();
+    expect(f.action().status).toBe('open');
+});
+
+test('a work-claimed event lacking both attribution fields prevents an already selected claim', async () => {
+    const f = fixture();
+    expect((await f.post())?.status).toBe(202);
+    const id = f.requests()[0].id, selection = f.items();
+    expect(selection.find(item => item.work.id === id)?.eligibility.state).toBe('runnable');
+    appendCandidate(f, ' \t', { stage: 'unreadable' });
+    await expect(f.post()).rejects.toThrow('retained scheduler ticket and stage message are unreadable');
+    await f.pump(selection);
+    f.reopen();
+    expect(f.items().find(item => item.work.id === id)?.eligibility.state).toBe('blocked');
+    await f.pump();
+    expect(f.store.db.prepare('SELECT id FROM work_claims UNION ALL SELECT claim_id FROM queue_timings').all()).toEqual([]);
+    expect(f.checkpoint().disposition).toBeUndefined();
+    expect(f.action().status).toBe('open');
+});
+
 test.each(unreadableTickets)('an original scheduler stage with a %s ticket prevents admission', async (_shape, ticket) => {
     const f = fixture();
     appendCandidate(f, ticket, checkpointClaimMessage);

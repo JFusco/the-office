@@ -23,7 +23,7 @@ export const episode = {
     requestedAt: '2026-12-02T22:00:00.000Z', startedAt: '2026-12-02T22:36:39.000Z', endedAt: '2026-12-02T22:36:40.000Z',
 };
 
-export function dispositionFixture(id = 'fixture') {
+export function dispositionFixture(id = 'fixture', beforeClosing?: (store: Store) => void) {
     const root = mkdtempSync(join(tmpdir(), 'office-disposition-'));
     const db = join(root, 'office.sqlite');
     const project: OfficeProject = { id, name: 'Fixture', provider: 'github', repository: 'fixture/delivery', repo: root, target: 'main' };
@@ -43,6 +43,7 @@ export function dispositionFixture(id = 'fixture') {
     };
     initial.coordinator!.state.checkpoints.push(row);
     now = new Date(episode.endedAt);
+    beforeClosing?.(store);
     const after = store.emit('checkpoint-finished', row.detail, 'pm');
     now = new Date('2026-12-03T21:00:00.000Z');
     const checkpoint = () => store.state.coordination!.checkpoints[0];

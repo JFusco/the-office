@@ -9,8 +9,9 @@ import { historyEvidence, verifyDispositionHistory } from './history-evidence';
 const caseIdentity = {
     project: identity, repository: identity, checkpointSha256: sha256, actionId: identity, alertSha256: sha256,
 };
+const authorityIdentity = identity.refine(value => /\S/u.test(value), 'Authority versions and evidence references must contain a non-whitespace character');
 const approvalIdentity = {
-    ...caseIdentity, version: identity, evidenceRef: identity, verifiedAt: instant, expiresAt: instant, revokedAt: instant.optional(),
+    ...caseIdentity, version: authorityIdentity, evidenceRef: authorityIdentity, verifiedAt: instant, expiresAt: instant, revokedAt: instant.optional(),
 };
 const approvalSchema = z.strictObject({ ...approvalIdentity, decision: z.literal('approved'), allowRepeat: z.boolean() });
 const custodySchema = z.strictObject({ ...approvalIdentity, owner: z.literal('Morgan'), hold: z.literal('allows-disposition') });

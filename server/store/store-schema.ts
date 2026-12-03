@@ -95,6 +95,12 @@ export function initializeStoreSchema(db: DatabaseSync): void {
                     json_group_array(json_object('seq',seq,'kind',kind,'ref',ref,'at',at))
                 FROM (SELECT seq,kind,ref,at FROM admissions ORDER BY seq);
         END;
+    CREATE TRIGGER IF NOT EXISTS mark_unguarded_admission_handoff AFTER DELETE ON admission_journal_marker
+        WHEN (SELECT COUNT(*) FROM sqlite_schema WHERE type='trigger' AND tbl_name='admissions'
+            AND name IN ('mark_admission_append','guard_admission_identity'))<>2
+        BEGIN
+            UPDATE admission_journal_handoffs SET discontinuous=1 WHERE generation=OLD.generation;
+        END;
     CREATE TRIGGER IF NOT EXISTS bind_admission_handoff AFTER INSERT ON admission_journal_marker
         BEGIN
             UPDATE admission_journal_handoffs SET successor=NEW.generation WHERE successor IS NULL;

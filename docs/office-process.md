@@ -3851,7 +3851,8 @@ are still available. The Store then saves its final watermark and exact
 journal through that sequence in `admission_journal_handoffs`, and links the
 next generation when its marker is created. In that interval, the Store
 refuses ordinary admissions and accepts only exact rows restored from the
-saved handoff. An import receipt names those two
+saved handoff. A missing append or identity guard at retirement marks the
+handoff unverifiable. An import receipt names those two
 generations, the preserved interval sequence, and the handoff sequence and
 canonical digest. The restored journal must match the entire saved handoff
 before any later admissions can be assessed. The timing export binds its
@@ -3861,7 +3862,8 @@ deletes or table replacement. A timing journal without continuous retained
 evidence keeps the case held. The Effects and work-claim exports also bind
 their ledger generations and interval counts. These ledgers track appends
 and changes to work attribution independently of ordinary status or receipt
-updates. A replacement ledger requires verified continuity. The record
+updates. Their interval digests bind the immutable attribution fields. A
+replacement ledger requires verified continuity. The record
 shapes are defined in
 `server/operations/checkpoint-disposition/authority.ts` and
 `server/operations/checkpoint-disposition/history-evidence.ts`.
@@ -3872,6 +3874,7 @@ disposition, including an ended original claim. The operation’s exact current
 claim, event and timing are verified together at application. A retained claim
 event naming the bound ticket must carry a readable scheduler stage before it
 can be excluded. An event with the bound stage must identify a readable ticket.
+An event with neither field readable also keeps the case held.
 The transaction
 adds one receipt and resolves the same saved PM alert. The checkpoint retains
 its original ID, stopped state and explanation. The receipt remains readable

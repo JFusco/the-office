@@ -6,16 +6,27 @@ const ledgerDefinitions = {
 } as const;
 type Source = keyof typeof ledgerDefinitions;
 const triggerNames = (table: string) => [`mark_${table}_append`, `mark_${table}_delete`, `mark_${table}_identity`];
+const attributionPaths = ({ at, attribution }: typeof ledgerDefinitions[Source]) =>
+    ['id', 'work.projectId', 'work.kind', 'work.id', at, ...attribution];
+
+/** The fields independently guarded against reassignment in a retained work ledger. */
+export function workLedgerAttribution(source: Source, body: unknown) {
+    return Object.fromEntries(attributionPaths(ledgerDefinitions[source]).map(path => [
+        path, path.split('.').reduce((value: unknown, key) =>
+            value && typeof value === 'object' ? (value as Record<string, unknown>)[key] : undefined, body),
+    ]));
+}
 
 export function initializeWorkLedgerContinuity(db: DatabaseSync) {
     db.exec(`CREATE TABLE IF NOT EXISTS work_ledger_markers (
         source TEXT PRIMARY KEY CHECK(source IN ('effects','claims')), generation TEXT NOT NULL,
         append_count INTEGER NOT NULL, discontinuous INTEGER NOT NULL CHECK(discontinuous IN (0,1))
     )`);
-    for (const [source, { table, at, attribution }] of Object.entries(ledgerDefinitions)) {
+    for (const [source, ledger] of Object.entries(ledgerDefinitions)) {
+        const { table } = ledger;
         const [append, remove, change] = triggerNames(table);
-        const fields = ['id', 'work.projectId', 'work.kind', 'work.id', at, ...attribution];
-        const identityChanged = fields.map(field => `json_extract(OLD.body,'$.${field}') IS NOT json_extract(NEW.body,'$.${field}')`).join(' OR ');
+        const identityChanged = attributionPaths(ledger)
+            .map(field => `json_extract(OLD.body,'$.${field}') IS NOT json_extract(NEW.body,'$.${field}')`).join(' OR ');
         db.exec(`
             UPDATE work_ledger_markers SET discontinuous=1 WHERE source='${source}'
                 AND (SELECT COUNT(*) FROM sqlite_schema WHERE type='trigger' AND tbl_name='${table}'

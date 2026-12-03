@@ -7,17 +7,18 @@ import { waitKey } from '../../../../server/incidents/repair/repair-wait';
 import { checkpointDigest } from '../../../../server/operations/checkpoint-disposition/receipt';
 import { admissionJournalMarker, admissionCursor, admissionsSince, recordAdmission } from '../../../../server/store/admission-journal';
 import { workLedgerMarker } from '../../../../server/store/work-ledger-continuity';
+import type { Store } from '../../../../server/store/store';
 import { dispositionFixture, episode } from './fixture';
 
 const cleanups: (() => void)[] = [];
-function fixture() {
-    const f = dispositionFixture();
+function fixture(beforeClosing?: (store: Store) => void) {
+    const f = dispositionFixture(undefined, beforeClosing);
     cleanups.push(f.close);
     return f;
 }
 afterEach(() => cleanups.splice(0).forEach(close => close()));
 
-function effect(f: ReturnType<typeof fixture>, status: EffectIntent['status'], attemptId: string): EffectIntent {
+function effect(f: Pick<Store, 'project' | 'clock'>, status: EffectIntent['status'], attemptId: string): EffectIntent {
     return {
         id: `fixture-${status}`, work: { projectId: f.project.id, kind: 'delivery', id: 'another-delivery' },
         attemptId, operation: 'synthetic-effect', target: 'synthetic-target', authorization: 'fixture',
@@ -104,6 +105,43 @@ test('uninterrupted work ledgers preserve Effect upserts and mutable receipts an
     expect(f.action().status).toBe('resolved');
     expect(f.execute).not.toHaveBeenCalled();
 });
+
+test.each(['completed', 'reassigned claim', 'removed claim'] as const)(
+    'the archive of an in-episode independent claim and Effect distinguishes %s',
+    async result => {
+        const f = fixture(store => {
+            const saved = effect(store, 'uncertain', 'independent-attempt');
+            store.putEffect(saved);
+            recordAdmission(store.db, 'effect', saved.id, saved.createdAt);
+            store.claimWork(saved.work, 'fixture', 'independent-in-episode');
+        });
+        const [claim] = f.store.activeClaims();
+        f.store.finishClaim(claim.id, 'completed');
+        f.store.updateEffect('fixture-uncertain', 'uncertain', current => {
+            current.status = 'verified';
+            current.verifiedAt = f.clock.now().toISOString();
+            current.receipt = { checked: true };
+        });
+        if (result === 'reassigned claim') {
+            const elsewhere = { ...claim.work, id: 'different-independent-delivery' };
+            f.store.db.prepare("UPDATE work_claims SET work_key=?,body=json_set(body,'$.work.id',?) WHERE id=?")
+                .run(workKey(elsewhere), elsewhere.id, claim.id);
+        }
+        if (result === 'removed claim') f.store.db.prepare('DELETE FROM work_claims WHERE id=?').run(claim.id);
+        f.reopen();
+        if (result !== 'completed') {
+            await expect(f.post()).rejects.toThrow(result === 'reassigned claim'
+                ? 'Retained claims evidence does not cover the checkpoint episode' : 'retained claim admission has no unique matching work record');
+            expect(f.checkpoint().disposition).toBeUndefined();
+            expect(f.action().status).toBe('open');
+            return;
+        }
+        expect((await f.post())?.status).toBe(202);
+        await f.pump();
+        expect(f.action().status).toBe('resolved');
+        expect(f.execute).not.toHaveBeenCalled();
+    },
+);
 
 test('changing an Effect attempt in place cannot remove its original attribution', async () => {
     const f = fixture(), attached = effect(f, 'uncertain', f.checkpoint().id);

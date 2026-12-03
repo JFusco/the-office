@@ -194,17 +194,19 @@ export class Store {
         const candidates = this.statement(`SELECT id,json_extract(body,'$.message') AS message,
             json_type(body,'$.message') AS messageType,json_extract(body,'$.ticket') AS ticket,
             json_type(body,'$.ticket') AS ticketType FROM events WHERE json_extract(body,'$.kind')=?
-            AND ((json_type(body,'$.ticket')='text' AND json_extract(body,'$.ticket')=?)
-                OR (?=1 AND json_type(body,'$.message')='text' AND json_extract(body,'$.message')=?))
-            ORDER BY id`).all(kind, ticket, Number(schedulerClaim), message) as
+            AND (?=1 OR (json_type(body,'$.ticket')='text' AND json_extract(body,'$.ticket')=?))
+            ORDER BY id`).all(kind, Number(schedulerClaim), ticket) as
             { id: number; message: unknown; messageType: string | null; ticket: unknown; ticketType: string | null }[];
         if (schedulerClaim) {
             for (const row of candidates) {
-                if (row.ticketType === 'text' && row.ticket === ticket && (row.messageType !== 'text' ||
-                    typeof row.message !== 'string' || !/^\S(?:.*\S)? claimed by the scheduler\.$/.test(row.message)))
+                const readableTicket = row.ticketType === 'text' && typeof row.ticket === 'string' && !!row.ticket.trim();
+                const readableStage = row.messageType === 'text' && typeof row.message === 'string' &&
+                    /^\S(?:.*\S)? claimed by the scheduler\.$/.test(row.message);
+                if (!readableTicket && !readableStage)
+                    throw Error('A retained scheduler ticket and stage message are unreadable');
+                if (row.ticket === ticket && !readableStage)
                     throw Error('A retained scheduler stage message is unreadable');
-                if (row.messageType === 'text' && row.message === message &&
-                    (row.ticketType !== 'text' || typeof row.ticket !== 'string' || !row.ticket.trim()))
+                if (row.message === message && !readableTicket)
                     throw Error('A retained scheduler ticket is unreadable');
             }
         }

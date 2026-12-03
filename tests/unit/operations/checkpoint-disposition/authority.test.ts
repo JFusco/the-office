@@ -3,7 +3,7 @@ import { GitHubDelivery } from '../../../../server/delivery/pipeline/github-deli
 import { canonicalDigest } from '../../../../server/github/identity/route-entry';
 import * as checkpointRoute from '../../../../server/office/daily-checkpoint-route';
 import { dispositionAction } from '../../../../server/operations/checkpoint-disposition/receipt';
-import { admissionCursor, admissionJournalHandoff, admissionJournalMarker, admissionsSince, recordAdmission } from '../../../../server/store/admission-journal';
+import { admissionCursor, admissionJournalHandoff, admissionJournalMarker, admissionsSince, recordAdmission, type Admission } from '../../../../server/store/admission-journal';
 import { dispositionFixture } from './fixture';
 
 const cleanups: (() => void)[] = [];
@@ -37,11 +37,11 @@ test('two bracketing events and a freshly empty Effects ledger cannot establish 
     expect(f.action().status).toBe('open');
 });
 
-function importSource(f: ReturnType<typeof fixture>, name: 'effects' | 'admissions') {
+function importSource(f: ReturnType<typeof fixture>, name: 'effects' | 'admissions', capturedHandoff?: { sequence: number; admissions: Admission[] }) {
     const sourceRef = f.evidence.coverage[name];
     const { body } = f.store.db.prepare('SELECT body FROM checkpoint_disposition_evidence WHERE id=?').get(sourceRef.id) as { body: string };
     const source = JSON.parse(body);
-    const handoff = name === 'admissions' ? admissionJournalHandoff(f.store.db, source.admissionsJournal.generation) : undefined;
+    const handoff = capturedHandoff ?? (name === 'admissions' ? admissionJournalHandoff(f.store.db, source.admissionsJournal.generation) : undefined);
     const event = f.store.emit('checkpoint-history-imported', source.origin, undefined, f.checkpoint().id);
     const receipt = f.archive('import-receipt', {
         kind: 'checkpoint-source-import', database: source.database, project: source.project, repository: source.repository,
@@ -156,6 +156,63 @@ test('a journal handoff refuses ordinary admissions atomically and accepts exact
     expect(admissionJournalMarker(f.store.db)).toEqual({ ...successor, sequence: prior.seq + 2 });
     expect(f.action().status).toBe('resolved');
     expect(f.execute).not.toHaveBeenCalled();
+});
+
+test.each(['mark_admission_append', 'guard_admission_identity'] as const)(
+    'retiring the journal after losing %s cannot certify its otherwise exact handoff',
+    async missing => {
+        const f = fixture(), initial = admissionJournalMarker(f.store.db)!;
+        const work = { projectId: f.project.id, kind: 'delivery' as const, id: 'unrelated-work' };
+        const claim = f.store.claimWork(work, 'fixture', 'before-handoff')!;
+        f.store.finishClaim(claim.id, 'completed');
+        const retained = admissionsSince(f.store.db, 0);
+        f.store.db.exec('DROP TRIGGER mark_unguarded_admission_handoff');
+        f.reopen();
+        expect(f.store.db.prepare("SELECT 1 FROM sqlite_schema WHERE name='mark_unguarded_admission_handoff'").get()).toBeDefined();
+        f.store.db.exec(`DROP TRIGGER ${missing}; DELETE FROM admission_journal_marker`);
+        expect(f.store.db.prepare('SELECT discontinuous FROM admission_journal_handoffs WHERE generation=?').get(initial.generation))
+            .toMatchObject({ discontinuous: 1 });
+        f.reopen();
+        expect(admissionJournalMarker(f.store.db)).toMatchObject({ sequence: 1, discontinuous: false });
+        expect(admissionsSince(f.store.db, 0)).toEqual(retained);
+        expect(admissionJournalHandoff(f.store.db, initial.generation)).toBeUndefined();
+
+        importSource(f, 'admissions', { sequence: 1, admissions: retained });
+        await expect(f.post()).rejects.toThrow('previous admission journal handoff cannot be verified');
+        expect(f.requests()).toEqual([]);
+        expect(f.checkpoint().disposition).toBeUndefined();
+        expect(f.action().status).toBe('open');
+    },
+);
+
+test.each([
+    ['approval', 'version'], ['approval', 'evidenceRef'], ['custody', 'version'], ['custody', 'evidenceRef'],
+] as const)('whitespace in the %s %s cannot authorize a disposition', async (record, field) => {
+    const f = fixture();
+    f[record][field] = ' \t\n ';
+    f.authorize();
+    await expect(f.post()).rejects.toThrow('must contain a non-whitespace character');
+    expect(f.requests()).toEqual([]);
+    expect(admissionsSince(f.store.db, 0)).toEqual([]);
+    expect(f.checkpoint().disposition).toBeUndefined();
+    expect(f.action().status).toBe('open');
+});
+
+test('nonblank authority versions and evidence references preserve the exact accepted bytes', async () => {
+    const f = fixture();
+    f.approval.version = '  operator approval  ';
+    f.approval.evidenceRef = '  operator evidence  ';
+    f.custody.version = '  custody version  ';
+    f.custody.evidenceRef = '  custody evidence  ';
+    f.authorize();
+    expect((await f.post())?.status).toBe(202);
+    f.reopen();
+    expect(f.requests()[0].checkpointDisposition).toMatchObject({
+        approvalVersion: f.approval.version, custodyVersion: f.custody.version,
+        evidenceSha256: canonicalDigest({ approval: f.approval, custody: f.custody, evidence: f.evidence }),
+    });
+    await f.pump();
+    expect(f.action().status).toBe('resolved');
 });
 
 test.each([
