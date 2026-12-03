@@ -7,12 +7,12 @@ export async function openPullInventory(delivery: Pick<GitHubDelivery, 'store' |
     visit?: RecoveryReadBinding, purpose?: RecoveryReadPurpose): Promise<any[]> {
     const { store, execute } = delivery;
     const endpoint = 'repos/' + store.project.repository + '/pulls?state=open&per_page=100';
-    const list = visit && purpose ? beginRecoveryReadList(visit, purpose, endpoint) : undefined;
     const args = ['api', endpoint, '--paginate', '--slurp'];
+    const list = visit && purpose ? beginRecoveryReadList(visit, purpose, store.project.id, args) : undefined;
     const options = { cwd: store.project.repo, timeout: 60000, readOnly: true };
     let received = false;
     try {
-        const stdout = await (list ? withRecoveryReadList(list, () => execute('gh', args, options)) : execute('gh', args, options));
+        const stdout = await withRecoveryReadList(list, () => execute('gh', args, options));
         received = true;
         const pages = JSON.parse(stdout);
         if (!Array.isArray(pages) || !pages.length || pages.some(page =>

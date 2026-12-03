@@ -71,10 +71,11 @@ test('the shared cap bounds unfinished records and late physical loss follows le
     const old = evidence.start(now)!, visit = evidence.visit(old)!, read = evidence.traversal(visit, 'firstLook')!;
     expect(evidence.traversal(visit, 'firstLook')).toBeUndefined();
     expect(evidence.start(now)).toBeUndefined();
-    evidence.beginGap(old);
+    const gap = { active: false };
+    evidence.beginGap(gap);
     evidence.close(old);
     evidence.finish(old, now, 'completed');
-    evidence.endGap();
+    evidence.endGap(gap);
     now = 4;
     const late = ledger.record('pr-observation', 'pulls', pages, 'selected');
     evidence.physical(read, late, pages);
@@ -84,4 +85,42 @@ test('the shared cap bounds unfinished records and late physical loss follows le
         hourly: { firstLook: { physical: { pages: 0 } } }, polls: [{ startedAt: fresh.startedAt }] });
     now = HOUR + 4;
     expect(evidence.report(ledger.report())).toMatchObject({ status: 'complete', unallocated: { pages: 0 } });
+});
+
+test('the exact full-hour lower bound removes a verdict and makes its poll an edge', () => {
+    let now = 0;
+    const ledger = new CallLedger(() => now), evidence = new RecoveryReadEvidence('selected', () => now);
+    const atStartup = evidence.start(now)!;
+    evidence.close(atStartup);
+    evidence.finish(atStartup, now, 'completed');
+    expect(evidence.report(ledger.report())).toMatchObject({ polls: [{ startedAt: 0, coverage: 'complete' }] });
+
+    now = 10;
+    const poll = evidence.start(now)!, visit = evidence.visit(poll)!;
+    const write = () => {
+        const read = evidence.traversal(visit, 'firstLook')!;
+        evidence.physical(read, ledger.record('pr-observation', 'pulls', pages, 'selected'), pages);
+        evidence.logical(read, 'accepted');
+    };
+    write();
+    now++;
+    write();
+    evidence.close(poll);
+    evidence.finish(poll, now, 'completed');
+    now = HOUR + 10;
+    expect(evidence.report(ledger.report())).toMatchObject({
+        polls: [{ startedAt: 10, coverage: 'edge' }],
+        hourly: { firstLook: { physical: { invocations: 1 }, logical: { accepted: 1 } } },
+        unallocated: { invocations: 0 }, repeats: { completePolls: 0, acceptedFirstLooks: 0 },
+    });
+});
+
+test('reconciliation rejects a complete one-minute ledger window even with zero traffic', () => {
+    let now = 0;
+    const hourly = new CallLedger(() => now), short = new CallLedger(() => now, 60_000);
+    const evidence = new RecoveryReadEvidence('selected', () => now);
+    now = HOUR + 5;
+    expect(short.report().window.complete).toBe(true);
+    expect(evidence.report(short.report())).toMatchObject({ reconciled: false, status: 'partial', unallocated: { invocations: 0 } });
+    expect(evidence.report(hourly.report())).toMatchObject({ reconciled: true, status: 'complete' });
 });

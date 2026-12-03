@@ -14,6 +14,7 @@ export interface RecoveryReadPoll {
     incomplete?: true;
     expired?: true;
 }
+export interface RecoveryReadGap { active: boolean }
 export interface RecoveryReadVisit { kind: 'visit'; poll: RecoveryReadPoll }
 export interface RecoveryReadTraversal {
     kind: 'traversal';
@@ -41,8 +42,19 @@ export class RecoveryReadEvidence {
         if (poll && this.records.has(poll)) poll.incomplete = true;
     }
 
-    beginGap(poll?: RecoveryReadPoll) { this.activeGaps++; this.loss(poll); }
-    endGap() { this.activeGaps--; }
+    beginGap(gap: RecoveryReadGap) {
+        if (gap.active) return;
+        this.activeGaps++;
+        gap.active = true;
+    }
+
+    endGap(gap: RecoveryReadGap) { this.releaseGap(gap); }
+
+    releaseGap(gap: RecoveryReadGap) {
+        if (!gap.active) return;
+        gap.active = false;
+        this.activeGaps--;
+    }
 
     private expire(at: number) {
         const cutoff = at - RECOVERY_READ_HOUR;
@@ -52,7 +64,7 @@ export class RecoveryReadEvidence {
             if (record.kind !== 'traversal') continue;
             if (Math.max(record.startedAt, record.physical?.at ?? -Infinity, record.logical?.at ?? -Infinity) <= cutoff) {
                 const poll = record.visit.poll;
-                if (!record.logical && poll.closedAt === undefined && !poll.expired) this.loss(poll, at);
+                if (!record.logical && poll.closedAt === undefined && poll.endedAt === undefined && !poll.expired) this.loss(poll, at);
                 this.records.delete(record);
             } else visitsWithReads.add(record.visit);
         }
@@ -85,39 +97,48 @@ export class RecoveryReadEvidence {
     }
 
     visit(poll: RecoveryReadPoll) {
+        this.expire(this.now());
         if (!this.open(poll)) return;
         return this.add({ kind: 'visit', poll }, poll);
     }
 
     traversal(visit: RecoveryReadVisit, purpose: RecoveryReadPurpose) {
+        const now = this.now();
+        this.expire(now);
         if (!this.open(visit.poll) || !this.records.has(visit)) return;
-        return this.add({ kind: 'traversal', visit, purpose, startedAt: this.now() }, visit.poll);
+        return this.add({ kind: 'traversal', visit, purpose, startedAt: now }, visit.poll);
     }
 
     private open(poll: RecoveryReadPoll) {
-        return this.records.has(poll) && poll.closedAt === undefined && !poll.expired;
+        return this.records.has(poll) && poll.closedAt === undefined && poll.endedAt === undefined && !poll.expired;
     }
 
     physical(read: RecoveryReadTraversal, at = this.now(), counts?: CallCounts) {
+        this.expire(this.now());
         if (!this.open(read.visit.poll) || !this.records.has(read) || read.physical) {
             this.loss(read.visit.poll, at);
-            return;
+            return false;
         }
         read.physical = { at, counts };
+        return true;
     }
 
     logical(read: RecoveryReadTraversal, verdict: ReadVerdict) {
-        if (!this.open(read.visit.poll) || !this.records.has(read) || read.logical) {
-            this.loss(read.visit.poll);
+        const at = this.now();
+        this.expire(at);
+        if (!this.open(read.visit.poll) || !this.records.has(read) || read.logical || !read.physical ||
+            (!read.physical.counts && verdict !== 'failed')) {
+            this.loss(read.visit.poll, at);
             return;
         }
-        read.logical = { at: this.now(), verdict };
-        if (!read.physical) this.loss(read.visit.poll);
+        read.logical = { at, verdict };
     }
 
     close(poll: RecoveryReadPoll) {
-        if (!this.open(poll)) { this.loss(poll); return; }
-        poll.closedAt = this.now();
+        const at = this.now();
+        this.expire(at);
+        if (!this.open(poll)) { this.loss(poll, at); return; }
+        poll.closedAt = at;
         for (const record of this.records) {
             if (record.kind === 'traversal' && record.visit.poll === poll && (!record.physical || !record.logical)) {
                 this.loss(poll, poll.closedAt);
@@ -127,6 +148,7 @@ export class RecoveryReadEvidence {
     }
 
     finish(poll: RecoveryReadPoll, endedAt: number, outcome: PollOutcome) {
+        this.expire(this.now());
         if (!this.records.has(poll) || poll.expired || poll.endedAt !== undefined) { this.loss(poll); return; }
         poll.endedAt = endedAt;
         poll.outcome = outcome;

@@ -77,6 +77,12 @@ export class PollTimings {
 
     scheduledClaim(trace: PollTrace | undefined) { return trace && this.scheduledClaims?.get(trace); }
 
+    takeScheduledClaim(trace: PollTrace) {
+        try { return { claim: this.scheduledClaim(trace), lost: false }; }
+        catch { return { claim: this.scheduledClaims?.get(trace), lost: true }; }
+        finally { this.scheduledClaims?.delete(trace); }
+    }
+
     scheduled(request: Request, dueAt: number) {
         if (request.status !== 'queued' || this.pending?.requestId === request.id) return;
         this.trim(this.now() - HOUR);

@@ -17,6 +17,7 @@ export function recoveryReadReport(project: string, ledger: RecoveryReadLedger,
     records: ReadonlySet<RecoveryReadPoll | RecoveryReadVisit | RecoveryReadTraversal>,
     since: number, lossAt: number, activeGaps: number) {
     const from = Date.parse(ledger.window.from), to = Date.parse(ledger.window.to), cutoff = to - RECOVERY_READ_HOUR;
+    const collectingSince = Date.parse(ledger.collectingSince), fullHour = collectingSince <= cutoff;
     const hourly = breakdown(), tagged = emptyPhysical();
     const diagnostics = { crossingStarts: 0, inFlight: 0, partialTraversals: 0, edgePolls: 0, incompletePolls: 0 };
     const repeats = { completePolls: 0, acceptedFirstLooks: 0, pollsWithRepeats: 0, firstLooksAfterFirst: 0 };
@@ -45,7 +46,7 @@ export function recoveryReadReport(project: string, ledger: RecoveryReadLedger,
     }
     const polls = [...byPoll].sort(([a], [b]) => a.startedAt - b.startedAt).map(([poll, counts]) => {
         const endedAt = poll.endedAt !== undefined && poll.endedAt <= to ? poll.endedAt : null;
-        const edge = poll.startedAt < from;
+        const edge = fullHour ? poll.startedAt <= cutoff : poll.startedAt < from;
         const complete = endedAt !== null && poll.outcome === 'completed' && poll.closedAt !== undefined && !poll.incomplete && !edge;
         if (complete) {
             const firstLooks = counts.firstLook.logical.accepted;
@@ -70,7 +71,9 @@ export function recoveryReadReport(project: string, ledger: RecoveryReadLedger,
         ?.families.find(row => row.family === 'pulls') ?? emptyPhysical();
     const unallocated = emptyPhysical();
     for (const unit of units) unallocated[unit] = ledgerPulls[unit] - tagged[unit];
-    const reconciled = Number.isFinite(from) && Number.isFinite(to) && from <= to && units.every(unit => unallocated[unit] >= 0);
+    const reconciled = Number.isFinite(collectingSince) && Number.isFinite(to) && collectingSince <= to &&
+        from === Math.max(collectingSince, cutoff) && ledger.window.complete === fullHour &&
+        ledger.window.coveredMinutes === Math.floor((to - from) / 60_000) && units.every(unit => unallocated[unit] >= 0);
     const status = ledger.window.complete && since <= from && lossAt <= cutoff && activeGaps === 0 && reconciled ? 'complete' : 'partial';
     return { project, window: ledger.window, status, hourly, unallocated, reconciled, diagnostics, repeats, polls };
 }

@@ -1,7 +1,7 @@
 import { currentGitHubOperation, currentGitHubProject, currentGitHubSource, githubCli, type Runner } from './call-scope';
 import type { CallLedger } from './call-ledger';
 import type { RecoveryReadEvidence } from './recovery-read-evidence';
-import { recoveryReadMeter } from './recovery-read-scope';
+import { recoveryReadMeter, recoveryReadMeterLoss } from './recovery-read-scope';
 import { failed, graphqlCounts, succeeded, type CallCounts } from './call-outcome';
 import { githubCall, graphqlFamily } from './endpoint-family';
 import { graphqlAnswer, type GraphqlAnswer } from './graphql-answer';
@@ -30,16 +30,21 @@ export function meteredRunner(raw: Runner, ledger: CallLedger, quota?: RateLimit
     return async (program, args, options = {}) => {
         if (!githubCli(program)) return raw(program, args, options);
         const source = currentGitHubSource(), project = currentGitHubProject(), operation = currentGitHubOperation(), call = githubCall(args, operation), principal = currentPrincipal();
-        const capture = recoveryReads && recoveryReadMeter(recoveryReads, args, options.readOnly);
+        const account = (observe: () => void) => { try { observe(); } catch { /* Telemetry only. */ } };
+        let capture: ReturnType<typeof recoveryReadMeter>;
+        if (recoveryReads) {
+            try { capture = recoveryReadMeter(recoveryReads, args, options.readOnly); }
+            catch { account(() => { capture = recoveryReadMeterLoss(recoveryReads, args, options.readOnly); }); }
+        }
         let recorded: { at: number; counts: CallCounts } | undefined;
         const record = (counts: CallCounts) => {
             const at = ledger.record(source, call.family, counts, project, principal);
             if (capture) recorded = { at, counts };
         };
         let spawned = false;
-        const account = (observe: () => void) => { try { observe(); } catch { /* Telemetry only. */ } };
         const attribute = (counted: boolean) => {
-            if (capture) account(() => capture(recorded?.at, recorded?.counts, counted && !recorded));
+            const meter = capture;
+            if (meter) account(() => meter(recorded?.at, recorded?.counts, counted && !recorded));
         };
         let headerPrefix = call.include ? '' : undefined, body = call.api && graphqlFamily(call.family) ? '' : undefined;
         let status: number | undefined, quotaReading: ReturnType<typeof readRateLimitHeaders>, headers: string | undefined;

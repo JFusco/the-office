@@ -7,10 +7,10 @@ issue: https://github.com/JFusco/the-office/issues/1152
 issues: [https://github.com/JFusco/the-office/issues/1152, https://github.com/JFusco/the-office/issues/656]
 ---
 
-A retained hour in UI Design Brain contained 158 successful open-PR list reads
-under PR observation. The hourly ledger could place 37 completions within six
-poll tails. It could not say which reads came from a stopped writer's first
-look, final verification or original PR-create Effect.
+The retained UI Design Brain hour recorded 158 successful one-page invocations
+in the `pr-observation` source and `pulls` family. Adjacent health samples place
+37 completions within six poll tails. The family drops query parameters, and
+the measurements leave each call's exact query and purpose unresolved.
 
 The optional health report tags these existing calls for one configured GitHub
 project. It counts accepted first looks within completed polls and reconciles the
