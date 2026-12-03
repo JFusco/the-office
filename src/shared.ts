@@ -333,7 +333,11 @@ export interface TicketJob {
      * (`readBackChecked`), the read-back state of an outstanding finishing pass (`readBackQueued`), and the
      * sent-write state a continuation with nothing left to read was last queued for (`continuationQueued`).
      */
-    refusalPickup?: { step: number; lane: string; observed?: PickupBoardValue; claim?: string; dispatched?: true };
+    refusalPickup?: {
+        step: number; lane: string; observed?: PickupBoardValue; claim?: string; dispatched?: true;
+        /** A quota wait before worker launch. Only the original verified move may be reused. */
+        quotaMove?: { effect: string; claim: string };
+    };
     parked?: { refusalStep?: number; stage: string; reason: string; at: string; published: boolean; release?: ReleaseWait; releaseCheckedAt?: string; releaseBaselineAt?: string; releaseFound?: string; instruction?: string; marker?: string;
         technicalReview?: { attempt: string; step: number; head: string; pickup: string; blockVerified?: boolean; supersededAt?: string };
         metadata?: import('./contracts/metadata-park').MetadataParkBinding; unconfirmed?: { write: string; error: string }[]; stopped?: string; commentReadError?: string; readBackChecked?: number; readBackQueued?: string; continuationQueued?: string };

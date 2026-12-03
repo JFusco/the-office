@@ -51,7 +51,8 @@ export async function resumeRefusalParks(store: Store, execute: Execute, jobs: T
                 store.state.paused || store.state.draining || store.state.coordination?.jobs?.find(current => current.id === job.id) !== job ||
                 job.parked !== parked || !parked.published || parked.refusalStep !== step ||
                 job.status !== 'blocked' || job.stage !== 'implement' || parked.stage !== 'implement' ||
-                protectedAlertOriginal(store, job) || holdReason(store.project, job.key)) return false;
+                protectedAlertOriginal(store, job) || holdReason(store.project, job.key) ||
+                job.pr && holdReason(store.project, 'GH-' + job.pr)) return false;
             try { assertRefusalBinding(store, job, step, stores(), store.clock.now()); } catch { return false; }
             return true;
         };

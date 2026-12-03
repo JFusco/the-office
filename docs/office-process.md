@@ -1253,7 +1253,12 @@ repeats that check before moving the card. Before launching the developer, it re
 its own In progress revision and current issue ownership together. At both boundaries,
 one Git status verifies the branch, commit and cleanliness of the retained checkout,
 whose directory identity must still match. A withdrawn pickup stays with Morgan.
-A later ordinary park has its own pickup. Reobserving the original result preserves
+A published Backlog pickup retains its checkout while prerequisites or ownership
+prevent resumption. A hold on the issue or its linked pull request also keeps the
+park in place. If quota selection stops before a worker starts, the next eligible
+claim checks the original verified In progress move, owner and checkout before
+launching one worker. A later ordinary park has its own pickup.
+Reobserving the original result preserves
 the current disposition and reads each attempted write under its saved writer.
 
 When a later published conflict update stops on an uncertain In progress move, the IT

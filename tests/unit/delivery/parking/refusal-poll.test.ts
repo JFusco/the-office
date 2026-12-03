@@ -1,4 +1,7 @@
-import { afterEach, expect, test } from 'vitest';
+import { existsSync } from 'node:fs';
+import { HOLDS } from '../../../../server/office/config';
+import { QuotaWait } from '../../../../server/workers/quota/routing';
+import { afterEach, expect, test, vi } from 'vitest';
 import { claimedDelivery } from '../../../fixtures/delivery-claim';
 import { currentAssignment } from '../../../../server/workers/assignment-context';
 import { cleanupFakes } from '../support/fake-github';
@@ -252,3 +255,118 @@ test.each(['lane move', 'worker launch'])('checkout branch advancing during the 
         expect(x.f.state.mutations).toHaveLength(mutations + Number(boundary === 'worker launch'));
     } finally { x.upstream.close(); }
 });
+
+test.each(['pending prerequisite', 'owner withdrawn during discovery'])('declined Backlog pickup keeps the candidate until an eligible poll (%s)', async mode => {
+    const x = refusalFixture();
+    try {
+        x.store.state.coordination!.pickup!.status = 'Backlog';
+        await x.perform(); x.reopen();
+        const parked = structuredClone(x.job.parked), step = structuredClone(x.job.steps[0]), worktree = x.job.worktree;
+        expect(step.implementRefusal?.card?.pickup).toBe('Backlog');
+        const card = x.f.state.cards[0];
+        card.status = 'backlog'; card.editedAt = '2026-11-01T12:00:00Z';
+        if (mode.startsWith('owner')) x.closed(x.proposed);
+        const before = x.f.state.mutations.length, calls = x.f.state.calls.length;
+        expect((await x.poll(undefined, () => { if (mode.startsWith('owner')) x.f.state.issue.assignees = []; })).error).toBe('');
+        x.reopen();
+        expect(x.job).toMatchObject({ status: 'blocked', parked, steps: [step], worktree });
+        expect(x.job.backlogRetired).toBeFalsy();
+        expect(x.job.candidateCleanup).toBeUndefined();
+        expect(existsSync(worktree)).toBe(true);
+        expect(x.f.state.calls.slice(calls).filter(line => /worktree remove|branch -D/.test(line))).toEqual([]);
+        expect(x.f.state.mutations).toHaveLength(before);
+        expect(x.store.state.events.filter(e => e.kind === 'delivery-resumed')).toHaveLength(0);
+        if (mode.startsWith('owner')) x.f.state.issue.assignees = [{ login: 'JFusco' }];
+        else x.closed(x.proposed);
+        expect((await x.poll()).error).toBe('');
+        expect((await x.poll()).error).toBe('');
+        expect(x.job.status).toBe('queued');
+        expect(x.store.state.events.filter(e => e.kind === 'delivery-resumed')).toHaveLength(1);
+        expect(x.job.worktree).toBe(worktree);
+        await x.perform();
+        expect(x.run).toHaveBeenCalledTimes(2);
+    } finally { x.upstream.close(); }
+});
+
+test('a linked PR hold arriving with the owned Status read leaves the published park intact', async () => {
+    const x = refusalFixture(), held = 'GH-4242', previous = HOLDS[held];
+    try {
+        x.job.existingPR = true; x.job.pr = 4242; x.job.automaticStatus = '';
+        x.f.state.cards[0].status = 'progress'; x.delivery.mergedOutside = async () => false;
+        await x.perform(); x.reopen(); x.closed(x.proposed);
+        const parked = structuredClone(x.job.parked), mutations = x.f.state.mutations.length;
+        x.f.state.cards[0].status = 'ready';
+        const execute = x.delivery.execute;
+        let heldDuringRead = false;
+        x.delivery.execute = async (program, args, options) => {
+            const reply = await execute(program, args, options);
+            if (options?.input?.includes('assignees(first:100)') && options.input.includes('updatedAt optionId')) {
+                HOLDS[held] = 'Await owner decision'; heldDuringRead = true;
+            }
+            return reply;
+        };
+        expect((await x.poll()).error).toBe('');
+        expect(heldDuringRead).toBe(true);
+        x.reopen();
+        expect(x.job).toMatchObject({ status: 'blocked', parked });
+        expect(x.job.refusalPickup).toBeUndefined();
+        expect(x.f.state.mutations).toHaveLength(mutations);
+        expect(x.store.state.events.filter(e => e.kind === 'delivery-resumed')).toHaveLength(0);
+    } finally {
+        if (previous === undefined) delete HOLDS[held]; else HOLDS[held] = previous;
+        x.upstream.close();
+    }
+});
+
+test.each(['clears', 'owner withdraws', 'revision changes', 'worker already started', 'ambiguous error'])(
+    'a pickup quota wait preserves the one original move and rechecks launch authority (%s)', async mode => {
+        const x = refusalFixture();
+        let restoreClock: (() => void) | undefined;
+        try {
+            await x.perform(); x.reopen(); x.closed(x.proposed);
+            const card = x.f.state.cards[0];
+            card.status = 'ready'; card.editedAt = '2026-11-01T12:00:00Z';
+            expect((await x.poll()).error).toBe('');
+            expect(x.job.status).toBe('queued');
+            x.reopen();
+            const workerCount = () => x.store.state.workLog!.filter(work => work.requestId === x.job.id && work.stage === 'github-implement').length;
+            const start = x.run.getMockImplementation()!, originalWorkers = workerCount(), mutations = x.f.state.mutations.length;
+            const now = x.store.clock.now(), until = new Date(now.getTime() + 1000);
+            x.run.mockImplementationOnce(async () => {
+                if (mode === 'worker already started') await start();
+                if (mode === 'ambiguous error') throw new Error('Worker launch status unavailable');
+                throw new QuotaWait({ worker: 'quota-observation', project: x.store.project.id, account: 'fixture',
+                    at: now.toISOString(), until: until.toISOString(), replaySafe: true, window: 'five_hour', basis: 'provider' },
+                    'Synthetic pre-dispatch quota limit');
+            });
+            await x.perform(); x.reopen();
+            const effectId = 'harness:' + x.job.id + ':refusal-pickup:0:lane:' + card.id;
+            const move = x.store.getEffect(effectId);
+            expect(move).toMatchObject({ status: 'verified', receipt: { item: card.id, option: 'progress' } });
+            expect(card.status).toBe('progress');
+            expect(x.f.state.mutations).toHaveLength(mutations + 1);
+            if (mode === 'worker already started' || mode === 'ambiguous error') {
+                expect(x.job.status).toBe('blocked');
+                expect(x.job.refusalPickup?.dispatched).toBe(true);
+                expect(x.job.refusalPickup?.quotaMove).toBeUndefined();
+                expect(workerCount()).toBe(originalWorkers + Number(mode === 'worker already started'));
+                return;
+            }
+            expect(workerCount()).toBe(originalWorkers);
+            expect(x.job.status).toBe('queued');
+            expect(x.job.accountQuotaWait?.until).toBe(until.toISOString());
+            expect(x.job.refusalPickup).toMatchObject({ quotaMove: { effect: effectId } });
+            expect(x.job.refusalPickup?.dispatched).toBeFalsy();
+            const clock = vi.spyOn(x.store.clock, 'now').mockReturnValue(new Date(until.getTime() + 1));
+            restoreClock = () => clock.mockRestore();
+            x.raw.prerequisites = null;
+            if (mode === 'owner withdraws') x.f.state.issue.assignees = [];
+            if (mode === 'revision changes') card.editedAt = '2026-12-01T12:34:56Z';
+            await x.perform(); x.reopen();
+            expect(x.store.getEffect(effectId)).toEqual(move);
+            expect(x.f.state.mutations).toHaveLength(mutations + 1);
+            expect(workerCount()).toBe(originalWorkers + Number(mode === 'clears'));
+            if (mode === 'clears') expect(x.job.steps.at(-1)?.workerId).toBe('writer-2');
+            else expect(x.job.status).toBe('blocked');
+        } finally { restoreClock?.(); x.upstream.close(); }
+    });

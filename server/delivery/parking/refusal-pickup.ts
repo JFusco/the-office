@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import type { QuotaWait } from '../../workers/quota/routing';
 import { currentAssignment } from '../../workers/assignment-context';
 import type { TicketJob } from '../../../src/shared';
 import { assertReviewCheckoutStatus } from '../pipeline/technical-review/checkout';
@@ -19,11 +20,14 @@ export async function prepareRefusalPickup(delivery: GitHubDelivery, job: Ticket
     const pickup = job.refusalPickup;
     if (!pickup || job.stage !== 'implement') return;
     const { store, execute } = delivery, claim = currentAssignment()?.claim.id;
+    const prior = pickup.quotaMove;
     const refusal = job.steps[pickup.step]?.implementRefusal, card = refusal?.card;
     const local = () => {
         const rule = store.state.coordination?.pickup;
         if (!stores || !claim || !refusal?.resumed || !card || pickup !== job.refusalPickup || pickup.dispatched ||
-            pickup.claim && pickup.claim !== claim || !rule?.enabled || rule.status !== pickup.lane)
+            pickup.claim && pickup.claim !== claim || pickup.quotaMove !== prior ||
+            prior && (!prior.claim || prior.claim === claim || !store.state.workLog || store.state.workLog.some(work => work.claimId === prior.claim)) ||
+            !rule?.enabled || rule.status !== pickup.lane)
             throw new Error('The admitted implementation pickup or claim changed');
         requireDeliveryAuthority(store, job);
         assertMayMutate(store, delivery.jobs, job, refusal.candidate.head);
@@ -61,24 +65,42 @@ export async function prepareRefusalPickup(delivery: GitHubDelivery, job: Ticket
         await checkout();
         local();
     };
-    await verifyPickup();
-    store.transaction(() => { local(); pickup.claim = claim; store.save(); });
     const target = { project: card.project, field: card.field, item: card.item, option: progress.id };
     const operation = { id: 'refusal-pickup:' + pickup.step, boundCard: target, pickupFrom: { item: card.item, option: card.pickupOption }, claim: local,
         beforeCardWrite: async (item: string) => {
             if (item !== card.item) throw new Error('The returned issue card changed');
             await verifyPickup();
         } };
-    await moveLane(store, execute, job, 'In progress', local, 0, operation);
-    return async () => {
+    const effectId = () => activeEffectId(store, 'harness:' + job.id + ':' + laneEffectKey(operation, card.item));
+    if (prior) {
+        if (pickup.claim || pickup.dispatched || prior.effect !== effectId()) throw new Error('The saved quota pickup move changed');
+    } else {
+        await verifyPickup();
+        store.transaction(() => { local(); pickup.claim = claim; });
+        await moveLane(store, execute, job, 'In progress', local, 0, operation);
+    }
+    const originalMove = prior?.effect ?? effectId();
+    const claimWorker = async () => {
         local(); await verifyCard();
-        const id = activeEffectId(store, 'harness:' + job.id + ':' + laneEffectKey(operation, card.item));
+        const id = effectId();
+        if (id !== originalMove) throw new Error('The original pickup move changed before implementation');
         const effect = store.getEffect(id);
         if (effect?.status !== 'verified' || !hasStatusWriteReceipt(effect.receipt, target, id) ||
             !await verifyOwnedIssueStatus(store, execute, job, target, effect.receipt.revision))
             throw new Error('The verified In progress card or admitted issue owner changed before implementation');
         await checkout();
         local();
-        store.transaction(() => { local(); pickup.dispatched = true; store.save(); });
+        store.transaction(() => { local(); pickup.claim = claim; pickup.dispatched = true; delete pickup.quotaMove; });
     };
+    // Quota selection happens before the runtime starts a worker. A worker or an ambiguous failure spends the grant.
+    const retainQuotaMove = (wait: QuotaWait, beforeWorkers: ReadonlySet<string>) => {
+        if (wait.dispatched !== false || !claim || pickup !== job.refusalPickup || pickup.claim !== claim || !pickup.dispatched ||
+            !store.state.workLog || store.state.workLog.some(work => work.claimId === claim || !beforeWorkers.has(work.id) && work.requestId === job.id) ||
+            effectId() !== originalMove || store.getEffect(originalMove)?.status !== 'verified')
+            return new Error('The pickup launch requires reconciliation against its original worker and board move');
+        pickup.quotaMove = { effect: originalMove, claim };
+        delete pickup.dispatched;
+        delete pickup.claim;
+    };
+    return { claimWorker, retainQuotaMove };
 }

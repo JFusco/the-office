@@ -376,8 +376,9 @@ export class GitHubDelivery {
             if (!result) {
                 if (recoveredBoard) await recoveredBoard.verify(true);
                 preflight.guard();
-                if (role === 'developer') recordWait = accountQuotaWait(this.store,job);
-                if (pickupWriter) await pickupWriter();
+                if (role === 'developer') recordWait = accountQuotaWait(this.store, job,
+                    pickupWriter && (wait => pickupWriter.retainQuotaMove(wait, beforeWorkers)));
+                if (pickupWriter) await pickupWriter.claimWorker();
                 result = await this.engine.agents.run(role, deliveryTask({ store: this.store, project, job, root, issue, instructions, policyInstruction, discoveryNote, technicalPhase, recoveredFindingIds }), ResultSchema, { technicalReviewWriter: job.stage === 'implement' && ordinaryWriter(this.store, job), officeQA: job.stage === 'validate', artifactsRoot: root, cwd: job.worktree || project.repo, readOnly: ['review', 'lead-pr'].includes(job.stage), ticket: job.key, stage: `github-${job.stage}`, requestId: job.id, enqueuedAt: job.requestedAt, timeout: qaTimeLimit(job.stage === 'validate', job.approach) ?? 60 * 60 * 1000, inactivityTimeout: STAGE_STALL_LIMIT_MS });
                 recordWait = undefined;
             }
