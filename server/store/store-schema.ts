@@ -26,6 +26,19 @@ export function initializeStoreSchema(db: DatabaseSync): void {
     CREATE TABLE IF NOT EXISTS queue_observations (work_key TEXT NOT NULL,stage TEXT NOT NULL,enqueued_at TEXT NOT NULL,ready_at TEXT NOT NULL,PRIMARY KEY(work_key,stage));
     CREATE TABLE IF NOT EXISTS queue_timings (claim_id TEXT PRIMARY KEY,work_key TEXT NOT NULL,body TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS admissions (seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, ref TEXT NOT NULL, at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS admission_journal_marker (
+        id INTEGER PRIMARY KEY CHECK(id=1), generation TEXT NOT NULL, last_seq INTEGER NOT NULL, discontinuous INTEGER NOT NULL CHECK(discontinuous IN (0,1))
+    );
+    UPDATE admission_journal_marker SET discontinuous=1
+        WHERE NOT EXISTS (SELECT 1 FROM sqlite_schema WHERE type='trigger' AND name='mark_admission_append' AND tbl_name='admissions');
+    CREATE TRIGGER IF NOT EXISTS mark_admission_append AFTER INSERT ON admissions
+        BEGIN
+            UPDATE admission_journal_marker
+                SET discontinuous=discontinuous OR NEW.seq<>last_seq+1, last_seq=MAX(last_seq,NEW.seq)
+                WHERE id=1;
+        END;
+    INSERT OR IGNORE INTO admission_journal_marker(id,generation,last_seq,discontinuous)
+        VALUES(1,lower(hex(randomblob(16))),COALESCE((SELECT seq FROM sqlite_sequence WHERE name='admissions'),0),0);
     CREATE TABLE IF NOT EXISTS github_write_routes (project_id TEXT NOT NULL, operation TEXT NOT NULL, activation_effect_id TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('active','revoked')), PRIMARY KEY(project_id,operation));
     CREATE INDEX IF NOT EXISTS effects_app_writer ON effects(json_extract(body,'$.writer.operation')) WHERE json_extract(body,'$.writer.principal')='app';
   `);

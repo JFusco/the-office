@@ -12,6 +12,7 @@ import { Coordinator } from '../../../../server/scheduling/coordination';
 import { Engine } from '../../../../server/scheduling/engine';
 import { scheduledWork, type OfficeEntry } from '../../../../server/scheduling/scheduled-work';
 import { Scheduler } from '../../../../server/scheduling/scheduler';
+import { admissionJournalMarker } from '../../../../server/store/admission-journal';
 import { Store } from '../../../../server/store/store';
 import type { DailyCheckpoint, ExecutionLane, OfficeProject } from '../../../../src/shared';
 
@@ -67,10 +68,12 @@ export function dispositionFixture(id = 'fixture') {
         outcome: 'threw-before-maintenance-admission', error: row.detail, finish: boundaries.after,
     });
     const captured = historyInventory(store, episode.requestedAt, after.at);
+    const marker = admissionJournalMarker(store.db)!;
     const coverage = Object.fromEntries(retainedSources.map(source => [source, archive(`${source}-witness`, {
         ...provenanceScope, ...boundaries, kind: 'checkpoint-source-export', source, origin: `archive-${source}`,
         openedAt: before.at, from: episode.requestedAt, through: after.at, rows: captured[source].rows,
         rowsSha256: captured[source].sha256, continuity: { kind: 'native' },
+        ...(source === 'admissions' && { admissionsJournal: { generation: marker.generation, throughSequence: marker.sequence } }),
     })]));
     const evidence = { ...binding, ...provenanceScope, ...boundaries, provenance, coverage };
     const authorize = () => store.db.prepare('INSERT OR REPLACE INTO checkpoint_disposition_cases VALUES(?,?,?,?)')
@@ -85,7 +88,7 @@ export function dispositionFixture(id = 'fixture') {
         get store() { return store; }, project, checkpoint, action, requests, body, approval, custody, evidence, execute,
         authorize, archive, post, entry, items, clock, db, root,
         advance: () => { now = new Date(now.getTime() + 1000); },
-        reopen: () => { store.save(); store.close(); store = new Store(db, project, root, clock); store.recover(); },
+        reopen: (configured = project) => { store.save(); store.close(); store = new Store(db, configured, root, clock); store.recover(); },
         reopenFrom: (snapshot: string) => {
             store.close();
             copyFileSync(snapshot, db);

@@ -4,7 +4,7 @@ import { dispositionFixture, episode } from './fixture';
 import { stoppedCoverage } from '../../../../server/incidents/stopped-coverage';
 import { stoppedRecord } from '../../../../server/incidents/sources/stopped-record';
 import { applyCheckpointDisposition } from '../../../../server/operations/checkpoint-disposition/operation';
-import { dispositionAction } from '../../../../server/operations/checkpoint-disposition/receipt';
+import { checkpointDispositionReceipt, dispositionAction } from '../../../../server/operations/checkpoint-disposition/receipt';
 import { workKey } from '../../../../src/contracts/work';
 
 const cleanups: (() => void)[] = [];
@@ -58,6 +58,46 @@ test('the real operations scheduler commits one receipt and resolves the same al
     for (const { work, stage } of progression.filter(item => [f.checkpoint().id, f.requests()[0].id].includes(item.work.id)))
         expect(stoppedRecord(f.store.state, work, stage)?.standing).toBe('ignored');
     expect(f.execute).not.toHaveBeenCalled();
+});
+
+test('reopening under a different repository restores the ordinary alert under the same project ID', async () => {
+    const f = fixture();
+    expect((await f.post())?.status).toBe(202);
+    expect(f.requests()[0].checkpointDisposition?.repository).toBe(f.project.repository);
+    await f.pump();
+    const receipt = structuredClone(f.checkpoint().disposition);
+    expect(receipt?.repository).toBe(f.project.repository);
+    f.reopen();
+    const readback = await f.post();
+    expect(readback?.status).toBe(200);
+    expect((await readback!.json()).receipt).toEqual(receipt);
+    expect(f.action().status).toBe('resolved');
+
+    f.advance();
+    f.reopen({ ...f.project, repository: 'fixture/other-repository' });
+    expect(f.store.state.project?.id).toBe(f.project.id);
+    expect(f.store.state.project?.repository).toBe('fixture/other-repository');
+    expect(f.action().status).toBe('open');
+    expect(checkpointDispositionReceipt(f.store.state, f.checkpoint())).toBeUndefined();
+    await expect(f.post()).rejects.toThrow('recorded disposition does not match');
+    expect(() => applyCheckpointDisposition(f.store, f.requests()[0])).toThrow('missing or ambiguous');
+    expect(f.checkpoint().disposition).toEqual(receipt);
+    expect(f.items('delivery').find(item => item.work.id === f.checkpoint().id)?.eligibility.state).toBe('blocked');
+    expect(f.execute).not.toHaveBeenCalled();
+});
+
+test('an approved request cannot apply if the repository changes after its scheduler claim', async () => {
+    const f = fixture();
+    expect((await f.post())?.status).toBe(202);
+    const request = f.requests()[0], store = f.store;
+    store.listeners.add(event => {
+        if (event.kind === 'work-claimed' && event.ticket === request.id)
+            store.project = { ...f.project, repository: 'fixture/other-repository' };
+    });
+    await f.pump();
+    expect(f.requests()[0]).toMatchObject({ status: 'blocked', detail: expect.stringContaining('approved for a different repository') });
+    expect(f.checkpoint().disposition).toBeUndefined();
+    expect(f.action().status).toBe('open');
 });
 
 test.each([

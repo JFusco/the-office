@@ -8,6 +8,7 @@ export interface CheckpointDispositionIntent {
 
 export interface CheckpointDispositionBinding {
     intent: CheckpointDispositionIntent;
+    repository: string;
     alertSha256: string;
     alertUpdatedAt: string;
     approvalVersion: string;

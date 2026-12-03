@@ -113,6 +113,7 @@ export function applyCheckpointDisposition(store: Store, executing: HarnessReque
         const matched = dispositionBinding(store.state, executing.id, executing);
         if (!matched) throw Error('The saved disposition intent is missing or ambiguous');
         const { request, binding } = matched;
+        if (binding.repository !== store.project.repository) throw Error('The disposition was approved for a different repository');
         const checkpoint = original(store, binding.intent);
         if (Object.hasOwn(checkpoint, 'disposition')) {
             if (checkpointDispositionReceipt(store.state, checkpoint, request) &&

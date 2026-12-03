@@ -1,5 +1,5 @@
 import type { EffectIntent, WorkClaim } from '../../../src/contracts/work';
-import { admissionsSince } from '../../store/admission-journal';
+import { admissionJournalMarker, admissionsSince } from '../../store/admission-journal';
 import type { Store } from '../../store/store';
 import { instant } from './receipt';
 
@@ -14,7 +14,9 @@ export function verifyAdmissionInventory(store: Store, from: string, effects: Ef
     const seen = new Set<string>();
     const admissions = admissionsSince(store.db, 0);
     const latest = store.db.prepare("SELECT seq FROM sqlite_sequence WHERE name='admissions'").get()?.seq ?? 0;
-    if (admissions.length !== latest)
+    const marker = admissionJournalMarker(store.db);
+    if (!marker || marker.discontinuous || marker.sequence !== latest || admissions.length !== latest ||
+        admissions.some((row, index) => row.seq !== index + 1))
         throw Error('The retained admission journal has an unexplained sequence gap');
     for (const { kind, ref, at } of admissions) {
         if (!instant.safeParse(at).success || !ref || !Object.hasOwn(recorded, kind))

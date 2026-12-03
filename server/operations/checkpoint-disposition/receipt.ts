@@ -12,7 +12,7 @@ export const intentShape = {
 };
 const intentSchema = z.strictObject(intentShape);
 const bindingShape = {
-    intent: intentSchema, alertSha256: sha256, alertUpdatedAt: instant,
+    intent: intentSchema, repository: identity, alertSha256: sha256, alertUpdatedAt: instant,
     approvalVersion: identity, custodyVersion: identity, evidenceSha256: sha256,
 };
 const bindingSchema = z.strictObject(bindingShape);
@@ -32,7 +32,8 @@ export function dispositionBinding(state: OfficeSnapshot, id: string, expected?:
     const parsed = bindingSchema.safeParse(request.checkpointDisposition);
     if (request.action !== dispositionAction || request.lane !== 'operations' || !parsed.success) return;
     const binding = parsed.data, intent = binding.intent;
-    if (intent.project !== state.project?.id || request.key !== intent.checkpointId ||
+    if (state.project?.provider !== 'github' || intent.project !== state.project.id || binding.repository !== state.project.repository ||
+        request.key !== intent.checkpointId ||
         intent.actionId !== checkpointActionId(intent.checkpointId) || request.head !== canonicalDigest(intent)) return;
     if (expected && (expected.id !== request.id || expected.action !== request.action || expected.lane !== request.lane ||
         expected.key !== request.key || expected.head !== request.head || canonicalDigest(expected.checkpointDisposition ?? null) !== canonicalDigest(binding))) return;

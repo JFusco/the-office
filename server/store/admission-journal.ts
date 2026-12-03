@@ -3,11 +3,12 @@ import type { DatabaseSync } from 'node:sqlite';
 /** New work a project admitted: a scheduler claim, an effect intent, a harness request or a delivery request. */
 export type AdmissionKind = 'claim' | 'effect' | 'request' | 'delivery';
 export interface Admission { seq: number; kind: AdmissionKind; ref: string; at: string }
+export interface AdmissionJournalMarker { generation: string; sequence: number; discontinuous: boolean }
 
 /**
  * Appends one row to the project's `admissions` table (created in store-schema.ts). Call it inside the
- * transaction that makes the admitting write, so the row commits or rolls back with it. It is its own
- * small INSERT and never goes through the state save.
+ * transaction that makes the admitting write, so the row commits or rolls back with it. Its trigger
+ * advances the separate continuity marker in the same statement, including for standalone inserts.
  */
 export function recordAdmission(db: DatabaseSync, kind: AdmissionKind, ref: string, at: string): void {
     db.prepare('INSERT INTO admissions(kind,ref,at) VALUES(?,?,?)').run(kind, ref, at);
@@ -21,4 +22,11 @@ export function admissionCursor(db: DatabaseSync): number {
 /** Everything admitted after a cursor, oldest first. */
 export function admissionsSince(db: DatabaseSync, cursor: number): Admission[] {
     return db.prepare('SELECT seq,kind,ref,at FROM admissions WHERE seq>? ORDER BY seq').all(cursor) as unknown as Admission[];
+}
+
+export function admissionJournalMarker(db: DatabaseSync): AdmissionJournalMarker | undefined {
+    const marker = db.prepare(`SELECT generation,last_seq,discontinuous FROM admission_journal_marker WHERE id=1
+        AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type='trigger' AND name='mark_admission_append' AND tbl_name='admissions')`)
+        .get() as { generation: string; last_seq: number; discontinuous: number } | undefined;
+    if (marker) return { generation: marker.generation, sequence: marker.last_seq, discontinuous: marker.discontinuous !== 0 };
 }

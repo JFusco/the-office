@@ -3806,7 +3806,12 @@ archive. For imported history, preserve both the original export and a
 separately referenced import receipt tied to the exact stored import event.
 Unexplained retention, reinitialization and import gaps keep the case held.
 The Office checks the subsequent event history and reconciles retained
-admissions with their request, delivery, claim or Effect records. The record
+admissions with their request, delivery, claim or Effect records. The admissions
+export binds the owning journal generation and its sequence at the interval
+boundary. A marker outside the admissions table tracks each committed sequence
+and retains evidence of a reset. An import across generations needs a verified
+receipt naming both generations and the preserved interval sequence, with the
+restored journal and its continuity independently verified. The record
 shapes are defined in
 `server/operations/checkpoint-disposition/authority.ts` and
 `server/operations/checkpoint-disposition/history-evidence.ts`.
@@ -3817,9 +3822,10 @@ disposition, including an ended original claim. The operation’s exact current
 claim, event and timing are verified together at application. The transaction
 adds one receipt and resolves the same saved PM alert. The checkpoint retains
 its original ID, stopped state and explanation. The receipt remains readable
-when startup interrupts generic request completion. A receipt without the
-matching saved alert and unique original intent leaves ordinary stop
-projections in effect.
+when startup interrupts generic request completion. Read-back also requires the
+approved GitHub repository, the matching saved alert and the unique original
+intent. A different repository under the same project ID uses the ordinary
+stop projection.
 
 Morgan retains the historical UI Design Brain checkpoint and its PM alert. The
 release and queue owners verify the original after a separately authorized

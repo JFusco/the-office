@@ -39,7 +39,7 @@ export function readDispositionAuthority(store: Store, intent: CheckpointDisposi
         throw Error('Case evidence does not bind this Store and checkpoint episode');
     verifyDispositionHistory(store, evidence, checkpoint);
     const binding: CheckpointDispositionBinding = {
-        intent, alertSha256, alertUpdatedAt,
+        intent, repository: approval.repository, alertSha256, alertUpdatedAt,
         approvalVersion: approval.version, custodyVersion: custody.version,
         evidenceSha256: canonicalDigest({ approval, custody, evidence }),
     };

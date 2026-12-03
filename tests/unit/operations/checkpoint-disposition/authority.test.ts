@@ -3,6 +3,7 @@ import { GitHubDelivery } from '../../../../server/delivery/pipeline/github-deli
 import { canonicalDigest } from '../../../../server/github/identity/route-entry';
 import * as checkpointRoute from '../../../../server/office/daily-checkpoint-route';
 import { dispositionAction } from '../../../../server/operations/checkpoint-disposition/receipt';
+import { admissionJournalMarker } from '../../../../server/store/admission-journal';
 import { dispositionFixture } from './fixture';
 
 const cleanups: (() => void)[] = [];
@@ -16,9 +17,9 @@ afterEach(() => {
     cleanups.splice(0).forEach(close => close());
 });
 
-test('two bracketing events and freshly empty ledgers cannot establish episode coverage', async () => {
+test('two bracketing events and a freshly empty Effects ledger cannot establish episode coverage', async () => {
     const f = fixture();
-    f.store.db.exec('DELETE FROM checkpoint_disposition_evidence; DROP TABLE effects; DROP TABLE admissions');
+    f.store.db.exec('DELETE FROM checkpoint_disposition_evidence; DROP TABLE effects');
     const update = f.store.db.prepare('UPDATE events SET body=? WHERE id=?');
     for (const boundary of [f.evidence.before, f.evidence.after]) {
         const stored = f.store.db.prepare('SELECT body FROM events WHERE id=?').get(boundary.id) as { body: string };
@@ -36,11 +37,16 @@ test('two bracketing events and freshly empty ledgers cannot establish episode c
     expect(f.action().status).toBe('open');
 });
 
-test('an imported source uses its original export and exact retained import receipt', async () => {
+test.each(['effects', 'admissions'] as const)('imported %s use the exact export and retained import receipt', async name => {
     const f = fixture();
-    const sourceRef = f.evidence.coverage.effects;
+    const sourceRef = f.evidence.coverage[name];
     const { body } = f.store.db.prepare('SELECT body FROM checkpoint_disposition_evidence WHERE id=?').get(sourceRef.id) as { body: string };
     const source = JSON.parse(body);
+    if (name === 'admissions') {
+        f.store.db.exec('DELETE FROM admission_journal_marker');
+        f.reopen();
+        await expect(f.post()).rejects.toThrow('coverage does not match the verified generation and sequence');
+    }
     const event = f.store.emit('checkpoint-history-imported', source.origin, undefined, f.checkpoint().id);
     const receipt = f.archive('import-receipt', {
         kind: 'checkpoint-source-import', database: source.database, project: source.project, repository: source.repository,
@@ -48,8 +54,12 @@ test('an imported source uses its original export and exact retained import rece
         requestedAt: source.requestedAt, startedAt: source.startedAt, endedAt: source.endedAt,
         source: source.source, origin: source.origin, rowsSha256: source.rowsSha256,
         event: { id: event.id, sha256: canonicalDigest(event) },
+        ...(name === 'admissions' && { admissionsJournal: {
+            generation: admissionJournalMarker(f.store.db)!.generation, previousGeneration: source.admissionsJournal.generation,
+            throughSequence: source.admissionsJournal.throughSequence,
+        } }),
     });
-    f.evidence.coverage.effects = f.archive('imported-source', { ...source, continuity: { kind: 'import', receipt } });
+    f.evidence.coverage[name] = f.archive('imported-source', { ...source, continuity: { kind: 'import', receipt } });
     f.authorize();
     expect((await f.post())?.status).toBe(202);
     await f.pump();

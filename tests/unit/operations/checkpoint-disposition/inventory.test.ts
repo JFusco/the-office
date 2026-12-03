@@ -5,7 +5,7 @@ import { subjectKey } from '../../../../src/contracts/incidents';
 import { currentOutbox } from '../../../../server/conversations/current-outbox';
 import { waitKey } from '../../../../server/incidents/repair/repair-wait';
 import { checkpointDigest } from '../../../../server/operations/checkpoint-disposition/receipt';
-import { recordAdmission } from '../../../../server/store/admission-journal';
+import { admissionJournalMarker, admissionCursor, recordAdmission } from '../../../../server/store/admission-journal';
 import { dispositionFixture, episode } from './fixture';
 
 const cleanups: (() => void)[] = [];
@@ -119,6 +119,49 @@ test.each(['effect', 'claim', 'request', 'delivery'] as const)('a retained orpha
     recordAdmission(f.store.db, kind, 'missing-record', f.clock.now().toISOString());
     await expect(f.post()).rejects.toThrow(`retained ${kind} admission has no unique matching work record`);
     expect(f.requests()).toEqual([]);
+    expect(f.action().status).toBe('open');
+});
+
+test('an uninterrupted empty admissions journal retains its generation and commits its watermark atomically', async () => {
+    const f = fixture(), initial = admissionJournalMarker(f.store.db)!;
+    expect(initial).toMatchObject({ sequence: 0, discontinuous: false });
+    expect(() => f.store.transaction(() => {
+        recordAdmission(f.store.db, 'request', 'rolled-back-request', f.clock.now().toISOString());
+        expect(admissionJournalMarker(f.store.db)?.sequence).toBe(1);
+        throw Error('rollback the synthetic admission');
+    })).toThrow('rollback the synthetic admission');
+    expect(admissionCursor(f.store.db)).toBe(0);
+    f.reopen();
+    expect(admissionJournalMarker(f.store.db)).toEqual(initial);
+    expect((await f.post())?.status).toBe(202);
+    expect(admissionJournalMarker(f.store.db)).toEqual({ ...initial, sequence: 1 });
+    await f.pump();
+    expect(admissionJournalMarker(f.store.db)).toEqual({ ...initial, sequence: 2 });
+    expect(f.action().status).toBe('resolved');
+});
+
+test('reopening a recreated admissions table cannot erase an orphan after an empty approved episode', async () => {
+    const f = fixture(), initial = admissionJournalMarker(f.store.db)!;
+    expect(admissionCursor(f.store.db)).toBe(0);
+    expect(initial).toMatchObject({ sequence: 0, discontinuous: false });
+    recordAdmission(f.store.db, 'effect', 'later-orphan', f.clock.now().toISOString());
+    await expect(f.post()).rejects.toThrow('retained effect admission has no unique matching work record');
+    f.store.db.exec(`DROP TABLE admissions;
+        CREATE TABLE admissions (seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, ref TEXT NOT NULL, at TEXT NOT NULL)`);
+    f.reopen();
+    expect(admissionCursor(f.store.db)).toBe(0);
+    expect(admissionJournalMarker(f.store.db)).toEqual({ ...initial, sequence: 1, discontinuous: true });
+    await expect(f.post()).rejects.toThrow('admission journal has an unexplained sequence gap');
+
+    const unrelated = { projectId: f.project.id, kind: 'delivery' as const, id: 'after-reset' };
+    const claim = f.store.claimWork(unrelated, 'fixture', 'independent scheduling');
+    expect(claim).toBeTruthy();
+    f.store.finishClaim(claim!.id, 'completed');
+    expect(admissionCursor(f.store.db)).toBe(1);
+    expect(admissionJournalMarker(f.store.db)).toEqual({ ...initial, sequence: 1, discontinuous: true });
+    await expect(f.post()).rejects.toThrow('admission journal has an unexplained sequence gap');
+    expect(f.requests()).toEqual([]);
+    expect(f.checkpoint().disposition).toBeUndefined();
     expect(f.action().status).toBe('open');
 });
 
