@@ -49,6 +49,7 @@ import { checkoutIdentity } from './technical-review/checkout';
 import { observeWriterCheckout } from '../publication/return-marked-candidate';
 import { endDeliveryQuota, noteDeliveryStop } from '../attempts/stop-evidence';
 import { prepareRefusalPickup } from '../parking/refusal-pickup';
+import { RefusalPickupParkFailure } from '../parking/park';
 import { ConflictingRefusal, repeatRefusal, refusalOrigin } from './blocked-implement-refusal';
 import { assertNoModelFallback } from '../attempts/retry-entry';
 import { redispatchSavedAssessment } from '../recovery/redispatch-assessment';
@@ -411,10 +412,12 @@ export class GitHubDelivery {
                 return;
             }
             if (error instanceof ConflictingRefusal) { preserveDisposition = true; throw error; }
-            if (pickupDisplaced()) {
+            const parkFailure = error instanceof RefusalPickupParkFailure ? error : undefined;
+            if (parkFailure ? !pickupClaim || !parkFailure.ownsBlockedJob(this.store, job, pickupClaim) : pickupDisplaced()) {
                 preserveDisposition = true;
                 return;
             }
+            if (parkFailure) error = parkFailure.cause;
             if ((blockedEpisode || boardAdmission) && !(blockedEpisode && blockedEpisode.writerClaim) && !boardAdmission?.boardBlockWriterClaim) {
                 const restored = restoreBlockedDecision(this.store, job, String(error), 'claim');
                 const claim = currentReviewAssignment()?.claim;

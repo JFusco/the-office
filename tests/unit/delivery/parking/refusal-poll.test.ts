@@ -9,6 +9,7 @@ import { QuotaRouting, QuotaWait } from '../../../../server/workers/quota/routin
 import { afterEach, expect, test, vi } from 'vitest';
 import { claimedDelivery } from '../../../fixtures/delivery-claim';
 import { currentAssignment } from '../../../../server/workers/assignment-context';
+import { CommandFailure } from '../../../../server/workers/process';
 import { cleanupFakes } from '../support/fake-github';
 import { refusalFixture } from '../support/refusal-fixture';
 import { scheduleStoppedCards } from '../../../../server/delivery/stopped-card/schedule';
@@ -232,6 +233,71 @@ test('a later ordinary implement park gets its own pickup after a refusal pickup
         expect(x.run).toHaveBeenCalledTimes(3);
         expect(x.job.steps[0].result).toEqual(original);
         expect(x.job.steps[0].implementRefusal?.resumed).toBe(true);
+    } finally { x.upstream.close(); }
+});
+
+test.each(['current', 'displaced'])('an ordinary repark comment read failure preserves the %s claim disposition', async ownership => {
+    const x = refusalFixture();
+    try {
+        await x.perform(); x.reopen(); x.closed(x.proposed);
+        const card = x.f.state.cards[0];
+        card.status = 'ready';
+        expect((await x.poll()).error).toBe('');
+        x.reopen();
+        expect(x.job.status).toBe('queued');
+        const original = structuredClone(x.job.steps[0]);
+        x.raw.approach = structuredClone(x.job.approach);
+        x.raw.blocker = 'A later ordinary decision needs the owner.';
+
+        const previousUpdate = '2026-11-30T01:23:45Z';
+        x.job.updatedAt = previousUpdate;
+        x.store.save();
+        const execute = x.delivery.execute, mutations = x.f.state.mutations.length;
+        const effectId = 'harness:' + x.job.id + ':refusal-pickup:0:lane:' + card.id;
+        const blockedEvents = () => x.store.state.events.filter(event => event.kind === 'github-delivery-blocked' && event.ticket === x.job.key);
+        const beforeEvents = blockedEvents().length;
+        const failure = new CommandFailure('GitHub could not read the ordinary decision comment', 'transient-read', false);
+        let commentReads = 0, successor: typeof x.job | undefined;
+        x.delivery.execute = async (program, args, options) => {
+            if (options?.readOnly && args.some(arg => arg.includes('/comments?')) && x.job.parked?.reason === x.raw.blocker) {
+                commentReads++;
+                const { claim } = currentAssignment()!;
+                expect(x.store.activeClaims()).toContainEqual(claim);
+                expect(x.store.state.workLog?.find(work => work.id === 'writer-2')).toMatchObject({ claimId: claim.id, status: 'blocked' });
+                expect(x.store.getEffect(effectId)).toMatchObject({ status: 'verified', receipt: { item: card.id, option: 'progress' } });
+                if (ownership === 'displaced') {
+                    x.store.finishClaim(claim.id, 'completed');
+                    delete x.job.parked;
+                    Object.assign(x.job, { stage: 'review', status: 'queued', detail: 'Review owns the candidate',
+                        updatedAt: previousUpdate, stop: { at: previousUpdate, kind: 'hold' } });
+                    x.store.save();
+                    successor = structuredClone(x.job);
+                }
+                throw failure;
+            }
+            return execute(program, args, options);
+        };
+        await claimedDelivery(x.store, x.job, () => x.delivery.step(x.job, x.stores));
+        x.reopen();
+        expect(commentReads).toBe(1);
+        expect(x.run).toHaveBeenCalledTimes(2);
+        expect(x.job.steps[0]).toEqual(original);
+        expect(x.job.refusalPickup).toBeUndefined();
+        expect(x.f.state.mutations).toHaveLength(mutations + 1);
+        expect(x.store.getEffect(effectId)).toMatchObject({ status: 'verified', receipt: { item: card.id, option: 'progress' } });
+        if (ownership === 'displaced') {
+            expect(x.job).toEqual(successor);
+            expect(blockedEvents()).toHaveLength(beforeEvents);
+            return;
+        }
+
+        expect(x.job).toMatchObject({ stage: 'implement', status: 'blocked', detail: String(failure),
+            stop: { kind: 'transient', at: expect.any(String) },
+            parked: { stage: 'implement', published: false, reason: x.raw.blocker } });
+        expect(x.job.parked?.refusalStep).toBeUndefined();
+        expect(x.job.updatedAt).not.toBe(previousUpdate);
+        expect(blockedEvents()).toHaveLength(beforeEvents + 1);
+        expect(blockedEvents()[0].message).toContain(failure.message);
     } finally { x.upstream.close(); }
 });
 
