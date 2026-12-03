@@ -1,11 +1,12 @@
 import { afterEach, expect, test } from 'vitest';
-import type { EffectIntent } from '../../../../src/contracts/work';
+import { workKey, type EffectIntent, type WorkClaim } from '../../../../src/contracts/work';
 import type { DeliveryRequest, WorkTime } from '../../../../src/shared';
 import { subjectKey } from '../../../../src/contracts/incidents';
 import { currentOutbox } from '../../../../server/conversations/current-outbox';
 import { waitKey } from '../../../../server/incidents/repair/repair-wait';
 import { checkpointDigest } from '../../../../server/operations/checkpoint-disposition/receipt';
 import { admissionJournalMarker, admissionCursor, recordAdmission } from '../../../../server/store/admission-journal';
+import { workLedgerMarker } from '../../../../server/store/work-ledger-continuity';
 import { dispositionFixture, episode } from './fixture';
 
 const cleanups: (() => void)[] = [];
@@ -44,6 +45,74 @@ test('the disposition leaves independently attributed Effects intact', async () 
     expect(f.store.getEffect(unrelated.id)).toEqual(unrelated);
     expect(f.action().status).toBe('resolved');
     expect(f.execute).not.toHaveBeenCalled();
+});
+
+test.each(['effects', 'claims'] as const)('replacing the %s ledger cannot erase its only retained evidence of the original', async source => {
+    const f = fixture(), initial = workLedgerMarker(f.store.db, source)!;
+    const table = source === 'effects' ? 'effects' : 'work_claims';
+    expect(initial).toMatchObject({ appendCount: 0, discontinuous: 0 });
+    if (source === 'effects') {
+        const linked = effect(f, 'uncertain', f.checkpoint().id);
+        expect(linked.work.id).not.toBe(f.checkpoint().id);
+        f.store.putEffect(linked);
+    } else {
+        const at = f.clock.now().toISOString();
+        const claim: WorkClaim = {
+            id: 'sole-original-claim', work: { projectId: f.project.id, kind: 'checkpoint', id: f.checkpoint().id },
+            owner: 'fixture', stage: 'checkpoint', lane: 'delivery', status: 'completed', claimedAt: at, endedAt: at,
+        };
+        f.store.db.prepare('INSERT INTO work_claims VALUES(?,?,?,?)')
+            .run(claim.id, workKey(claim.work), claim.status, JSON.stringify(claim));
+    }
+    expect(f.store.db.prepare('SELECT ref FROM admissions UNION ALL SELECT claim_id FROM queue_timings').all()).toEqual([]);
+    expect(f.store.retainedEventIds('work-claimed', f.checkpoint().id, 'checkpoint claimed by the scheduler.')).toEqual([]);
+    expect(workLedgerMarker(f.store.db, source)).toEqual({ ...initial, appendCount: 1 });
+    await expect(f.post()).rejects.toThrow(source === 'effects' ? 'Related Effect history' : 'Retained checkpoint dispatch evidence');
+
+    f.store.db.exec(`DROP TABLE ${table};
+        CREATE TABLE ${table} (id TEXT PRIMARY KEY,work_key TEXT NOT NULL,status TEXT NOT NULL,body TEXT NOT NULL)`);
+    expect(workLedgerMarker(f.store.db, source)).toBeUndefined();
+    f.reopen();
+    expect(workLedgerMarker(f.store.db, source)).toEqual({ ...initial, appendCount: 1, discontinuous: 1 });
+    expect(f.store.db.prepare(`SELECT id FROM ${table}`).all()).toEqual([]);
+    await expect(f.post()).rejects.toThrow(`retained ${source} ledger does not have verified continuity`);
+    expect(f.requests()).toEqual([]);
+    expect(f.checkpoint().disposition).toBeUndefined();
+    expect(f.action().status).toBe('open');
+});
+
+test('uninterrupted work ledgers preserve Effect upserts and mutable receipts and claim states', async () => {
+    const f = fixture();
+    const effects = workLedgerMarker(f.store.db, 'effects')!, claims = workLedgerMarker(f.store.db, 'claims')!;
+    const unrelated = effect(f, 'uncertain', 'independent-attempt');
+    f.store.putEffect(unrelated);
+    f.store.putEffect(unrelated);
+    f.store.updateEffect(unrelated.id, 'uncertain', current => {
+        current.status = 'verified';
+        current.receipt = { checked: true };
+        current.verifiedAt = f.clock.now().toISOString();
+    });
+    const claim = f.store.claimWork(unrelated.work, 'fixture', 'independent')!;
+    f.store.finishClaim(claim.id, 'completed');
+    f.reopen();
+    expect(workLedgerMarker(f.store.db, 'effects')).toEqual({ ...effects, appendCount: 1, discontinuous: 0 });
+    expect(workLedgerMarker(f.store.db, 'claims')).toEqual({ ...claims, appendCount: 1, discontinuous: 0 });
+    expect(f.store.getEffect(unrelated.id)).toMatchObject({ status: 'verified', receipt: { checked: true } });
+    expect((await f.post())?.status).toBe(202);
+    await f.pump();
+    expect(workLedgerMarker(f.store.db, 'claims')).toEqual({ ...claims, appendCount: 2, discontinuous: 0 });
+    expect(f.action().status).toBe('resolved');
+    expect(f.execute).not.toHaveBeenCalled();
+});
+
+test('changing an Effect attempt in place cannot remove its original attribution', async () => {
+    const f = fixture(), attached = effect(f, 'uncertain', f.checkpoint().id);
+    f.store.putEffect(attached);
+    await expect(f.post()).rejects.toThrow('Related Effect history');
+    f.store.putEffect({ ...attached, attemptId: 'substituted-attempt' });
+    expect(workLedgerMarker(f.store.db, 'effects')).toMatchObject({ appendCount: 1, discontinuous: 1 });
+    await expect(f.post()).rejects.toThrow('retained effects ledger does not have verified continuity');
+    expect(f.action().status).toBe('open');
 });
 
 test.each([

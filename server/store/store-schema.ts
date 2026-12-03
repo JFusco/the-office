@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { initializeWorkLedgerContinuity } from './work-ledger-continuity';
 export function initializeStoreSchema(db: DatabaseSync): void {
     db.exec(`
     CREATE TABLE IF NOT EXISTS sign_in_return_tries (selection TEXT PRIMARY KEY, job TEXT NOT NULL, at TEXT NOT NULL);
@@ -124,4 +125,5 @@ export function initializeStoreSchema(db: DatabaseSync): void {
     CREATE TABLE IF NOT EXISTS github_write_routes (project_id TEXT NOT NULL, operation TEXT NOT NULL, activation_effect_id TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('active','revoked')), PRIMARY KEY(project_id,operation));
     CREATE INDEX IF NOT EXISTS effects_app_writer ON effects(json_extract(body,'$.writer.operation')) WHERE json_extract(body,'$.writer.principal')='app';
   `);
+    initializeWorkLedgerContinuity(db);
 }

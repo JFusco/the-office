@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { DailyCheckpoint, OfficeEvent } from '../../../src/shared';
 import { canonicalDigest } from '../../github/identity/route-entry';
 import { admissionJournalHandoff, admissionJournalMarker, admissionsSince } from '../../store/admission-journal';
+import { verifyWorkLedgerContinuity } from '../../store/work-ledger-continuity';
 import type { Store } from '../../store/store';
 import { historyInventory, retainedSources } from './history-inventory';
 import { verifyEventContinuity } from './event-continuity';
@@ -13,6 +14,7 @@ const anchor = z.strictObject({ id: z.number().int().positive(), sha256 });
 const reference = z.strictObject({ id: identity, sha256 });
 const journalGeneration = z.string().regex(/^[a-f0-9]{32}$/);
 const journalBoundary = z.strictObject({ generation: journalGeneration, throughSequence: z.number().int().nonnegative() });
+const ledgerBoundary = z.strictObject({ generation: journalGeneration, throughRows: z.number().int().nonnegative() });
 const episode = {
     database: z.string().min(1), project: identity, repository: identity, checkpointSha256: sha256, release,
     requestedAt: instant, startedAt: instant, endedAt: instant,
@@ -35,7 +37,8 @@ const sourceWitness = z.strictObject({
     rows: z.number().int().nonnegative(), rowsSha256: sha256,
     admissionsJournal: journalBoundary.optional(),
     eventJournal: journalBoundary.optional(),
-    timingJournal: z.strictObject({ generation: journalGeneration, throughRows: z.number().int().nonnegative() }).optional(),
+    timingJournal: ledgerBoundary.optional(),
+    workLedger: ledgerBoundary.optional(),
     continuity: z.discriminatedUnion('kind', [
         z.strictObject({ kind: z.literal('native') }),
         z.strictObject({ kind: z.literal('import'), receipt: reference }),
@@ -96,6 +99,8 @@ export function verifyDispositionHistory(store: Store, evidence: z.infer<typeof 
             if (witness.continuity.kind !== 'native') throw Error('No verified timing journal restoration is recorded');
             verifyTimingContinuity(store, witness.timingJournal, after.at);
         }
+        if (source === 'effects' || source === 'claims')
+            verifyWorkLedgerContinuity(store.db, source, witness.workLedger, after.at);
         const journal = witness.admissionsJournal;
         let generation = journal?.generation;
         if (witness.continuity.kind === 'import') {

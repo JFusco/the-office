@@ -15,6 +15,7 @@ import { Engine } from '../../../../server/scheduling/engine';
 import { scheduledWork, type OfficeEntry } from '../../../../server/scheduling/scheduled-work';
 import { Scheduler } from '../../../../server/scheduling/scheduler';
 import { admissionJournalMarker } from '../../../../server/store/admission-journal';
+import { workLedgerMarker } from '../../../../server/store/work-ledger-continuity';
 import { Store } from '../../../../server/store/store';
 import type { DailyCheckpoint, ExecutionLane, OfficeProject } from '../../../../src/shared';
 
@@ -73,6 +74,7 @@ export function dispositionFixture(id = 'fixture') {
     const marker = admissionJournalMarker(store.db)!;
     const events = eventJournalMarker(store)!;
     const timings = timingJournalMarker(store)!;
+    const ledgers = { effects: workLedgerMarker(store.db, 'effects')!, claims: workLedgerMarker(store.db, 'claims')! };
     const coverage = Object.fromEntries(retainedSources.map(source => [source, archive(`${source}-witness`, {
         ...provenanceScope, ...boundaries, kind: 'checkpoint-source-export', source, origin: `archive-${source}`,
         openedAt: before.at, from: episode.requestedAt, through: after.at, rows: captured[source].rows,
@@ -80,6 +82,9 @@ export function dispositionFixture(id = 'fixture') {
         ...(source === 'admissions' && { admissionsJournal: { generation: marker.generation, throughSequence: marker.sequence } }),
         ...(source === 'events' && { eventJournal: { generation: events.generation, throughSequence: after.id } }),
         ...(source === 'timings' && { timingJournal: { generation: timings.generation, throughRows: timings.appendCount } }),
+        ...((source === 'effects' || source === 'claims') && {
+            workLedger: { generation: ledgers[source].generation, throughRows: ledgers[source].appendCount },
+        }),
     })]));
     const evidence = { ...binding, ...provenanceScope, ...boundaries, provenance, coverage };
     const authorize = () => store.db.prepare('INSERT OR REPLACE INTO checkpoint_disposition_cases VALUES(?,?,?,?)')
