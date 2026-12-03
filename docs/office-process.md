@@ -1671,6 +1671,10 @@ admission evidence. A card already in a human lane stays there. Model and metada
 parks keep their own decision comments and card-based resume. Watching checks, pauses
 and pending automatic read or writer retries produce no general stopped-card move.
 
+An ongoing bot redo stop keeps its recorded time through repeated observations and temporary
+PR read failures. A fresh bot stop gets its own card episode even when two stops share a clock
+reading. Historical stops with matching evidence keep their saved card key.
+
 The job's normal recovery decides when work continues. The next stage waits for the
 saved card operation. If the Office still sees its card in Block, it returns it to
 the saved option. An observed human move out releases that return for the episode,

@@ -50,6 +50,8 @@ export interface StopReason {
     implementRefusalStep?: number;
     kind: StopKind;
     at: string;
+    /** The exact heads and cause of a bot stop. A bound historical stop keeps its card key without an episode ID. */
+    botRedo?: { job: string; head: string; redoHead: string; cause: string; episode?: string };
     /** Present only when the original update-base claim witnessed a pre-dispatch provider read fail. */
     basePreflight?: import('../shared').BasePreflightRead;
     /** The typed evidence of a `release-marker` stop; older stops omit it. */

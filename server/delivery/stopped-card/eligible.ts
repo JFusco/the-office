@@ -17,4 +17,9 @@ export function stoppedCardEligible(store: Store, job: TicketJob): boolean {
 }
 
 /** A historical stop may have no classified timestamp. Its recorded stage and update identify that stop. */
-export const stoppedAt = (job: TicketJob) => JSON.stringify([job.stage, job.head, job.stop?.at || job.updatedAt || job.requestedAt]);
+export function stoppedAt(job: TicketJob): string {
+    const identity = [job.stage, job.head, job.stop?.at || job.updatedAt || job.requestedAt];
+    const episode = job.stop?.botRedo?.episode;
+    if (job.stage === 'merge' && episode) identity.push(episode);
+    return JSON.stringify(identity);
+}
