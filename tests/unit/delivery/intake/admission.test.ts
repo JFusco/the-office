@@ -19,6 +19,14 @@ test('a Ready card with no owner, hold or PR queues exactly one implementation w
     expect(c.state.jobs!.filter(j => j.key === 'GH-5')).toHaveLength(1);
     expect(c.state.jobs![0]).toMatchObject({ stage: 'implement', status: 'queued', automaticStatus: 'Ready' });
     expect(c.state.listener.reviews.filter(r => r.key === 'GH-5')).toHaveLength(1);
+    expect(f.store.state.knowledge!.pending.filter(item => item.source?.kind === 'orchestration')).toEqual([]);
+});
+test('a prior Ready listener row alone does not generate a learning opportunity on pickup', () => {
+    const f = fakeGitHub(), c = context(f);
+    c.state.listener.reviews.push({ id: 'old', key: 'GH-5', summary: '', url: '', queuedAt: '', startedAt: '', endedAt: '', status: 'ready', detail: 'Prior pickup', owner: '' });
+    admitReadyCards(c, f.delivery, assigned(), new Date());
+    expect(c.state.listener.reviews.filter(row => row.key === 'GH-5').map(row => row.status)).toEqual(['ready', 'ready']);
+    expect(f.store.state.knowledge!.pending.filter(item => item.source?.kind === 'orchestration')).toEqual([]);
 });
 test('an old narrative-only hold is superseded once the card is Ready', () => {
     const f = fakeGitHub(), c = context(f);

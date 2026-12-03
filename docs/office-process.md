@@ -2054,6 +2054,8 @@ fixed cause.
 
 ## Operations, communication, leadership and learning
 
+The intake listener records each automatic decision. A successful pickup queues its job. Harper receives evidence of holds and ownership decisions, including a later transition from a prior decision to Ready.
+
 ```mermaid
 flowchart TD
     SCH["Shared scheduler and configured cadence"] --> OBS["Provider observations and project maintenance"]
