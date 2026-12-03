@@ -3839,7 +3839,10 @@ archive. For imported history, preserve both the original export and a
 separately referenced import receipt tied to the exact stored import event.
 Unexplained retention, reinitialization and import gaps keep the case held.
 The Office checks the subsequent event history and reconciles retained
-admissions with their request, delivery, claim or Effect records. The admissions
+admissions with their request, delivery, claim or Effect records. The event
+export binds its journal generation and closing event ID. An independent
+high-water marker tracks committed event appends. A lost tail, changed event,
+or unverified event-table replacement keeps the case held. The admissions
 export binds the owning journal generation and its sequence at the interval
 boundary. A marker outside the admissions table tracks each committed sequence
 and retains evidence of a reset. Retire the old marker while its admissions

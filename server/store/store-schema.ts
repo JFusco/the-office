@@ -19,6 +19,34 @@ export function initializeStoreSchema(db: DatabaseSync): void {
     CREATE TABLE IF NOT EXISTS state (id INTEGER PRIMARY KEY CHECK(id=1), body TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS state_parts (key TEXT PRIMARY KEY, position INTEGER NOT NULL, body TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS event_journal_marker (
+        id INTEGER PRIMARY KEY CHECK(id=1), generation TEXT NOT NULL, last_id INTEGER NOT NULL,
+        discontinuous INTEGER NOT NULL CHECK(discontinuous IN (0,1))
+    );
+    UPDATE event_journal_marker SET discontinuous=1
+        WHERE (SELECT COUNT(*) FROM sqlite_schema WHERE type='trigger' AND tbl_name='events'
+            AND name IN ('mark_event_append','mark_event_delete','mark_event_edit'))<>3;
+    CREATE TRIGGER IF NOT EXISTS mark_event_append AFTER INSERT ON events
+        BEGIN
+            UPDATE event_journal_marker
+                SET discontinuous=discontinuous OR NEW.id<>last_id+1, last_id=MAX(last_id,NEW.id)
+                WHERE id=1;
+        END;
+    CREATE TRIGGER IF NOT EXISTS mark_event_delete AFTER DELETE ON events
+        BEGIN
+            UPDATE event_journal_marker SET discontinuous=1 WHERE id=1;
+        END;
+    -- Store.emit finalizes the newly allocated ID without changing the other body fields.
+    CREATE TRIGGER IF NOT EXISTS mark_event_edit AFTER UPDATE ON events
+        WHEN COALESCE(CASE WHEN json_valid(OLD.body)
+            THEN OLD.id=NEW.id AND json_extract(OLD.body,'$.id')=0 AND NEW.body=json_set(OLD.body,'$.id',NEW.id)
+            ELSE 0 END,0)=0
+        BEGIN
+            UPDATE event_journal_marker SET discontinuous=1 WHERE id=1;
+        END;
+    INSERT INTO event_journal_marker(id,generation,last_id,discontinuous)
+        SELECT 1,lower(hex(randomblob(16))),COALESCE((SELECT seq FROM sqlite_sequence WHERE name='events'),0),0
+        WHERE NOT EXISTS (SELECT 1 FROM event_journal_marker WHERE id=1);
     CREATE TABLE IF NOT EXISTS attempts (id TEXT PRIMARY KEY, ticket TEXT NOT NULL, stage TEXT NOT NULL, status TEXT NOT NULL, session TEXT, body TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS lock (name TEXT PRIMARY KEY, owner TEXT NOT NULL, expires INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS effects (id TEXT PRIMARY KEY, work_key TEXT NOT NULL, status TEXT NOT NULL, body TEXT NOT NULL);
