@@ -28,7 +28,7 @@ function setup(stored = STORED, saved = SAVED) {
     store.state.slackDeliveries = [delivery];
     let reads = 0, sends = 0;
     engine.agents.sendSlack = async () => { sends++; throw new Error('Nothing may be sent'); };
-    engine.agents.verifySlack = async () => { reads++; return { found: true, channelId: 'DTEST123', messageTs: TS, permalink: LINK, targetId: 'UJOE123', workspaceId: 'TTEST123', text: stored, detail: '' }; };
+    engine.agents.verifySlack = async () => { reads++; return { preview: '', found: true, channelId: 'DTEST123', messageTs: TS, permalink: LINK, targetId: 'UJOE123', workspaceId: 'TTEST123', text: stored, detail: '' }; };
     const open = () => projectOutbox(store.state).filter(item => item.status === 'open').map(item => item.id);
     return { store, engine, chat, delivery, counts: () => ({ reads, sends }), open };
 }
