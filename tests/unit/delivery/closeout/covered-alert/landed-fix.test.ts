@@ -10,7 +10,7 @@ import { HistorySource } from '../../../../../server/delivery/closeout/covered-a
 import { pinHistory } from '../../../../../server/delivery/closeout/covered-alert/history-pin';
 import { historyLimits } from '../../../../../server/delivery/closeout/covered-alert/history-budget';
 
-async function proof(f: ReturnType<typeof providerFixture>, cited = HEAD) {
+async function proof(f: Pick<ReturnType<typeof providerFixture>, 'delivery' | 'store' | 'record' | 'owner'>, cited = HEAD) {
     const history = new HistorySource(f.delivery.execute);
     try {
         const pin = await pinHistory(f.store, history.budget.execute, f.record);

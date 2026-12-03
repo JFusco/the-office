@@ -12,10 +12,12 @@ import { pinHistory } from '../../../../../server/delivery/closeout/covered-aler
 import { trackDependabotAlerts } from '../../../../../server/delivery/intake/dependabot/track-alerts';
 import { realHistoryFixture } from './git-history-fixture';
 
-async function discover(f: ReturnType<typeof prewriterFixture>) {
+async function discover(f: Pick<ReturnType<typeof prewriterFixture>, 'delivery' | 'store' | 'job' | 'record'>) {
+    const hint = fixedPrewriter(f.delivery, f.job, f.record);
+    if (!hint) throw new Error('Expected an eligible fixed handoff.');
     const source = new HistorySource(f.delivery.execute);
     try {
-        return await prewriterOwner(f.delivery, f.record, f.hint, source, () =>
+        return await prewriterOwner(f.delivery, f.record, hint, source, () =>
             pinHistory(f.store, source.budget.execute, f.record));
     } finally { await source.budget.dispose(); }
 }
@@ -215,12 +217,11 @@ test.each(['merge-present', 'merge-missing'] as const)('ordinary queued poll ret
 
 test('an owner beyond the 200 manifest-changing leads is still considered', async () => {
     const f = realHistoryFixture({ queued: true, shape: 'rebase', history: 205, lockChanges: 205 });
-    if (!('hint' in f) || !f.hint) throw new Error('Expected the exact queued fixture.');
     const leads = f.git(['log', '--first-parent', '--full-history', '--diff-merges=first-parent',
         '--no-patch', '-n', '201', '--format=%H', f.graph.target, '--', 'pnpm-lock.yaml']).split('\n');
     expect(leads).toHaveLength(201);
     expect(leads).not.toContain(f.graph.landing);
-    const result = await discover({ ...f, hint: f.hint });
+    const result = await discover(f);
     expect(result.owner).toBe(f.owner);
     expect(f.writes).toEqual([]);
 }, 60_000);

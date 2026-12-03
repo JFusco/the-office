@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { writeFileSync } from 'node:fs';
+import { readdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { cleanupFakes } from '../../support/fake-github';
 import { checkoutHistoryRunner, localHistoryComplete, offlineGit } from '../../../../../server/delivery/closeout/covered-alert/local-history';
@@ -16,13 +16,26 @@ test('a foreign origin with the exact commit objects is refused before acquisiti
     expect(f.writes).toHaveLength(0);
 });
 
-test.each(['shallow', 'promisor config', 'promisor pack'] as const)('recognized %s selects scratch even with all required commits locally', async mode => {
+test.each(['shallow', 'promisor config', 'promisor pack', 'partial clone filter'] as const)('recognized %s selects scratch even with all required commits locally', async mode => {
     const f = realHistoryFixture();
     if (mode === 'shallow') writeFileSync(resolve(f.repo, '.git/shallow'), f.graph.landing + '\n');
     if (mode === 'promisor config') f.git(['config', 'remote.origin.promisor', 'true']);
     if (mode === 'promisor pack') writeFileSync(resolve(f.repo, '.git/objects/pack', 'pack-fixture.promisor'), '');
+    if (mode === 'partial clone filter') {
+        f.git(['config', 'remote.origin.partialclonefilter', 'blob:none']);
+        expect(readdirSync(resolve(f.repo, '.git/objects/pack')).some(name => name.endsWith('.promisor'))).toBe(false);
+    }
+    for (const oid of [f.graph.target, f.graph.landing, f.graph.head])
+        expect(f.git(['-c', 'protocol.allow=never', 'cat-file', '-t', oid])).toBe('commit');
     const before = f.snapshot();
+    let localProbes = 0;
+    f.delivery.execute = (program, args, options) => {
+        if (program === 'git' && options?.cwd === f.repo && args[0] === 'cat-file' && args[1]?.startsWith('--batch-check='))
+            localProbes++;
+        return f.execute(program, args, options);
+    };
     await f.poll();
+    expect(localProbes).toBe(0);
     expect(f.downloads).toHaveLength(1);
     expect(f.snapshot()).toEqual(before);
     expect(f.writes).toEqual(['note', 'close']);

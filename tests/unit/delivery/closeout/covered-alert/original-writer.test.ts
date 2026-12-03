@@ -72,13 +72,20 @@ test('the sealed local check identifies a different PR head that lands via rebas
     owner.head = pr.head.sha = observed;
     Object.assign(pr, { commits: 1 });
     const parent = 'd'.repeat(40);
-    f.state.prCommits[owner.pr] = [{ sha: observed, parents: [{ sha: parent }] }];
+    f.history.commits = [{ sha: observed, parents: [{ sha: parent }] }];
     const diffs: string[][] = [];
     delivery.execute = async (program, args, options) => {
-        if (program === 'git' && args[0] === 'show') return parent;
+        if (program === 'git' && args[0] === 'show' && args.at(-1) === owner.mergeCommit) return parent + '\n';
+        if (program === 'git' && args[0] === 'log' && args.includes('--format=%H %P')) {
+            expect(args).toEqual(['log', '--first-parent', '--no-patch', '--no-show-signature', '--max-count=1', '--format=%H %P', observed]);
+            return observed + ' ' + parent + '\n';
+        }
         if (program === 'git' && args[0] === 'diff') {
-            diffs.push(args.slice(-2));
-            return 'Synthetic fixing patch';
+            expect(args.at(-1)).toBe('--');
+            diffs.push(args.slice(-3, -1));
+            if (!options?.stdoutPath) throw new Error('Expected file-backed diff output.');
+            writeFileSync(options.stdoutPath, 'Synthetic fixing patch');
+            return '';
         }
         return f.execute(program, args, options);
     };
@@ -88,6 +95,7 @@ test('the sealed local check identifies a different PR head that lands via rebas
     expect(diffs).toContainEqual([parent, observed]);
     expect(diffs).toContainEqual([parent, owner.mergeCommit]);
     expect(f.job.status).toBe('cancelled');
+    expect(f.record.covered?.retired).toMatchObject({ comment: 301, closeEvent: 302 });
     expect(f.writes).toEqual(['note', 'close']);
 });
 

@@ -38,6 +38,7 @@ export function checkoutHistoryRunner(execute: Execute): Execute {
 }
 
 const originRepository = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?$/;
+const partialClone = /^(?:extensions\.partialclone|remote\.[^\n]+\.partialclonefilter)(?:\n|$)/;
 
 export async function localHistoryComplete(git: HistoryGit, repo: string, repository: string) {
     const identity = (url: string) => originRepository.exec(url)?.[1].toLowerCase() === repository.toLowerCase();
@@ -50,7 +51,7 @@ export async function localHistoryComplete(git: HistoryGit, repo: string, reposi
         throw new HistoryRefusal('The configured checkout root or origin is ambiguous.');
     const shallow = (await git(['rev-parse', '--is-shallow-repository'])).trim();
     if (shallow !== 'true' && shallow !== 'false') throw new HistoryRefusal('The checkout depth could not be established.');
-    if (shallow === 'true' || config.some(entry => /^extensions\.partialclone(?:\n|$)/.test(entry))) return false;
+    if (shallow === 'true' || config.some(entry => partialClone.test(entry))) return false;
     const promisors = config.filter(entry => /^remote\.[^\n]+\.promisor(?:\n|$)/.test(entry));
     for (const entry of promisors) {
         const [, value] = entry.split('\n');
