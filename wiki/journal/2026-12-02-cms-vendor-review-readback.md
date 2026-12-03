@@ -1,7 +1,8 @@
 ---
 topics: [session-evidence]
 plans: [2026-12-02-verify-retained-effects-after-the-cms-vendor-review-schema-rejection-187c432710.md]
-issue: 'https://github.com/JFusco/the-office/issues/1049'
+issue: 'https://github.com/jfusco/the-office/issues/1049'
+issues: ['https://github.com/jfusco/the-office/issues/1049']
 ---
 
 # CMS vendor review read-back
