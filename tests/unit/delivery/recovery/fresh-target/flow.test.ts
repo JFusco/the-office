@@ -16,7 +16,7 @@ import { runStoppedCardRequest } from '../../../../../server/delivery/stopped-ca
 import { readFileSync } from 'node:fs';
 import { pushBinding } from '../../../../../server/delivery/recovery/fresh-target/push';
 import { runFreshTargetStage } from '../../../../../server/delivery/recovery/fresh-target/run';
-import { freshReviewMoveId } from '../../../../../server/delivery/publication/draft-stage';
+import * as draftStage from '../../../../../server/delivery/publication/draft-stage';
 import type { TicketJob } from '../../../../../src/shared';
 import { stoppedWriterRun } from '../../../../../server/delivery/attempts/restart-writer';
 
@@ -31,6 +31,7 @@ vi.mock(import('../../../../../server/workers/worker-completion'),async load=>{
 });
 afterEach(()=>{delete LOCAL_BINDINGS.delivery;vi.restoreAllMocks();vi.unstubAllEnvs();cleanupFakes();});
 
+const { freshReviewMoveId } = draftStage;
 type Fixture=Awaited<ReturnType<typeof freshFixture>>;
 function stoppedSelectors(f:Fixture) {
     const job=f.job,grant=job.freshTarget!;
@@ -68,9 +69,9 @@ async function cardRequest(f:Fixture) {
     finally {f.store.finishClaim(claim.id,'completed');f.store.save();}
 }
 
-async function deliveryPoll(f: Fixture, afterClaim?: () => void) {
+async function deliveryPoll(f: Fixture, afterClaim?: () => void, execute = f.execute) {
     const { store, engine } = f;
-    const coordinator = new Coordinator(store, engine, f.execute);
+    const coordinator = new Coordinator(store, engine, execute);
     coordinator.sessionBridge = f.delivery.sessionBridge as Coordinator['sessionBridge'];
     const items = scheduledWork({ store, engine, coordinator, conversations: {} as never }, coordinator.dependencyStores());
     if (afterClaim) {
@@ -692,6 +693,139 @@ test.each([
         } finally {
             if (prior === undefined) delete HOLDS[key];
             else HOLDS[key] = prior;
+        }
+    },
+);
+
+test.each(['prepared', 'rejected'] as const)('holds an unsent %s original final move across two restarts', async status => {
+    const f = await freshFixture();
+    await reviewed(f);
+    await f.run();
+    await cardRequest(f);
+    const id = freshReviewMoveId(f.job), originalSteps = structuredClone(f.job.steps);
+    const checkpoint = resolve(f.f.root, 'unsent-final.sqlite');
+    let captured = false;
+    const capture = () => {
+        const original = f.store.getEffect(id);
+        if (!captured && original?.status === status && !original.dispatchedAt) {
+            f.store.db.prepare('VACUUM INTO ?').run(checkpoint);
+            captured = true;
+        }
+    };
+    f.store.commitListeners.add(capture);
+    f.live.before = (program, args, options) => {
+        if (f.store.getEffect(id)?.status === 'prepared' && isStatusRevisionRead(program, args, options))
+            f.f.live.owner = 'competing';
+    };
+    try { await deliveryPoll(f); }
+    finally { f.store.commitListeners.delete(capture); }
+    expect(captured).toBe(true);
+    expect(f.live.moves).toBe(1);
+    f.live.before = () => {};
+    f.f.live.owner = 'clear';
+    f.reopen(checkpoint);
+    const original = f.store.getEffect(id)!;
+    expect(original).toMatchObject({ id, status, dispatchedAt: '', receipt: null });
+    expect(f.job.freshTarget?.phase).toBe('finish-draft');
+    let firstClaim = false;
+    await deliveryPoll(f, () => { firstClaim = true; });
+    expect(firstClaim).toBe(true);
+    const reason = status === 'prepared' ? /prepared but never dispatched before interruption/ : /refused before dispatch/;
+    expect(f.job.freshTarget?.phase).toBe('held');
+    expect(f.job.freshTarget?.failure?.reason).toMatch(reason);
+    const held = resolve(f.f.root, 'unsent-final-held.sqlite');
+    f.store.db.prepare('VACUUM INTO ?').run(held);
+    f.reopen(held);
+    let secondClaim = false;
+    await deliveryPoll(f, () => { secondClaim = true; });
+    expect(secondClaim).toBe(false);
+    expect(f.job.freshTarget?.phase).toBe('held');
+    expect(f.job.freshTarget?.failure?.reason).toMatch(reason);
+    expect(f.store.getEffect(id)).toEqual(original);
+    expect(finalIntents(f, id)).toEqual([{ id }]);
+    expect(f.job.steps).toEqual(originalSteps);
+    expect(f.live).toMatchObject({ model: 2, push: 1, moves: 1, card: 'progress' });
+    expect(conflictRefreshesUsed(f.job)).toBe(1);
+});
+
+test.each(['changed revision', 'incomplete page', 'concurrent verified match'] as const)(
+    'post-hold conflict checkpoint preserves the original outcome (%s)', async observed => {
+        const f = await freshFixture();
+        await reviewed(f);
+        await f.run();
+        await cardRequest(f);
+        const id = freshReviewMoveId(f.job), key = f.job.key, priorHold = HOLDS[key];
+        const originalSteps = structuredClone(f.job.steps), checkpoint = resolve(f.f.root, 'after-final-comparison.sqlite');
+        try {
+            f.live.before = (program, args, options) => {
+                if (f.live.moves === 2 && isStatusRevisionRead(program, args, options)) HOLDS[key] = 'Wait for owner';
+            };
+            await deliveryPoll(f);
+            const pending = f.store.getEffect(id)!;
+            expect(pending).toMatchObject({ id, status: 'uncertain', receipt: { mutation: id } });
+            expect(pending.dispatchedAt).toBeTruthy();
+            expect(pending.firstVerification).toBeUndefined();
+            expect(f.job.freshTarget?.phase).toBe('finish-draft');
+            delete HOLDS[key];
+            f.live.before = () => {};
+            const concurrent = observed === 'concurrent verified match';
+            const known = { field: { id: 'status' }, id: 'field-value', optionId: 'review', updatedAt: f.live.revision };
+            f.live.statusValueNodes = observed === 'incomplete page' ? [null, known] : [{...known, updatedAt: '2099-01-01T00:00:00Z'}];
+            const reconcile = draftStage.reconcileFreshReviewMove;
+            let captured = false, compared = 0;
+            const wrapper = vi.spyOn(draftStage, 'reconcileFreshReviewMove').mockImplementationOnce(async (delivery, job) => {
+                try { await reconcile(delivery, job); }
+                finally {
+                    // The real reader has returned or thrown, but its stage has not received the result.
+                    f.store.db.prepare('VACUUM INTO ?').run(checkpoint);
+                    captured = true;
+                }
+            });
+            const execute: typeof f.execute = async (program, args, options) => {
+                const response = await f.execute(program, args, options);
+                if (f.store.getEffect(id)?.status === 'uncertain' && isStatusRevisionRead(program, args, options)) {
+                    compared++;
+                    if (concurrent) {
+                        // An independent matching GET wins after this reader received its now-stale native bytes.
+                        f.live.statusValueNodes = undefined;
+                        await reconcile(f.delivery, f.job);
+                        expect(f.store.getEffect(id)).toMatchObject({ id, status: 'verified', receipt: pending.receipt });
+                    }
+                }
+                return response;
+            };
+            try { await deliveryPoll(f, undefined, execute); }
+            finally { wrapper.mockRestore(); }
+            expect(captured).toBe(true);
+            expect(compared).toBe(1);
+            f.reopen(checkpoint);
+            expect(f.job.freshTarget?.phase).toBe('finish-draft');
+            expect(f.job.steps).toEqual(originalSteps);
+            expect(f.store.getEffect(id)).toMatchObject({
+                status: concurrent ? 'verified' : 'uncertain', receipt: pending.receipt, dispatchedAt: pending.dispatchedAt,
+            });
+            f.live.statusValueNodes = undefined;
+            let claimed = false;
+            await deliveryPoll(f, () => { claimed = true; });
+            expect(claimed).toBe(true);
+            const conflict = observed === 'changed revision';
+            expect(f.job.freshTarget?.phase, f.job.freshTarget?.failure?.reason).toBe(conflict ? 'held' : 'complete');
+            if (conflict) {
+                await deliveryPoll(f);
+                expect(f.job.freshTarget?.phase).toBe('held');
+                expect(f.job.steps).toEqual(originalSteps);
+            } else {
+                expect(f.job.steps.slice(originalSteps.length).map(step => step.stage)).toEqual(['draft']);
+            }
+            expect(f.store.getEffect(id)).toMatchObject({
+                status: conflict ? 'uncertain' : 'verified', receipt: pending.receipt, dispatchedAt: pending.dispatchedAt,
+            });
+            expect(finalIntents(f, id)).toEqual([{ id }]);
+            expect(f.live).toMatchObject({ model: 2, push: 1, moves: 2 });
+            expect(conflictRefreshesUsed(f.job)).toBe(1);
+        } finally {
+            if (priorHold === undefined) delete HOLDS[key];
+            else HOLDS[key] = priorHold;
         }
     },
 );

@@ -35,6 +35,10 @@ function assertFreshReviewReadAllowed(store: Store, job: TicketJob, id: string) 
 export async function reconcileFreshReviewMove(delivery: GitHubDelivery, job: TicketJob) {
     const { store, execute } = delivery, episode = job.freshTarget!;
     const id = freshReviewMoveId(job), effect = store.getEffect<Partial<StatusTarget>>(id), route = episode.card.route!;
+    if (effect && !effect.dispatchedAt) {
+        if (effect.status === 'prepared') throw new Error('The original final In review move was prepared but never dispatched before interruption');
+        if (effect.status === 'rejected') throw new Error('The original final In review move was refused before dispatch: ' + effect.error);
+    }
     if (!effect?.dispatchedAt || !['dispatching', 'uncertain'].includes(effect.status)) return;
     const option = effect.payload?.option;
     if (job.head !== episode.integrated || episode.input.job !== job.id || episode.input.pr !== job.pr ||
@@ -94,6 +98,7 @@ export async function harnessDraft(delivery: GitHubDelivery, job: TicketJob, roo
     };
     const beforeCardWrite = fresh ? async(item:string,ownId:string)=>{
         if (item!==fresh.card.route!.item) throw new Error('The original issue card changed');
+        if (ownId !== finalId) throw new Error('Only the original final In review Effect may be admitted');
         await verifyFresh(ownId);
         await assertDraftLane(store,job,execute,true,ownId);
         checkFreshTarget(delivery, job, ownId);
