@@ -12,7 +12,7 @@ function setup(){
  configureNotices(store,{enabled:true,recipients:'both',workspace:'Fixture',mappings:'assignee = Person Fixture'});queueMergeNotice(store,request);
  engine.agents.run=async()=>({found:true,targetId:'U123',targetName:'Person Fixture',workspaceId:'T123',evidence:['Synthetic profile'],blocker:''} as any);
  let sends=0,reads=0;engine.agents.sendSlack=async()=>{sends++;throw new CommandFailure('Worker exited with surviving subprocesses; effects require reconciliation','uncertain-effect',true);};
- return {store,engine,notices:new MergeNotifications(store,engine),counts:()=>({sends,reads}),read:(found:boolean)=>{engine.agents.verifySlack=async()=>{reads++;const ts=(Date.now()/1000).toFixed(6);return {found,channelId:'D123',messageTs:ts,permalink:`https://fixture.slack.com/archives/D123/p${ts.replace('.','')}`,targetId:'U123',workspaceId:'T123',text:found?store.state.coordination!.notices!.entries[0].text:'',detail:'Synthetic only'};};}};
+ return {store,engine,notices:new MergeNotifications(store,engine),counts:()=>({sends,reads}),read:(found:boolean)=>{engine.agents.verifySlack=async()=>{reads++;const ts=(Date.now()/1000).toFixed(6);return {found,preview:'',channelId:'D123',messageTs:ts,permalink:`https://fixture.slack.com/archives/D123/p${ts.replace('.','')}`,targetId:'U123',workspaceId:'T123',text:found?store.state.coordination!.notices!.entries[0].text:'',detail:'Synthetic only'};};}};
 }
 const open=(store:Store)=>{syncOutbox(store.state);return openActions(store.state).map(i=>i.id.split(':')[0]);};
 test('an uncertain send that reads back confirmed is settled without a resend or outbox item',async()=>{
@@ -34,6 +34,6 @@ test('a paused or cancelled send starts no read-back worker; a failed read-back 
 test('a read-back that fails after a successful send is not read back a second time',async()=>{
  const {store,engine,notices}=setup();let reads=0;const ts=(Date.now()/1000).toFixed(6);
  engine.agents.sendSlack=async()=>({channelId:'D123',messageTs:ts,permalink:`https://fixture.slack.com/archives/D123/p${ts.replace('.','')}`,detail:'Synthetic only'});
- engine.agents.verifySlack=async()=>{reads++;return {found:false,channelId:'',messageTs:'',permalink:'',targetId:'',workspaceId:'',text:'',detail:'Synthetic only'};};
+ engine.agents.verifySlack=async()=>{reads++;return {preview:'', found:false,channelId:'',messageTs:'',permalink:'',targetId:'',workspaceId:'',text:'',detail:'Synthetic only'};};
  await notices.pump();await notices.pump();expect(reads).toBe(1);expect(store.state.slackDeliveries![0].status).toBe('uncertain');
 });

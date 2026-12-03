@@ -1,5 +1,7 @@
 # GitHub delivery and recovery
 
+A Slack history entry can distinguish the delivered message from its GitHub preview. The same comparison governs the first verification and recovery. [Slack preview read-back](../journal/2026-12-03-slack-preview-readback.md)
+
 Brain intake checks a stopped nightly’s reservation against the verified producer of a filed lesson or adopted pull request. [Independent Brain issue handoffs](../journal/2026-12-03-independent-brain-issue-handoffs.md)
 
 Accessibility PM source review has a closed native read-boundary route. The selected fixture verifies the original comparison and local work-state inventory before dispatch, with approval escalation disabled. Production qualification and retained fragments are separate decisions. [Accessibility source-review boundary](../journal/2026-12-03-accessibility-source-review-boundary.md)
