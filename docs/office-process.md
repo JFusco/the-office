@@ -173,6 +173,33 @@ its last status change. Later bot edits can restore the link again on the same
 or a new qualified head. Each edit has its own body-revision Effect, original
 tracking-issue check and native link read-back before discovery.
 
+Before its first delivery starts, an adopted Dependabot tracker in `In progress`
+can use ordinary linked-PR pickup if GitHub Projects moved it there from
+`In review`. Pickup binds the original verified tracker-card and PR-link writes,
+the sole native closing issue, the qualified full Dependabot head, and the exact
+active card and assignment. One bounded issue timeline read starts at the original
+card dispatch. It must contain the matching Office writer's `In review` event
+followed by the exact Projects automation account's `In progress` event. A
+competing move, a partial timeline, a changed card or a competing owner holds
+that tracker and leaves the rest of discovery running. Pickup sends no assignment,
+PR or board write. Once admitted, that tracker keeps the PR when a later native
+closing reference names another issue.
+
+The tracker write must verify within ten seconds of dispatch. The preceding
+provider event can occur from the floored dispatch second through five seconds
+after verification. The automation event must follow it in the connection and
+occur no later than ten seconds after verification. Both limits are inclusive.
+Two events in the same second need distinct IDs and the matching order. The card's
+Status revision must agree across reads and fall in the dispatch-to-verification
+window plus ten seconds. The field time and event time can differ. The CMS
+tracker's current field changed at `15:22:35Z`. GitHub recorded the automation
+event at `15:22:36Z` and returned `wasAutomated: false`. The exact bot ID
+identifies that move. The saved Office operator's login and actor type identify
+the preceding writer, or its saved bot ID for an App write. A person using the
+operator login inside the same interval can appear as that same actor. The
+provider reads precede the local transaction, which rechecks receipts, ownership
+and current controls before enqueue.
+
 Dependabot qualifies at intake, while its delivery is live and on the guarded
 merge path; its adoption writes check only pause and drain. Pin-courier and
 wiki-sync reread the PR head and requalify before each adoption write. From
