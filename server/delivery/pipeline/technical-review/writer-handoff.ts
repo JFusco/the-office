@@ -20,11 +20,15 @@ export function ordinaryWriter(store: Store, job: TicketJob) {
             harnessDelivers(store, { ...job, savedPrerequisiteHandoff: undefined }));
 }
 
-export function claimOwnsReview(store: Store, job: TicketJob, claim: WorkClaim, stage: 'implement' | 'review') {
+export function claimOwnsReviewStage(store: Store, job: TicketJob, claim: WorkClaim, stage: 'implement' | 'review') {
     return claim.work.projectId === store.project.id && claim.work.kind === 'delivery' && claim.work.id === job.id &&
-        claim.stage === stage && claim.lane === 'delivery' && job.stage === stage && job.status === 'working' &&
+        claim.stage === stage && claim.lane === 'delivery' && job.stage === stage &&
         store.state.coordination?.jobs?.filter(item => item.id === job.id).length === 1 &&
         store.state.coordination.jobs.includes(job) && store.activeClaims().some(saved => isDeepStrictEqual(saved, claim) && saved.status === 'running');
+}
+
+export function claimOwnsReview(store: Store, job: TicketJob, claim: WorkClaim, stage: 'implement' | 'review') {
+    return job.status === 'working' && claimOwnsReviewStage(store, job, claim, stage);
 }
 
 export class WriterHandoffDisplaced extends Error {}

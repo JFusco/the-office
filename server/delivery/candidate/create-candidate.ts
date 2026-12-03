@@ -21,7 +21,7 @@ function repositoryOf(origin: string): string {
     return origin.trim().replace(/^https:\/\/github\.com\//, '').replace(/^git@github\.com:/, '').replace(/^ssh:\/\/git@github\.com\//, '').replace(/\.git$/, '').toLowerCase();
 }
 
-async function readCandidate(execute: Execute, worktree: string) {
+export async function readCandidate(execute: Execute, worktree: string) {
     const read = async (...args: string[]) => (await execute('git', args, { cwd: worktree, timeout: 30000, readOnly: true })).trim();
     return { head: await read('rev-parse', 'HEAD'), branch: await read('branch', '--show-current'), dirty: await read('status', '--porcelain=v1', '--untracked-files=all') };
 }

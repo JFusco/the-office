@@ -11,6 +11,14 @@ export type Lane = 'In progress' | 'In review' | 'Done' | 'Block';
 /** Lanes the harness may move a card out of; anything else (Backlog, Block, Done) is a human decision. */
 const MOVABLE = new Set(['ready', 'in progress', 'in review']);
 
+export function laneName(options: StatusField['options'], status: string | undefined): string {
+    return options.find(option => option.id === status)?.name?.trim().toLowerCase() || '';
+}
+
+export function movableLane(name: string): boolean {
+    return MOVABLE.has(name);
+}
+
 export function resolveLane(field: StatusField, lane: Lane): { id: string; name: string } {
     const matches = field.options.filter(option => lane === 'Block' ? /^block(ed)?$/i.test(option.name.trim()) : option.name.trim().toLowerCase() === lane.toLowerCase());
     if (matches.length !== 1)
@@ -61,12 +69,14 @@ export async function moveLane(store: Store, execute: Execute, job: TicketJob, l
         }
         if (written === 'verified')
             throw new Error(`${card.kind} card left ${option.name} after this operation's verified move; the harness will not move it again`);
-        const currentName = field.options.find(o => o.id === current)?.name?.trim().toLowerCase() || '';
+        const currentName = laneName(field.options, current);
         // Project automation adds new PR cards in its default lane; that is not a human decision.
         const prDefault = card.kind === 'PullRequest' && (!currentName || currentName === 'backlog');
         const manualStart = card.kind === 'Issue' && currentName === 'backlog' && (lane === 'In progress' && initialManualStart(store.project.id, job) ||
             (lane === 'In progress' && !job.existingPR || lane === 'In review' && job.existingPR) && initialBacklog(store.project.id, job));
-        if (written !== 'unread' && !MOVABLE.has(currentName) && !prDefault && !manualStart && !harnessParkedCard(job, card, current || '', currentName))
+        const admittedPickup = lane === 'In progress' && card.kind === 'Issue' && operation?.pickupFrom?.item === card.id &&
+            operation.pickupFrom.option === current;
+        if (written !== 'unread' && !admittedPickup && !movableLane(currentName) && !prDefault && !manualStart && !harnessParkedCard(job, card, current || '', currentName))
             throw new Error(`${card.kind} card is in "${currentName || 'no status'}", a human lane; the harness will not move it to ${option.name}`);
         if (operation) { await moveCardOnce(store, execute, job, card.id, field, option, operation, guard, update); continue; }
         guard();

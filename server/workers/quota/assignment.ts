@@ -1,3 +1,4 @@
+import { currentAssignment } from '../assignment-context';
 import type { Store } from '../../store/store';
 import type { boundWriter } from '../bound-writer';
 import { CommandFailure, type command } from '../process';
@@ -11,6 +12,26 @@ export interface QuotaAssignment {
 }
 type Options = Parameters<typeof boundWriter>[2];
 
+/** Only quota selection before beginWork can attest to this pickup's unstarted worker. */
+class PickupSelectionWait extends QuotaWait {
+    constructor(readonly pickup: { project: string; job: string; step: number; claim: string }, hold: QuotaObservation,
+        reason: string, checkAt = hold.until, unavailable = false) { super(hold, reason, checkAt, unavailable); }
+}
+
+export function pickupSelectionOf(wait: QuotaWait) {
+    return wait instanceof PickupSelectionWait ? wait.pickup : undefined;
+}
+
+export function selectionWait(store: Store, opts: Options, hold: QuotaObservation, reason: string, checkAt = hold.until, unavailable = false) {
+    const claim = currentAssignment()?.claim, job = store.state.coordination?.jobs?.find(item => item.id === opts.requestId);
+    const pickup = job?.refusalPickup;
+    if (opts.stage === 'github-implement' && job?.stage === 'implement' && job.key === opts.ticket && job.status === 'working' && pickup?.dispatched &&
+        claim?.lane === 'delivery' && claim.work.kind === 'delivery' && claim.work.projectId === store.project.id &&
+        claim.work.id === job.id && claim.stage === job.stage && claim.status === 'running' && pickup.claim === claim.id)
+        return new PickupSelectionWait({ project: store.project.id, job: job.id, step: pickup.step, claim: claim.id }, hold, reason, checkAt, unavailable);
+    return new QuotaWait(hold, reason, checkAt, unavailable);
+}
+
 /** The original-job binding has already had first refusal before this ordinary developer lookup. */
 export async function selectQuotaAssignment(quota: QuotaRouting, store: Store, execute: typeof command,
     opts: Options, profile: string): Promise<QuotaAssignment> {
@@ -19,10 +40,10 @@ export async function selectQuotaAssignment(quota: QuotaRouting, store: Store, e
     if (!hold) return {login};
     const prior = store.state.coordination?.jobs?.find(job => job.id === opts.requestId)?.accountQuotaWait;
     if (prior?.unavailable && prior.worker === hold.worker && prior.stage && opts.stage === 'github-' + prior.stage && Date.parse(prior.until) > store.clock.now().getTime())
-        throw new QuotaWait(hold,prior.detail,prior.until,true);
+        throw selectionWait(store, opts, hold, prior.detail, prior.until, true);
     if (opts.readOnly || opts.featureContext || opts.crossProjectRead || opts.slackSend || opts.officeQA || opts.resumeSession || opts.originalWorkId ||
         profile !== 'github-native' || !['github-implement','github-update-base'].includes(opts.stage ?? ''))
-        throw new QuotaWait(hold,'No qualified Codex route for this assignment.');
+        throw selectionWait(store, opts, hold, 'No qualified Codex route for this assignment.');
     return {login,hold};
 }
 

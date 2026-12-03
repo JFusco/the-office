@@ -13,7 +13,7 @@ import { assertTechnicalReviewRecheckSafe } from './technical-review/recheck-saf
 import { currentAssignment as currentReviewAssignment } from '../../workers/assignment-context';
 import { publishTechnicalReviewPark } from '../parking/technical-review-park';
 import { runTechnicalReview } from './technical-review/run-review';
-import { ordinaryWriter, WriterHandoffDisplaced } from './technical-review/writer-handoff';
+import { claimOwnsReview, ordinaryWriter, WriterHandoffDisplaced } from './technical-review/writer-handoff';
 import { creditedTechnicalReview } from './technical-review/review-credit';
 import { accountQuotaWait } from './account-quota-wait';
 import { QuotaWait } from '../../workers/quota/routing';
@@ -49,8 +49,12 @@ import { maintenanceVerifiedDraft, returnDraftToPromotion } from '../publication
 import { stopReason } from './stop-reason';
 import { persistMarkerStop } from '../publication/marker-interruption';
 import { assertCorrectionCheckout, runMarkerCorrection, startWorking } from '../publication/marker-correction-task';
+import { checkoutIdentity } from './technical-review/checkout';
 import { observeWriterCheckout } from '../publication/return-marked-candidate';
 import { endDeliveryQuota, noteDeliveryStop } from '../attempts/stop-evidence';
+import { prepareRefusalPickup } from '../parking/refusal-pickup';
+import { RefusalPickupParkFailure } from '../parking/park';
+import { ConflictingRefusal, repeatRefusal, refusalOrigin } from './blocked-implement-refusal';
 import { assertNoModelFallback } from '../attempts/retry-entry';
 import { redispatchSavedAssessment } from '../recovery/redispatch-assessment';
 import { finishMetadataPark } from '../parking/finish-metadata-park';
@@ -184,6 +188,9 @@ export class GitHubDelivery {
         let preserveDisposition = false;
         let publishedWriter: ReturnType<typeof publishedWriterInvocation>;
         const preflight = basePreflightReads(this.store, job, this.execute);
+        const pickup = job.stage === 'implement' ? job.refusalPickup : undefined;
+        const pickupClaim = pickup && !pickup.dispatched ? currentReviewAssignment()?.claim : undefined;
+        const pickupDisplaced = () => pickupClaim && !claimOwnsReview(this.store, job, pickupClaim, 'implement');
         const writerClaim = job.stage === 'implement' && ordinaryWriter(this.store, job) ? currentReviewAssignment()?.claim : undefined;
         const writerDisplaced = () => writerClaim && (this.jobs.find(current => current.id === job.id) !== job ||
             !this.store.activeClaims().some(claim => claim.id === writerClaim.id));
@@ -218,7 +225,8 @@ export class GitHubDelivery {
                 throw new SourceClosed('Issue is closed or no longer assigned to its admitted owners; delivery stopped');
             }
             if (await publishTechnicalReviewPark(this, job)) return;
-            if (job.stage === 'implement' && job.automaticStatus) {
+            const pickupWriter = await prepareRefusalPickup(this, job, stores);
+            if (job.stage === 'implement' && job.automaticStatus && !pickupWriter) {
                 const board = await this.engine.github.board();
                 if (!board || board.error)
                     throw new Error(board?.error || 'Board unavailable');
@@ -226,7 +234,7 @@ export class GitHubDelivery {
                 if (!implementationLane(this.store, job, status))
                     throw new Error('Automatic pickup rule or live board lane changed before implementation');
             }
-            if (harnessDelivers(this.store, job) && job.stage === 'implement') {
+            if (harnessDelivers(this.store, job) && job.stage === 'implement' && !pickupWriter) {
                 const expectedHead = job.head;
                 const assertCurrent = () => assertDeliveryMayMutate(this.store, this.jobs, job, expectedHead);
                 assertCurrent();
@@ -348,7 +356,13 @@ export class GitHubDelivery {
             if (handsOff(this.store))
                 instructions += `\n${job.stage === 'prepare-pr' || !harnessDelivers(this.store, job) ? '' : BOARD_RULE}\n${DECISION_RULE}`;
             const candidateAtStart = JSON.stringify({ id: job.id, stage: job.stage, head: job.head, branch: job.branch, worktree: job.worktree });
+            const candidateBaseAtStart = job.candidateBase;
+            const originClaim = job.stage === 'implement' ? currentReviewAssignment()?.claim.id : undefined;
             const expectedHead = job.head;
+            let refusalCheckout: string | undefined;
+            if (job.stage === 'implement' && job.worktree) {
+                try { refusalCheckout = checkoutIdentity(job.worktree); } catch { /* Missing identity precludes automatic parking. */ }
+            }
             const writerCheckout = await observeWriterCheckout(this, job);
             const reacceptedQA = await savedQAResult(this, job);
             const harnessResult = reacceptedQA ?? await runHarnessStage(this, job, root, readyChecks);
@@ -370,14 +384,21 @@ export class GitHubDelivery {
             if (!result) {
                 if (recoveredBoard) await recoveredBoard.verify(true);
                 preflight.guard();
-                if (role === 'developer') recordWait = accountQuotaWait(this.store,job);
+                if (role === 'developer') recordWait = accountQuotaWait(this.store, job,
+                    pickupWriter && (wait => pickupWriter.retainQuotaMove(wait, beforeWorkers)));
+                if (pickupWriter) await pickupWriter.claimWorker();
                 const task = deliveryTask({ store: this.store, project, job, root, issue, instructions, policyInstruction, discoveryNote, technicalPhase, recoveredFindingIds });
                 if (role === 'developer') publishedWriter = publishedWriterInvocation(this.store, job);
                 result = await this.engine.agents.run(role, task, ResultSchema, { technicalReviewWriter: job.stage === 'implement' && ordinaryWriter(this.store, job), officeQA: job.stage === 'validate', artifactsRoot: root, cwd: job.worktree || project.repo, readOnly: ['review', 'lead-pr'].includes(job.stage), ticket: job.key, stage: `github-${job.stage}`, requestId: job.id, enqueuedAt: job.requestedAt, timeout: qaTimeLimit(job.stage === 'validate', job.approach) ?? 60 * 60 * 1000, inactivityTimeout: STAGE_STALL_LIMIT_MS });
                 publishedWriter = undefined;
                 recordWait = undefined;
             }
-            if (writerDisplaced()) {
+            const origin = originClaim ? refusalOrigin(this.store, job.id, beforeWorkers, originClaim) : undefined;
+            if (await repeatRefusal(this, this.jobs.find(item => item.id === job.id) || job, origin, result)) {
+                preserveDisposition = true;
+                return;
+            }
+            if (pickupDisplaced() || writerDisplaced()) {
                 preserveDisposition = true;
                 return;
             }
@@ -388,8 +409,10 @@ export class GitHubDelivery {
                 throw new Error('Delivery authority changed after execution; result retained for reconciliation', { cause: error });
             }
             if (refreshing) { await acceptRefreshStage(this, job, result, beforeWorkers); return; }
-            await acceptStageResult.call(this, { officeQA: job.stage === 'validate' && job.qaProtocol === 'office-v1' && !harnessResult, job, result, project, root, issue, role, continuation, reviewStart, inputSha256, beforeWorkers, candidateAtStart, technicalPhase,
-                writerCheckout, markerCorrection: correction?.acceptance, recoveredKnowledge: reacceptedQA ? job.qaGateRefusal?.workerKnowledge : undefined });
+            const disposition = await acceptStageResult.call(this, { officeQA: job.stage === 'validate' && job.qaProtocol === 'office-v1' && !harnessResult, job, result, project, root, issue, role, continuation, reviewStart, inputSha256, beforeWorkers, candidateAtStart, technicalPhase,
+                dependencyStores: stores, candidateBaseAtStart, refusalCheckout, refusalOrigin: origin, writerCheckout, markerCorrection: correction?.acceptance, recoveredKnowledge: reacceptedQA ? job.qaGateRefusal?.workerKnowledge : undefined });
+            if (disposition === 'observed') { preserveDisposition = true; return; }
+            if (disposition === 'retained') return;
             retireRefusedQA(job);
         }
         catch (error) {
@@ -397,6 +420,13 @@ export class GitHubDelivery {
                 preserveDisposition = true;
                 return;
             }
+            if (error instanceof ConflictingRefusal) { preserveDisposition = true; throw error; }
+            const parkFailure = error instanceof RefusalPickupParkFailure ? error : undefined;
+            if (parkFailure ? !pickupClaim || !parkFailure.ownsBlockedJob(this.store, job, pickupClaim) : pickupDisplaced()) {
+                preserveDisposition = true;
+                return;
+            }
+            if (parkFailure) error = parkFailure.cause;
             if ((blockedEpisode || boardAdmission) && !(blockedEpisode && blockedEpisode.writerClaim) && !boardAdmission?.boardBlockWriterClaim) {
                 const restored = restoreBlockedDecision(this.store, job, String(error), 'claim');
                 const claim = currentReviewAssignment()?.claim;
@@ -441,6 +471,11 @@ export class GitHubDelivery {
             job.detail = String(error);
             // Only a job kept watching is labelled a provider wait; the same read anywhere else is a stop like any other.
             job.stop = stopReason(waiting && error instanceof CheckStillFinishing ? new CurrentChecksWait(error.message) : error, this.store.state.paused, this.store.clock.now());
+            if (job.refusalPickup && !job.refusalPickup.dispatched && job.stage === 'implement' &&
+                job.refusalPickup.step === job.steps.length - 1) {
+                job.stop.implementRefusalStep = job.refusalPickup.step;
+                delete job.refusalPickup;
+            }
             // A release-marker refusal, or a correction it interrupted, waits on a person and outranks a pause.
             const proof = preflight.evidence(error);
             if (proof && job.stop.kind === 'transient') {

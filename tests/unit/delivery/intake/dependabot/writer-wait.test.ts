@@ -63,7 +63,8 @@ test('one fixed job releases the scheduler for an unrelated ordinary writer', as
     o.f.state.cards.push({id:'issue-six',kind:'Issue',number:6,status:'ready'});
     const step = vi.spyOn(GitHubDelivery.prototype, 'step');
     await o.tick();
-    expect(step.mock.calls).toEqual([[o.delivery.jobs.find(job => job.key === 'GH-6')]]);
+    expect(step.mock.calls).toEqual([[o.delivery.jobs.find(job => job.key === 'GH-6'), o.coordinator.dependencyStores]]);
+    expect(step.mock.calls[0][1]?.().get(o.store.project.id)).toBe(o.store);
     expect(o.worker).toHaveBeenCalledTimes(1);
     expect(o.worker.mock.calls[0][3]).toMatchObject({ticket:'GH-6'});
     expect(o.controls.reads).toBe(1);
