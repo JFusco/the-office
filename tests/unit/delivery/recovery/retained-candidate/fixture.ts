@@ -1,5 +1,11 @@
+import { CommandFailure } from '../../../../../server/workers/process';
+import { freshStageResult } from '../stale-draft/test-result';
+import { tmpdir } from 'node:os';
+import { Agents } from '../../../../../server/workers/agents';
+import { LOCAL_BINDINGS } from '../../../../../server/office/config';
+import { cms } from '../../../workers/bound-writer/fixtures';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { vi } from 'vitest';
 import { publishedFixture } from '../published-target/fixture';
@@ -36,10 +42,82 @@ export function failedWriter(store: Store, job: TicketJob, claim: WorkClaim, fai
     return {id, outputs, dir};
 }
 
-export async function interrupted(review = false) {
-    const f = await publishedFixture({issue: 189, job: randomUUID()});
+type PublishedFixture = Awaited<ReturnType<typeof publishedFixture>>;
+export interface InterruptedProducer {
+    failure?: string;
+    unbound?: boolean;
+    postponeAccounting?: boolean;
+    nativeOutcome?: 'missing-check' | 'invalid-result' | 'unterminated' | 'generic-error' | 'timeout' | 'surviving-subprocesses';
+    checkout?: (f: PublishedFixture) => void;
+    duringRead?: (f: PublishedFixture, args: string[], count: number) => void;
+}
+
+export async function interrupted(review = false, producer?: InterruptedProducer) {
+    if (producer) vi.stubEnv('TMPDIR', realpathSync(tmpdir()));
+    const f = await publishedFixture({issue: 189, job: producer ? cms.job : randomUUID()});
     f.job.prUrl = f.state.prs[0].html_url;
+    let now = f.store.clock.now().getTime() + 1000;
+    if (producer) f.store.clock = { ...f.store.clock, now: () => new Date(now) };
     f.advance('new-target.md'); await f.admit();
+    if (producer) {
+        now += 1000;
+        vi.stubEnv('CODEX_HOME', resolve(f.store.dataRoot, 'synthetic-codex'));
+        const original = LOCAL_BINDINGS.delivery;
+        LOCAL_BINDINGS.delivery = { writerRoutes: producer.unbound ? [] : [cms] };
+        const checks: {args: string[]; optionalLocks?: string}[] = [];
+        const postRejectionGit: string[][] = [];
+        let rejected = false;
+        const execute: Execute = async (program, args, options) => {
+            if (rejected && program === 'git') postRejectionGit.push([...args]);
+            if (rejected && program === 'git' && args[0] === 'status' && args.includes('-z')) {
+                checks.push({args, optionalLocks: options?.env?.GIT_OPTIONAL_LOCKS});
+                producer.duringRead?.(f, args, checks.length);
+            }
+            return f.execute(program, args, options);
+        };
+        const accounting = producer.postponeAccounting && vi.spyOn(f.store, 'recordRunEvidence').mockImplementation(() => 'missing');
+        f.engine.agents = new Agents(f.store, async (program, args, options) => {
+            if (!['codex','claude'].includes(program)) return execute(program, args, options);
+            if (args[0] === 'mcp') return '[]';
+            options?.onSpawn?.(2147483646);
+            const transcript: string[] = [];
+            const event = (value: unknown) => {
+                const line = JSON.stringify(value);
+                options?.onOutput?.('stdout', line + '\n');
+                options?.onLine?.(line);
+                transcript.push(line);
+            };
+            event({type: 'thread.started', thread_id: randomUUID()});
+            event({type: 'turn.started'});
+            if (producer.checkout) producer.checkout(f);
+            else f.git(['merge','--no-ff','-q','-m','original retained merge',f.state.targetTip]);
+            if (producer.nativeOutcome === 'missing-check' || producer.nativeOutcome === 'invalid-result') {
+                const head = f.git(['rev-parse', 'HEAD']).trim();
+                const schema = JSON.parse(readFileSync(args[args.indexOf('--output-schema') + 1], 'utf8'));
+                const result = producer.nativeOutcome === 'invalid-result' ? {} : {
+                    ...freshStageResult(f.job, head, '', false), evidence: [], prerequisites: [], resolution: null,
+                    ...(schema.properties.knowledgeCitations ? {knowledgeCitations: []} : {}),
+                };
+                event({type:'item.completed', item:{type:'agent_message', text: JSON.stringify(result)}});
+                event({type:'turn.completed', usage:{input_tokens:12, output_tokens:5}});
+                return transcript.join('\n') + '\n';
+            }
+            const failure = producer.failure ?? 'The original writer stopped after merging.';
+            if (producer.nativeOutcome !== 'unterminated') event({type:'turn.failed', error:{message:failure}});
+            rejected = true;
+            if (producer.unbound || producer.nativeOutcome === 'generic-error') throw new Error(failure);
+            const error = new CommandFailure(failure, 'uncertain-effect', true,
+                producer.nativeOutcome === 'surviving-subprocesses' ? 'surviving-subprocesses' : undefined);
+            if (producer.nativeOutcome !== 'timeout' && !error.code) error.nativeExitCode = 1;
+            throw error;
+        });
+        try { await f.run(execute); } finally {
+            if (accounting) accounting.mockRestore();
+            if (original) LOCAL_BINDINGS.delivery = original;
+            else delete LOCAL_BINDINGS.delivery;
+        }
+        return { ...f, head: f.git(['rev-parse','HEAD']).trim(), captureChecks: checks, postRejectionGit };
+    }
     if (review) await f.model();
     const failure = 'The bound Codex writer has no single completed native turn';
     const stub = vi.spyOn(f.engine.agents, 'run').mockImplementation(async () => {
@@ -54,7 +132,7 @@ export async function interrupted(review = false) {
     try { await f.run(); } finally { stub.mockRestore(); }
     const head = f.git(['rev-parse','HEAD']).trim();
     f.store.save();
-    return {...f, head};
+    return {...f, head, captureChecks: [], postRejectionGit: []};
 }
 
 export async function assess(store: Store, job: TicketJob, head: string, execute: Execute) {

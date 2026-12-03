@@ -899,6 +899,60 @@ revision. The board row and stopped job remain with the original draft owner.
 Other pending Effects identify the originating read-back still needed. Each disposition
 leaves the original job, claims, steps and publication authority in place.
 
+**Recording a target advance observed after a failed integration.** Morgan can use
+`record-published-target-advance` on the original job when its published PR still
+conflicts and the failed writer left an unpublished merge. Office checks the
+registered PR, both branches and issue ownership. It verifies that the current
+target descends from the admitted target, or from the last recorded target for a
+later observation. The PR must report the conflict at those exact branch tips.
+Office also checks the retained merge parents, original failed session, retired
+claim, verified push, returned board revision and related Effects.
+
+For a supported bound writer, the harness records the retained SHA at failure
+while the original claim still owns the checkout. The receipt identifies the
+worker, session, claim and original episode. Capture requires a complete native
+Codex stream for that session ending in a failed turn and a native nonzero exit.
+A timeout, runner termination or surviving helper keeps the job held. A turn that completed
+before Office rejected its check evidence stays with native-result readback.
+A historical failure without that
+independent evidence stays held. Morgan can still inspect the local candidate
+with `inspect-retained-candidate`. Only the original owner can authorize a
+further recovery.
+
+Send the following packet to `POST /api/commands?project=<project-id>`.
+Use the failed writer’s saved failure time and full commit SHAs. For the first
+observation, send an empty `previous`. For the next advance, send the ID of the
+last observation.
+
+```json
+{
+  "action": "record-published-target-advance",
+  "key": "<ticket-key>",
+  "publishedTargetAdvance": {
+    "job": "<original-job-id>",
+    "episode": "<original-episode-id>",
+    "worker": "<failed-worker-id>",
+    "claim": "<retired-claim-id>",
+    "failureAt": "<saved-writer-failure-timestamp>",
+    "published": "<verified-published-head>",
+    "retained": "<local-merge-head>",
+    "admittedTarget": "<original-admitted-target>",
+    "target": "<new-target-tip>",
+    "release": "<verified-serving-commit>",
+    "previous": ""
+  }
+}
+```
+
+Office dates the observation when it verifies the evidence. The episode keeps
+its original failure time and writer attribution. Repeating an exact request
+returns the saved observation. The accompanying assessment is dated separately
+and reports the current holds and ordinary conflict-refresh allowance. If a
+fresh read fails, the historical observation stays available and eligibility
+stays unverified. A spent integration grant and its retired claim remain spent.
+A fresh integration requires a separate decision by the recovery owner, and any
+unpublished candidate still needs independent review before publication.
+
 **Inspecting a stopped base update after its target moves.** Morgan can send this
 request to `POST /api/commands?project=<project>`. Use the original job and its latest
 update-base developer worker. Missing completion evidence is reported alongside any
