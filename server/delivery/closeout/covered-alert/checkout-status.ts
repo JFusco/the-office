@@ -45,7 +45,7 @@ export function candidateStatusAvailable() {
 export async function protectedCheckoutStatus(execute: Execute, args: string[], options: NonNullable<Parameters<Execute>[2]>) {
     if (!statusForms.some(form => form.length === args.length && form.every((value, i) => value === args[i])) ||
         !options.cwd || !isAbsolute(options.cwd)) throw new HistoryRefusal('Candidate status was outside its supported inspection scope.');
-    const git = [candidateStatusGit, '-c', 'core.fsmonitor=false', ...args];
+    const git = [candidateStatusGit, '-c', 'core.fsmonitor=false', '-c', 'advice.graftFileDeprecated=false', ...args];
     let stderr = '', bytes = 0;
     let output: string;
     try {

@@ -6,9 +6,10 @@ export const shortStatus = ['status', '--porcelain'];
 export const branchStatus = ['--no-optional-locks', 'status', '--porcelain=v2', '-z', '--branch', '--untracked-files=all', '--ignore-submodules=none'];
 
 export function assertProtectedStatus(program: string, args: string[]) {
-    const [flag, profile, git, override, setting, ...status] = args;
+    const [flag, profile, git, monitorFlag, monitor, adviceFlag, advice, ...status] = args;
     if (program !== candidateStatusSandbox || flag !== '-p' || profile !== candidateStatusProfile ||
-        git !== candidateStatusGit || override !== '-c' || setting !== 'core.fsmonitor=false' ||
+        git !== candidateStatusGit || monitorFlag !== '-c' || monitor !== 'core.fsmonitor=false' ||
+        adviceFlag !== '-c' || advice !== 'advice.graftFileDeprecated=false' ||
         (!isDeepStrictEqual(status, shortStatus) && !isDeepStrictEqual(status, branchStatus)))
         throw new Error('Unexpected fixture status command.');
     return status;
