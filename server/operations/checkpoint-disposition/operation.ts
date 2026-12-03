@@ -8,7 +8,6 @@ import { dailyCheckpointRoute } from '../../office/daily-checkpoint-route';
 import { recordAdmission } from '../../store/admission-journal';
 import type { Store } from '../../store/store';
 import { readDispositionAuthority } from './authority';
-import { verifyDispositionDispatch } from './dispatch';
 import { verifyCheckpointInventory } from './inventory';
 import { checkpointActionId, checkpointDigest, checkpointDispositionReceipt, dispositionAction, dispositionBinding, instant, intentShape, savedCheckpointAlert } from './receipt';
 
@@ -23,9 +22,8 @@ function original(store: Store, intent: CheckpointDispositionIntent): DailyCheck
     return rows[0];
 }
 
-function validate(store: Store, intent: CheckpointDispositionIntent, request?: HarnessRequest, applying = false) {
-    const checkpoint = original(store, intent);
-    if (Object.hasOwn(checkpoint, 'disposition')) throw Error('A checkpoint disposition is already recorded');
+function validate(store: Store, intent: CheckpointDispositionIntent, request?: HarnessRequest, applying = false,
+    checkpoint = original(store, intent)) {
     if (store.state.paused || store.state.draining || dailyCheckpointRoute(store.project))
         throw Error('The project must be running and ineligible for daily checkpoints');
     const { requestedAt, startedAt, endedAt } = checkpoint;
@@ -45,19 +43,22 @@ function validate(store: Store, intent: CheckpointDispositionIntent, request?: H
     const projected = savedCheckpointAlert({ ...store.state, outbox: currentOutbox(store) }, intent.actionId);
     const alertSha256 = canonicalDigest(alert);
     if (!projected || canonicalDigest(projected) !== alertSha256) throw Error('The saved and projected checkpoint alerts do not agree');
+    verifyCheckpointInventory(store, checkpoint, request, applying);
     const authority = readDispositionAuthority(store, intent, checkpoint, alertSha256, alert.updatedAt);
     if (request && canonicalDigest(authority.binding) !== canonicalDigest(request.checkpointDisposition ?? null))
         throw Error('The checkpoint alert or case authority changed after admission');
-    verifyCheckpointInventory(store, checkpoint, request);
-    if (request) verifyDispositionDispatch(store, request, applying);
-    return { checkpoint, ...authority };
+    return authority;
 }
 
-export function dispositionRefusal(store: Store, request: HarnessRequest): string | undefined {
+export function dispositionRefusal(store: Store, request: HarnessRequest, claiming = false): string | undefined {
     try {
         const matched = dispositionBinding(store.state, request.id, request);
         if (!matched) return 'The saved disposition intent is missing or ambiguous';
-        validate(store, matched.binding.intent, matched.request);
+        if (claiming && (matched.request !== request || matched.request.status !== 'queued'))
+            return 'The saved disposition selection is no longer current';
+        const checkpoint = original(store, matched.binding.intent);
+        if (Object.hasOwn(checkpoint, 'disposition')) return 'A checkpoint disposition is already recorded';
+        validate(store, matched.binding.intent, matched.request, false, checkpoint);
     } catch (error) {
         return error instanceof Error ? error.message : String(error);
     }
@@ -112,7 +113,13 @@ export function applyCheckpointDisposition(store: Store, executing: HarnessReque
         const matched = dispositionBinding(store.state, executing.id, executing);
         if (!matched) throw Error('The saved disposition intent is missing or ambiguous');
         const { request, binding } = matched;
-        const { checkpoint } = validate(store, binding.intent, request, true);
+        const checkpoint = original(store, binding.intent);
+        if (Object.hasOwn(checkpoint, 'disposition')) {
+            if (checkpointDispositionReceipt(store.state, checkpoint, request) &&
+                savedCheckpointAlert(store.state, binding.intent.actionId)?.status === 'resolved') return;
+            throw Error('The recorded disposition does not match this request and resolved alert');
+        }
+        validate(store, binding.intent, request, true, checkpoint);
         checkpoint.disposition = {
             ...binding, kind: 'pre-admission-checkpoint', requestId: request.id,
             intentSha256: request.head, at: store.clock.now().toISOString(),

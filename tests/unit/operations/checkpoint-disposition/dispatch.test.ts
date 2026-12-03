@@ -1,0 +1,180 @@
+import { join } from 'node:path';
+import { afterEach, expect, test } from 'vitest';
+import { HOLDS } from '../../../../server/office/config';
+import { dispositionAction } from '../../../../server/operations/checkpoint-disposition/receipt';
+import { enqueueRequest } from '../../../../server/scheduling/requests';
+import type { HarnessRequest } from '../../../../src/contracts/work';
+import { workKey } from '../../../../src/contracts/work';
+import { dispositionFixture } from './fixture';
+
+const cleanups: (() => void)[] = [];
+function fixture() {
+    const f = dispositionFixture();
+    cleanups.unshift(f.close);
+    return f;
+}
+afterEach(() => cleanups.splice(0).forEach(close => close()));
+
+const claimMessage = `${dispositionAction} claimed by the scheduler.`;
+const claimKey = (f: ReturnType<typeof fixture>, id: string) => workKey({ projectId: f.project.id, kind: 'reconciliation', id });
+
+test('the original dispatch search crosses both the replay page and recent snapshot', async () => {
+    const f = fixture();
+    let eventId = 0;
+    f.store.transaction(() => {
+        for (let i = 0; i < 1000; i++) f.store.emit('fixture-noise', 'Earlier event');
+        eventId = f.store.emit('work-claimed', 'checkpoint claimed by the scheduler.', undefined, f.checkpoint().id).id;
+        for (let i = 0; i < 101; i++) f.store.emit('fixture-noise', 'Later event');
+    });
+    expect(f.store.replay(0).some(event => event.id === eventId)).toBe(false);
+    expect(f.store.state.events.some(event => event.id === eventId)).toBe(false);
+    expect(f.store.db.prepare('SELECT 1 FROM work_claims UNION ALL SELECT 1 FROM queue_timings UNION ALL SELECT 1 FROM admissions').all()).toEqual([]);
+    expect(f.checkpoint().timing).toBeUndefined();
+    await expect(f.post()).rejects.toThrow('Retained checkpoint dispatch evidence');
+});
+
+test('an unqualified finish and another checkpoint dispatch do not match the original dispatch', async () => {
+    const f = fixture();
+    f.store.emit('checkpoint-finished', f.checkpoint().detail, 'pm');
+    f.store.emit('work-claimed', 'checkpoint claimed by the scheduler.', undefined, 'another-checkpoint');
+    expect((await f.post())?.status).toBe(202);
+    await f.pump();
+    expect(f.action().status).toBe('resolved');
+});
+
+test.each(['retained claim and timing', 'event only', 'embedded timing only'])(
+    'restart before execution conserves %s and dispatches the next equal-rank operation',
+    async witness => {
+        const f = fixture();
+        expect((await f.post())?.status).toBe(202);
+        const requestId = f.requests()[0].id;
+        f.advance();
+        const second = enqueueRequest(f.store, 'check-it', '', '', 'operations');
+        const snapshot = join(f.root, 'claimed.sqlite');
+        const originalSelection = f.items();
+        const first = originalSelection.find(item => item.work.id === requestId)!;
+        expect(first.rank).toBe(originalSelection.find(item => item.work.id === second.id)?.rank);
+        expect(first.enqueuedAt < second.requestedAt).toBe(true);
+        f.store.listeners.add(event => {
+            if (event.kind !== 'work-claimed' || event.ticket !== requestId) return;
+            expect(f.requests()[0].status).toBe('queued');
+            f.store.db.prepare('VACUUM INTO ?').run(snapshot);
+        });
+        await f.pump(originalSelection);
+        f.reopenFrom(snapshot);
+        const claim = f.store.db.prepare('SELECT id FROM work_claims WHERE work_key=?').get(claimKey(f, requestId)) as { id: string };
+        const events = f.store.retainedEventIds('work-claimed', requestId, claimMessage);
+        expect(events).toHaveLength(1);
+        expect(f.requests()[0].status).toBe('queued');
+        expect(f.checkpoint().disposition).toBeUndefined();
+        if (witness !== 'retained claim and timing') {
+            f.store.db.prepare('DELETE FROM work_claims WHERE id=?').run(claim.id);
+            f.store.db.prepare("DELETE FROM admissions WHERE kind='claim' AND ref=?").run(claim.id);
+            f.store.db.prepare('DELETE FROM queue_timings WHERE claim_id=?').run(claim.id);
+            if (witness === 'event only') delete f.requests()[0].timing;
+            else f.store.db.prepare('DELETE FROM events WHERE id=?').run(events[0]);
+            f.reopen();
+        }
+        await expect(f.post()).rejects.toThrow('dispatch evidence');
+        expect(f.items().find(item => item.work.id === requestId)?.eligibility.state).toBe('blocked');
+        await f.pump();
+        expect(f.store.retainedEventIds('work-claimed', requestId, claimMessage))
+            .toEqual(witness === 'embedded timing only' ? [] : events);
+        expect(f.store.db.prepare('SELECT id FROM work_claims WHERE work_key=?').all(claimKey(f, requestId)))
+            .toEqual(witness === 'retained claim and timing' ? [claim] : []);
+        expect(f.store.db.prepare('SELECT claim_id FROM queue_timings WHERE work_key=?').all(claimKey(f, requestId)))
+            .toEqual(witness === 'retained claim and timing' ? [{ claim_id: claim.id }] : []);
+        expect(f.store.retainedEventIds('work-claimed', second.id, 'check-it claimed by the scheduler.')).toHaveLength(1);
+        expect(f.requests().find(row => row.id === second.id)?.status).toBe('completed');
+        expect(f.action().status).toBe('open');
+        expect(f.execute).not.toHaveBeenCalled();
+    },
+);
+
+test.each(['extra claim event', 'extra embedded timing', 'different embedded timing', 'SQL timing on a different work key'])(
+    'application refuses %s after the scheduler commits its claim',
+    async mismatch => {
+        const f = fixture();
+        expect((await f.post())?.status).toBe(202);
+        const request = f.requests()[0];
+        let changed = false;
+        f.store.listeners.add(event => {
+            if (event.kind !== 'work-claimed' || event.ticket !== request.id || changed) return;
+            changed = true;
+            if (mismatch === 'extra claim event') f.store.emit(event.kind, event.message, event.role, event.ticket);
+            else if (mismatch === 'extra embedded timing') request.timing!.push({ ...request.timing![0] });
+            else if (mismatch === 'different embedded timing') request.timing![0].queueMs++;
+            else f.store.db.prepare('UPDATE queue_timings SET work_key=? WHERE work_key=?')
+                .run(claimKey(f, 'another-request'), claimKey(f, request.id));
+        });
+        await f.pump();
+        expect(changed).toBe(true);
+        expect(f.requests()[0]).toMatchObject({ status: 'blocked', detail: expect.stringContaining('claim, timing and event do not agree') });
+        expect(f.checkpoint().disposition).toBeUndefined();
+        expect(f.action().status).toBe('open');
+    },
+);
+
+test('selection cannot create dispatch evidence for a now interrupted saved request', async () => {
+    const f = fixture();
+    expect((await f.post())?.status).toBe(202);
+    const id = f.requests()[0].id, selection = f.items();
+    expect(selection.find(item => item.work.id === id)?.eligibility.state).toBe('runnable');
+    f.requests()[0].status = 'interrupted';
+    await f.pump(selection);
+    expect(f.store.db.prepare('SELECT 1 FROM work_claims UNION ALL SELECT 1 FROM queue_timings').all()).toEqual([]);
+    expect(f.store.retainedEventIds('work-claimed', id, claimMessage)).toEqual([]);
+});
+
+test('first application refuses a post-claim collision while preserving the unrelated saved request', async () => {
+    const f = fixture();
+    expect((await f.post())?.status).toBe(202);
+    const request = f.requests()[0], originalAction = structuredClone(f.action());
+    const unrelated: HarnessRequest = { ...request, action: 'check-it', key: 'another-target', status: 'interrupted', detail: 'Keep my original details.' };
+    delete unrelated.checkpointDisposition;
+    const unrelatedBefore = structuredClone(unrelated);
+    f.store.listeners.add(event => {
+        if (event.kind === 'work-claimed' && event.ticket === request.id) f.requests().unshift(unrelated);
+    });
+    await f.pump();
+    expect(f.requests()[0]).toEqual(unrelatedBefore);
+    expect(f.requests()[1]).toMatchObject({ status: 'blocked', detail: expect.stringContaining('missing or ambiguous') });
+    expect(f.checkpoint().disposition).toBeUndefined();
+    expect(f.action()).toEqual(originalAction);
+    expect(f.store.db.prepare("SELECT 1 FROM events WHERE json_extract(body,'$.kind')='checkpoint-disposed-before-admission'").all()).toEqual([]);
+    await expect(f.post()).rejects.toThrow('missing or ambiguous');
+    expect(f.store.retainedEventIds('work-claimed', request.id, claimMessage)).toHaveLength(1);
+});
+
+test('a same-ID mixed-action collision already saved prevents a repeat or a disposition claim', async () => {
+    const f = fixture();
+    expect((await f.post())?.status).toBe(202);
+    const request = f.requests()[0];
+    f.requests().push({ ...request, action: 'check-it', status: 'interrupted' });
+    await expect(f.post()).rejects.toThrow('missing or ambiguous');
+    await f.pump();
+    expect(f.store.retainedEventIds('work-claimed', request.id, claimMessage)).toEqual([]);
+    expect(f.action().status).toBe('open');
+});
+
+test.each(['before repeat and claim', 'after claim', 'unrelated'])('a configured hold %s is matched to the exact request', async point => {
+    const f = fixture();
+    expect((await f.post())?.status).toBe(202);
+    const request = f.requests()[0], selection = f.items();
+    const holdKey = point === 'unrelated' ? 'unrelated-disposition-test' : request.id;
+    const existing = HOLDS[holdKey];
+    const hold = () => { HOLDS[holdKey] = 'Fixture custody hold'; };
+    cleanups.unshift(() => { if (existing === undefined) delete HOLDS[holdKey]; else HOLDS[holdKey] = existing; });
+    if (point === 'after claim') {
+        f.store.listeners.add(event => { if (event.kind === 'work-claimed' && event.ticket === request.id) hold(); });
+    } else {
+        hold();
+        if (point === 'before repeat and claim')
+            await expect(f.post()).rejects.toThrow('competing checkpoint hold');
+    }
+    await f.pump(selection);
+    const events = f.store.retainedEventIds('work-claimed', request.id, claimMessage);
+    expect(events).toHaveLength(point === 'before repeat and claim' ? 0 : 1);
+    expect(f.action().status).toBe(point === 'unrelated' ? 'resolved' : 'open');
+    if (point === 'after claim') expect(f.requests()[0].detail).toContain('competing checkpoint hold');
+});

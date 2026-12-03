@@ -1,5 +1,10 @@
 import { afterEach, expect, test } from 'vitest';
 import type { EffectIntent } from '../../../../src/contracts/work';
+import type { DeliveryRequest, WorkTime } from '../../../../src/shared';
+import { subjectKey } from '../../../../src/contracts/incidents';
+import { waitKey } from '../../../../server/incidents/repair/repair-wait';
+import { checkpointDigest } from '../../../../server/operations/checkpoint-disposition/receipt';
+import { recordAdmission } from '../../../../server/store/admission-journal';
 import { dispositionFixture, episode } from './fixture';
 
 const cleanups: (() => void)[] = [];
@@ -14,8 +19,8 @@ function effect(f: ReturnType<typeof fixture>, status: EffectIntent['status'], a
     return {
         id: `fixture-${status}`, work: { projectId: f.project.id, kind: 'delivery', id: 'another-delivery' },
         attemptId, operation: 'synthetic-effect', target: 'synthetic-target', authorization: 'fixture',
-        payload: {}, expectedState: null, status, createdAt: episode.requestedAt,
-        dispatchedAt: status === 'prepared' ? '' : episode.startedAt, verifiedAt: '',
+        payload: {}, expectedState: null, status, createdAt: f.clock.now().toISOString(),
+        dispatchedAt: status === 'prepared' ? '' : f.clock.now().toISOString(), verifiedAt: '',
         receipt: null, error: '', elapsedMs: null,
     };
 }
@@ -30,6 +35,9 @@ test.each(['prepared', 'uncertain', 'verified'] as const)('rejects a %s Effect l
 test('the disposition leaves independently attributed Effects intact', async () => {
     const f = fixture(), unrelated = effect(f, 'uncertain', 'unrelated-attempt');
     f.store.putEffect(unrelated);
+    recordAdmission(f.store.db, 'effect', unrelated.id, unrelated.createdAt);
+    const claim = f.store.claimWork(unrelated.work, 'fixture', 'independent')!;
+    f.store.finishClaim(claim.id, 'completed');
     expect((await f.post())?.status).toBe(202);
     await f.pump();
     expect(f.store.getEffect(unrelated.id)).toEqual(unrelated);
@@ -37,19 +45,159 @@ test('the disposition leaves independently attributed Effects intact', async () 
     expect(f.execute).not.toHaveBeenCalled();
 });
 
-test('a later independently bound run does not belong to the original checkpoint', async () => {
+test.each([true, false])('the independent run requires two readable request dates (%s)', async valid => {
     const f = fixture();
     const later = '2026-12-03T19:00:00.000Z';
+    const requestedAt = valid ? later : 'unknown';
     f.store.state.coordination!.checkpoints.push({
-        ...f.checkpoint(), id: 'later', date: '2026-12-03', dueAt: later, requestedAt: later,
+        ...f.checkpoint(), id: 'later', date: '2026-12-03', dueAt: later, requestedAt,
         startedAt: later, endedAt: later, status: 'completed', runId: 'later-run', detail: 'Independent completion.',
     });
     f.store.state.maintenance = { ledger: '', lastDaily: '', lastWeekly: '', runs: [{
-        id: 'later-run', checkpointId: 'later', requestedAt: later, startedAt: later, endedAt: later, status: 'completed',
+        id: 'later-run', checkpointId: 'later', requestedAt, startedAt: later, endedAt: later, status: 'completed',
         stage: 'complete', error: '', steps: [], weekly: false,
     }] };
-    expect((await f.post())?.status).toBe(202);
-    await f.pump();
-    expect(f.action().status).toBe('resolved');
+    if (valid) {
+        expect((await f.post())?.status).toBe(202);
+        await f.pump();
+        expect(f.action().status).toBe('resolved');
+    } else {
+        await expect(f.post()).rejects.toThrow('maintenance run belongs to or cannot be excluded');
+        expect(f.action().status).toBe('open');
+    }
     expect(f.store.state.maintenance.runs).toHaveLength(1);
+});
+
+test.each(['effect', 'claim', 'request', 'delivery'] as const)('a retained orphaned %s admission is not absence of work', async kind => {
+    const f = fixture();
+    recordAdmission(f.store.db, kind, 'missing-record', f.clock.now().toISOString());
+    await expect(f.post()).rejects.toThrow(`retained ${kind} admission has no unique matching work record`);
+    expect(f.requests()).toEqual([]);
+    expect(f.action().status).toBe('open');
+});
+
+test('removing the disposition request admission after claim prevents application', async () => {
+    const f = fixture();
+    expect((await f.post())?.status).toBe(202);
+    const id = f.requests()[0].id;
+    f.store.listeners.add(event => {
+        if (event.kind === 'work-claimed' && event.ticket === id)
+            f.store.db.prepare("DELETE FROM admissions WHERE kind='request' AND ref=?").run(id);
+    });
+    await f.pump();
+    expect(f.requests()[0].detail).toContain('own request admission is missing');
+    expect(f.checkpoint().disposition).toBeUndefined();
+    expect(f.action().status).toBe('open');
+});
+
+function delivery(f: ReturnType<typeof fixture>, subject: string): DeliveryRequest {
+    const requestedAt = f.clock.now().toISOString();
+    return {
+        id: 'delivery-request', key: 'GH-101', action: 'resume-ticket', requestedAt, status: 'queued', error: '',
+        repairResume: {
+            id: 'fixture-resume', incident: 'fixture-incident', subject, digest: 'fixture-subject-digest', fix: 'fixture-fix',
+            commit: 'fixture-commit', action: 'resume-ticket', payload: 'fixture-payload', release: { commit: 'fixture-commit', operation: 'fixture-release' },
+            admittedAt: requestedAt,
+        },
+    };
+}
+
+test.each(['before admission', 'after claim', 'independent'] as const)('the delivery queue is checked for a repair subject %s', async point => {
+    const f = fixture();
+    const subject = subjectKey({ projectId: f.project.id, kind: 'checkpoint',
+        id: point === 'independent' ? 'other-original' : f.checkpoint().id });
+    const queued = delivery(f, subject);
+    const arrange = () => {
+        (f.store.state.deliveryQueue ??= []).push(queued);
+        recordAdmission(f.store.db, 'delivery', queued.id, queued.requestedAt);
+    };
+    if (point === 'before admission') {
+        arrange();
+        await expect(f.post()).rejects.toThrow('Related local work or follow-up');
+    } else {
+        if (point === 'independent') arrange();
+        expect((await f.post())?.status).toBe(202);
+        if (point === 'after claim') {
+            const id = f.requests()[0].id;
+            f.store.listeners.add(event => { if (event.kind === 'work-claimed' && event.ticket === id) arrange(); });
+        }
+        await f.pump();
+        if (point === 'after claim') expect(f.requests()[0].detail).toContain('Related local work or follow-up');
+    }
+    expect(f.action().status).toBe(point === 'independent' ? 'resolved' : 'open');
+    expect(f.store.state.deliveryQueue).toEqual([queued]);
+    expect(f.execute).not.toHaveBeenCalled();
+});
+
+test.each(['worker', 'effect'] as const)('application refuses a %s linked only to the currently applying claim', async kind => {
+    const f = fixture();
+    expect((await f.post())?.status).toBe(202);
+    const id = f.requests()[0].id;
+    f.store.listeners.add(event => {
+        if (event.kind !== 'work-claimed' || event.ticket !== id) return;
+        const claim = f.store.activeClaims().find(row => row.work.id === id)!;
+        if (kind === 'effect') f.store.putEffect(effect(f, 'uncertain', claim.id));
+        else {
+            const at = f.clock.now().toISOString();
+            const record: WorkTime = {
+                id: 'another-worker', claimId: claim.id, requestId: 'another-request', role: 'pm', task: 'Synthetic record', ticket: '',
+                stage: 'other-stage', sessionId: '', provider: 'fixture', model: 'fixture', effort: '', status: 'completed',
+                startedAt: at, lastHeartbeatAt: at, endedAt: at, elapsedMs: 0, queuedMs: 0, inputTokens: null,
+                outputTokens: null, durationUncertain: false, reportedAt: at,
+            };
+            (f.store.state.workLog ??= []).push(record);
+        }
+    });
+    await f.pump();
+    expect(f.requests()[0].detail).toContain(kind === 'worker' ? 'Related local work or follow-up' : 'Related Effect history');
+    expect(f.checkpoint().disposition).toBeUndefined();
+    expect(f.action().status).toBe('open');
+});
+
+test('an embedded original timing independently proves prior dispatch', async () => {
+    const f = fixture(), checkpoint = f.checkpoint();
+    checkpoint.timing = [{ stage: 'checkpoint', enqueuedAt: episode.requestedAt,
+        readyAt: episode.startedAt, claimedAt: episode.endedAt, queueMs: 1000 }];
+    await expect(f.post(undefined, { ...f.body, checkpointSha256: checkpointDigest(checkpoint) }))
+        .rejects.toThrow('Retained checkpoint dispatch evidence');
+});
+
+test('the structured repair wait key keeps the original held', async () => {
+    const f = fixture();
+    const name = waitKey({ kind: 'checkpoint', id: f.checkpoint().id });
+    const waits = f.store.state.coordination!.repairWaits ??= {};
+    Object.defineProperty(waits, name, { enumerable: true, value: {} });
+    await expect(f.post()).rejects.toThrow('competing checkpoint hold');
+});
+
+test.each(['forward', 'reverse'])('the original cannot be disposed with a retained %s maintenance link', async direction => {
+    const f = fixture(), original = f.checkpoint(), at = f.clock.now().toISOString();
+    f.store.state.maintenance = { ledger: '', lastDaily: '', lastWeekly: '', runs: [{
+        id: 'linked-run', checkpointId: direction === 'reverse' ? original.id : undefined,
+        requestedAt: at, startedAt: at, endedAt: at, status: 'completed', stage: 'complete', error: '', steps: [], weekly: false,
+    }] };
+    if (direction === 'forward') original.runId = 'linked-run';
+    await expect(f.post(undefined, { ...f.body, checkpointSha256: checkpointDigest(original) })).rejects.toThrow(direction === 'forward'
+        ? 'cannot be attributed to the pre-admission handover guard' : 'maintenance run belongs to or cannot be excluded');
+});
+
+test.each(['message', 'request', 'claim'])('an additional related %s prevents disposition independently', async kind => {
+    const f = fixture(), at = f.clock.now().toISOString();
+    if (kind === 'message') f.store.state.messages.push({
+        id: 'different-message', requestId: 'different-request', from: 'human', to: 'pm', ticket: '',
+        actionId: f.action().id, body: 'Read back the original', status: 'interrupted', createdAt: at, sessionId: '', recheck: true,
+        error: 'Unfinished follow-up', recipients: [], receipts: [],
+    });
+    if (kind === 'request') {
+        const repair = delivery(f, subjectKey({ projectId: f.project.id, kind: 'checkpoint', id: f.checkpoint().id }));
+        (f.store.state.coordination!.requests ??= []).push({
+            id: repair.id, key: repair.key, head: '', action: 'check-it', lane: 'operations', status: 'queued', requestedAt: at,
+            detail: '', repairResume: repair.repairResume,
+        });
+    }
+    if (kind === 'claim') {
+        const claim = f.store.claimWork({ projectId: f.project.id, kind: 'reconciliation', id: f.action().id }, 'fixture', 'different-operation')!;
+        f.store.finishClaim(claim.id, 'completed');
+    }
+    await expect(f.post()).rejects.toThrow(kind === 'claim' ? 'Related claim history' : 'Related local work or follow-up');
 });

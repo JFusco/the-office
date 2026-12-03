@@ -9,7 +9,7 @@ export function refreshStoredOutbox(store: Store) {
     for (const request of store.state.coordination?.requests ?? []) {
         const binding = request.checkpointDisposition;
         if (request.action !== dispositionAction || !binding?.intent || request.checkpointDispositionRefusal ||
-            !['queued', 'working'].includes(request.status)) continue;
+            !['queued', 'working', 'blocked', 'interrupted'].includes(request.status)) continue;
         const checkpoint = store.state.coordination?.checkpoints.find(row => row.id === binding.intent.checkpointId);
         if (checkpoint && checkpointDispositionReceipt(store.state, checkpoint, request)) continue;
         const saved = savedCheckpointAlert(store.state, binding.intent.actionId);

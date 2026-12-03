@@ -3786,12 +3786,30 @@ verification time and expiry. Approval states the operator’s decision and
 whether an explicit repeat is approved. Custody records verified current Morgan
 ownership and the hold disposition. A revocation, changed version or changed
 binding stops a pending request. The `evidence` record binds the same identities
-to the database path reported by SQLite, historical release and guard, the ordered episode dates,
-and two exact event IDs with SHA-256 digests of their retained JSON. It includes
-attested coverage for the original checkpoint, maintenance, continuations,
-requests, delivery, messages, workers, claims, timings, Effects, events and
-admissions. All three JSON shapes are defined in
-`server/operations/checkpoint-disposition/authority.ts`.
+to the database path reported by SQLite, the historical release, the ordered
+episode dates and two exact retained event anchors. It references independently
+retained evidence in the owning database’s `checkpoint_disposition_evidence`
+table. Each reference names a saved document ID and its canonical JSON SHA-256.
+Provision these records only after verifying the original invocation and the
+source archives. An empty table created on upgrade supplies no historical proof.
+
+The provenance document binds the exact checkpoint and invocation to the catch
+in the original checkpoint pump, the maintenance request and the
+`maintenancePolicies` guard. It records the pre-admission throw and names the
+retained finish event by row ID and digest. The coverage documents each name a
+source origin, its opening time, the covered interval and exact boundary
+events, and a row count and digest the Office can compare with the owning Store.
+They cover checkpoints, maintenance, continuations, requests, delivery,
+messages, workers, claims, timings, Effects, events and admissions. For an empty
+source, preserve its original opening and continuity evidence in the audited
+archive. For imported history, preserve both the original export and a
+separately referenced import receipt tied to the exact stored import event.
+Unexplained retention, reinitialization and import gaps keep the case held.
+The Office checks the subsequent event history and reconciles retained
+admissions with their request, delivery, claim or Effect records. The record
+shapes are defined in
+`server/operations/checkpoint-disposition/authority.ts` and
+`server/operations/checkpoint-disposition/history-evidence.ts`.
 
 The Office checks the retained history and bound open alert in the local
 operations lane. Any related claim or surviving dispatch record blocks

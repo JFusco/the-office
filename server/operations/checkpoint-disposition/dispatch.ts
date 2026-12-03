@@ -7,9 +7,9 @@ import { dispositionAction } from './receipt';
 
 const claimRows = (store: Store, key: string) => store.db.prepare('SELECT id,status,body FROM work_claims WHERE work_key=?').all(key) as
     { id: string; status: string; body: string }[];
-const timingRows = (store: Store, key: string) => store.db.prepare('SELECT claim_id,body FROM queue_timings WHERE work_key=?').all(key) as
-    { claim_id: string; body: string }[];
-const claimAdmission = (store: Store, id: string) => store.db.prepare("SELECT 1 FROM admissions WHERE kind='claim' AND ref=?").get(id);
+const timingRows = (store: Store, key: string) => store.db.prepare(`SELECT claim_id,work_key,body FROM queue_timings
+    WHERE work_key=? OR claim_id IN (SELECT id FROM work_claims WHERE work_key=?)`).all(key, key) as
+    { claim_id: string; work_key: string; body: string }[];
 const dispatchEvents = (store: Store, id: string, stage: string) =>
     store.retainedEventIds('work-claimed', id, `${stage} claimed by the scheduler.`);
 
@@ -31,12 +31,21 @@ export function verifyDispositionDispatch(store: Store, request: HarnessRequest,
     }
     const current = currentAssignment(), claim = current?.claim;
     if (request.status !== 'working' || current?.lane !== 'operations' || claim?.lane !== 'operations' ||
-        !claim || workKey(claim.work) !== key || claim.stage !== dispositionAction || !claimAdmission(store, claim.id) ||
+        !claim || workKey(claim.work) !== key || claim.stage !== dispositionAction ||
         rows.length !== 1 || rows[0].id !== claim.id || rows[0].status !== 'running')
         throw Error('A single current scheduler claim bound to this request is required');
+    verifyOwnAdmission(store, 'claim', claim.id, claim.claimedAt);
     const saved = JSON.parse(rows[0].body) as WorkClaim;
     if (canonicalDigest(saved) !== canonicalDigest(claim) || events.length !== 1 || events[0] !== current.dispatchEventId ||
-        timings.length !== 1 || timings[0].claim_id !== claim.id || request.timing?.length !== 1 ||
+        timings.length !== 1 || timings[0].claim_id !== claim.id || timings[0].work_key !== key || request.timing?.length !== 1 ||
+        request.timing[0].stage !== dispositionAction || request.timing[0].claimedAt < claim.claimedAt ||
         canonicalDigest(JSON.parse(timings[0].body)) !== canonicalDigest(request.timing[0]))
         throw Error('The current disposition claim, timing and event do not agree');
+    return claim;
+}
+
+export function verifyOwnAdmission(store: Store, kind: 'request' | 'claim', id: string, at: string) {
+    const rows = store.db.prepare('SELECT at FROM admissions WHERE kind=? AND ref=?').all(kind, id);
+    if (rows.length !== 1 || rows[0].at !== at)
+        throw Error(`The disposition's own ${kind} admission is missing or ambiguous`);
 }

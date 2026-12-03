@@ -144,7 +144,7 @@ export function scheduledWork(entry: OfficeEntry, stores: DependencyStores, now 
                         ...(/^GH-\d+$/.test(request.key) ? [['issue', request.key.slice(3)] as [WorkRef['kind'], string]] : []), ...(request.head ? [['reconciliation', request.head] as [WorkRef['kind'], string]] : []))
                         ?? inventoryStartupWait(store, request, coordinator?.sessionBridge), request.timing);
             if (request.action === dispositionAction)
-                items.at(-1)!.claimEligible = () => !dispositionRefusal(store, request);
+                items.at(-1)!.claimEligible = () => !dispositionRefusal(store, request, true);
         }
     // Applying the scope correction only rewrites the local ledger (publishing stays paused), so it may
     // run while the office is paused or draining: draining is how live work on affected tickets ends.

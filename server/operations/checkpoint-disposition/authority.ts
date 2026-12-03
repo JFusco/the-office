@@ -4,6 +4,7 @@ import type { Store } from '../../store/store';
 import type { CheckpointDispositionBinding, CheckpointDispositionIntent } from '../../../src/contracts/checkpoint-disposition';
 import type { DailyCheckpoint } from '../../../src/shared';
 import { identity, instant, sha256 } from './receipt';
+import { historyEvidence, verifyDispositionHistory } from './history-evidence';
 
 const caseIdentity = {
     project: identity, repository: identity, checkpointSha256: sha256, actionId: identity, alertSha256: sha256,
@@ -13,37 +14,7 @@ const approvalIdentity = {
 };
 const approvalSchema = z.strictObject({ ...approvalIdentity, decision: z.literal('approved'), allowRepeat: z.boolean() });
 const custodySchema = z.strictObject({ ...approvalIdentity, owner: z.literal('Morgan'), hold: z.literal('allows-disposition') });
-const anchor = z.strictObject({ id: z.number().int().positive(), sha256 });
-const evidenceSchema = z.strictObject({
-    ...caseIdentity,
-    database: z.string().min(1),
-    release: z.literal('4abdef268d0185bcfaa8774fc1e7c2a053730abc'),
-    guard: z.literal('checkpoint-pump:maintenancePolicies'),
-    requestedAt: instant, startedAt: instant, endedAt: instant,
-    before: anchor, after: anchor,
-    retention: z.strictObject({
-        checkpoint: z.literal('complete'), maintenance: z.literal('complete'), continuations: z.literal('complete'),
-        requests: z.literal('complete'), delivery: z.literal('complete'), messages: z.literal('complete'),
-        workers: z.literal('complete'), claims: z.literal('complete'), timings: z.literal('complete'),
-        effects: z.literal('complete'), events: z.literal('complete'), admissions: z.literal('complete'),
-        evidenceRef: identity,
-    }),
-});
-
-function verifyAnchors(store: Store, evidence: z.infer<typeof evidenceSchema>) {
-    const statement = store.db.prepare('SELECT body FROM events WHERE id=?');
-    const resolve = (ref: z.infer<typeof anchor>) => {
-        const row = statement.get(ref.id) as { body: string } | undefined;
-        if (!row || canonicalDigest(JSON.parse(row.body)) !== ref.sha256)
-            throw Error('The retained history anchor changed or is missing');
-        return instant.parse(JSON.parse(row.body).at);
-    };
-    const before = resolve(evidence.before), after = resolve(evidence.after);
-    const history = store.db.prepare('SELECT MAX(id) AS last, COUNT(*) AS rows FROM events WHERE id >= ?').get(evidence.before.id) as { last: number; rows: number };
-    if (evidence.after.id < evidence.before.id || before > evidence.requestedAt || after < evidence.endedAt ||
-        history.rows !== history.last - evidence.before.id + 1)
-        throw Error('The retained event history does not continuously cover this checkpoint');
-}
+const evidenceSchema = historyEvidence.extend(caseIdentity);
 
 export function readDispositionAuthority(store: Store, intent: CheckpointDispositionIntent, checkpoint: DailyCheckpoint,
     alertSha256: string, alertUpdatedAt: string) {
@@ -66,7 +37,7 @@ export function readDispositionAuthority(store: Store, intent: CheckpointDisposi
     if (!database || evidence.database !== database || evidence.requestedAt !== checkpoint.requestedAt ||
         evidence.startedAt !== checkpoint.startedAt || evidence.endedAt !== checkpoint.endedAt)
         throw Error('Case evidence does not bind this Store and checkpoint episode');
-    verifyAnchors(store, evidence);
+    verifyDispositionHistory(store, evidence, checkpoint);
     const binding: CheckpointDispositionBinding = {
         intent, alertSha256, alertUpdatedAt,
         approvalVersion: approval.version, custodyVersion: custody.version,

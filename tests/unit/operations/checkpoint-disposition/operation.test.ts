@@ -1,7 +1,9 @@
+import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import { dispositionFixture, episode } from './fixture';
 import { stoppedCoverage } from '../../../../server/incidents/stopped-coverage';
 import { stoppedRecord } from '../../../../server/incidents/sources/stopped-record';
+import { applyCheckpointDisposition } from '../../../../server/operations/checkpoint-disposition/operation';
 import { dispositionAction } from '../../../../server/operations/checkpoint-disposition/receipt';
 import { workKey } from '../../../../src/contracts/work';
 
@@ -20,18 +22,31 @@ test('the real operations scheduler commits one receipt and resolves the same al
     expect(await responses[0]!.json()).toEqual(await responses[1]!.json());
     expect(f.requests()).toHaveLength(1);
     expect(f.store.db.prepare("SELECT COUNT(*) AS n FROM admissions WHERE kind='request'").get()).toMatchObject({ n: 1 });
+    const committed = join(f.root, 'receipt-commit.sqlite');
+    let statusAtCommit: string | undefined;
+    f.store.listeners.add(event => {
+        if (event.kind !== 'checkpoint-disposed-before-admission') return;
+        statusAtCommit = f.requests()[0].status;
+        f.store.db.prepare('VACUUM INTO ?').run(committed);
+    });
     await f.pump();
+    expect(statusAtCommit).toBe('working');
+    expect(f.requests()[0].status).toBe('completed');
     const { disposition, ...kept } = f.checkpoint();
     expect(kept).toEqual(before);
     expect(disposition).toMatchObject({ requestId: f.requests()[0].id, kind: 'pre-admission-checkpoint' });
     expect(f.action()).toMatchObject({ ...action, status: 'resolved', updatedAt: disposition!.at });
-    f.requests()[0].status = 'working';
     f.advance();
-    f.reopen();
+    f.reopenFrom(committed);
     expect(f.requests()[0].status).toBe('interrupted');
     const readback = await f.post();
     expect(readback?.status).toBe(200);
     expect((await readback!.json()).receipt).toEqual(disposition);
+    expect(() => f.entry().conversations.enqueue({
+        id: crypto.randomUUID(), role: 'pm', actionId: action.id, body: 'Please review this stopped checkpoint.',
+    })).toThrow('already resolved');
+    applyCheckpointDisposition(f.store, f.requests()[0]);
+    expect(f.requests()[0].status).toBe('interrupted');
     f.store.emit('fixture-refresh', 'Unrelated refresh');
     expect(f.action().updatedAt).toBe(disposition!.at);
     expect(f.store.retainedEventIds('checkpoint-disposed-before-admission', before.id,
@@ -57,32 +72,32 @@ test.each([
 });
 
 test.each([
-    ['a foreign coverage database', (f: ReturnType<typeof fixture>) => { f.evidence.database += '.foreign'; f.authorize(); }],
-    ['a malformed occupied receipt', (f: ReturnType<typeof fixture>) => { Object.assign(f.checkpoint(), { disposition: {} }); }],
-    ['a current hold', (f: ReturnType<typeof fixture>) => { f.custody.hold = 'held'; f.authorize(); }],
-    ['a misrouted alert', (f: ReturnType<typeof fixture>) => { f.action().ticket = 'GH-12'; }],
-    ['a missing alert', (f: ReturnType<typeof fixture>) => { f.store.state.outbox = []; }],
-    ['an unlinked run', (f: ReturnType<typeof fixture>) => {
+    ['a foreign coverage database', 'does not bind this Store', (f: ReturnType<typeof fixture>) => { f.evidence.database += '.foreign'; f.authorize(); }],
+    ['a malformed occupied receipt', 'does not match', (f: ReturnType<typeof fixture>) => { Object.assign(f.checkpoint(), { disposition: {} }); }],
+    ['a current hold', 'allows-disposition', (f: ReturnType<typeof fixture>) => { f.custody.hold = 'held'; f.authorize(); }],
+    ['a misrouted ticket', 'One exact saved, open Morgan', (f: ReturnType<typeof fixture>) => { f.action().ticket = 'GH-12'; }],
+    ['a misrouted URL', 'One exact saved, open Morgan', (f: ReturnType<typeof fixture>) => { f.action().url = 'https://example.test/issues/12'; }],
+    ['a missing alert', 'One exact saved, open Morgan', (f: ReturnType<typeof fixture>) => { f.store.state.outbox = []; }],
+    ['a duplicated alert', 'One exact saved, open Morgan', (f: ReturnType<typeof fixture>) => { f.store.state.outbox.push({ ...f.action() }); }],
+    ['a resolved alert', 'One exact saved, open Morgan', (f: ReturnType<typeof fixture>) => { f.action().status = 'resolved'; }],
+    ['a reassigned alert', 'One exact saved, open Morgan', (f: ReturnType<typeof fixture>) => { f.action().role = 'it'; }],
+    ['an unlinked run', 'maintenance run belongs to or cannot be excluded', (f: ReturnType<typeof fixture>) => {
         f.store.state.maintenance = { lastDaily: '', lastWeekly: '', ledger: '', runs: [{
             id: 'unlinked', requestedAt: episode.startedAt, startedAt: '', endedAt: '', status: 'queued', weekly: false, stage: 'follow-up', error: '', steps: [],
         }] };
     }],
-    ['an original claim', (f: ReturnType<typeof fixture>) => {
+    ['an original claim', 'Retained checkpoint dispatch evidence', (f: ReturnType<typeof fixture>) => {
         const claim = f.store.claimWork({ projectId: f.project.id, kind: 'checkpoint', id: f.checkpoint().id }, 'fixture', 'checkpoint')!;
         f.store.finishClaim(claim.id, 'completed');
     }],
-    ['an original timing without a claim', (f: ReturnType<typeof fixture>) => {
+    ['an original timing without a claim', 'Retained checkpoint dispatch evidence', (f: ReturnType<typeof fixture>) => {
         const key = workKey({ projectId: f.project.id, kind: 'checkpoint', id: f.checkpoint().id });
         f.store.db.prepare('INSERT INTO queue_timings VALUES(?,?,?)').run('missing-claim', key, '{}');
     }],
-    ['a dispatch event without a claim', (f: ReturnType<typeof fixture>) => {
-        f.store.emit('work-claimed', 'checkpoint claimed by the scheduler.', undefined, f.checkpoint().id);
-        for (let i = 0; i < 101; i++) f.store.emit('fixture-noise', 'Later event');
-    }],
-])('refuses %s even though the checkpoint has no run ID', async (_label, arrange) => {
+])('refuses %s even though the checkpoint has no run ID', async (_label, reason, arrange) => {
     const f = fixture();
     arrange(f);
-    await expect(f.post()).rejects.toThrow();
+    await expect(f.post()).rejects.toThrow(reason);
     expect(f.requests()).toEqual([]);
     expect(f.execute).not.toHaveBeenCalled();
 });
@@ -100,19 +115,6 @@ test('a refresh retains the refusal before it normalizes a changed alert', async
     await f.pump();
     expect(f.checkpoint().disposition).toBeUndefined();
     expect(f.action().status).toBe('open');
-});
-
-test('a reopened queued request with only an embedded timing is skipped', async () => {
-    const f = fixture();
-    await f.post();
-    f.requests()[0].timing = [{ stage: dispositionAction, enqueuedAt: episode.requestedAt,
-        readyAt: episode.startedAt, claimedAt: episode.endedAt, queueMs: 1000 }];
-    f.reopen();
-    await expect(f.post()).rejects.toThrow('dispatch evidence');
-    expect(f.items().find(item => item.stage === dispositionAction)?.eligibility.state).toBe('blocked');
-    await f.pump();
-    expect(f.store.activeClaims()).toEqual([]);
-    expect(f.checkpoint().disposition).toBeUndefined();
 });
 
 test('a custody change after selection cannot acquire the claim', async () => {
@@ -166,4 +168,37 @@ test('a mixed-action duplicate invalidates receipt standing before projection re
     await expect(f.post()).rejects.toThrow('does not match');
     f.store.emit('fixture-refresh', 'Persisting ordinary projection after a request collision.');
     expect(f.action().status).toBe('open');
+});
+
+test('a transaction failure after the receipt and alert resolution restores both records', async () => {
+    const f = fixture(), original = structuredClone(f.checkpoint()), alert = structuredClone(f.action());
+    expect((await f.post())?.status).toBe(202);
+    f.store.db.exec(`CREATE TRIGGER fixture_refuse_receipt BEFORE UPDATE OF body ON state_parts
+        WHEN NEW.key='coordination' AND json_type(NEW.body, '$.checkpoints[0].disposition')='object'
+        BEGIN SELECT RAISE(ABORT, 'fixture rejects the receipt write'); END;`);
+    await f.pump();
+    expect(f.requests()[0]).toMatchObject({ status: 'blocked', detail: expect.stringContaining('fixture rejects the receipt write') });
+    f.reopen();
+    expect(f.checkpoint()).toEqual(original);
+    expect(f.action()).toEqual(alert);
+    expect(f.store.db.prepare("SELECT 1 FROM events WHERE json_extract(body,'$.kind')='checkpoint-disposed-before-admission'").all()).toEqual([]);
+});
+
+test('an occupied receipt with an alert fingerprint differing only in createdAt cannot apply', async () => {
+    const f = fixture(), open = structuredClone(f.action());
+    expect((await f.post())?.status).toBe(202);
+    const request = f.requests()[0];
+    const occupied = {
+        ...request.checkpointDisposition!, kind: 'pre-admission-checkpoint' as const,
+        requestId: request.id, intentSha256: request.head, at: f.clock.now().toISOString(),
+    };
+    f.checkpoint().disposition = occupied;
+    f.store.state.outbox = [{ ...open, createdAt: episode.startedAt }];
+    f.requests()[0].status = 'interrupted';
+    await expect(f.post()).rejects.toThrow('does not match');
+    expect(() => applyCheckpointDisposition(f.store, f.requests()[0])).toThrow('does not match');
+    f.reopen();
+    expect(f.action()).toMatchObject({ status: 'open', createdAt: episode.startedAt });
+    expect(f.checkpoint().disposition).toEqual(occupied);
+    expect(f.store.db.prepare("SELECT 1 FROM events WHERE json_extract(body,'$.kind')='checkpoint-disposed-before-admission'").all()).toEqual([]);
 });
