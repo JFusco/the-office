@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { expect, test } from 'vitest';
-import { failedCodexTurn } from '../../../server/workers/failed-codex-turn';
+import { cms, access23, access } from './bound-writer/fixtures';
+import { failedCodexTurn, publishedTargetFailureRecorder } from '../../../server/workers/failed-codex-turn';
 
 test('only a complete stream with one failed bound turn and no result can attest the failure', () => {
     const session = randomUUID();
@@ -46,4 +47,17 @@ test('tool updates and completions must match the kind and ID of the started ite
     expect(read('command_execution', 'command_execution')).toMatchObject({session, nativeExitCode:1});
     expect(read('web_search', 'command_execution')).toBeUndefined();
     expect(read('command_execution', 'mcp_tool_call')).toBeUndefined();
+});
+
+test('only the approved original published-target route records failed turns even when another writer owns an episode', () => {
+    const episode = '1'.repeat(64);
+    expect(publishedTargetFailureRecorder({episode, route:cms})).toBeDefined();
+    expect(publishedTargetFailureRecorder({episode, route:access23})).toBeUndefined();
+    expect(publishedTargetFailureRecorder({episode, route:access})).toBeUndefined();
+    expect(publishedTargetFailureRecorder({episode, route:{...cms, kind:'quota', role:'developer', observation:{
+        worker:'fixture', project:cms.project, account:'fixture', at:'2026-12-01T00:00:00Z', until:'2026-12-01T01:00:00Z',
+        replaySafe:true, window:'five_hour', basis:'provider',
+    }}})).toBeUndefined();
+    expect(publishedTargetFailureRecorder({episode:null, route:cms})).toBeUndefined();
+    expect(publishedTargetFailureRecorder(undefined)).toBeUndefined();
 });

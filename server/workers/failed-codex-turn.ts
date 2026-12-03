@@ -1,6 +1,15 @@
 import { createHash } from 'node:crypto';
+import type { BoundWriter } from './bound-writer';
+import { permittedWriterRoute } from './writer-route-config';
 
 export interface FailedNativeTurn { kind: 'failed-native-turn'; session: string; nativeExitCode: number; stdoutSha256: string }
+
+/** Only the original published-target assignment owns this failure evidence; other bound episodes have their own readers. */
+export function publishedTargetFailureRecorder(binding: Pick<BoundWriter, 'episode' | 'route'> | undefined) {
+    const route = binding?.route;
+    if (binding?.episode && permittedWriterRoute(route) && route.stage === 'update-base' &&
+        route.pr === undefined && route.acceptedHead === undefined) return failedCodexTurn();
+}
 
 /** Retain only the digest of one complete, failed native turn. Never use a partial model message as a failure receipt. */
 export function failedCodexTurn() {

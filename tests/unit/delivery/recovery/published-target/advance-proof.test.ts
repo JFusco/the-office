@@ -13,8 +13,12 @@ test('unchanged targets, stale PR snapshots, changed heads or assignments and in
         expect(report).toMatchObject({observation: null, assessment: {evidence: 'unverified', reasons: expect.arrayContaining([expect.stringMatching(reason)])}});
         expect(f.episode.observations).toBeUndefined();
     };
-    f.controls.onBoard = () => { throw new Error(''); };
-    await held(/Observation evidence is unavailable/);
+    for (const message of ['', 'Error']) {
+        f.controls.onBoard = () => { throw new Error(message); };
+        await held(/Observation evidence is unavailable/);
+    }
+    f.controls.onBoard = () => { throw new Error('Board permission refused'); };
+    await held(/Board permission refused/);
     f.controls.onBoard = () => {};
     f.controls.target = f.controls.base = f.input.admittedTarget;
     await held(/strict descendant/, {...f.input, target: f.controls.target});

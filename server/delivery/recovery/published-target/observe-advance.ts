@@ -74,6 +74,8 @@ export async function recordPublishedTargetAdvance(store: Store, key: unknown, v
         });
         return report();
     } catch (error) {
-        return report(error instanceof Error && error.message.trim() ? error.message : 'Observation evidence is unavailable.');
+        const message = error instanceof Error ? error.message.trim() : '';
+        const detail = message.replace(/^(?:Error\s*:\s*)+/, '');
+        return report(detail && detail !== 'Error' ? message : 'Observation evidence is unavailable.');
     }
 }

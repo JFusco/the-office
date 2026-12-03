@@ -1,4 +1,4 @@
-import { failedCodexTurn, type FailedNativeTurn } from './failed-codex-turn';
+import { publishedTargetFailureRecorder, type FailedNativeTurn } from './failed-codex-turn';
 import type { ReviewCompletion } from '../delivery/pipeline/technical-review/assignment';
 import type { TechnicalReviewRuntime } from './technical-review-handoff';
 import { QuotaWait, type QuotaRouting } from './quota/routing';
@@ -187,7 +187,7 @@ export class WorkerRuntime {
         let workStatus: 'completed' | 'failed' | 'blocked' | 'interrupted' = 'failed';
         let final = '', actionsInFlight = 0, checkpointSha256: string | undefined;
         let session = '';
-        const failureTurn = original?.episode && original.route.stage === 'update-base' ? failedCodexTurn() : undefined;
+        const failureTurn = publishedTargetFailureRecorder(original);
         let nativeFailure: FailedNativeTurn | undefined;
         let lastActivity = 0;
         let lastSummary = '';
