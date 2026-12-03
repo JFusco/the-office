@@ -258,6 +258,10 @@ export interface RepairResume {
     stood?: { steps: number; stage: string; event: number; ticketAttemptsCounted?: true; run?: string };
 }
 export interface HarnessRequest {
+    checkpointDisposition?: import('./checkpoint-disposition').CheckpointDispositionBinding;
+    checkpointDispositionRefusal?: string;
+    checkpointDispositionAlertMismatch?: true;
+    timing?: QueueTiming[];
     /** Identity of a stopped board write, distinct from a base writer's result recovery. */
     boardPreflightId?: string;
     /** The original stop this completed read-back admitted, retained independently of the job proof. */

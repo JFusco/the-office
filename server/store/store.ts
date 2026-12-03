@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { DATA } from '../office/config';
 import { sanitize, sanitizeObject } from '../office/security';
-import { currentOutbox } from '../conversations/current-outbox';
+import { refreshStoredOutbox } from '../operations/checkpoint-disposition/refresh-outbox';
 import { DEVELOPER_MODEL, DEVELOPER_EFFORT } from '../workers/claude';
 import { recordRunEvidence, type EvidenceOutcome } from './run-evidence';
 import type { RunAccounting } from '../../src/contracts/telemetry';
@@ -185,9 +185,33 @@ export class Store {
         this.state.revision = event.id;
         this.state.serverTime = event.at;
         this.state.events = [event, ...this.state.events].slice(0, 100);
-        this.state.outbox = currentOutbox(this);
+        refreshStoredOutbox(this);
         this.pendingEvents.push(event);
         return event;
+    }
+    retainedEventIds(kind: string, ticket: string, message: string): number[] {
+        const schedulerClaim = kind === 'work-claimed';
+        const candidates = this.statement(`SELECT id,json_extract(body,'$.message') AS message,
+            json_type(body,'$.message') AS messageType,json_extract(body,'$.ticket') AS ticket,
+            json_type(body,'$.ticket') AS ticketType FROM events WHERE json_extract(body,'$.kind')=?
+            AND (?=1 OR (json_type(body,'$.ticket')='text' AND json_extract(body,'$.ticket')=?))
+            ORDER BY id`).all(kind, Number(schedulerClaim), ticket) as
+            { id: number; message: unknown; messageType: string | null; ticket: unknown; ticketType: string | null }[];
+        if (schedulerClaim) {
+            for (const row of candidates) {
+                const readableTicket = row.ticketType === 'text' && typeof row.ticket === 'string' && !!row.ticket.trim();
+                const readableStage = row.messageType === 'text' && typeof row.message === 'string' &&
+                    /^\S(?:.*\S)? claimed by the scheduler\.$/.test(row.message);
+                if (!readableTicket && !readableStage)
+                    throw Error('A retained scheduler ticket and stage message are unreadable');
+                if (row.ticket === ticket && !readableStage)
+                    throw Error('A retained scheduler stage message is unreadable');
+                if (row.message === message && !readableTicket)
+                    throw Error('A retained scheduler ticket is unreadable');
+            }
+        }
+        return candidates.filter(row => row.ticketType === 'text' && row.ticket === ticket &&
+            row.messageType === 'text' && row.message === message).map(row => row.id);
     }
     replay(after: number): OfficeEvent[] {
         return (this.statement('SELECT id,body FROM events WHERE id>? ORDER BY id LIMIT 1000').all(after) as {

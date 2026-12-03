@@ -3802,6 +3802,100 @@ Admission applies to future dates. Existing checkpoint records retain their disp
 paths, including the handover evidence guard on maintenance requests. Morgan owns the December 2
 UI Design Brain checkpoint and its PM outbox read-back ([#1103](https://github.com/JFusco/the-office/issues/1103)).
 
+## Checkpoint disposition before maintenance admission
+
+The local operator command `dispose-pre-admission-checkpoint` accepts an explicit
+`project` selector and a body containing `action`, `project`, `checkpointId`,
+`checkpointSha256`, `actionId` and `caseId`. Use the exact checkpoint’s
+`checkpoint:<id>` action. A first admission returns the operations request ID.
+A repeat of a committed disposition returns its receipt.
+
+The owning project database has a `checkpoint_disposition_cases` table, initially
+empty. The authorized operator and custody owner provision case evidence outside
+the command. Each row has a case ID and three JSON records. The `approval` and
+`custody` records each bind the project, repository, original checkpoint digest,
+action ID and saved alert digest. Both include a version, evidence reference,
+verification time and expiry. Approval states the operator’s decision and
+whether an explicit repeat is approved. Custody records verified current Morgan
+ownership and the hold disposition. A revocation, changed version or changed
+binding stops a pending request. The `evidence` record binds the same identities
+to the database path reported by SQLite, the historical release, the ordered
+episode dates and two exact retained event anchors. It references independently
+retained evidence in the owning database’s `checkpoint_disposition_evidence`
+table. Each reference names a saved document ID and its canonical JSON SHA-256.
+Provision these records only after verifying the original invocation and the
+source archives. An empty table created on upgrade supplies no historical proof.
+
+The provenance document binds the exact checkpoint and invocation to the catch
+in the original checkpoint pump, the maintenance request and the
+`maintenancePolicies` guard. It records the pre-admission throw and names the
+retained finish event by row ID and digest. The coverage documents each name a
+source origin, its opening time, the covered interval and exact boundary
+events, and a row count and digest the Office can compare with the owning Store.
+They cover checkpoints, maintenance, continuations, requests, delivery,
+messages, workers, claims, timings, Effects, events and admissions. For an empty
+source, preserve its original opening and continuity evidence in the audited
+archive. For imported history, preserve both the original export and a
+separately referenced import receipt tied to the exact stored import event.
+Unexplained retention, reinitialization and import gaps keep the case held.
+The Office checks the subsequent event history and reconciles retained
+admissions with their request, delivery, claim or Effect records. The event
+export binds its journal generation and closing event ID. An independent
+high-water marker tracks committed event appends. A lost tail, changed event,
+or unverified event-table replacement keeps the case held. The admissions
+export binds the owning journal generation and its sequence at the interval
+boundary. A marker outside the admissions table tracks each committed sequence
+and retains evidence of a reset. An admission’s sequence, kind, reference
+and timestamp are immutable. Retire the old marker while its admissions
+are still available. The Store then saves its final watermark and exact
+journal through that sequence in `admission_journal_handoffs`, and links the
+next generation when its marker is created. In that interval, the Store
+refuses ordinary admissions and accepts only exact rows restored from the
+saved handoff. A missing append or identity guard at retirement marks the
+handoff unverifiable. An import receipt names those two
+generations, the preserved interval sequence, and the handoff sequence and
+canonical digest. The restored journal must match the entire saved handoff
+before any later admissions can be assessed. The timing export binds its
+journal generation and the row count at the interval boundary. The Store
+tracks timing appends separately and retains evidence of timing changes,
+deletes or table replacement. A timing journal without continuous retained
+evidence keeps the case held. The Effects and work-claim exports also bind
+their ledger generations and interval counts. These ledgers track appends
+and changes to work attribution independently of ordinary status or receipt
+updates. Their interval digests bind the immutable attribution fields. A
+replacement ledger requires verified continuity. The record
+shapes are defined in
+`server/operations/checkpoint-disposition/authority.ts` and
+`server/operations/checkpoint-disposition/history-evidence.ts`.
+
+The Office checks the retained history and bound open alert in the local
+operations lane. Any related claim or surviving dispatch record blocks
+disposition, including an ended original claim. The operation’s exact current
+claim, event and timing are verified together at application. A retained claim
+event naming the bound ticket must carry a readable scheduler stage before it
+can be excluded. An event with the bound stage must identify a readable ticket.
+An event with neither field readable also keeps the case held.
+The transaction
+adds one receipt and resolves the same saved PM alert. The checkpoint retains
+its original ID, stopped state and explanation. The receipt remains readable
+when startup interrupts generic request completion. Read-back also requires the
+approved GitHub repository, the matching saved alert and the unique original
+intent. A different repository under the same project ID uses the ordinary
+stop projection. When only the repository changes, the exact resolved alert
+reopens with its original open-row fingerprint. Returning to the approved
+repository restores the receipt’s resolution timestamp if that alert still
+matches. Before replacing a saved alert, a guarded refresh records any
+mismatch on the bound request. A later projection that normalizes the alert
+does not restore receipt standing. If the request cannot be uniquely bound,
+refresh retains the mismatched alert fields with its ordinary projected
+status until the request can be verified. If ambiguity reopens an unchanged
+resolved alert, refresh restores its exact original open fingerprint.
+
+Morgan retains the historical UI Design Brain checkpoint and its PM alert. The
+release and queue owners verify the original after a separately authorized
+guarded release. A retained claim, incomplete inventory, or unavailable current
+approval keeps the case held.
+
 ## Accessibility Standards checkpoint
 
 The Accessibility Standards project's private Office registration sets

@@ -148,6 +148,7 @@ export class Scheduler {
     private dispatch(store: Store, items: ScheduledWork[], item: ScheduledWork, release: () => void, committed: () => void): Promise<void> | null {
         const scheduling = this.state(store);
         let claim: ReturnType<Store['claimWork']> = null;
+        let dispatchEventId: number | undefined;
         try {
             const expected = item.identity();
             // One transaction: the claim, the check that it may still run, and its queue timing. A failure in any
@@ -177,7 +178,7 @@ export class Scheduler {
                 scheduling.lastClaimAt = at;
                 scheduling.undispatchedCycles = 0;
                 scheduling.noticeClaims = item.rank === 4 ? 0 : items.some(candidate => candidate.rank === 4 && candidate.eligibility.state === 'runnable') ? scheduling.noticeClaims + 1 : 0;
-                store.emit('work-claimed', `${item.stage} claimed by the scheduler.`, undefined, item.work.id);
+                dispatchEventId = store.emit('work-claimed', `${item.stage} claimed by the scheduler.`, undefined, item.work.id).id;
                 return made;
             });
         }
@@ -193,7 +194,7 @@ export class Scheduler {
         return (async () => {
             try {
                 try {
-                    await withAssignment(held, this.lane, () => item.execute());
+                    await withAssignment(held, this.lane, () => item.execute(), dispatchEventId);
                 }
                 finally {
                     store.transaction(() => {
