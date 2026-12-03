@@ -1,3 +1,5 @@
+import { pendingClaimedReviewMove } from '../delivery/recovery/fresh-target/final-move';
+import { freshTargetRunnable } from '../delivery/recovery/fresh-target/stage';
 import { prepareWriterAdmission } from '../delivery/intake/dependabot/writer-admission';
 import { captureWriterBinding, trackedFirstWriter } from '../delivery/intake/dependabot/writer-observation';
 import { alertWriterWait } from '../delivery/intake/dependabot/writer-wait';
@@ -40,7 +42,7 @@ export async function pump(this: Coordinator, selection?: string | { kind: 'deli
     try {
         const delivery = new GitHubDelivery(this.store, this.engine, this.execute, this.sessionBridge);
         const candidates = () => !selected || selected.kind === 'delivery' ? this.state.jobs!.filter(job =>
-            (!focusedJobId || job.id === focusedJobId) && (job.status === 'queued' || focusedJobId === job.id && resumingDraft(job))) : [];
+            (!focusedJobId || job.id === focusedJobId) && (job.status === 'queued' || focusedJobId === job.id && (resumingDraft(job) || freshTargetRunnable(job)))) : [];
         // A waiting historical job may lose its tracking row during dependency refresh.
         for (const job of candidates()) {
             if (job.status === 'queued') captureWriterBinding(this.store, job);
@@ -55,7 +57,8 @@ export async function pump(this: Coordinator, selection?: string | { kind: 'deli
         }
         const tracked = first && trackedFirstWriter(this.store, first) ? first : undefined;
         const writer = tracked && prepareWriterAdmission(delivery, tracked, this.dependencyStores);
-        if (this.state.jobs!.some(j => j.status === 'queued'))
+        if (this.state.jobs!.some(j => j.status === 'queued') &&
+            !(first && first.id === focusedJobId && pendingClaimedReviewMove(this.store, first)))
             await withGitHubSource('dependency-refresh', () => delivery.refreshDependencies());
         if (this.store.state.paused)
             return;

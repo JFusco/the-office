@@ -247,6 +247,8 @@ export interface TicketJob {
     admittedAssignees?: string[];
     backlogRetired?: boolean;
     dashboardRetirement?: import('./contracts/dashboard-retirement').DashboardReceipt;
+    freshTarget?: import('./contracts/fresh-target').FreshTargetEpisode;
+    freshTargetHold?: { request: string; at: string; reasons: string[] };
     publishedTargets?: import('./contracts/published-target').PublishedTargetEpisode[];
     staleDraftRefresh?: import('./contracts/stale-draft').StaleDraftRefresh;
     unsentDraftRecovery?: import('./contracts/unsent-draft').UnsentDraftRecovery;

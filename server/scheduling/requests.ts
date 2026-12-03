@@ -120,7 +120,7 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
     // A GitHub quota hold that deferred a refresh or a poll's background reads; recorded on the request, never as an error.
     let deferred: QuotaHold | undefined;
     try {
-        const delivery = new GitHubDelivery(store, engine, coordinator?.execute);
+        const delivery = new GitHubDelivery(store, engine, coordinator?.execute, coordinator?.sessionBridge);
         switch (request.action) {
             case 'retire-provider-dashboard': await retireDashboard(delivery, coordinator, request); break;
             case 'retire-incomplete-history': retireIncompleteHistory(store, request); break;
