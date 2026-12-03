@@ -78,11 +78,11 @@ export class HistoryBudget {
             : boundedOutput(this.runner, program, args, bounded, options.stdoutLimit ?? 4 * MiB);
         this.running.add(run);
         try {
-            const value = await run;
-            this.remaining();
-            return value;
+            return await run;
         } finally {
             this.running.delete(run);
+            // A runner that rejects at the deadline still exhausted the shared observation budget.
+            this.remaining();
         }
     };
 

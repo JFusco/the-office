@@ -1,9 +1,15 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { readdirSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readdirSync, rmdirSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { cleanupFakes } from '../../support/fake-github';
 import { checkoutHistoryRunner, localHistoryComplete, offlineGit } from '../../../../../server/delivery/closeout/covered-alert/local-history';
 import { realHistoryFixture } from './git-history-fixture';
+import { providerFixture } from './provider-fixture';
+
+vi.mock('node:fs', async importOriginal => {
+    const fs = await importOriginal<typeof import('node:fs')>();
+    return { ...fs, readdirSync: vi.fn(fs.readdirSync) };
+});
 
 afterEach(() => { vi.unstubAllEnvs(); cleanupFakes(); });
 
@@ -50,23 +56,91 @@ test('multiple configured origin URLs are ambiguous, even if they name the same 
     expect(f.downloads).toHaveLength(0);
 });
 
+test.each(['present', 'missing'] as const)('a loose store without a pack directory handles a locally %s target', async target => {
+    const f = realHistoryFixture({ shape: 'merge', stale: target === 'missing' ? 'merge-missing' : undefined });
+    rmdirSync(resolve(f.repo, '.git', 'objects', 'pack'));
+    const before = f.snapshot();
+    const targetProbes: string[] = [];
+    f.delivery.execute = async (program, args, options) => {
+        const result = await f.execute(program, args, options);
+        if (program === 'git' && options?.cwd === f.repo && args[1]?.startsWith('--batch-check=') &&
+            options.input === f.graph.target + '\n') targetProbes.push(result.trimEnd());
+        return result;
+    };
+    await f.poll();
+    expect(targetProbes).toContain(f.graph.target + (target === 'missing' ? ' missing' : ' commit'));
+    expect(f.downloads).toHaveLength(target === 'missing' ? 1 : 0);
+    expect(f.writes).toEqual(['note', 'close']);
+    expect(f.snapshot()).toEqual(before);
+});
+
+test('an unreadable pack directory refuses local proof', async () => {
+    const f = providerFixture(), runner = offlineGit(f.execute);
+    const denied = Object.assign(new Error('Synthetic unreadable pack directory'), { code: 'EACCES' });
+    vi.mocked(readdirSync).mockImplementationOnce(() => { throw denied; });
+    await expect(localHistoryComplete((args, options) => runner('git', args, { ...options, cwd: f.repo }),
+        f.repo, f.store.project.repository)).rejects.toBe(denied);
+    expect(readdirSync).toHaveBeenLastCalledWith(resolve(f.repo, '.git', 'objects', 'pack'));
+});
+
+test('a missing object directory refuses local proof even when its pack directory is absent', async () => {
+    const f = providerFixture(), runner = offlineGit(f.execute);
+    const pack = resolve(f.repo, '.git', 'objects', 'pack');
+    rmdirSync(pack);
+    rmdirSync(dirname(pack));
+    await expect(localHistoryComplete((args, options) => runner('git', args, { ...options, cwd: f.repo }),
+        f.repo, f.store.project.repository)).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
 test('both porcelain calls deny transports and locks while explicit remote and PR reads retain their routes', async () => {
     vi.stubEnv('GIT_CONFIG_KEY_0', 'core.worktree');
     const visits: string[] = [];
     const runner = checkoutHistoryRunner(async (program, args, options = {}) => {
-        visits.push(args.at(-1)!);
-        if (args.includes('status')) {
+        visits.push(args[0] === 'config' ? 'config' : args.at(-1)!);
+        if (args[0] === 'config' || args.includes('status')) {
             expect(options.env?.GIT_ALLOW_PROTOCOL).toBe('');
             expect(options.env?.GIT_OPTIONAL_LOCKS).toBe('0');
             expect(options.envRemove).toContain('GIT_CONFIG_KEY_0');
             expect(options.envRemove).toContain('GIT_DIR');
-            expect(args).toContain('core.fsmonitor=false');
+            if (args.includes('status')) expect(args).toContain('core.fsmonitor=false');
         } else expect(options.env?.GIT_ALLOW_PROTOCOL).toBeUndefined();
         return '';
     });
     await runner('git', ['status', '--porcelain']);
-    await runner('git', ['status', '--porcelain=v2']);
+    await runner('git', ['--no-optional-locks', 'status', '--porcelain=v2', '-z', '--branch', '--untracked-files=all', '--ignore-submodules=none']);
     await runner('git', ['ls-remote', '--heads', 'origin']);
     await runner('gh', ['pr', 'list']);
-    expect(visits).toEqual(['--porcelain', '--porcelain=v2', 'origin', 'list']);
+    expect(visits).toEqual(['config', '--porcelain', 'config', '--ignore-submodules=none', 'origin', 'list']);
+});
+
+test.each(['clean', 'process'] as const)('neither porcelain call dispatches with an applicable %s filter', async filter => {
+    const reads = vi.fn(async (_program: string, args: string[]) => {
+        if (args[0] === 'config') return 'filter.fixture.' + filter + '\nfixture-value\0';
+        if (args[0] === 'ls-files') return 'tracked\0';
+        if (args[0] === 'check-attr') return 'tracked\0filter\0fixture\0';
+        throw new Error('Unexpected command execution');
+    });
+    const runner = checkoutHistoryRunner(reads);
+    for (const args of [
+        ['status', '--porcelain'],
+        ['--no-optional-locks', 'status', '--porcelain=v2', '-z', '--branch', '--untracked-files=all', '--ignore-submodules=none'],
+    ]) await expect(runner('git', args)).rejects.toThrow(/external clean or process filter/);
+    expect(reads.mock.calls.map(([, args]) => args[0])).toEqual([
+        'config', 'ls-files', 'check-attr', 'config', 'ls-files', 'check-attr',
+    ]);
+});
+
+test('a filter configured for other paths does not replace candidate status', async () => {
+    const status = ['status', '--porcelain'];
+    const runner = checkoutHistoryRunner(async (_program, args, options) => {
+        if (args[0] === 'config') return 'filter.fixture.clean\nfixture-value\0';
+        if (args[0] === 'ls-files') return 'tracked\npath\0';
+        if (args[0] === 'check-attr') {
+            expect(options?.input).toBe('tracked\npath\0');
+            return 'tracked\npath\0filter\0unspecified\0';
+        }
+        expect(args).toEqual(['-c', 'core.fsmonitor=false', ...status]);
+        return ' M tracked';
+    });
+    await expect(runner('git', status)).resolves.toBe(' M tracked');
 });

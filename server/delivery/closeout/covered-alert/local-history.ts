@@ -1,7 +1,8 @@
-import { readdirSync, realpathSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { localGitRunner, type Execute } from '../../publication/original-git';
 import { classifyCommitProbe, inspectionEnv, inspectionOverrides } from '../../recovery/superseded-base/checkout';
+import { assertNoCheckoutFilters } from './checkout-filters';
 import { HistoryRefusal } from './history-budget';
 import { historyOid } from './history-pin';
 
@@ -26,14 +27,16 @@ export function offlineGit(execute: Execute): Execute {
 /** The explicit publication lookup keeps its existing transport authority. */
 export function checkoutHistoryRunner(execute: Execute): Execute {
     const offline = offlineGit(execute);
-    return (program, args, options = {}) => {
+    return async (program, args, options = {}) => {
         if (program !== 'git') return execute(program, args, options);
         if (args[0] === 'ls-remote') return execute(program, args, {
             ...options, envRemove: [...localOverrides(), ...(options.envRemove ?? [])],
         });
-        // Avoid invoking a configured filesystem monitor from either status call.
-        const git = args.includes('status') ? ['-c', 'core.fsmonitor=false', ...args] : args;
-        return offline(program, git, options);
+        if (args[0] === 'status' || args[0] === '--no-optional-locks' && args[1] === 'status') {
+            await assertNoCheckoutFilters((read, extra) => offline(program, read, { ...options, ...extra }));
+            return offline(program, ['-c', 'core.fsmonitor=false', ...args], options);
+        }
+        return offline(program, args, options);
     };
 }
 
@@ -60,7 +63,13 @@ export async function localHistoryComplete(git: HistoryGit, repo: string, reposi
     }
     const packPath = (await git(['rev-parse', '--git-path', 'objects/pack'])).trimEnd();
     if (!packPath) throw new HistoryRefusal('The local object directory could not be established.');
-    return !readdirSync(resolve(repo, packPath)).some(name => name.endsWith('.promisor'));
+    const pack = resolve(repo, packPath);
+    if (!lstatSync(pack, { throwIfNoEntry: false })) {
+        if (!statSync(dirname(pack)).isDirectory())
+            throw new HistoryRefusal('The local object directory could not be established.');
+        return true;
+    }
+    return !readdirSync(pack).some(name => name.endsWith('.promisor'));
 }
 
 export async function commitPresent(git: HistoryGit, sha: string) {

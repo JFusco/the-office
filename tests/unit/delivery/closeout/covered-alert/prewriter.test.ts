@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { resolve } from 'node:path';
 import { cleanupFakes } from '../../support/fake-github';
 import { stampAlertAdmissionOnlyClaim } from '../../../../../server/delivery/intake/dependabot/admission-only-claim';
@@ -8,6 +8,7 @@ import { observeCoveredAlert } from '../../../../../server/delivery/closeout/cov
 import { verifyRetirement } from '../../../../../server/delivery/closeout/covered-alert/verify-retirement';
 import { prewriterFixture } from './provider-fixture';
 import { HistorySource } from '../../../../../server/delivery/closeout/covered-alert/history-source';
+import { historyLimits } from '../../../../../server/delivery/closeout/covered-alert/history-budget';
 import { pinHistory } from '../../../../../server/delivery/closeout/covered-alert/history-pin';
 import { trackDependabotAlerts } from '../../../../../server/delivery/intake/dependabot/track-alerts';
 import { realHistoryFixture } from './git-history-fixture';
@@ -189,6 +190,57 @@ test('a target movement during final fixed-episode read persists a pre-binding r
     expect(opened.delivery.jobs.find(job => job.id === f.job.id)?.status).toBe('queued');
     for (const suffix of ['close-comment', 'close']) expect(opened.store.getEffect('harness:' + record.id + ':' + suffix)).toBeUndefined();
     expect(continued).toBe(true);
+});
+
+test.each([
+    ['deadline', 'The observation deadline expired.'],
+    ['lockfile size', 'Unsupported lockfile size.'],
+] as const)('exceeding the %s keeps the queued original pending and the poll moving', async (limit, reason) => {
+    const f = prewriterFixture();
+    const other = { ...f.record, id: 'dependabot-alert-76', alert: 76, issue: 199, detail: '' };
+    f.store.state.coordination!.alertIssues!.push(other);
+    const requests = structuredClone(f.store.state.coordination!.requests ?? []);
+    let elapsed = 0, exceeded = false, continued = false;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => elapsed);
+    const execute: typeof f.execute = async (program, args, options) => {
+        if (program === 'gh' && args[1]?.endsWith('/dependabot/alerts/76')) {
+            continued = true;
+            return '{"state":"open"}';
+        }
+        if (limit === 'deadline' && program === 'gh') {
+            if (args[1]?.endsWith('/issues?state=all&per_page=100')) elapsed = historyLimits.ms - 25;
+            if (args[1]?.endsWith('/issues/' + f.record.issue)) {
+                expect(options?.timeout).toBe(25);
+                expect(f.record.covered).toBeUndefined();
+                elapsed += 25;
+                exceeded = true;
+                throw new Error('Synthetic issue read timed out');
+            }
+        }
+        if (limit === 'lockfile size' && program === 'git' && args[0] === 'cat-file' && args[1] === '-s') {
+            exceeded = true;
+            return String(historyLimits.lockfile + 1);
+        }
+        return f.execute(program, args, options);
+    };
+    f.delivery.execute = execute;
+    try {
+        await trackDependabotAlerts(f.store, execute, f.delivery.jobs, { enabled: true, status: 'Ready' },
+            undefined, undefined, undefined, f.context);
+    } finally { clock.mockRestore(); }
+    const opened = f.reopen();
+    const record = opened.store.state.coordination!.alertIssues!.find(row => row.id === f.record.id)!;
+    expect(exceeded).toBe(true);
+    expect(continued).toBe(true);
+    expect(record.status).toBe('tracked');
+    expect(record.covered).toBeUndefined();
+    expect(record.detail).toContain('Covered history unavailable. ' + reason);
+    expect(opened.delivery.jobs.find(job => job.id === f.job.id)?.status).toBe('queued');
+    for (const suffix of ['close-comment', 'close'])
+        expect(opened.store.getEffect('harness:' + record.id + ':' + suffix)).toBeUndefined();
+    expect(f.writes).toEqual([]);
+    expect(f.state.mutations).toEqual([]);
+    expect(opened.store.state.coordination!.requests ?? []).toEqual(requests);
 });
 
 test('a completed-delivery inventory change after binding keeps the original queued', async () => {

@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, unlinkSync } from 'node:fs';
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Effects } from '../../../../../server/store/effects';
 import { readBackRequests } from '../../../../../server/delivery/repairs/bot-redo/reconcile';
@@ -353,6 +353,38 @@ test.each(['merge-present', 'merge-missing'] as const)('ordinary stopped-writer 
     expect(readFileSync(candidate.file)).toEqual(work);
     expect(f.state.calls.some(call => call.startsWith('git ls-remote --heads origin'))).toBe(true);
     expect(f.downloads.every(call => !existsSync(call.cwd))).toBe(true);
+});
+
+test.each(['clean', 'process'] as const)('a stopped linked checkout with a stale index stays pending with a %s filter', async driver => {
+    const f = realHistoryFixture({ shape: 'merge', realCandidate: true });
+    const { path, index, file } = f.candidate!;
+    const attributes = f.git(['rev-parse', '--path-format=absolute', '--git-path', 'info/attributes'], path);
+    writeFileSync(attributes, 'pnpm-lock.yaml filter=fixture\n');
+    f.git(['config', '--local', 'filter.fixture.' + driver, 'office-inert-fixture-filter'], path);
+    const local = f.snapshot();
+    const snapshotCandidate = () => ({
+        index: readFileSync(index), file: readFileSync(file), refs: f.git(['show-ref'], path),
+        attributes: readFileSync(attributes),
+    });
+    const candidate = snapshotCandidate();
+    const unexpectedStatus = vi.fn(() => { throw new Error('Unexpected status execution'); });
+    const execute: typeof f.execute = (program, args, options) => {
+        if (program === 'git' && args.includes('status')) return unexpectedStatus();
+        return f.execute(program, args, options);
+    };
+    f.delivery.execute = execute;
+    await trackDependabotAlerts(f.store, execute, f.delivery.jobs, { enabled: true, status: 'Ready' },
+        undefined, undefined, undefined, f.context);
+    expect(unexpectedStatus).not.toHaveBeenCalled();
+    expect(f.job.status).toBe('blocked');
+    expect(f.record.status).toBe('tracked');
+    expect(f.record.detail).toContain('external clean or process filter');
+    expect(f.snapshot()).toEqual(local);
+    expect(snapshotCandidate()).toEqual(candidate);
+    expect(f.writes).toEqual([]);
+    expect(f.state.mutations).toEqual([]);
+    for (const suffix of ['close-comment', 'close'])
+        expect(f.store.getEffect('harness:' + f.record.id + ':' + suffix)).toBeUndefined();
 });
 
 test('a partial linked candidate whose native status needs a missing tree stays pending offline', async () => {

@@ -222,6 +222,13 @@ runs the same first-parent and lockfile checks there. A queued original also nee
 one attributable covering delivery for the same alert episode. A change in that set of
 deliveries or in the target invalidates the observation.
 
+Each observation has 120 seconds and up to four fetch attempts, including failed attempts.
+Git and its fetch helpers inherit a 64 MiB limit per file during a fetch. The Office allows
+up to 128 MiB of retained scratch for the observation. It checks that total after each
+fetch settles, before reserving space for proof output, and again before reading that
+output. Each raw diff is limited to 16 MiB and each lockfile to 8 MiB. The Office does not
+measure peak disk use, the combined scratch use of concurrent observations, or network bytes.
+
 For a multi-commit PR with a single-parent landing, the Office checks the target branch
 update that ended at the reported landing. The lockfile at the recorded pre-update commit
 must contain the vulnerable version. A missing update, an inconclusive comparison or a

@@ -46,6 +46,19 @@ test('charges four failed fetches and stops all evidence work at the monotonic d
     expect(existsSync(root)).toBe(false);
 });
 
+test('a command failure within the shared budget keeps the runner error', async () => {
+    const failure = new Error('Synthetic read failure');
+    let now = 0;
+    const budget = new HistoryBudget(async () => {
+        now += 25;
+        throw failure;
+    }, historyLimits, () => now);
+    try {
+        await expect(budget.execute('gh', ['api', 'fixture'], { timeout: 25, readOnly: true })).rejects.toBe(failure);
+        expect(budget.remaining()).toBe(historyLimits.ms - 25);
+    } finally { await budget.dispose(); }
+});
+
 test('timeout cleanup waits for the owned runner and leaves the concurrent observation alone', async () => {
     let resume!: () => void, now = 0;
     const hold = new Promise<void>(resolve => { resume = resolve; });
