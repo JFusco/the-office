@@ -1,5 +1,6 @@
 import type { MaintenanceRun, OfficeProject, OfficeSnapshot } from '../../src/shared';
 import { cmsSourceCoverageView } from './cms-source-coverage-view';
+import type { CmsSourceHandoffView } from '../../src/contracts/cms-source-coverage';
 
 export function publicMaintenanceRun(run: MaintenanceRun): MaintenanceRun {
     if (!run || typeof run !== 'object' || Array.isArray(run)) return run;
@@ -12,13 +13,14 @@ export function publicMaintenanceRun(run: MaintenanceRun): MaintenanceRun {
     }) };
 }
 
-export function publicMaintenance(project: OfficeProject, state: OfficeSnapshot): OfficeSnapshot['maintenance'] {
-    if (!state.maintenance) return state.maintenance;
-    const { cmsSourceCoverage: _savedView, ...maintenance } = state.maintenance;
+export function publicMaintenance(project: OfficeProject, state: OfficeSnapshot, handoff?: CmsSourceHandoffView): OfficeSnapshot['maintenance'] {
+    if (!state.maintenance) return handoff ? { runs: [], lastDaily: '', lastWeekly: '', ledger: '', cmsSourceHandoff: handoff } : undefined;
+    const { cmsSourceCoverage: _savedView, cmsSourceHandoff: _savedHandoff, ...maintenance } = state.maintenance;
     const cmsSourceCoverage = cmsSourceCoverageView(project, maintenance, state.coordination ? state.coordination.checkpoints : []);
     return {
         ...maintenance,
         runs: Array.isArray(maintenance.runs) ? maintenance.runs.map(publicMaintenanceRun) : maintenance.runs,
         ...(cmsSourceCoverage ? { cmsSourceCoverage } : {}),
+        ...(handoff ? { cmsSourceHandoff: handoff } : {}),
     };
 }

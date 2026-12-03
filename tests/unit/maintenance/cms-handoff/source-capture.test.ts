@@ -1,0 +1,157 @@
+import { createHash } from 'node:crypto';
+import { chmodSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, expect, test } from 'vitest';
+import { verifyCmsCapture } from '../../../../server/maintenance/cms-handoff/capture';
+import { cmsCaptureEntry } from '../../../../server/maintenance/cms-handoff/archive';
+import { cmsScannerBlob, verifyCmsReplay } from '../../../../server/maintenance/cms-handoff/replay';
+import { projectById } from '../../../../server/office/projects';
+import { command } from '../../../../server/workers/process';
+import { cmsCaptureFixture } from './source-fixture';
+
+const roots: string[] = [];
+afterEach(() => roots.splice(0).forEach(path => rmSync(path, { recursive: true, force: true })));
+
+function setup() {
+    const dataRoot = mkdtempSync(join(tmpdir(), 'office-cms-proof-'));
+    roots.push(dataRoot);
+    const project = { ...projectById('cms-field-vocabulary'), repo: dataRoot };
+    const now = new Date('2026-12-03T02:00:00.000Z');
+    const store = { dataRoot, project, clock: { now: () => now, monotonic: () => 0 } };
+    const fixture = cmsCaptureFixture(project, dataRoot, now);
+    return {
+        ...fixture, store,
+        read: (execute = fixture.execute) => verifyCmsCapture(store, fixture.policy, fixture.selection, execute),
+    };
+}
+type Fixture = ReturnType<typeof setup>;
+const changePayload = (f: Fixture, mutate: (payload: Fixture['payload']) => void) => {
+    const copy = structuredClone(f.payload);
+    mutate(copy);
+    f.replaceCapture(copy);
+};
+
+test('attests the pinned second attempt, sealed pair and full reviewed lock without a vendor request', async () => {
+    const f = setup();
+    // Use the real ZIP reader only. All GitHub data and archive downloads remain injected.
+    const readOnly: typeof command = (program, args, options) =>
+        program === 'unzip' ? command(program, args, options) : f.execute(program, args, options);
+    const witness = await f.read(readOnly);
+
+    expect(witness).toEqual({
+        run: 81, attempt: 2, artifactId: 444, checkRunId: 602, producerCommit: f.policy.producerCommit,
+        archiveSha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+        registeredCapturedAt: f.payload.registered.capturedAt, comparisonCapturedAt: f.payload.comparison.capturedAt,
+        registeredSha256: f.payload.registered.sha256, comparisonSha256: f.payload.comparison.sha256,
+        registryBlob: f.registryBlob.sha, lockBlob: f.lockBlob.sha, expiresAt: f.time(60_000),
+    });
+    expect(f.calls.every(call => call.program === 'gh' && call.args.slice(0, 5).join(' ') === 'api --hostname github.com --method GET')).toBe(true);
+    expect(readdirSync(f.store.dataRoot)).toEqual(['cms-source-evidence.pem']);
+});
+
+test('rejects invalid selectors before making a provider call', async () => {
+    const f = setup();
+    await expect(verifyCmsCapture(f.store, f.policy, {run: 81.5, attempt: 2}, f.execute)).rejects.toMatchObject({reason: 'producer-unverified'});
+    expect(f.calls).toEqual([]);
+});
+
+test('bounds advertised and downloaded artifact sizes independently before verifying the ZIP digest', async () => {
+    const f = setup();
+    Object.assign(f.responses.get(f.recordPath) as object, {size_in_bytes: 1});
+    (f.responses.get(f.listPath) as {artifacts: {size_in_bytes: number}[]}).artifacts[0].size_in_bytes = 1;
+    await expect(f.read()).resolves.toMatchObject({artifactId: 444});
+});
+
+test.each([
+    ['forked head repository', (f: Fixture) => Object.assign(f.responses.get(f.attemptPath) as object, {head_repository: {id: 92, full_name: f.store.project.repository}})],
+    ['other workflow ref', (f: Fixture) => Object.assign(f.responses.get(f.attemptPath) as object, {path: '.github/workflows/vendor-doc-freshness.yml@refs/heads/elsewhere'})],
+    ['unsuccessful exact attempt', (f: Fixture) => Object.assign(f.responses.get(f.attemptPath) as object, {conclusion: 'failure'})],
+    ['truncated jobs', (f: Fixture) => Object.assign(f.responses.get(f.jobsPath) as object, {total_count: 2})],
+    ['other check run URL', (f: Fixture) => Object.assign((f.responses.get(f.jobsPath) as {jobs: object[]}).jobs[0],
+        {check_run_url: 'https://api.github.com/repos/elsewhere/example/check-runs/602'})],
+    ['duplicate capture steps', (f: Fixture) => {
+        const job = (f.responses.get(f.jobsPath) as {jobs: {steps: object[]}[]}).jobs[0];
+        job.steps.push(job.steps[0]);
+    }],
+] as const)('refuses an unverified producer with %s', async (_label, mutate) => {
+    const f = setup();
+    mutate(f);
+    await expect(f.read()).rejects.toMatchObject({reason: 'producer-unverified'});
+    expect(f.calls.some(call => call.args.some(arg => arg.endsWith('/zip')))).toBe(false);
+});
+
+test.each([
+    ['duplicate artifact', (f: Fixture) => {
+        const list = f.responses.get(f.listPath) as {total_count: number; artifacts: object[]};
+        list.total_count = 2;
+        list.artifacts.push(list.artifacts[0]);
+    }],
+    ['expiry', (f: Fixture) => {
+        Object.assign(f.responses.get(f.recordPath) as object, {expires_at: f.time(-1)});
+        (f.responses.get(f.listPath) as {artifacts: {expires_at: string}[]}).artifacts[0].expires_at = f.time(-1);
+    }],
+    ['ZIP digest mismatch', (f: Fixture) => {
+        const digest = 'sha256:' + '0'.repeat(64);
+        Object.assign(f.responses.get(f.recordPath) as object, {digest});
+        (f.responses.get(f.listPath) as {artifacts: {digest: string}[]}).artifacts[0].digest = digest;
+    }],
+    ['duplicate member name', (f: Fixture) => f.setEntries(cmsCaptureEntry + '\n' + cmsCaptureEntry + '\n')],
+    ['oversized member listing', (f: Fixture) => f.setEntries('x'.repeat(1_025))],
+    ['unexpected member name', (f: Fixture) => f.setEntries('../' + cmsCaptureEntry + '\n')],
+] as const)('refuses %s without retaining temporary files', async (_label, mutate) => {
+    const f = setup();
+    mutate(f);
+    await expect(f.read()).rejects.toMatchObject({reason: 'artifact-unavailable'});
+    expect(readdirSync(f.store.dataRoot)).toEqual(['cms-source-evidence.pem']);
+});
+
+test.each([
+    ['prior attempt on the same run and commit', (f: Fixture) => changePayload(f, value => { value.origin.attempt = 1; value.origin.checkRunId = 601; })],
+    ['successful redirect', (f: Fixture) => changePayload(f, value => { value.registered.redirects = [value.registered.requestedUrl]; })],
+    ['changed URL', (f: Fixture) => changePayload(f, value => { value.comparison.effectiveUrl += '?variant=1'; })],
+    ['out-of-step capture', (f: Fixture) => changePayload(f, value => { value.registered.capturedAt = f.time(-50); })],
+    ['wrong body digest', (f: Fixture) => changePayload(f, value => { value.comparison.sha256 = '0'.repeat(64); })],
+    ['failed source response', (f: Fixture) => changePayload(f, value => { value.comparison.status = 503; })],
+    ['insecure recipient permissions', (f: Fixture) => chmodSync(f.recipientPath, 0o644)],
+] as const)('refuses a sealed capture with %s', async (_label, mutate) => {
+    const f = setup();
+    mutate(f);
+    await expect(f.read()).rejects.toMatchObject({reason: 'capture-invalid'});
+    expect(f.calls.some(call => call.args.some(arg => arg.includes('/git/')))).toBe(false);
+});
+
+test.each([
+    ['truncated tree', (f: Fixture) => Object.assign(f.responses.get('git/trees/' + f.rootTree) as object, {truncated: true})],
+    ['symlinked registry leaf', (f: Fixture) => Object.assign((f.responses.get('git/trees/' + f.sourcesTree) as {tree: object[]}).tree[0], {mode: '120000'})],
+    ['submodule instead of scripts tree', (f: Fixture) => {
+        const root = f.responses.get('git/trees/' + f.rootTree) as {tree: {path: string}[]};
+        Object.assign(root.tree.find(entry => entry.path === 'scripts')!, {mode: '160000', type: 'commit'});
+    }],
+    ['changed scanner blob', (f: Fixture) => {
+        const row = (f.responses.get('git/trees/' + f.scriptsTree) as {tree: {sha: string}[]}).tree[0];
+        expect(row.sha).toBe(cmsScannerBlob);
+        row.sha = '0'.repeat(40);
+    }],
+    ['mismatched Git blob bytes', (f: Fixture) => Object.assign(f.responses.get('git/blobs/' + f.registryBlob.sha) as object,
+        {content: Buffer.alloc(f.registryBlob.size, 120).toString('base64')})],
+    ['arbitrary 200 page', (f: Fixture) => changePayload(f, value => {
+        value.registered.html = '<h1>Unavailable</h1>';
+        value.registered.sha256 = createHash('sha256').update(value.registered.html).digest('hex');
+    })],
+] as const)('refuses comparison evidence with %s', async (_label, mutate) => {
+    const f = setup();
+    mutate(f);
+    await expect(f.read()).rejects.toMatchObject({reason: 'comparison-unverified'});
+});
+
+test('the replay distinguishes ignored markup, an actual registered identity, and case-sensitive complete baseline', () => {
+    const policyPage = '<h1>CMS version support policy</h1>';
+    const ignored = '<!-- <h3 id="november-fake"> --><script><h2 id="november-demo"></script><style><h3 id="november-style"></style>';
+    const heading = '<h1>2026 Optimizely CMS 12 release notes</h1>';
+    const current = heading + '<h2 id="November-Known"><H3 ID="november-example"><h2 id="November-Known">';
+    expect(() => verifyCmsReplay(policyPage + ignored, current, ['November-Known', 'november-example'])).not.toThrow();
+    expect(() => verifyCmsReplay(policyPage + '<h2 id="november-registered">', current, ['November-Known'])).toThrow();
+    expect(() => verifyCmsReplay(policyPage, current, ['november-known'])).toThrow();
+    expect(() => verifyCmsReplay(policyPage, current, ['November-Known', 'november-missing'])).toThrow();
+});

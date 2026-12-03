@@ -9,8 +9,8 @@ export const finding = { issue: 0, sourceId: 'vendor.fields', sourceUrl: 'https:
     passage: 'Fields support length limits.', profile: 'sources/profiles/cms.json', change: 'Describe field length limits.',
     checks: ['pnpm run verify:ci'], lockDecision: 'Review the observation against the cited passage.', title: '[Task] Describe field limits', labels: ['documentation'] };
 
-export function vendorFixture() {
-    const f = fakeGitHub();
+export function vendorFixture(options?: Parameters<typeof fakeGitHub>[1]) {
+    const f = fakeGitHub(5, options);
     const dir = resolve(f.store.dataRoot, 'handover');
     mkdirSync(dir, { recursive: true });
     writeFileSync(resolve(dir, 'policies.json'), '[]');

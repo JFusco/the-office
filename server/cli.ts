@@ -7,6 +7,12 @@ const [cmd,...rawArgs]=process.argv.slice(2);
 // Pinning a release is the one Overseer verb that loads Office configuration and release verification, through its own import.
 if(cmd==='overseer'&&rawArgs[0]==='pin'){const {pinCommand}=await import('./overseer/pin-command');process.exitCode=await pinCommand(rawArgs.slice(1));}
 else if(cmd==='overseer'){const {overseerCommand}=await import('./overseer/commands');process.exitCode=await overseerCommand(rawArgs);}
+else if(cmd==='verify-cms-source-handoff'){
+  try {
+    const [{PORT},{cmsHandoffCommand}]=await Promise.all([import('./office/config'),import('./maintenance/cms-handoff/cli')]);
+    process.exitCode=await cmsHandoffCommand(`http://127.0.0.1:${PORT}`,rawArgs);
+  } catch { console.error('The CMS source handoff command could not reach Office.');process.exitCode=1; }
+}
 else{
 const {PORT}=await import('./office/config');
 const projectIndex=rawArgs.indexOf('--project');const project=projectIndex>=0?rawArgs[projectIndex+1]:'cec';if(!project)throw new Error('--project requires a project ID');const args=rawArgs.filter((_,i)=>i!==projectIndex&&i!==projectIndex+1||projectIndex<0);const key=args.find(arg=>!arg.startsWith('--'));
