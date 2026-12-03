@@ -1,10 +1,7 @@
-import { randomUUID } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { runtimeRevision } from '../../office/revision';
-import { currentAssignment } from '../../workers/assignment-context';
 import { CARD_STATUS_QUERY, cardStatusFrom } from '../board/project-graphql';
+import { openPublicationReadReceipt } from './read-receipt';
 import type { command } from '../../workers/process';
 import type { Store } from '../../store/store';
 import type { BoardUpdate, TicketJob, WorkClaim } from '../../../src/shared';
@@ -23,38 +20,29 @@ const saved = (update: BoardUpdate) => ({ stage: update.stage, head: update.head
  * none. Coverage and provider failures throw, and leave the move unresolved.
  */
 export async function readSavedCard(store: Store, execute: typeof command, job: TicketJob, root: string, update: BoardUpdate, pr = job.pr): Promise<string | undefined> {
-    const repository = store.project.repository, id = `publication-read-${randomUUID()}`, path = resolve(root, `${id}.json`);
-    const assignment = currentAssignment(), claim = structuredClone(assignment?.claim || null);
-    const original = claim && store.db.prepare("SELECT body FROM work_claims WHERE id=? AND status='running'").get(claim.id) as { body: string } | undefined;
-    const assignedDraft = job.stage === 'draft' && assignment?.lane === 'delivery' && claim?.lane === 'delivery' && claim.stage === 'draft' &&
-        claim.work.projectId === store.project.id && claim.work.kind === 'delivery' && claim.work.id === job.id && original && isDeepStrictEqual(JSON.parse(original.body), claim);
+    const repository = store.project.repository;
+    const { claim, lane, save } = openPublicationReadReceipt(store, job, root);
     const input = { query: CARD_STATUS_QUERY, variables: { item: update.item } };
     const proof = { protocol: 'draft-card-read-v1', revision: executingRevision, repository, issue: Number(job.key.slice(3)), jobId: job.id, head: job.head,
-        pr: job.pr, boundPr: pr, key: job.key, claim, lane: assignment?.lane || null, read: 'card-status', program: 'gh', args: [...CARD_READ_ARGS], input,
+        pr: job.pr, boundPr: pr, key: job.key, claim, lane, read: 'card-status', program: 'gh', args: [...CARD_READ_ARGS], input,
         update: saved(update), readOnly: true, attempts: [] as { at: string; outcome: string }[] };
-    const save = () => {
-        const body = JSON.stringify(proof, null, 2);
-        writeFileSync(path, body, { mode: 0o600 });
-        store.db.prepare('INSERT INTO attempts(id,ticket,stage,status,session,body) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET status=excluded.status,body=excluded.body')
-            .run(id, job.key, 'publication-read', proof.attempts.at(-1)!.outcome, assignedDraft ? claim!.id : '', body);
-    };
-    proof.attempts.push({ at: store.clock.now().toISOString(), outcome: 'started' }); save();
+    proof.attempts.push({ at: store.clock.now().toISOString(), outcome: 'started' }); save(proof);
     let data: any;
     try {
         const result = JSON.parse(await execute('gh', [...CARD_READ_ARGS], { input: JSON.stringify(input), cwd: store.project.repo, timeout: 60000, readOnly: true }));
-        if (result.errors?.length) { proof.attempts.at(-1)!.outcome = 'graphql-error'; save(); throw new Error(result.errors.map((e: any) => e.message).join('; ')); }
+        if (result.errors?.length) { proof.attempts.at(-1)!.outcome = 'graphql-error'; save(proof); throw new Error(result.errors.map((e: any) => e.message).join('; ')); }
         data = result.data;
     } catch (error) {
         if (proof.attempts.at(-1)!.outcome === 'started') {
             const status = String(error instanceof Error ? error.message : error).match(/\bHTTP (\d{3})\b/)?.[1];
-            proof.attempts.at(-1)!.outcome = status ? `http-${status}` : 'unclassified-error'; save();
+            proof.attempts.at(-1)!.outcome = status ? `http-${status}` : 'unclassified-error'; save(proof);
         }
         throw error;
     }
     let option: string | undefined;
     try { option = cardStatusFrom(data, update.item, update.field); }
-    catch (error) { proof.attempts.at(-1)!.outcome = 'incomplete'; save(); throw error; }
-    proof.attempts.at(-1)!.outcome = option === undefined ? 'missing-field' : 'completed'; save();
+    catch (error) { proof.attempts.at(-1)!.outcome = 'incomplete'; save(proof); throw error; }
+    proof.attempts.at(-1)!.outcome = option === undefined ? 'missing-field' : 'completed'; save(proof);
     return option;
 }
 

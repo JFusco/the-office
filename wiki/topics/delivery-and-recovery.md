@@ -56,6 +56,8 @@ A completed and verified PR metadata repair can be followed by a new handoff on 
 
 A PR base can lag behind the live target. Existing-PR publication can reconcile the two when both live tips are already in the candidate. The reconciled refs bind the push through preflight. [PR base snapshots](../journal/2026-11-30-pr-base-snapshot.md)
 
+Draft card and PR reads share the start-of-read claim binding and paired artifact and attempt writes. Each proof keeps its own protocol and retry rules. [Draft publication read receipts](../journal/2026-12-03-publication-read-receipt.md)
+
 An older pre-dispatch marker stop can be resumed with an exact operator packet after the original card and candidate pass their current checks. [Unsent draft recovery](../journal/2026-11-30-unsent-draft-recovery.md)
 
 An interrupted draft recovery can finish using the exact revision in its own verified In review mutation receipt, after a fresh read of the admitted issue card. A later edit or a receipt without that revision holds the original job. [Final issue-card move recovery](../journal/2026-11-30-recover-final-issue-card-move.md)
