@@ -86,7 +86,7 @@ test('Brain is selectable with its own maintenance control and schedule',async({
   await page.getByRole('button',{name:'GitHub operations',exact:true}).click();
   await expect(page.getByRole('button',{name:'Run Brain maintenance',exact:true})).toBeVisible();
   await page.getByRole('button',{name:/^Maintenance/}).click();
-  await expect(page.getByText(/Daily maintenance and capture review at 5 PM Eastern/)).toBeVisible();
+  await expect(page.getByText(brain.intake.schedule, {exact:true})).toBeVisible();
   await page.reload();await expect(page.getByLabel('Office project')).toHaveValue('brain');
 });
 
