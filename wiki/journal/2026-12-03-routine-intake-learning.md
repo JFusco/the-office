@@ -1,5 +1,7 @@
 ---
 topics: [planning-and-learning]
+issue: 'https://github.com/jfusco/the-office/issues/1209'
+issues: ['https://github.com/jfusco/the-office/issues/1209']
 ---
 
 # Keep routine first admissions out of Harper’s queue
