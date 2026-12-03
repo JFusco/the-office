@@ -36,3 +36,24 @@ test('the Maintenance drawer keeps the unverified, unassigned reports visible af
     }
     expect(renderToStaticMarkup(createElement(CmsSourceCoverageCard))).toBe('');
 });
+
+test('the Maintenance drawer renders a first dated source handoff independently of any weekly run', () => {
+    const project = projectById(CMS_COVERAGE_SOURCE.projectId);
+    const issueUrl = 'https://github.com/JFusco/cms-field-vocabulary/issues/123';
+    const snapshot = {
+        ...initialSnapshot(), project,
+        maintenance: {
+            runs: [], ledger: '', lastDaily: '', lastWeekly: '',
+            cmsSourceHandoff: { issue: { number: 123, url: issueUrl }, assignee: 'fictional-maintainer',
+                verifiedAt: '2026-12-02T21:00:00.000Z', observedAt: ['2026-12-02T20:00:00.000Z'] },
+        },
+    };
+    const html = renderToStaticMarkup(createElement(GitHubPanel, { snapshot, act: () => {}, busy: false }));
+    expect(html).toContain('Verified source coverage gap');
+    expect(html).toContain(CMS_COVERAGE_SOURCE.label);
+    expect(html).toContain(issueUrl);
+    expect(html).toContain('GitHub listed fictional-maintainer');
+    expect(html).toContain('2026-12-02T21:00:00.000Z');
+    expect(html).toContain('2026-12-02T20:00:00.000Z');
+    expect(html).not.toContain('Unverified · Unassigned');
+});

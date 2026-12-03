@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { cmsSourceCoverageProject } from '../../src/contracts/cms-source-coverage';
+import { cmsSourceHandoffPolicy, type CmsSourceHandoffPolicy } from '../maintenance/cms-handoff/policy';
 
 /** A project's `policy` block from office-config.json: validated, not yet defaulted. */
 export interface ProjectPolicyInput {
@@ -6,6 +8,7 @@ export interface ProjectPolicyInput {
     handsOff?: boolean;
     /** Refuse a hands-off push whose `[skip release]` commit changes the npm package (`server/delivery/publication/`). */
     releaseMarkerCheck?: boolean;
+    cmsSourceHandoff?: CmsSourceHandoffPolicy;
     checkpoint?: { hour?: number; weekends?: boolean };
     /** Human holds for this project only: ticket key to reason. */
     holds?: Record<string, string>;
@@ -16,6 +19,7 @@ const policySchema = z.strictObject({
     merge: z.enum(['human', 'harness'], { error: 'must be "human" or "harness"' }).optional(),
     handsOff: z.boolean({ error: 'must be a boolean' }).optional(),
     releaseMarkerCheck: z.boolean({ error: 'must be a boolean' }).optional(),
+    cmsSourceHandoff: cmsSourceHandoffPolicy.optional(),
     checkpoint: z.strictObject({
         hour: z.number({ error: HOUR }).int(HOUR).min(0, HOUR).max(23, HOUR).optional(),
         weekends: z.boolean({ error: 'must be a boolean' }).optional(),
@@ -45,6 +49,7 @@ export function parseProjectPolicy(project: { id: string; provider: string }, ra
     // The Jira/Azure pipeline has no merge path and no harness mechanics; say so rather than accept a setting it cannot honor.
     if (project.provider === 'azure' && parsed.data.merge === 'harness') fail('policy.merge must be "human" for provider "azure"');
     if (project.provider === 'azure' && parsed.data.handsOff === true) fail('policy.handsOff must be false for provider "azure"');
+    if (parsed.data.cmsSourceHandoff && !cmsSourceCoverageProject(project)) fail('policy.cmsSourceHandoff requires the CMS GitHub project');
     if (parsed.data.holds === undefined) return parsed.data as ProjectPolicyInput;
     return { ...parsed.data, holds: parseHolds((raw as { holds: unknown }).holds, fail) };
 }

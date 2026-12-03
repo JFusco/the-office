@@ -24,6 +24,13 @@ export function cmsSourceCoverageMode(value: unknown): value is CmsSourceCoverag
         (mode.origin === 'manual' || mode.origin === 'checkpoint');
 }
 
+export interface CmsSourceHandoffView {
+    issue: { number: number; url: string };
+    assignee: string;
+    verifiedAt: string;
+    observedAt: string[];
+}
+
 export interface CmsSourceCoverageView {
     id: string;
     source: { label: string; url: string };

@@ -46,25 +46,36 @@ export function captureRecipient(dataRoot: string): CaptureRecipient | null {
     };
 }
 
-export function openSourceCapture(text: string, recipient: CaptureRecipient, expected: ScanOrigin) {
-    if (Buffer.byteLength(text) > maximumSealedCapture) throw new Error('Sealed Accessibility source capture exceeds its limit');
+export function cmsCaptureRecipient(dataRoot: string): CaptureRecipient | null {
+    const current = readPrivateKey(dataRoot, join(dataRoot, 'cms-source-evidence.pem'));
+    return current ? fingerprint => fingerprint === current.fingerprint ? current.pem : null : null;
+}
+
+export function openCaptureEnvelope(
+    text: string, recipient: CaptureRecipient, context: readonly (string | number)[],
+    options = { sealedLimit: maximumSealedCapture, plainLimit: maximumPlainCapture, requireRecipient: false, label: 'Accessibility source capture' },
+): Buffer {
+    if (Buffer.byteLength(text) > options.sealedLimit) throw new Error('Sealed ' + options.label + ' exceeds its limit');
     const record = sealed.parse(JSON.parse(text));
     const pem = typeof recipient === 'string' ? recipient : recipient(record.recipient);
-    if (!pem || record.recipient && recipientFingerprint(pem) !== record.recipient)
-        throw new Error('No private Accessibility source capture key matches the recipient');
+    if (!pem || options.requireRecipient && !record.recipient || record.recipient && recipientFingerprint(pem) !== record.recipient)
+        throw new Error('No private ' + options.label + ' key matches the recipient');
     const key = privateDecrypt({ key: pem, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: 'sha256' },
         Buffer.from(record.key, 'base64'));
     const nonce = Buffer.from(record.nonce, 'base64');
     const tag = Buffer.from(record.tag, 'base64');
     if (key.length !== 32 || nonce.length !== 12 || tag.length !== 16)
-        throw new Error('Sealed Accessibility source capture has an invalid key, nonce, or tag size');
+        throw new Error('Sealed ' + options.label + ' has an invalid key, nonce, or tag size');
     const decipher = createDecipheriv('aes-256-gcm', key, nonce, { authTagLength: 16 });
-    const context = [expected.run, expected.attempt, expected.revision];
-    if (record.recipient) context.push(record.recipient);
-    decipher.setAAD(Buffer.from(JSON.stringify(context)));
+    decipher.setAAD(Buffer.from(JSON.stringify(record.recipient ? [...context, record.recipient] : context)));
     decipher.setAuthTag(tag);
     const decoded = Buffer.concat([decipher.update(Buffer.from(record.ciphertext, 'base64')), decipher.final()]);
-    const capture = payload.parse(JSON.parse(gunzipSync(decoded, { maxOutputLength: maximumPlainCapture }).toString('utf8')));
+    return gunzipSync(decoded, { maxOutputLength: options.plainLimit });
+}
+
+export function openSourceCapture(text: string, recipient: CaptureRecipient, expected: ScanOrigin) {
+    const decoded = openCaptureEnvelope(text, recipient, [expected.run, expected.attempt, expected.revision]);
+    const capture = payload.parse(JSON.parse(decoded.toString('utf8')));
     if (canonical(capture.origin) !== canonical(expected)) throw new Error('Sealed Accessibility source capture belongs to another scan attempt');
     const documents = new Map<string, { representation: string; html: string; resolved?: string }>();
     for (const doc of capture.documents) {

@@ -95,6 +95,11 @@ authenticated direct captures with retained bodies and redirect history, an offl
 against the registry, reviewed lock and extractor at one pinned CMS commit, and separate
 proof of the exact source-to-issue association and current assignment.
 
+The prospective source handoff is disabled by default. An explicit local verification command
+can record fresh evidence against the operator-approved existing issue and add a dated handoff
+to the same drawer. The verified capture and the weekly advisory reports retain their separate
+evidence. See the [CMS source handoff interface](cms-source-handoff.md).
+
 Automatic intake also waits while a Brain native run or blocker follow-up owns the card.
 Brain blocker follow-ups pin the human at dispatch. The harness verifies the returned issue,
 preserves existing owners and assigns an unowned issue through the shared assignment Effect. If a Brain repair assignment

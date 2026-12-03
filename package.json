@@ -31,6 +31,7 @@
     "lucide-react": "^0.577.0",
     "mammoth": "1.13.0",
     "motion": "^14.7.1",
+    "parse5": "8.1.1",
     "pdfjs-dist": "6.5.438",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
