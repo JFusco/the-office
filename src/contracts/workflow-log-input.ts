@@ -12,6 +12,7 @@ export type WorkflowLogGap = 'incomplete-inventory' | 'ambiguous-failure' | 'mis
 export type WorkflowLogInput =
     | { version: 1; state: 'selection-gap'; project: string; repository: string; job: string; merge: string; reason: WorkflowLogGap }
     | { version: 1; state: 'reserved'; owner: WorkflowLogOwner }
+    | { version: 1; state: 'refused'; owner: WorkflowLogOwner; reason: 'unsafe-destination' }
     | { version: 1; state: 'complete'; owner: WorkflowLogOwner; receiptSha256: string; disposition: 'office-write' | 'unknown' };
 export interface WorkflowLogAssignment {
     version: 1;

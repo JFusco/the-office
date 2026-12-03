@@ -5,7 +5,7 @@ import { logArchiveLimit } from '../../recovery/workflow-audit/transport';
 import type { TicketJob } from '../../../../src/shared';
 import type { Store } from '../../../store/store';
 import { checkPrivateLogFile, logDestination } from './destination';
-import { receiptSchema } from './receipt';
+import { ownerSchema, receiptSchema } from './receipt';
 
 function sameIdentity(actual: BinaryFileIdentity | undefined, expected: BinaryFileIdentity | undefined) {
     return !!actual && !!expected && actual.dev === expected.dev && actual.ino === expected.ino && actual.size === expected.size;
@@ -24,6 +24,8 @@ export function inspectWorkflowLog(store: Store, job: TicketJob): { reason: stri
     if (ref.version !== 1 || !owner || owner.job !== job.id || owner.project !== store.project.id ||
         owner.repository !== store.project.repository || owner.merge !== job.mergeCommit) return { reason: 'owner-mismatch' };
     if (ref.state === 'selection-gap') return { reason: ref.reason };
+    if (ref.state === 'refused') return { reason: ref.reason === 'unsafe-destination' && ownerSchema.safeParse(ref.owner).success ?
+        ref.reason : 'owner-mismatch' };
     if (ref.state !== 'complete') return { reason: 'incomplete-reservation' };
     try {
         const paths = logDestination(store.dataRoot, owner as typeof ref.owner);

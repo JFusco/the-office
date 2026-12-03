@@ -4,6 +4,8 @@ import type { WorkflowLogOwner } from '../../../../src/contracts/workflow-log-in
 import { executableAclsExcludeGrants } from './executable-acl';
 import { ownerSchema } from './receipt';
 
+export class UnsafeLogDirectory extends Error {}
+
 type FileIdentity = Pick<Stats, 'dev' | 'ino' | 'size'> & { ctimeMs?: number };
 
 function sameFile(stat: Stats, expected: FileIdentity) {
@@ -36,10 +38,10 @@ export function logDestination(dataRoot: string, owner: WorkflowLogOwner, create
             }
             const s = lstatSync(path);
             if (realpathSync(path) !== path || !s.isDirectory() || s.uid !== uid ||
-                (s.mode & (part === parts.at(-1) ? 0o077 : 0o022))) throw new Error('Unsafe workflow-log directory');
+                (s.mode & (part === parts.at(-1) ? 0o077 : 0o022))) throw new UnsafeLogDirectory('Unsafe workflow-log directory');
             nodes.push({ path, dev: s.dev, ino: s.ino });
         }
-        if (!executableAclsExcludeGrants(nodes)) throw new Error('Unsafe workflow-log directory ACL');
+        if (!executableAclsExcludeGrants(nodes)) throw new UnsafeLogDirectory('Unsafe workflow-log directory ACL');
         return nodes.map(({ dev, ino }) => dev + '/' + ino).join(':');
     }
     const expected = directories(create), dir = join(root, ...parts);

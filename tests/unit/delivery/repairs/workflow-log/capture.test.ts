@@ -1,14 +1,17 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { expect,test } from 'vitest';
+import { lstatSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { Store } from '../../../../../server/store/store';
+import { digest } from '../../../../../server/store/readback-evidence';
+import { currentAssignment } from '../../../../../server/workers/assignment-context';
+import { expect,test,vi } from 'vitest';
 import { captureWorkflowLog } from '../../../../../server/delivery/repairs/workflow-log/capture';
 import { inspectWorkflowLog } from '../../../../../server/delivery/repairs/workflow-log/inspect';
-import { logDestination } from '../../../../../server/delivery/repairs/workflow-log/destination';
+import * as destination from '../../../../../server/delivery/repairs/workflow-log/destination';
 import { logFixture } from './fixture';
 
 test.each(['preexisting','config drift','binary drift','replaceable ancestry','scoped override','missing observation','provider refusal'])('records %s without an affirmative attribution', async kind => {
-    const f = logFixture(), paths = logDestination(f.root,f.owner,true);
+    const f = logFixture(), paths = destination.logDestination(f.root,f.owner,true);
     if (kind === 'preexisting') writeFileSync(paths.archive,'existing');
     if (kind === 'config drift') f.events.afterVersion = () => writeFileSync(f.config,'version: 1\nchanged: true\n');
     if (kind === 'binary drift') f.events.afterVersion = () => { renameSync(f.binary,f.binary+'.old'); writeFileSync(f.binary,'replaced',{mode:0o500}); };
@@ -30,7 +33,7 @@ test.each(['preexisting','config drift','binary drift','replaceable ancestry','s
 });
 
 test('a later exclusive-create collision preserves the initial absence and the competing bytes', async () => {
-    const f = logFixture(), paths = logDestination(f.root, f.owner, true);
+    const f = logFixture(), paths = destination.logDestination(f.root, f.owner, true);
     f.events.afterVersion = () => writeFileSync(paths.archive, 'competing bytes', { flag: 'wx', mode: 0o600 });
     const ref = await captureWorkflowLog(f.delivery, f.owner);
     expect(ref).toMatchObject({ state: 'complete', disposition: 'unknown' });
@@ -41,23 +44,48 @@ test('a later exclusive-create collision preserves the initial absence and the c
     expect(f.gets).toEqual([]);
 });
 
-test.skipIf(process.platform !== 'darwin')('refuses an inherited ACL before writing logs and reads a private receipt', async () => {
-    const f = logFixture();
-    f.job.ciDiagnosticInput = await captureWorkflowLog(f.delivery, f.owner);
-    expect(inspectWorkflowLog(f.store, f.job)).toEqual({ reason: 'observed', bytes: f.archive });
-    const owner = { ...f.owner, invocation: crypto.randomUUID() };
-    const paths = logDestination(f.root, owner, true);
-    const dir = dirname(paths.archive), parent = dirname(dir), probe = join(dir, 'acl-probe');
-    rmdirSync(dir);
+test.skipIf(process.platform !== 'darwin')('retains a pre-dispatch inherited ACL refusal for the current PM and after reopening', async () => {
+    const f = logFixture(), parent = f.artifactRoot;
+    // Prove the refusal came from the inherited ACL despite the new invocation directory's private mode.
     execFileSync('/bin/chmod', ['+a', 'group:everyone allow read,execute,file_inherit,directory_inherit', parent], { timeout: 2000 });
-    mkdirSync(dir, { mode: 0o700 });
-    writeFileSync(probe, '', { mode: 0o600 });
+    let claim: string | undefined;
+    const runPM = f.engine.agents.run;
+    f.engine.agents.run = async (role, prompt, schema, options) => {
+        claim = currentAssignment()?.claim.id;
+        return runPM(role, prompt, schema, options);
+    };
+    const execute = vi.spyOn(f.delivery, 'execute');
+    await expect(f.recover()).rejects.toThrow('fixture diagnosis');
+    const ref = f.job.ciDiagnosticInput;
+    if (ref?.state !== 'refused') throw new Error('Expected the reservation to record the privacy refusal');
+    expect(ref.owner).toEqual({ ...f.owner, invocation: expect.stringMatching(/^[0-9a-f-]{36}$/) });
+    expect(ref.reason).toBe('unsafe-destination');
+    const dir = join(parent, 'workflow-log-' + ref.owner.invocation);
     expect(lstatSync(dir).mode & 0o777).toBe(0o700);
-    expect(lstatSync(probe).mode & 0o777).toBe(0o600);
-    for (const path of [dir, probe])
-        expect(execFileSync('/bin/ls', ['-lde', path], { encoding: 'utf8', timeout: 2000 })).toContain('inherited allow');
-    await expect(captureWorkflowLog(f.delivery, owner)).rejects.toThrow('Unsafe workflow-log directory ACL');
-    expect(f.gets).toHaveLength(1);
-    expect(existsSync(paths.archive)).toBe(false);
-    expect(existsSync(paths.receipt)).toBe(false);
+    expect(execFileSync('/bin/ls', ['-lde', dir], { encoding: 'utf8', timeout: 2000 })).toContain('inherited allow');
+    expect(readdirSync(dir)).toEqual([]);
+    expect(execute).not.toHaveBeenCalled(); expect(f.gets).toEqual([]);
+    expect(f.prompts).toHaveLength(1); expect(f.prompts[0]).toContain('gap, unsafe-destination');
+    expect(claim).toBeTruthy();
+    expect(f.job.ciDiagnosticAssignment).toMatchObject({ claim, at: f.job.ciRecoveryAttemptAt,
+        disposition: 'gap', reason: 'unsafe-destination', inputSha256: digest(ref) });
+    const db = join(f.root,'refused.sqlite');
+    f.store.db.prepare('VACUUM INTO ?').run(db);
+    const reopened = new Store(db,f.store.project,f.root);
+    try {
+        const job = reopened.state.coordination?.jobs?.find(j => j.id === f.job.id);
+        if (!job) throw new Error('Expected the original diagnosis after reopening');
+        expect(job.ciDiagnosticInput).toEqual(ref);
+        expect(job.ciDiagnosticAssignment).toEqual(f.job.ciDiagnosticAssignment);
+        expect(inspectWorkflowLog(reopened,job)).toEqual({reason:'unsafe-destination'});
+    } finally { reopened.close(); }
+});
+
+test('an unrelated storage failure leaves the original reservation incomplete without a PM assignment', async () => {
+    const f = logFixture();
+    vi.spyOn(destination, 'logDestination').mockImplementationOnce(() => { throw new Error('fixture storage failure'); });
+    await expect(f.recover()).rejects.toThrow('fixture storage failure');
+    expect(f.job.ciDiagnosticInput?.state).toBe('reserved');
+    expect(inspectWorkflowLog(f.store, f.job)).toEqual({reason:'incomplete-reservation'});
+    expect(f.job.ciRecoveryAttemptAt).toBeUndefined(); expect(f.prompts).toEqual([]); expect(f.gets).toEqual([]);
 });

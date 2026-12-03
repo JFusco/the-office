@@ -4,12 +4,20 @@ import type { WorkflowLogInput, WorkflowLogOwner } from '../../../../src/contrac
 import type { GitHubDelivery } from '../../pipeline/github-delivery';
 import { auditGhOptions, logArchiveLimit, supportedGh } from '../../recovery/workflow-audit/transport';
 import { ghLaunchProfile, ProfileGap } from './launch-profile';
-import { checkPrivateLogFile, logDestination } from './destination';
+import { checkPrivateLogFile, logDestination, UnsafeLogDirectory } from './destination';
 import { receiptSchema, type LogReceipt, type ReceiptReason } from './receipt';
 
 /** Only the caller that saved this reservation calls capture. A failed receipt save leaves a reservation. */
 export async function captureWorkflowLog(delivery: GitHubDelivery, owner: WorkflowLogOwner, candidate?: string): Promise<WorkflowLogInput> {
-    const { store } = delivery, cwd = store.project.repo, paths = logDestination(store.dataRoot, owner, true);
+    const { store } = delivery, cwd = store.project.repo;
+    let paths: ReturnType<typeof logDestination>;
+    try { paths = logDestination(store.dataRoot, owner, true); }
+    catch (error) {
+        // The privacy check refused this exact reservation before the first launch or artifact open.
+        // Keep its outcome on the job. Other failures retain the incomplete reservation.
+        if (error instanceof UnsafeLogDirectory) return { version: 1, state: 'refused', owner, reason: 'unsafe-destination' };
+        throw error;
+    }
     const receipt: LogReceipt = { version: 1, owner, destination: 'attempt-logs.zip', profile: 'github.com-raw-attempt-logs-v1',
         implicitGhCache: 'unobserved', soleWriter: 'undetermined', disposition: 'unknown', reason: 'observation-incomplete', before: 'unobserved' };
     let refused = false;
