@@ -1,3 +1,4 @@
+import { disposedCheckpointWork } from '../../operations/checkpoint-disposition/receipt';
 import { vendorCheckpointMirror } from '../../../src/contracts/vendor-review-readback';
 import { localVendorReadback } from '../../maintenance/vendor-readback-action';
 import { hasUncertainEffects } from '../../delivery/pipeline/uncertain-effects';
@@ -145,6 +146,7 @@ export function stoppedRecord(state: OfficeSnapshot, work: WorkRef, stage: strin
             failure: failed(run) ? run!.failure!.category : undefined, effects: [work, { projectId: project, kind: 'delivery', id: request.key }, { projectId: project, kind: 'delivery', id: `ticket:${request.key}` }] };
     }
     if (work.kind === 'reconciliation') {
+        if (disposedCheckpointWork(state, work)) return { ...base, standing: 'ignored', text: '', episode: '' };
         const request = c?.requests?.find(request => request.id === work.id);
         if (!request) return null;
         const run = lastRun(state, run => run.requestId === request.id), stopped = STOPPED.includes(request.status), stop = stopped ? request.stop ?? null : null;
@@ -165,6 +167,7 @@ export function stoppedRecord(state: OfficeSnapshot, work: WorkRef, stage: strin
             lastWorker: run?.id ?? '', episode: review.endedAt || review.queuedAt, facts: { cause: review.prerequisiteError ? 'dependency' : undefined, failure: review.failure?.category, retrying: pending(review.retry), exhausted: !!review.retry?.exhausted }, failure: failed(run) ? run!.failure!.category : undefined, covers: worker(run?.id), prerequisites: review.prerequisites };
     }
     if (work.kind === 'checkpoint') {
+        if (disposedCheckpointWork(state, work)) return { ...base, standing: 'ignored', text: '', episode: '' };
         const checkpoint = c?.checkpoints.find(checkpoint => checkpoint.id === work.id);
         if (!checkpoint) return null;
         // A checkpoint whose maintenance ended blocked repeats that run's error, which can be a model's blocker.

@@ -3735,6 +3735,45 @@ Admission applies to future dates. Existing checkpoint records retain their disp
 paths, including the handover evidence guard on maintenance requests. Morgan owns the December 2
 UI Design Brain checkpoint and its PM outbox read-back ([#1103](https://github.com/JFusco/the-office/issues/1103)).
 
+## Checkpoint disposition before maintenance admission
+
+The local operator command `dispose-pre-admission-checkpoint` accepts an explicit
+`project` selector and a body containing `action`, `project`, `checkpointId`,
+`checkpointSha256`, `actionId` and `caseId`. Use the exact checkpoint’s
+`checkpoint:<id>` action. A first admission returns the operations request ID.
+A repeat of a committed disposition returns its receipt.
+
+The owning project database has a `checkpoint_disposition_cases` table, initially
+empty. The authorized operator and custody owner provision case evidence outside
+the command. Each row has a case ID and three JSON records. The `approval` and
+`custody` records each bind the project, repository, original checkpoint digest,
+action ID and saved alert digest. Both include a version, evidence reference,
+verification time and expiry. Approval states the operator’s decision and
+whether an explicit repeat is approved. Custody records verified current Morgan
+ownership and the hold disposition. A revocation, changed version or changed
+binding stops a pending request. The `evidence` record binds the same identities
+to the database path, historical release and guard, the ordered episode dates,
+and two exact event IDs with SHA-256 digests of their retained JSON. It includes
+attested coverage for the original checkpoint, maintenance, continuations,
+requests, delivery, messages, workers, claims, timings, Effects, events and
+admissions. All three JSON shapes are defined in
+`server/operations/checkpoint-disposition/authority.ts`.
+
+The Office checks the retained history and bound open alert in the local
+operations lane. Any related claim or surviving dispatch record blocks
+disposition, including an ended original claim. The operation’s exact current
+claim, event and timing are verified together at application. The transaction
+adds one receipt and resolves the same saved PM alert. The checkpoint retains
+its original ID, stopped state and explanation. The receipt remains readable
+when startup interrupts generic request completion. A receipt without the
+matching saved alert and unique original intent leaves ordinary stop
+projections in effect.
+
+Morgan retains the historical UI Design Brain checkpoint and its PM alert. The
+release and queue owners verify the original after a separately authorized
+guarded release. A retained claim, incomplete inventory, or unavailable current
+approval keeps the case held.
+
 ## Accessibility Standards checkpoint
 
 The Accessibility Standards project's private Office registration sets

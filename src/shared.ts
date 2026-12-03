@@ -147,6 +147,8 @@ export interface AssignmentReview {
     bridgeRetryVersion?: number;
 }
 export interface DailyCheckpoint {
+    disposition?: import('./contracts/checkpoint-disposition').CheckpointDispositionReceipt;
+    timing?: import('./contracts/work').QueueTiming[];
     /** Times this checkpoint's maintenance was tried again after a run that never started. */
     startRetries?: number;
     continuationId?: string;

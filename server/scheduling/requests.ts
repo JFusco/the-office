@@ -1,3 +1,5 @@
+import { applyCheckpointDisposition, checkpointDispositionFailure } from '../operations/checkpoint-disposition/operation';
+import { dispositionAction } from '../operations/checkpoint-disposition/receipt';
 import { adoptAttributedWriter } from '../delivery/recovery/attributed-writer/adopt';
 import { originalAdoption } from '../delivery/recovery/attributed-writer/receipt';
 import { reconcileQACase } from '../delivery/recovery/qa-case/reconcile';
@@ -50,7 +52,7 @@ import { quotaLow, type QuotaHold } from '../github/quota-governor';
 import { itRecoveryRequest } from '../it/recovery-request';
 import { ReleaseMarkerRefusal } from '../delivery/publication/release-marker-stop';
 const actions = new Set(['admit-improvement', 'apply-time-scope', 'reconcile-activation', 'repair-pr-conflicts', 'reconcile-scope-repair', 'cleanup-merged-candidate', 'reconcile-validation', 'resume-discovery', 'correct-recovery-time', 'reconcile-implementation', 'refresh', 'poll', 'observe-dependencies', 'check-it', 'reconcile-time', 'reconcile-cost', 'retry-checkpoint', 'reconcile-maintenance', 'reconcile-preparation', 'approve-merge', 'reconcile-review', 'reconcile-base-update', 'reconcile-closeout', 'reconcile-pr-link', 'defer-non-ready', 'adopt-candidate', 'reconcile-native-refresh', 'reconcile-native-delivery', 'reconcile-native-checkpoint', 'check-lesson-issues', 'file-lesson-issue']);
-export const deterministicActions = new Set([ 'retire-incomplete-history', 'admit-improvement', 'apply-time-scope', 'correct-recovery-time', 'refresh', 'poll', 'observe-dependencies', 'reconcile-time', 'reconcile-cost', 'check-lesson-issues', 'file-lesson-issue']);
+export const deterministicActions = new Set([dispositionAction, 'retire-incomplete-history', 'admit-improvement', 'apply-time-scope', 'correct-recovery-time', 'refresh', 'poll', 'observe-dependencies', 'reconcile-time', 'reconcile-cost', 'check-lesson-issues', 'file-lesson-issue']);
 export function enqueueRequest(store: Store, action: string, key = '', head = '', lane: HarnessRequest['lane'] = 'delivery', admittedAssignees?: string[], expectedBoardId?: string): HarnessRequest {
     if (!actions.has(action))
         throw new Error('Unknown harness operation');
@@ -114,6 +116,7 @@ export async function executeRequest(store: Store, engine: Engine, coordinator: 
 async function runRequest(store: Store, engine: Engine, coordinator: Coordinator, request: HarnessRequest, checkIT?: () => Promise<void>): Promise<void> {
     if (request.status !== 'queued')
         return;
+    const dispositionFailure = checkpointDispositionFailure(store, request);
     request.status = 'working';
     delete request.stop;
     store.save();
@@ -123,6 +126,7 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
         const delivery = new GitHubDelivery(store, engine, coordinator?.execute, coordinator?.sessionBridge);
         switch (request.action) {
             case 'retire-provider-dashboard': await retireDashboard(delivery, coordinator, request); break;
+            case dispositionAction: applyCheckpointDisposition(store, request); break;
             case 'retire-incomplete-history': retireIncompleteHistory(store, request); break;
             case 'reconcile-stopped-card': await runStoppedCardRequest(delivery, request, async () => {
                 await coordinator.sessionBridge?.refresh();
@@ -282,6 +286,7 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
         }
     }
     catch (error) {
+        if (dispositionFailure) return dispositionFailure(error);
         request = store.state.coordination!.requests?.find(current => current.id === request.id) || request;
         // A release-marker refusal waits on a person whether or not the Office is paused, as its job does.
         request.status = store.state.paused && !(error instanceof ReleaseMarkerRefusal) ? 'interrupted' : 'blocked';

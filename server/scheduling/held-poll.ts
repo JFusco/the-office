@@ -1,4 +1,4 @@
-import { currentOutbox } from '../conversations/current-outbox';
+import { refreshStoredOutbox } from '../operations/checkpoint-disposition/refresh-outbox';
 import { holdAssessmentIntake } from '../features/handoff/intake-routing';
 import { handsOff } from '../delivery/harness/scope';
 import { requeueParkedCardRefusals } from '../delivery/recovery/parked-card-refusal';
@@ -53,5 +53,5 @@ export async function pollWhileHeld(coordinator: Coordinator, held: QuotaHold, n
     await withGitHubSource('pr-observation', () => delivery.observe(() => coordinator.dependencyStores()));
     for (const review of state.listener.reviews) if (review.status === 'queued') holdAssessmentIntake(store, review);
     state.listener.deferredUntil = held.until;
-    store.state.outbox = currentOutbox(store);
+    refreshStoredOutbox(store);
 }

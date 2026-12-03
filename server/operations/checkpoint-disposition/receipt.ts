@@ -1,0 +1,75 @@
+import { z } from 'zod';
+import type { DailyCheckpoint, HarnessRequest, HumanAction, OfficeSnapshot, WorkRef } from '../../../src/shared';
+import { canonicalDigest } from '../../github/identity/route-entry';
+
+export const dispositionAction = 'dispose-pre-admission-checkpoint';
+export const checkpointActionId = (id: string) => `checkpoint:${id}`;
+export const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
+export const identity = z.string().min(1).max(240);
+export const instant = z.iso.datetime({ precision: 3 });
+export const intentShape = {
+    project: identity, checkpointId: identity, checkpointSha256: sha256, actionId: identity, caseId: identity,
+};
+const intentSchema = z.strictObject(intentShape);
+const bindingShape = {
+    intent: intentSchema, alertSha256: sha256, alertUpdatedAt: instant,
+    approvalVersion: identity, custodyVersion: identity, evidenceSha256: sha256,
+};
+const bindingSchema = z.strictObject(bindingShape);
+const receiptSchema = z.strictObject({
+    ...bindingShape, kind: z.literal('pre-admission-checkpoint'), requestId: identity, intentSha256: sha256, at: instant,
+});
+
+export function checkpointDigest(checkpoint: DailyCheckpoint) {
+    const { disposition: _disposition, ...original } = checkpoint;
+    return canonicalDigest(original);
+}
+
+export function dispositionBinding(state: OfficeSnapshot, id: string, expected?: HarnessRequest) {
+    const rows = state.coordination?.requests?.filter(request => request.id === id) ?? [];
+    if (rows.length !== 1) return;
+    const [request] = rows;
+    const parsed = bindingSchema.safeParse(request.checkpointDisposition);
+    if (request.action !== dispositionAction || request.lane !== 'operations' || !parsed.success) return;
+    const binding = parsed.data, intent = binding.intent;
+    if (intent.project !== state.project?.id || request.key !== intent.checkpointId ||
+        intent.actionId !== checkpointActionId(intent.checkpointId) || request.head !== canonicalDigest(intent)) return;
+    if (expected && (expected.id !== request.id || expected.action !== request.action || expected.lane !== request.lane ||
+        expected.key !== request.key || expected.head !== request.head || canonicalDigest(expected.checkpointDisposition ?? null) !== canonicalDigest(binding))) return;
+    return { request, binding };
+}
+
+export function savedCheckpointAlert(state: OfficeSnapshot, id: string): HumanAction | undefined {
+    const rows = state.outbox.filter(action => action.id === id);
+    return rows.length === 1 ? rows[0] : undefined;
+}
+
+export function checkpointDispositionReceipt(state: OfficeSnapshot, checkpoint: DailyCheckpoint, expected?: HarnessRequest) {
+    const result = receiptSchema.safeParse(checkpoint.disposition);
+    if (!result.success || state.coordination?.checkpoints.filter(row => row.id === checkpoint.id).length !== 1) return;
+    const { kind: _kind, requestId, intentSha256, at, ...binding } = result.data;
+    const { intent } = binding;
+    if (intent.checkpointId !== checkpoint.id || intent.checkpointSha256 !== checkpointDigest(checkpoint) ||
+        intentSha256 !== canonicalDigest(intent)) return;
+    const stored = dispositionBinding(state, requestId, expected);
+    if (!stored || canonicalDigest(stored.binding) !== canonicalDigest(binding)) return;
+    const alert = savedCheckpointAlert(state, intent.actionId);
+    if (!alert) return;
+    const open = alert.status === 'open' ? alert : alert.status === 'resolved' && alert.updatedAt === at
+        ? { ...alert, status: 'open' as const, updatedAt: binding.alertUpdatedAt } : undefined;
+    if (open && canonicalDigest(open) === binding.alertSha256) return result.data;
+}
+
+export function disposedCheckpointWork(state: OfficeSnapshot, work: WorkRef) {
+    if (work.projectId !== state.project?.id) return;
+    if (work.kind === 'checkpoint') {
+        const checkpoint = state.coordination?.checkpoints.find(row => row.id === work.id);
+        return checkpoint && checkpointDispositionReceipt(state, checkpoint);
+    }
+    if (work.kind === 'reconciliation') {
+        const matched = dispositionBinding(state, work.id);
+        if (!matched) return;
+        const checkpoint = state.coordination?.checkpoints.find(row => row.id === matched.binding.intent.checkpointId);
+        return checkpoint && checkpointDispositionReceipt(state, checkpoint, matched.request);
+    }
+}

@@ -1,4 +1,4 @@
-import { currentOutbox } from '../current-outbox';
+import { refreshStoredOutbox } from '../../operations/checkpoint-disposition/refresh-outbox';
 import { z } from 'zod';
 import { overseerReplacementRequest, replacementContext, slackFingerprint, supersedingDelivery } from './supersession-proof';
 import { investigationResolution, syncInvestigations } from '../../it/investigations/ledger';
@@ -38,7 +38,7 @@ export function supersedeSlackDelivery(store: Store, input: unknown, actor?: Set
         original.supersededBy = { projectId: store.project.id, replacementDeliveryId: replacement.id, originalFingerprint: slackFingerprint(original), replacementFingerprint: slackFingerprint(replacement), contextFingerprint: context, reason: sanitize(request.reason), at: store.clock.now().toISOString(), ...(actor ? { actor } : {}) };
         if (actor) resolveBoundInvestigations(store, original);
         else syncInvestigations(store);
-        store.state.outbox = currentOutbox(store);
+        refreshStoredOutbox(store);
         store.emit('slack-delivery-superseded', actor
             ? `Earlier Slack warning closed by a verified replacement the Overseer recorded for incident ${actor.incident}. Original send outcome and failure history retained.`
             : 'Earlier Slack warning closed by a verified replacement. Original send outcome and failure history retained.', 'pm');

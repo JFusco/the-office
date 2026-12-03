@@ -1,3 +1,4 @@
+import { admitCheckpointDisposition } from '../../operations/checkpoint-disposition/operation';
 import { enqueueCaseReadback } from '../../delivery/recovery/qa-case/selection';
 import { GitHubDelivery } from '../../delivery/pipeline/github-delivery';
 import { inspectDashboard } from '../../delivery/recovery/dashboard/observation';
@@ -110,6 +111,10 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
                 if (!coordinator) throw new Error('Project coordinator unavailable');
                 const request = await enqueueDashboardRetirement(new GitHubDelivery(store, engine, coordinator.execute), coordinator, key, dashboardRetirement);
                 return json({ accepted: true, id: request.id, status: request.status }, 202);
+            }
+            case 'dispose-pre-admission-checkpoint': {
+                const result = admitCheckpointDisposition(store, url.searchParams.getAll('project'), parsed);
+                return json(result.body, result.status);
             }
             case 'retire-incomplete-history': return json({ accepted: true, id: enqueueHistoryRetirement(store, historyRetirement).id }, 202);
             case 'reconcile-pr-metadata': { const request = enqueueMetadataRecovery(store, key, prMetadataRecovery); return json({ accepted: true, id: request.id, status: request.status }, 202); }

@@ -1,7 +1,7 @@
 import { dashboardBindings, dashboardBlock } from '../delivery/intake/dependency-bots/dashboard-identity';
 import { observeDashboard } from '../delivery/intake/dependency-bots/observe-dashboard';
 import { readBackRepairAssignments } from '../maintenance/brain/repair-assignment-readback';
-import { currentOutbox } from '../conversations/current-outbox';
+import { refreshStoredOutbox } from '../operations/checkpoint-disposition/refresh-outbox';
 import { twgConnection } from '../cec/twg-connection';
 import { validTicket } from '../office/ticket-key';
 import { observeAssessmentAssignments } from '../features/handoff/observe-assignments';
@@ -271,7 +271,7 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
         listener.assigned = assigned;
         listener.lastCheckedAt = observedAt;
         listener.error = '';
-        this.store.state.outbox = currentOutbox(this.store);
+        refreshStoredOutbox(this.store);
         outcome = 'completed';
     }
     catch (error) {

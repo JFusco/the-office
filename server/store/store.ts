@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { DATA } from '../office/config';
 import { sanitize, sanitizeObject } from '../office/security';
-import { currentOutbox } from '../conversations/current-outbox';
+import { refreshStoredOutbox } from '../operations/checkpoint-disposition/refresh-outbox';
 import { DEVELOPER_MODEL, DEVELOPER_EFFORT } from '../workers/claude';
 import { recordRunEvidence, type EvidenceOutcome } from './run-evidence';
 import type { RunAccounting } from '../../src/contracts/telemetry';
@@ -185,9 +185,14 @@ export class Store {
         this.state.revision = event.id;
         this.state.serverTime = event.at;
         this.state.events = [event, ...this.state.events].slice(0, 100);
-        this.state.outbox = currentOutbox(this);
+        refreshStoredOutbox(this);
         this.pendingEvents.push(event);
         return event;
+    }
+    retainedEventIds(kind: string, ticket: string, message: string): number[] {
+        return (this.statement(`SELECT id FROM events WHERE json_extract(body,'$.kind')=?
+            AND json_extract(body,'$.ticket')=? AND json_extract(body,'$.message')=? ORDER BY id`)
+            .all(kind, ticket, message) as { id: number }[]).map(row => row.id);
     }
     replay(after: number): OfficeEvent[] {
         return (this.statement('SELECT id,body FROM events WHERE id>? ORDER BY id LIMIT 1000').all(after) as {

@@ -1,3 +1,5 @@
+import { dispositionRefusal } from '../operations/checkpoint-disposition/operation';
+import { checkpointDispositionReceipt, disposedCheckpointWork, dispositionAction } from '../operations/checkpoint-disposition/receipt';
 import { freshTargetRunnable } from '../delivery/recovery/fresh-target/stage';
 import { alertWriterWait } from '../delivery/intake/dependabot/writer-wait';
 import { vendorReadbackConversationHistory } from '../conversations/vendor-readback-history';
@@ -130,13 +132,20 @@ export function scheduledWork(entry: OfficeEntry, stores: DependencyStores, now 
         return withActiveClaims(store, lane, [...items, ...scheduledRetrospectives(store, run, now,knowledge.context,knowledge.propose), ...scheduledRollup(store, run, now, knowledge)]);
     }
     for (const request of c.requests || [])
-        if ((deterministicActions.has(request.action) ? 'operations' : request.lane) === lane)
+        if ((deterministicActions.has(request.action) ? 'operations' : request.lane) === lane) {
+            const disposed = requestResolved(store, request);
+            const refusal = request.action === dispositionAction && request.status === 'queued' && !disposed
+                ? dispositionRefusal(store, request) : undefined;
             add('reconciliation', request, request.action, request.requestedAt, requestPriority(request.action, request.action === 'cleanup-merged-candidate' && verifiedCloseoutCleanupRequest(store, request)), () => executeRequest(store, engine, coordinator!, request, conversations.checkIT),
-                requestResolved(store, request) ? eligible('terminal', 'Same durable reconciliation completed; prior failure retained') :
+                disposed ? eligible('terminal', 'Same durable reconciliation completed; prior failure retained') :
+                    refusal ? eligible('blocked', refusal, 'Morgan') :
                     // Native closeout writes are keyed to the GitHub issue under the native run id (request.head) as attempt.
                     history(closedTicketRequest(request, store.state.tickets) || finishedJobsRequest(request, c.jobs || []), ['reconciliation', request.id], ...(c.jobs || []).filter(job => job.key === request.key).map(job => ['delivery', job.id] as [WorkRef['kind'], string]),
                         ...(/^GH-\d+$/.test(request.key) ? [['issue', request.key.slice(3)] as [WorkRef['kind'], string]] : []), ...(request.head ? [['reconciliation', request.head] as [WorkRef['kind'], string]] : []))
-                        ?? inventoryStartupWait(store, request, coordinator?.sessionBridge));
+                        ?? inventoryStartupWait(store, request, coordinator?.sessionBridge), request.timing);
+            if (request.action === dispositionAction)
+                items.at(-1)!.claimEligible = () => !dispositionRefusal(store, request);
+        }
     // Applying the scope correction only rewrites the local ledger (publishing stays paused), so it may
     // run while the office is paused or draining: draining is how live work on affected tickets ends.
     for (const item of items) if (item.stage === 'apply-time-scope' && (store.state.paused || store.state.draining)) {
@@ -195,13 +204,18 @@ export function scheduledWork(entry: OfficeEntry, stores: DependencyStores, now 
     for (const review of [...new Map(c.listener.reviews.map(review => [review.key, review])).values()].filter(review => !(c.jobs || []).some(job => job.key === review.key && job.status !== 'cancelled')))
         add('intake', review, 'assignment-review', review.queuedAt, 3, () => coordinator!.pump({ kind: 'intake', id: review.id }), review.prerequisiteError ? eligible('blocked', review.prerequisiteError, 'Morgan', 'dependency') : ['owned', 'held'].includes(review.status) && deferredPickup(store.state, review.key, defaultPickupStatus(store.project)) ? eligible('waiting', 'Backlog assignment is deferred until its pickup lane or an explicit Start') : null, review.timing);
     for (const checkpoint of c.checkpoints.filter(checkpoint => !store.state.maintenance?.runs.some(run => run.id === checkpoint.runId && run.retirement))) {
+        if (checkpointDispositionReceipt(store.state, checkpoint)) {
+            add('checkpoint', checkpoint, 'checkpoint', checkpoint.requestedAt, 3, async () => {},
+                eligible('terminal', 'Original checkpoint stopped before maintenance admission'));
+            continue;
+        }
         const mirrored = vendorReadbackAction(store.state, `checkpoint:${checkpoint.id}`);
         const ordinary = checkpoint.retryAt && Date.parse(checkpoint.retryAt) > now.getTime() ? eligible('waiting', 'Native retry backoff is active') :
             history(supersededCheckpoint(checkpoint, c.checkpoints), ['checkpoint', checkpoint.id], ['maintenance', checkpoint.runId]);
         const condition = !mirrored ? ordinary : mirrored.vendorReadback
             ? eligible('terminal', 'Earlier GitHub effects verified; this checkpoint remains incomplete')
             : { ...(ordinary ?? recordEligibility(checkpoint.status, checkpoint)), reason: vendorReadbackDetail(mirrored) };
-        add('checkpoint', checkpoint, 'checkpoint', checkpoint.requestedAt, 3, () => coordinator!.pump({ kind: 'checkpoint', id: checkpoint.id }), condition);
+        add('checkpoint', checkpoint, 'checkpoint', checkpoint.requestedAt, 3, () => coordinator!.pump({ kind: 'checkpoint', id: checkpoint.id }), condition, checkpoint.timing);
     }
     for (const run of store.state.maintenance?.runs || []) {
         if (run.retirement) continue;
@@ -280,6 +294,8 @@ function withActiveClaims(store: Store, lane: string, items: ScheduledWork[]): S
 
 /** Only these idempotent read-back contracts reconcile earlier attempts of the exact same intent. */
 function requestResolved(store: Store, request: import('../../src/shared').HarnessRequest): boolean {
+    if (request.action === dispositionAction)
+        return !!disposedCheckpointWork(store.state, { projectId: store.project.id, kind: 'reconciliation', id: request.id });
     const c = store.state.coordination!;
     if (['queued', 'blocked', 'interrupted'].includes(request.status) && ['retry-checkpoint', 'reconcile-native-checkpoint'].includes(request.action)) {
         const checkpoint = c.checkpoints.find(checkpoint => checkpoint.id === request.key);

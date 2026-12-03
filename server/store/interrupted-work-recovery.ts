@@ -1,5 +1,5 @@
 import { restoreBlockedDecision } from '../delivery/recovery/board-block-disposition';
-import { currentOutbox } from '../conversations/current-outbox';
+import { refreshStoredOutbox } from '../operations/checkpoint-disposition/refresh-outbox';
 import { processGroupAlive } from '../workers/process';
 import { recoverFeatures } from '../features/recovery';
 import { ROLE_NAMES, workKey, type EffectIntent } from '../../src/shared';
@@ -151,7 +151,7 @@ export function recover(this: Store, fenced = false): void  {
             intent.error = 'Interrupted after dispatch; independent read-back required.';
             this.putEffect(intent);
         }
-        this.state.outbox = currentOutbox(this);
+        refreshStoredOutbox(this);
         for (const request of this.state.coordination?.requests || [])
             if (request.status === 'working') {
                 request.status = 'interrupted';
