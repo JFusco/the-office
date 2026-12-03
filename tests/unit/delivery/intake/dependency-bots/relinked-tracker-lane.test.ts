@@ -36,8 +36,9 @@ test.each(['verified', 'human', 'other-bot', 'wrong-board', 'earlier', 'later', 
         const delivery = new GitHubDelivery(f.store, f.engine, execute);
         const context = { store: f.store, state, pickup: state.pickup!, dependencyStores: () => new Map([[f.store.project.id, f.store]]) };
         const permit = linkedPickup(context, delivery, [issue], new Set());
-        expect(await permit('GH-5', 314, scenario !== 'unlinked')).toBe(scenario === 'verified');
-        expect(delivery.jobs).toHaveLength(scenario === 'verified' ? 1 : 0);
-        if (scenario === 'verified') expect(delivery.jobs[0]).toMatchObject({ key: 'GH-5', existingPR: true, pr: 314, automaticStatus: 'In progress', admission: { kind: 'linked-pr' } });
+        const admitted = ['verified', 'edited-body', 'later'].includes(scenario);
+        expect(await permit('GH-5', 314, scenario !== 'unlinked')).toBe(admitted);
+        expect(delivery.jobs).toHaveLength(admitted ? 1 : 0);
+        if (admitted) expect(delivery.jobs[0]).toMatchObject({ key: 'GH-5', existingPR: true, pr: 314, automaticStatus: 'In progress', admission: { kind: 'linked-pr' } });
         expect(f.state.calls.some(c => c.includes('PATCH') || c.includes('POST'))).toBe(false);
     });

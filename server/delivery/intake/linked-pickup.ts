@@ -51,7 +51,7 @@ export function linkedPickup(context: IntakeContext, delivery: GitHubDelivery, i
             const pull = await delivery.api(`pulls/${pr}`);
             if (pull.number !== pr || pull.html_url !== `https://github.com/${store.project.repository}/pull/${pr}` ||
                 pull.base?.repo?.full_name !== store.project.repository || !pull.head?.sha || pull.state !== 'open' || pull.merged_at) return false;
-            const progress = !!adopted && observed.pickupStatus === 'In progress' && await relinkedTrackerLane(store, delivery.execute, adopted, pull);
+            const progress = !!adopted && observed.pickupStatus === 'In progress' && await relinkedTrackerLane(store, delivery.execute, adopted);
             const verified = await pickupOwners(context, delivery, observed, pr, progress);
             if (!verified?.owners.length) return false;
             return store.transaction(() => {

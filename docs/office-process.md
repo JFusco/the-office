@@ -167,9 +167,11 @@ the bot editor, the current head and the original link receipts. PR discovery
 then admits the linked job through its normal route. Any previous issue or PR
 delivery excludes this pre-admission repair. If GitHub Projects then moves the
 tracker from In review to In progress during that verified link write, discovery
-can admit the linked PR in its actual lane. It reads the latest status event,
-checks the GitHub automation account and configured board, and matches the
-dispatch and read-back time to the verified current PR head and body.
+uses the latest status event to verify the GitHub automation account and
+configured board. The issue stays eligible in its actual lane while that remains
+its last status change. Later bot edits can restore the link again on the same
+or a new qualified head. Each edit has its own body-revision Effect, original
+tracking-issue check and native link read-back before discovery.
 
 Dependabot qualifies at intake, while its delivery is live and on the guarded
 merge path; its adoption writes check only pause and drain. Pin-courier and
