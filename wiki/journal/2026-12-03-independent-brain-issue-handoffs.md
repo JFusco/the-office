@@ -1,6 +1,7 @@
 ---
 topics: [delivery-and-recovery]
-issue: 'https://github.com/JFusco/the-office/issues/1186'
+issue: 'https://github.com/jfusco/the-office/issues/1186'
+issues: ['https://github.com/jfusco/the-office/issues/1186']
 ---
 
 # Independent Brain issue handoffs
