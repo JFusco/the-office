@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { lstatSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Store } from '../../../../../server/store/store';
 import { digest } from '../../../../../server/store/readback-evidence';
@@ -99,7 +99,7 @@ test.each(['EACCES', 'ETIMEDOUT', 'malformed'] as const)('a %s directory ACL obs
     const dir = join(f.artifactRoot, 'workflow-log-' + ref.owner.invocation);
     const { dev, ino, mode } = lstatSync(dir);
     expect(mode & 0o777).toBe(0o700);
-    expect(read).toHaveBeenCalledWith(expect.arrayContaining([{ path: dir, dev, ino }]));
+    expect(read).toHaveBeenCalledWith(expect.arrayContaining([{ path: realpathSync(dir), dev, ino }]));
     expect(readdirSync(dir)).toEqual([]);
     expect(execute).not.toHaveBeenCalled();
     expect(f.gets).toEqual([]);
