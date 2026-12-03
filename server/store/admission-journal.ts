@@ -30,3 +30,14 @@ export function admissionJournalMarker(db: DatabaseSync): AdmissionJournalMarker
         .get() as { generation: string; last_seq: number; discontinuous: number } | undefined;
     if (marker) return { generation: marker.generation, sequence: marker.last_seq, discontinuous: marker.discontinuous !== 0 };
 }
+
+/** The exact admissions present when the old marker was retired, retained outside the active journal. */
+export function admissionJournalHandoff(db: DatabaseSync, generation: string) {
+    const row = db.prepare('SELECT successor,last_seq,discontinuous,body FROM admission_journal_handoffs WHERE generation=?')
+        .get(generation) as { successor: string | null; last_seq: number; discontinuous: number; body: string } | undefined;
+    if (!row || row.discontinuous !== 0) return;
+    const admissions = JSON.parse(row.body) as Admission[];
+    if (!Array.isArray(admissions) || admissions.length !== row.last_seq ||
+        admissions.some((admission, index) => admission?.seq !== index + 1)) return;
+    return { successor: row.successor, sequence: row.last_seq, admissions };
+}

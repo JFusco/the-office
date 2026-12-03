@@ -26,14 +26,18 @@ export function checkpointDigest(checkpoint: DailyCheckpoint) {
 }
 
 export function dispositionBinding(state: OfficeSnapshot, id: string, expected?: HarnessRequest) {
+    const stored = storedDispositionBinding(state, id, expected);
+    if (stored && stored.binding.repository === state.project?.repository) return stored;
+}
+
+function storedDispositionBinding(state: OfficeSnapshot, id: string, expected?: HarnessRequest) {
     const rows = state.coordination?.requests?.filter(request => request.id === id) ?? [];
     if (rows.length !== 1) return;
     const [request] = rows;
     const parsed = bindingSchema.safeParse(request.checkpointDisposition);
     if (request.action !== dispositionAction || request.lane !== 'operations' || !parsed.success) return;
     const binding = parsed.data, intent = binding.intent;
-    if (state.project?.provider !== 'github' || intent.project !== state.project.id || binding.repository !== state.project.repository ||
-        request.key !== intent.checkpointId ||
+    if (state.project?.provider !== 'github' || intent.project !== state.project.id || request.key !== intent.checkpointId ||
         intent.actionId !== checkpointActionId(intent.checkpointId) || request.head !== canonicalDigest(intent)) return;
     if (expected && (expected.id !== request.id || expected.action !== request.action || expected.lane !== request.lane ||
         expected.key !== request.key || expected.head !== request.head || canonicalDigest(expected.checkpointDisposition ?? null) !== canonicalDigest(binding))) return;
@@ -46,19 +50,30 @@ export function savedCheckpointAlert(state: OfficeSnapshot, id: string): HumanAc
 }
 
 export function checkpointDispositionReceipt(state: OfficeSnapshot, checkpoint: DailyCheckpoint, expected?: HarnessRequest) {
+    const match = boundCheckpointAlert(state, checkpoint, expected);
+    if (match && match.receipt.repository === state.project?.repository) return match.receipt;
+}
+
+/** A foreign repository shows the ordinary alert from the exact saved resolved successor. */
+export function reopenForeignCheckpointAlert(state: OfficeSnapshot, checkpoint: DailyCheckpoint) {
+    const match = boundCheckpointAlert(state, checkpoint);
+    if (match && match.receipt.repository !== state.project?.repository && match.alert.status === 'resolved') return match.open;
+}
+
+function boundCheckpointAlert(state: OfficeSnapshot, checkpoint: DailyCheckpoint, expected?: HarnessRequest) {
     const result = receiptSchema.safeParse(checkpoint.disposition);
     if (!result.success || state.coordination?.checkpoints.filter(row => row.id === checkpoint.id).length !== 1) return;
     const { kind: _kind, requestId, intentSha256, at, ...binding } = result.data;
     const { intent } = binding;
     if (intent.checkpointId !== checkpoint.id || intent.checkpointSha256 !== checkpointDigest(checkpoint) ||
         intentSha256 !== canonicalDigest(intent)) return;
-    const stored = dispositionBinding(state, requestId, expected);
+    const stored = storedDispositionBinding(state, requestId, expected);
     if (!stored || canonicalDigest(stored.binding) !== canonicalDigest(binding)) return;
     const alert = savedCheckpointAlert(state, intent.actionId);
     if (!alert) return;
     const open = alert.status === 'open' ? alert : alert.status === 'resolved' && alert.updatedAt === at
         ? { ...alert, status: 'open' as const, updatedAt: binding.alertUpdatedAt } : undefined;
-    if (open && canonicalDigest(open) === binding.alertSha256) return result.data;
+    if (open && canonicalDigest(open) === binding.alertSha256) return { receipt: result.data, alert, open };
 }
 
 export function disposedCheckpointWork(state: OfficeSnapshot, work: Omit<WorkRef, 'kind'> & { kind: string }) {

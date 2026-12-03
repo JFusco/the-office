@@ -29,6 +29,21 @@ export function initializeStoreSchema(db: DatabaseSync): void {
     CREATE TABLE IF NOT EXISTS admission_journal_marker (
         id INTEGER PRIMARY KEY CHECK(id=1), generation TEXT NOT NULL, last_seq INTEGER NOT NULL, discontinuous INTEGER NOT NULL CHECK(discontinuous IN (0,1))
     );
+    CREATE TABLE IF NOT EXISTS admission_journal_handoffs (
+        generation TEXT PRIMARY KEY, successor TEXT UNIQUE, last_seq INTEGER NOT NULL,
+        discontinuous INTEGER NOT NULL CHECK(discontinuous IN (0,1)), body TEXT NOT NULL
+    );
+    CREATE TRIGGER IF NOT EXISTS preserve_admission_handoff BEFORE DELETE ON admission_journal_marker
+        BEGIN
+            INSERT INTO admission_journal_handoffs(generation,last_seq,discontinuous,body)
+                SELECT OLD.generation,OLD.last_seq,OLD.discontinuous,
+                    json_group_array(json_object('seq',seq,'kind',kind,'ref',ref,'at',at))
+                FROM (SELECT seq,kind,ref,at FROM admissions ORDER BY seq);
+        END;
+    CREATE TRIGGER IF NOT EXISTS bind_admission_handoff AFTER INSERT ON admission_journal_marker
+        BEGIN
+            UPDATE admission_journal_handoffs SET successor=NEW.generation WHERE successor IS NULL;
+        END;
     UPDATE admission_journal_marker SET discontinuous=1
         WHERE NOT EXISTS (SELECT 1 FROM sqlite_schema WHERE type='trigger' AND name='mark_admission_append' AND tbl_name='admissions');
     CREATE TRIGGER IF NOT EXISTS mark_admission_append AFTER INSERT ON admissions

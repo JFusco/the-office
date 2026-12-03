@@ -3837,9 +3837,13 @@ The Office checks the subsequent event history and reconciles retained
 admissions with their request, delivery, claim or Effect records. The admissions
 export binds the owning journal generation and its sequence at the interval
 boundary. A marker outside the admissions table tracks each committed sequence
-and retains evidence of a reset. An import across generations needs a verified
-receipt naming both generations and the preserved interval sequence, with the
-restored journal and its continuity independently verified. The record
+and retains evidence of a reset. Retire the old marker while its admissions
+are still available. The Store then saves its final watermark and exact
+journal through that sequence in `admission_journal_handoffs`, and links the
+next generation when its marker is created. An import receipt names those two
+generations, the preserved interval sequence, and the handoff sequence and
+canonical digest. The restored journal must match the entire saved handoff
+before any later admissions can be assessed. The record
 shapes are defined in
 `server/operations/checkpoint-disposition/authority.ts` and
 `server/operations/checkpoint-disposition/history-evidence.ts`.
@@ -3853,7 +3857,10 @@ its original ID, stopped state and explanation. The receipt remains readable
 when startup interrupts generic request completion. Read-back also requires the
 approved GitHub repository, the matching saved alert and the unique original
 intent. A different repository under the same project ID uses the ordinary
-stop projection.
+stop projection. When only the repository changes, the exact resolved alert
+reopens with its original open-row fingerprint. Returning to the approved
+repository restores the receipt’s resolution timestamp if that alert still
+matches.
 
 Morgan retains the historical UI Design Brain checkpoint and its PM alert. The
 release and queue owners verify the original after a separately authorized

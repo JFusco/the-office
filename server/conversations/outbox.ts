@@ -1,4 +1,4 @@
-import { checkpointDispositionReceipt } from '../operations/checkpoint-disposition/receipt';
+import { checkpointDispositionReceipt, reopenForeignCheckpointAlert } from '../operations/checkpoint-disposition/receipt';
 import { activeImplementRefusal, refusalDetail } from '../../src/work/implement-refusal';
 import { vendorReadbackDetail } from '../../src/contracts/vendor-review-readback';
 import { localVendorReadback, requiresVendorReadback, vendorReadbackAction } from '../maintenance/vendor-readback-action';
@@ -85,8 +85,14 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: im
             continue;
         }
         if (!state.maintenance?.runs.some(run => run.id === c.runId && run.retirement) && ['blocked', 'interrupted'].includes(c.status) && (c.repairResume?.needsFollowup || !state.maintenance?.runs.some(r => r.id === c.runId && !localVendorReadback(state, r, true) && (r.blockerFollowup || r.readbackRetry && !r.readbackRetry.exhausted && ['blocked', 'interrupted'].includes(r.status)))))
-            if (!checkpointSuperseded(state, c) && !checkpointHasMaintenanceAlert(state, c) && !awaitingRepair('checkpoint', c.id))
+            if (!checkpointSuperseded(state, c) && !checkpointHasMaintenanceAlert(state, c) && !awaitingRepair('checkpoint', c.id)) {
+                const reopened = reopenForeignCheckpointAlert(state, c);
+                if (reopened) {
+                    const index = outbox.findIndex(old => old.id === reopened.id);
+                    outbox[index] = reopened;
+                }
                 item(`checkpoint:${c.id}`, 'Daily checkpoint needs follow-up', c.detail, 'pm');
+            }
     }
     for (const a of state.coordination?.adoptions || [])
         // An adoption still in progress is not a question; one that stays unfinished is.

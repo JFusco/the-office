@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { DailyCheckpoint, OfficeEvent } from '../../../src/shared';
 import { canonicalDigest } from '../../github/identity/route-entry';
-import { admissionJournalMarker } from '../../store/admission-journal';
+import { admissionJournalHandoff, admissionJournalMarker, admissionsSince } from '../../store/admission-journal';
 import type { Store } from '../../store/store';
 import { historyInventory, retainedSources } from './history-inventory';
 import { identity, instant, sha256 } from './receipt';
@@ -40,7 +40,9 @@ const sourceWitness = z.strictObject({
 const importWitness = z.strictObject({
     ...episode, kind: z.literal('checkpoint-source-import'), source: z.enum(retainedSources),
     origin: identity, rowsSha256: sha256, event: anchor,
-    admissionsJournal: journalBoundary.extend({ previousGeneration: journalGeneration }).optional(),
+    admissionsJournal: journalBoundary.extend({
+        previousGeneration: journalGeneration, handoffSequence: z.number().int().nonnegative(), handoffSha256: sha256,
+    }).optional(),
 });
 
 export function verifyDispositionHistory(store: Store, evidence: z.infer<typeof historyEvidence>, checkpoint: DailyCheckpoint) {
@@ -99,6 +101,13 @@ export function verifyDispositionHistory(store: Store, evidence: z.infer<typeof 
                 if (!journal || !imported || imported.previousGeneration !== journal.generation ||
                     imported.throughSequence !== journal.throughSequence)
                     throw Error('The retained admission journal import cannot be verified');
+                const handoff = admissionJournalHandoff(store.db, imported.previousGeneration);
+                if (!handoff || handoff.successor !== imported.generation || handoff.sequence !== imported.handoffSequence ||
+                    handoff.sequence < journal.throughSequence || canonicalDigest(handoff.admissions) !== imported.handoffSha256)
+                    throw Error('The previous admission journal handoff cannot be verified');
+                const restored = admissionsSince(store.db, 0).slice(0, handoff.sequence);
+                if (canonicalDigest(restored) !== imported.handoffSha256)
+                    throw Error('The restored admission journal is missing or differs from the full handoff history');
                 generation = imported.generation;
             }
         }

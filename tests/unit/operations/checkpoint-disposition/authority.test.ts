@@ -3,7 +3,7 @@ import { GitHubDelivery } from '../../../../server/delivery/pipeline/github-deli
 import { canonicalDigest } from '../../../../server/github/identity/route-entry';
 import * as checkpointRoute from '../../../../server/office/daily-checkpoint-route';
 import { dispositionAction } from '../../../../server/operations/checkpoint-disposition/receipt';
-import { admissionJournalMarker } from '../../../../server/store/admission-journal';
+import { admissionJournalHandoff, admissionJournalMarker, admissionsSince, recordAdmission } from '../../../../server/store/admission-journal';
 import { dispositionFixture } from './fixture';
 
 const cleanups: (() => void)[] = [];
@@ -37,16 +37,11 @@ test('two bracketing events and a freshly empty Effects ledger cannot establish 
     expect(f.action().status).toBe('open');
 });
 
-test.each(['effects', 'admissions'] as const)('imported %s use the exact export and retained import receipt', async name => {
-    const f = fixture();
+function importSource(f: ReturnType<typeof fixture>, name: 'effects' | 'admissions') {
     const sourceRef = f.evidence.coverage[name];
     const { body } = f.store.db.prepare('SELECT body FROM checkpoint_disposition_evidence WHERE id=?').get(sourceRef.id) as { body: string };
     const source = JSON.parse(body);
-    if (name === 'admissions') {
-        f.store.db.exec('DELETE FROM admission_journal_marker');
-        f.reopen();
-        await expect(f.post()).rejects.toThrow('coverage does not match the verified generation and sequence');
-    }
+    const handoff = name === 'admissions' ? admissionJournalHandoff(f.store.db, source.admissionsJournal.generation) : undefined;
     const event = f.store.emit('checkpoint-history-imported', source.origin, undefined, f.checkpoint().id);
     const receipt = f.archive('import-receipt', {
         kind: 'checkpoint-source-import', database: source.database, project: source.project, repository: source.repository,
@@ -56,15 +51,72 @@ test.each(['effects', 'admissions'] as const)('imported %s use the exact export 
         event: { id: event.id, sha256: canonicalDigest(event) },
         ...(name === 'admissions' && { admissionsJournal: {
             generation: admissionJournalMarker(f.store.db)!.generation, previousGeneration: source.admissionsJournal.generation,
-            throughSequence: source.admissionsJournal.throughSequence,
+            throughSequence: source.admissionsJournal.throughSequence, handoffSequence: handoff!.sequence,
+            handoffSha256: canonicalDigest(handoff!.admissions),
         } }),
     });
     f.evidence.coverage[name] = f.archive('imported-source', { ...source, continuity: { kind: 'import', receipt } });
     f.authorize();
+}
+
+test.each(['effects', 'admissions'] as const)('imported %s use the exact export and retained import receipt', async name => {
+    const f = fixture();
+    if (name === 'admissions') {
+        f.store.db.exec('DELETE FROM admission_journal_marker');
+        f.reopen();
+        await expect(f.post()).rejects.toThrow('coverage does not match the verified generation and sequence');
+    }
+    importSource(f, name);
     expect((await f.post())?.status).toBe(202);
     await f.pump();
     expect(f.action().status).toBe('resolved');
 });
+
+test.each(['episode only', 'different row at the same sequence', 'complete history'])(
+    'a journal import with %s is compared to the independently retained handoff',
+    async transfer => {
+        const f = fixture(), previous = admissionJournalMarker(f.store.db)!;
+        const at = f.clock.now().toISOString();
+        expect(previous.sequence).toBe(0);
+        recordAdmission(f.store.db, 'effect', 'later-orphan', at);
+        const prior = admissionsSince(f.store.db, 0);
+        expect(prior).toEqual([{ seq: 1, kind: 'effect', ref: 'later-orphan', at }]);
+        f.store.db.exec("DELETE FROM admission_journal_marker; DELETE FROM admissions; DELETE FROM sqlite_sequence WHERE name='admissions'");
+        if (transfer !== 'episode only') {
+            const restored = transfer === 'complete history' ? 'later-orphan' : 'replacement-effect';
+            recordAdmission(f.store.db, 'effect', restored, at);
+        }
+        f.reopen();
+        const current = admissionJournalMarker(f.store.db)!;
+        expect(current.generation).not.toBe(previous.generation);
+        expect(admissionJournalHandoff(f.store.db, previous.generation)).toEqual({
+            successor: current.generation, sequence: 1, admissions: prior,
+        });
+        importSource(f, 'admissions');
+        if (transfer === 'complete history')
+            await expect(f.post()).rejects.toThrow('retained effect admission has no unique matching work record');
+        if (transfer === 'episode only')
+            await expect(f.post()).rejects.toThrow('restored admission journal is missing or differs from the full handoff history');
+        if (transfer !== 'episode only') {
+            const id = transfer === 'complete history' ? 'later-orphan' : 'replacement-effect';
+            f.store.putEffect({
+                id, work: { projectId: f.project.id, kind: 'delivery', id: 'independent-delivery' },
+                attemptId: 'independent-attempt', operation: 'fixture-effect', target: 'fixture-target', authorization: 'fixture',
+                payload: {}, expectedState: null, status: 'uncertain', createdAt: at, dispatchedAt: at, verifiedAt: '',
+                receipt: null, error: '', elapsedMs: null,
+            });
+            if (transfer === 'different row at the same sequence')
+                await expect(f.post()).rejects.toThrow('restored admission journal is missing or differs from the full handoff history');
+        }
+        expect(f.checkpoint().disposition).toBeUndefined();
+        expect(f.action().status).toBe('open');
+        if (transfer === 'complete history') {
+            expect((await f.post())?.status).toBe(202);
+            await f.pump();
+            expect(f.action().status).toBe('resolved');
+        }
+    },
+);
 
 test.each([
     ['missing case', 'approval, custody and retained evidence', (f: ReturnType<typeof fixture>) =>
