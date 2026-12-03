@@ -1,6 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-12-02-verify-the-tracked-alert-before-the-first-writer-6da5194e3a.md, 2026-12-02-retain-claim-bound-proof-for-alert-checks-that-start-no-writer-c74b1599b8.md]
+issue: 'https://github.com/jfusco/the-office/issues/1059'
+issues: ['https://github.com/jfusco/the-office/issues/1059']
 ---
 # Check the exact tracked alert before the first writer
 

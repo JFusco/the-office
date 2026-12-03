@@ -1,6 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-12-02-retain-existing-pr-reads-in-bound-implementation-results-4d3a32d056.md]
+issue: 'https://github.com/jfusco/the-office/issues/1058'
+issues: ['https://github.com/jfusco/the-office/issues/1058']
 ---
 
 # Existing PR reads in implementation results
