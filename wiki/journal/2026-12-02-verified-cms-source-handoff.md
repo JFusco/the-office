@@ -1,8 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-12-02-verify-and-record-a-prospective-cms-source-maintenance-handoff-05076f8adb.md]
-issue: 'https://github.com/JFusco/the-office/issues/1095'
-issues: ['https://github.com/JFusco/the-office/issues/1095']
+issue: 'https://github.com/jfusco/the-office/issues/1095'
+issues: ['https://github.com/jfusco/the-office/issues/1095']
 ---
 
 # Verify a prospective CMS source handoff
