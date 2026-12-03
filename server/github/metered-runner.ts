@@ -1,6 +1,8 @@
 import { currentGitHubOperation, currentGitHubProject, currentGitHubSource, githubCli, type Runner } from './call-scope';
 import type { CallLedger } from './call-ledger';
-import { failed, graphqlCounts, succeeded } from './call-outcome';
+import type { RecoveryReadEvidence } from './recovery-read-evidence';
+import { recoveryReadMeter, recoveryReadMeterLoss } from './recovery-read-scope';
+import { failed, graphqlCounts, succeeded, type CallCounts } from './call-outcome';
 import { githubCall, graphqlFamily } from './endpoint-family';
 import { graphqlAnswer, type GraphqlAnswer } from './graphql-answer';
 import type { QuotaGovernor } from './quota-governor';
@@ -23,12 +25,27 @@ const MAX_BODY_LENGTH = 16_000_000;
  * answer as an answer. Inside a capture (`refusal-capture.ts`) each failed call is also kept with its refusal, and a
  * later success of the same command discards it. Accounting never changes what the caller receives.
  */
-export function meteredRunner(raw: Runner, ledger: CallLedger, quota?: RateLimitSamples, governor?: { refused: (...args: Parameters<QuotaGovernor['refused']>) => ReturnType<QuotaGovernor['refused']> | void; answered: QuotaGovernor['answered'] }): Runner {
+export function meteredRunner(raw: Runner, ledger: CallLedger, quota?: RateLimitSamples, governor?: { refused: (...args: Parameters<QuotaGovernor['refused']>) => ReturnType<QuotaGovernor['refused']> | void; answered: QuotaGovernor['answered'] },
+    recoveryReads?: RecoveryReadEvidence): Runner {
     return async (program, args, options = {}) => {
         if (!githubCli(program)) return raw(program, args, options);
         const source = currentGitHubSource(), project = currentGitHubProject(), operation = currentGitHubOperation(), call = githubCall(args, operation), principal = currentPrincipal();
-        let spawned = false;
         const account = (observe: () => void) => { try { observe(); } catch { /* Telemetry only. */ } };
+        let capture: ReturnType<typeof recoveryReadMeter>;
+        if (recoveryReads) {
+            try { capture = recoveryReadMeter(recoveryReads, args, options.readOnly); }
+            catch { account(() => { capture = recoveryReadMeterLoss(recoveryReads, args, options.readOnly); }); }
+        }
+        let recorded: { at: number; counts: CallCounts } | undefined;
+        const record = (counts: CallCounts) => {
+            const at = ledger.record(source, call.family, counts, project, principal);
+            if (capture) recorded = { at, counts };
+        };
+        let spawned = false;
+        const attribute = (counted: boolean) => {
+            const meter = capture;
+            if (meter) account(() => meter(recorded?.at, recorded?.counts, counted && !recorded));
+        };
         let headerPrefix = call.include ? '' : undefined, body = call.api && graphqlFamily(call.family) ? '' : undefined;
         let status: number | undefined, quotaReading: ReturnType<typeof readRateLimitHeaders>, headers: string | undefined;
         const captureHeaders = (chunk: string) => {
@@ -80,7 +97,7 @@ export function meteredRunner(raw: Runner, ledger: CallLedger, quota?: RateLimit
                 if (headerPrefix === '') captureHeaders(stdout);
                 const answer = body === undefined ? undefined : graphqlAnswer(stdout, call.include);
                 const matched = refusalIn(answer?.errors, answer);
-                ledger.record(source, call.family, graphqlCounts(succeeded(call, stdout, status), answer, operation, !!matched), project, principal);
+                record(graphqlCounts(succeeded(call, stdout, status), answer, operation, !!matched));
                 keepReading(answer);
                 // GitHub's 200 envelope can still state a refusal: that is a refusal, not an answer.
                 if (matched) {
@@ -90,6 +107,7 @@ export function meteredRunner(raw: Runner, ledger: CallLedger, quota?: RateLimit
                 }
                 else { if (source !== 'quota') governor?.answered(principal); noteGitHubAnswer(key); }
             });
+            if (capture) attribute(true);
             return stdout;
         } catch (error) {
             // Refused before dispatch (cancelled, or a live provider under unit tests): no process, nothing counted.
@@ -103,13 +121,14 @@ export function meteredRunner(raw: Runner, ledger: CallLedger, quota?: RateLimit
                     if (refusal && (Number.isFinite(refusal.retryAfterMs) || refusal.reading?.remaining === 0))
                         matched = { refusal, text: diagnostic };
                 }
-                ledger.record(source, call.family, graphqlCounts(failed(call, error, status, answer), answer, operation, !!matched), project, principal);
+                record(graphqlCounts(failed(call, error, status, answer), answer, operation, !!matched));
                 keepReading(answer);
                 // The probe's own refusal still holds, and never starts another probe.
                 const evidence = matched ? refuse(matched) : undefined;
                 noteGitHubFailure({ args: key, text: diagnostic, readOnly: !!options.readOnly, at: new Date().toISOString(), ...(evidence ? { refusal: evidence } : {}) });
                 if (matched) options.onGitHubRefusal?.(matched.text, evidence);
             });
+            if (capture) attribute(spawned);
             throw error;
         }
     };
