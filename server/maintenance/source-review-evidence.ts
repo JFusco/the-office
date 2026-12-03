@@ -33,7 +33,8 @@ const packetSchema = z.object({
 type Packet = z.infer<typeof packetSchema>;
 export type CheckedSourceIssue = z.infer<typeof record>;
 const packetName = 'source-comparisons.json';
-const packetLimit = 8 * 1024 * 1024;
+// The two verified HTML Standard root passages alone exceed 8 MiB. Keep a finite private read/write bound.
+const packetLimit = 32 * 1024 * 1024;
 
 function unavailable(source: string, scope: SourceRow['locators'], baseline: string | null, observed: string | null, reason: string): SourceComparison {
     return {
@@ -293,7 +294,7 @@ async function prepareComparisonPacket(
     };
 }
 
-export function savedSourceEvidence(store: Store, run: MaintenanceRun) {
+export function savedSourceEvidence(store: Pick<Store, 'dataRoot'>, run: Pick<MaintenanceRun, 'id' | 'sourceComparison'>) {
     if (!run.sourceComparison) return null;
     if (!/^[a-zA-Z0-9-]+$/.test(run.id)) throw new Error('Accessibility comparison run has invalid ownership');
     const path = resolve(store.dataRoot, 'runs', run.id, packetName);
