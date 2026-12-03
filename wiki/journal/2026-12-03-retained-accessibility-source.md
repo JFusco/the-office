@@ -1,6 +1,7 @@
 ---
 topics: [delivery-and-recovery]
-issue: 'https://github.com/JFusco/the-office/issues/1191'
+issue: 'https://github.com/jfusco/the-office/issues/1191'
+issues: ['https://github.com/jfusco/the-office/issues/1191']
 ---
 # Historical accessibility source read-back
 
