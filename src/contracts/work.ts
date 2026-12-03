@@ -146,6 +146,8 @@ export interface EffectIntent<T = unknown> {
     notLandedAt?: string;
     /** The GitHub writer pinned before the intent was created; absent on historical and non-GitHub intents. */
     writer?: import('./write-identity').EffectWriter;
+    /** Evidence of a prospective App PATCH, kept apart from qualification and content settlement. */
+    patchObservation?: import('./pr-metadata').PatchObservation;
     /** Actor-bearing read-back evidence an adapter returned with a successful verification. */
     qualification?: import('./write-identity').WriteQualification;
     /** An explicit route promotion saved on this verified qualifying Effect. */
