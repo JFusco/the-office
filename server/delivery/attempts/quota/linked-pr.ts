@@ -2,14 +2,17 @@ import { isDeepStrictEqual } from 'node:util';
 import type { TicketJob } from '../../../../src/shared';
 import type { GitHubDelivery } from '../../pipeline/github-delivery';
 import { closingIssues } from '../../intake/closing-issues';
+import type { RecoveryReadBinding } from '../../../github/recovery-read-scope';
+import type { RecoveryReadPurpose } from '../../../github/recovery-read-report';
 import { openPullInventory } from '../../intake/pr-inventory';
 
 /** Require complete native issue links, including PRs opened on a branch other than the private candidate. */
-export async function quotaLinkedPR(delivery: GitHubDelivery, job: TicketJob) {
+export async function quotaLinkedPR(delivery: GitHubDelivery, job: TicketJob, visit?: RecoveryReadBinding,
+    purpose?: Exclude<RecoveryReadPurpose, 'originalPrCreateEffect'>) {
     const {store} = delivery, repository = store.project.repository;
     const url = 'https://github.com/' + repository + '/issues/' + Number(job.key.slice(3));
     const matches = [];
-    for (const pull of await openPullInventory(delivery)) {
+    for (const pull of await openPullInventory(delivery, visit, purpose)) {
         if ((await closingIssues(store,delivery.execute,pull.number)).has(url)) matches.push(pull);
     }
     if (matches.length > 1) throw new Error('Multiple open pull requests natively close the stopped issue');

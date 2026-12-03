@@ -68,7 +68,14 @@ export class PollTimings {
     private pending?: PollTrace;
     private readonly cadence = new PollCadenceHistory();
 
-    constructor(private now = Date.now) { this.since = now(); }
+    private readonly scheduledClaims?: WeakMap<PollTrace, WorkClaim>;
+
+    constructor(private now = Date.now, captureScheduledClaims = false) {
+        this.since = now();
+        if (captureScheduledClaims) this.scheduledClaims = new WeakMap();
+    }
+
+    scheduledClaim(trace: PollTrace | undefined) { return trace && this.scheduledClaims?.get(trace); }
 
     scheduled(request: Request, dueAt: number) {
         if (request.status !== 'queued' || this.pending?.requestId === request.id) return;
@@ -89,7 +96,12 @@ export class PollTimings {
     begin(request?: Request, claim?: WorkClaim) {
         this.trim(this.now() - HOUR);
         const trace = request && this.pending?.requestId === request.id ? this.pending : this.newTrace(request);
-        if (trace === this.pending) this.pending = undefined;
+        if (trace === this.pending) {
+            this.pending = undefined;
+            if (claim?.work.kind === 'reconciliation' && claim.work.id === trace.requestId &&
+                claim.stage === 'poll' && claim.status === 'running' && claim.endedAt === '')
+                this.scheduledClaims?.set(trace, claim);
+        }
         const claimed = claim?.work.kind === 'reconciliation' && claim.work.id === request?.id && claim.stage === 'poll'
             ? Date.parse(claim.claimedAt) : NaN;
         trace.claimedAt = Number.isFinite(claimed) ? claimed : null;

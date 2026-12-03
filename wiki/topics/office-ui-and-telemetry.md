@@ -57,3 +57,7 @@ The GitHub call ledger attributes each project-board page's reported GraphQL poi
 The GitHub health report records each project's assignment poll phases and selected refresh cadence across a rolling hour. [Poll timing and cadence](../journal/2026-11-30-poll-timing-and-cadence.md)
 
 The GitHub health report explains repeated merge-notice verification for individual issues and PRs. [Candidate evidence](../journal/2026-11-30-merge-notice-evidence.md)
+
+The optional stopped-writer report attributes open-PR inventory reads within
+scheduled assignment polls. It records first looks, adoption and salvage
+rereads, and PR-create Effect observations. [Stopped-writer read attribution](../journal/2026-12-03-stopped-writer-read-attribution.md)

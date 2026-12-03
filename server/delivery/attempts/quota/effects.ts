@@ -4,6 +4,7 @@ import type { GitHubDelivery } from '../../pipeline/github-delivery';
 import { subjectEffects } from '../../recovery/dashboard/subject-effects';
 import { originalBoardWrite, settleOriginalBoard } from '../../recovery/dashboard/board-readback';
 import { GitHubOperations } from '../../../github/github-operations';
+import type { RecoveryReadBinding } from '../../../github/recovery-read-scope';
 import { openPullInventory } from '../../intake/pr-inventory';
 
 export function quotaEffects(delivery: Pick<GitHubDelivery, 'store'>, job: TicketJob, work: WorkTime, extra: string[] = []) {
@@ -12,7 +13,7 @@ export function quotaEffects(delivery: Pick<GitHubDelivery, 'store'>, job: Ticke
 }
 
 /** Only an originating reader that verifies the original receipt may settle an uncertain write. */
-export async function readQuotaEffects(delivery: GitHubDelivery, job: TicketJob, work: WorkTime, guard: () => void, extra?: string[]) {
+export async function readQuotaEffects(delivery: GitHubDelivery, job: TicketJob, work: WorkTime, guard: () => void, extra?: string[], visit?: RecoveryReadBinding) {
     const {store} = delivery;
     const effects = quotaEffects(delivery,job,work,extra), problems: string[] = [];
     for (const [index,effect] of effects.entries()) {
@@ -33,7 +34,7 @@ export async function readQuotaEffects(delivery: GitHubDelivery, job: TicketJob,
                         {cwd:store.project.repo,readOnly:true,timeout:30000});
                     observed = head.trim() ? 'Published branch observed.' : 'Published branch absent.';
                 } else if (effect.operation === 'github-pr-create') {
-                    const pulls = await openPullInventory(delivery);
+                    const pulls = await openPullInventory(delivery, visit, 'originalPrCreateEffect');
                     observed = pulls.some(p => p.head?.ref === job.branch) ? 'Branch pull request observed.' : 'No open branch pull request observed.';
                 } else if (effect.operation === 'github-issue-comment' && effect.target === 'https://github.com/' + store.project.repository + '/issues/' + job.key.slice(3)) {
                     const comments = await new GitHubOperations(store,delivery.execute).comments(Number(job.key.slice(3)));

@@ -1,4 +1,5 @@
 import { localVendorReadback } from '../maintenance/vendor-readback-action';
+import type { RecoveryReadEvidence } from '../github/recovery-read-evidence';
 import type { MergeNoticeEvidence } from '../conversations/merge-notice-evidence';
 import type { PollTimings, PollTrace } from './poll-timings';
 import { defaultPickupStatus } from '../delivery/intake/default-pickup';
@@ -60,7 +61,8 @@ export class Coordinator {
         this.state.listener.reviews.push({ id: crypto.randomUUID(), key: issue.key, summary: issue.summary, url: issue.url, queuedAt: new Date().toISOString(), startedAt: '', endedAt: '', status: 'queued', detail: workRequested ? 'Queued for ownership check before team delivery.' : 'Waiting for Morgan to investigate.', owner: '', workRequested });
         this.store.emit('assignment-arrived', `${this.store.project.name} · ${issue.key}: ${workRequested ? 'work queued' : "assigned to Joe; queued for Morgan\'s report"}.`, 'pm', issue.key);
     }
-    constructor(public store: Store, public engine: Engine, readonly execute: typeof command = command, readonly pollTimings?: PollTimings, readonly mergeNoticeEvidence?: MergeNoticeEvidence) { void this.state; }
+    constructor(public store: Store, public engine: Engine, readonly execute: typeof command = command, readonly pollTimings?: PollTimings, readonly mergeNoticeEvidence?: MergeNoticeEvidence,
+        readonly recoveryReadEvidence?: RecoveryReadEvidence) { void this.state; }
     get state() { const c = this.store.state.coordination ??= coordination(); c.jobs ??= []; return c; }
     activate(now = new Date()) {
         const c = this.state;

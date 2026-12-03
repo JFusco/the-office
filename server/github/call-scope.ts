@@ -35,6 +35,7 @@ export function withGitHubOperation<T>(operation: GitHubOperation, work: () => T
     return scopes.run({ runner: current?.runner, source: current?.source ?? 'other', project: current?.project, pinned: current?.pinned ?? false, operation }, work);
 }
 export const currentGitHubOperation = (): GitHubOperation | undefined => scopes.getStore()?.operation;
+export const gitHubSourcePinned = () => scopes.getStore()?.pinned === true;
 export const currentGitHubSource = (): GitHubSource => scopes.getStore()?.source ?? 'other';
 export const currentGitHubProject = (): string | undefined => scopes.getStore()?.project;
 /** The bound Office runner for a `gh` call, or undefined: unbound calls and other programs are spawned directly. */

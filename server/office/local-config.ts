@@ -30,7 +30,16 @@ export interface CECBinding {
     repositoryId: string;
     target: string;
 }
+/** Optional observation input fails off. Match the projects used by the running Office. */
+export function recoveryReadProject(value: unknown, projects: readonly Pick<OfficeProject, 'id' | 'provider'>[]) {
+    if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== 1 || !Object.hasOwn(value, 'project'))
+        return;
+    const { project } = value as { project: unknown };
+    if (typeof project === 'string' && projects.some(candidate => candidate.id === project && candidate.provider === 'github'))
+        return project;
+}
 export interface LocalBindings {
+    recoveryReadAttribution?: unknown;
     featurePlanning?: FeaturePlanningBindings;
     cec?: CECBinding;
     projects?: ProjectInput[];

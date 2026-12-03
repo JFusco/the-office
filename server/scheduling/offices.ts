@@ -1,6 +1,7 @@
 import { recordPublishedTargetAdvance } from '../delivery/recovery/published-target/observe-advance';
 import type { ReleaseIdentity } from '../office/release-identity';
 import { restoreBlockedDecision } from '../delivery/recovery/board-block-disposition';
+import { recoveryReadProject } from '../office/local-config';
 import { inspectSupersededBase } from '../delivery/recovery/superseded-base/assess';
 import { writerOutbox } from '../conversations/writer-outbox';
 import { deliveryTeamQueue } from './delivery-team-queue';
@@ -46,7 +47,7 @@ import { Store } from '../store/store';
 import { Engine } from './engine';
 import { Conversations } from '../conversations/conversations';
 import { PROJECTS, officeCapacity, projectById, projectData } from '../office/projects';
-import { DELIVERY_CONCURRENCY } from '../office/config';
+import { DELIVERY_CONCURRENCY, LOCAL_BINDINGS } from '../office/config';
 import { mirrorOfficeKnowledge, proposeOfficeLessons } from '../knowledge/office-lessons';
 import { seedOfficeLessons } from '../knowledge/seeded-office-lessons';
 import { expireLessons, queueLessonIssueCheck } from '../knowledge/lesson-exits';
@@ -138,7 +139,8 @@ export class Offices {
         return recordPublishedTargetAdvance(store, key, packet, this.raw, release);
     }
     constructor(private readonly raw: typeof spawnCommand = spawnCommand) {
-        this.githubCalls = new GitHubCalls(raw, this.serviceInstanceId);
+        const attributionProject = recoveryReadProject(LOCAL_BINDINGS.recoveryReadAttribution, PROJECTS);
+        this.githubCalls = new GitHubCalls(raw, this.serviceInstanceId, undefined, undefined, attributionProject);
         const execute = this.githubCalls.run;
         this.control.recover();
         for (const project of PROJECTS) {
@@ -149,7 +151,8 @@ export class Offices {
             const engine = new Engine(store, this.capacity, this.ctoCapacity, this.itCapacity, this.knowledgeCapacity, execute, this.githubCalls.governor), conversations = new Conversations(store, engine, root);
             const timings = project.provider === 'github' ? this.githubCalls.registerPollTimings(project.id, () => store.clock.now().getTime()) : undefined;
             const notices = project.provider === 'github' ? this.githubCalls.registerMergeNoticeEvidence(project.id, () => store.clock.now().getTime()) : undefined;
-            this.entries.set(project.id, { store, engine, conversations, coordinator: new Coordinator(store, engine, execute, timings, notices) });
+            const recoveryReads = project.id === attributionProject ? this.githubCalls.recoveryReads : undefined;
+            this.entries.set(project.id, { store, engine, conversations, coordinator: new Coordinator(store, engine, execute, timings, notices, recoveryReads) });
         }
         for (const entry of this.entries.values()) {
             this.bindWriterOutbox(entry);
