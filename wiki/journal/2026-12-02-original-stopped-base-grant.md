@@ -2,8 +2,8 @@
 title: Reserve one conflict refresh for a stopped base update
 topics: [delivery-and-recovery]
 plans: [2026-12-02-fresh-target-admission-for-an-original-stopped-base-update-1054-1ea63d6ce7.md]
-issue: 'https://github.com/JFusco/the-office/issues/1054'
-issues: ['https://github.com/JFusco/the-office/issues/1054']
+issue: 'https://github.com/jfusco/the-office/issues/1054'
+issues: ['https://github.com/jfusco/the-office/issues/1054']
 ---
 
 # Reserve one conflict refresh for a stopped base update
