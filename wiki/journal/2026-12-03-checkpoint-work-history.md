@@ -2,6 +2,8 @@
 title: Checkpoint work history in the Outbox
 topics: [delivery-and-recovery]
 plans: [2026-12-03-checkpoint-work-history-in-the-outbox-a00f819f8f.md]
+issue: 'https://github.com/jfusco/the-office/issues/1155'
+issues: ['https://github.com/jfusco/the-office/issues/1155']
 ---
 
 An open checkpoint follow-up shows the current maintenance linkage alongside
