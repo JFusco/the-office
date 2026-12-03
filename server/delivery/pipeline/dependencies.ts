@@ -15,7 +15,7 @@ export const PrerequisitesSchema = z.array(PrerequisiteSchema).max(20).nullable(
 export type DependencyStores = ReadonlyMap<string, Store>;
 const compatible = (dependency: Prerequisite) => dependency.condition === 'issue-closed' ? dependency.target.kind === 'issue' : dependency.condition === 'pr-merged' ? dependency.target.kind === 'pr' : ['delivery', 'maintenance'].includes(dependency.target.kind);
 const issueKey = (id: string) => id.replace(/^(?:GH-|issue:|pr:)/, '');
-export function validatePrerequisites(dependencies: Prerequisite[], subject: WorkRef, stores: DependencyStores): string | null {
+export function validatePrerequisites(dependencies: Prerequisite[], subject: WorkRef, stores: DependencyStores, resolveAliases = false): string | null {
     for (const dependency of dependencies) {
         if (!PROJECTS.some(project => project.id === dependency.target.projectId) || !stores.has(dependency.target.projectId))
             return 'Prerequisite project is unavailable or not configured';
@@ -38,7 +38,17 @@ export function validatePrerequisites(dependencies: Prerequisite[], subject: Wor
             graph.set(workKey({ projectId, kind: 'issue', id: issueKey(job.key) }), [{ projectId, kind: 'delivery', id: job.id }]);
         }
     }
-    const normalized = (ref: WorkRef) => workKey({ ...ref, id: ref.kind === 'issue' || ref.kind === 'pr' ? issueKey(ref.id) : ref.id });
+    let ambiguous = false, unavailable = false;
+    const normalized = (ref: WorkRef) => {
+        if (resolveAliases && !stores.has(ref.projectId)) unavailable = true;
+        if (resolveAliases && ref.kind === 'delivery') {
+            const jobs = stores.get(ref.projectId)?.state.coordination?.jobs;
+            const matching = jobs?.filter(job => job.id === ref.id || job.key === ref.id);
+            if (matching?.length !== 1) ambiguous = true;
+            if (matching?.length === 1) return workKey({ ...ref, id: matching[0].id });
+        }
+        return workKey({ ...ref, id: ref.kind === 'issue' || ref.kind === 'pr' ? issueKey(ref.id) : ref.id });
+    };
     const origin = normalized(subject);
     graph.set(origin, dependencies.map(dependency => dependency.target));
     for (const store of stores.values()) for (const [from, to] of featureDependencyEdges(store)) graph.set(from, [...(graph.get(from) || []), to]);
@@ -56,7 +66,9 @@ export function validatePrerequisites(dependencies: Prerequisite[], subject: Wor
         visited.add(key);
         return false;
     };
-    return cycle(origin) ? 'Prerequisite cycle requires reconciliation' : null;
+    if (cycle(origin)) return 'Prerequisite cycle requires reconciliation';
+    if (unavailable) return 'A prerequisite project in the graph is unavailable';
+    return ambiguous ? 'A delivery prerequisite in the graph does not identify one job' : null;
 }
 export function dependencyEligibility(dependencies: Prerequisite[], stores: DependencyStores, now: Date): WorkEligibility | null {
     for (const dependency of dependencies) {
@@ -102,7 +114,8 @@ export async function observePrerequisites(dependencies: Prerequisite[], stores:
             continue;
         const observations = store.state.coordination.dependencyObservations ??= [];
         const previous = observations.find(observation => workKey(observation.target) === workKey(dependency.target) && observation.condition === dependency.condition);
-        if (previous && now.getTime() - Date.parse(previous.observedAt) < 60000)
+        const requiresIssueProof = store.project.provider === 'github' && dependency.condition === 'issue-closed';
+        if (previous && (!requiresIssueProof || previous.githubIssue || previous.error) && now.getTime() - Date.parse(previous.observedAt) < 60000)
             continue;
         const observation: DependencyObservation = { target: dependency.target, condition: dependency.condition, exists: false, complete: false, version: '', observedAt: now.toISOString(), error: '' };
         try {
@@ -123,6 +136,9 @@ export async function observePrerequisites(dependencies: Prerequisite[], stores:
                 const result = JSON.parse(await execute('gh', ['api', `repos/${store.project.repository}/${type}/${number}`], { cwd: store.project.repo, readOnly: true, timeout: 60000 }));
                 if (result.number !== Number(number) || !['open', 'closed'].includes(result.state))
                     throw new Error('Prerequisite read returned an incomplete or mismatched identity');
+                if (requiresIssueProof && 'pull_request' in result)
+                    throw new Error('The issue prerequisite returned a pull request');
+                if (requiresIssueProof) observation.githubIssue = true;
                 observation.exists = true;
                 observation.complete = dependency.condition === 'pr-merged' ? result.merged === true && !!result.merge_commit_sha : result.state === 'closed';
                 observation.version = result.merge_commit_sha || result.updated_at || '';
@@ -133,8 +149,10 @@ export async function observePrerequisites(dependencies: Prerequisite[], stores:
         catch (error) {
             observation.error = String(error);
         }
-        if (previous)
+        if (previous) {
+            delete previous.githubIssue;
             Object.assign(previous, observation);
+        }
         else
             observations.push(observation);
         store.save();

@@ -3,7 +3,7 @@ import type { Store } from '../../store/store';
 
 export type Execute = typeof command;
 
-export async function projectGraphql(store: Store, execute: Execute, query: string, variables: Record<string, string | number>, readOnly = true): Promise<any> {
+export async function projectGraphql(store: Store, execute: Execute, query: string, variables: Record<string, string | number | string[]>, readOnly = true): Promise<any> {
     const result = JSON.parse(await execute('gh', ['api', 'graphql', '--input', '-'], { input: JSON.stringify({ query, variables }), cwd: store.project.repo, timeout: 60000, readOnly }));
     if (result.errors?.length)
         throw new Error(result.errors.map((e: any) => e.message).join('; '));
@@ -77,6 +77,15 @@ export function cardStatusFrom(data: any, item: string, field: string): string |
 
 export async function cardStatus(store: Store, execute: Execute, item: string, field: string): Promise<string | undefined> {
     return cardStatusFrom(await projectGraphql(store, execute, CARD_STATUS_QUERY, { item }), item, field);
+}
+
+/** Confirm all bound cards in the same provider observation before publishing a decision. */
+export async function cardsAtStatus(store: Store, execute: Execute, items: string[], field: string, option: string) {
+    const data = await projectGraphql(store, execute, `query($items:[ID!]!){nodes(ids:$items){... on ProjectV2Item{
+        id fieldValues(first:100){nodes{... on ProjectV2ItemFieldSingleSelectValue{optionId field{... on ProjectV2SingleSelectField{id}}}} pageInfo{hasNextPage}}
+    }}}`, { items });
+    return Array.isArray(data?.nodes) && data.nodes.length === items.length &&
+        items.every((item, index) => cardStatusFrom({ node: data.nodes[index] }, item, field) === option);
 }
 
 export async function setCardStatus(store: Store, execute: Execute, projectId: string, item: string, field: string, option: string): Promise<void> {

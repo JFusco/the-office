@@ -8,6 +8,9 @@ import type { BoardUpdate, TicketJob } from '../../../src/shared';
 /** A stable identity for one harness lane operation, such as closeout's move to Done bound to its merge commit. */
 export interface LaneOperation {
     id: string;
+    retainIntent?: boolean;
+    pickupFrom?: { item: string; option: string };
+    claim?: () => void;
     beforeCardWrite?: (item: string, effectId: string) => Promise<void>;
     /** An admitted issue move requires its exact field revision, even when other cards are included. */
     boundIssue?: { target: StatusTarget; assertCurrent: () => void; verify: () => Promise<void> };
@@ -58,8 +61,10 @@ export async function moveCardOnce(store: Store, execute: Execute, job: TicketJo
         await harnessEffect<{ item: string; option: string } | StatusWriteReceipt | null>(store, job, { key, operation: 'github-project-status', target: `${field.projectId}:${item}`,
             payload: { project: field.projectId, item, field: field.fieldId, option: option.id, head: job.head },
             guard: operation.beforeCardWrite ? effectIdGuard(async id => { guard(); await operation.beforeCardWrite!(item, id!); guard(); }) : guard,
+            claim: operation.claim && (() => { operation.claim!(); return undefined; }),
             dispatch: async id => {
                 sent = true;
+                if (operation.retainIntent) update.uncertainEffect = id;
                 update.status = 'pending';
                 update.detail = 'Harness board transition started; outcome requires read-back.';
                 (job.boardUpdates ??= []).push(update);
@@ -79,11 +84,11 @@ export async function moveCardOnce(store: Store, execute: Execute, job: TicketJo
         if (sent) {
             update.status = 'uncertain';
             update.detail = String(error);
-            if (target && error instanceof EffectUncertainError) update.uncertainEffect = error.intentId;
+            if ((target || operation.retainIntent) && error instanceof EffectUncertainError) update.uncertainEffect = error.intentId;
             store.save();
         }
         // Nothing was sent now or before: a guard or preflight refused (a hold, a pause, a changed job). Say so as it is.
-        if (!sent && earlier !== 'unread' || target && error instanceof EffectUncertainError) throw error;
+        if (!sent && earlier !== 'unread' || (target || operation.retainIntent) && error instanceof EffectUncertainError) throw error;
         throw new Error(`Board transition needs read-back: ${String(error)}`);
     }
     const credit = () => {

@@ -13,7 +13,7 @@ import { linkedPickup } from '../delivery/intake/linked-pickup';
 import { admittedOwners, matchingOwner } from '../delivery/intake/admitted-assignees';
 import { settleStoppedReviews } from '../delivery/intake/settle-stopped-reviews';
 import { confirmedGone, goneQuery, stoppedReviewKeys } from '../delivery/intake/confirm-gone';
-import { resumeParked } from '../delivery/parking/resume';
+import { resumeParked, resumeRefusalParks } from '../delivery/parking/resume';
 import { requeueParkedCardRefusals } from '../delivery/recovery/parked-card-refusal';
 import { requeueUndispatchedAssessments } from '../delivery/recovery/undispatched-assessment';
 import { requeueRefusedQAResults } from '../delivery/recovery/refused-qa-result';
@@ -256,6 +256,7 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
                     return !job || !!matchingOwner(job, (issue.assignees ?? [issue.assignee]).map(login => ({ login })));
                 });
                 resumeParked(this.store, this.state.jobs!, owned, this.pickup, this.dependencyStores(), now);
+                await resumeRefusalParks(this.store, this.execute, this.state.jobs!, owned, () => this.dependencyStores());
                 requeueParkedCardRefusals(this.store, this.state.jobs!);
                 requeueUndispatchedAssessments(this.store, this.state.jobs!);
                 requeueRefusedQAResults(this.store, this.state.jobs!);

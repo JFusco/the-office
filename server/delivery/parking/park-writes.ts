@@ -10,11 +10,14 @@ import type { BoardUpdate, EffectIntent, TicketJob } from '../../../src/shared';
 /** A write of the park sent and not yet read back, said plainly, with the provider error its attempt left. */
 export interface UnconfirmedWrite { write: string; error: string }
 type Intent = EffectIntent<Record<string, unknown>>;
+function hasParkPayload(intent: Readonly<EffectIntent>): intent is Intent {
+    return !!intent.payload && typeof intent.payload === 'object' && !Array.isArray(intent.payload);
+}
 type LanePayload = { project: string; item: string; field: string; option: string };
 
 /** The park's lane operation: the existing `moveLane` identity, keyed to the job's step count when it parked. */
 export const parkLaneOperation = (job: Pick<TicketJob, 'id' | 'steps' | 'parked'>) =>
-    ({ id: `park:${job.id}:${job.parked?.metadata ? job.parked.metadata.step + 1 : job.steps.length}` });
+    ({ id: `park:${job.id}:${job.parked?.refusalStep !== undefined ? job.parked.refusalStep + 1 : job.parked?.metadata ? job.parked.metadata.step + 1 : job.steps.length}` });
 const laneBase = (job: TicketJob, item: string) => `harness:${job.id}:${parkLaneOperation(job).id}:lane:${item}`;
 const attempted = (intent: Intent) => ['dispatching', 'uncertain'].includes(intent.status);
 
@@ -29,7 +32,7 @@ export function parkIntents(store: Store, job: TicketJob): Intent[] {
 export function parkUpdates(job: TicketJob): BoardUpdate[] {
     const parked = job.parked!, updates = job.boardUpdates || [];
     return parked.metadata ? updates.slice(parked.metadata.boardStart)
-        : updates.filter(update => update.stage === 'lead-pr' && update.head === job.head && Date.parse(update.at) >= Date.parse(parked.at));
+        : updates.filter(update => update.stage === (parked.refusalStep === undefined ? 'lead-pr' : 'implement') && update.head === job.head && Date.parse(update.at) >= Date.parse(parked.at));
 }
 
 function describe(job: TicketJob, intent: Intent): string {
@@ -69,13 +72,19 @@ export function lanePayload(store: Store, job: TicketJob, intent: Intent): LaneP
         JSON.stringify(intent.expectedState) !== JSON.stringify({ key }) || intent.id !== base && !retry ||
         route && (p.project !== route.project || p.field !== route.field || p.option !== route.block.id))
         throw new Error(`The saved card move intent ${intent.id} is not this park's; it needs reconciliation`);
+    const index = job.parked?.refusalStep;
+    if (index !== undefined) {
+        const card = job.steps[index]?.implementRefusal?.card;
+        if (!card || card.project !== p.project || card.field !== p.field || card.block !== p.option ||
+            ![card.item, ...card.prs].includes(p.item!)) throw new Error('The saved move differs from the original refusal board');
+    }
     return p as LanePayload;
 }
 
 /** Reads one attempted or verified write of the park back against its own saved intent: its receipt when it is observable now, otherwise null. Read-only. */
 export async function readParkWrite(store: Store, execute: Execute, job: TicketJob, intent: Intent): Promise<unknown | null> {
     if (intent.operation === 'github-issue-comment') {
-        if (job.parked!.metadata) return readParkComment(store, execute, boundParkComment(store, job, intent), intent.receipt);
+        if (job.parked!.metadata || job.parked!.refusalStep !== undefined) return readParkComment(store, execute, boundParkComment(store, job, intent), intent.receipt);
         const parked = job.parked!, issue = Number(job.key.slice(3)), marker = parked.marker!;
         assertCommentIntent(store, job, intent, issue, { marker });
         return readParkComment(store, execute, { issue, marker, body: parkCommentBody(parked), author: savedAuthor(intent) }, intent.receipt);
@@ -91,14 +100,20 @@ export async function readParkWrite(store: Store, execute: Execute, job: TicketJ
  */
 export async function settleParkWrites(store: Store, execute: Execute, job: TicketJob): Promise<UnconfirmedWrite[]> {
     for (const intent of parkIntents(store, job).filter(attempted)) {
-        const receipt = await readParkWrite(store, execute, job, intent);
-        if (receipt !== null) await reconcileGitHubWrite(store, intent.id, async () => ({ verified: true, receipt }));
+        await reconcileGitHubWrite(store, intent.id, async original => {
+            if (!hasParkPayload(original)) throw new Error('Incomplete saved park write');
+            const receipt = await readParkWrite(store, execute, job, original);
+            return { verified: receipt !== null, receipt };
+        });
     }
     for (const update of parkUpdates(job).filter(update => update.status !== 'verified')) {
-        const intent = store.getEffect<Partial<LanePayload>>(activeEffectId(store, laneBase(job, update.item)));
+        const refusal = job.parked?.refusalStep !== undefined;
+        const id = activeEffectId(store, laneBase(job, update.item));
+        if (refusal && update.uncertainEffect !== id) continue;
+        const intent = store.getEffect<Partial<LanePayload>>(id);
         const lane = intent?.status === 'verified' ? lanePayload(store, job, intent) : undefined;
         const proved = lane?.project === update.project && lane.item === update.item && lane.field === update.field && lane.option === update.option;
-        if (!proved && await cardStatus(store, execute, update.item, update.field) !== update.option) continue;
+        if (!proved && (refusal || await cardStatus(store, execute, update.item, update.field) !== update.option)) continue;
         update.status = 'verified';
         update.detail = 'Original board transition verified by read-back; no mutation repeated.';
         store.save();

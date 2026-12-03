@@ -10,7 +10,7 @@ import { assessDeliveryAuthority, resolveDeliveryWork } from '../harness/deliver
 import { harnessDelivers } from '../harness/scope';
 
 /** Capture the scheduled model's own delivery before its asynchronous provider preflight. */
-export function accountQuotaWait(store: Store, job: TicketJob) {
+export function accountQuotaWait(store: Store, job: TicketJob, retainPickupMove?: (wait: QuotaWait) => void) {
     const assignment = currentAssignment();
     const claim = assignment && structuredClone(assignment.claim);
     const registered = harnessDelivers(store,job);
@@ -39,6 +39,7 @@ export function accountQuotaWait(store: Store, job: TicketJob) {
         }
         if (digest([job.admission,job.admittedAssignees]) !== admission)
             return new CommandFailure('Original delivery admission or assigned owners changed before model dispatch','ownership',false);
+        retainPickupMove?.(error);
         job.accountQuotaWait = {worker:error.observation.worker,stage:job.stage,until:error.checkAt,detail:error.reason,unavailable:error.unavailable};
         job.status = 'queued';
         job.detail = error.message;

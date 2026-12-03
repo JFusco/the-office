@@ -129,3 +129,15 @@ test('a job is returned for an observed sign-in at most the cap, however many ti
     expect(await unparkSignedIn(f.store, execute, f.delivery.jobs, pickup, SIGNED_IN)).toEqual(['GH-5']);
     expect(job.signInUnparks).toBe(MAX_SIGN_IN_UNPARKS);
 });
+
+test('a sign-in watcher that sees a browser after its park was replaced cannot return the refusal card', async () => {
+    const { f, job, execute } = await parked(), mutations = f.state.mutations.length;
+    const observed = async () => {
+        f.store.state.coordination!.jobs = [{ ...structuredClone(job), parked: {
+            stage: 'implement', published: true, reason: 'owner pickup', at: f.store.clock.now().toISOString(), refusalStep: 0 } }];
+        return SIGNED_IN();
+    };
+    expect(await unparkSignedIn(f.store, execute, [job], pickup, observed)).toEqual([]);
+    expect(job.signInUnparkedStep).toBeUndefined();
+    expect(f.state.mutations).toHaveLength(mutations);
+});
