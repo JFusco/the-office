@@ -1,7 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-12-02-schedule-daily-checkpoints-only-for-projects-with-an-established-handler-b2de48d39c.md]
-issue: 'https://github.com/JFusco/the-office/issues/1103'
+issue: 'https://github.com/jfusco/the-office/issues/1103'
+issues: ['https://github.com/jfusco/the-office/issues/1103']
 ---
 
 # Daily checkpoint admission
