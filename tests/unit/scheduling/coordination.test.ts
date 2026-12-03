@@ -443,14 +443,15 @@ test('a merged parent finishes Morgan closeout before its older queued child is 
     expect(picked).toBe('parent');
 });
 test('focused closeout runs before a queued Slack lookup', async () => {
-    const { c } = setup();
+    const { c, store } = setup();
     const job = { id: 'focus', key: 'GH-255', stage: 'closeout', status: 'queued', steps: [], requestedAt: '' } as any;
     c.state.jobs = [job];
     c.state.notices = { policy: { enabled: true } as any, entries: [{ status: 'queued' } as any] };
     const step = vi.spyOn(GitHubDelivery.prototype, 'step').mockResolvedValue(), lookup = vi.spyOn(MergeNotifications.prototype, 'pump').mockResolvedValue();
     try {
         await c.pump('focus');
-        expect(step).toHaveBeenCalledWith(job);
+        expect(step.mock.calls).toEqual([[job, c.dependencyStores]]);
+        expect(step.mock.calls[0][1]?.().get(store.project.id)).toBe(store);
         expect(lookup).not.toHaveBeenCalled();
     }
     finally {

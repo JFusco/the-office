@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { vi } from 'vitest';
@@ -19,7 +19,7 @@ export const episode = {
 
 export function dispositionFixture() {
     const root = mkdtempSync(join(tmpdir(), 'office-disposition-'));
-    const db = join(root, 'office.sqlite');
+    const db = join(realpathSync(root), 'office.sqlite');
     const project: OfficeProject = { id: 'fixture', name: 'Fixture', provider: 'github', repository: 'fixture/delivery', repo: root, target: 'main' };
     let now = new Date(episode.requestedAt);
     const clock = { now: () => now, monotonic: () => 0 };

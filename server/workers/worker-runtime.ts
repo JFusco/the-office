@@ -3,7 +3,7 @@ import type { ReviewCompletion } from '../delivery/pipeline/technical-review/ass
 import type { TechnicalReviewRuntime } from './technical-review-handoff';
 import { QuotaWait, type QuotaRouting } from './quota/routing';
 import { pendingQuotaWriter } from '../delivery/attempts/quota/pending-writer';
-import { selectQuotaAssignment, recheckAccount, requireCurrentQuota, retainQuotaRefusal } from './quota/assignment';
+import { selectionWait, selectQuotaAssignment, recheckAccount, requireCurrentQuota, retainQuotaRefusal } from './quota/assignment';
 import { boundWriter, checkBoundWriter } from './bound-writer';
 import { boundCheckFiles } from './bound-checks';
 import { boundCodexArguments, boundCodexResult } from './bound-codex';
@@ -132,7 +132,7 @@ export class WorkerRuntime {
         guardPendingWriter();
         // Open the private artifact directory only after asynchronous login selection and duplicate admission checks.
         const binding = original ?? (selected?.hold && boundWriter(this.store,role,opts,profile.name,id,true,selected.hold));
-        if (selected?.hold && !binding) throw new QuotaWait(selected.hold,'No qualified Codex route for this assignment.');
+        if (selected?.hold && !binding) throw selectionWait(this.store, opts, selected.hold, 'No qualified Codex route for this assignment.');
         const quotaWriter = !!selected?.hold;
         const claude = role === 'developer' && !binding;
         const requestedModel = binding?.route.model ?? (claude ? DEVELOPER_MODEL : null);

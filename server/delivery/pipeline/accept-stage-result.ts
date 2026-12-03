@@ -1,3 +1,5 @@
+import { repeatRefusal, refusalOrigin, retainBlockedRefusal } from './blocked-implement-refusal';
+import type { DependencyStores } from './dependencies';
 import { acceptRecoveredBaseUpdate, verifyRecoveredBaseUpdate } from '../recovery/board-preflight-result';
 import { prepareWriterHandoff } from './technical-review/writer-handoff';
 import { quotaWriterReview } from './quota-writer-review';
@@ -53,13 +55,16 @@ import { assertMappedCheckout, type CorrectionAcceptance } from '../publication/
 import { unresolvedWorkerFailure } from './unresolved-worker';
 
 export interface StageContext { officeQA?: boolean; job: TicketJob; result: StageResult; project: Store['project']; root: string; issue: any; role: Role; continuation: Awaited<ReturnType<GitHubDelivery['continuationGuard']>> | undefined; reviewStart: any; inputSha256: string; beforeWorkers: Set<string>; candidateAtStart: string; technicalPhase: boolean;
+    dependencyStores?: () => DependencyStores; candidateBaseAtStart?: string; refusalOrigin?: ReturnType<typeof refusalOrigin>;
     /** The checkout an ordinary opted-in implement writer started from (`publication/return-marked-candidate.ts`). */
+    refusalCheckout?: string;
     writerCheckout?: WriterCheckout;
     /** Set for the implement result the harness derived from a verified release-marker correction. */
     markerCorrection?: CorrectionAcceptance; recoveredKnowledge?: WorkerKnowledgeLink }
 /** Validates and applies one stage result: identity fences, proofs, parking, repairs, gates and the next stage. */
-export async function acceptStageResult(this: GitHubDelivery, context: StageContext): Promise<void> {
+export async function acceptStageResult(this: GitHubDelivery, context: StageContext): Promise<void | 'observed' | 'retained'> {
     const { job, result, project, root, issue, role, continuation, reviewStart, inputSha256, beforeWorkers, candidateAtStart, technicalPhase } = context;
+    if (await repeatRefusal(this, this.jobs.find(current => current.id === job.id) || job, context.refusalOrigin, result)) return 'observed';
     const originalStage = job.stage;
     const subject = { kind: 'job', id: job.id } as const;
     if (this.jobs.find(current => current.id === job.id) !== job || this.store.state.paused || holdReason(this.store.project, job.key) || candidateAtStart !== JSON.stringify({ id: job.id, stage: job.stage, head: job.head, branch: job.branch, worktree: job.worktree })) {
@@ -131,6 +136,8 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
             recordJobApproach(job, result.approach, role, failedWorker, handsOff(this.store), result);
         }
         catch (error) {
+            const disposition = await retainBlockedRefusal(this, context, error, nativeProof);
+            if (disposition) return disposition;
             job.steps.push({ ...nativeProof, stage: job.stage, result });
             throw error;
         }
@@ -156,13 +163,20 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
             throw new Error('Resolve new findings before changing the route');
         if (job.steps.filter(s => s.result.outcome === 'reroute' && s.result.commit === result.commit).length >= 3)
             throw new Error('Repeated approach changes need team reconciliation before another worker call');
-        job.steps.push({ ...nativeProof, stage: job.stage, result });
-        learn(true);
-        this.store.emit('review-route-changed', `${job.key}: ${result.approach.reason}`, role, job.key);
-        job.status = 'queued';
-        job.detail = result.approach.reason;
-        if (['review', 'validate'].includes(job.stage))
-            job.stage = deliveryNextStage(job);
+        const reason = result.approach.reason, pickup = job.refusalPickup;
+        const spentPickup = job.stage === 'implement' && pickup?.dispatched && pickup.claim && pickup.claim === currentAssignment()?.claim.id;
+        const acceptReroute = () => {
+            if (spentPickup) delete job.refusalPickup;
+            job.steps.push({ ...nativeProof, stage: job.stage, result });
+            learn(true);
+            this.store.emit('review-route-changed', `${job.key}: ${reason}`, role, job.key);
+            job.status = 'queued';
+            job.detail = reason;
+            if (['review', 'validate'].includes(job.stage))
+                job.stage = deliveryNextStage(job);
+        };
+        if (spentPickup) this.store.transaction(acceptReroute);
+        else acceptReroute();
         return;
     }
     if (job.stage === 'review' && !result.approach && job.approach)

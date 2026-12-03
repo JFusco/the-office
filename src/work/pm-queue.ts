@@ -1,3 +1,4 @@
+import { activeImplementRefusal, refusalDetail } from './implement-refusal';
 import { ownerCompletionDetail } from './owner-completion-detail';
 import { subjectLabel, withoutIdentifiers } from '../office/without-identifiers';
 import type { WriterRecoveryView } from '../contracts/writer-restart';
@@ -104,6 +105,22 @@ export function pmQueueItems(snapshot: OfficeSnapshot) {
             const blocker = job && ['blocked', 'interrupted'].includes(job.status) ? job.parked?.reason || ownerCompletionDetail(job) : row.detail;
             row.detail = withoutIdentifiers(`${blocker || item.eligibility.reason}\n${item.eligibility.reason}. Next owner: ${item.eligibility.owner}`);
         }
+    }
+    // Keep the originating blocker alongside the current dependency or read-back action.
+    for (const row of rows) {
+        const job = jobs.get(`${row.project}:${row.key}`)?.job;
+        const step = job && row.id === `delivery:${job.id}` && activeImplementRefusal(job);
+        if (!step || !job) continue;
+        if (job.parked?.published) {
+            row.detail = refusalDetail(step) + '\n' + job.parked.instruction;
+            continue;
+        }
+        const writer = jobs.get(`${row.project}:${row.key}`)?.writerRecovery;
+        const progression = snapshot.progression?.find(item => item.work.projectId === row.project &&
+            item.work.kind === 'delivery' && item.work.id === job.id)?.eligibility;
+        const parts = [refusalDetail(step, job.detail), writer?.detail, writer?.next,
+            progression && ['blocked', 'waiting'].includes(progression.state) && progression.reason + '. Next owner: ' + progression.owner];
+        row.detail = [...new Set(parts.filter(Boolean))].join('\n');
     }
     for (const jira of snapshot.jiraQueueProgress || []) {
         const previous = rows.findIndex(row => row.project === jira.project && row.key === jira.key);

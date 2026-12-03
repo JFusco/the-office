@@ -1,4 +1,5 @@
 import { checkpointDispositionReceipt } from '../operations/checkpoint-disposition/receipt';
+import { activeImplementRefusal, refusalDetail } from '../../src/work/implement-refusal';
 import { vendorReadbackDetail } from '../../src/contracts/vendor-review-readback';
 import { localVendorReadback, requiresVendorReadback, vendorReadbackAction } from '../maintenance/vendor-readback-action';
 import { ownerCompletionDetail } from '../../src/work/owner-completion-detail';
@@ -149,9 +150,10 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: im
                 if (old) old.detail = ended;
                 continue;
             }
-            const writer = writerReads?.(j);
+            const writer = writerReads?.(j), refusal = activeImplementRefusal(j);
+            const detail = refusal ? refusalDetail(refusal, writer?.detail || j.detail) : writer?.detail || ownerCompletionDetail(j);
             item(`ticket-job:${j.id}`, writer ? `${j.key} · ${writer.phase}` : `Read back ${j.key} delivery`,
-                `${writer?.detail || ownerCompletionDetail(j)}${retryReason(j)}`, 'pm', j.key, j.prUrl, undefined, writer?.next);
+                `${detail}${retryReason(j)}`, 'pm', j.key, j.prUrl, undefined, writer?.next);
         }
     }
     for (const j of state.coordination?.jobs || [])

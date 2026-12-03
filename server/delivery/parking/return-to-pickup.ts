@@ -62,6 +62,8 @@ export async function returnCardToPickup(store: Store, execute: Execute, job: Ti
     const earlier = savedLane();
     if (attemptedReturn(earlier)) return settleLane(earlier);
     if (stored?.dispatchedAt) await reconcileComment(stored);
+    // An owner returns a refused implementation to pickup. Prior return Effects above are read back only.
+    if (job.parked?.refusalStep !== undefined) throw new Error('The refusal park requires owner pickup');
     if (await cardStatus(store, execute, card.id, field.fieldId) !== block.id) return null;
 
     const body = stored?.payload.body || marker + ': ' + reason.body(pickup[0].name);

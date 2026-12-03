@@ -60,7 +60,7 @@ export function checkpointDispositionReceipt(state: OfficeSnapshot, checkpoint: 
     if (open && canonicalDigest(open) === binding.alertSha256) return result.data;
 }
 
-export function disposedCheckpointWork(state: OfficeSnapshot, work: WorkRef) {
+export function disposedCheckpointWork(state: OfficeSnapshot, work: Omit<WorkRef, 'kind'> & { kind: string }) {
     if (work.projectId !== state.project?.id) return;
     if (work.kind === 'checkpoint') {
         const checkpoint = state.coordination?.checkpoints.find(row => row.id === work.id);

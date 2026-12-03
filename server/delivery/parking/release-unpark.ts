@@ -9,7 +9,7 @@ import type { TicketJob } from '../../../src/shared';
 export const RELEASE_CHECK_MS = 6 * 60 * 60 * 1000, MAX_RELEASE_UNPARKS = 2;
 
 const checking = new WeakSet<TicketJob>();
-const due = (job: TicketJob, now: Date) => job.status === 'blocked' && !!job.parked?.published && !!job.parked.release && (job.releaseUnparks || 0) < MAX_RELEASE_UNPARKS
+const due = (job: TicketJob, now: Date) => job.status === 'blocked' && !!job.parked?.published && job.parked.refusalStep === undefined && !!job.parked.release && (job.releaseUnparks || 0) < MAX_RELEASE_UNPARKS
     && (!job.parked.releaseCheckedAt || now.getTime() - Date.parse(job.parked.releaseCheckedAt) >= RELEASE_CHECK_MS);
 
 /**
