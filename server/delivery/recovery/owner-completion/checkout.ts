@@ -7,8 +7,8 @@ import { readUnpublishedCheckout } from '../../publication/unpublished-candidate
 type Candidate = { head: string; branch: string; worktree: string };
 
 /** Check both directions of the linked-worktree registration, then read the branch, tip and changes together. */
-export async function ownerCompletionCheckout(delivery: GitHubDelivery, job: TicketJob, candidate: Candidate) {
-    const { store, execute } = delivery, repo = store.project.repo;
+export async function ownerCompletionCheckout(delivery: GitHubDelivery, job: TicketJob, candidate: Candidate, execute = delivery.execute) {
+    const { store } = delivery, repo = store.project.repo;
     const publication = await readUnpublishedCheckout(store, execute, job, candidate);
     if (!publication.target) throw new Error('Missing remote target branch.');
 

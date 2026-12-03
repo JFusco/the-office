@@ -1,6 +1,6 @@
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { unlinkSync } from 'node:fs';
+import { existsSync, readFileSync, unlinkSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Effects } from '../../../../../server/store/effects';
 import { readBackRequests } from '../../../../../server/delivery/repairs/bot-redo/reconcile';
@@ -14,6 +14,13 @@ import type { BotRedo, DependabotAdoption, EffectIntent } from '../../../../../s
 import { cleanupFakes } from '../../support/fake-github';
 import { prewriterFixture, providerFixture } from './provider-fixture';
 import { coverageRows } from '../../../../../server/delivery/closeout/covered-alert/projections';
+import { realHistoryFixture } from './git-history-fixture';
+import { bindGitHubIdentity } from '../../../../../server/github/identity/identity-runtime';
+import { canonicalDigest } from '../../../../../server/github/identity/route-entry';
+import { changeDigest } from '../../../../../server/github/identity/write-boundary';
+import { currentWriteCredential } from '../../../../../server/github/identity/write-credential-scope';
+import type { InstallationTokens } from '../../../../../server/github/identity/installation-token';
+import { APP, appConfig, SYNTHETIC_TOKEN } from '../../../github/identity/support/route-fixture';
 afterEach(cleanupFakes);
 
 test.each(['', 'note', 'close'])(
@@ -98,6 +105,8 @@ test('the separate open covering PR retains its rebase and both cards', async ()
     await f.poll();
     await f.poll();
     expect(f.record.covered).toMatchObject({ pr: 109, owner: f.owner.id, card: 'issue-card', ownerCard: 'owner-card' });
+    expect(f.state.calls.some(call => /git (fetch|cat-file|merge-base)/.test(call))).toBe(false);
+    expect(f.store.getEffect('harness:' + f.record.id + ':close')).toBeUndefined();
     expect(f.job.status).toBe('blocked');
     expect(f.writes).toEqual([]);
 });
@@ -325,4 +334,161 @@ test('the assignment poll admits only the unrelated Ready issue after covered re
     expect(c.state.listener.assigned.map(i => i.key)).toEqual([other.key]);
     expect(c.state.listener.reviews.map(r => r.key)).toEqual([other.key]);
     expect(other.admission).toMatchObject({ kind: 'pickup', jobId: other.id, key: other.key, projectId: f.store.project.id });
+});
+
+test.each(['merge-present', 'merge-missing'] as const)('ordinary stopped-writer poll keeps both sources immutable with %s', async stale => {
+    const f = realHistoryFixture({ stale, shape: 'merge', realCandidate: true });
+    const local = f.snapshot(), candidate = f.candidate!;
+    const index = readFileSync(candidate.index), work = readFileSync(candidate.file);
+    vi.stubEnv('GIT_DIR', f.graph.origin);
+    vi.stubEnv('GIT_WORK_TREE', f.repo);
+    vi.stubEnv('GIT_OBJECT_DIRECTORY', resolve(f.graph.origin, 'objects'));
+    try {
+        await trackDependabotAlerts(f.store, f.execute, f.delivery.jobs, { enabled: true, status: 'Ready' },
+            undefined, undefined, undefined, f.context);
+    } finally { vi.unstubAllEnvs(); }
+    expect(f.writes).toEqual(['note', 'close']);
+    expect(f.snapshot()).toEqual(local);
+    expect(readFileSync(candidate.index)).toEqual(index);
+    expect(readFileSync(candidate.file)).toEqual(work);
+    expect(f.state.calls.some(call => call.startsWith('git ls-remote --heads origin'))).toBe(true);
+    expect(f.downloads.every(call => !existsSync(call.cwd))).toBe(true);
+});
+
+test('a partial linked candidate whose native status needs a missing tree stays pending offline', async () => {
+    const f = realHistoryFixture({ realCandidate: true });
+    const { path, index } = f.candidate!;
+    const tree = f.git(['rev-parse', 'HEAD^{tree}'], path);
+    f.git(['config', 'remote.origin.promisor', 'true']);
+    const object = resolve(f.repo, '.git', 'objects', tree.slice(0, 2), tree.slice(2));
+    const original = readFileSync(index);
+    unlinkSync(object);
+    let statusCalls = 0;
+    f.delivery.execute = (program, args, options) => {
+        if (program === 'git' && args.includes('status') && options?.cwd === path) {
+            statusCalls++;
+            expect(options.env?.GIT_OPTIONAL_LOCKS).toBe('0');
+            expect(options.env?.GIT_ALLOW_PROTOCOL).toBe('');
+        }
+        return f.execute(program, args, options);
+    };
+    await expect(f.poll()).rejects.toThrow(/checkout moved|tree/);
+    expect(statusCalls).toBe(1);
+    expect(existsSync(object)).toBe(false);
+    expect(readFileSync(index)).toEqual(original);
+    expect(f.writes).toEqual([]);
+});
+
+test('a target change in the last receipt read of the ordinary guard prevents the first dispatch', async () => {
+    const f = prewriterFixture();
+    f.delivery.execute = async (program, args, options) => {
+        if (args[1]?.endsWith('/comments?per_page=100')) f.state.targetTip = '7'.repeat(40);
+        return f.execute(program, args, options);
+    };
+    await expect(f.poll()).rejects.toThrow(/live target changed/);
+    expect(f.record.covered).toBeDefined();
+    expect(f.job.status).toBe('queued');
+    expect(f.writes).toEqual([]);
+    expect(f.store.getEffect('harness:' + f.record.id + ':close-comment')).toBeUndefined();
+});
+
+test.each(['close-comment', 'close'] as const)('the %s trial pre-state cannot bypass the ordinary read-context target check', async suffix => {
+    const f = prewriterFixture(), { store } = f;
+    const id = 'harness:' + f.record.id + ':' + suffix;
+    const operation = suffix === 'close' ? 'github-issue-close' : 'github-issue-comment';
+    const route = suffix === 'close' ? 'issue-close' : 'comment';
+    const target = store.project.repository + '#' + f.record.issue;
+    const config = appConfig({}, {
+        repositories: { [store.project.id]: { repository: store.project.repository, repositoryId: APP.repositoryId } },
+        writes: { [store.project.id]: { [route]: {
+            mode: 'qualify', effectId: id, adapter: operation, target, beforeDigest: canonicalDigest(null),
+            expectedDigest: changeDigest({ id, operation, target, payload: { alert: f.record.alert } }),
+            installationId: APP.installationId, repositoryId: APP.repositoryId,
+        } } },
+    });
+    bindGitHubIdentity(store, {
+        config: () => config,
+        operatorLogin: async () => 'JFusco',
+        tokens: () => ({ token: async () => ({ token: SYNTHETIC_TOKEN }) }) as unknown as InstallationTokens,
+    });
+    let preparedReads = 0, targetCompared = false;
+    f.delivery.execute = async (program, args, options) => {
+        const raw = await f.execute(program, args, options);
+        const receiptPath = suffix === 'close' ? '/events?per_page=100' : '/comments?per_page=100';
+        if (args[1]?.endsWith(receiptPath) && store.getEffect(id)?.status === 'prepared' && ++preparedReads === 2)
+            f.state.targetTip = '7'.repeat(40);
+        if (args[1]?.includes('/git/ref/heads/') && preparedReads === 2) {
+            expect(currentWriteCredential()).toBeUndefined();
+            targetCompared = true;
+        }
+        return raw;
+    };
+    await expect(f.poll()).rejects.toThrow(/live target changed/);
+    expect(targetCompared).toBe(true);
+    expect(store.getEffect(id)).toMatchObject({ status: 'rejected', dispatchedAt: '' });
+    expect(f.writes).toEqual(suffix === 'close' ? ['note'] : []);
+    expect(f.job.status).toBe('queued');
+});
+
+test('target movement in the final retirement receipt keeps both verified Effects through restart', async () => {
+    const f = prewriterFixture(), originalTarget = f.state.targetTip, id = 'harness:' + f.record.id;
+    let verifiedReads = 0;
+    f.delivery.execute = async (program, args, options) => {
+        const raw = await f.execute(program, args, options);
+        if (args[1]?.endsWith('/events?per_page=100') && f.store.getEffect(id + ':close')?.status === 'verified' && ++verifiedReads === 2)
+            f.state.targetTip = '7'.repeat(40);
+        return raw;
+    };
+    await expect(f.poll()).rejects.toThrow(/live target changed/);
+    expect(f.job.status).toBe('queued');
+    expect(f.record.covered?.retired).toBeUndefined();
+    expect(f.writes).toEqual(['note', 'close']);
+
+    const opened = f.reopen(), { store, delivery } = opened;
+    const record = store.state.coordination!.alertIssues![0];
+    expect(store.getEffect(id + ':close-comment')).toMatchObject({ status: 'verified', receipt: { id: 301 } });
+    expect(store.getEffect(id + ':close')).toMatchObject({ status: 'verified', receipt: { event: 302 } });
+    f.state.targetTip = originalTarget;
+    delivery.execute = f.execute;
+    const poll = () => observeCoveredAlert({ ...f.context, delivery, stores: () => new Map([[store.project.id, store]]) }, record);
+    await poll();
+    await poll();
+    expect(record.covered?.retired).toMatchObject({ comment: 301, closeEvent: 302 });
+    expect(store.state.events.filter(event => event.kind === 'covered-alert-retired')).toHaveLength(1);
+    expect(f.writes).toEqual(['note', 'close']);
+});
+
+test('a stopped writer without its signed assessment retains its binding before any history acquisition', async () => {
+    const f = realHistoryFixture({ stale: 'merge-missing' });
+    unlinkSync(f.assessmentPath);
+    await expect(f.poll()).rejects.toThrow(/assessment/);
+    expect(f.record.covered?.owner).toBe(f.owner.id);
+    expect(f.downloads).toHaveLength(0);
+    expect(f.writes).toHaveLength(0);
+    expect(f.store.getEffect('harness:' + f.record.id + ':close')).toBeUndefined();
+});
+
+test('two stale observations retire independently and remove only their own scratch roots', async () => {
+    const a = realHistoryFixture({ stale: 'merge-missing', queued: true });
+    const b = realHistoryFixture({ stale: 'merge-present' });
+    await Promise.all([a.poll(), b.poll()]);
+    expect(a.writes).toEqual(['note', 'close']);
+    expect(b.writes).toEqual(['note', 'close']);
+    const roots = [...a.downloads, ...b.downloads].map(call => call.cwd);
+    expect(new Set(roots).size).toBe(2);
+    expect(roots.every(path => !existsSync(path))).toBe(true);
+});
+
+test('a new fixed episode after the note preserves that receipt and prevents the close', async () => {
+    const f = prewriterFixture();
+    f.delivery.execute = async (program, args, options) => {
+        const result = await f.execute(program, args, options);
+        if (args[1]?.endsWith('/comments') && args.includes('POST')) f.alert.fixed_at = '2026-11-01T10:02:00Z';
+        return result;
+    };
+    await expect(f.poll()).rejects.toThrow(/fixed observation changed/);
+    expect(f.writes).toEqual(['note']);
+    expect(f.job.status).toBe('queued');
+    expect(f.store.getEffect('harness:' + f.record.id + ':close-comment')).toMatchObject({ status: 'verified', receipt: { id: 301 } });
+    expect(f.store.getEffect('harness:' + f.record.id + ':close')).toBeUndefined();
 });

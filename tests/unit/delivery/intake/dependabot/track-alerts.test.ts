@@ -3,6 +3,7 @@ import { cleanupFakes, fakeGitHub } from '../../support/fake-github';
 import { trackDependabotAlerts } from '../../../../../server/delivery/intake/dependabot/track-alerts';
 import { alertMarker } from '../../../../../server/delivery/intake/dependabot/alert-issue';
 import { unansweredAlerts, dependabotAlert } from '../../../../../server/delivery/intake/dependabot/alerts';
+import { prewriterFixture } from '../../closeout/covered-alert/provider-fixture';
 afterEach(cleanupFakes);
 
 const NOW = new Date('2026-11-19T12:00:00Z');
@@ -156,4 +157,22 @@ test('an open alert whose advisory was withdrawn is not read as an alert', () =>
     const live = raw(7), withdrawn = { ...raw(8), security_advisory: { ...raw(8).security_advisory, withdrawn_at: '2026-11-18T15:38:56Z' } };
     expect(dependabotAlert(live)?.number).toBe(7);
     expect(dependabotAlert(withdrawn)).toBeNull();
+});
+
+test('an unavailable covered proof cannot authorize ordinary missing-alert closure during the same poll', async () => {
+    const f = prewriterFixture();
+    const execute: typeof f.delivery.execute = async (program, args, options) => {
+        if (args[1]?.endsWith('/pulls/' + f.owner.pr)) {
+            f.delivery.jobs.splice(f.delivery.jobs.indexOf(f.job), 1);
+            throw new Error('Synthetic owner read failure');
+        }
+        return f.execute(program, args, options);
+    };
+    f.delivery.execute = execute;
+    await trackDependabotAlerts(f.store, execute, f.delivery.jobs, { enabled: true, status: 'Ready' },
+        undefined, undefined, undefined, f.context);
+    expect(f.record.status).toBe('tracked');
+    expect(f.record.covered).toBeUndefined();
+    expect(f.record.detail).toBe('');
+    expect(f.writes).toEqual([]);
 });

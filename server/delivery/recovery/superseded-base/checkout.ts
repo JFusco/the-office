@@ -10,14 +10,26 @@ const inheritedOverrides = [
     'GIT_CONFIG', 'GIT_REPLACE_REF_BASE', 'GIT_QUARANTINE_PATH',
 ];
 
+export const inspectionEnv = { GIT_OPTIONAL_LOCKS: '0' };
+
+export function inspectionOverrides() {
+    return [...inheritedOverrides, ...Object.keys(process.env).filter(key =>
+        key.startsWith('GIT_CONFIG_') || key.startsWith('GIT_TRACE'))];
+}
+
+export function classifyCommitProbe(output: string, sha: string): 'present' | 'missing' | 'unavailable' {
+    const line = output.endsWith('\n') ? output.slice(0, -1) : output;
+    if (line === sha + ' commit') return 'present';
+    if (line === sha + ' missing') return 'missing';
+    return 'unavailable';
+}
+
 export function checkoutReader(project: OfficeProject, job: TicketJob, execute: Execute) {
     const git = originalGit((program, args, options) => {
-        const envRemove = [...inheritedOverrides, ...Object.keys(process.env).filter(key =>
-            key.startsWith('GIT_CONFIG_') || key.startsWith('GIT_TRACE'))];
-        return boundedOutput(execute, program, args, { ...options, envRemove }, 128 * 1024);
+        return boundedOutput(execute, program, args, { ...options, envRemove: inspectionOverrides() }, 128 * 1024);
     }, job.worktree);
     const read = (args: string[], input?: string) => git(args, {
-        timeout: 10_000, input, env: { GIT_OPTIONAL_LOCKS: '0' },
+        timeout: 10_000, input, env: inspectionEnv,
     });
 
     async function identity() {
@@ -42,9 +54,7 @@ export function checkoutReader(project: OfficeProject, job: TicketJob, execute: 
     async function object(sha: string): Promise<'present' | 'missing' | 'unavailable'> {
         if (!isSha(sha)) return 'unavailable';
         try {
-            const type = (await read(['cat-file', '--batch-check=%(objectname) %(objecttype)'], sha + '\n')).trim();
-            if (type === sha + ' commit') return 'present';
-            if (type === sha + ' missing') return 'missing';
+            return classifyCommitProbe((await read(['cat-file', '--batch-check=%(objectname) %(objecttype)'], sha + '\n')).trim(), sha);
         } catch { /* A Git failure does not establish absence. */ }
         return 'unavailable';
     }

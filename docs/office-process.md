@@ -214,6 +214,20 @@ Before closing, the Office reads the fixed alert, the PR merge into the configur
 and the affected package in the lockfile before landing, at landing and at the current target.
 It checks original checkout ownership, unpublished work, holds and related Effects. An unstarted
 job with an active first-writer fixed handoff uses the same provider and landed-fix proof.
+
+The alert poll pins the configured repository, branch and target commit for each observation.
+When the checkout lacks the required history, the Office reads the target and any necessary
+numbered PR head into a temporary bare repository. It verifies the fetched commit IDs and
+runs the same first-parent and lockfile checks there. A queued original also needs exactly
+one attributable covering delivery for the same alert episode. A change in that set of
+deliveries or in the target invalidates the observation.
+
+For a multi-commit PR with a single-parent landing, the Office checks the target branch
+update that ended at the reported landing. The lockfile at the recorded pre-update commit
+must contain the vulnerable version. A missing update, an inconclusive comparison or a
+history read that exceeds its budget keeps the original pending. The poll rechecks the
+target before binding a queued owner, sending a closeout write and recording retirement.
+
 The Office verifies its comment and completed issue closure through the existing Effects and
 retires the original as cancelled. Its receipt identifies the original PM row and resolved outbox
 action. Reconciliation can verify one original after restart with
