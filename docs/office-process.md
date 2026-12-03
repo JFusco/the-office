@@ -3855,6 +3855,14 @@ verifying the original archive and its workflow attempt. If a capture expires,
 a matching private run copy or verified publisher edition can supply its text.
 A different live page leaves that side unavailable when neither source survives.
 
+For a pre-capture observation of a complete, text-only root, the operator may
+bind a retained retrieval to the original scan and locator. Store its private
+HTML and the verified acquisition receipt in the Accessibility project's
+`retained-sources/` directory, named by their SHA-256 digests with `.html`
+and `.json` extensions. The producer's `retainedCopy` names that receipt.
+The reader checks the receipt, source, locator, representation and normalized
+document before accepting the historical side as a private copy.
+
 The release owner provisions the dedicated recipient private key in
 `accessibility-source-evidence.pem` under the Accessibility project data directory.
 The service's user must own the file with mode 0600. Verify the public
