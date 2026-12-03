@@ -49,6 +49,7 @@ function gitBlob(value: unknown) {
 
 export function cmsCaptureFixture(
     project: OfficeProject, dataRoot: string, now = new Date(), selection: CmsCaptureSelection = { run: 81, attempt: 2 },
+    reviewedIdentities = ['November-Known', 'november-example'],
 ) {
     const time = (offset: number) => new Date(Math.floor(now.getTime() / 1000) * 1000 + offset).toISOString();
     const policy: CmsSourceHandoffPolicy = {
@@ -75,7 +76,7 @@ export function cmsCaptureFixture(
     }] };
     const lock = { sources: [{
         sourceId: CMS_COVERAGE_SOURCE.id, sourceRole: 'release-index', sourceVersion: { mode: 'release-index' },
-        reviewStatus: 'reviewed', extraction: shape, identities: ['November-Known', 'november-example'],
+        reviewStatus: 'reviewed', extraction: shape, identities: reviewedIdentities,
     }] };
     const registryBlob = gitBlob(registry), lockBlob = gitBlob(lock);
     const rootTree = 'b'.repeat(40), sourcesTree = 'c'.repeat(40), scriptsTree = 'd'.repeat(40);

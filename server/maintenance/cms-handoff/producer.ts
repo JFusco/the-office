@@ -38,7 +38,7 @@ export async function readCmsProducer(project: OfficeProject, policy: CmsSourceH
     if (attempt.id !== selection.run || attempt.run_attempt !== selection.attempt ||
         attempt.workflow_id !== policy.workflowId || attempt.head_sha !== policy.producerCommit ||
         attempt.head_branch !== project.target ||
-        ![cmsWorkflowPath, cmsWorkflowPath + '@' + project.target, cmsWorkflowPath + '@' + targetRef].includes(attempt.path) ||
+        ![cmsWorkflowPath, cmsWorkflowPath + '@' + targetRef].includes(attempt.path) ||
         [attempt.repository, attempt.head_repository].some(repo => repo.id !== policy.repositoryId || repo.full_name !== project.repository) ||
         Date.parse(attempt.run_started_at) > Date.parse(attempt.updated_at) || Date.parse(attempt.updated_at) > now)
         throw new Error('Unverified CMS producer attempt');
@@ -49,18 +49,20 @@ export async function readCmsProducer(project: OfficeProject, policy: CmsSourceH
     const job = jobShape.parse(jobs[0]);
     const prefix = 'https://api.github.com/repos/' + project.repository + '/check-runs/';
     const checkRunId = Number(job.check_run_url.slice(prefix.length));
+    const attemptCompleted = lastMillisecond(attempt.updated_at);
+    const jobCompleted = lastMillisecond(job.completed_at);
     if (!positiveId.safeParse(checkRunId).success || job.check_run_url !== prefix + checkRunId ||
         job.run_id !== selection.run || (job.run_attempt !== undefined && job.run_attempt !== selection.attempt) ||
         job.head_sha !== policy.producerCommit ||
         Date.parse(job.started_at) < Date.parse(attempt.run_started_at) || Date.parse(job.completed_at) < Date.parse(job.started_at) ||
-        Date.parse(job.completed_at) > lastMillisecond(attempt.updated_at) || Date.parse(job.completed_at) > now)
+        Date.parse(job.completed_at) > attemptCompleted || Date.parse(job.completed_at) > now)
         throw new Error('Unverified CMS capture job identity');
 
     const steps = job.steps.filter(step => step.name === cmsCaptureStepName);
     if (steps.length !== 1) throw new Error('Unverified CMS capture step listing');
     const step = stepShape.parse(steps[0]);
     if (Date.parse(step.started_at) < Date.parse(job.started_at) || Date.parse(step.completed_at) < Date.parse(step.started_at) ||
-        Date.parse(step.completed_at) > lastMillisecond(job.completed_at))
+        Date.parse(step.completed_at) > jobCompleted)
         throw new Error('Unverified CMS capture step timing');
 
     return {
@@ -69,8 +71,8 @@ export async function readCmsProducer(project: OfficeProject, policy: CmsSourceH
             workflowRef: project.repository + '/' + cmsWorkflowPath + '@' + targetRef, workflowSha: policy.producerCommit,
             scannerCheckout: policy.producerCommit, run: selection.run, attempt: selection.attempt, checkRunId,
         },
-        jobStarted: Date.parse(job.started_at), jobCompleted: lastMillisecond(job.completed_at),
-        stepStarted: Date.parse(step.started_at), stepCompleted: lastMillisecond(step.completed_at),
+        jobStarted: Date.parse(job.started_at), jobCompleted,
+        stepStarted: Date.parse(step.started_at), stepCompleted: Math.min(lastMillisecond(step.completed_at), jobCompleted, attemptCompleted),
     };
 }
 

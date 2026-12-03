@@ -234,6 +234,32 @@ async function handoffSnapshots(f: ReturnType<typeof fixture>) {
 const countHandoffs = (store: ReturnType<typeof fixture>['store']) =>
     (store.db.prepare('SELECT COUNT(*) AS count FROM cms_source_handoff_observations').get() as { count: number }).count;
 
+test('the command refuses oversized UTF-8 issue evidence without recording a handoff', async ({ onTestFinished }) => {
+    const { f, proof, body, issue, issuePath, enable } = handoffFixture(onTestFinished);
+    enable();
+    proof.responses.set(issuePath, { ...issue, body: 'é'.repeat(128 * 1024) });
+    expect(await (await f.runCommand(body, cmsQuery))!.json()).toEqual({ status: 'held', reason: 'issue-unavailable' });
+    expect(countHandoffs(f.store)).toBe(0);
+});
+
+test.for([
+    { scenario: 'elapsed time over the limit', started: 1_000, finished: 62_000 },
+    { scenario: 'a regressed clock', started: 1_000, finished: 999 },
+    { scenario: 'a nonfinite start', started: NaN, finished: 1_000 },
+    { scenario: 'a nonfinite end', started: 1_000, finished: Infinity },
+])('the command refuses $scenario even while wall time and capture expiry allow the receipt', async ({ started, finished }, { onTestFinished }) => {
+    const { f, body, enable, onOwnerRead } = handoffFixture(onTestFinished);
+    enable();
+    let monotonic = started;
+    f.store.clock = { ...f.store.clock, monotonic: () => monotonic };
+    onOwnerRead(() => {
+        monotonic = finished;
+        vi.setSystemTime(Date.parse(handoffTime) + 30_000);
+    });
+    expect(await (await f.runCommand(body, cmsQuery))!.json()).toEqual({ status: 'held', reason: 'assignment-stale' });
+    expect(countHandoffs(f.store)).toBe(0);
+});
+
 test('the actual command refuses absent and ambiguous project scope, disabled policy and lossy wire selectors before providers', async ({ onTestFinished }) => {
     const { f, proof, body, calls, setPolicy, enable } = handoffFixture(onTestFinished);
     setPolicy({ cmsSourceHandoff: undefined });

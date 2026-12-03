@@ -32,6 +32,7 @@ export async function verifyCmsHandoff(store: Store, selection: { run: number; a
     if (unavailable() || held() || digest(projectPolicy(store.project).cmsSourceHandoff ?? null) !== expectedPolicy) return refuse('approval-changed');
 
     const started = store.clock.now().getTime();
+    const monotonicStarted = store.clock.monotonic();
     let owner: Awaited<ReturnType<typeof readCmsIssueOwner>>;
     try {
         owner = await readCmsIssueOwner(store, policy, execute);
@@ -42,12 +43,15 @@ export async function verifyCmsHandoff(store: Store, selection: { run: number; a
     const verifiedAt = store.clock.now();
 
     return store.transaction(() => {
-        const committed = store.clock.now().getTime();
         if (unavailable() || held() || digest(projectPolicy(store.project).cmsSourceHandoff ?? null) !== expectedPolicy)
             return refuse('approval-changed');
+        const committed = store.clock.now().getTime();
+        const monotonicCommitted = store.clock.monotonic();
         const readAt = verifiedAt.getTime();
         if (![started, readAt, committed].every(Number.isFinite) || readAt < started || committed < readAt ||
-            committed - started > maximumOwnerAge)
+            committed - started > maximumOwnerAge ||
+            !Number.isFinite(monotonicStarted) || !Number.isFinite(monotonicCommitted) ||
+            monotonicStarted < 0 || monotonicCommitted < monotonicStarted || monotonicCommitted - monotonicStarted > maximumOwnerAge)
             return refuse('assignment-stale');
         if (!(Date.parse(expiresAt) > committed)) return refuse('artifact-unavailable');
         const saved = recordCmsHandoff(store, cmsHandoffSubject(store), {

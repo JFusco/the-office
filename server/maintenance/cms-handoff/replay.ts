@@ -23,7 +23,7 @@ const registryShape = z.object({
 });
 const lockShape = z.object({
     sourceRole: z.literal('release-index'), reviewStatus: z.literal('reviewed'), sourceVersion: versionShape, extraction: extractionShape,
-    identities: z.array(z.string().min(1).max(256).regex(releaseId)).min(1).max(maximumIdentities - 1),
+    identities: z.array(z.string().min(1).regex(releaseId)).min(1).max(maximumIdentities - 1),
 });
 const gitTree = z.object({
     sha: gitSha, truncated: z.literal(false),

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import { verifyCmsCapture } from '../../../../server/maintenance/cms-handoff/capture';
 import { cmsCaptureEntry } from '../../../../server/maintenance/cms-handoff/archive';
+import { cmsWorkflowPath } from '../../../../server/maintenance/cms-handoff/producer';
 import { cmsScannerBlob, verifyCmsReplay } from '../../../../server/maintenance/cms-handoff/replay';
 import { projectById } from '../../../../server/office/projects';
 import { command } from '../../../../server/workers/process';
@@ -13,13 +14,13 @@ import { cmsCaptureFixture } from './source-fixture';
 const roots: string[] = [];
 afterEach(() => roots.splice(0).forEach(path => rmSync(path, { recursive: true, force: true })));
 
-function setup() {
+function setup(reviewedIdentities?: string[]) {
     const dataRoot = mkdtempSync(join(tmpdir(), 'office-cms-proof-'));
     roots.push(dataRoot);
     const project = { ...projectById('cms-field-vocabulary'), repo: dataRoot };
     const now = new Date('2026-12-03T02:00:00.000Z');
     const store = { dataRoot, project, clock: { now: () => now, monotonic: () => 0 } };
-    const fixture = cmsCaptureFixture(project, dataRoot, now);
+    const fixture = cmsCaptureFixture(project, dataRoot, now, undefined, reviewedIdentities);
     return {
         ...fixture, store,
         read: (execute = fixture.execute) => verifyCmsCapture(store, fixture.policy, fixture.selection, execute),
@@ -56,6 +57,12 @@ test('rejects invalid selectors before making a provider call', async () => {
     expect(f.calls).toEqual([]);
 });
 
+test('accepts the bare workflow path', async () => {
+    const f = setup();
+    Object.assign(f.responses.get(f.attemptPath) as object, { path: cmsWorkflowPath });
+    await expect(f.read()).resolves.toMatchObject({ checkRunId: f.origin.checkRunId });
+});
+
 test('refuses a ZIP whose digest matches but whose advertised size differs, before extraction', async () => {
     const f = setup();
     const record = f.responses.get(f.recordPath) as {size_in_bytes: number};
@@ -69,6 +76,7 @@ test('refuses a ZIP whose digest matches but whose advertised size differs, befo
 test.each([
     ['forked head repository', (f: Fixture) => Object.assign(f.responses.get(f.attemptPath) as object, {head_repository: {id: 92, full_name: f.store.project.repository}})],
     ['other workflow ref', (f: Fixture) => Object.assign(f.responses.get(f.attemptPath) as object, {path: '.github/workflows/vendor-doc-freshness.yml@refs/heads/elsewhere'})],
+    ['short target ref', (f: Fixture) => Object.assign(f.responses.get(f.attemptPath) as object, {path: cmsWorkflowPath + '@' + f.store.project.target})],
     ['unsuccessful exact attempt', (f: Fixture) => Object.assign(f.responses.get(f.attemptPath) as object, {conclusion: 'failure'})],
     ['truncated jobs', (f: Fixture) => Object.assign(f.responses.get(f.jobsPath) as object, {total_count: 2})],
     ['other check run URL', (f: Fixture) => Object.assign((f.responses.get(f.jobsPath) as {jobs: object[]}).jobs[0],
@@ -81,7 +89,30 @@ test.each([
     const f = setup();
     mutate(f);
     await expect(f.read()).rejects.toMatchObject({reason: 'producer-unverified'});
-    expect(f.calls.some(call => call.args.some(arg => arg.endsWith('/zip')))).toBe(false);
+    expect(f.calls.some(call => call.args.some(arg => arg.includes('/artifacts')))).toBe(false);
+});
+
+test.each(['step', 'job', 'attempt'] as const)('caps the capture interval at the %s completion bound', async limiting => {
+    const f = setup();
+    const second = f.time(-31_000).replace('.000Z', 'Z');
+    const bound = f.time(-30_800);
+    const attempt = f.responses.get(f.attemptPath) as { updated_at: string };
+    const job = (f.responses.get(f.jobsPath) as { jobs: { completed_at: string; steps: { completed_at: string }[] }[] }).jobs[0];
+    job.steps[0].completed_at = limiting === 'step' ? bound : second;
+    if (limiting === 'job') job.completed_at = bound;
+    if (limiting === 'attempt') {
+        job.completed_at = second;
+        attempt.updated_at = bound;
+    }
+    const setCaptureTime = (capturedAt: string) => {
+        changePayload(f, payload => { payload.comparison.capturedAt = capturedAt; });
+        (f.responses.get(f.recordPath) as { created_at: string }).created_at = second;
+        (f.responses.get(f.listPath) as { artifacts: { created_at: string }[] }).artifacts[0].created_at = second;
+    };
+    setCaptureTime(bound);
+    await expect(f.read()).resolves.toMatchObject({ comparisonCapturedAt: bound });
+    setCaptureTime(f.time(-30_200));
+    await expect(f.read()).rejects.toMatchObject({ reason: 'capture-invalid' });
 });
 
 test.each([
@@ -165,6 +196,17 @@ test('the replay distinguishes ignored markup, an actual registered identity, an
     expect(() => verifyCmsReplay(policyPage + '<h2 id="november-registered">', current, ['November-Known'])).toThrow();
     expect(() => verifyCmsReplay(policyPage, current, ['november-known'])).toThrow();
     expect(() => verifyCmsReplay(policyPage, current, ['November-Known', 'november-missing'])).toThrow();
+});
+
+test('replays a 257-character identity from the authenticated reviewed lock', async () => {
+    const identity = 'november-' + 'x'.repeat(248);
+    const f = setup(['November-Known', identity]);
+    await expect(f.read()).rejects.toMatchObject({ reason: 'comparison-unverified' });
+    changePayload(f, payload => {
+        payload.comparison.html += `<h2 id="${identity}">Release</h2>`;
+        payload.comparison.sha256 = createHash('sha256').update(payload.comparison.html).digest('hex');
+    });
+    await expect(f.read()).resolves.toMatchObject({ lockBlob: f.lockBlob.sha });
 });
 
 test('the pinned scanner accepts 1,999 distinct identities and refuses the 2,000th', () => {
