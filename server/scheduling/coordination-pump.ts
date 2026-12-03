@@ -138,7 +138,7 @@ export async function pump(this: Coordinator, selection?: string | { kind: 'deli
                     checkpoint.detail = 'PM mailbox checkpoint completed; ticket delivery still uses its ownership and verification gates.';
                 }
                 else {
-                    const run = this.engine.maintenance.request(true);
+                    const run = this.engine.maintenance.request(true, undefined, 'checkpoint');
                     checkpoint.runId = run.id;
                     const continuation = this.state.continuations?.find(item => item.checkpointId === checkpoint.id && item.status !== 'completed');
                     if (continuation) {

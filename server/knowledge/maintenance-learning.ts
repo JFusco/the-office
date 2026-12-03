@@ -5,5 +5,6 @@ import { captureLearning } from './learning-events';
 export function captureMaintenanceStep(store: Store, run: MaintenanceRun, result: MaintenanceResult, disposition = 'accepted', runEnded = false): void {
     const index = run.steps.findIndex(step => step.result === result);
     if (index < 0) throw new Error('Maintenance evidence must belong to the saved run');
-    captureLearning(store, { kind: 'maintenance', id: run.id }, '', run.steps[index].stage, String(index), { disposition, ...result }, `${disposition}: ${result.summary}`, 'work', runEnded);
+    const { sourceCoverageReport: _advisory, ...learningResult } = result;
+    captureLearning(store, { kind: 'maintenance', id: run.id }, '', run.steps[index].stage, String(index), { disposition, ...learningResult }, `${disposition}: ${result.summary}`, 'work', runEnded);
 }
