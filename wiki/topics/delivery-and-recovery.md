@@ -129,3 +129,11 @@ so the existing creation proof and human-edit fallback still govern refresh admi
 Daily work requires a handler for the project. Azure mailbox intake, Brain maintenance, CMS follow-up
 and the registered Accessibility source scan each use the configured Eastern calendar. Delivery-only
 GitHub projects keep assignment polling and their existing checkpoint history. [Admission and ownership](../journal/2026-12-02-daily-checkpoint-admission.md)
+
+## Post-merge workflow log evidence
+
+For a supported future diagnosis, GitHub CLI reads a specific failed run and attempt,
+and the Office writes the archive consumed by the PM. The receipt identifies the
+bytes the Office observed itself writing. Other shell-cache activity remains unknown.
+The delivery owner rechecks the saved evidence and current claim before first PM
+dispatch. [Diagnostic receipt and ownership](../journal/2026-12-02-post-merge-workflow-log-receipts.md)

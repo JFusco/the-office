@@ -1,10 +1,32 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, renameSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { GitHubCalls } from '../../../server/github/github-calls';
 import { spawnCommand } from '../../../server/workers/spawn-command';
 import { command, CommandFailure } from '../../../server/workers/process';
+
+import type { WriteObservation } from '../../../server/workers/binary-write-observation';
+
+const faults = vi.hoisted(() => ({ mode: '', fd: -1, calls: 0, path: '' }));
+vi.mock('node:fs', async importOriginal => {
+    const fs = await importOriginal<typeof import('node:fs')>();
+    return { ...fs, openSync: (...args: Parameters<typeof fs.openSync>) => {
+        const fd = fs.openSync(...args);
+        if (faults.path && args[0] === faults.path && args[1] === 'wx') faults.fd = fd;
+        return fd;
+    }, writeSync: (fd: number, buffer: Buffer, offset: number, length: number, position: number | null) => {
+        if (fd === faults.fd && faults.mode) {
+            if (faults.mode === 'partial' && faults.calls) throw new Error('synthetic write failure');
+            faults.calls++;
+            if (['short','partial'].includes(faults.mode)) length = Math.min(length,2);
+        }
+        return fs.writeSync(fd,buffer,offset,length,position);
+    }, closeSync: (fd: number) => {
+        fs.closeSync(fd);
+        if (fd === faults.fd && faults.mode === 'close') throw new Error('synthetic close failure');
+    } };
+});
 
 test('the real guarded leaf refuses live provider CLIs under unit tests and still runs local programs', async () => {
     for (const program of ['gh', '/opt/homebrew/bin/gh', 'twg', 'az'])
@@ -44,6 +66,23 @@ test('a read-only command retains exact binary stdout to an exclusive file', asy
 });
 
 
+test('a synchronous spawn rejection retains the creation and closes the archive with no child', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'office-spawn-rejection-')), path = join(root, 'archive');
+    const invocation = crypto.randomUUID(), results: WriteObservation[] = [];
+    try {
+        // Node rejects a NUL argument synchronously before creating a child.
+        await expect(spawnCommand(process.execPath, ['\0'], { readOnly: true, stdoutPath: path,
+            observeBinaryWrite: { invocation, checkDestination() {}, completed: observation => results.push(observation) },
+        })).rejects.toMatchObject({ code: 'ERR_INVALID_ARG_VALUE' });
+        expect(results).toHaveLength(1);
+        expect(results[0]).toMatchObject({ invocation, officePid: process.pid, accepted: 0,
+            initial: { dev: expect.any(Number), ino: expect.any(Number), size: 0 }, result: 'command-failed' });
+        expect(results[0].childPid).toBeUndefined();
+        expect(results[0].final).toEqual(results[0].initial);
+        expect(readFileSync(path)).toHaveLength(0);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 test('text stdout flushes an unfinished UTF-8 sequence once when the pipe ends', async () => {
     const chunks: string[] = [];
     const args = ['-e', 'process.stdout.write(Buffer.from([65, 226, 130]));'];
@@ -52,4 +91,28 @@ test('text stdout flushes an unfinished UTF-8 sequence once when the pipe ends',
         onOutput(stream, text) { if (stream === 'stdout') chunks.push(text); },
     })).resolves.toBe('A\uFFFD');
     expect(chunks).toEqual(['A', '\uFFFD']);
+});
+
+test.each(['short','partial','close','nonzero','replacement','second writer','exists'])('real Office output writer observes %s against a synthetic local child',async mode => {
+    const root = mkdtempSync(join(tmpdir(),'office-leaf-proof-')), path = join(root,'archive');
+    const results: WriteObservation[] = [], payload = 'abcdefgh';
+    const invocation = crypto.randomUUID(); let checks = 0;
+    Object.assign(faults,{mode,fd:-1,calls:0,path});
+    try {
+        if (mode === 'exists') writeFileSync(path,'reserved bytes');
+        const call = spawnCommand(process.execPath,['-e',`process.stdout.write('abcdefgh'); process.exitCode=${mode === 'nonzero' ? 1 : 0}`],{
+            stdoutPath:path, stdoutLimit:64, readOnly:true, observeBinaryWrite:{invocation,completed:r=>results.push(r),
+                checkDestination() {
+                    if (++checks !== 2) return;
+                    if (mode === 'second writer') writeFileSync(path,'xxxxxxxx');
+                    if (mode === 'replacement') { renameSync(path,path+'.old'); writeFileSync(path,payload,{mode:0o600}); }
+                }},
+        });
+        if (['partial','close','nonzero','exists'].includes(mode)) await expect(call).rejects.toThrow();
+        else await expect(call).resolves.toBe('');
+        if(mode === 'exists') { expect(results).toEqual([]); expect(readFileSync(path,'utf8')).toBe('reserved bytes'); return; }
+        expect(results[0]).toMatchObject({ invocation,officePid:process.pid,childPid:expect.any(Number),accepted:mode === 'partial' ? 2 : 8,
+            result:({short:'matched',partial:'partial-write',close:'close-failed',nonzero:'command-failed',replacement:'conflicting-identity','second writer':'conflicting-bytes'})[mode] });
+        if(mode === 'short') expect(faults.calls).toBe(4);
+    } finally { Object.assign(faults,{mode:'',fd:-1,path:''}); rmSync(root,{recursive:true,force:true}); }
 });
