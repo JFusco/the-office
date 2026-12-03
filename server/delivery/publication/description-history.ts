@@ -1,14 +1,14 @@
 import { projectGraphql, type Execute } from '../board/project-graphql';
 import { digest } from '../../store/readback-evidence';
 import type { Store } from '../../store/store';
-import type { DescriptionRevision } from '../../../src/contracts/pr-metadata';
+import type { DescriptionRevision, PatchEdit } from '../../../src/contracts/pr-metadata';
 
 /**
  * One saved edit of a pull request's description, as GitHub's `userContentEdits` lists it. `editor` is the account
  * GitHub records for the edit (null when it shows none), read for #531's attribution; it never enters the revision
  * digest, so every saved stale-description revision keeps matching. Certification on it stays disabled until D5.
  */
-export interface DescriptionEdit { id: string; createdAt: string; editedAt: string; deletedAt: string | null; editor?: { login: string; id: string | null } | null }
+export type DescriptionEdit = PatchEdit;
 /** A pull request's identity, live title and body, and its complete description edit history. */
 export interface DescriptionHistory {
     repository: string; number: number; url: string; state: string; base: string; branch: string; head: string;
@@ -21,6 +21,8 @@ export class DescriptionHistoryUnavailable extends Error {}
 /** More edits than one page holds is not a history the harness reads. */
 const EDITS = 100;
 const QUERY = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){nameWithOwner pullRequest(number:$number){number url state baseRefName headRefName headRefOid title body createdAt lastEditedAt includesCreatedEdit userContentEdits(first:${EDITS}){totalCount nodes{id createdAt editedAt deletedAt editor{login ... on Node{id}}} pageInfo{hasNextPage}}}}}`;
+
+const PATCH_QUERY = QUERY.replace('editor{login ... on Node{id}}', 'editor{login ... on Node{id} __typename ... on Bot{databaseId}}');
 
 const text = (value: unknown): value is string => typeof value === 'string';
 const time = (value: unknown): value is string => text(value) && Number.isFinite(Date.parse(value));
@@ -35,9 +37,9 @@ export function descriptionRevision(history: Pick<DescriptionHistory, 'lastEdite
 }
 
 /** Reads one pull request and its complete description edit history. Any gap in the answer is a read error. */
-export async function readDescriptionHistory(store: Store, execute: Execute, number: number): Promise<DescriptionHistory> {
+export async function readDescriptionHistory(store: Store, execute: Execute, number: number, patchEvidence = false): Promise<DescriptionHistory> {
     const repository = store.project.repository, [owner, name] = repository.split('/');
-    const data = await projectGraphql(store, execute, QUERY, { owner, name, number });
+    const data = await projectGraphql(store, execute, patchEvidence ? PATCH_QUERY : QUERY, { owner, name, number });
     const pr = data?.repository?.pullRequest, connection = pr?.userContentEdits, nodes = connection?.nodes;
     if (data?.repository?.nameWithOwner !== repository || pr?.number !== number || pr.url !== `https://github.com/${repository}/pull/${number}` ||
         ![pr.state, pr.baseRefName, pr.headRefName, pr.title, pr.body].every(text) || !/^[a-f0-9]{40}$/.test(pr.headRefOid) || !time(pr.createdAt) ||
@@ -49,7 +51,9 @@ export async function readDescriptionHistory(store: Store, execute: Execute, num
         if (!text(node?.id) || !node.id || !time(node.createdAt) || !time(node.editedAt) || node.deletedAt !== null && !time(node.deletedAt) ||
             node.editor != null && (!text(node.editor.login) || !node.editor.login || node.editor.id !== undefined && node.editor.id !== null && !text(node.editor.id)))
             throw new DescriptionHistoryUnavailable(`PR #${number} description history has a malformed edit`);
-        const editor = node.editor == null ? null : { login: node.editor.login as string, id: text(node.editor.id) ? node.editor.id : null };
+        const editor = node.editor == null ? null : { login: node.editor.login as string, id: text(node.editor.id) ? node.editor.id : null,
+            ...(text(node.editor.__typename) ? { type: node.editor.__typename } : {}),
+            ...(node.editor.databaseId !== undefined ? { databaseId: Number.isSafeInteger(node.editor.databaseId) && node.editor.databaseId > 0 ? node.editor.databaseId as number : null } : {}) };
         return { id: node.id, createdAt: node.createdAt, editedAt: node.editedAt, deletedAt: node.deletedAt, editor };
     });
     if (new Set(edits.map(e => e.id)).size !== edits.length) throw new DescriptionHistoryUnavailable(`PR #${number} description history repeats an edit`);

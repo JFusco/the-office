@@ -116,3 +116,8 @@ Avery owns the local application of Joe’s December 2 decision for GH-39. The a
 audit covers attempt 1 of run `46347775605`. The original reader also fetched logs for
 run `46347855032`, whose cache evidence awaits Avery’s validation. This wider
 uncertainty keeps the original PM and outbox items active. [Decision and verification](../journal/2026-12-02-workflow-cache-disposition.md).
+
+Prospective App metadata PATCHes have a supplemental observation on the original delivery or CI Effect.
+It records the winning baseline and the first post-write read, including a PR response followed by a failed
+link lookup. An identical edit by another holder of the App credential can produce the same evidence,
+so the existing creation proof and human-edit fallback still govern refresh admission.

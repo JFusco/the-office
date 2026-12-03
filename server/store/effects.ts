@@ -17,6 +17,8 @@ export class WriterRefused extends Error {
 /** A successful verification may carry the adapter's actor-bearing evidence; a plain boolean carries none. */
 export interface EffectVerification { verified: boolean; qualification?: WriteQualification }
 export interface EffectOperation<T, R> {
+    patchTarget?: import('../../src/contracts/pr-metadata').PatchTarget;
+    claimedPatchHistory?: () => import('../../src/contracts/pr-metadata').PatchHistoryRead | undefined;
     id: string;
     work: WorkRef;
     attemptId: string;
@@ -57,6 +59,8 @@ export class Effects {
                 status: 'prepared', createdAt: this.store.clock.now().toISOString(), dispatchedAt: '', verifiedAt: '', receipt: null, error: '', elapsedMs: null,
                 ...(operation.writer ? { writer: structuredClone(operation.writer) } : {}),
             };
+            if (operation.patchTarget && fresh.writer?.principal === 'app')
+                fresh.patchObservation = { version: 1, target: structuredClone(operation.patchTarget), authorship: 'unproved' };
             this.store.putEffect(fresh);
             recordAdmission(this.store.db, 'effect', fresh.id, fresh.createdAt);
             return fresh;
@@ -95,6 +99,7 @@ export class Effects {
                 this.store.putEffect(current);
                 return { claimed: null, refusal: current.error };
             }
+            if (current.patchObservation) current.patchObservation.before = operation.claimedPatchHistory?.();
             current.status = 'dispatching';
             current.dispatchedAt = this.store.clock.now().toISOString();
             this.store.putEffect(current);
