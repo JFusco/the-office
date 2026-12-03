@@ -48,8 +48,9 @@ export async function recordedPush(store: Store, execute: typeof command, job: P
     let spawnProof: ReturnType<typeof artifact> | undefined, lifecycleProof: ReturnType<typeof artifact> | undefined;
     const authority = () => {
         const owner = store.state.coordination?.jobs?.find(j => j.id === job.id);
-        const grant = owner?.publishedTargets?.at(-1), push = owner?.unsentDraftRecovery?.push;
-        if (!grant || !push || push.id !== id || push.claim !== currentAssignment()?.claim.id ||
+        const fresh = owner?.freshTarget?.phase === 'publish' ? owner.freshTarget : undefined;
+        const grant = fresh ?? owner?.publishedTargets?.at(-1), push = fresh?.push ?? owner?.unsentDraftRecovery?.push;
+        if (!grant || !push || push.id !== id || (fresh ? fresh.currentClaim : push.claim) !== currentAssignment()?.claim.id ||
             grant.input.published !== expectedOld || owner?.head !== candidate.head || digest(store.getEffect(id)) !== digest(effect))
             throw new Error('Conditional push no longer belongs to this episode and original claim');
         return { owner, grant, identity: {effect:id,claim:push.claim,intent:digest(intentProof),head:candidate.head,expectedOld:expectedOld!} };
@@ -100,10 +101,14 @@ export async function recordedPush(store: Store, execute: typeof command, job: P
                     intent.status = 'rejected'; intent.receipt = receipt; intent.error = sanitize(String(error));
                 })) throw new Error('Conditional push changed before the native refusal was recorded');
                 grant.refusedPush = identity;
+                if (grant === owner!.freshTarget) {
+                    store.emit('fresh-target-unsent','The original conditional push stopped before the native call.');
+                    return;
+                }
                 owner!.unsentDraftRecovery!.failure = {at,detail:String(error)};
                 owner!.stop = structuredClone(owner!.unsentDraftRecovery!.originalStop);
                 owner!.status = 'interrupted';
-                if (error instanceof PublishedTargetMoved) grant.supersededAt = at;
+                if (error instanceof PublishedTargetMoved && 'previousDigest' in grant) grant.supersededAt = at;
                 store.emit('published-push-unsent','The native push was refused before command invocation. Its original intent is retired.');
             });
             throw error;
@@ -123,8 +128,8 @@ export async function recordedPush(store: Store, execute: typeof command, job: P
     finish(undefined,result);
     if (expectedOld && !forwardUpdate(result,candidate.head,candidate.branch,expectedOld)) throw new Error('No correlated forward update on this native push');
     if (expectedOld) {
-        const granted = store.state.coordination?.jobs?.find(j => j.id === job.id)?.publishedTargets?.at(-1);
-        if (!granted || granted.input.published !== expectedOld || granted.forwardProof)
+        const {grant:granted} = authority();
+        if (granted.forwardProof)
             throw new Error('Conditional push evidence no longer belongs to its episode');
         const done = artifact(store,resolve(directory,'completion.json'));
         granted.forwardProof = {path:done.path,sha256:done.sha256,ownership:digest(done.ownership)};

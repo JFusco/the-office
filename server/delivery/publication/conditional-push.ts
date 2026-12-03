@@ -21,17 +21,19 @@ export function forwardUpdate(output: string, head: string, branch: string, expe
     return flag === ' ' && refs === head + ':refs/heads/' + branch && !!match && expectedOld.startsWith(match[1]) && head.startsWith(match[2]);
 }
 
-export function hasForwardReceipt(store: Store, job: Pick<import('../../../src/shared').TicketJob,'id'|'branch'|'worktree'|'publishedTargets'|'unsentDraftRecovery'>, head: string, expectedOld: string) {
+export function hasForwardReceipt(store: Store, job: Pick<import('../../../src/shared').TicketJob,'id'|'branch'|'worktree'|'freshTarget'|'publishedTargets'|'unsentDraftRecovery'>, head: string, expectedOld: string) {
     const root = resolve(store.dataRoot,'ticket-work',job.id,'push-'+head);
     try {
         const capture = readArtifact(store,resolve(root,'intent.json'));
         const intent = JSON.parse(capture.bytes.toString());
-        const episode = job.publishedTargets?.find(e => e.forwardResult?.head === head);
+        const fresh = job.freshTarget?.integrated === head ? job.freshTarget : undefined;
+        const episode = fresh ?? job.publishedTargets?.find(e => e.forwardResult?.head === head);
         const saved = episode?.forwardResult, proof = episode?.forwardProof;
         const records = [job.unsentDraftRecovery,...(job.publishedTargets || []).map(grant => grant.previousDraft)];
         const draft = records.find(record => record?.input.head === head && record.input.published === expectedOld && record.push?.id === saved?.effect);
         const id = `harness:${job.id}:push:${head}`;
-        if (!saved || !draft?.push || draft.push.claim !== saved.claim || saved.effect !== id || saved.intent !== digest(capture.file) ||
+        const push = fresh?.push ?? draft?.push;
+        if (!saved || !push || push.id !== saved.effect || push.claim !== saved.claim || saved.effect !== id || saved.intent !== digest(capture.file) ||
             !forwardUpdate(saved.output,head,job.branch,expectedOld) || saved.expectedOld !== expectedOld ||
             episode?.input.published !== expectedOld || intent.version !== 2 || intent.expectedOld !== expectedOld ||
             intent.effectId !== id || !isDeepStrictEqual(intent.command,['git',...pushArguments(head,job.branch,expectedOld)]) ||

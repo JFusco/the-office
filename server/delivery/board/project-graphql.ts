@@ -49,12 +49,30 @@ export async function projectCards(store: Store, execute: Execute, projectId: st
 /** The fixed read of one card's single-select values; a draft's recorded card read uses it unchanged (`card-read.ts`). */
 export const CARD_STATUS_QUERY = `query($item:ID!){node(id:$item){... on ProjectV2Item{id fieldValues(first:100){nodes{... on ProjectV2ItemFieldSingleSelectValue{optionId field{... on ProjectV2SingleSelectField{id}}}} pageInfo{hasNextPage}}}}}`;
 
-/** The option a complete read of exactly this item shows for the field; undefined when the field has no value. */
-export function cardStatusFrom(data: any, item: string, field: string): string | undefined {
+export class IncompleteCardStatusRead extends Error {}
+
+type SelectedFieldValue = { id?: string; updatedAt?: string; optionId?: string };
+
+/** Only the single-select union member populates this fragment. An empty object identifies a different value type. */
+export function cardFieldValuesFrom(data: any, item: string, field: string) {
     const page = data?.node?.fieldValues;
+    if (data?.node?.id && data.node.id !== item) throw new Error('Board status read-back coverage is incomplete');
     if (data?.node?.id !== item || page?.pageInfo?.hasNextPage !== false || !Array.isArray(page.nodes))
-        throw new Error('Board status read-back coverage is incomplete');
-    return page.nodes.find((n: any) => n?.field?.id === field)?.optionId;
+        throw new IncompleteCardStatusRead('Board status read-back coverage is incomplete');
+    const matches: SelectedFieldValue[] = [];
+    let unidentified = false;
+    for (const value of page.nodes) {
+        if (value && typeof value === 'object' && !Array.isArray(value) && !Object.keys(value).length) continue;
+        const fieldId = value?.field?.id;
+        if (typeof fieldId !== 'string' || !fieldId.trim()) unidentified = true;
+        else if (fieldId === field) matches.push(value);
+    }
+    return { matches, unidentified };
+}
+
+/** Historical option-only reads select the first identified value without requiring a revision. */
+export function cardStatusFrom(data: any, item: string, field: string): string | undefined {
+    return cardFieldValuesFrom(data, item, field).matches[0]?.optionId;
 }
 
 export async function cardStatus(store: Store, execute: Execute, item: string, field: string): Promise<string | undefined> {
