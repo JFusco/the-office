@@ -8,6 +8,7 @@ import { expect,test,vi } from 'vitest';
 import { captureWorkflowLog } from '../../../../../server/delivery/repairs/workflow-log/capture';
 import { inspectWorkflowLog } from '../../../../../server/delivery/repairs/workflow-log/inspect';
 import * as destination from '../../../../../server/delivery/repairs/workflow-log/destination';
+import * as acl from '../../../../../server/delivery/repairs/workflow-log/executable-acl';
 import { logFixture } from './fixture';
 
 test.each(['preexisting','config drift','binary drift','replaceable ancestry','scoped override','missing observation','provider refusal'])('records %s without an affirmative attribution', async kind => {
@@ -81,11 +82,40 @@ test.skipIf(process.platform !== 'darwin')('retains a pre-dispatch inherited ACL
     } finally { reopened.close(); }
 });
 
-test('an unrelated storage failure leaves the original reservation incomplete without a PM assignment', async () => {
+test.each(['EACCES', 'ETIMEDOUT', 'malformed'] as const)('a %s directory ACL observation leaves the original reservation incomplete after reopening', async failure => {
     const f = logFixture();
-    vi.spyOn(destination, 'logDestination').mockImplementationOnce(() => { throw new Error('fixture storage failure'); });
-    await expect(f.recover()).rejects.toThrow('fixture storage failure');
-    expect(f.job.ciDiagnosticInput?.state).toBe('reserved');
-    expect(inspectWorkflowLog(f.store, f.job)).toEqual({reason:'incomplete-reservation'});
-    expect(f.job.ciRecoveryAttemptAt).toBeUndefined(); expect(f.prompts).toEqual([]); expect(f.gets).toEqual([]);
+    const read = vi.fn((nodes: { path: string }[]) => {
+        if (failure === 'malformed') return nodes.map(() => 'not-an-acl-record').join('\n') + '\n';
+        throw Object.assign(new Error('fixture ACL reader ' + failure), { code: failure });
+    });
+    const hasAclGrants = acl.hasAclGrants;
+    vi.spyOn(acl, 'hasAclGrants').mockImplementationOnce(nodes => hasAclGrants(nodes, read, 'darwin'));
+    const execute = vi.spyOn(f.delivery, 'execute');
+    if (failure === 'malformed') await expect(f.recover()).rejects.toThrow('Invalid system ACL observation');
+    else await expect(f.recover()).rejects.toMatchObject({ code: failure });
+
+    const ref = f.job.ciDiagnosticInput;
+    if (ref?.state !== 'reserved') throw new Error('Expected an incomplete reservation');
+    const dir = join(f.artifactRoot, 'workflow-log-' + ref.owner.invocation);
+    const { dev, ino, mode } = lstatSync(dir);
+    expect(mode & 0o777).toBe(0o700);
+    expect(read).toHaveBeenCalledWith(expect.arrayContaining([{ path: dir, dev, ino }]));
+    expect(readdirSync(dir)).toEqual([]);
+    expect(execute).not.toHaveBeenCalled();
+    expect(f.gets).toEqual([]);
+    expect(f.prompts).toEqual([]);
+    expect(f.job.ciRecoveryAttemptAt).toBeUndefined();
+    expect(f.job.ciDiagnosticAssignment).toBeUndefined();
+
+    const db = join(f.root, 'incomplete.sqlite');
+    f.store.db.prepare('VACUUM INTO ?').run(db);
+    const reopened = new Store(db, f.store.project, f.root);
+    try {
+        const job = reopened.state.coordination?.jobs?.find(j => j.id === f.job.id);
+        if (!job) throw new Error('Expected the original reservation after reopening');
+        expect(job.ciDiagnosticInput).toEqual(ref);
+        expect(inspectWorkflowLog(reopened, job)).toEqual({ reason: 'incomplete-reservation' });
+        expect(job.ciRecoveryAttemptAt).toBeUndefined();
+        expect(job.ciDiagnosticAssignment).toBeUndefined();
+    } finally { reopened.close(); }
 });

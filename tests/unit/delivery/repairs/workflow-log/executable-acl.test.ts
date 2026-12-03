@@ -3,7 +3,7 @@ import { lstatSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { executableAclsExcludeGrants } from '../../../../../server/delivery/repairs/workflow-log/executable-acl';
+import { executableAclsExcludeGrants, hasAclGrants } from '../../../../../server/delivery/repairs/workflow-log/executable-acl';
 
 const nodes = [{path:'/fixture',dev:1,ino:2},{path:'/fixture/gh',dev:1,ino:3}];
 function acl(...tags: number[]) {
@@ -13,11 +13,28 @@ function acl(...tags: number[]) {
     return bytes.toString('hex');
 }
 test('requires one positive supported ACL observation per inode: absent, empty or deny-only', () => {
-    for (const records of [['absent',acl()], [acl(2),acl(0x12,2)]])
-        expect(executableAclsExcludeGrants(nodes, () => records.join('\n')+'\n','darwin')).toBe(true);
-    for (const records of [[acl(1),'absent'],['absent',acl(2,1)],['absent',acl(3)],['absent','unreadable'],['absent'],['absent',acl().slice(2)]])
-        expect(executableAclsExcludeGrants(nodes, () => records.join('\n')+'\n','darwin')).toBe(false);
-    expect(executableAclsExcludeGrants(nodes, () => { throw new Error('unavailable'); },'darwin')).toBe(false);
+    for (const records of [['absent', acl()], [acl(2), acl(0x12, 2)]]) {
+        const read = () => records.join('\n') + '\n';
+        expect(hasAclGrants(nodes, read, 'darwin')).toBe(false);
+        expect(executableAclsExcludeGrants(nodes, read, 'darwin')).toBe(true);
+    }
+    for (const records of [[acl(1), 'absent'], ['absent', acl(2, 0x11)]]) {
+        const read = () => records.join('\n') + '\n';
+        expect(hasAclGrants(nodes, read, 'darwin')).toBe(true);
+        expect(executableAclsExcludeGrants(nodes, read, 'darwin')).toBe(false);
+    }
+});
+
+test('treats incomplete or invalid ACL observations as unavailable even after a grant entry', () => {
+    for (const records of [['absent', acl(3)], [acl(1), 'unreadable'], ['absent', acl(1, 3)], ['absent'], ['absent', acl().slice(2)]]) {
+        const read = () => records.join('\n') + '\n';
+        expect(() => hasAclGrants(nodes, read, 'darwin')).toThrow('Invalid system ACL observation');
+        expect(executableAclsExcludeGrants(nodes, read, 'darwin')).toBe(false);
+    }
+    const read = () => { throw new Error('fixture ACL reader failure'); };
+    expect(() => hasAclGrants(nodes, read, 'darwin')).toThrow('fixture ACL reader failure');
+    expect(executableAclsExcludeGrants(nodes, read, 'darwin')).toBe(false);
+    expect(() => hasAclGrants(nodes, () => 'absent\nabsent\n', 'linux')).toThrow('System ACL unavailable');
     expect(executableAclsExcludeGrants(nodes, () => 'absent\nabsent\n','linux')).toBe(false);
 });
 
