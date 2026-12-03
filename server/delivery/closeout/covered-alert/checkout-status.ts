@@ -16,6 +16,7 @@ export const candidateStatusProfile = `(version 1)
 (allow sysctl-read)
 (allow file-read*)
 (deny file-write*)
+(allow file-write-data (literal "/dev/null"))
 (deny network*)`;
 
 const statusForms = [
