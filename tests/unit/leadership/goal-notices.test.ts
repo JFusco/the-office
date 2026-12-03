@@ -85,7 +85,7 @@ test('one durable goal notification uses independent Slack readback and never re
     const notice = store.state.coordination!.notices!.entries[0]; let sends = 0;
     const ts = (Date.now() / 1000).toFixed(6), receipt = { channelId: 'DFIXTURE', messageTs: ts, permalink: `https://fixture.slack.com/archives/DFIXTURE/p${ts.replace('.', '')}`, detail: 'Fixture only' };
     engine.agents.sendSlack = async () => { sends++; expect(store.getEffect(`slack:${notice.id}`)?.status).toBe('dispatching'); return receipt; };
-    engine.agents.verifySlack = async () => ({ ...receipt, found: true, targetId: settings.targetId, workspaceId: settings.workspaceId, text: notice.text });
+    engine.agents.verifySlack = async () => ({ ...receipt, preview: '', found: true, targetId: settings.targetId, workspaceId: settings.workspaceId, text: notice.text });
     await notices.pump(); await notices.pump(); finish(); await notices.pump();
     expect(sends).toBe(1); expect(notice.status).toBe('sent'); expect(store.getEffect(`slack:${notice.id}`)?.status).toBe('verified');
     expect(store.state.slackDeliveries![0].status).toBe('confirmed');
@@ -100,7 +100,7 @@ test('paused and unauthorized goal sends do not dispatch; uncertain delivery rec
     await notices.pump(); await notices.pump(); expect(sends).toBe(1); expect(notice.status).toBe('uncertain');
     expect(projectOutbox(store.state).filter(item => item.status === 'open' && (item.id === `merge-notice:${notice.id}` || item.id === `message:${notice.id}`))).toHaveLength(1);
     const ts = (Date.now() / 1000).toFixed(6);
-    engine.agents.verifySlack = async () => ({ found: true, targetId: settings.targetId, workspaceId: settings.workspaceId, text: notice.text, channelId: 'DFIXTURE', messageTs: ts, permalink: `https://fixture.slack.com/archives/DFIXTURE/p${ts.replace('.', '')}`, detail: 'Exact saved message found' });
+    engine.agents.verifySlack = async () => ({ preview: '', found: true, targetId: settings.targetId, workspaceId: settings.workspaceId, text: notice.text, channelId: 'DFIXTURE', messageTs: ts, permalink: `https://fixture.slack.com/archives/DFIXTURE/p${ts.replace('.', '')}`, detail: 'Exact saved message found' });
     await new SlackMessages(store, engine.agents).verify(store.state.slackDeliveries![0]);
     expect(notice.status).toBe('sent'); expect(store.getEffect(`slack:${notice.id}`)?.status).toBe('verified'); await notices.pump(); expect(sends).toBe(1);
     expect(projectOutbox(store.state).filter(item => item.status === 'open' && item.id.includes(notice.id))).toHaveLength(0);

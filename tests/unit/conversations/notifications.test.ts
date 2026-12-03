@@ -17,7 +17,7 @@ test('automatic notices reuse durable Slack send + independent readback, never d
  const {store,engine,notices}=setup();configureNotices(store,{enabled:true,recipients:'both',workspace:'Fixture',mappings:'assignee = Person Fixture'});queueMergeNotice(store,request);let sends=0;
  engine.agents.run=async(_r,task,_s,opts)=>{expect(opts?.readOnly).toBe(true);expect(task).toContain('Joe explicitly mapped');return {found:true,targetId:'U123',targetName:'Person Fixture',workspaceId:'T123',evidence:['Synthetic profile'],blocker:''} as any;};
  const ts=(Date.now()/1000).toFixed(6),receipt={channelId:'D123',messageTs:ts,permalink:`https://fixture.slack.com/archives/D123/p${ts.replace('.','')}`,detail:'Synthetic only'};
- engine.agents.sendSlack=async()=>{sends++;expect(store.state.slackDeliveries![0].status).toBe('sending');return receipt;};engine.agents.verifySlack=async()=>({...receipt,found:true,targetId:'U123',workspaceId:'T123',text:store.state.coordination!.notices!.entries[0].text});
+ engine.agents.sendSlack=async()=>{sends++;expect(store.state.slackDeliveries![0].status).toBe('sending');return receipt;};engine.agents.verifySlack=async()=>({...receipt,preview:'', found:true,targetId:'U123',workspaceId:'T123',text:store.state.coordination!.notices!.entries[0].text});
  await notices.pump();await notices.pump();expect(sends).toBe(1);expect(store.state.coordination!.notices!.entries[0].status).toBe('sent');expect(store.state.slackDeliveries![0].status).toBe('confirmed');
 });
 test('disabled, ambiguous and interrupted notices never send automatically',async()=>{
@@ -71,7 +71,7 @@ test('a configured channel gets one merge post that tags people, skips the looku
  expect(entries[0].text.split('\n')[0]).toBe('<@U111> <@U222>');
  let lookups=0,sent:any;engine.agents.run=async()=>{lookups++;return {} as any;};
  const ts=(Date.now()/1000).toFixed(6),receipt={channelId:'C0DELIVER',messageTs:ts,permalink:`https://fixture.slack.com/archives/C0DELIVER/p${ts.replace('.','')}`,detail:'Synthetic only'};
- engine.agents.sendSlack=async delivery=>{sent=delivery;return receipt;};engine.agents.verifySlack=async()=>({...receipt,found:true,targetId:'C0DELIVER',workspaceId:'T123',text:entries[0].text.replace('<@U111>','<@U111|Joe>')});
+ engine.agents.sendSlack=async delivery=>{sent=delivery;return receipt;};engine.agents.verifySlack=async()=>({...receipt,preview:'', found:true,targetId:'C0DELIVER',workspaceId:'T123',text:entries[0].text.replace('<@U111>','<@U111|Joe>')});
  await notices.pump();
  expect(lookups).toBe(0);expect(sent).toMatchObject({targetType:'channel',targetId:'C0DELIVER'});expect(entries[0].status).toBe('sent');
 });
@@ -108,6 +108,6 @@ test('channel posts never block a person DM retry, and channel edits never cance
  post.status='sent';
  engine.agents.run=async()=>{configureChannelNotices(store,{...channel,mentionIds:['U999']});return {found:true,targetId:'U123',targetName:'Person Fixture',workspaceId:'T123',evidence:['Synthetic profile'],blocker:''} as any;};
  const ts=(Date.now()/1000).toFixed(6),receipt={channelId:'D123',messageTs:ts,permalink:`https://fixture.slack.com/archives/D123/p${ts.replace('.','')}`,detail:'Synthetic only'};
- engine.agents.sendSlack=async()=>receipt;engine.agents.verifySlack=async()=>({...receipt,found:true,targetId:'U123',workspaceId:'T123',text:dm.text});
+ engine.agents.sendSlack=async()=>receipt;engine.agents.verifySlack=async()=>({...receipt,preview:'', found:true,targetId:'U123',workspaceId:'T123',text:dm.text});
  await notices.pump(dm.id);expect(dm.status).toBe('sent');
 });

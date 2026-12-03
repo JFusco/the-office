@@ -58,7 +58,7 @@ test('one durable send with independent read-back; merge-notice delivery refuses
     await expect(new SlackMessages(store, engine.agents).sendNotification(notice.id, { targetType: 'person', ...notice.resolved!, text: notice.text })).rejects.toThrow('authorization');
     const ts = (Date.now() / 1000).toFixed(6), receipt = { channelId: 'DFIXTURE', messageTs: ts, permalink: `https://fixture.slack.com/archives/DFIXTURE/p${ts.replace('.', '')}`, detail: 'Fixture only' };
     engine.agents.sendSlack = async () => { sends++; expect(store.getEffect(`slack:${notice.id}`)?.status).toBe('dispatching'); return receipt; };
-    engine.agents.verifySlack = async () => ({ ...receipt, found: true, targetId: settings.targetId, workspaceId: settings.workspaceId, text: notice.text });
+    engine.agents.verifySlack = async () => ({ ...receipt, preview: '', found: true, targetId: settings.targetId, workspaceId: settings.workspaceId, text: notice.text });
     await notices.pump(); await notices.pump();
     expect(sends).toBe(1); expect(notice.status).toBe('sent'); expect(store.getEffect(`slack:${notice.id}`)?.status).toBe('verified');
 });

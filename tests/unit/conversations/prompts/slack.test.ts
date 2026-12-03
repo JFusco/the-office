@@ -2,14 +2,16 @@ import { afterEach, expect, test } from 'vitest';
 import { Store } from '../../../../server/store/store';
 import { Engine } from '../../../../server/scheduling/engine';
 import { Conversations } from '../../../../server/conversations/conversations';
-import { SlackMessages, comparableSlackText } from '../../../../server/conversations/slack';
+import { SlackMessages, SlackVerificationSchema, comparableSlackText } from '../../../../server/conversations/slack';
+import { z } from 'zod';
+import { assertStrictOutputSchema } from '../../../../server/workers/structured-output';
 import { slackMessageUrl } from '../../../../src/shared';
 const stores:Store[]=[];afterEach(()=>{for(const s of stores.splice(0))s.close();});
 const request={targetType:'person' as const,targetId:'UJOE123',targetName:'Joe Fixture',workspaceId:'TTEST123',text:'Hello <@UJOE123> — fixture only'};
 const reply={handoffProject:'',pickupChange:null,reply:'Prepared a synthetic message.',notifyRoles:[],question:'',goalChanges:[],slackRequests:[request],notes:[],receipts:[]};
 function setup(){const store=new Store(':memory:');stores.push(store);const engine=new Engine(store),chat=new Conversations(store,engine,'/private/tmp');chat.archive=()=>{};const message=chat.enqueue({id:crypto.randomUUID(),body:'Send me a Slack test and tag me',role:'pm'});engine.agents.followup=async()=>reply;let sends=0,reads=0;
   engine.agents.sendSlack=async()=>{sends++;expect(store.state.slackDeliveries?.[0].status).toBe('sending');return receipt();};
-  engine.agents.verifySlack=async()=>{reads++;return{...receipt(),found:true,targetId:request.targetId,workspaceId:request.workspaceId,text:request.text};};
+  engine.agents.verifySlack=async()=>{reads++;return{...receipt(),preview:'', found:true,targetId:request.targetId,workspaceId:request.workspaceId,text:request.text};};
   const ts=(Date.now()/1000).toFixed(6);function receipt(){return{channelId:'DTEST123',messageTs:ts,permalink:`https://fixture.slack.com/archives/DTEST123/p${ts.replace('.','')}`,detail:'Synthetic provider fixture'};}
   return{store,engine,chat,message,counts:()=>({sends,reads}),receipt};
 }
@@ -23,12 +25,12 @@ test('drafts, ambiguous recipients and ordinary chat never enter the send path',
   for(const body of ['Draft a Slack update for Joe','Which Alex should we message?','Can we send Slack messages?']){const s=setup();s.message.body=body;s.engine.agents.followup=async()=>({...reply,slackRequests:[],question:body.includes('Alex')?'Which Alex?':''});await s.chat.pump();expect(s.counts().sends).toBe(0);expect(s.store.state.slackDeliveries).toHaveLength(0);}
 });
 test('timeout after submit stays uncertain in the outbox and is never automatically resent',async()=>{
-  const s=setup();let sends=0;s.engine.agents.sendSlack=async()=>{sends++;throw new Error('Timeout after provider submit');};const read=s.engine.agents.verifySlack;s.engine.agents.verifySlack=async()=>{await read(undefined as any);return{...s.receipt(),found:false,targetId:'',workspaceId:'',text:''};};await s.chat.pump();await s.chat.pump();expect(sends).toBe(1);expect(s.counts().reads).toBe(1);s.engine.agents.verifySlack=read;expect(s.message.status).toBe('failed');expect(s.store.state.slackDeliveries?.[0].status).toBe('uncertain');expect(s.store.state.outbox.some(a=>a.id===`message:${s.message.id}`&&a.status==='open')).toBe(true);
+  const s=setup();let sends=0;s.engine.agents.sendSlack=async()=>{sends++;throw new Error('Timeout after provider submit');};const read=s.engine.agents.verifySlack;s.engine.agents.verifySlack=async()=>{await read(undefined as any);return{...s.receipt(),preview:'', found:false,targetId:'',workspaceId:'',text:''};};await s.chat.pump();await s.chat.pump();expect(sends).toBe(1);expect(s.counts().reads).toBe(1);s.engine.agents.verifySlack=read;expect(s.message.status).toBe('failed');expect(s.store.state.slackDeliveries?.[0].status).toBe('uncertain');expect(s.store.state.outbox.some(a=>a.id===`message:${s.message.id}`&&a.status==='open')).toBe(true);
   // Read-back via the existing outbox is read only, even if the reply says to resend.
   s.chat.enqueue({id:crypto.randomUUID(),role:'pm',body:'Check the original delivery; do not resend',actionId:`message:${s.message.id}`});await s.chat.pump();expect(sends).toBe(1);expect(s.counts().reads).toBe(2);expect(s.store.state.slackDeliveries?.[0].status).toBe('confirmed');expect(s.store.state.outbox.find(a=>a.id===`message:${s.message.id}`)?.status).toBe('resolved');
 });
 test('wrong message, wrong destination, stale message and fake link cannot confirm delivery',async()=>{
-  for(const mismatch of [{text:'Different content'},{targetId:'UOTHER'},{workspaceId:'TOTHER'},{permalink:'https://evil.example/archives/DTEST123/p123'},{messageTs:'1000000000.000000',permalink:'https://fixture.slack.com/archives/DTEST123/p1000000000000000'}]){const s=setup();s.engine.agents.verifySlack=async()=>({...s.receipt(),found:true,targetId:request.targetId,workspaceId:request.workspaceId,text:request.text,...mismatch});await s.chat.pump();expect(s.message.status).toBe('failed');expect(s.store.state.slackDeliveries?.[0].status).toBe('uncertain');}
+  for(const mismatch of [{text:'Different content'},{targetId:'UOTHER'},{workspaceId:'TOTHER'},{permalink:'https://evil.example/archives/DTEST123/p123'},{messageTs:'1000000000.000000',permalink:'https://fixture.slack.com/archives/DTEST123/p1000000000000000'}]){const s=setup();s.engine.agents.verifySlack=async()=>({...s.receipt(),preview:'', found:true,targetId:request.targetId,workspaceId:request.workspaceId,text:request.text,...mismatch});await s.chat.pump();expect(s.message.status).toBe('failed');expect(s.store.state.slackDeliveries?.[0].status).toBe('uncertain');}
 });
 test('restart preserves uncertain sends; non-PM cannot send and invalid target types fail before effects',async()=>{
   const s=setup();s.engine.agents.verifySlack=async()=>{throw new Error('Read unavailable');};await s.chat.pump();const d=s.store.state.slackDeliveries![0];d.status='sending';s.store.recover();expect(String(d.status)).toBe('uncertain');await s.chat.pump();expect(s.counts().sends).toBe(1);
@@ -40,7 +42,7 @@ test('Slack links validate exact host, channel and timestamp without credentials
   for(const url of ['https://verndale.slack.com.evil.test/archives/D123/p1234567890000001','javascript:alert(1)','https://foo@verndale.slack.com/archives/D123/p1234567890000001','https://verndale.slack.com/archives/D123/p1234567890000001?token=abc'])expect(slackMessageUrl(url,'D123','1234567890.000001')).toBe(false);
 });
 test('read-back accepts native mention expansion and known attribution, preserving other changes',async()=>{
-  const s=setup();s.engine.agents.verifySlack=async()=>({...s.receipt(),found:true,targetId:request.targetId,workspaceId:request.workspaceId,text:request.text.replace('<@UJOE123>','<@UJOE123|Joe Fixture>')+'\n*Sent using* <@U0A3Q4JJX17|ChatGPT>'});await s.chat.pump();expect(s.message.status).toBe('answered');
+  const s=setup();s.engine.agents.verifySlack=async()=>({...s.receipt(),preview:'', found:true,targetId:request.targetId,workspaceId:request.workspaceId,text:request.text.replace('<@UJOE123>','<@UJOE123|Joe Fixture>')+'\n*Sent using* <@U0A3Q4JJX17|ChatGPT>'});await s.chat.pump();expect(s.message.status).toBe('answered');
   expect(comparableSlackText('Hello\nUnexpected footer')).toBe('Hello\nUnexpected footer');
   expect(comparableSlackText('See <https://example.org/ticket> &amp; <#CTEST123|test>')).toBe('See https://example.org/ticket & <#CTEST123>');
   expect(comparableSlackText('<https://example.org|Ticket>')).toBe('[Ticket](https://example.org)');
@@ -51,4 +53,33 @@ test('read-back accepts Slack list rendering of a saved bulleted notice, and not
   expect(comparableSlackText(saved)).toBe(saved);
   expect(comparableSlackText('Headline\n\nSummary.\n\n• Add a profile…\n• Register sources:\nPR: <https://example.org/pull/1|example.org/pull/1> · merge abc1234\nFooter.\n*Sent using* <@U0A3Q4JJX17|ChatGPT>')).toBe(saved);
   for(const changed of ['Headline\n\nSummary.\n\n• Add a profile…\nPR: https://example.org/pull/1 · merge abc1234\nFooter.','Headline\n\nSummary.\n\n• Add another profile…\n• Register sources:\nPR: https://example.org/pull/1 · merge abc1234\nFooter.','Headline\nSummary.\n\n• Add a profile…\n• Register sources:\nPR: https://example.org/pull/1 · merge abc1234\nFooter.'])expect(comparableSlackText(changed)).not.toBe(saved);
+});
+
+test('the Slack read-back contract is accepted by the native worker', () => {
+  expect(() => assertStrictOutputSchema(z.toJSONSchema(SlackVerificationSchema))).not.toThrow();
+});
+
+test.each([
+  { observed: request.text, preview: 'GitHub PR preview', confirmed: true },
+  { observed: request.text + '\nGitHub PR preview', preview: '', confirmed: false },
+  { observed: request.text + '\nAdded by the sender', preview: 'GitHub PR preview', confirmed: false },
+])('only provider-separated preview text is excluded from comparison: $observed', async ({ observed, preview, confirmed }) => {
+  const s = setup();
+  await s.chat.pump();
+  const delivery = s.store.state.slackDeliveries![0];
+  delivery.status = 'uncertain';
+  let reads = 0;
+  s.engine.agents.verifySlack = async () => {
+    reads++;
+    return SlackVerificationSchema.parse({
+      ...s.receipt(), found: true, workspaceId: request.workspaceId, targetId: request.targetId,
+      text: observed, preview,
+    });
+  };
+  const verify = new SlackMessages(s.store, s.engine.agents).verify(delivery);
+  if (confirmed) await verify;
+  else await expect(verify).rejects.toThrow('did not match');
+  expect(delivery.status).toBe(confirmed ? 'confirmed' : 'uncertain');
+  expect(reads).toBe(1);
+  expect(s.counts().sends).toBe(1);
 });
