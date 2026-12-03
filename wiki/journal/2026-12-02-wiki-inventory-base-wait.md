@@ -1,7 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-12-02-wait-for-a-numbered-wiki-redo-s-pr-inventory-base-38e6a3f0a3.md]
-issue: 'https://github.com/JFusco/the-office/issues/1079'
+issue: 'https://github.com/jfusco/the-office/issues/1079'
+issues: ['https://github.com/jfusco/the-office/issues/1079']
 ---
 
 # Wait for the wiki inventory to match the target
