@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { vendorFixture } from '../../fixtures/cms-vendor';
@@ -8,6 +8,13 @@ import { admitReadyCards } from '../../../server/delivery/intake/admission';
 import { publishCandidate } from '../../../server/delivery/publication/publish-pr';
 import { bindMetadata } from '../../../server/delivery/publication/metadata-context';
 import { staleOwnDescription } from '../../../server/delivery/publication/stale-own-description';
+import { GitHubMaintenance } from '../../../server/maintenance/maintenance';
+import { Agents } from '../../../server/workers/agents';
+import type { command } from '../../../server/workers/process';
+import { nativeResult } from '../workers/bound-writer/fixtures';
+import { configureKnowledge } from '../../../server/knowledge/lesson-commands';
+import { knowledgeSnapshot } from '../../../server/knowledge/knowledge-snapshot';
+import { learningDigest } from '../../../server/knowledge/learning-events';
 afterEach(cleanupFakes);
 
 test('weekly handoff reaches one ordinary delivery, whose description remains bound to its original commit', async () => {
@@ -20,10 +27,32 @@ test('weekly handoff reaches one ordinary delivery, whose description remains bo
         if (lane) admitReadyCards(ctx, f.delivery, [{ ...f.store.state.tickets[0], key: 'GH-5', pickupStatus: lane.name }], new Date());
     };
     f.hooks.afterPost = () => { poll(); expect(f.delivery.jobs).toHaveLength(0); };
-    f.run.status = 'queued';
-    await f.maintenance.pump(f.run.id);
-    expect(f.run.error).toBe('');
-    expect(f.run.status).toBe('completed');
+    configureKnowledge(f.store, { enabled: true, improvementsEnabled: false });
+    f.store.state.maintenance!.runs = [];
+    const vendorResult = { ...f.review, approach: null, checks: [] };
+    const executeWorker = vi.fn<typeof command>(async (program, args, options) => {
+        if (program !== 'codex' || args[0] !== 'exec') throw new Error('Expected an isolated Codex worker');
+        const prompt = String(options?.input);
+        const result = prompt.includes('CMS maintenance · vendor-review')
+            ? { ...vendorResult, sourceCoverageReport: null }
+            : { ...vendorResult, findings: undefined, summary: 'Ordinary follow-up' };
+        return nativeResult(result, options);
+    });
+    const maintenance = new GitHubMaintenance(f.store, new Agents(f.store, executeWorker), f.execute);
+    const run = maintenance.request(false, new Date('2026-11-30T21:00:00.000Z'));
+    for (let stage = 0; stage < 3; stage++) await maintenance.pump(run.id);
+    expect(executeWorker).toHaveBeenCalledTimes(2);
+    expect(run.cmsSourceCoverageMode).toEqual({ version: 1, origin: 'manual' });
+    expect(run.error).toBe('');
+    expect(run.status).toBe('completed');
+    const raw = run.steps.find(step => step.stage === 'vendor-review')!.result;
+    expect(raw.sourceCoverageReport).toBeNull();
+    const { sourceCoverageReport: _report, ...learningResult } = raw;
+    const learning = knowledgeSnapshot(f.store.project.id, f.store.state.knowledge)?.pending
+        .flatMap(item => item.opportunities ?? []).find(item => item.stage === 'vendor-review');
+    expect(learning?.digest).toBe(learningDigest({ disposition: 'accepted', ...learningResult }));
+    expect(learning?.evidence[0].detail).toContain(f.review.findings[0].passage);
+    expect(learning?.evidence[0].detail).not.toContain('sourceCoverageReport');
     expect(f.store.state.maintenance!.ledger).toContain(f.issueUrl);
     expect(f.state.prs).toEqual([]);
     expect(f.state.cards).toEqual([expect.objectContaining({ number: 5, status: 'ready' })]);
