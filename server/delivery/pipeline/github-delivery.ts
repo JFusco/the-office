@@ -1,3 +1,6 @@
+import { publishedWriterInvocation, captureFailedCandidate } from '../recovery/published-target/capture-failed-candidate';
+import { PublishedTargetMoved } from '../recovery/published-target/refs';
+import { ReleaseMarkerRefusal } from '../publication/release-marker-stop';
 import { runFreshTargetStage } from '../recovery/fresh-target/run';
 import { WikiInventoryClaimDisplaced } from '../closeout/wiki-inventory-claim';
 import { completedBoardContinuation } from '../recovery/board-block-history';
@@ -183,6 +186,7 @@ export class GitHubDelivery {
         const blockedEpisode = job.stage === 'update-base' && !job.baseBoardPreflight?.acceptedHead && job.baseBoardPreflight?.blockedContinuation;
         const boardAdmission = completedBoardContinuation(this.store, job);
         let preserveDisposition = false;
+        let publishedWriter: ReturnType<typeof publishedWriterInvocation>;
         const preflight = basePreflightReads(this.store, job, this.execute);
         const pickup = job.stage === 'implement' ? job.refusalPickup : undefined;
         const pickupClaim = pickup && !pickup.dispatched ? currentReviewAssignment()?.claim : undefined;
@@ -383,7 +387,10 @@ export class GitHubDelivery {
                 if (role === 'developer') recordWait = accountQuotaWait(this.store, job,
                     pickupWriter && (wait => pickupWriter.retainQuotaMove(wait, beforeWorkers)));
                 if (pickupWriter) await pickupWriter.claimWorker();
-                result = await this.engine.agents.run(role, deliveryTask({ store: this.store, project, job, root, issue, instructions, policyInstruction, discoveryNote, technicalPhase, recoveredFindingIds }), ResultSchema, { technicalReviewWriter: job.stage === 'implement' && ordinaryWriter(this.store, job), officeQA: job.stage === 'validate', artifactsRoot: root, cwd: job.worktree || project.repo, readOnly: ['review', 'lead-pr'].includes(job.stage), ticket: job.key, stage: `github-${job.stage}`, requestId: job.id, enqueuedAt: job.requestedAt, timeout: qaTimeLimit(job.stage === 'validate', job.approach) ?? 60 * 60 * 1000, inactivityTimeout: STAGE_STALL_LIMIT_MS });
+                const task = deliveryTask({ store: this.store, project, job, root, issue, instructions, policyInstruction, discoveryNote, technicalPhase, recoveredFindingIds });
+                if (role === 'developer') publishedWriter = publishedWriterInvocation(this.store, job);
+                result = await this.engine.agents.run(role, task, ResultSchema, { technicalReviewWriter: job.stage === 'implement' && ordinaryWriter(this.store, job), officeQA: job.stage === 'validate', artifactsRoot: root, cwd: job.worktree || project.repo, readOnly: ['review', 'lead-pr'].includes(job.stage), ticket: job.key, stage: `github-${job.stage}`, requestId: job.id, enqueuedAt: job.requestedAt, timeout: qaTimeLimit(job.stage === 'validate', job.approach) ?? 60 * 60 * 1000, inactivityTimeout: STAGE_STALL_LIMIT_MS });
+                publishedWriter = undefined;
                 recordWait = undefined;
             }
             const origin = originClaim ? refusalOrigin(this.store, job.id, beforeWorkers, originClaim) : undefined;
@@ -409,7 +416,7 @@ export class GitHubDelivery {
             retireRefusedQA(job);
         }
         catch (error) {
-            if (error instanceof WikiInventoryClaimDisplaced) {
+            if (publishedWriter && !publishedWriter.owns() || error instanceof WikiInventoryClaimDisplaced) {
                 preserveDisposition = true;
                 return;
             }
@@ -442,12 +449,20 @@ export class GitHubDelivery {
             if (preserveDisposition) throw error;
             if (preflight.displaced(error)) { preserveDisposition = true; return; }
             if (error instanceof QuotaWait && recordWait) {
+                publishedWriter = undefined;
                 const disposition = recordWait(error);
                 if (!(disposition instanceof Error)) {
                     preserveDisposition = disposition === 'displaced';
                     return;
                 }
                 error = disposition;
+            }
+            if (publishedWriter && !(error instanceof QuotaWait || error instanceof PublishedTargetMoved || error instanceof ReleaseMarkerRefusal)) {
+                const stop = await captureFailedCandidate(publishedWriter, error, this.execute);
+                if (!stop()) { preserveDisposition = true; return; }
+                noteDeliveryStop(this.store, job, error, this.store.clock.now());
+                this.store.emit('github-delivery-blocked', shortSummary(job.detail), 'pm', job.key);
+                return;
             }
             job = this.jobs.find(current => current.id === job.id) || job;
             if (error instanceof FreshMergeReview && job.stage === 'lead-pr' && job.status === 'queued') return;
