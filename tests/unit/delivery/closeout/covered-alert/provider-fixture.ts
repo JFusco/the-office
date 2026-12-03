@@ -8,6 +8,8 @@ import { currentOutbox } from '../../../../../server/conversations/current-outbo
 import { alertMarker } from '../../../../../server/delivery/intake/dependabot/alert-issue';
 import { observeCoveredAlert } from '../../../../../server/delivery/closeout/covered-alert/observe';
 import type { TicketJob } from '../../../../../src/shared';
+import { candidateStatusSandbox } from '../../../../../server/delivery/closeout/covered-alert/checkout-status';
+import { assertProtectedStatus, traceStatus } from './checkout-status-fixture';
 
 export function providerFixture(accepted: Parameters<typeof nativeFixture>[2] = false, evidence?: Parameters<typeof nativeFixture>[4],
     dispatched?: Parameters<typeof nativeFixture>[5]) {
@@ -16,6 +18,7 @@ export function providerFixture(accepted: Parameters<typeof nativeFixture>[2] = 
         { repository } = store.project;
     const root = 'https://github.com/' + repository,
         ownerNumber = accepted ? 112 : 111;
+    const candidateHead = job.candidateBase!;
     const merge = 'c'.repeat(40),
         prev = 'd'.repeat(40),
         target = 'e'.repeat(40);
@@ -43,6 +46,8 @@ export function providerFixture(accepted: Parameters<typeof nativeFixture>[2] = 
         state: 'closed',
         merged: true,
         merged_at: '2026-11-01T10:00:00Z',
+        merged_by: { login: 'fixture-merge' },
+        commits: 1,
         merge_commit_sha: merge
     };
     f.state.prs.push(pr);
@@ -78,11 +83,14 @@ export function providerFixture(accepted: Parameters<typeof nativeFixture>[2] = 
     const blob = (v: string) => `lockfileVersion: '9.0'\npackages:\n  ${record.package}@${v}: {}\nsnapshots:\n  ${record.package}@${v}: {}\n`;
     const common = resolve(f.repo, '.git'),
         admin = resolve(common, 'worktrees', 'candidate');
+    const pack = resolve(common, 'objects', 'pack');
+    mkdirSync(pack, { recursive: true });
     mkdirSync(admin, { recursive: true });
     writeFileSync(resolve(job.worktree, '.git'), 'gitdir: ' + admin + '\n');
     writeFileSync(resolve(admin, 'gitdir'), resolve(job.worktree, '.git') + '\n');
-    f.state.local.head = HEAD;
+    f.state.local.head = candidateHead;
     f.state.targetTip = target;
+    const history = { targetType: 'commit', targetRef: 'refs/heads/main', activities: [] as unknown[], commits: [] as unknown[] };
     const comments: any[] = [],
         events: any[] = [],
         writes: string[] = [];
@@ -95,14 +103,24 @@ export function providerFixture(accepted: Parameters<typeof nativeFixture>[2] = 
             ownerIssue.state = 'closed';
             return '';
         }
+        if (program === candidateStatusSandbox) {
+            const form = assertProtectedStatus(program, args);
+            traceStatus(args, opts);
+            program = 'git';
+            args = form;
+        }
         if (program === 'git') {
+            if (args.includes('--show-toplevel')) return f.repo;
+            if (args.includes('--git-path')) return pack;
+            if (args[0] === 'config' && args[1] === '--null')
+                return 'remote.origin.url\nhttps://github.com/' + repository + '.git\0';
             if (args.includes('--git-common-dir')) return common;
             if (args.includes('--absolute-git-dir')) return admin;
             if (args[0] === 'worktree' && args.includes('-z'))
-                return ['worktree ' + job.worktree, 'HEAD ' + HEAD, 'branch refs/heads/' + job.branch, '', ''].join('\0');
+                return ['worktree ' + job.worktree, 'HEAD ' + candidateHead, 'branch refs/heads/' + job.branch, '', ''].join('\0');
             if (args.includes('--porcelain=v2'))
                 return [
-                    '# branch.oid ' + HEAD,
+                    '# branch.oid ' + candidateHead,
                     '# branch.head ' + job.branch,
                     ...(f.state.local.dirty ? ['? untracked'] : []),
                     ''
@@ -113,6 +131,7 @@ export function providerFixture(accepted: Parameters<typeof nativeFixture>[2] = 
             if (args[0] === 'log' && args.includes(merge + '..' + target)) return '';
             if (args[0] === 'log' && args.includes('-n')) return merge + '\n';
             if (args[0] === 'cat-file') {
+                if (args[1]?.startsWith('--batch-check=')) return opts?.input!.trim() + ' commit\n';
                 const content = blob(args[2].startsWith(prev) ? '1.0.0' : '2.0.0');
                 return args[1] === '-s' ? String(Buffer.byteLength(content)) : content;
             }
@@ -127,7 +146,7 @@ export function providerFixture(accepted: Parameters<typeof nativeFixture>[2] = 
                     id: 301,
                     html_url: issue.html_url + '#issuecomment-301',
                     user: { login: 'JFusco' },
-                    created_at: new Date().toISOString(),
+                    created_at: store.clock.now().toISOString(),
                     body: args.at(-1)!.slice(5)
                 };
                 comments.push(posted);
@@ -141,7 +160,7 @@ export function providerFixture(accepted: Parameters<typeof nativeFixture>[2] = 
                 writes.push('close');
                 issue.state = 'closed';
                 issue.state_reason = 'completed';
-                events.push({ id: 302, actor: { login: 'JFusco' }, event: 'closed', created_at: new Date().toISOString() });
+                events.push({ id: 302, actor: { login: 'JFusco' }, event: 'closed', created_at: store.clock.now().toISOString() });
                 if (injected === 'close' && !lost) {
                     lost = true;
                     throw new Error('Response lost');
@@ -153,7 +172,10 @@ export function providerFixture(accepted: Parameters<typeof nativeFixture>[2] = 
             if (path === route) return JSON.stringify(issue);
             if (path === 'issues/' + ownerNumber) return JSON.stringify(ownerIssue);
             if (path === 'pulls/' + f.pr) return JSON.stringify(pr);
-            if (path === 'git/ref/heads/main') return JSON.stringify({ object: { type: 'commit', sha: target } });
+            if (path === 'git/ref/heads/main') return JSON.stringify({ ref: history.targetRef, object: { type: history.targetType, sha: f.state.targetTip } });
+            if (path === 'pulls/' + f.pr + '/commits?per_page=100') return JSON.stringify([history.commits]);
+            if (path?.startsWith('activity?')) return JSON.stringify(history.activities);
+            if (path === 'dependabot/alerts?state=open&per_page=100') return '[[]]';
             if (path === 'dependabot/alerts/' + record.alert) return JSON.stringify(alert);
         }
         return f.execute(program, args, opts);
@@ -174,6 +196,7 @@ export function providerFixture(accepted: Parameters<typeof nativeFixture>[2] = 
         comments,
         events,
         execute,
+        history,
         lose: (stage: string) => {
             injected = stage;
         },

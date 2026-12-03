@@ -33,6 +33,10 @@ export function vulnerableVersion(range: string) {
     return (v: string) => semver.satisfies(v, clauses.join(' '), { includePrerelease: true });
 }
 
+export class NoSurvivingFix extends Error {
+    constructor() { super('This pull has no surviving fix for the exact alert.'); }
+}
+
 export function fixingDelta(name: string, requirement: string, range: string, blobs: [string, string, string]) {
     const affected = vulnerableVersion(range);
     const [before, landed, current] = blobs.map((blob) => resolvedVersions(blob, name));
@@ -42,6 +46,6 @@ export function fixingDelta(name: string, requirement: string, range: string, bl
         landed.some(affected) ||
         current.some(affected)
     )
-        throw new Error('This pull has no surviving fix for the exact alert.');
+        throw new NoSurvivingFix();
     return { before, landed, current };
 }
