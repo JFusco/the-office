@@ -22,7 +22,7 @@ function descriptorEnd(bytes: Buffer, offset: number, limit: number, crc: number
 }
 
 /** Inventory a bounded, single-disk ZIP without opening or extracting its entries. */
-export function zipInventory(bytes: Buffer) {
+export function workflowZipEntries(bytes: Buffer) {
     const ends: number[] = [];
     for (let index = bytes.length - 22; index >= Math.max(0, bytes.length - 22 - 65535); index--) {
         if (bytes.readUInt32LE(index) === endSignature && index + 22 + bytes.readUInt16LE(index + 20) === bytes.length)
@@ -32,7 +32,7 @@ export function zipInventory(bytes: Buffer) {
     const [end] = ends, entries = bytes.readUInt16LE(end + 10), size = bytes.readUInt32LE(end + 12), start = bytes.readUInt32LE(end + 16);
     if (bytes.readUInt32LE(end + 4) || bytes.readUInt16LE(end + 8) !== entries || entries > 256 ||
         start + size !== end || !entries && (start !== 0 || size !== 0)) return undefined;
-    const names: { sha256: string; display: string }[] = [];
+    const names: { sha256: string; display: string; flags: number; method: number; crc: number; dataStart: number; dataEnd: number; uncompressed: number }[] = [];
     const extents: { start: number; end: number }[] = [];
     let cursor = start;
     for (let index = 0; index < entries; index++) {
@@ -57,8 +57,13 @@ export function zipInventory(bytes: Buffer) {
         const entryEnd = descriptor ? descriptorEnd(bytes, dataEnd, start, crc, compressed, uncompressed) : dataEnd;
         if (entryEnd === undefined || extents.some(extent => local < extent.end && extent.start < entryEnd)) return undefined;
         extents.push({ start: local, end: entryEnd });
-        names.push({ sha256: createHash('sha256').update(name).digest('hex'), display: sanitize(name.toString('utf8').replace(/\p{Cc}/gu, '')) });
+        names.push({ flags, method: bytes.readUInt16LE(cursor + 10), crc, dataStart, dataEnd, uncompressed, sha256: createHash('sha256').update(name).digest('hex'), display: sanitize(name.toString('utf8').replace(/\p{Cc}/gu, '')) });
         cursor = next;
     }
-    return cursor === end ? { count: entries, names } : undefined;
+    return cursor === end ? names : undefined;
+}
+
+export function zipInventory(bytes: Buffer) {
+    const entries = workflowZipEntries(bytes);
+    return entries && { count: entries.length, names: entries.map(({ sha256, display }) => ({ sha256, display })) };
 }
