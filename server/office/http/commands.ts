@@ -41,6 +41,7 @@ import { appTrialComment } from '../../github/identity/app-trial/trial-comment';
 import { saveHumanAssignee } from '../../github/identity/assignable-users';
 import { quotaCheck } from '../../github/quota-hold';
 import { command } from '../../workers/process';
+import { publicMaintenanceRun } from '../../maintenance/public-maintenance';
 
 /** POST /api/commands: operator and harness commands for one project. */
 export async function commandRoute(req: Request, url: URL, context: ServiceContext & RequestContext): Promise<Response | undefined> {
@@ -255,7 +256,7 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
             case 'review-assignment':
                 coordinator!.recheck(key);
                 break;
-            case 'maintenance': return json({ accepted: true, run: engine.requestMaintenance(scheduled === true) }, 202);
+            case 'maintenance': return json({ accepted: true, run: publicMaintenanceRun(engine.requestMaintenance(scheduled === true)) }, 202);
             case 'check-mail':
                 engine.requestMail(scheduled === true);
                 break;
