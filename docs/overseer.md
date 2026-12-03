@@ -2059,6 +2059,17 @@ bound to the sources of commit `56477e39`; the read-only check passes on it at t
   `RDR-CODEX-SANDBOX` is a stated gap, and #811 resolves the guest compatibility and verifies Codex's inner
   restrictions independently before any qualification or activation.
 
+**Per-reader VM eligibility.** Step 6 (#818) adds the offline decision for an explicitly selected
+backend and reader. The Linux VM evaluator compares independently established guest and provider
+identities with a verified evidence set. It matches each required observation to its source, case,
+guest configuration and recorded boot and packet. It requires the selected reader’s effective
+restrictions and authentication. Historical macOS receipts use the existing macOS decision.
+
+The exact #808 bytes replay the original 13 met and 11 gaps. Both readers are ineligible on that
+receipt. The shared device and sharing observations stay on #690. Codex also needs the standalone
+sandbox proof tracked by #811 and a separate model-command observation. Step 7 owns production
+evidence loading and the runner’s use of the decision.
+
 **What remains**, in this order:
 
 1. the production image, once a reader model and effort are chosen for each provider. The pinned TUF
@@ -2070,8 +2081,7 @@ bound to the sources of commit `56477e39`; the read-only check passes on it at t
    without widening host privileges or inner restrictions, and verify the pinned Codex's restrictions;
 4. production startup, effective authentication and model-command enforcement for each reader, which all
    need a model turn;
-5. eligibility under the VM backend, which binds these results to the receipt;
-6. runner integration.
+5. runner integration, which supplies the verified production evidence to the evaluator.
 
 The dispatch gate stays closed throughout, and both readers keep their exact provider-specific restrictions.
 
