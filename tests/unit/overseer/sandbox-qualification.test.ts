@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
+import { evaluateReaderEligibility } from '../../../server/overseer/guest/reader-eligibility';
 import { claudeReader, codexReader, type ReaderSelection } from '../../../server/overseer/reader-profiles';
 import { createRunDirectories } from '../../../server/overseer/run-directories';
 import {
@@ -212,6 +213,25 @@ test('a reader profile needs matching outer and inner receipts and all its restr
     ]) {
         expect(profileEligibility(selection, facts, prepared, outer, badInner)).toEqual({ eligible: false, reason: 'inner-restriction-unverified' });
     }
+});
+
+test('the explicit legacy backend preserves historical receipts and other selections refuse them', () => {
+    const { selection, facts, prepared, outer, inner } = receipts();
+    const legacy = [selection, facts, prepared, outer, inner] as const;
+    expect(evaluateReaderEligibility({ backend: 'srt-seatbelt', legacy })).toEqual({ eligible: true });
+    const { effective: _effective, ...older } = inner;
+    expect(evaluateReaderEligibility({ backend: 'srt-seatbelt', legacy: [selection, facts, prepared, outer, older] }))
+        .toEqual({ eligible: false, reason: 'inner-evidence-missing' });
+    expect(evaluateReaderEligibility({ backend: 'linux-vm', legacy } as never)).toMatchObject({ eligible: false });
+    expect(evaluateReaderEligibility({ backend: 'unknown', legacy } as never)).toMatchObject({ eligible: false });
+});
+
+test.each(['linux-vm', 'unknown'])('the legacy backend refuses either receipt tagged %s', backend => {
+    const { selection, facts, prepared, outer, inner } = receipts();
+    const taggedOuter = { ...outer, backend }, taggedInner = { ...inner, backend };
+    const refusal = { eligible: false, reason: 'invalid-evidence', field: 'backend' };
+    expect(evaluateReaderEligibility({ backend: 'srt-seatbelt', legacy: [selection, facts, prepared, taggedOuter, inner] })).toEqual(refusal);
+    expect(evaluateReaderEligibility({ backend: 'srt-seatbelt', legacy: [selection, facts, prepared, outer, taggedInner] })).toEqual(refusal);
 });
 
 test('an inner receipt without evidence of its restrictions and sign-in method in effect qualifies nothing', () => {
