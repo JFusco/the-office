@@ -3865,6 +3865,24 @@ path for an already-dispatched Effect uses its original operation, target and
 expected state, including for saved assessments from before the comparison
 packet was introduced.
 
+The restricted native reader for Accessibility PM `source-review` ships closed.
+An in-process qualification fixture supplies the original run, its verified
+comparison, repository guidance, and a complete local inventory of registered
+scope, duplicates, ownership, holds, closing pull requests and board state.
+The selected Codex launch denies the physical protected directory, disables
+approval escalation, and uses the supplied evidence for the PM assessment.
+A selected launch with missing inputs or a conflicting argument stops before
+dispatch. The ordinary reader remains the default. Ownership and source
+acceptance continue to be checked before existing issue and board Effects.
+
+Run `OFFICE_SYNTHETIC_CODEX_DIAGNOSTIC=1 pnpm exec tsx scripts/qualify-source-review.ts`
+on macOS to exercise the selected shell policy with installed npm Codex 0.171.0
+and a credential-free scripted loopback provider. The diagnostic writes its
+receipt outside the checkout. Opening the route requires separate proof of
+complete current production inputs, live model behavior, tool surfaces and the
+production executable and configuration. Retention and activation require
+their own decisions.
+
 A closed issue is settled. A pull request into the configured target owns an
 issue only when GitHub reports its exact closing reference. A same-repository
 stacked pull request can also qualify by its closing directive.
