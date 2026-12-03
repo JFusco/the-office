@@ -65,3 +65,5 @@ The GitHub health report explains repeated merge-notice verification for individ
 The optional stopped-writer report attributes open-PR inventory reads within
 scheduled assignment polls. It records first looks, adoption and salvage
 rereads, and PR-create Effect observations. [Stopped-writer read attribution](../journal/2026-12-03-stopped-writer-read-attribution.md)
+
+[Ellis’s desk](../journal/2026-12-03-ellis-desk-blockers.md) shows the follow-ups behind the blocked badge and opens a linked maintenance alert directly.

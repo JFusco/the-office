@@ -1,3 +1,4 @@
+import { ITDeskBlockers } from '../health/ITDeskBlockers';
 import { lessonsView } from '../knowledge/lessons-view';
 import { withoutIdentifiers } from '../office/without-identifiers';
 import { WorkSummary } from '../work/WorkSummary';
@@ -57,6 +58,9 @@ export function AgentDesk({
       <p className={cx(mutedCopy, 'mt-4')}>
         <LiveAgentTask agent={agent} snapshot={snapshot} visible={present} />
       </p>
+      {agent.id === 'it' && agent.activity === 'blocked' && (
+        <ITDeskBlockers snapshot={snapshot} onOpen={id => onSelect({ kind: 'outbox', id })} />
+      )}
       {agent.lastOutcome ? (
         <DrawerTopic title="Last report" detail={agent.lastOutcome?.status}>
           <Section data-last-report className="flex flex-col items-start gap-3">

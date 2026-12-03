@@ -1,5 +1,5 @@
 import {expect,test} from './fixture-test';
-import {evidence} from './support';
+import {evidence,fixtureMode} from './support';
 
 test('IT separates current session access from retained shutdown investigations and preserves their original diagnostics',async({page,request})=>{
  const now=Date.now(),s=await(await request.get('/api/office?project=cec')).json();
@@ -57,4 +57,21 @@ test('project switches discard a newer health response from the previous project
  if(!await page.getByRole('region',{name:'Ellis IT specialist',exact:true}).isVisible())await page.getByRole('button',{name:'Service health',exact:true}).click();await page.getByRole('button',{name:/^IT follow-ups/}).click();
  const current=page.getByRole('region',{name:'Ellis IT specialist',exact:true});await expect(current.getByText('No current IT follow-up.',{exact:true})).toBeVisible();await expect(page.getByText(/CEC-only diagnostic/)).toHaveCount(0);release();
  await expect(current.getByText('Monitoring',{exact:true})).toBeVisible();
+});
+
+test('a blocked Ellis desk opens the matching outbox record', async ({ page, request }) => {
+ test.skip(!fixtureMode, 'Uses the synthetic Office snapshot');
+ const stamp = new Date().toISOString();
+ const detail = 'The original handoff is missing execution evidence.';
+ const it = { projectId: 'cec', checkedAt: stamp, reports: [], followUps: [{ id: 'investigation', owner: 'Morgan', detail: 'Original diagnostic' }],
+  investigations: [{ id: 'investigation', source: { requestId: 'vendor-review' } }] };
+ const outbox = [{ id: 'maintenance:vendor-review', status: 'open', title: 'Verify vendor review', detail, role: 'pm', ticket: '', url: '', createdAt: stamp, updatedAt: stamp }];
+ expect((await request.post('/__fixture/snapshot?project=cec', { data: { it, outbox } })).ok()).toBe(true);
+ await page.goto('/');
+ await page.getByRole('button', { name: 'Visit Ellis, IT specialist', exact: true }).click();
+ const reason = page.getByRole('region', { name: 'Why Ellis is blocked' });
+ await expect(reason).toContainText(detail);
+ await expect(reason).toContainText('Follow-up owner: Morgan');
+ await reason.getByRole('button', { name: 'Open outbox item' }).click();
+ await expect(page.getByRole('heading', { name: 'Verify vendor review', exact: true, level: 2 })).toBeVisible();
 });

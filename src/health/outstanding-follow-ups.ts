@@ -8,8 +8,10 @@ import type { ITFollowUp } from '../shared';
  */
 export const outstandingFollowUps = <T extends Pick<ITFollowUp, 'routine'>>(followUps: readonly T[]): T[] => followUps.filter(followUp => !followUp.routine || (followUp as { owner?: string }).owner === 'You');
 
+export const needsFollowUpOwner = (followUp: Pick<ITFollowUp, 'owner'>) => followUp.owner === 'You' || followUp.owner === 'Morgan';
+
 /** Ellis's state from the follow-ups: someone must act, a recovery is under way, or nothing is outstanding. */
 export function followUpStatus(followUps: readonly Pick<ITFollowUp, 'owner' | 'routine'>[]): 'needs-attention' | 'retrying' | 'monitoring' {
     const outstanding = outstandingFollowUps(followUps);
-    return outstanding.some(followUp => followUp.owner === 'You' || followUp.owner === 'Morgan') ? 'needs-attention' : outstanding.length ? 'retrying' : 'monitoring';
+    return outstanding.some(needsFollowUpOwner) ? 'needs-attention' : outstanding.length ? 'retrying' : 'monitoring';
 }
