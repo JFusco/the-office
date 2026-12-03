@@ -297,6 +297,8 @@ export interface TicketJob {
     };
     ciFollowupKey?: string;
     ciRecoveryAttemptAt?: string;
+    ciDiagnosticInput?: import('./contracts/workflow-log-input').WorkflowLogInput;
+    ciDiagnosticAssignment?: import('./contracts/workflow-log-input').WorkflowLogAssignment;
     ciRecoveryAssignee?: string;
     workflowRecoveryAudits?: import('./contracts/workflow-recovery-audit').WorkflowRecoveryAudit[];
     ciRecoveryNoWriteProof?: { attemptAt: string; originalWorkerId: string; readerWorkerId: string; evidencePath: string; sha256: string };
