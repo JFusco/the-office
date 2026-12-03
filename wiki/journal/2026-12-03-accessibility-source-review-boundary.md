@@ -1,6 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-12-03-ship-the-default-off-accessibility-pm-source-review-boundary-for-1165-98707853a1.md]
+issue: 'https://github.com/jfusco/the-office/issues/1165'
+issues: ['https://github.com/jfusco/the-office/issues/1165']
 ---
 
 # Accessibility PM source-review read boundary
