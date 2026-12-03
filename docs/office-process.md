@@ -78,6 +78,14 @@ A natively linked PR can settle the owners of an existing delivery once.
 Jobs keep their admitted owners across setting changes. A recovered draft verifies
 those owners again before its next board write and before completing the recovery.
 
+A Brain native nightly reserves possible issues through handoff. A stopped nightly
+whose read-backs are exhausted can release an unrelated card when one filed lesson
+or adopted bot PR and its verified issue-creation Effect identify that exact issue.
+A running nightly or blocker writer retains its reservation. Intake also retains a
+reservation for the original issue, any named maintenance candidate or blocker
+issue, and issue or linked-PR targets in the saved receipts. This decision preserves
+the nightly’s original history.
+
 Weekly CMS maintenance hands actionable vocabulary and profile findings off at a verified
 issue. Vendor review returns the exact official passage, affected profile, proposed change,
 required checks and source-lock decision for each finding.

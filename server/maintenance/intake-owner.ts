@@ -1,5 +1,6 @@
 import type { Store } from '../store/store';
 import type { MaintenanceResult, MaintenanceRun } from '../../src/shared';
+import { independentBrainIssueHandoff, unrelatedStoppedNightly } from './brain/independent-issue-handoff';
 import { latestProposalGroup } from './proposal-group';
 import { maintenanceSuperseded } from './superseded';
 
@@ -36,6 +37,7 @@ function cmsOwns(run: MaintenanceRun, issue: number): boolean {
 export function maintenanceIntakeOwner(store: Store, key: string, exceptRun?: string): string | undefined {
     const project = store.project.id, issue = Number(key.slice(3));
     if (project !== 'brain' && project !== 'cms-field-vocabulary') return;
+    const handoff = project === 'brain' ? independentBrainIssueHandoff(store, issue) : undefined;
     for (const run of store.state.maintenance?.runs ?? []) {
         if (run.id === exceptRun) continue;
         const pending = run.issueHandoff?.pending;
@@ -51,6 +53,6 @@ export function maintenanceIntakeOwner(store: Store, key: string, exceptRun?: st
         if (project === 'cms-field-vocabulary' && cmsOwns(run, issue)) return run.id;
         if (run.status !== 'working' && maintenanceSuperseded(store.state, run) &&
             !run.steps.some(step => step.result.receipts?.some(receipt => receipt.uncertain || !receipt.verified))) continue;
-        if (project === 'brain' && run.stage === 'brain-maintenance' && run.startedAt) return run.id;
+        if (project === 'brain' && run.stage === 'brain-maintenance' && run.startedAt && !unrelatedStoppedNightly(run, handoff)) return run.id;
     }
 }

@@ -1,0 +1,10 @@
+---
+topics: [delivery-and-recovery]
+issue: 'https://github.com/JFusco/the-office/issues/1186'
+---
+
+# Independent Brain issue handoffs
+
+A stopped October 30 nightly held pickup for Brain #472 and #477. The Office had a verified issue-creation receipt for each and a distinct handoff, one from a promoted lesson and the other from an adopted dependency pull request. Other stopped native nightlies inherited the same broad reservation.
+
+The harness now compares the existing producer record and creation receipt with the requested issue when the nightly has ended and exhausted read-back. An active native run or explicit maintenance reference still reserves its work. The original maintenance history remains available for separate reconciliation.
