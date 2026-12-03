@@ -1,5 +1,7 @@
 # GitHub delivery and recovery
 
+The alert poll can prove a fix from an isolated Git repository when its project checkout lacks the current target. Queued owner discovery, landing attribution and retirement recheck the same target. [Covered-alert history](../journal/2026-12-02-covered-alert-history.md)
+
 The first writer for a tracked Dependabot alert needs a current exact open reading. Fixed observations stay on the original job while closeout verifies the covering change. [Alert writer admission](../journal/2026-12-02-dependabot-writer-admission.md) Stopped-writer recovery checks the earlier admission claims before counting actual writer attempts.
 
 A stopped alert job can follow a fixing PR owned by another delivery. Reconciliation assesses
