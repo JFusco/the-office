@@ -1,17 +1,17 @@
 # Graph Report - the-office  (2026-12-03)
 
 ## Corpus Check
-- 1868 files · ~883,283 words
+- 1868 files · ~883,291 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 3 file(s) not represented in the graph (top: (none) 2, .entitlements 1)
 
 ## Summary
-- 11203 nodes · 49009 edges · 247 communities (235 shown, 12 thin omitted)
+- 11203 nodes · 49011 edges · 247 communities (235 shown, 12 thin omitted)
 - Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 1430 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `44bba774`
+- Built from commit: `5e82ff68`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -321,8 +321,8 @@ Cohesion: 0.05
 Nodes (98): containedFile(), deliveryIntakeBlocker(), observePrerequisites(), partialLocalCleanupCandidate(), Assessment, bindDiscoveryResume(), diagnosticProof(), discoveryRecoveryCandidate() (+90 more)
 
 ### Community 2 - "assignment-poll.ts"
-Cohesion: 0.06
-Nodes (55): MISSING_INTAKE, reconcileMailbox(), unusedMailbox(), noticeState(), queueMergeNotice(), retryCandidateCleanup(), confirmedGone(), goneQuery() (+47 more)
+Cohesion: 0.07
+Nodes (54): MISSING_INTAKE, reconcileMailbox(), unusedMailbox(), noticeState(), queueMergeNotice(), retryCandidateCleanup(), confirmedGone(), goneQuery() (+46 more)
 
 ### Community 3 - "state-parts.ts"
 Cohesion: 0.14
@@ -718,7 +718,7 @@ Nodes (83): acceptedCheckpointResult(), claudeOutcome(), codexOutcome(), events(
 
 ### Community 101 - "coordination.ts"
 Cohesion: 0.05
-Nodes (29): reconcileNoticeConfirmations(), dependencyCompletionKey(), dashboardSubject(), retirementAction, inspectDashboard(), enqueueDashboardRetirement(), Intent, original() (+21 more)
+Nodes (30): reconcileNoticeConfirmations(), dependencyCompletionKey(), dashboardSubject(), retirementAction, inspectDashboard(), enqueueDashboardRetirement(), Intent, original() (+22 more)
 
 ### Community 102 - "bot-redo/request.ts"
 Cohesion: 0.07
@@ -837,8 +837,8 @@ Cohesion: 0.18
 Nodes (22): actionable(), affectedScopes, assignedAsExpected(), Finding, findingFields, handoffFinding(), handoffIssue(), noImpact (+14 more)
 
 ### Community 131 - "coordination-pump.ts"
-Cohesion: 0.14
-Nodes (34): MergeNotifications, pendingCoveredBinding(), admissionMarker(), ClaimStore, conflictingAlertAdmissionClaim(), hasDispatchEvidence(), stampAlertAdmissionOnlyClaim(), verifiedAlertAdmissionOnlyClaim() (+26 more)
+Cohesion: 0.16
+Nodes (33): MergeNotifications, pendingCoveredBinding(), admissionMarker(), ClaimStore, conflictingAlertAdmissionClaim(), hasDispatchEvidence(), stampAlertAdmissionOnlyClaim(), verifiedAlertAdmissionOnlyClaim() (+25 more)
 
 ### Community 132 - "ref_zod"
 Cohesion: 0.05
@@ -941,8 +941,8 @@ Cohesion: 0.20
 Nodes (8): preferencesRoute(), PreferencesRouteContext, fields, PreferencesPatch, PreferencesStore, soundFields, StoredBody, OFFICE_PREFERENCE_DEFAULTS
 
 ### Community 157 - "intake/admission.ts"
-Cohesion: 0.11
-Nodes (46): Admission, admit(), admitReadyCards(), admissionBlocker(), IntakeContext, IntakeRequest, WAIT_STATUSES, automaticLane() (+38 more)
+Cohesion: 0.10
+Nodes (47): Admission, admit(), admitReadyCards(), admissionBlocker(), IntakeContext, IntakeRequest, WAIT_STATUSES, automaticLane() (+39 more)
 
 ### Community 158 - "Store"
 Cohesion: 0.04
@@ -1273,4 +1273,4 @@ _Questions this graph is uniquely positioned to answer:_
 - **Why does `officeUrl()` connect `index.tsx` to `Outbox.tsx`, `MapView.tsx`, `InspectorContent.tsx`, `Goals`, `OfficeSnapshot`, `shared.ts`?**
   _High betweenness centrality (0.011) - this node is a cross-community bridge._
 - **Should `assignment-poll.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.05917721518987342 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.0669710806697108 - nodes in this community are weakly interconnected._
