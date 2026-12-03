@@ -127,9 +127,11 @@ export function withRecoveryReadList<T>(list: List | undefined, work: () => T): 
 
 function invalidate(list: List) {
     list.acknowledgement = undefined;
-    if (list.traversal) {
-        delete list.traversal.physical;
-        delete list.traversal.logical;
+    const { traversal } = list;
+    if (traversal) {
+        // Keep the settlement time while dropping counts that no longer have attribution.
+        if (traversal.physical) delete traversal.physical.counts;
+        delete traversal.logical;
     }
     loss(list.pass, list.completionAt);
 }

@@ -219,7 +219,15 @@ test('a metered list awaiting validation has settled and loses attribution if th
         return stdout;
     };
     now = HOUR + 1;
-    const read = observe(github, () => openPullInventory(scoped, beginRecoveryReadVisit(), 'firstLook'), claim, () => now, () => {
+    const read = observe(github, async () => {
+        const rows = await openPullInventory(scoped, beginRecoveryReadVisit(), 'firstLook');
+        expect(reports(github).evidence).toMatchObject({
+            status: 'partial', diagnostics: { inFlight: 0, partialTraversals: 1 },
+            hourly: { firstLook: noFirstLook }, polls: [{ endedAt: null, purposes: { firstLook: noFirstLook } }],
+            unallocated: { invocations: 1, attempts: 2, pages: 2 },
+        });
+        return rows;
+    }, claim, () => now, () => {
         if (failProof) throw new Error('claim lookup failed');
         return true;
     });
