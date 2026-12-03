@@ -15,6 +15,8 @@ import { cleanupFakes } from '../../support/fake-github';
 import { prewriterFixture, providerFixture } from './provider-fixture';
 import { coverageRows } from '../../../../../server/delivery/closeout/covered-alert/projections';
 import { realHistoryFixture } from './git-history-fixture';
+import { candidateStatusAvailable, candidateStatusSandbox } from '../../../../../server/delivery/closeout/covered-alert/checkout-status';
+import { assertProtectedStatus, branchStatus, shortStatus, traceStatus } from './checkout-status-fixture';
 import { bindGitHubIdentity } from '../../../../../server/github/identity/identity-runtime';
 import { canonicalDigest } from '../../../../../server/github/identity/route-entry';
 import { changeDigest } from '../../../../../server/github/identity/write-boundary';
@@ -336,7 +338,7 @@ test('the assignment poll admits only the unrelated Ready issue after covered re
     expect(other.admission).toMatchObject({ kind: 'pickup', jobId: other.id, key: other.key, projectId: f.store.project.id });
 });
 
-test.each(['merge-present', 'merge-missing'] as const)('ordinary stopped-writer poll keeps both sources immutable with %s', async stale => {
+test.runIf(candidateStatusAvailable()).each(['merge-present', 'merge-missing'] as const)('ordinary stopped-writer poll keeps both sources immutable with %s', async stale => {
     const f = realHistoryFixture({ stale, shape: 'merge', realCandidate: true });
     const local = f.snapshot(), candidate = f.candidate!;
     const index = readFileSync(candidate.index), work = readFileSync(candidate.file);
@@ -369,7 +371,7 @@ test.each(['clean', 'process'] as const)('a stopped linked checkout with a stale
     const candidate = snapshotCandidate();
     const unexpectedStatus = vi.fn(() => { throw new Error('Unexpected status execution'); });
     const execute: typeof f.execute = (program, args, options) => {
-        if (program === 'git' && args.includes('status')) return unexpectedStatus();
+        if (program === candidateStatusSandbox) return unexpectedStatus();
         return f.execute(program, args, options);
     };
     f.delivery.execute = execute;
@@ -387,7 +389,7 @@ test.each(['clean', 'process'] as const)('a stopped linked checkout with a stale
         expect(f.store.getEffect('harness:' + f.record.id + ':' + suffix)).toBeUndefined();
 });
 
-test('a partial linked candidate whose native status needs a missing tree stays pending offline', async () => {
+test.runIf(candidateStatusAvailable())('a partial linked candidate whose native status needs a missing tree stays pending offline', async () => {
     const f = realHistoryFixture({ realCandidate: true });
     const { path, index } = f.candidate!;
     const tree = f.git(['rev-parse', 'HEAD^{tree}'], path);
@@ -397,10 +399,10 @@ test('a partial linked candidate whose native status needs a missing tree stays 
     unlinkSync(object);
     let statusCalls = 0;
     f.delivery.execute = (program, args, options) => {
-        if (program === 'git' && args.includes('status') && options?.cwd === path) {
+        if (program === candidateStatusSandbox && options?.cwd === path) {
             statusCalls++;
-            expect(options.env?.GIT_OPTIONAL_LOCKS).toBe('0');
-            expect(options.env?.GIT_ALLOW_PROTOCOL).toBe('');
+            expect(options.replaceEnv?.GIT_OPTIONAL_LOCKS).toBe('0');
+            expect(options.replaceEnv?.GIT_ALLOW_PROTOCOL).toBe('');
         }
         return f.execute(program, args, options);
     };
@@ -409,6 +411,40 @@ test('a partial linked candidate whose native status needs a missing tree stays 
     expect(existsSync(object)).toBe(false);
     expect(readFileSync(index)).toEqual(original);
     expect(f.writes).toEqual([]);
+});
+
+test.each([
+    { form: 'short status', first: shortStatus[0] },
+    { form: 'branch status', first: branchStatus[0] },
+])('retains the original when protected $form sees a post-precheck helper attempt', async ({ first }) => {
+    const f = providerFixture(true);
+    f.assess();
+    const attempted = vi.fn();
+    let preflight = 0;
+    const execute: typeof f.execute = (program, args, options) => {
+        if (program === 'git' && args[0] === 'config' && args.includes('--includes')) preflight++;
+        if (program === candidateStatusSandbox && assertProtectedStatus(program, args)[0] === first) {
+            expect(preflight).toBeGreaterThan(0);
+            attempted();
+            // A zero-exit status can report a fallback after an optional helper was denied.
+            traceStatus(args, options, [{ event: 'child_start', child_class: '?' }]);
+            return Promise.resolve('');
+        }
+        return f.execute(program, args, options);
+    };
+    f.delivery.execute = execute;
+    await trackDependabotAlerts(f.store, execute, f.delivery.jobs, { enabled: true, status: 'Ready' },
+        undefined, undefined, undefined, f.context);
+    expect(attempted).toHaveBeenCalledOnce();
+    expect(f.writes).toEqual([]);
+    expect(f.state.mutations).toEqual([]);
+    const { store } = f.reopen();
+    expect(store.state.coordination?.jobs?.find(job => job.id === f.job.id)?.status).toBe('blocked');
+    expect(store.state.coordination?.alertIssues?.find(record => record.id === f.record.id)).toMatchObject({
+        status: 'tracked', detail: expect.stringContaining('Candidate status attempted a subprocess'),
+    });
+    expect(store.getEffect('harness:' + f.record.id + ':close-comment')).toBeUndefined();
+    expect(store.getEffect('harness:' + f.record.id + ':close')).toBeUndefined();
 });
 
 test('a target change in the last receipt read of the ordinary guard prevents the first dispatch', async () => {

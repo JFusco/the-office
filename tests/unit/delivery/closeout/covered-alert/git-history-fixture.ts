@@ -4,6 +4,8 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync,
 import { basename, dirname, resolve } from 'node:path';
 import { spawnCommand } from '../../../../../server/workers/spawn-command';
 import type { Execute } from '../../../../../server/delivery/publication/original-git';
+import { candidateStatusSandbox } from '../../../../../server/delivery/closeout/covered-alert/checkout-status';
+import { assertProtectedStatus } from './checkout-status-fixture';
 import { prewriterFixture, providerFixture } from './provider-fixture';
 
 type Shape = 'merge' | 'squash-one' | 'squash' | 'rebase' | 'fixed-boundary' | 'independent-fix' | 'gitlinks';
@@ -148,9 +150,15 @@ export function realHistoryFixture(options: FixtureOptions = {}) {
         if (args.includes('diff') && opts?.stdoutPath) diffs.push(readFileSync(opts.stdoutPath));
         return output;
     };
-    const execute: Execute = (program, args, opts) => basename(program) === 'git' && args[0] !== 'ls-remote' &&
-        (program !== 'git' || candidate || opts?.cwd === repo && (args[0] !== 'worktree' && !args.includes('--git-common-dir')))
-        ? nativeRunner(program, args, opts) : f.execute(program, args, opts);
+    const execute: Execute = (program, args, opts) => {
+        if (program === candidateStatusSandbox && candidate && opts?.cwd === candidate.path) {
+            assertProtectedStatus(program, args);
+            return nativeRunner(program, args, opts);
+        }
+        return basename(program) === 'git' && args[0] !== 'ls-remote' &&
+            (program !== 'git' || candidate || opts?.cwd === repo && (args[0] !== 'worktree' && !args.includes('--git-common-dir')))
+            ? nativeRunner(program, args, opts) : f.execute(program, args, opts);
+    };
     f.delivery.execute = execute;
     const snapshot = () => ({
         index: readFileSync(resolve(repo, '.git/index')),

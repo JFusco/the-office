@@ -75,7 +75,13 @@ export class HistoryBudget {
         const bounded = { ...options, timeout, probeGitHubQuota: false };
         const run = options.stdoutPath
             ? this.runner(program, args, bounded)
-            : boundedOutput(this.runner, program, args, bounded, options.stdoutLimit ?? 4 * MiB);
+            : boundedOutput((file, argv, capture) => this.runner(file, argv, {
+                ...capture,
+                onOutput(stream, chunk) {
+                    capture?.onOutput?.(stream, chunk);
+                    options.onOutput?.(stream, chunk);
+                },
+            }), program, args, bounded, options.stdoutLimit ?? 4 * MiB);
         this.running.add(run);
         try {
             return await run;

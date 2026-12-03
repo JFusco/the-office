@@ -12,3 +12,5 @@ A covering PR can land before its merge commit or the latest target commit reach
 A multi-commit PR may be rebased as several commits or squashed into one. Closeout uses the target branch update ending at the reported landing to identify its starting commit. This prevents an intermediate lockfile from being mistaken for the target’s state before the PR landed.
 
 Incomplete history, a changed target, or a second plausible owner leaves the original pending. The existing signed assessment, checkout ownership and Effect checks still apply.
+
+The stopped original’s two checkout status reads run under a no-child, read-only macOS sandbox. Closeout requires complete native status evidence with no attempted helper. A blocked helper, unavailable protection, or a submodule that requires a child status read leaves a durable pending diagnostic on the record.

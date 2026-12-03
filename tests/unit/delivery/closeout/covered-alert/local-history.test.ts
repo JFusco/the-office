@@ -3,8 +3,10 @@ import { readdirSync, rmdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { cleanupFakes } from '../../support/fake-github';
 import { checkoutHistoryRunner, localHistoryComplete, offlineGit } from '../../../../../server/delivery/closeout/covered-alert/local-history';
+import { candidateStatusSandbox } from '../../../../../server/delivery/closeout/covered-alert/checkout-status';
 import { realHistoryFixture } from './git-history-fixture';
 import { providerFixture } from './provider-fixture';
+import { assertProtectedStatus, branchStatus, shortStatus, traceStatus } from './checkout-status-fixture';
 
 vi.mock('node:fs', async importOriginal => {
     const fs = await importOriginal<typeof import('node:fs')>();
@@ -97,17 +99,24 @@ test('both porcelain calls deny transports and locks while explicit remote and P
     const visits: string[] = [];
     const runner = checkoutHistoryRunner(async (program, args, options = {}) => {
         visits.push(args[0] === 'config' ? 'config' : args.at(-1)!);
-        if (args[0] === 'config' || args.includes('status')) {
+        if (args[0] === 'config') {
             expect(options.env?.GIT_ALLOW_PROTOCOL).toBe('');
             expect(options.env?.GIT_OPTIONAL_LOCKS).toBe('0');
             expect(options.envRemove).toContain('GIT_CONFIG_KEY_0');
             expect(options.envRemove).toContain('GIT_DIR');
-            if (args.includes('status')) expect(args).toContain('core.fsmonitor=false');
+        } else if (program === candidateStatusSandbox) {
+            assertProtectedStatus(program, args);
+            expect(options).toMatchObject({ readOnly: true, replaceEnv: {
+                GIT_ALLOW_PROTOCOL: '', GIT_OPTIONAL_LOCKS: '0', GIT_TRACE2_EVENT: '2',
+            } });
+            expect(options.replaceEnv).not.toHaveProperty('GIT_CONFIG_KEY_0');
+            expect(options.replaceEnv).not.toHaveProperty('GIT_DIR');
+            traceStatus(args, options);
         } else expect(options.env?.GIT_ALLOW_PROTOCOL).toBeUndefined();
         return '';
     });
-    await runner('git', ['status', '--porcelain']);
-    await runner('git', ['--no-optional-locks', 'status', '--porcelain=v2', '-z', '--branch', '--untracked-files=all', '--ignore-submodules=none']);
+    await runner('git', shortStatus, { cwd: process.cwd() });
+    await runner('git', branchStatus, { cwd: process.cwd() });
     await runner('git', ['ls-remote', '--heads', 'origin']);
     await runner('gh', ['pr', 'list']);
     expect(visits).toEqual(['config', '--porcelain', 'config', '--ignore-submodules=none', 'origin', 'list']);
@@ -121,26 +130,24 @@ test.each(['clean', 'process'] as const)('neither porcelain call dispatches with
         throw new Error('Unexpected command execution');
     });
     const runner = checkoutHistoryRunner(reads);
-    for (const args of [
-        ['status', '--porcelain'],
-        ['--no-optional-locks', 'status', '--porcelain=v2', '-z', '--branch', '--untracked-files=all', '--ignore-submodules=none'],
-    ]) await expect(runner('git', args)).rejects.toThrow(/external clean or process filter/);
+    for (const args of [shortStatus, branchStatus])
+        await expect(runner('git', args, { cwd: process.cwd() })).rejects.toThrow(/external clean or process filter/);
     expect(reads.mock.calls.map(([, args]) => args[0])).toEqual([
         'config', 'ls-files', 'check-attr', 'config', 'ls-files', 'check-attr',
     ]);
 });
 
 test('a filter configured for other paths does not replace candidate status', async () => {
-    const status = ['status', '--porcelain'];
-    const runner = checkoutHistoryRunner(async (_program, args, options) => {
+    const runner = checkoutHistoryRunner(async (program, args, options) => {
         if (args[0] === 'config') return 'filter.fixture.clean\nfixture-value\0';
         if (args[0] === 'ls-files') return 'tracked\npath\0';
         if (args[0] === 'check-attr') {
             expect(options?.input).toBe('tracked\npath\0');
             return 'tracked\npath\0filter\0unspecified\0';
         }
-        expect(args).toEqual(['-c', 'core.fsmonitor=false', ...status]);
+        expect(assertProtectedStatus(program, args)).toEqual(shortStatus);
+        traceStatus(args, options);
         return ' M tracked';
     });
-    await expect(runner('git', status)).resolves.toBe(' M tracked');
+    await expect(runner('git', shortStatus, { cwd: process.cwd() })).resolves.toBe(' M tracked');
 });

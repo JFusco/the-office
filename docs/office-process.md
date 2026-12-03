@@ -215,6 +215,13 @@ and the affected package in the lockfile before landing, at landing and at the c
 It checks original checkout ownership, unpublished work, holds and related Effects. An unstarted
 job with an active first-writer fixed handoff uses the same provider and landed-fix proof.
 
+Both stopped-candidate status reads use the installed Command Line Tools Git under a
+macOS sandbox that forbids child creation, other executable launches, network access and
+filesystem writes. The Office requires a complete native trace with no helper attempt,
+including attempts Git could ignore after a failure. If the sandbox or trace is unavailable,
+or Git needs a helper to inspect an initialized submodule, the Office records an incomplete
+checkout check and keeps the original pending.
+
 The alert poll pins the configured repository, branch and target commit for each observation.
 When the checkout lacks the required history, the Office reads the target and any necessary
 numbered PR head into a temporary bare repository. It verifies the fetched commit IDs and

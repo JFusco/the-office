@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path';
 import { localGitRunner, type Execute } from '../../publication/original-git';
 import { classifyCommitProbe, inspectionEnv, inspectionOverrides } from '../../recovery/superseded-base/checkout';
 import { assertNoCheckoutFilters } from './checkout-filters';
+import { protectedCheckoutStatus } from './checkout-status';
 import { HistoryRefusal } from './history-budget';
 import { historyOid } from './history-pin';
 
@@ -34,7 +35,7 @@ export function checkoutHistoryRunner(execute: Execute): Execute {
         });
         if (args[0] === 'status' || args[0] === '--no-optional-locks' && args[1] === 'status') {
             await assertNoCheckoutFilters((read, extra) => offline(program, read, { ...options, ...extra }));
-            return offline(program, ['-c', 'core.fsmonitor=false', ...args], options);
+            return protectedCheckoutStatus(execute, args, options);
         }
         return offline(program, args, options);
     };

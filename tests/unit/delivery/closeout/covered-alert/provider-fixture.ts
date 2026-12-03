@@ -8,6 +8,8 @@ import { currentOutbox } from '../../../../../server/conversations/current-outbo
 import { alertMarker } from '../../../../../server/delivery/intake/dependabot/alert-issue';
 import { observeCoveredAlert } from '../../../../../server/delivery/closeout/covered-alert/observe';
 import type { TicketJob } from '../../../../../src/shared';
+import { candidateStatusSandbox } from '../../../../../server/delivery/closeout/covered-alert/checkout-status';
+import { assertProtectedStatus, traceStatus } from './checkout-status-fixture';
 
 export function providerFixture(accepted: Parameters<typeof nativeFixture>[2] = false, evidence?: Parameters<typeof nativeFixture>[4],
     dispatched?: Parameters<typeof nativeFixture>[5]) {
@@ -101,8 +103,13 @@ export function providerFixture(accepted: Parameters<typeof nativeFixture>[2] = 
             ownerIssue.state = 'closed';
             return '';
         }
+        if (program === candidateStatusSandbox) {
+            const form = assertProtectedStatus(program, args);
+            traceStatus(args, opts);
+            program = 'git';
+            args = form;
+        }
         if (program === 'git') {
-            if (args[0] === '-c' && args[1] === 'core.fsmonitor=false') args = args.slice(2);
             if (args.includes('--show-toplevel')) return f.repo;
             if (args.includes('--git-path')) return pack;
             if (args[0] === 'config' && args[1] === '--null')
