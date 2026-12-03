@@ -1,3 +1,4 @@
+import { dailyCheckpointRoute } from '../office/daily-checkpoint-route';
 import { scheduleStoppedCards } from '../delivery/stopped-card/schedule';
 import { pruneCompletedReads } from '../operations/request-retention';
 import { reconcileContinuations } from '../maintenance/continuations';
@@ -30,7 +31,9 @@ export async function tick(this: Coordinator, now = new Date()) {
     captureTime(this.store);
     captureCost(this.store);
     c.lastTickAt = now.toISOString();
-    const { due, next } = checkpointWindow(projectPolicy(this.store.project).checkpoint, now, c.activatedAt);
+    const { due, next } = dailyCheckpointRoute(this.store.project)
+        ? checkpointWindow(projectPolicy(this.store.project).checkpoint, now, c.activatedAt)
+        : { due: undefined, next: '' };
     c.nextDueAt = next;
     if (due && !c.checkpoints.some(p => p.date === due.date)) {
         // A durable record precedes dispatch; missed wakes coalesce, never backfill every day.

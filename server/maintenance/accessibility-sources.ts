@@ -1,7 +1,8 @@
+import { accessibilitySources } from '../office/daily-checkpoint-route';
 import { humanDefaultAssignee } from '../github/identity/human-default-assignee';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { workKey, type EffectIntent, type MaintenanceResult, type MaintenanceRun, type OfficeProject } from '../../src/shared';
+import { workKey, type EffectIntent, type MaintenanceResult, type MaintenanceRun } from '../../src/shared';
 import type { FeatureManifestItem, FeatureOperation } from '../../src/contracts/features';
 import { cardStatus, projectCards, statusField } from '../delivery/board/project-graphql';
 import { deliveryIntakeBlocker } from '../delivery/harness/delivery-eligibility';
@@ -24,10 +25,7 @@ import { canonical, coverage, scopeContains, sha256, sourceMarker } from './sour
 import { sha } from '../store/readback-evidence';
 import { assertCurrentSourceAcceptance, prepareSourceEvidence, savedSourceEvidence, type CheckedSourceIssue } from './source-review-evidence';
 
-export function accessibilitySources(project: OfficeProject) {
-    return project.id === 'accessibility-standards' && project.provider === 'github'
-        && project.repository === 'JFusco/accessibility-standards';
-}
+export { accessibilitySources } from '../office/daily-checkpoint-route';
 
 const findingFields = z.object({
     issue: z.number().int().positive(),

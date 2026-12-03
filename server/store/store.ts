@@ -14,6 +14,7 @@ import { PERSONAS, ROLE_NAMES, workKey, type Agent, type EffectIntent, type Offi
 import { durationLabel } from '../../src/timing/timing';
 import { projectById, projectData } from '../office/projects';
 import { projectPolicy } from '../office/project-policy';
+import { dailyCheckpointRoute } from '../office/daily-checkpoint-route';
 import { checkpointLabel } from '../scheduling/checkpoint-label';
 import type { OfficeProject } from '../../src/shared';
 import { type Clock, systemClock } from '../office/clock';
@@ -85,7 +86,11 @@ export class Store {
                 this.state.agents.push(initialSnapshot().agents.find(agent => agent.id === role)!);
         Object.assign(this.state.agents.find(agent => agent.id === 'cto')!, { name: ROLE_NAMES.cto, title: 'CTO' });
         this.state.startedAt = clock.now().toISOString();
-        this.state.intake.schedule = `${checkpointLabel(projectPolicy(project).checkpoint)}${project.id !== 'brain' && project.provider === 'github' ? ' · deeper review due Monday' : ''}`;
+        const route = dailyCheckpointRoute(project);
+        this.state.intake.schedule = route
+            ? `${checkpointLabel(projectPolicy(project).checkpoint)}${route === 'cms' ? ' · deeper review due Monday' : ''}`
+            : 'No daily checkpoint scheduled';
+        if (!route && this.state.coordination) this.state.coordination.nextDueAt = '';
         const developer = this.state.agents.find(agent => agent.id === 'developer');
         if (developer)
             Object.assign(developer, { provider: 'claude', model: DEVELOPER_MODEL, effort: DEVELOPER_EFFORT });

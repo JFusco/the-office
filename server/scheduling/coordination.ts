@@ -68,7 +68,7 @@ export class Coordinator {
             return;
         c.enabled = true;
         c.activatedAt = now.toISOString();
-        this.store.emit('coordination-enabled', 'Office daily checkpoints and the one-minute assignment listener are enabled.', 'pm');
+        this.store.emit('coordination-enabled', 'The one-minute assignment listener is enabled.', 'pm');
     }
     preparePR(key: string) { return preparePR.call(this, key); }
     updateCandidateBase(key: string) { return updateCandidateBase.call(this, key); }
