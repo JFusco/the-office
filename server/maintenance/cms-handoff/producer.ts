@@ -65,14 +65,15 @@ export async function readCmsProducer(project: OfficeProject, policy: CmsSourceH
         Date.parse(step.completed_at) > jobCompleted)
         throw new Error('Unverified CMS capture step timing');
 
+    const effectiveJobCompleted = Math.min(jobCompleted, attemptCompleted);
     return {
         origin: {
             repository: project.repository, repositoryId: policy.repositoryId, workflowId: policy.workflowId,
             workflowRef: project.repository + '/' + cmsWorkflowPath + '@' + targetRef, workflowSha: policy.producerCommit,
             scannerCheckout: policy.producerCommit, run: selection.run, attempt: selection.attempt, checkRunId,
         },
-        jobStarted: Date.parse(job.started_at), jobCompleted,
-        stepStarted: Date.parse(step.started_at), stepCompleted: Math.min(lastMillisecond(step.completed_at), jobCompleted, attemptCompleted),
+        jobStarted: Date.parse(job.started_at), jobCompleted: effectiveJobCompleted,
+        stepStarted: Date.parse(step.started_at), stepCompleted: Math.min(lastMillisecond(step.completed_at), effectiveJobCompleted),
     };
 }
 

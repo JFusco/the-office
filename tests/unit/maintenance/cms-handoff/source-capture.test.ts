@@ -115,6 +115,33 @@ test.each(['step', 'job', 'attempt'] as const)('caps the capture interval at the
     await expect(f.read()).rejects.toMatchObject({ reason: 'capture-invalid' });
 });
 
+test('downloads the verified ZIP at the enclosing attempt cutoff and refuses later creation before download', async () => {
+    const f = setup();
+    const cutoff = f.time(-14_800);
+    const attempt = f.responses.get(f.attemptPath) as { updated_at: string };
+    const job = (f.responses.get(f.jobsPath) as { jobs: { completed_at: string }[] }).jobs[0];
+    attempt.updated_at = cutoff;
+    job.completed_at = f.time(-15_000).replace('.000Z', 'Z');
+
+    const record = f.responses.get(f.recordPath) as { created_at: string };
+    const list = f.responses.get(f.listPath) as { artifacts: { created_at: string }[] };
+    const readOnly: typeof command = (program, args, options) =>
+        program === 'unzip' ? command(program, args, options) : f.execute(program, args, options);
+    const downloads = () => f.calls.filter(call => call.args.some(arg => arg.endsWith('/zip')));
+
+    record.created_at = cutoff;
+    list.artifacts[0].created_at = cutoff;
+    await expect(f.read(readOnly)).resolves.toMatchObject({ artifactId: 444 });
+    expect(downloads()).toHaveLength(1);
+
+    f.calls.length = 0;
+    const later = f.time(-14_200);
+    record.created_at = later;
+    list.artifacts[0].created_at = later;
+    await expect(f.read(readOnly)).rejects.toMatchObject({ reason: 'artifact-unavailable' });
+    expect(downloads()).toHaveLength(0);
+});
+
 test.each([
     ['duplicate artifact', (f: Fixture) => {
         const list = f.responses.get(f.listPath) as {total_count: number; artifacts: object[]};
