@@ -6,6 +6,7 @@ import { canonicalDigest } from '../../../../server/github/identity/route-entry'
 import { Conversations } from '../../../../server/conversations/conversations';
 import { commandRoute } from '../../../../server/office/http/commands';
 import { historyInventory, retainedSources } from '../../../../server/operations/checkpoint-disposition/history-inventory';
+import { timingJournalMarker } from '../../../../server/operations/checkpoint-disposition/timing-continuity';
 import { checkpointActionId, checkpointDigest, dispositionAction } from '../../../../server/operations/checkpoint-disposition/receipt';
 import { officeCapacity } from '../../../../server/office/projects';
 import { Coordinator } from '../../../../server/scheduling/coordination';
@@ -69,11 +70,13 @@ export function dispositionFixture(id = 'fixture') {
     });
     const captured = historyInventory(store, episode.requestedAt, after.at);
     const marker = admissionJournalMarker(store.db)!;
+    const timings = timingJournalMarker(store)!;
     const coverage = Object.fromEntries(retainedSources.map(source => [source, archive(`${source}-witness`, {
         ...provenanceScope, ...boundaries, kind: 'checkpoint-source-export', source, origin: `archive-${source}`,
         openedAt: before.at, from: episode.requestedAt, through: after.at, rows: captured[source].rows,
         rowsSha256: captured[source].sha256, continuity: { kind: 'native' },
         ...(source === 'admissions' && { admissionsJournal: { generation: marker.generation, throughSequence: marker.sequence } }),
+        ...(source === 'timings' && { timingJournal: { generation: timings.generation, throughRows: timings.appendCount } }),
     })]));
     const evidence = { ...binding, ...provenanceScope, ...boundaries, provenance, coverage };
     const authorize = () => store.db.prepare('INSERT OR REPLACE INTO checkpoint_disposition_cases VALUES(?,?,?,?)')

@@ -8,14 +8,17 @@ import { checkpointAlertRefreshEvidence, dispositionAction, savedCheckpointAlert
 export function refreshStoredOutbox(store: Store) {
     const committed = new Set<string>();
     const retainedAlerts = new Map<string, HumanAction>();
+    const latchedAlerts = new Set<string>();
     for (const checkpoint of store.state.coordination?.checkpoints ?? []) {
         if (!checkpoint.disposition) continue;
         const evidence = checkpointAlertRefreshEvidence(store.state, checkpoint);
         if (!evidence) continue;
         committed.add(evidence.requestId);
         if (evidence.matches) continue;
-        if (evidence.request) evidence.request.checkpointDispositionAlertMismatch = true;
-        else if (evidence.alert) retainedAlerts.set(evidence.alert.id, evidence.alert);
+        if (evidence.request) {
+            evidence.request.checkpointDispositionAlertMismatch = true;
+            if (evidence.alert?.checkpointDispositionUnboundAlertSha256) latchedAlerts.add(evidence.alert.id);
+        } else if (evidence.alert) retainedAlerts.set(evidence.alert.id, evidence.alert);
     }
     const next = currentOutbox(store);
     for (const request of store.state.coordination?.requests ?? []) {
@@ -27,5 +30,14 @@ export function refreshStoredOutbox(store: Store) {
         if (!saved || !projected || [saved, projected].some(row => canonicalDigest(row) !== binding.alertSha256))
             request.checkpointDispositionRefusal = 'The original saved checkpoint alert changed before disposition';
     }
-    store.state.outbox = retainedAlerts.size ? next.map(action => retainedAlerts.get(action.id) ?? action) : next;
+    store.state.outbox = retainedAlerts.size || latchedAlerts.size ? next.map(action => {
+        const saved = retainedAlerts.get(action.id);
+        if (saved) return saved.status === action.status ? saved : {
+            ...saved, status: action.status,
+            checkpointDispositionUnboundAlertSha256: saved.checkpointDispositionUnboundAlertSha256 ?? canonicalDigest(saved),
+        };
+        if (!latchedAlerts.has(action.id)) return action;
+        const { checkpointDispositionUnboundAlertSha256: _latched, ...projected } = action;
+        return projected;
+    }) : next;
 }

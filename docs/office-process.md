@@ -3850,7 +3850,11 @@ refuses ordinary admissions and accepts only exact rows restored from the
 saved handoff. An import receipt names those two
 generations, the preserved interval sequence, and the handoff sequence and
 canonical digest. The restored journal must match the entire saved handoff
-before any later admissions can be assessed. The record
+before any later admissions can be assessed. The timing export binds its
+journal generation and the row count at the interval boundary. The Store
+tracks timing appends separately and retains evidence of timing changes,
+deletes or table replacement. A timing journal without continuous retained
+evidence keeps the case held. The record
 shapes are defined in
 `server/operations/checkpoint-disposition/authority.ts` and
 `server/operations/checkpoint-disposition/history-evidence.ts`.
@@ -3870,7 +3874,8 @@ repository restores the receipt’s resolution timestamp if that alert still
 matches. Before replacing a saved alert, a guarded refresh records any
 mismatch on the bound request. A later projection that normalizes the alert
 does not restore receipt standing. If the request cannot be uniquely bound,
-refresh retains the mismatched saved alert until the request can be verified.
+refresh retains the mismatched alert fields with its ordinary projected
+status until the request can be verified.
 
 Morgan retains the historical UI Design Brain checkpoint and its PM alert. The
 release and queue owners verify the original after a separately authorized

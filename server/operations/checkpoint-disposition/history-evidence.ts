@@ -4,6 +4,7 @@ import { canonicalDigest } from '../../github/identity/route-entry';
 import { admissionJournalHandoff, admissionJournalMarker, admissionsSince } from '../../store/admission-journal';
 import type { Store } from '../../store/store';
 import { historyInventory, retainedSources } from './history-inventory';
+import { verifyTimingContinuity } from './timing-continuity';
 import { identity, instant, sha256 } from './receipt';
 
 const release = z.literal('4abdef268d0185bcfaa8774fc1e7c2a053730abc');
@@ -32,6 +33,7 @@ const sourceWitness = z.strictObject({
     origin: identity, openedAt: instant, from: instant, through: instant, before: anchor, after: anchor,
     rows: z.number().int().nonnegative(), rowsSha256: sha256,
     admissionsJournal: journalBoundary.optional(),
+    timingJournal: z.strictObject({ generation: journalGeneration, throughRows: z.number().int().nonnegative() }).optional(),
     continuity: z.discriminatedUnion('kind', [
         z.strictObject({ kind: z.literal('native') }),
         z.strictObject({ kind: z.literal('import'), receipt: reference }),
@@ -87,6 +89,10 @@ export function verifyDispositionHistory(store: Store, evidence: z.infer<typeof 
             start.id !== before.id || end.id !== after.id || witness.rows !== inventory[source].rows ||
             witness.rowsSha256 !== inventory[source].sha256)
             throw Error(`Retained ${source} evidence does not cover the checkpoint episode`);
+        if (source === 'timings') {
+            if (witness.continuity.kind !== 'native') throw Error('No verified timing journal restoration is recorded');
+            verifyTimingContinuity(store, witness.timingJournal, after.at);
+        }
         const journal = witness.admissionsJournal;
         let generation = journal?.generation;
         if (witness.continuity.kind === 'import') {

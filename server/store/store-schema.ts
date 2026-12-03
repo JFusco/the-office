@@ -29,6 +29,28 @@ export function initializeStoreSchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS goal_application_history ON goal_review_applications(project_id,goal_id,at);
     CREATE TABLE IF NOT EXISTS queue_observations (work_key TEXT NOT NULL,stage TEXT NOT NULL,enqueued_at TEXT NOT NULL,ready_at TEXT NOT NULL,PRIMARY KEY(work_key,stage));
     CREATE TABLE IF NOT EXISTS queue_timings (claim_id TEXT PRIMARY KEY,work_key TEXT NOT NULL,body TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS queue_timing_journal_marker (
+        id INTEGER PRIMARY KEY CHECK(id=1), generation TEXT NOT NULL, append_count INTEGER NOT NULL,
+        discontinuous INTEGER NOT NULL CHECK(discontinuous IN (0,1))
+    );
+    UPDATE queue_timing_journal_marker SET discontinuous=1
+        WHERE (SELECT COUNT(*) FROM sqlite_schema WHERE type='trigger' AND tbl_name='queue_timings'
+            AND name IN ('mark_queue_timing_append','mark_queue_timing_delete','mark_queue_timing_update'))<>3;
+    CREATE TRIGGER IF NOT EXISTS mark_queue_timing_append AFTER INSERT ON queue_timings
+        BEGIN
+            UPDATE queue_timing_journal_marker SET append_count=append_count+1 WHERE id=1;
+        END;
+    CREATE TRIGGER IF NOT EXISTS mark_queue_timing_delete AFTER DELETE ON queue_timings
+        BEGIN
+            UPDATE queue_timing_journal_marker SET discontinuous=1 WHERE id=1;
+        END;
+    CREATE TRIGGER IF NOT EXISTS mark_queue_timing_update AFTER UPDATE ON queue_timings
+        BEGIN
+            UPDATE queue_timing_journal_marker SET discontinuous=1 WHERE id=1;
+        END;
+    INSERT INTO queue_timing_journal_marker(id,generation,append_count,discontinuous)
+        SELECT 1,lower(hex(randomblob(16))),(SELECT COUNT(*) FROM queue_timings),0
+        WHERE NOT EXISTS (SELECT 1 FROM queue_timing_journal_marker WHERE id=1);
     CREATE TABLE IF NOT EXISTS admissions (seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, ref TEXT NOT NULL, at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS admission_journal_marker (
         id INTEGER PRIMARY KEY CHECK(id=1), generation TEXT NOT NULL, last_seq INTEGER NOT NULL, discontinuous INTEGER NOT NULL CHECK(discontinuous IN (0,1))
