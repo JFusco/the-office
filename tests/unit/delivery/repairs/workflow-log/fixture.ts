@@ -23,7 +23,7 @@ export function logFixture() {
     const readOnly: (boolean | undefined)[] = [];
     const events = {
         beforeLaunch: (_cmd: string, _env: NodeJS.ProcessEnv) => {},
-        beforeCompare: (_path: string) => {},
+        beforeCompare: (_path: string, _fd: number) => {},
         afterGet: (): void | Promise<void> => {},
         afterVersion: () => {},
         inventory: (_n: number) => {},
@@ -61,7 +61,7 @@ export function logFixture() {
         try {
             observer = observeBinaryWrite(fd,opts.stdoutPath,opts.stdoutLimit,opts.observeBinaryWrite);
             gets.push(args[5]);
-            writeSync(fd,archive); observer.wrote(archive); events.beforeCompare(opts.stdoutPath); observer.compare();
+            writeSync(fd,archive); observer.wrote(archive); events.beforeCompare(opts.stdoutPath,fd); observer.compare();
         }
         finally { closeSync(fd); }
         observer.finish(1234,true,!events.getFailed,false);

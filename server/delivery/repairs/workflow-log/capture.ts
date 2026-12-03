@@ -20,9 +20,18 @@ export async function captureWorkflowLog(delivery: GitHubDelivery, owner: Workfl
     }
     const receipt: LogReceipt = { version: 1, owner, destination: 'attempt-logs.zip', profile: 'github.com-raw-attempt-logs-v1',
         implicitGhCache: 'unobserved', soleWriter: 'undetermined', disposition: 'unknown', reason: 'observation-incomplete', before: 'unobserved' };
+    // Writer comparison can normalize a thrown hook to an incomplete byte observation. Keep the first
+    // privacy failure for the entire invocation, including after the runner closes its descriptor.
+    let privacyFailure: { error: unknown } | undefined;
+    function verifyPrivacy<T>(check: () => T): T {
+        if (privacyFailure) throw privacyFailure.error;
+        try { return check(); }
+        catch (error) { privacyFailure = { error }; throw error; }
+    }
+    const checkDestination = () => verifyPrivacy(paths.check);
     let refused = false;
     try {
-        if (lstatSync(paths.archive, { throwIfNoEntry: false })) { receipt.before = 'present'; throw new ProfileGap('destination-pre-existed'); }
+        if (verifyPrivacy(() => lstatSync(paths.archive, { throwIfNoEntry: false }))) { receipt.before = 'present'; throw new ProfileGap('destination-pre-existed'); }
         receipt.before = 'absent';
         const profile = ghLaunchProfile(cwd, candidate);
         receipt.executable = { name: 'gh', sha256: profile.sha256 };
@@ -37,14 +46,14 @@ export async function captureWorkflowLog(delivery: GitHubDelivery, owner: Workfl
         const args = ['api', '--hostname', 'github.com', '--method', 'GET',
             `repos/${owner.repository}/actions/runs/${owner.run}/attempts/${owner.attempt}/logs`, '--allow-escape-sequences'];
         const get = profile.launch([...args], paths.archive, logArchiveLimit);
-        paths.check();
+        checkDestination();
         await delivery.execute(profile.binary, args, { ...opts, stdoutLimit: logArchiveLimit, stdoutPath: paths.archive, checkLaunch: get.check,
-            observeBinaryWrite: { invocation: owner.invocation, checkDestination: paths.check,
-                checkArchive: expected => checkPrivateLogFile(paths.archive, expected), completed: w => { receipt.writer = w; } } });
-        get.finish(); paths.check();
+            observeBinaryWrite: { invocation: owner.invocation, checkDestination,
+                checkArchive: expected => checkPrivateLogFile(paths.archive, expected, verifyPrivacy), completed: w => { receipt.writer = w; } } });
+        get.finish(); checkDestination();
         if (refused) throw new ProfileGap('provider-refused');
         if (receipt.writer?.result === 'matched' && receipt.writer.childPid && receipt.writer.officePid === process.pid) {
-            checkPrivateLogFile(paths.archive, receipt.writer.final);
+            checkPrivateLogFile(paths.archive, receipt.writer.final, verifyPrivacy);
             receipt.reason = 'observed'; receipt.disposition = 'office-write';
         } else receipt.reason = writerGap(receipt.writer);
     } catch (e) {
@@ -53,7 +62,7 @@ export async function captureWorkflowLog(delivery: GitHubDelivery, owner: Workfl
             receipt.reason = 'destination-create-collision';
         else receipt.reason = refused ? 'provider-refused' : e instanceof ProfileGap ? e.reason : receipt.writer ? writerGap(receipt.writer) : 'command-failed';
     }
-    paths.check();
+    checkDestination();
     const text = JSON.stringify(receiptSchema.parse(receipt));
     const fd = openSync(paths.receipt, 'wx', 0o600);
     try {
@@ -61,7 +70,7 @@ export async function captureWorkflowLog(delivery: GitHubDelivery, owner: Workfl
         writeFileSync(fd, text);
         checkPrivateLogFile(paths.receipt, fstatSync(fd));
     } finally { closeSync(fd); }
-    paths.check();
+    checkDestination();
     return { version: 1, state: 'complete', owner, disposition: receipt.disposition, receiptSha256: createHash('sha256').update(text).digest('hex') };
 }
 function writerGap(writer: LogReceipt['writer']): ReceiptReason {

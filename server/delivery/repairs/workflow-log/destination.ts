@@ -1,7 +1,7 @@
 import { lstatSync, mkdirSync, realpathSync, type Stats } from 'node:fs';
 import { join } from 'node:path';
 import type { WorkflowLogOwner } from '../../../../src/contracts/workflow-log-input';
-import { executableAclsExcludeGrants, hasAclGrants } from './executable-acl';
+import { hasAclGrants } from './executable-acl';
 import { ownerSchema } from './receipt';
 
 export class UnsafeLogDirectory extends Error {}
@@ -13,12 +13,17 @@ function sameFile(stat: Stats, expected: FileIdentity) {
         (expected.ctimeMs === undefined || stat.ctimeMs === expected.ctimeMs);
 }
 
-export function checkPrivateLogFile(path: string, expected?: FileIdentity) {
-    const stat = lstatSync(path);
-    if (!stat.isFile() || stat.uid !== process.getuid!() || stat.nlink !== 1 || (stat.mode & 0o777) !== 0o600 ||
-        (expected && !sameFile(stat, expected)) ||
-        !executableAclsExcludeGrants([{ path, dev: stat.dev, ino: stat.ino }]) || !sameFile(lstatSync(path), stat))
+export function checkPrivateLogFile(path: string, expected?: FileIdentity, verifyPrivacy = <T>(check: () => T) => check()) {
+    const readStat = () => verifyPrivacy(() => lstatSync(path, { throwIfNoEntry: false }));
+    const stat = readStat();
+    if (!stat || (expected && !sameFile(stat, expected)))
         throw new Error('Unsafe workflow-log file');
+    verifyPrivacy(() => {
+        if (!stat.isFile() || stat.nlink !== 1 || stat.uid !== process.getuid!() || (stat.mode & 0o777) !== 0o600 ||
+            hasAclGrants([{ path, dev: stat.dev, ino: stat.ino }])) throw new Error('Unsafe workflow-log file');
+    });
+    const after = readStat();
+    if (!after || !sameFile(after, stat)) throw new Error('Unsafe workflow-log file');
     return stat;
 }
 
