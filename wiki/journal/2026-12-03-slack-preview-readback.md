@@ -1,5 +1,7 @@
 ---
 topics: [delivery-and-recovery]
+issue: 'https://github.com/jfusco/the-office/issues/1015'
+issues: ['https://github.com/jfusco/the-office/issues/1015']
 ---
 
 # Verify the Slack message separately from its link preview
