@@ -8,6 +8,7 @@ import { observeAssessmentAssignments } from '../features/handoff/observe-assign
 import { holdAssessmentIntake } from '../features/handoff/intake-routing';
 import { handsOff } from '../delivery/harness/scope';
 import { reconcileMailbox } from '../cec/reconcile-mailbox';
+import { pendingTrackerLink } from '../delivery/intake/dependency-bots/pending-tracker-link';
 import { admitVerifiedCards } from '../delivery/intake/verified-pickup';
 import { linkedPickup } from '../delivery/intake/linked-pickup';
 import { admittedOwners, matchingOwner } from '../delivery/intake/admitted-assignees';
@@ -241,7 +242,8 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
             // Adoption creates the tracking issue; discovery routes the linked PR once the issue is assigned.
             await withGitHubSource('bot-adoption', async () => {
                 await adoptDependabot(this.store, this.execute, this.state.jobs ??= [], this.pickup, inventory);
-                await adoptDependencyBot(this.store, this.execute, this.state.jobs!, this.pickup, pinCourier, inventory);
+                await adoptDependencyBot(this.store, this.execute, this.state.jobs!, this.pickup, pinCourier, inventory, undefined,
+                    record => pendingTrackerLink(this, delivery, assigned, record));
                 await adoptDependencyBot(this.store, this.execute, this.state.jobs!, this.pickup, wikiSync, inventory);
             });
             // An alert Dependabot left without a pull request becomes an issue; admission below picks it up like any other.

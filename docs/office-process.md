@@ -160,6 +160,13 @@ the PR with `Closes #<issue>`. It puts the issue card In review, adding it when
 missing, and moves the PR's card only when there is one. A closed tracking issue
 blocks adoption until it is reopened.
 
+If Pin Courier rewrites the description before the first delivery starts, the
+ordinary assignment poll can restore the verified closing link for its original
+assigned tracker. It checks pickup eligibility and the current In review card,
+the bot editor, the current head and the original link receipts. PR discovery
+then admits the linked job through its normal route. Any previous issue or PR
+delivery excludes this pre-admission repair.
+
 Dependabot qualifies at intake, while its delivery is live and on the guarded
 merge path; its adoption writes check only pause and drain. Pin-courier and
 wiki-sync reread the PR head and requalify before each adoption write. From
