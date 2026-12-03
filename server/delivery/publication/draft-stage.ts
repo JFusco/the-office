@@ -42,6 +42,8 @@ export async function reconcileFreshReviewMove(delivery: GitHubDelivery, job: Ti
         route.item !== job.stoppedCard?.route?.item || typeof option !== 'string' || !option || episode.returned !==
         'harness:' + job.id + ':stopped-card:' + episode.card.id + ':return')
         throw new Error('The registered final review move changed identity');
+    if (effect.firstVerification === 'returned-false')
+        throw new EffectUncertainError(id, 'The first independent Status read conflicted with the original final move', true);
     const read: typeof execute = async (...args) => {
         assertFreshReviewReadAllowed(store, job, id);
         try { return await execute(...args); }

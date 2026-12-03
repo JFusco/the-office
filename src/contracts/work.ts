@@ -139,6 +139,8 @@ export interface EffectIntent<T = unknown> {
     receipt: unknown;
     error: string;
     elapsedMs: number | null;
+    /** The original verifier explicitly returned false. Older rows and unavailable reads omit this observation. */
+    firstVerification?: 'returned-false';
     /** Set when an attempted write was read back as never having landed (`Effects.notLanded`); the intent is then `rejected`. */
     notLandedAt?: string;
     /** The GitHub writer pinned before the intent was created; absent on historical and non-GitHub intents. */

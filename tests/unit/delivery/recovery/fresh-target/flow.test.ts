@@ -552,14 +552,15 @@ describe.each(['issue', 'PR'] as const)('explicit %s hold on the final card move
     });
 });
 
-test.each(['changed', 'matching'] as const)(
-    'handles a %s Status revision with a null sibling on the first final verification', async revision => {
+test.each(['changed', 'matching', 'legacy unmarked conflict'] as const)(
+    'handles a %s Status revision with a null sibling on the first final verification across a crash', async revision => {
         const f = await freshFixture();
         await reviewed(f);
         await f.run();
         await cardRequest(f);
         const id = freshReviewMoveId(f.job), originalSteps = structuredClone(f.job.steps);
-        const changed = revision === 'changed';
+        const changed = revision !== 'matching';
+        const checkpoint = resolve(f.f.root, 'first-verification-committed.sqlite');
         let firstRead: ReturnType<typeof f.store.getEffect>;
         f.live.before = (program, args, options) => {
             if (firstRead || f.live.moves !== 2 || !isStatusRevisionRead(program, args, options)) return;
@@ -567,29 +568,59 @@ test.each(['changed', 'matching'] as const)(
             f.live.statusValueNodes = [null, { field: { id: 'status' }, id: 'field-value', optionId: 'review',
                 updatedAt: changed ? '2099-01-01T00:00:00Z' : f.live.revision }];
         };
-        await deliveryPoll(f);
+        let interruptedClaim: string | undefined;
+        const capture = (event: { kind: string }) => {
+            if (event.kind !== 'effect-uncertain' || f.store.getEffect(id)?.status !== 'uncertain') return;
+            // Store listeners run after COMMIT, before Effects.execute returns control to the draft stage.
+            f.store.db.prepare('VACUUM INTO ?').run(checkpoint);
+            interruptedClaim = f.job.freshTarget?.currentClaim;
+        };
+        f.store.listeners.add(capture);
+        try { await deliveryPoll(f); }
+        finally { f.store.listeners.delete(capture); }
+        expect(interruptedClaim).toBeTruthy();
         expect(firstRead).toMatchObject({ id, status: 'dispatching', receipt: { mutation: id, item: 'card', field: 'status',
             option: 'review', revision: JSON.stringify(['field-value', f.live.revision]) } });
         expect(firstRead?.dispatchedAt).toBeTruthy();
-        const pending = f.store.getEffect(id);
-        expect(pending).toMatchObject({ id, status: 'uncertain', receipt: firstRead!.receipt, dispatchedAt: firstRead!.dispatchedAt });
         expect(f.job.freshTarget?.phase, f.job.freshTarget?.failure?.reason).toBe(changed ? 'held' : 'finish-draft');
-        expect(f.job.steps).toEqual(originalSteps);
 
-        f.reopen();
-        expect(f.store.getEffect(id)).toEqual(pending);
-        f.live.statusValueNodes = undefined;
-        await deliveryPoll(f);
-        expect(f.job.freshTarget?.phase, f.job.freshTarget?.failure?.reason).toBe(changed ? 'held' : 'complete');
-        if (changed) {
+        f.reopen(checkpoint);
+        const pending = f.store.getEffect(id)!;
+        expect(pending).toMatchObject({ id, status: 'uncertain', receipt: firstRead!.receipt, dispatchedAt: firstRead!.dispatchedAt });
+        expect(pending.firstVerification).toBe(changed ? 'returned-false' : undefined);
+        expect(f.job.freshTarget).toMatchObject({ phase: 'finish-draft', currentClaim: interruptedClaim });
+        expect(f.store.db.prepare('SELECT status FROM work_claims WHERE id=?').get(interruptedClaim!)).toEqual({ status: 'interrupted' });
+        expect(f.job.steps).toEqual(originalSteps);
+        if (revision === 'legacy unmarked conflict') {
+            // Prior versions persisted the same native error text without an explicit verifier outcome.
+            const legacy = { ...pending };
+            delete legacy.firstVerification;
+            f.store.putEffect(legacy);
+            const oldStore = resolve(f.f.root, 'old-final-verification.sqlite');
+            f.store.db.prepare('VACUUM INTO ?').run(oldStore);
+            f.reopen(oldStore);
+            expect(f.store.getEffect(id)).toEqual(legacy);
+        }
+        f.live.statusValueNodes = undefined; // The provider now reports the complete, matching original revision.
+        let statusReads = 0, scheduled = false;
+        f.live.before = (program, args, options) => {
+            if (f.store.getEffect(id)?.status === 'uncertain' && isStatusRevisionRead(program, args, options)) statusReads++;
+        };
+        await deliveryPoll(f, () => { scheduled = true; });
+        expect(scheduled).toBe(true);
+        const held = revision === 'changed';
+        expect(statusReads).toBe(held ? 0 : 1);
+        expect(f.job.freshTarget?.phase, f.job.freshTarget?.failure?.reason).toBe(held ? 'held' : 'complete');
+        if (held) {
             expect(f.store.getEffect(id)).toEqual(pending);
             expect(f.job.steps).toEqual(originalSteps);
         } else {
-            expect(f.store.getEffect(id)).toMatchObject({ id, status: 'verified', receipt: pending!.receipt, dispatchedAt: pending!.dispatchedAt });
+            expect(f.store.getEffect(id)).toMatchObject({ id, status: 'verified', receipt: pending.receipt, dispatchedAt: pending.dispatchedAt });
             expect(f.job.steps.slice(originalSteps.length).map(step => step.stage)).toEqual(['draft']);
         }
         expect(finalIntents(f, id)).toEqual([{ id }]);
-        expect(f.live.moves).toBe(2);
+        expect(f.live).toMatchObject({ moves: 2, push: 1, model: 2 });
+        expect(conflictRefreshesUsed(f.job)).toBe(1);
     },
 );
 

@@ -149,6 +149,7 @@ export class Effects {
             const failed = this.store.transaction(() => {
                 const applied = this.store.updateEffect(id, 'dispatching', current => {
                     current.status = 'uncertain';
+                    if (verificationReturnedFalse) current.firstVerification = 'returned-false';
                     current.error = detail;
                     current.elapsedMs = elapsedMs;
                 });
