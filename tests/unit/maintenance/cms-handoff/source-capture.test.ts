@@ -56,11 +56,14 @@ test('rejects invalid selectors before making a provider call', async () => {
     expect(f.calls).toEqual([]);
 });
 
-test('bounds advertised and downloaded artifact sizes independently before verifying the ZIP digest', async () => {
+test('refuses a ZIP whose digest matches but whose advertised size differs, before extraction', async () => {
     const f = setup();
-    Object.assign(f.responses.get(f.recordPath) as object, {size_in_bytes: 1});
-    (f.responses.get(f.listPath) as {artifacts: {size_in_bytes: number}[]}).artifacts[0].size_in_bytes = 1;
-    await expect(f.read()).resolves.toMatchObject({artifactId: 444});
+    const record = f.responses.get(f.recordPath) as {size_in_bytes: number};
+    const listing = f.responses.get(f.listPath) as {artifacts: {size_in_bytes: number}[]};
+    listing.artifacts[0].size_in_bytes = ++record.size_in_bytes;
+    await expect(f.read()).rejects.toMatchObject({reason: 'artifact-unavailable'});
+    expect(f.calls.some(call => call.args.some(arg => arg.endsWith('/zip')))).toBe(true);
+    expect(f.calls.some(call => call.program === 'unzip')).toBe(false);
 });
 
 test.each([
@@ -139,6 +142,14 @@ test.each([
         value.registered.html = '<h1>Unavailable</h1>';
         value.registered.sha256 = createHash('sha256').update(value.registered.html).digest('hex');
     })],
+    ['escaped heading example without an H1', (f: Fixture) => changePayload(f, value => {
+        value.registered.html = '<pre>&lt;h1&gt;CMS version support policy&lt;/h1&gt;</pre>';
+        value.registered.sha256 = createHash('sha256').update(value.registered.html).digest('hex');
+    })],
+    ['multiple real H1 elements', (f: Fixture) => changePayload(f, value => {
+        value.registered.html += '<h1>Another document title</h1>';
+        value.registered.sha256 = createHash('sha256').update(value.registered.html).digest('hex');
+    })],
 ] as const)('refuses comparison evidence with %s', async (_label, mutate) => {
     const f = setup();
     mutate(f);
@@ -154,4 +165,13 @@ test('the replay distinguishes ignored markup, an actual registered identity, an
     expect(() => verifyCmsReplay(policyPage + '<h2 id="november-registered">', current, ['November-Known'])).toThrow();
     expect(() => verifyCmsReplay(policyPage, current, ['november-known'])).toThrow();
     expect(() => verifyCmsReplay(policyPage, current, ['November-Known', 'november-missing'])).toThrow();
+});
+
+test('the pinned scanner accepts 1,999 distinct identities and refuses the 2,000th', () => {
+    const policy = '<h1>CMS version support policy</h1>';
+    const heading = '<h1>2026 Optimizely CMS 12 release notes</h1>';
+    const accepted = Array.from({length: 1999}, (_, index) => `<h2 id="november-${index}">Release</h2>`).join('');
+    expect(() => verifyCmsReplay(policy, heading + accepted, ['november-1998'])).not.toThrow();
+    expect(() => verifyCmsReplay(policy, heading + accepted + '<h2 id="november-1999">Release</h2>', ['november-1998']))
+        .toThrow('CMS source has too many identities');
 });

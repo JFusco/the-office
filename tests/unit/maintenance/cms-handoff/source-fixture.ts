@@ -105,7 +105,8 @@ export function cmsCaptureFixture(
     const response = (url: string, html: string) => ({
         requestedUrl: url, effectiveUrl: url, status: 200, redirects: [] as string[], capturedAt: time(-40_000), sha256: digest(html), html,
     });
-    const registered = '<h1>CMS version support policy</h1><!-- <h3 id="november-fake"> --><script><h2 id="november-demo"></script><style><h3 id="november-style"></style>';
+    const registered = '<h1> CMS <span>version</span>\n support <strong>policy</strong> </h1>' +
+        '<!-- <h3 id="november-fake"> --><script><h2 id="november-demo"></script><style><h3 id="november-style"></style>';
     const comparison = '<h1>2026 Optimizely CMS 12 release notes</h1><h2 id="November-Known"><H3 ID="november-example"><h2 id="November-Known">';
     const payload = { origin, registered: response(CMS_COVERAGE_SOURCE.url, registered), comparison: response(cmsComparisonUrl, comparison) };
     const recipientPath = join(dataRoot, 'cms-source-evidence.pem');

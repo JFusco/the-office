@@ -40,7 +40,7 @@ export async function readCmsArchive(
         const zip = join(directory, 'capture.zip');
         await reader.download('actions/artifacts/' + record.id + '/zip', zip, zipLimit);
         const archive = readBoundedBytesNoFollowSync(zip, zipLimit, process.getuid?.());
-        if ('reason' in archive || 'sha256:' + archive.sha256 !== record.digest)
+        if ('reason' in archive || archive.bytes.length !== record.size_in_bytes || 'sha256:' + archive.sha256 !== record.digest)
             throw new Error('Unverified CMS capture archive');
 
         // Extract only the fixed member to stdout, never paths named by the archive.

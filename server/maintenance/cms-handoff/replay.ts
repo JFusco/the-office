@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { html as htmlSyntax, parse, type DefaultTreeAdapterTypes } from 'parse5';
 import { z } from 'zod';
 import { CMS_COVERAGE_SOURCE } from '../../../src/contracts/cms-source-coverage';
 import { releaseIdentityPattern } from '../cms-source-coverage-instructions';
@@ -13,6 +14,7 @@ const versionShape = z.object({ mode: z.literal('release-index') }).strict();
 const cmsId = CMS_COVERAGE_SOURCE.id;
 const host = 'docs.optimizely.com';
 const maximumTextBlobBytes = 1024 * 1024;
+const maximumDocumentBytes = 2 * 1024 * 1024;
 const maximumIdentities = 2000;
 const releaseId = /^(?:january|february|march|april|may|june|july|august|september|october|november|december)-[a-z0-9-]+(?![\s\S])/i;
 const registryShape = z.object({
@@ -104,10 +106,38 @@ function normalizeDocument(value: string) {
         .trim();
 }
 
+function* documentNodes(root: DefaultTreeAdapterTypes.Node) {
+    const pending = [root];
+    while (pending.length) {
+        const node = pending.pop()!;
+        yield node;
+        if ('tagName' in node && (node.tagName === 'script' || node.tagName === 'style')) continue;
+        if ('childNodes' in node) {
+            for (let index = node.childNodes.length - 1; index >= 0; index--) pending.push(node.childNodes[index]);
+        }
+    }
+}
+
+function hasExpectedHeading(document: string, heading: string): boolean {
+    if (Buffer.byteLength(document) > maximumDocumentBytes) return false;
+    let match: DefaultTreeAdapterTypes.Element | undefined;
+    for (const node of documentNodes(parse(document))) {
+        if (!('tagName' in node) || node.namespaceURI !== htmlSyntax.NS.HTML || node.tagName !== 'h1') continue;
+        if (match) return false;
+        match = node;
+    }
+    if (!match) return false;
+
+    const text: string[] = [];
+    for (const node of documentNodes(match)) {
+        if ('value' in node) text.push(node.value);
+    }
+    return text.join('').replace(/\s+/g, ' ').trim() === heading;
+}
+
 function replay(html: string, heading: string) {
+    if (!hasExpectedHeading(html, heading)) throw new Error('Unrecognized CMS source document');
     const normalized = normalizeDocument(html);
-    const headings = [...normalized.matchAll(/<h1\b[^>]*>([^<]*)<\/h1>/gi)];
-    if (headings.length !== 1 || headings[0][1].trim() !== heading) throw new Error('Unrecognized CMS source document');
     const identities = new Set<string>();
     for (const match of normalized.matchAll(new RegExp(releaseIdentityPattern, 'gi'))) {
         identities.add(match[1].trim());

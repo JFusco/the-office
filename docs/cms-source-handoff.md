@@ -16,6 +16,8 @@ The proposed producer is a dedicated job named `CMS source capture` in `.github/
 
 The producer must verify its actual scanner checkout and obtain its repository, workflow, attempt and check-run identities from the GitHub Actions execution context. It must retain the two approved exact HTTPS responses with their original bytes, request and effective URLs, status, redirect chain, capture time, and SHA-256. The supported pair is the registered Optimizely CMS 12 release-notes index and its 2026 dated release-notes page. The proof requires direct HTTP 200 at both exact URLs with an empty redirect chain and timing within the capture step.
 
+Only the vetted capture job creates and uploads the archive, using the responses from its own approved bounded requests in that attempt. It refuses caller-supplied response bodies and reused archives. The job reports success only after both captures and their attribution to the verified execution complete and the job uploads the resulting archive.
+
 The entry is JSON with `version: 1`, the recipient's SHA-256 fingerprint of its DER SPKI public key, and base64 `key`, `nonce`, `tag` and `ciphertext` fields. The key is RSA-OAEP SHA-256 encrypted to the CMS recipient. AES-256-GCM protects the gzipped UTF-8 payload `{origin, registered, comparison}`. The AAD is the JSON array with these values in order:
 
 ```text
