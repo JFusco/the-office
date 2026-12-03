@@ -18,8 +18,15 @@ test('time report task options include issue titles (UI fixture)',async({page,re
  await page.getByRole('button',{name:/^Time/}).click();const select=page.getByRole('combobox',{name:'Time report task'});await expect(select.locator('option[value="GH-254"]')).toHaveText('GH-254 · Refresh official reference catalogs');await select.selectOption('GH-254');await expect(select).toHaveValue('GH-254');await page.screenshot({path:evidence('office-time-task-titles.png')});
 });
 test('blocked ticket outcome remains visible while Morgan starts the next investigation (UI fixture)',async({page,request})=>{
- const state=await(await request.get('/api/office?project=brain')).json();state.coordination.jobs=[];state.coordination.listener.reviews=[{id:'old',key:'GH-255',summary:'Fix sitemap language paths',status:'blocked',detail:'Ownership visibility is unavailable. No source work started.',endedAt:'2026-10-28T15:49:00Z',startedAt:'2026-10-28T15:45:00Z',queuedAt:'2026-10-28T15:44:00Z'},{id:'new',key:'GH-254',summary:'Refresh official references',status:'working',detail:'Waiting for prerequisite GH-255.',endedAt:'',startedAt:'2026-10-28T15:50:00Z',queuedAt:'2026-10-28T15:40:00Z'}];
- state.agents=state.agents.map((a:any)=>({...a,activity:'idle'}));await page.route('**/api/office*',r=>r.fulfill({json:state}));await page.route('**/api/events*',r=>r.fulfill({contentType:'text/event-stream',body:`event: snapshot\ndata: ${JSON.stringify(state)}\n\n`}));await page.goto('/');await page.getByLabel('Office project').selectOption('brain');const updates=page.getByRole('region',{name:'Team updates Current work and the next step'});await expect(updates).toContainText('GH-255 · Fix sitemap language paths');await expect(updates).toContainText('Stopped; read back the original session before continuing.');await expect(updates).toContainText('Morgan is checking ownership and the next delivery step.');await page.screenshot({path:evidence('office-ticket-outcomes.png')});
+ const state=await(await request.get('/api/office?project=brain')).json();state.coordination.jobs=[];state.coordination.listener.reviews=[{id:'old',key:'GH-255',summary:'Fix sitemap language paths · https://html.spec.whatwg.org/multipage/'+'a'.repeat(120),status:'blocked',detail:'Ownership visibility is unavailable. No source work started.',endedAt:'2026-10-28T15:49:00Z',startedAt:'2026-10-28T15:45:00Z',queuedAt:'2026-10-28T15:44:00Z'},{id:'new',key:'GH-254',summary:'Refresh official references',status:'working',detail:'Waiting for prerequisite GH-255.',endedAt:'',startedAt:'2026-10-28T15:50:00Z',queuedAt:'2026-10-28T15:40:00Z'}];
+ state.agents=state.agents.map((a:any)=>({...a,activity:'idle'}));await page.route('**/api/office*',r=>r.fulfill({json:state}));await page.route('**/api/events*',r=>r.fulfill({contentType:'text/event-stream',body:`event: snapshot\ndata: ${JSON.stringify(state)}\n\n`}));await page.goto('/');await page.getByLabel('Office project').selectOption('brain');const updates=page.getByRole('region',{name:'Team updates Current work and the next step'});await expect(updates).toContainText('GH-255 · Fix sitemap language paths');await expect(updates).toContainText('Stopped; read back the original session before continuing.');await expect(updates).toContainText('Morgan is checking ownership and the next delivery step.');const title=updates.getByText(/GH-255 · Fix sitemap language paths/);
+ for (const width of [1440, 390]) {
+   await page.setViewportSize({width,height:844});
+   await expect(title).toBeVisible();
+   expect(await updates.evaluate(el=>el.scrollWidth <= el.clientWidth)).toBe(true);
+   expect(await title.evaluate(el=>el.scrollWidth <= el.clientWidth)).toBe(true);
+ }
+ await page.screenshot({path:evidence('office-ticket-outcomes.png')});
 });
 test('mailbox shows GitHub lane, linked PR and Office work separately (UI fixture)',async({page,request})=>{
  const state=await(await request.get('/api/office?project=brain')).json();state.github.board={...state.github.board,lanes:['Ready'],items:[{repository:'JFusco/brain',number:260,title:'PostgreSQL references',status:'Ready',state:'OPEN'}]};state.github.prs=[{number:266,state:'open',linkedIssues:[260]}];state.coordination.jobs=[{id:'fixture-job',key:'GH-260',pr:266,prUrl:'https://github.com/JFusco/brain/pull/266',stage:'lead-pr',status:'working',detail:'Sam is reviewing the current PR.',requestedAt:new Date().toISOString(),steps:[]}];
@@ -85,7 +92,7 @@ test('outbox detail separates its status, title, action and summary (UI fixture)
 test('shared PM queue cards separate ticket labels, pills and actions (UI fixture)',async({page,request})=>{
  const state=await(await request.get('/api/office?project=brain')).json();state.teamQueue=[{project:'brain',projectName:'Brain',job:{id:'layout',key:'GH-264',stage:'lead-pr',status:'queued',detail:'Independent current-head review queued.',pr:270,prUrl:'https://github.com/JFusco/brain/pull/270'}}];state.pmQueue=[];
  await page.route('**/api/office*',r=>r.fulfill({json:state}));await page.route('**/api/events*',r=>r.fulfill({contentType:'text/event-stream',body:`event: snapshot\ndata: ${JSON.stringify(state)}\n\n`}));await page.goto('/');await page.getByLabel('Office project').selectOption('brain');await page.getByRole('button',{name:/^PM queue \d+:/}).click();
- await page.getByRole('button',{name:/^Queued next/}).click();const card=page.locator('[data-card]').first();const label=await card.locator('strong').boundingBox(),tag=await card.locator(':scope > span').first().boundingBox(),link=await card.getByRole('link').boundingBox(),button=await card.getByRole('button').boundingBox();expect(tag!.y-label!.y-label!.height).toBeGreaterThanOrEqual(11);expect(button!.y-link!.y-link!.height).toBeGreaterThanOrEqual(11);expect(await page.locator('[data-inspector-scroll]').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);await page.screenshot({path:evidence('office-pm-queue-spacing.png')});
+ await page.getByRole('button',{name:'Brain 1',exact:true}).click();await page.getByRole('button',{name:/^Queued next/}).click();const card=page.locator('[data-card]').first();const label=await card.locator('strong').boundingBox(),tag=await card.locator(':scope > span').first().boundingBox(),link=await card.getByRole('link').boundingBox(),button=await card.getByRole('button').boundingBox();expect(tag!.y-label!.y-label!.height).toBeGreaterThanOrEqual(11);expect(button!.y-link!.y-link!.height).toBeGreaterThanOrEqual(11);expect(await page.locator('[data-inspector-scroll]').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);await page.screenshot({path:evidence('office-pm-queue-spacing.png')});
 });
 
 test('PM queue and badge share current work and exclude old intake decisions (UI fixture)',async({page,request})=>{
@@ -96,10 +103,10 @@ test('PM queue and badge share current work and exclude old intake decisions (UI
  state.teamQueue=[job('GH-264','working',{pr:270,prUrl:'https://github.com/JFusco/brain/pull/270'}),job('GH-263','completed')];
  await page.route('**/api/office*',r=>r.fulfill({json:state}));await page.route('**/api/events*',r=>r.fulfill({contentType:'text/event-stream',body:`event: snapshot\ndata: ${JSON.stringify(state)}\n\n`}));await page.goto('/');await page.getByLabel('Office project').selectOption('brain');
  const button=page.getByRole('button',{name:/^PM queue \d+: 2 active or queued, 0 waiting on prerequisites, 1 stopped$/});await expect(button).toContainText('3');await button.click();
- const panel=page.getByRole('complementary',{name:'PM queue',exact:true});for (const [group, ticket] of [['With the team now','GH-264'],['Queued next','GH-255'],['Stopped · needs follow-up','GH-99']]) {
+ const panel=page.getByRole('complementary',{name:'PM queue',exact:true});await panel.getByRole('button',{name:'Brain 3',exact:true}).click();for (const [group, ticket] of [['With the team now','GH-264'],['Queued next','GH-255'],['Stopped · needs follow-up','GH-99']]) {
    await panel.getByRole('button',{name:new RegExp('^'+group)}).click();
    await expect(panel.getByRole('region',{name:group})).toContainText(ticket);
-   await panel.getByRole('button',{name:'Back to PM queue'}).click();
+   await panel.getByRole('button',{name:'Back to Brain'}).click();
  }
  for(const key of ['GH-70','GH-71','GH-10','GH-263'])await expect(panel).not.toContainText(key);
  await page.screenshot({path:evidence('office-pm-queue-current-only.png')});
@@ -110,5 +117,19 @@ test('Ready work held on a prerequisite appears in both Inbox and PM queue (UI f
  state.coordination.jobs=[];state.coordination.listener.reviews=[review];state.coordination.listener.assigned=[{key:'GH-254',summary:review.summary,pickupStatus:'Ready',status:'open'}];state.pmQueue=[{project:'brain',projectName:'Brain',review}];state.teamQueue=[];
  await page.route('**/api/office*',r=>r.fulfill({json:state}));await page.route('**/api/events*',r=>r.fulfill({contentType:'text/event-stream',body:`event: snapshot\ndata: ${JSON.stringify(state)}\n\n`}));await page.goto('/');await page.getByLabel('Office project').selectOption('brain');await page.getByRole('button',{name:/^Open PM mailbox,/}).click();
  await page.getByRole('button',{name:/^Ready for pickup/}).click();const ready=page.getByRole('region',{name:'Ready assignments waiting'});await expect(ready).toContainText('GH-254');await expect(ready).toContainText('Waiting for GH-255');
- await page.getByRole('button',{name:'Close details',exact:true}).click();await page.getByRole('button',{name:/^PM queue \d+: 0 active or queued, 1 waiting on prerequisites, 0 stopped$/}).click();await page.getByRole('button',{name:/^Waiting on prerequisites/}).click();const waiting=page.getByRole('region',{name:'Waiting on prerequisites'});await expect(waiting).toContainText('GH-254');await expect(waiting).toContainText('Blocked by GH-255');await page.screenshot({path:evidence('office-ready-prerequisite.png')});
+ await page.getByRole('button',{name:'Close details',exact:true}).click();await page.getByRole('button',{name:/^PM queue \d+: 0 active or queued, 1 waiting on prerequisites, 0 stopped$/}).click();await page.getByRole('button',{name:'Brain 1',exact:true}).click();await page.getByRole('button',{name:/^Waiting on prerequisites/}).click();const waiting=page.getByRole('region',{name:'Waiting on prerequisites'});await expect(waiting).toContainText('GH-254');await expect(waiting).toContainText('Blocked by GH-255');await page.screenshot({path:evidence('office-ready-prerequisite.png')});
+});
+
+test('empty Outbox separates the panel heading from its status', async ({page,request}) => {
+  expect((await request.post('/__fixture/snapshot',{data:{outbox:[],featureQuestions:[]}})).ok()).toBe(true);
+  await page.goto('/');
+  await expect(page.getByRole('button',{name:'Office settings'})).toBeEnabled();
+  await page.keyboard.press('o');
+  const panel=page.getByRole('complementary',{name:'Your outbox'});
+  const heading=panel.getByRole('heading',{name:'Your outbox',exact:true});
+  const empty=panel.getByText('Nothing needs you right now.',{exact:true}).locator('..');
+  await expect(empty).toBeVisible();
+  const title=await heading.boundingBox(), state=await empty.boundingBox();
+  expect(state!.y-title!.y-title!.height).toBeGreaterThanOrEqual(16);
+  await page.screenshot({path:evidence('office-outbox-empty-spacing.png')});
 });

@@ -33,9 +33,9 @@ export function DrawerHeading({ path, rootTitle, reduced, heading, close, onBack
               inert={!current}
               aria-hidden={!current}
               className={cx(
-                'absolute inset-0 grid items-center gap-control-gap px-(--drawer-heading-padding)',
+                'absolute inset-0 grid items-center ps-(--drawer-heading-padding) pe-[calc(var(--drawer-heading-padding)+var(--spacing-icon-control)+var(--spacing-control-gap))]',
                 previous && !reduced && 'bg-drawer',
-                parent ? 'grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1fr)]' : 'grid-cols-[minmax(0,1fr)_var(--spacing-icon-control)]',
+                parent ? 'grid-cols-[fit-content(45%)_minmax(0,1fr)] gap-control-inline' : 'grid-cols-1',
                 visible ? 'visible' : 'invisible',
                 foreground ? 'z-10' : 'z-0',
               )}
@@ -51,7 +51,7 @@ export function DrawerHeading({ path, rootTitle, reduced, heading, close, onBack
                   <span className="truncate">{parentTitle}</span>
                 </button>
               )}
-              <Heading ref={current ? heading : undefined} tabIndex={current ? -1 : undefined} className={cx('min-w-0 truncate text-13 font-semibold', parent && 'text-center')}>
+              <Heading ref={current ? heading : undefined} tabIndex={current ? -1 : undefined} className="min-w-0 truncate text-13 font-semibold">
                 {entry.id === 'root' ? rootTitle : entry.title}
               </Heading>
             </motion.div>

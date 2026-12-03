@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { officeUrl } from '../../shared';
-import { Button, fieldLabel, inputField } from '../../ui';
+import { Button, Select, fieldLabel, selectField } from '../../ui';
 import { SaveFeedback } from '../SaveFeedback';
 import { useProjectSetting, type ProjectFormProps } from './useProjectSetting';
 
@@ -19,17 +19,17 @@ export function HumanAssigneeForm({ snapshot, refresh }: ProjectFormProps) {
     void load().catch(e => { if (!controller.signal.aborted) setReadError(String(e)); });
     return () => controller.abort();
   }, [projectId]);
-  return <form className="grid gap-3" onSubmit={e => { e.preventDefault(); void save('configure-human-assignee', { assignee: value }, result => {
+  return <form className="grid gap-card-padding" onSubmit={e => { e.preventDefault(); void save('configure-human-assignee', { assignee: value }, result => {
       const selected = (result as { selected?: string } | null)?.selected;
       if (!selected || selected.toLowerCase() !== value.toLowerCase()) return false;
       setUsers(previous => previous.map(login => login.toLowerCase() === selected.toLowerCase() ? selected : login));
       setValue(selected);
       return true;
     }); }}>
-    <label className={fieldLabel}>Default human assignee<select className={inputField} value={value} onChange={e => setValue(e.target.value)} disabled={disabled || !users.length}>
+    <label className={fieldLabel}>Default human assignee<Select className={selectField} value={value} onChange={e => setValue(e.target.value)} disabled={disabled || !users.length}>
       {!users.includes(value) && <option value={value} disabled>{value ? value + ' (unavailable)' : 'Select a user'}</option>}
       {users.map(login => <option key={login} value={login}>{login}</option>)}
-    </select></label>
+    </Select></label>
     <Button type="submit" className="justify-self-start" disabled={disabled || !users.includes(value)}>Save assignee</Button>
     <SaveFeedback message={readError || message} pending={pending} error={!!readError || error} />
   </form>;

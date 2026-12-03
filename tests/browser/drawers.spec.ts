@@ -501,7 +501,10 @@ test('PM queue restores the button after activation without pointer focus', asyn
   await publish();
   await page.goto('/');
   await page.getByRole('button',{name:/^PM queue \d+:/}).click();
-  await page.getByRole('button',{name:/^Queued next/}).click();
+  await page.getByRole('button',{name:'CEC 1',exact:true}).click();
+  const projectPage = page.locator('[data-inspector-scroll]');
+  const projectPageId = await projectPage.getAttribute('data-drawer-page');
+  await projectPage.getByRole('button',{name:/^Queued next/}).click();
   const active = page.locator('[data-inspector-scroll]');
   const row = active.locator('[data-card]').filter({hasText:ticket.key}).getByRole('button',{name:'Open CEC ticket'});
   const close = page.getByRole('button',{name:'Close details'});
@@ -516,7 +519,7 @@ test('PM queue restores the button after activation without pointer focus', asyn
   ticket.stage = 'qa';
   ticket.activity = 'working';
   await publish();
-  await expect(page.locator('[data-drawer-page="root"] [data-drawer-row]').filter({hasText:'Queued next'})).toContainText('0');
+  await expect(page.locator('[data-drawer-page="' + projectPageId + '"] [data-drawer-row]').filter({hasText:'Queued next'})).toContainText('0');
   await page.getByRole('button',{name:'Back to Queued next'}).click();
   await expect(row).toBeFocused();
   expect(await original!.evaluate(el => el === document.activeElement)).toBe(true);

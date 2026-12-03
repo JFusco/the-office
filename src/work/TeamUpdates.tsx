@@ -54,5 +54,28 @@ export function TeamUpdates({snapshot,onOpen}:{snapshot:OfficeSnapshot;onOpen:(k
  const timed=useLiveTiming(snapshot);
  const all=ticketUpdates(timed),active=all.filter(r=>r.workerActive||['working','watching'].includes(r.status));
  const rows=[...active,...all.filter(r=>!active.includes(r)).slice(0,Math.max(0,2-active.length))];
- return rows.length?<section className="pointer-events-auto absolute bottom-6 left-9 z-7 max-h-updates-height w-updates overflow-auto rounded-10 border border-updates-line bg-updates p-4 max-dock:bottom-5 max-dock:left-4 max-dock:max-h-updates-height-compact max-dock:w-updates-compact" aria-labelledby="team-updates-title"><h2 id="team-updates-title" className="mb-2 text-13 font-heading">Team updates <small className="text-11 font-regular text-muted">Current work and the next step</small></h2><p className="mb-2 text-10 text-freshness">{observed?`Project progress checked ${new Date(observed).toLocaleTimeString()}`:'Project progress not yet verified'}{stale?' · Saved view; refresh needed':' · Current read-back'}</p>{rows.map(r=><button type="button" className={cx('-mx-2 block w-[calc(100%+16px)] rounded-5 border-t border-line px-2 py-2.5 text-left hover:bg-icon-hover',interactive)} key={`${r.key}:${r.phase}`} onClick={()=>onOpen(r.key)}><strong className="block text-12 leading-normal">{r.key} · {r.title}</strong><Tag tone={r.status} className="mt-1">{r.phase} · {r.status}</Tag><p className="my-1.5 text-11 leading-normal">{r.summary}</p><small className="text-11 leading-normal">{r.next}</small><small className="mt-2 block text-11 leading-normal text-muted">Last update {r.at?new Date(r.at).toLocaleTimeString(): 'unavailable'}</small></button>)}</section>:null;
+ if (!rows.length) return null;
+ return (
+  <section className="pointer-events-auto absolute bottom-6 left-9 z-7 max-h-updates-height w-updates overflow-y-auto rounded-10 border border-updates-line bg-updates p-control-gap max-dock:bottom-5 max-dock:left-4 max-dock:max-h-updates-height-compact max-dock:w-updates-compact" aria-labelledby="team-updates-title">
+   <header className="px-control-gap pt-control-gap pb-2">
+    <h2 id="team-updates-title" className="flex flex-wrap items-baseline gap-x-control-gap gap-y-1 text-13 font-heading">
+     <span>Team updates</span>
+     <small className="text-11 font-regular text-muted">Current work and the next step</small>
+    </h2>
+    <p className="mt-1 text-10 text-freshness">
+     {observed ? `Project progress checked ${new Date(observed).toLocaleTimeString()}` : 'Project progress not yet verified'}
+     {stale ? ' · Saved view; refresh needed' : ' · Current read-back'}
+    </p>
+   </header>
+   {rows.map(row => (
+    <button type="button" className={cx('block w-full rounded-5 border-t border-line px-control-gap py-control-block text-left wrap-anywhere hover:bg-icon-hover', interactive)} key={`${row.key}:${row.phase}`} onClick={() => onOpen(row.key)}>
+     <strong className="block text-12 leading-normal">{row.key} · {row.title}</strong>
+     <Tag tone={row.status} className="mt-1 max-w-full whitespace-normal!">{row.phase} · {row.status}</Tag>
+     <span className="my-1.5 block text-11 leading-normal">{row.summary}</span>
+     <span className="block text-11 leading-normal">{row.next}</span>
+     <small className="mt-control-gap block text-11 leading-normal text-muted">Last update {row.at ? new Date(row.at).toLocaleTimeString() : 'unavailable'}</small>
+    </button>
+   ))}
+  </section>
+ );
 }
