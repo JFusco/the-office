@@ -12,6 +12,8 @@ A CMS vendor-review schema rejection leaves the earlier follow-up's effects to b
 
 An answered Harper handoff can report terminal local reads while leaving the complete native record and effective read-only transport unproved. The CMS vendor read-back keeps the original failed receipts and shows the evidence gap on the held action. Morgan's current claim establishes authority over the local disposition. [Harper read-back evidence hold](../journal/2026-12-02-harper-readback-hold.md)
 
+CEC QA parses the bytes used to compute each artifact digest, then rechecks freshness before recording the decision. [CEC QA artifact reads](../journal/2026-12-03-cec-qa-artifact-reads.md)
+
 ## Evidence
 
 - [Session awareness](../../docs/session-awareness.md) and [worker lifecycle diagnostics](../../docs/worker-lifecycle-diagnostics.md)

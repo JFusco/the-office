@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type { EffectIntent } from '../../../src/shared';
 import type { Store } from '../../store/store';
-import { rootArtifact } from '../../store/readback-evidence';
+import { readArtifact, rootArtifact } from '../../store/readback-evidence';
 import { command, processGroupAlive } from '../../workers/process';
 import { SKILLS } from '../../office/config';
 import { holdReason } from '../../office/project-holds';
@@ -32,9 +32,9 @@ export async function inspectClosedQAPlan(store: Store, key: string, dataRoot: s
     if (result.qaRunDir !== fromRunDir || !existsSync(resolve(fromRunDir, 'plan.json'))) return fail();
     const artifacts: { path: string; sha256: string }[] = [];
     const read = (path: string) => {
-        const artifact = rootArtifact(dataRoot, path), bytes = readFileSync(path);
+        const { file, bytes } = readArtifact({ dataRoot }, path);
         if (bytes.length > 4 * 1024 * 1024) throw new Error('QA access-plan artifact exceeds the bounded inspection limit');
-        artifacts.push({ path, sha256: artifact.sha256 });
+        artifacts.push({ path, sha256: file.sha256 });
         return JSON.parse(bytes.toString('utf8'));
     };
     const plan = read(resolve(fromRunDir, 'plan.json'));

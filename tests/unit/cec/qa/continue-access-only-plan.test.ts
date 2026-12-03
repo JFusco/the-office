@@ -11,12 +11,26 @@ import type { command } from '../../../../server/workers/process';
 import { cecPrompt } from '../../../../server/cec/prompts/cec';
 import { qaEvidenceGap } from '../../../../server/cec/workflow';
 import { ticket, decision } from '../parking/fixtures';
-import { accessProbe } from './fixtures';
+import { accessProbe, expectedQAArtifacts } from './fixtures';
 
-function fixture() {
+const reads = vi.hoisted(() => ({ path: '', count: 0, atReducer: 0 }));
+vi.mock('node:fs', async original => {
+    const fs = await original<typeof import('node:fs')>();
+    return {
+        ...fs,
+        readFileSync(...args: Parameters<typeof fs.readFileSync>) {
+            if (args[0] === reads.path) reads.count++;
+            return fs.readFileSync(...args);
+        },
+    };
+});
+
+function fixture(separateStoreRoot = false) {
     let now = Date.parse('2026-11-14T11:59:00Z');
     const root = mkdtempSync(resolve(tmpdir(), 'qa-plan-')), clock = { now: () => new Date(now), monotonic: () => now };
-    const store = new Store(':memory:', projectById('cec'), root, clock), t = ticket();
+    const storeRoot = separateStoreRoot ? resolve(root, 'store') : root;
+    mkdirSync(storeRoot, { recursive: true });
+    const store = new Store(':memory:', projectById('cec'), storeRoot, clock), t = ticket();
     Object.assign(t, { stage: 'retest', activity: 'blocked', attempt: 4, worktree: '/synthetic/candidate', prId: 0, repairAttempts: { F1: 2 } });
     t.approach = { plan: 'reviewed', review: 'focused', validation: 'browser', reason: 'Actual feedback acceptance', checks: [] } as any;
     const run = resolve(root, 'runs', t.runId), qa = resolve(run, '.qa/runs/qa-retest-4'), dir = resolve(root, 'sessions/qa-worker');
@@ -48,15 +62,23 @@ function fixture() {
         authority_digests: [{ name: 'plan', path: resolve(qa, 'plan.json'), digest: planDigest },
             { name: 'intake', path: resolve(qa, 'intake.json'), digest: intake.content_digest },
             { name: 'orchestration-state', path: resolve(qa, 'orchestration/state.json'), digest: state.content_digest }] }] };
-    const execute = vi.fn(async (program: string, args: string[], _options?: Parameters<typeof command>[2]) =>
-        program === 'git' ? args[0] === 'rev-parse' ? t.commit : '' : JSON.stringify(batch));
+    const execute = vi.fn(async (program: string, args: string[], _options?: Parameters<typeof command>[2]) => {
+        if (program === 'python3') reads.atReducer = reads.count;
+        return program === 'git' ? args[0] === 'rev-parse' ? t.commit : '' : JSON.stringify(batch);
+    });
     return { root, store, t, result, run, qa, dir, work, request, plan, state, batch, write, execute,
         close() { store.close(); rmSync(root, { recursive: true, force: true }); } };
 }
 test('binds one acceptance plan to a later explicit resume while retaining old evidence and every counter', async () => {
-    const f = fixture(); try {
+    const f = fixture(true);
+    try {
+        const expected = expectedQAArtifacts(f.qa, f.dir);
+        Object.assign(reads, { path: resolve(f.qa, 'plan.json'), count: 0, atReducer: 0 });
         const result = structuredClone(f.result), repairs = structuredClone(f.t.repairAttempts), old = readFileSync(resolve(f.qa, 'orchestration/state.json'));
         expect(await continueAccessOnlyPlan(f.store, f.t, f.root, f.execute, () => false)).toBe(true);
+        expect(reads.atReducer).toBe(1);
+        expect(reads.count).toBe(2);
+        expect(f.t.qaPlanContinuations![0].artifacts).toEqual(expected);
         expect(f.t.results.retest).toEqual(result); expect(f.t.attempt).toBe(4); expect(f.t.repairAttempts).toEqual(repairs);
         expect(readFileSync(resolve(f.qa, 'orchestration/state.json'))).toEqual(old);
         expect(f.t.qaPlanContinuations).toHaveLength(1); expect(f.t.qaPlanContinuations![0].previousPaidRuns).toBe(0);
@@ -70,8 +92,24 @@ test('binds one acceptance plan to a later explicit resume while retaining old e
         expect(prompt).toContain('does not mark the earlier run successful or reset');
         expect(qaEvidenceGap(f.t, 'retest', { ...f.result, outcome: 'passed' }, f.run)).toContain('old access probe cannot pass');
         expect(qaEvidenceGap(f.t, 'retest', { ...f.result, outcome: 'passed', qaRunDir: `${f.qa}-acceptance` }, f.run)).toContain('browser evidence');
-    } finally { f.close(); }
+    } finally {
+        reads.path = '';
+        f.close();
+    }
 });
+test.each(['malformed', 'oversized'] as const)('rejects %s plan JSON before inspecting the reducer', async kind => {
+    const f = fixture();
+    try {
+        const input = kind === 'oversized' ? '{'.padEnd(4 * 1024 * 1024 + 1) : '{';
+        writeFileSync(resolve(f.qa, 'plan.json'), input);
+        const result = continueAccessOnlyPlan(f.store, f.t, f.root, f.execute, () => false);
+        await expect(result).rejects.toThrow(kind === 'oversized' ? 'QA access-plan artifact exceeds the bounded inspection limit' : SyntaxError);
+        expect(f.execute).not.toHaveBeenCalled();
+    } finally {
+        f.close();
+    }
+});
+
 test.each(['no-request', 'earlier-request', 'live-group', 'unknown-usage', 'spent-usage', 'uncertain-receipt', 'native-failure',
     'unsettled-call', 'changed-result', 'wrong-assignment', 'wrong-native-digest', 'race', 'existing-destination', 'dangling-destination', 'duplicate-request', 'changed-candidate', 'dirty-candidate', 'finalized-report', 'different-plan-head'])('blocks %s without modifying original QA or consuming another attempt', async reason => {
     const f = fixture(); try {
