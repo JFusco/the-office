@@ -13,7 +13,6 @@
   "88": "reader_init.py",
   "104": "backup-stores.ts",
   "105": "apk-package.ts",
-  "107": "reader-layout.ts",
   "113": "audit-plan-candidates.cjs",
   "116": "archive-plan.cjs",
   "119": "cost-ledger.ts",
