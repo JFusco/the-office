@@ -3,8 +3,12 @@ title: "Attribute stopped-writer GitHub inventory reads"
 date: 2026-12-03
 topics: [office-ui-and-telemetry]
 plans: [2026-12-03-1152-attribute-stopped-writer-recovery-inventory-reads-611684a0bc.md]
-issue: https://github.com/JFusco/the-office/issues/1152
-issues: [https://github.com/JFusco/the-office/issues/1152, https://github.com/JFusco/the-office/issues/656]
+issue: 'https://github.com/jfusco/the-office/issues/1152'
+issues:
+  [
+    'https://github.com/jfusco/the-office/issues/1152',
+    'https://github.com/jfusco/the-office/issues/656',
+  ]
 ---
 
 The retained UI Design Brain hour recorded 158 successful one-page invocations
