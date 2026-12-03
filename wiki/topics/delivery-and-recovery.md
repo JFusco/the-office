@@ -1,5 +1,7 @@
 # GitHub delivery and recovery
 
+An open checkpoint follow-up shows its saved stop and current maintenance linkage in the Outbox. Missing linkage leaves work history unverified, including after a Store restore. [Checkpoint work history](../journal/2026-12-03-checkpoint-work-history.md)
+
 The alert poll can prove a fix from an isolated Git repository when its project checkout lacks the current target. Queued owner discovery, landing attribution and retirement recheck the same target. [Covered-alert history](../journal/2026-12-02-covered-alert-history.md)
 
 A refused review downgrade on a blocked implementation keeps the writer’s blocker visible to Morgan. A validated prerequisite can park the issue on its retained candidate and hold pickup until the dependency is satisfied. [Blocked implementation results](../journal/2026-12-02-blocked-implementation-refusal.md)

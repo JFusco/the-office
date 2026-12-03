@@ -1,4 +1,5 @@
 import {isLessonDecision} from './lesson-digest';
+import {checkpointWorkHistory} from './checkpoint-work-history';
 import {deferredPickup} from '../work/pickup-state';
 import type {OfficeSnapshot,Role} from '../shared';
 /** The item's own blocker, as one quotable line: its first line, without a leading "Error:", cut at a word. */
@@ -17,7 +18,9 @@ export function recommendedReply(snapshot:OfficeSnapshot,ticket:string,actionId:
  if(actionId.startsWith('candidate-cleanup:'))return '';
  if(role==='knowledge')return `What has the team learned on ${snapshot.project?.name||'this project'} recently, and is anything still recurring?`;
  const name=ticket||snapshot.project?.name||'this project';
- const item=actionId?snapshot.outbox?.find(action=>action.id===actionId):undefined,why=blocker(item?.detail),said=why?` It says: “${why}”`:'';
+ const item=actionId?snapshot.outbox?.find(action=>action.id===actionId):undefined;
+ if(role==='pm'&&!ticket&&item&&checkpointWorkHistory(snapshot,item))return 'What work history can you verify for this checkpoint?';
+ const why=blocker(item?.detail),said=why?` It says: “${why}”`:'';
  // An item speaks for a job or a ticket only when it is that job's or ticket's own item.
  const own=/^(ticket-job:|ticket:)/.test(actionId)?why:'';
  if(role==='it')return why&&item!.role==='it'?`${item!.title}.${said} Check the connection or recovery this refers to and tell me what is verified, what recovers by itself, and the exact step and owner for anything still blocked.`:`Check ${ticket||snapshot.project?.name||'the Office'}’s current connections and recovery reports. Explain what is verified, what can recover automatically, and the exact next owner and steps for anything still blocked.`;
