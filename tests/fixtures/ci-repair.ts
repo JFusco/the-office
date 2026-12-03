@@ -13,9 +13,10 @@ import { descriptionNode, editDescription } from '../unit/delivery/support/fake-
 
 export const oldHead = 'a'.repeat(40), base = 'b'.repeat(40), newHead = 'c'.repeat(40);
 export const plan = (kind: CIRepairPlan['kind']): CIRepairPlan => ({ kind, summary: 'Correct the evidenced fixture defect', evidence: ['Exact job 10 failed in the fixture log'], messages: [], title: '', body: '', runId: 0 });
-export function ciFixture() {
+export function ciFixture(onDisk = false) {
     const root = mkdtempSync(resolve(tmpdir(), 'office-ci-test-'));
-    const store = new Store(':memory:', projectById('brain'), root);
+    const database = onDisk ? resolve(root, 'office.sqlite') : ':memory:';
+    let store = new Store(database, projectById('brain'), root);
     store.state.paused = false; store.state.coordination = coordination();
     const engine = new Engine(store), calls: { bin: string; args: string[]; options: any }[] = [];
     const pr = { number: 323, html_url: 'https://github.com/JFusco/brain/pull/323', state: 'open', merged_at: null, draft: false, mergeable: true,
@@ -77,6 +78,13 @@ export function ciFixture() {
     const artifactRoot = resolve(root, 'ticket-work', job.id); mkdirSync(artifactRoot, { recursive: true });
     vi.spyOn(ProjectProgress.prototype, 'reconcile').mockResolvedValue(undefined);
     onTestFinished(() => { vi.restoreAllMocks(); store.close(); rmSync(root, { recursive: true, force: true }); });
-    return { root, artifactRoot, store, engine, delivery, job, execute, calls, pr, check, native, run, issue, ownership,
+    const reopen = () => {
+        if (!onDisk) throw new Error('Only a file-backed CI fixture can reopen');
+        store.save(); store.close();
+        store = new Store(database, projectById('brain'), root);
+        const engine = new Engine(store), delivery = new GitHubDelivery(store, engine, execute);
+        return { store, delivery };
+    };
+    return { root, artifactRoot, reopen, store, engine, delivery, job, execute, calls, pr, check, native, run, issue, ownership,
         setGitHead: (head: string) => { gitHead = head; }, failWrites: (land = true) => { failWrite = true; writeLands = land; } };
 }
