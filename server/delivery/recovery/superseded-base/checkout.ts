@@ -73,5 +73,10 @@ export function checkoutReader(project: OfficeProject, job: TicketJob, execute: 
             rows.every(r => r === oid || r === branch || /^# branch\.(upstream|ab) /.test(r));
     }
 
-    return { identity, object, parents, clean };
+    async function assertAncestor(ancestor: string, head: string) {
+        if (!isSha(ancestor) || !isSha(head)) throw new Error('Ancestry requires two immutable commit IDs.');
+        await read(['merge-base', '--is-ancestor', ancestor, head]);
+    }
+
+    return { identity, object, parents, clean, assertAncestor };
 }

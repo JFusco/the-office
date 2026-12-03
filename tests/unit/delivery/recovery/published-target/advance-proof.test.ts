@@ -38,12 +38,27 @@ test('unchanged targets, stale PR snapshots, changed heads or assignments and in
     await held(/conflicting PR/);
 });
 
-test('the live field must retain its original revision across the ancestry read', async () => {
+test('published ancestry replays against the retained checkout when GIT_DIR points elsewhere', async () => {
+    vi.stubEnv('GIT_DIR', undefined);
+    const f = await advanceFixture();
+    const first = await f.call();
+    expect(first).toMatchObject({ observation: { input: f.input }, assessment: { evidence: 'verified' } });
+    const other = join(f.store.dataRoot, 'unrelated.git');
+    f.git(['init', '--bare', other]);
+    vi.stubEnv('GIT_DIR', other);
+    expect(await f.call()).toEqual(first);
+    expect(f.episode.observations).toEqual([first.observation]);
+});
+
+test('both live field reads use github.com and require the original revision across the ancestry read', async () => {
     const f = await advanceFixture(), revision = f.episode.input.revision;
+    vi.stubEnv('GH_HOST', 'elsewhere.example');
     f.controls.onCompare = () => { f.state.cards[0].editedAt = '2099-01-01T00:00:00.000Z'; };
     expect(await f.call()).toMatchObject({ observation: null, assessment: {allowance: {used: 4, remaining: 0},
         reasons: expect.arrayContaining([expect.stringMatching(/person changed.*card/)])} });
     expect(f.controls.boardReads).toBe(2);
+    const boardCalls = f.calls.filter(args => args.includes('graphql') && args.includes('--input'));
+    expect(boardCalls.map(args => args[args.indexOf('--hostname') + 1])).toEqual(['github.com', 'github.com']);
     expect(f.episode.input.revision).toBe(revision);
     expect(f.episode.observations).toBeUndefined();
 });

@@ -4,7 +4,7 @@ import { admittedIssueIdentity, publishedFingerprint } from './ownership';
 import { inspectionReads } from '../superseded-base/provider-transport';
 import { canonicalProvider } from '../superseded-base/provider-proof';
 import { assertDraftLane } from '../unsent-draft/facts';
-import { originalGit, type Execute } from '../../publication/original-git';
+import type { Execute } from '../../publication/original-git';
 import type { Store } from '../../../store/store';
 import type { TicketJob } from '../../../../src/shared';
 import type { PublishedTargetAdvance, PublishedTargetEpisode } from '../../../../src/contracts/published-target';
@@ -18,9 +18,9 @@ export async function advanceProof(store: Store, job: TicketJob, episode: Publis
     const merge = await checkout.parents(input.retained, episode.input.baseline);
     if (!merge || merge.target !== input.admittedTarget) throw new Error('The retained merge parents changed.');
     const parents = [merge.accepted, merge.target];
-    const git = originalGit(raw, job.worktree);
-    await git(['merge-base', '--is-ancestor', input.published, input.retained]);
+    await checkout.assertAncestor(input.published, identity.head);
     const read = await inspectionReads(raw, store.project.repo);
+    const readBoard: Execute = (program, args, options) => raw(program, [...args, '--hostname', 'github.com'], options);
     const repo = store.project.repository, issuePath = 'repos/' + repo + '/issues/' + job.key.slice(3), prPath = 'repos/' + repo + '/pulls/' + job.pr;
     async function pass() {
         // Capture precisely the same REST responses the canonical reader validates for this pass.
@@ -41,7 +41,7 @@ export async function advanceProof(store: Store, job: TicketJob, episode: Publis
         if (!pr?.sourceBound || !pr.targetBound || pr.state !== 'open' || pr.draft || remotePR?.snapshotConflict !== true ||
             source !== input.published || pr.head !== source || tip !== input.target || pr.base !== tip)
             throw new Error('The current conflicting PR, its head, or its target is changed or unavailable.');
-        await assertDraftLane(store, job, raw, true);
+        await assertDraftLane(store, job, readBoard, true);
         return { pr: { number: job.pr, head: pr.head, base: pr.base, conflicting: true as const }, refs: { candidate: source, target: tip } };
     }
     const first = await pass();

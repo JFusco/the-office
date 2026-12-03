@@ -1,4 +1,5 @@
 import { assessDeliveryEligibility } from '../../harness/delivery-authority';
+import { harnessMayMerge, HUMAN_MERGE } from '../../readiness/merge-ceiling';
 import { conflictRefreshesUsed } from '../../repairs/conflict-refresh-budget';
 import { MAX_BASE_UPDATES } from '../../repairs/refresh-conflicted';
 import type { Store } from '../../../store/store';
@@ -15,6 +16,7 @@ export function advanceAssessment(store: Store, job: TicketJob, input: Published
         job.publishedTargets?.find(e => e.input.previous === episode.id)?.previousRefresh);
     const spentGrant = spent?.writerClaim === input.claim && spent.failure?.at === input.failureAt ?
         { episode: input.episode, claim: input.claim } : null;
+    if (!harnessMayMerge(store)) reasons.push(HUMAN_MERGE);
     if (!store.state.coordination?.merges?.enabled && job.mergeAuthorization?.head !== input.published)
         reasons.push('Merge authority for the published head is missing.');
     reasons.push('A separately authorized fresh integration on this target is required.');
