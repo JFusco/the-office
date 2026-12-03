@@ -200,3 +200,25 @@ test('the system reduced-motion setting still wins after the saved toggle is cle
   await expect(page.locator('html')).toHaveAttribute('data-motion', 'reduced');
   await expect(page.getByText(/Your system’s reduced-motion setting also keeps it still/)).toBeVisible();
 });
+
+test('the default assignee page fits its breadcrumb and form controls', async ({page}) => {
+  await page.setViewportSize({width:900,height:800});
+  await page.route('**/api/assignable-users*', route => route.fulfill({json:{logins:['FixtureUser','OtherUser'],selected:'FixtureUser'}}));
+  await live(page);
+  await page.getByLabel('Office project').selectOption('brain');
+  await gear(page).click();
+  await page.getByRole('button',{name:/^Project settings/}).click();
+  await page.getByRole('button',{name:'Default assignee',exact:true}).click();
+  const label=page.getByRole('button',{name:'Back to Project settings',exact:true}).locator('span');
+  const heading=page.getByRole('heading',{name:'Default assignee',exact:true});
+  const field=page.getByRole('combobox',{name:'Default human assignee'});
+  await expect(field).toHaveValue('FixtureUser');
+  for (const width of [900,390]) {
+    await page.setViewportSize({width,height:800});
+    expect(await label.evaluate(el=>el.scrollWidth <= el.clientWidth)).toBe(true);
+    expect(await heading.evaluate(el=>el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+  await field.selectOption('OtherUser');
+  await expect(page.getByRole('button',{name:'Save assignee'})).toBeEnabled();
+  await page.screenshot({path:evidence('office-default-assignee-spacing.png')});
+});

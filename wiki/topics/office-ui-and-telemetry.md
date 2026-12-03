@@ -28,6 +28,10 @@ board status separately labeled so the team can distinguish the delivery step
 from the provider's lane. Qualify ticket identity with the project so progress
 stays attached to the right ticket when the user switches projects.
 
+The PM queue lists projects alphabetically with current ticket counts. Open a
+project to see its active, queued, waiting, and stopped groups. The toolbar
+badge counts work across projects. [PM queue grouping](../journal/2026-12-03-project-pm-queue.md)
+
 Build the history from recorded events and outcomes. Preserve earlier visits to
 QA and repair, show skipped stages explicitly, and keep the existing merge
 approval control by the current status. The drawer shows the five newest

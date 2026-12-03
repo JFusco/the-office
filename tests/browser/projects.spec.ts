@@ -141,13 +141,22 @@ test('Open board follows the selected project for Jira and GitHub and remains vi
 test('PM queue shows another project without switching views, then opens its project-qualified ticket (UI fixture)',async({page,request})=>{
   const cec=await(await request.get('/api/office?project=cec')).json(),brain=await(await request.get('/api/office?project=brain')).json();
   const queue=[{project:'brain',projectName:'Brain',review:{id:'fixture-brain',key:'GH-255',summary:'Synthetic cross-project arrival',url:'https://github.com/JFusco/brain/issues/255',queuedAt:new Date().toISOString(),startedAt:'',endedAt:'',status:'queued',workRequested:'manual',detail:'Waiting for Morgan to check existing sessions.',owner:''}}];
+  queue.push({project:'cms-field-vocabulary',projectName:'CMS Field Vocabulary',review:{
+    ...queue[0].review,id:'fixture-cms',summary:'A different project with the same ticket key',
+  }});
   cec.pmQueue=brain.pmQueue=queue;
   await page.route('**/api/office*',async r=>r.fulfill({json:new URL(r.request().url()).searchParams.get('project')==='brain'?brain:cec}));
   await page.route('**/api/events*',async r=>r.fulfill({contentType:'text/event-stream',body:`event: snapshot\ndata: ${JSON.stringify(new URL(r.request().url()).searchParams.get('project')==='brain'?brain:cec)}\n\n`}));
   await page.goto('/');await page.getByLabel('Office project').selectOption('cec');
-  await page.getByRole('button',{name:'PM queue 1: 1 active or queued, 0 waiting on prerequisites, 0 stopped',exact:true}).click();
-  await page.getByRole('button',{name:/^Queued next/}).click();
-  await expect(page.getByLabel('Office project')).toHaveValue('cec');await expect(page.getByText('Brain · GH-255',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'PM queue 2: 2 active or queued, 0 waiting on prerequisites, 0 stopped',exact:true}).click();
+  const panel=page.getByRole('complementary',{name:'PM queue',exact:true});
+  await expect(panel.getByRole('button',{name:'CMS field vocabulary 1',exact:true})).toBeVisible();
+  await panel.getByRole('button',{name:'Brain 1',exact:true}).click();
+  await panel.getByRole('button',{name:'Queued next 1',exact:true}).click();
+  const active=panel.locator('[data-inspector-scroll]');
+  await expect(page.getByLabel('Office project')).toHaveValue('cec');
+  await expect(active.getByText('Brain · GH-255',{exact:true})).toBeVisible();
+  await expect(active.getByText('A different project with the same ticket key')).toHaveCount(0);
   await page.getByRole('button',{name:'Open Brain ticket',exact:true}).click();
   await expect(page.getByLabel('Office project')).toHaveValue('brain');await expect(page.getByRole('button',{name:'Discuss GH-255 with Morgan',exact:true})).toBeVisible();
   await page.screenshot({path:evidence('office-cross-project-pm-queue.png')});
