@@ -16,6 +16,7 @@ import { CredentialUnavailable, WriteHeld } from './write-refusals';
 
 /** What a fixed adapter adds to its Effect operation for the write boundary. */
 export interface GitHubWriteOptions {
+    patchObserver?: Pick<import('../../delivery/publication/observe-metadata-patch').MetadataPatchObserver, 'target' | 'snapshot'>;
     /** Read-only pre-state the designated trial binds; read only for that trial, again in its preflight. */
     preState?: () => Promise<unknown>;
     board?: string;
@@ -136,12 +137,17 @@ export async function executeGitHubWrite<T, R>(store: Store, operation: EffectOp
     const chosen = selected ?? await selectGitHubWriter(store, operation, options);
     if (!chosen) return new Effects(store).execute(operation);
     const runtime = githubIdentity(store), trial = chosen.writer?.grant.kind === 'trial' ? chosen.writer.binding.beforeDigest : undefined;
+    let baseline: import('../../../src/contracts/pr-metadata').PatchHistoryRead | undefined;
     let credential = chosen.credential, operatorChecked = false;
     const scoped = <V>(work: () => Promise<V>) => credential ? withWriteCredential(credential, work) : work();
     return new Effects(store).execute<T, R>({
         ...operation,
         writer: chosen.writer,
+        patchTarget: options.patchObserver?.target,
+        claimedPatchHistory: () => baseline,
         preflight: async () => {
+            if (options.patchObserver && store.getEffect(operation.id)?.patchObservation)
+                baseline = await scoped(options.patchObserver.snapshot);
             await operation.preflight();
             if (trial !== undefined && (!options.preState || canonicalDigest(await options.preState()) !== trial))
                 throw new Error('The designated trial pre-state changed before dispatch');

@@ -46,3 +46,35 @@ export interface PRMetadataRecoveryIntent {
     authorization: { reference: string; sha256: string };
 }
 
+
+/** Public evidence on an App PATCH Effect. The enclosing row owns the id, adapter, dispatch time and pinned writer. */
+export interface PatchTarget {
+    repository: string; number: number; url: string; base: string; branch: string; head: string;
+    beforeSha256: string; selectedSha256: string; bodyChanged: boolean;
+}
+export interface PatchEdit {
+    id: string; createdAt: string; editedAt: string; deletedAt: string | null;
+    editor?: { login: string; id: string | null; type?: string; databaseId?: number | null } | null;
+}
+export interface PatchSnapshot {
+    repository: string; number: number; url: string; state: string; base: string; branch: string; head: string;
+    contentSha256: string; createdAt: string; includesCreatedEdit: boolean; revision: DescriptionRevision; edits: PatchEdit[];
+}
+export type PatchHistoryRead = { at: string; history: PatchSnapshot } | { at: string; unavailable: string };
+export interface PatchResponse {
+    at: string; number?: number; url?: string; head?: string; base?: string; branch?: string; repository?: string; contentSha256?: string;
+}
+export interface PatchObservation {
+    version: 1;
+    target: PatchTarget;
+    /** Even an observed App edit cannot distinguish an outside holder of the same App credential. */
+    authorship: 'unproved';
+    before?: PatchHistoryRead;
+    invokedAt?: string;
+    returnedAt?: string;
+    firstRead?: {
+        source: 'dispatch' | 'reconciliation'; startedAt: string; status: 'incomplete' | 'observed';
+        response?: PatchResponse; content?: { at: string; outcome: 'matched' | 'refused' | 'failed'; detail?: string };
+        after?: PatchHistoryRead; comparison?: string;
+    };
+}
