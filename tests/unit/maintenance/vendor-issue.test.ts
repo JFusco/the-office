@@ -15,7 +15,7 @@ function delayedInventory(remaining: number) {
     const id = 'cms-issue:' + vendorIssueDraft(finding).marker;
     const endpoint = `repos/${f.store.project.repository}/issues`;
     const reads = { exact: 0, inventory: 0 };
-    const controls = { remaining, refuseViewer: false };
+    const controls: { remaining: number; refuseViewer: boolean; afterMissing?: () => void } = { remaining, refuseViewer: false };
     let store = f.store;
     const execute: typeof f.execute = async (program, args, options) => {
         if (f.posts() && ['uncertain', 'dispatching'].includes(store.getEffect(id)?.status ?? '')) {
@@ -25,6 +25,7 @@ function delayedInventory(remaining: number) {
                 reads.inventory++;
                 if (controls.remaining > 0) {
                     controls.remaining--;
+                    controls.afterMissing?.();
                     return '[[]]';
                 }
             }
@@ -53,6 +54,20 @@ test('immediate CMS verification retries the missing inventory row and verifies 
     expect(f.store.getEffect(f.id)).toMatchObject({
         writer: { principal: 'operator', login: 'JFusco' }, status: 'verified',
         receipt: { key: 'GH-5', url: f.issueUrl },
+    });
+    expect(f.posts()).toBe(1);
+});
+
+test('a retry refuses a different active operator before reading the issue again', async () => {
+    const f = delayedInventory(1);
+    f.controls.afterMissing = () => { f.state.user = 'different'; };
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const verify = expect(f.create()).rejects.toThrow('reader-mismatch');
+    await vi.runAllTimersAsync();
+    await verify;
+    expect(f.reads).toEqual({ exact: 1, inventory: 1 });
+    expect(f.store.getEffect(f.id)).toMatchObject({
+        status: 'uncertain', firstVerificationReason: 'reader-mismatch', receipt: { key: 'GH-5', url: f.issueUrl },
     });
     expect(f.posts()).toBe(1);
 });

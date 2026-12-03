@@ -10,6 +10,7 @@ import type { EffectVerificationReason } from '../../src/contracts/work';
 import type { PublicationReceipt } from '../features/publication';
 import { maintenanceIntakeOwner } from './intake-owner';
 import { weeklyAppCreate } from './vendor-issue-creator';
+import { invalidVendorIssueOperatorIntent } from './vendor-issue-operator';
 import { vendorIssueDraft, vendorIssueEvidence, type VendorFinding } from './vendor-finding';
 
 interface Issue { number: number; node_id: string; html_url: string; state: string; title: string; body: string | null; pull_request?: unknown }
@@ -20,8 +21,8 @@ export async function resolveVendorIssue(store: Store, run: MaintenanceRun, find
     const effectId = activeEffectId(store, 'cms-issue:' + marker);
     const prior = store.getEffect<PublicationReceipt>(effectId);
     if (prior && ['dispatching', 'uncertain'].includes(prior.status)) {
-        let reason: EffectVerificationReason | undefined;
-        if (!await reconcileGitHubWrite(store, effectId, async intent => {
+        let reason: EffectVerificationReason | undefined = invalidVendorIssueOperatorIntent(store.project, prior) ? 'invalid-intent' : undefined;
+        if (reason || !await reconcileGitHubWrite(store, effectId, async intent => {
             const result = await publisher.readBack(intent);
             reason = result.reason;
             return result;

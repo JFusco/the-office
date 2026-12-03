@@ -96,7 +96,7 @@ and a direct read of that issue must agree on its identity, content and saved bo
 numeric account ID. A verified receipt with `cmsCreateOrigin: post` ties the issue to the
 original POST response. A verified `discovery` receipt settles the handoff after a lost
 response. Earlier verified receipts without an origin keep their unknown provenance.
-For an operator create, the Office checks the active reader against the saved operator,
+For an operator create, each observation checks the active reader against the saved operator,
 reads the exact saved issue, then verifies uniqueness across the complete issue inventory.
 The immediate check retries when the exact issue matches and the inventory is missing its
 row. A failed direct read or conflicting evidence leaves the original create uncertain.

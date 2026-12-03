@@ -159,7 +159,8 @@ export class Effects {
         }
         catch (error) {
             if (late) throw error;
-            const detail = sanitize(String(error)), elapsedMs = Math.max(0, this.store.clock.monotonic() - started);
+            const detail = sanitize(verificationReason && error instanceof Error ? error.message : String(error));
+            const elapsedMs = Math.max(0, this.store.clock.monotonic() - started);
             const failed = this.store.transaction(() => {
                 const applied = this.store.updateEffect(id, 'dispatching', current => {
                     current.status = 'uncertain';

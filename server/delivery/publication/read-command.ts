@@ -1,11 +1,7 @@
 import { publicationClosingQuery, publishedClosingIssues } from '../intake/closing-issues';
-import { randomUUID } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { isDeepStrictEqual } from 'node:util';
 import { runtimeRevision } from '../../office/revision';
 import { ghTransientStatus } from '../../scheduling/temporary-read';
-import { currentAssignment } from '../../workers/assignment-context';
+import { openPublicationReadReceipt } from './read-receipt';
 import type { command } from '../../workers/process';
 import type { Store } from '../../store/store';
 import type { TicketJob } from '../../../src/shared';
@@ -49,24 +45,12 @@ export async function publicationHasNativeLink(store: Store, execute: typeof com
 /** Fixed GETs only. A transport error never turns a caller-supplied command into a retryable read. */
 export async function readPublication(store: Store, execute: typeof command, job: TicketJob, root: string, read: Read, number = job.pr): Promise<any> {
     const repository = store.project.repository, args = publicationReadArgs(repository, read, number);
-    const id = `publication-read-${randomUUID()}`, path = resolve(root, `${id}.json`);
-    const assignment = currentAssignment(), claim = structuredClone(assignment?.claim || null);
-    const original = claim && store.db.prepare("SELECT body FROM work_claims WHERE id=? AND status='running'").get(claim.id) as { body: string } | undefined;
-    const assignedDraft = job.stage === 'draft' && assignment?.lane === 'delivery' && claim?.lane === 'delivery' && claim.stage === 'draft' &&
-        claim.work.projectId === store.project.id && claim.work.kind === 'delivery' && claim.work.id === job.id && original && isDeepStrictEqual(JSON.parse(original.body), claim);
+    const { claim, lane, save } = openPublicationReadReceipt(store, job, root);
     const proof = { protocol: 'draft-publication-read-v1', revision: executingRevision, repository, issue: Number(job.key.slice(3)),
-        jobId: job.id, head: job.head, pr: job.pr, key: job.key, claim, lane: assignment?.lane || null,
+        jobId: job.id, head: job.head, pr: job.pr, key: job.key, claim, lane,
         read, program: 'gh', args, readOnly: true, attempts: [] as { at: string; outcome: string }[] };
-    const save = () => {
-        const body = JSON.stringify(proof, null, 2);
-        writeFileSync(path, body, { mode: 0o600 });
-        // Original execution ledger, not a later scan of arbitrary files. Only a live stored
-        // draft assignment can bind this record to a claim; terminated claims cannot be backfilled.
-        store.db.prepare('INSERT INTO attempts(id,ticket,stage,status,session,body) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET status=excluded.status,body=excluded.body')
-            .run(id, job.key, 'publication-read', proof.attempts.at(-1)!.outcome, assignedDraft ? claim!.id : '', body);
-    };
     for (let attempt = 0; attempt < 2; attempt++) {
-        proof.attempts.push({ at: store.clock.now().toISOString(), outcome: 'started' }); save();
+        proof.attempts.push({ at: store.clock.now().toISOString(), outcome: 'started' }); save(proof);
         let raw: string;
         try {
             raw = await execute('gh', args, { cwd: store.project.repo, timeout: 60000, readOnly: true });
@@ -78,7 +62,7 @@ export async function readPublication(store: Store, execute: typeof command, job
             const observingFreshPush = read === 'pull-request' && number === job.pr && fresh?.phase === 'publish' &&
                 fresh.push && store.getEffect(fresh.push.id)?.status === 'verified';
             const status = (observingFreshPush ? ghTransientStatus.exec(diagnostic) : match)?.slice(1).find(Boolean);
-            proof.attempts.at(-1)!.outcome = status ? `http-${status}` : 'unclassified-error'; save();
+            proof.attempts.at(-1)!.outcome = status ? `http-${status}` : 'unclassified-error'; save(proof);
             if (attempt === 0 && status) continue;
             if (status && observingFreshPush)
                 throw new FreshTargetPRPending(diagnostic, { cause: error });
@@ -86,10 +70,10 @@ export async function readPublication(store: Store, execute: typeof command, job
         }
         try {
             const value = JSON.parse(raw);
-            proof.attempts.at(-1)!.outcome = 'completed'; save();
+            proof.attempts.at(-1)!.outcome = 'completed'; save(proof);
             return value;
         } catch (error) {
-            proof.attempts.at(-1)!.outcome = 'invalid-json'; save(); throw error;
+            proof.attempts.at(-1)!.outcome = 'invalid-json'; save(proof); throw error;
         }
     }
 }

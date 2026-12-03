@@ -57,6 +57,12 @@ function knownIssue(project: OfficeProject, receipt: unknown): number | undefine
     if (issueNumber(number) && receipt.url === issueUrl(project, number)) return number;
 }
 
+/** Check CMS operator metadata before the shared reconciliation boundary selects credentials. */
+export function invalidVendorIssueOperatorIntent(project: OfficeProject, intent: Readonly<EffectIntent>): boolean {
+    return project.id === 'cms-field-vocabulary' && intent.id.startsWith('cms-issue:') &&
+        intent.writer?.principal !== 'app' && !savedCreate(project, intent);
+}
+
 /** Verify the original attempted CMS issue creation without replaying its provider effect. */
 export async function readVendorIssueOperator(project: OfficeProject, intent: Readonly<EffectIntent>, reads: Reads,
     mode: ReadMode): Promise<Result> {
@@ -100,14 +106,16 @@ export async function readVendorIssueOperator(project: OfficeProject, intent: Re
             return refused(error instanceof IncompleteIssueInventory ? 'malformed-coverage' : 'inventory-read-refused');
         }
         const marked: IssueRow[] = [];
+        const numbers: number[] = [];
         let named: IssueRow | undefined;
         for (const row of inventory) {
-            if (!object(row)) return refused('malformed-coverage');
+            if (!object(row) || !issueNumber(row.number)) return refused('malformed-coverage');
+            numbers.push(row.number);
             if (row.pull_request) {
                 if (known !== undefined && row.number === known) return refused('identity-mismatch');
                 continue;
             }
-            if (!issueNumber(row.number) || row.body !== null && typeof row.body !== 'string') return refused('malformed-coverage');
+            if (row.body !== null && typeof row.body !== 'string') return refused('malformed-coverage');
             const issue = row as IssueRow;
             if (issue.number === known) {
                 if (named) return refused('identity-mismatch');
@@ -120,6 +128,7 @@ export async function readVendorIssueOperator(project: OfficeProject, intent: Re
         if (named && !hasMarker(named.body, saved.marker)) return refused('marker-mismatch');
         if (!match) return null;
         if (known !== undefined && match.number !== known) return refused('identity-mismatch');
+        if (known === undefined && numbers.filter(number => number === match.number).length !== 1) return refused('identity-mismatch');
 
         const receipt = original ?? { key: `GH-${match.number}`, url: issueUrl(project, match.number) };
         const listedRefusal = await verifyIssue(match, receipt);

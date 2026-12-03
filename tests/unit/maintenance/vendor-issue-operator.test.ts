@@ -3,6 +3,7 @@ import { GitHubIssuePublisher } from '../../../server/github/issue-publication';
 import { reconcileGitHubWrite } from '../../../server/github/identity/write-boundary';
 import { resolveVendorIssue } from '../../../server/maintenance/vendor-issue';
 import { vendorIssueDraft } from '../../../server/maintenance/vendor-finding';
+import { GitHubMaintenance } from '../../../server/maintenance/maintenance';
 import { finding, vendorFixture } from '../../fixtures/cms-vendor';
 import { cleanupFakes } from '../delivery/support/fake-github';
 
@@ -49,6 +50,9 @@ test.each([
     ['the body differs', 'content-mismatch', (f: Fixture) => { f.override.exact = () => ({ ...f.state.issue, body: f.state.issue.body + '\nEdited' }); }],
     ['the inventory command failed', 'inventory-read-refused', (f: Fixture) => { f.override.inventory = denied; }],
     ['the inventory page is malformed', 'malformed-coverage', (f: Fixture) => { f.override.inventory = () => [{}]; }],
+    ['an inventory pull request lacks its number', 'malformed-coverage', (f: Fixture) => {
+        f.override.inventory = () => [[{ pull_request: {} }]];
+    }],
     ['an inventory issue lacks its body', 'malformed-coverage', (f: Fixture) => { f.override.inventory = () => pages(f, { body: undefined }); }],
     ['the saved number identifies a pull request in the inventory', 'identity-mismatch', (f: Fixture) => { f.override.inventory = () => pages(f, { pull_request: {} }); }],
     ['the saved issue lost its marker in the inventory', 'marker-mismatch', (f: Fixture) => { f.override.inventory = () => pages(f, { body: 'Changed' }); }],
@@ -60,10 +64,11 @@ test.each([
 ] as const)('%s refuses immediately and preserves the original POST receipt', async (_name, reason, change) => {
     const f = operatorFixture();
     change(f);
-    await expect(f.create()).rejects.toThrow(`Independent read-back did not verify the saved operation (${reason})`);
+    const error = `Independent read-back did not verify the saved operation (${reason})`;
+    await expect(f.create()).rejects.toMatchObject({ message: error });
     expect(f.store.getEffect(id)).toMatchObject({
         status: 'uncertain', firstVerification: 'returned-false', firstVerificationReason: reason,
-        writer: { principal: 'operator', login: 'JFusco' }, receipt: f.receipt,
+        writer: { principal: 'operator', login: 'JFusco' }, receipt: f.receipt, error,
     });
     expect(f.store.getEffect(id)?.receipt).toEqual(f.receipt);
     expect(f.posts()).toBe(1);
@@ -127,5 +132,40 @@ test('a late POST receipt wins over receiptless discovery and is kept intact by 
     expect(await reconcile()).toBe(true);
     expect(f.store.getEffect(id)).toMatchObject({ status: 'verified', error: '' });
     expect(f.store.getEffect(id)?.receipt).toEqual(receipt);
+    expect(f.posts()).toBe(1);
+});
+
+test.each(['issue', 'pull request'] as const)('receiptless recovery refuses a second %s row at the matching number', async kind => {
+    const f = operatorFixture();
+    f.hooks.afterPost = () => { throw new Error('Lost POST receipt'); };
+    await expect(f.create()).rejects.toThrow('Lost POST receipt');
+    const original = f.store.getEffect(id)!;
+    const duplicate = { number: 5, body: null, ...(kind === 'pull request' ? { pull_request: {} } : {}) };
+    f.override.inventory = () => [[f.state.issue], [duplicate]];
+
+    expect(await f.publisher.readBack(original)).toMatchObject({ verified: false, reason: 'identity-mismatch' });
+    expect(await reconcileGitHubWrite(f.store, id, intent => f.publisher.readBack(intent))).toBe(false);
+    expect(f.counts.exact).toBe(0);
+    expect(f.store.getEffect(id)).toEqual(original);
+    expect(f.posts()).toBe(1);
+});
+
+test.each(['payload', 'grant'] as const)('both CMS recovery callers classify a missing %s before provider reads', async field => {
+    const f = operatorFixture();
+    f.override.viewer = denied;
+    await expect(f.create()).rejects.toThrow('reader-unavailable');
+    delete f.override.viewer;
+    f.store.updateEffect(id, 'uncertain', row => {
+        if (field === 'payload') row.payload = null;
+        else Reflect.deleteProperty(row.writer!, 'grant');
+    });
+    const original = f.store.getEffect(id)!;
+
+    await expect(f.create()).rejects.toThrow('invalid-intent');
+    f.run.status = 'blocked';
+    const maintenance = new GitHubMaintenance(f.store, f.engine.agents, f.execute);
+    await expect(maintenance.reconcile(f.run.id)).rejects.toThrow('invalid-intent');
+    expect(f.counts).toEqual({ viewer: 1, exact: 0, inventory: 0 });
+    expect(f.store.getEffect(id)).toEqual(original);
     expect(f.posts()).toBe(1);
 });
