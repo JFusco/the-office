@@ -11,6 +11,7 @@ import { digest } from '../../../../server/store/readback-evidence';
 import { acceptStageResult } from '../../../../server/delivery/pipeline/accept-stage-result';
 import { deliveryInputSha256 } from '../../../../server/github/github-context';
 import { readDescriptionHistory } from '../../../../server/delivery/publication/description-history';
+import { ownDescription } from '../../../../server/delivery/publication/own-description';
 import { publishMetadata } from '../../../../server/delivery/publication/publish-metadata';
 import { metadataAdmissionRefusal, metadataAppliesToHead } from '../../../../server/delivery/publication/metadata-context';
 import { plan } from '../../../fixtures/ci-repair';
@@ -460,7 +461,12 @@ async function completeCIMetadataRepair(f: ReturnType<typeof metadataFixture>) {
 test.each(['delivery', 'ci'] as const)('a verified %s App PATCH still requires a human edit on the next head after restart', async publisher => {
     const f = metadataFixture(publisher === 'delivery', { onDisk: true });
     usePatchApp(f.store);
+    const boundBody = f.pr.body;
+    editDescription(f.pr, `${boundBody}\nEarlier description edit.\n`);
+    editDescription(f.pr, boundBody);
     const execute = f.delivery.execute;
+    const { edits: baselineEdits } = await readDescriptionHistory(f.store, execute, f.job.pr, true);
+    expect(baselineEdits).toHaveLength(3);
     const provider = vi.fn<typeof execute>(async (program, args, options) => {
         if (program === 'gh' && args[1]?.includes('/check-runs'))
             return JSON.stringify({ total_count: 1, check_runs: [{ id: 10, head_sha: f.pr.head.sha, name: 'unit', status: 'completed', conclusion: 'success' }] });
@@ -479,11 +485,16 @@ test.each(['delivery', 'ci'] as const)('a verified %s App PATCH still requires a
     expect(original).toMatchObject({
         status: 'verified', operation: publisher === 'delivery' ? 'github-pr-metadata' : 'ci-pr-metadata',
         writer: { principal: 'app', botId: APP.botId },
-        patchObservation: { authorship: 'unproved', before: { history: { head: f.job.head, edits: [] } },
-            firstRead: { status: 'observed', comparison: 'app-edit-request-window-unknown',
-                after: { history: { head: f.job.head, edits: expect.arrayContaining([expect.objectContaining({
-                    editor: expect.objectContaining({ databaseId: APP.botId }),
-                })]) } } } },
+        patchObservation: {
+            authorship: 'unproved', before: { history: { head: f.job.head, edits: baselineEdits } },
+            firstRead: {
+                status: 'observed', comparison: 'app-edit-request-window-unknown',
+                after: { history: { head: f.job.head, edits: [
+                    expect.objectContaining({ editor: expect.objectContaining({ type: 'Bot', login: APP.botLogin, databaseId: APP.botId }) }),
+                    ...baselineEdits,
+                ] } },
+            },
+        },
     });
     const priorRepair = structuredClone(f.job.prMetadataRepair);
     const priorCIRepairs = structuredClone(f.job.ciRepairs);
@@ -494,7 +505,13 @@ test.each(['delivery', 'ci'] as const)('a verified %s App PATCH still requires a
     usePatchApp(reopened.store);
     expect(reopened.store.getEffect(effectId)).toStrictEqual(original);
 
-    job.head = f.pr.head.sha = f.state.local.head = 'd'.repeat(40);
+    const nextHead = 'd'.repeat(40);
+    job.head = f.pr.head.sha = f.state.local.head = nextHead;
+    const history = await readDescriptionHistory(reopened.store, reopened.delivery.execute, job.pr);
+    expect(history.head).toBe(nextHead);
+    expect(ownDescription(reopened.store, job, history)).toEqual({
+        owned: false, reason: 'the latest Office write of this description has no provable content',
+    });
     f.state.cards[0].status = 'review';
     const stopped = leadResult(resumed, { outcome: 'blocked', resolution: null,
         findings: [{ id: 'pr-metadata', status: 'open', summary: 'Refresh the stale description',
@@ -509,14 +526,21 @@ test.each(['delivery', 'ci'] as const)('a verified %s App PATCH still requires a
     expect(f.state.comments).toHaveLength(1);
     expect(reopened.store.getEffect(effectId)).toStrictEqual(original);
 
-    editDescription(f.pr, `${f.pr.body}\nVerified on the current head.\n`);
+    const editedBody = `${f.selected.body}\nVerified on the current head.\n`;
+    editDescription(f.pr, editedBody);
     f.state.cards[0].status = 'ready';
     const assigned = [{ key: job.key, pickupStatus: 'Ready' }] as any;
     expect(resumeParked(reopened.store, reopened.delivery.jobs, assigned, { enabled: true, status: 'Ready' }, stores(resumed), new Date())).toEqual([job.key]);
     expect(job).toMatchObject({ status: 'queued', stage: 'lead-pr' });
     expect(job.parked).toBeUndefined();
-    const model = vi.spyOn(reopened.engine.agents, 'run').mockResolvedValue(leadResult(resumed) as any);
+    const model = vi.spyOn(reopened.engine.agents, 'run').mockImplementation(async () => {
+        const current = await reopened.delivery.verifyPR(job);
+        expect(current.body).toBe(editedBody);
+        expect(current.head.sha).toBe(nextHead);
+        return leadResult(resumed) as any;
+    });
     await claimedDelivery(reopened.store, job, () => reopened.delivery.step(job));
+    expect(job).toMatchObject({ status: 'watching', stage: 'lead-pr' });
     expect(model).toHaveBeenCalledOnce();
     expect(model.mock.calls[0][3]).toMatchObject({ stage: 'github-lead-pr', readOnly: true, requestId: job.id });
     expect(job.steps.at(-1)).toMatchObject({ stage: 'lead-pr', result: { commit: job.head, outcome: 'passed' } });
