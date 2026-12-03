@@ -20,6 +20,10 @@ export function originalWriter(store: Store, job: TicketJob, request: HarnessReq
         !store.activeClaims().some(c => isDeepStrictEqual(c,claim)) || request.status !== 'working' || request.lane !== 'delivery' ||
         subject?.kind !== 'job' || subject.job !== job || subject.request !== request || !assessDeliveryEligibility(store,job,{request}).eligible)
         throw new Error('The original worker adoption needs its exclusive working request');
+    return stoppedOriginalWriter(store, job);
+}
+
+export function stoppedOriginalWriter(store: Store, job: TicketJob) {
     if (job.id !== original.job || job.key !== original.key || job.pr !== original.pr || job.head !== original.oldHead ||
         job.status !== 'blocked' || job.stage !== 'update-base' || job.detail !== attributionRefusal || job.parked || job.prerequisites?.length ||
         job.mergeCommit || job.mergeAttempt || job.mergeIntentId || job.mergeApprovalRequired || job.repairCycle ||

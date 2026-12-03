@@ -1,5 +1,5 @@
 /** gh's own wording of a stopped request, in the formats the publication command reads (`read-command.ts`). */
-const ghStatus = (codes: string) => new RegExp(`(?:\\bgh: HTTP (?:${codes})\\b|\\bgh: [^\\n]*\\(HTTP (?:${codes})\\)|(?:^|\\bgh exited \\d+: |\\n)(?:Error: )?HTTP (?:${codes}): )`, 'm');
+const ghStatus = (codes: string) => new RegExp(`(?:\\bgh: HTTP (${codes})\\b|\\bgh: [^\\n]*\\(HTTP (${codes})\\)|(?:^|\\bgh exited \\d+: |\\n)(?:Error: )?HTTP (${codes}): )`, 'm');
 
 /** A gh diagnostic for one of the HTTP statuses a later read can outlast: 408, 429, 499, 500, 502, 503 and 504. */
 export const ghTransientStatus = ghStatus('408|429|499|500|502|503|504');

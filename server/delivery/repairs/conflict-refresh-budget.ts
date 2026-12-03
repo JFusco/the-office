@@ -1,3 +1,4 @@
+import { digest } from '../../store/readback-evidence';
 import type { StageResult, TicketJob } from '../../../src/shared';
 import { namedRepairIds } from '../findings/repair-scope';
 import { publishedStep } from '../publication/published-step';
@@ -58,5 +59,10 @@ export function conflictRefreshesUsed(job: TicketJob): number {
     const boundary = job.steps.findIndex(step => step.result.prId !== 0 || publicationStages.has(step.stage));
     const draft = job.steps[boundary];
     const published = job.existingPR === false && draft && /^[a-f0-9]{40}$/.test(draft.result.commit) && publishedStep(job, draft, draft.result.commit);
-    return job.steps.filter((step, i) => step.stage === 'update-base' && !(published && i < boundary && sourceRepair(job, i))).length;
+    const episode = job.freshTarget, linked = episode?.writer;
+    const step = linked && job.steps[linked.index];
+    const chargedByStep = step?.stage === 'update-base' && step.workerId === linked?.worker &&
+        step.nativeResultSha256 === linked?.digest && digest(step.result) === linked?.digest && step.result.commit === episode?.integrated;
+    const reserved = episode && !chargedByStep ? 1 : 0;
+    return reserved + job.steps.filter((step, i) => step.stage === 'update-base' && !(published && i < boundary && sourceRepair(job, i))).length;
 }

@@ -31,13 +31,22 @@ export function temporary() {
     return path;
 }
 
-export function fixture(shape: 'sealed' | 'legacy' = 'sealed') {
+interface Subject {
+    project: string;
+    repository: string;
+    issue: number;
+    pr: number;
+    job: string;
+    worker: string;
+}
+
+export function fixture(shape: 'sealed' | 'legacy' = 'sealed', subject?: Subject) {
     const root = temporary(), repo = join(root, 'project'), worktree = join(root, 'candidate');
     const data = join(root, 'store'), config = join(root, 'gh');
     for (const directory of [repo, worktree, data, config]) mkdirSync(directory);
     writeFileSync(join(config, 'config.yml'), 'version: 1\n');
     vi.stubEnv('GH_CONFIG_DIR', config);
-    const project: OfficeProject = { id: 'inspection-fixture', name: 'Fixture', provider: 'github', repository: 'Example/Fixture', repo, target: 'main' };
+    const project: OfficeProject = { id: subject?.project ?? 'inspection-fixture', name: 'Fixture', provider: 'github', repository: subject?.repository ?? 'Example/Fixture', repo, target: 'main' };
     const open = () => {
         const store = new Store(join(data, 'office.sqlite'), project, data);
         store.state.coordination ??= coordination();
@@ -45,18 +54,19 @@ export function fixture(shape: 'sealed' | 'legacy' = 'sealed') {
         return store;
     };
     const store = open();
-    const key = 'GH-123', id = crypto.randomUUID(), workerId = crypto.randomUUID(), claimId = crypto.randomUUID();
-    const branch = 'codex/fixture/Change', prUrl = 'https://github.com/Example/Fixture/pull/321';
+    const key = 'GH-' + (subject?.issue ?? 123), pr = subject?.pr ?? 321;
+    const id = subject?.job ?? crypto.randomUUID(), workerId = subject?.worker ?? crypto.randomUUID(), claimId = crypto.randomUUID();
+    const branch = 'codex/fixture/Change', prUrl = 'https://github.com/' + project.repository + '/pull/' + pr;
     const work = { projectId: project.id, kind: 'delivery' as const, id };
     const legacy = shape === 'legacy';
     const base: StageResult = {
         outcome: 'passed', prerequisites: null, approach: null, summary: 'Synthetic historical report', commit: refs.merge,
-        evidence: [], findings: [], receipts: [], previewUrl: '', worktree, branch, prId: 321,
+        evidence: [], findings: [], receipts: [], previewUrl: '', worktree, branch, prId: pr,
         qaRunDir: '', paidRuns: 0, blocker: '',
     };
     const job: TicketJob = {
         id, key, stage: 'update-base', status: 'blocked', requestedAt: at,
-        head: refs.accepted, branch, worktree, pr: 321, prUrl, existingPR: true,
+        head: refs.accepted, branch, worktree, pr, prUrl, existingPR: true,
         ...(legacy ? {} : { admittedAssignees: ['owner'] }),
         prerequisites: [], timing: [],
         admission: { kind: 'linked-pr', reference: prUrl, projectId: project.id, key, jobId: id, at },
@@ -66,7 +76,7 @@ export function fixture(shape: 'sealed' | 'legacy' = 'sealed') {
         steps: [{
             stage: 'draft', result: { ...base, commit: refs.accepted,
                 evidence: [{ id: 'draft', kind: 'pr', summary: '', path: '', commit: refs.accepted, environment: 'Office harness', url: prUrl, observedAt: at }],
-                receipts: [{ id: 'draft-pr', action: 'github-pr-publish', target: prUrl, verified: true, uncertain: false, detail: 'PR #321 head ' + refs.accepted + ' read back' }],
+                receipts: [{ id: 'draft-pr', action: 'github-pr-publish', target: prUrl, verified: true, uncertain: false, detail: 'PR #' + pr + ' head ' + refs.accepted + ' read back' }],
             },
         }],
     };
@@ -133,12 +143,15 @@ export type Fixture = ReturnType<typeof fixture>;
 
 export function reads(f: Fixture) {
     const calls: Parameters<Execute>[] = [];
+    const repo = f.project.repository.toLowerCase(), issue = Number(f.job.key.slice(3)), pr = f.job.pr;
+    const prUrl = 'https://github.com/' + repo.toUpperCase() + '/pull/' + pr;
+    const issueUrl = 'https://github.com/' + repo.toUpperCase() + '/issues/' + issue;
     const state = {
-        origin: 'git@github.com:example/fixture.git', tip: refs.current, checkout: refs.merge,
+        origin: 'git@github.com:' + repo + '.git', tip: refs.current, checkout: refs.merge,
         source: refs.accepted, prBase: refs.checked, prTarget: 'main', prSource: refs.accepted,
         acceptedParent: refs.accepted, checkedObjectUnavailable: false, stopObjectPresent: !f.legacy,
-        linkPrNumber: 321, linkPrUrl: 'https://github.com/EXAMPLE/fixture/pull/321',
-        prSourceRef: f.job.branch, prSourceRepo: 'example/Fixture' as string | null,
+        linkPrNumber: pr, linkPrUrl: prUrl,
+        prSourceRef: f.job.branch, prSourceRepo: repo as string | null,
         owner: f.legacy ? HISTORICAL_ASSIGNEE : 'owner', fallback: false, incompleteLink: false,
         stopProvider: false, version: '2.100.0', refuseLink: false, badTargetRepo: false, mergeable: false as boolean | null,
         issueUpdatedAt: at, issueState: 'open', assignees: 'valid' as 'valid' | 'missing' | 'malformed',
@@ -166,12 +179,12 @@ export function reads(f: Fixture) {
         if (args[0] === '--version') return 'gh version ' + state.version + ' (fixture)';
         if (state.stopProvider) throw new Error('gh: You have exceeded a secondary rate limit. (HTTP 403). private /fixture/sensitive');
         if (state.refuseLink && (args[0] === 'pr' || args.includes('graphql'))) throw new Error('Link read refused');
-        if (args[0] === 'pr') return json({ number: state.linkPrNumber, url: state.linkPrUrl, closingIssuesReferences: state.fallback ? [] : [{ url: 'https://github.com/EXAMPLE/fixture/issues/123' }] });
+        if (args[0] === 'pr') return json({ number: state.linkPrNumber, url: state.linkPrUrl, closingIssuesReferences: state.fallback ? [] : [{ url: issueUrl }] });
         if (args.includes('graphql')) return json([{ data: {
             rateLimit: { remaining: 1, limit: 5000, cost: 1, resetAt: '2099-01-01T00:00:00.000Z' },
-            repository: { nameWithOwner: 'example/fixture', pullRequest: {
-                number: 321, url: 'https://github.com/example/fixture/pull/321',
-                closingIssuesReferences: { nodes: [{ number: 123, url: 'https://github.com/EXAMPLE/fixture/issues/123' }],
+            repository: { nameWithOwner: repo, pullRequest: {
+                number: pr, url: prUrl,
+                closingIssuesReferences: { nodes: [{ number: issue, url: issueUrl }],
                     pageInfo: { hasNextPage: state.incompleteLink, endCursor: state.incompleteLink ? 'end' : null } },
             } },
         } }]);
@@ -180,18 +193,18 @@ export function reads(f: Fixture) {
         if (path.includes('/git/ref/heads/')) {
             const branch = decodeURIComponent(path.split('/git/ref/heads/')[1]);
             const isSource = branch === f.job.branch;
-            const repo = !isSource && state.badTargetRepo ? 'Different/Fixture' : 'example/fixture';
-            return json({ ref: 'refs/heads/' + branch, url: 'https://api.github.com/repos/' + repo + '/git/refs/heads/' + branch,
+            const refRepo = !isSource && state.badTargetRepo ? 'Different/Fixture' : repo;
+            return json({ ref: 'refs/heads/' + branch, url: 'https://api.github.com/repos/' + refRepo + '/git/refs/heads/' + branch,
                 object: { type: 'commit', sha: isSource ? state.source : state.tip } });
         }
-        if (path.endsWith('/pulls/321')) return json({
-            number: 321, html_url: 'https://github.com/EXAMPLE/fixture/pull/321', state: 'open', draft: false, merged_at: null,
+        if (path.endsWith('/pulls/' + pr)) return json({
+            number: pr, html_url: prUrl, state: 'open', draft: false, merged_at: null,
             mergeable: state.mergeable, updated_at: at,
             head: { sha: state.prSource, ref: state.prSourceRef, repo: state.prSourceRepo === null ? null : { full_name: state.prSourceRepo } },
-            base: { sha: state.prBase, ref: state.prTarget, repo: { full_name: 'example/fixture' } },
+            base: { sha: state.prBase, ref: state.prTarget, repo: { full_name: repo } },
         });
-        if (path.endsWith('/issues/123')) return json({
-            number: 123, html_url: 'https://github.com/example/Fixture/issues/123', state: state.issueState, updated_at: state.issueUpdatedAt,
+        if (path.endsWith('/issues/' + issue)) return json({
+            number: issue, html_url: issueUrl, state: state.issueState, updated_at: state.issueUpdatedAt,
             assignees: state.assignees === 'valid' ? [{ login: state.owner, type: 'User' }]
                 : state.assignees === 'malformed' ? [{ type: 'User' }] : undefined,
         });

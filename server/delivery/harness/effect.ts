@@ -10,6 +10,9 @@ export interface HarnessEffect<R> {
     patchObserver?: MetadataPatchObserver;
     /** Stable per job and candidate, e.g. `push:<head>`. */
     key: string;
+    /** Bind a single historical operation, including an unsent refusal. */
+    originalId?: string;
+    onPrepared?: (intent: Readonly<import('../../../src/shared').EffectIntent<Record<string,unknown>>>) => void;
     operation: string;
     target: string;
     payload: Record<string, unknown>;
@@ -75,7 +78,9 @@ export function activeEffectId(store: Pick<Store, 'getEffect'>, base: string): s
  */
 export async function harnessEffect<R>(store: Store, job: Pick<TicketJob, 'id'>, effect: HarnessEffect<R>): Promise<R> {
     const base = `harness:${job.id}:${effect.key}`;
-    let id = activeEffectId(store, base);
+    if (effect.originalId && (base !== effect.originalId || activeEffectId(store,base) !== base))
+        throw new Error('The original Effect has been refused or superseded');
+    let id = effect.originalId ?? activeEffectId(store, base);
     const evidence = async (receipt: R | null) => receipt !== null && receipt !== undefined && effect.qualify ? effect.qualify(receipt) : undefined;
     const prior = store.getEffect<R>(id);
     if (prior && ['dispatching', 'uncertain'].includes(prior.status)) {
@@ -96,6 +101,7 @@ export async function harnessEffect<R>(store: Store, job: Pick<TicketJob, 'id'>,
         id, work: { projectId: store.project.id, kind: 'delivery', id: job.id }, attemptId: job.id,
         operation: effect.operation, target: effect.target, authorization: 'office-harness',
         payload: effect.payload, expectedState: { key: effect.key },
+        onPrepared: effect.onPrepared,
         admit: effect.assertCurrent,
         preflight: async () => { await runGuard(effect.guard, id); },
         claim: () => {

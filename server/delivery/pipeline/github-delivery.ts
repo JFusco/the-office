@@ -1,3 +1,4 @@
+import { runFreshTargetStage } from '../recovery/fresh-target/run';
 import { WikiInventoryClaimDisplaced } from '../closeout/wiki-inventory-claim';
 import { completedBoardContinuation } from '../recovery/board-block-history';
 import { restoreBlockedDecision } from '../recovery/board-block-disposition';
@@ -164,6 +165,7 @@ export class GitHubDelivery {
     async continuationGuard(job: TicketJob,reconciliation?:import('../../../src/shared').HarnessRequest) { return continuationGuard.call(this, job, reconciliation); }
     async queueSourceRepair(job: TicketJob, result: StageResult, root: string) { return queueSourceRepair.call(this, job, result, root); }
     async step(job: TicketJob, stores?: () => import('./dependencies').DependencyStores) {
+        if (job.freshTarget && await runFreshTargetStage(this, job)) return;
         if (waitingForCard(job)) { scheduleStoppedCards(this.store); return; }
         const alertDecision = writerAdmission(this, job, stores);
         if (alertDecision && !(await alertDecision)()) return;

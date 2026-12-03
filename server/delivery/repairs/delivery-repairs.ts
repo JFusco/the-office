@@ -63,12 +63,18 @@ export function revisedRepair(cycle: DeliveryRepairCycle, result: StageResult, n
 }
 export const REPAIR_DIAGNOSIS = `The bounded source-repair window is exhausted. As Sam, independently diagnose the retained exact-head failures and propose ONE concrete revised technical approach within the same ticket scope. This is read-only ticket diagnosis, not source acceptance or a passed code review. Inspect existing diagnostics instead of repeating implementation. Return outcome=blocked, resolution.kind=source-repair only if the remaining defects are scoped technical work; preserve every unresolved ID and current-head diagnostic evidence. Return an explicit changed approach/check strategy with a reason; changing prose alone does not extend the window. Actual permission/service/scope/hold/uncertain-effect restrictions must remain their correct classification. Do not change source, publish, dispatch work or reset counters. The harness may allow one additional bounded repair window; it alone owns dispatch.`;
 
-export async function verifyRepairCandidate(project: { repo: string; repository: string }, candidate: { head: string; branch: string; worktree: string }, execute: typeof command) {
+export async function verifyRepairCandidate(project: { repo: string; repository: string }, candidate: { head: string; branch: string; worktree: string }, execute: typeof command, finalSnapshot = false) {
     if (!/^[a-f0-9]{40}$/i.test(candidate.head) || !candidate.branch || !candidate.worktree || resolve(candidate.worktree) === resolve(project.repo)) throw new Error('An isolated exact repair candidate is required');
     const options = { cwd: candidate.worktree, timeout: 10000, readOnly: true };
     const origin = (await execute('git', ['remote', 'get-url', 'origin'], options)).trim();
     const repo = origin.replace(/^https:\/\/github\.com\//, '').replace(/^git@github\.com:/, '').replace(/^ssh:\/\/git@github\.com\//, '').replace(/\.git$/, '');
     if (repo.toLowerCase() !== project.repository.toLowerCase()) throw new Error('Repair worktree origin does not match this project');
+    if (finalSnapshot) {
+        const status = (await execute('git', ['status', '--porcelain=v2', '--branch', '--untracked-files=all'], options)).trimEnd().split('\n');
+        if (!status.includes('# branch.oid ' + candidate.head) || !status.includes('# branch.head ' + candidate.branch) ||
+            status.some(line => !line.startsWith('# '))) throw new Error('The retained checkout changed before fresh-target admission');
+        return;
+    }
     const head = (await execute('git', ['rev-parse', 'HEAD'], options)).trim();
     const branch = (await execute('git', ['branch', '--show-current'], options)).trim();
     const dirty = (await execute('git', ['status', '--porcelain'], options)).trim();
