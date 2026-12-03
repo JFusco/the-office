@@ -7,7 +7,7 @@ const term = 'text-card-detail', value = 'wrap-anywhere';
 const footer = 'Effective configuration in use since startup. Edit office-config.json and restart the Office to change it.';
 
 const policyText = ({ merge, handsOff, checkpoint }: NonNullable<OfficeConfigSummary['projects'][number]['policy']>) =>
-  `${merge === 'harness' ? 'Harness may merge' : 'Human merges'} · ${handsOff ? 'hands-off' : 'not hands-off'} · checkpoint ${String(checkpoint.hour).padStart(2, '0')}:00${checkpoint.weekends ? '' : ', weekdays only'}`;
+  `${merge === 'harness' ? 'Harness may merge' : 'Human merges'} · ${handsOff ? 'hands-off' : 'not hands-off'} · checkpoint when enrolled ${String(checkpoint.hour).padStart(2, '0')}:00${checkpoint.weekends ? '' : ', weekdays only'}`;
 /** The effective opt-in for refusing a `[skip release]` push that changes the npm package. */
 const releaseMarkerText = (on: boolean) => on ? 'Refuses a [skip release] commit that changes the package' : 'Off';
 const BOT_NAMES: Record<string, string> = { dependabot: 'Dependabot', 'pin-courier': 'pin-courier', 'wiki-sync': 'wiki-sync' };

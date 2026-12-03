@@ -128,3 +128,9 @@ Prospective App metadata PATCHes have a supplemental observation on the original
 It records the winning baseline and the first post-write read, including a PR response followed by a failed
 link lookup. An identical edit by another holder of the App credential can produce the same evidence,
 so the existing creation proof and human-edit fallback still govern refresh admission.
+
+## Daily checkpoint eligibility
+
+Daily work requires a handler for the project. Azure mailbox intake, Brain maintenance, CMS follow-up
+and the registered Accessibility source scan each use the configured Eastern calendar. Delivery-only
+GitHub projects keep assignment polling and their existing checkpoint history. [Admission and ownership](../journal/2026-12-02-daily-checkpoint-admission.md)

@@ -50,6 +50,8 @@ A project entry may carry an optional `policy` block; leave it out and the proje
 | `policy.checkpoint.weekends` | `true` (`false` for `cec`) | Whether the checkpoint also runs on Saturday and Sunday. |
 | `policy.holds` | none | Human holds for this project only, keyed by ticket key; the top-level `holds` still applies to every project as before. |
 
+The checkpoint settings control the calendar for Azure mailbox intake, Brain, CMS Field Vocabulary and the registered Accessibility Standards source scan. Adding a checkpoint time to a delivery-only GitHub project leaves its assignment listener active without scheduling daily maintenance.
+
 A top-level `GH-…` hold stops that issue number in every GitHub project, so put GitHub holds in the owning project's `policy.holds` instead.
 
 A mistake stops start-up and names the project and key, for example `Project "web": policy.merge must be "human" or "harness"`.
