@@ -153,8 +153,8 @@ dispatch. [Diagnostic receipt and ownership](../journal/2026-12-02-post-merge-wo
 
 ### Checkpoints stopped before maintenance admission
 
-A local operations request can dispose of the alert when the saved stop proves
-pre-admission, the project is currently ineligible and case approval and
-custody are current. Any retained original dispatch evidence holds the case.
-The bound receipt preserves the original stopped row and resolves its same
-saved PM alert. [Disposition and live ownership](../journal/2026-12-02-pre-admission-checkpoint-disposition.md)
+The proposed operations request requires a proven pre-admission stop, current
+project ineligibility, current case authority and continuous work history.
+The candidate stays held because the Store cannot distinguish loss of
+snapshot-only worker attribution from an uninterrupted history.
+[Disposition and live ownership](../journal/2026-12-02-pre-admission-checkpoint-disposition.md)

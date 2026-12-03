@@ -1,5 +1,5 @@
 ---
-status: "implemented"
+status: "partial"
 executed: true
 evidence: ["tests/unit/operations/checkpoint-disposition/operation.test.ts"]
 source_tool: "Codex"
