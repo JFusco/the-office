@@ -18,6 +18,7 @@ export interface PackageAgeFailure {
 export interface FailedCheckDiagnosis extends FailedCheckIdentity {
     visible: boolean;
     step?: { number: number; startedAt: string; completedAt: string };
+    pnpmPreInstallSha256?: string;
     packageAge?: PackageAgeFailure;
 }
 

@@ -104,7 +104,9 @@ function validateStatuses(s:any,head:string){requireThat(s?.sha===head&&Number.i
 export async function currentMergeChecks(delivery:GitHubDelivery,job:TicketJob,p:any){
  // An ordinary observer can apply a failure only while it still owns this job state.
  const jobSnapshot=digest(job);
- const checks=await delivery.api(`commits/${p.head.sha}/check-runs?per_page=100`),statuses=await delivery.api(`commits/${p.head.sha}/status`),selection=await selectCurrentChecks(delivery,job,checks,p,statuses);
+ const checks=await delivery.api(`commits/${p.head.sha}/check-runs?per_page=100`),statuses=await delivery.api(`commits/${p.head.sha}/status`);
+ requireThat(Array.isArray(statuses?.statuses)&&statuses.statuses.every((status:any)=>typeof status?.state==='string'),'Complete current-head commit statuses required');
+ const selection=await selectCurrentChecks(delivery,job,checks,p,statuses);
  if(checksPassed(selection,statuses,p.head.sha))return selection;
  if(checksPending(selection,statuses,p.head.sha))throw new CurrentChecksWait('Current-head checks are still running');
  if(checksFailed(selection,statuses,p.head.sha))throw new CurrentChecksFailed(p.head.sha,selection,statuses,jobSnapshot);

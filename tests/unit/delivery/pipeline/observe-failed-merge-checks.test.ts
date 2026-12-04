@@ -26,12 +26,25 @@ test('the ordinary poll blocks GH-91, renders the exact job and separate PR link
     expect(f.calls.filter(path => f.supplemental.includes(path))).toEqual(f.supplemental);
     await f.delivery.observe();
     expect(f.calls.filter(path => f.supplemental.includes(path))).toEqual([...f.supplemental, ...f.supplemental.slice(0, 2)]);
+    expect(f.job.failedCheckDiagnosis?.packageAge?.eligibleAt).toBe('2026-12-04T20:45:31.000Z');
     expect(f.job.ciRepairs).toBeUndefined();
     expect(run).not.toHaveBeenCalled();
     expect(f.state.mutations).toEqual([]);
 });
 
-test.each(['job fetch', 'contents fetch', 'bad JSON', 'bad YAML', 'skipped Corepack', 'changed checkout', 'stale attempt', 'foreign URL', 'incomplete selection'])(
+test('an adopted Dependabot PR without a bot field blocks on its failed current-head checks', async () => {
+    const f = failedCheckFixture(undefined, 'dependabot'), run = vi.spyOn(f.engine.agents, 'run');
+    expect(f.adoption).not.toHaveProperty('bot');
+    await f.delivery.observe();
+    expect(f.job).toMatchObject({ stage: 'merge', status: 'blocked', detail: expect.stringMatching(/^Current-head checks failed: /) });
+    expect(f.calls.filter(path => f.supplemental.includes(path))).toEqual(f.supplemental);
+    expect(f.job.ciRepairs).toBeUndefined();
+    expect(run).not.toHaveBeenCalled();
+    expect(f.state.mutations).toEqual([]);
+});
+
+test.each(['job fetch', 'contents fetch', 'bad JSON', 'bad YAML', 'skipped Corepack', 'changed checkout', 'unknown setup step',
+    'workspace cache restore', 'install shell', 'workflow default shell', 'job default shell', 'stale attempt', 'foreign URL', 'incomplete selection'])(
     '%s retains the block and still observes the following job and post-loop work', async kind => {
         const f = failedCheckFixture(), post = vi.spyOn(humanMoves, 'observeHumanMoves');
         const prior: typeof f.job = { ...f.job, id: 'stopped-card-job', key: 'GH-98', status: 'blocked', stage: 'implement',
@@ -53,6 +66,16 @@ test.each(['job fetch', 'contents fetch', 'bad JSON', 'bad YAML', 'skipped Corep
         if (kind === 'bad YAML') f.routes.set(f.contents('pnpm-workspace.yaml'), 'broken: [');
         if (kind === 'skipped Corepack') f.routes.set(f.contents(f.quality.run.path), workflow.replace('        run: corepack', '        if: false\n        run: corepack'));
         if (kind === 'changed checkout') f.routes.set(f.contents(f.quality.run.path), workflow.replace('      - name: Enable pnpm via Corepack', '      - run: git switch main\n      - name: Enable pnpm via Corepack'));
+        if (kind === 'unknown setup step') f.quality.native.steps[0].name = 'Unlisted setup';
+        if (kind === 'workspace cache restore') f.routes.set(f.contents(f.quality.run.path),
+            workflow.replace('${{ steps.pnpm-cache.outputs.STORE_PATH }}', 'pnpm-workspace.yaml'));
+        const customShell = 'env npm_config_minimum_release_age=1440.001 bash {0}';
+        if (kind === 'install shell') f.routes.set(f.contents(f.quality.run.path),
+            workflow.replace('        run: pnpm install', `        shell: ${customShell}\n        run: pnpm install`));
+        if (kind === 'workflow default shell') f.routes.set(f.contents(f.quality.run.path),
+            workflow.replace('jobs:', `defaults:\n  run:\n    shell: ${customShell}\n\njobs:`));
+        if (kind === 'job default shell') f.routes.set(f.contents(f.quality.run.path),
+            workflow.replace('    runs-on:', `    defaults:\n      run:\n        shell: ${customShell}\n    runs-on:`));
         if (kind === 'stale attempt') f.quality.run.run_attempt = 2;
         if (kind === 'foreign URL') f.quality.check.details_url = f.quality.check.details_url.replace('github.com', 'foreign.invalid');
         if (kind === 'incomplete selection') (f.routes.get(`commits/${head}/check-runs?per_page=100`) as { total_count: number }).total_count++;
@@ -65,7 +88,8 @@ test.each(['job fetch', 'contents fetch', 'bad JSON', 'bad YAML', 'skipped Corep
         expect(post).toHaveBeenCalledTimes(kind === 'job fetch' ? 2 : 1);
         expect(prior.stoppedCard?.humanMoved).toBe(true);
         const markup = render(f);
-        if (['contents fetch', 'bad JSON', 'bad YAML', 'skipped Corepack', 'changed checkout'].includes(kind)) {
+        if (['contents fetch', 'bad JSON', 'bad YAML', 'skipped Corepack', 'changed checkout', 'unknown setup step',
+            'workspace cache restore', 'install shell', 'workflow default shell', 'job default shell'].includes(kind)) {
             expect(f.job.detail).toContain('ui-design-brain@1.18.10');
             expect(f.job.detail).toContain('2026-12-03T20:45:31.000Z');
             expect(f.job.detail).toContain('2026-12-02T20:49:55.922Z');
@@ -82,6 +106,38 @@ test.each(['job fetch', 'contents fetch', 'bad JSON', 'bad YAML', 'skipped Corep
         expect(f.state.mutations).toEqual([]);
     },
 );
+
+test('an invalid status row leaves failure unclassified and the ordinary poll continues', async () => {
+    const f = failedCheckFixture(), post = vi.spyOn(humanMoves, 'observeHumanMoves');
+    f.routes.set(`commits/${head}/status`, { sha: head, state: 'failure', total_count: 1, statuses: [null] });
+    await f.delivery.observe();
+    expect(f.job).toMatchObject({ stage: 'merge', status: 'blocked',
+        detail: 'PR observation unavailable: Error: Complete current-head commit statuses required' });
+    expect(f.job.failedCheckDiagnosis).toBeUndefined();
+    expect(f.calls.filter(path => f.supplemental.includes(path))).toEqual([]);
+    expect(f.second.detail).toContain('Joe must approve merging PR #92');
+    expect(post).toHaveBeenCalledOnce();
+});
+
+test.each(['changed Corepack conclusion', 'missing historical proof'])('%s removes cached eligibility with only metadata reads', async change => {
+    const f = failedCheckFixture();
+    await f.delivery.observe();
+    expect(f.job.failedCheckDiagnosis?.packageAge?.eligibleAt).toBe('2026-12-04T20:45:31.000Z');
+    f.calls.length = 0;
+    if (change === 'changed Corepack conclusion')
+        f.quality.native.steps.find(step => step.name === 'Enable pnpm via Corepack')!.conclusion = 'skipped';
+    else delete f.job.failedCheckDiagnosis!.pnpmPreInstallSha256;
+    await f.delivery.observe();
+    expect(f.calls.filter(path => f.supplemental.includes(path))).toEqual(f.supplemental.slice(0, 2));
+    expect(f.job.failedCheckDiagnosis?.packageAge).toEqual({ packageVersion: 'ui-design-brain@1.18.10',
+        publishedAt: '2026-12-03T20:45:31.000Z', cutoffAt: '2026-12-02T20:49:55.922Z' });
+    const markup = render(f);
+    expect(markup).toContain(`href="${f.quality.check.details_url}"`);
+    expect(markup).toContain('ui-design-brain@1.18.10');
+    expect(markup).toContain('2026-12-03T20:45:31.000Z');
+    expect(markup).toContain('2026-12-02T20:49:55.922Z');
+    expect(markup).not.toContain('2026-12-04T20:45:31.000Z');
+});
 
 test('a contents quota hold leaves the diagnosis unwritten and the ordinary poll continues', async () => {
     const f = failedCheckFixture(), post = vi.spyOn(humanMoves, 'observeHumanMoves');
@@ -169,3 +225,40 @@ test.each(['prior diagnosis', 'newer detail', 'newer diagnosis'])('adoption with
     expect(f.second.detail).toContain('Joe must approve merging PR #92');
     expect(post).toHaveBeenCalledTimes(2);
 });
+
+test.each(['before poll', 'during selection', 'during selection with newer detail', 'during selection with newer diagnosis'])(
+    'withdrawal %s removes only the stale diagnosis and its detail', async timing => {
+        const f = failedCheckFixture();
+        await f.delivery.observe();
+        const prior = f.job.failedCheckDiagnosis!;
+        expect(render(f)).toContain(`href="${f.quality.check.details_url}"`);
+        expect(f.job.detail).toContain(prior.packageAge!.packageVersion);
+        const newer = { ...prior, checkId: prior.checkId + 1, attempt: 2, packageAge: undefined };
+        if (timing === 'before poll') f.store.state.coordination!.adoptions![0].status = 'withdrawn';
+        else {
+            const path = [...f.routes.keys()].find(path => path.startsWith('actions/workflows/'))!;
+            const inventory = f.routes.get(path);
+            f.routes.set(path, () => {
+                f.store.state.coordination!.adoptions![0].status = 'withdrawn';
+                if (timing.includes('newer')) f.job.detail = 'Newer delivery detail';
+                if (timing.endsWith('newer diagnosis')) f.job.failedCheckDiagnosis = newer;
+                return inventory;
+            });
+        }
+        f.calls.length = 0;
+        await f.delivery.observe();
+        expect(f.job.status).toBe('blocked');
+        expect(f.job.detail).toBe(timing.includes('newer') ? 'Newer delivery detail' : 'Current-head checks failed: quality, commitlint.');
+        const markup = render(f);
+        expect(markup).not.toContain(prior.packageAge!.packageVersion);
+        expect(markup).not.toContain(f.quality.check.details_url);
+        if (timing.endsWith('newer diagnosis')) {
+            expect(f.job.failedCheckDiagnosis).toBe(newer);
+            expect(markup).toContain(`/job/${newer.checkId}"`);
+        } else {
+            expect(f.job.failedCheckDiagnosis).toEqual({ ...prior, visible: false });
+            expect(markup).not.toContain('Failed Quality job');
+        }
+        expect(f.calls.filter(path => f.supplemental.includes(path))).toEqual([]);
+    },
+);

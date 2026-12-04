@@ -23,22 +23,57 @@ function decodeYaml(text: string) {
 }
 
 function overrides(scope: any) {
-    const env = scope.env;
-    return scope.defaults?.run?.['working-directory'] !== undefined ||
+    const { env, defaults } = scope;
+    return defaults?.run?.['working-directory'] !== undefined ||
         scope['working-directory'] !== undefined ||
+        [scope.shell, defaults?.run?.shell].some(shell => shell !== undefined && shell !== 'bash') ||
         env !== undefined && (!record(env) || Object.keys(env).some(key =>
             /^(?:pnpm|npm|corepack|xdg|home|path|node_options)/i.test(key)));
 }
 
-function earlierStep(steps: readonly unknown[], name: unknown, install: InstallStep, conclusion: string) {
-    if (typeof name !== 'string') return false;
-    const matching = steps.filter((step): step is Record<string, any> => record(step) && step.name === name);
-    const [step] = matching;
-    return matching.length === 1 && Number.isSafeInteger(step.number) && step.number > 0 && step.number < install.number &&
-        steps.filter(entry => record(entry) && entry.number === step.number).length === 1 &&
-        step.status === 'completed' && step.conclusion === conclusion &&
+function nativePredecessors(steps: readonly unknown[], install: InstallStep) {
+    return steps.filter(step => !record(step) || !Number.isSafeInteger(step.number) || step.number < install.number);
+}
+
+export function pnpmPreInstallFingerprint(steps: readonly unknown[], install: InstallStep) {
+    const facts = nativePredecessors(steps, install).map(step => record(step)
+        ? [step.number, step.name, step.status, step.conclusion, step.started_at, step.completed_at] : null);
+    return createHash('sha256').update(JSON.stringify(facts)).digest('hex');
+}
+
+function completedPredecessors(steps: readonly unknown[], install: InstallStep, before: readonly Record<string, any>[]) {
+    const native = nativePredecessors(steps, install);
+    // The GitHub-hosted runner can prepend its own setup step.
+    const setupCount = install.number - before.length - 1;
+    if (![0, 1].includes(setupCount) || native.length !== install.number - 1 || !native.every(record)) return;
+    native.sort((left, right) => left.number - right.number);
+    if (!native.every((step, index) => step.number === index + 1 && step.status === 'completed' &&
         typeof step.started_at === 'string' && typeof step.completed_at === 'string' &&
-        Date.parse(step.started_at) <= Date.parse(step.completed_at) && Date.parse(step.completed_at) <= Date.parse(install.started_at);
+        Date.parse(step.started_at) <= Date.parse(step.completed_at) && Date.parse(step.completed_at) <= Date.parse(install.started_at))) return;
+    if (setupCount && (native[0].name !== 'Set up job' || native[0].conclusion !== 'success')) return;
+    const workflowSteps = native.slice(setupCount);
+    if (workflowSteps.some((step, index) => typeof before[index].name !== 'string' || step.name !== before[index].name)) return;
+    return workflowSteps;
+}
+
+function safePredecessors(before: readonly Record<string, any>[], native: readonly Record<string, any>[], corepackIndex: number) {
+    let storePath: string | undefined;
+    for (const [index, entry] of before.entries()) {
+        if (native[index].conclusion === 'skipped' && index !== 0 && index !== corepackIndex) continue;
+        if (native[index].conclusion !== 'success') return false;
+        if (entry.uses !== undefined) {
+            if (typeof entry.uses !== 'string' || !action.test(entry.uses) || entry.run !== undefined) return false;
+            if (entry.uses.startsWith('actions/cache@') && (!storePath || entry.with?.path !== storePath)) return false;
+        } else if (index === corepackIndex) {
+            continue;
+        } else if (entry.run === storePathCommand && index > corepackIndex && typeof entry.id === 'string' && /^[\w-]+$/.test(entry.id)) {
+            storePath = '${{ steps.' + entry.id + '.outputs.STORE_PATH }}';
+        } else if (entry.name !== 'Classify verification scope' || typeof entry.run !== 'string' ||
+            createHash('sha256').update(entry.run).digest('hex') !== qualityClassifier) {
+            return false;
+        }
+    }
+    return true;
 }
 
 /** Corroborate pnpm's default against visible exact-head settings and the failed step's clock. */
@@ -61,19 +96,11 @@ export function pnpmDefaultEligibility(sources: { manifest: string; workspace: s
     const checks = before.filter((entry: any) => typeof entry.uses === 'string' && entry.uses.startsWith('actions/checkout@'));
     const corepack = before.filter((entry: any) => entry.run === corepackCommand && entry.uses === undefined);
     if (checks.length !== 1 || before[0] !== checks[0] || checks[0].with?.ref !== ref || checks[0].with?.path !== undefined ||
-        checks[0].with?.repository !== undefined || checks[0].if !== undefined || corepack.length !== 1 || corepack[0].if === false ||
-        !earlierStep(jobSteps, checks[0].name, step, 'success') || !earlierStep(jobSteps, corepack[0].name, step, 'success')) return;
+        checks[0].with?.repository !== undefined || checks[0].if !== undefined || corepack.length !== 1 || corepack[0].if === false) return;
 
     // Prior commands/actions can replace the checkout or set the age policy for later steps.
-    const unsafe = before.some((entry: any) => {
-        if (entry.uses !== undefined) return typeof entry.uses !== 'string' || !action.test(entry.uses) || entry.run !== undefined;
-        if (entry.run === corepackCommand || entry.run === storePathCommand || earlierStep(jobSteps, entry.name, step, 'skipped')) return false;
-        // The native job marks the other conditional verification branch skipped on the observed full run.
-        return entry.name !== 'Classify verification scope' || typeof entry.run !== 'string' ||
-            createHash('sha256').update(entry.run).digest('hex') !== qualityClassifier ||
-            !earlierStep(jobSteps, entry.name, step, 'success');
-    });
-    if (unsafe) return;
+    const native = completedPredecessors(jobSteps, step, before);
+    if (!native || !safePredecessors(before, native, before.indexOf(corepack[0]))) return;
     const delay = defaultMinutes * 60_000, cut = Date.parse(age.cutoffAt) + delay;
     if (!installStepContains(step, cut) || cut > age.reportedAt) return;
     return new Date(Date.parse(age.publishedAt) + delay).toISOString();

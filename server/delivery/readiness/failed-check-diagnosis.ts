@@ -5,7 +5,7 @@ import type { GitHubDelivery } from '../pipeline/github-delivery';
 import { readWorkflowBinary } from '../recovery/workflow-audit/transport';
 import { completedCheckFailed, selectedFailureSummary, type CurrentChecksFailed } from './current-checks-failed';
 import { bindFailedCheck, qualityRunId } from './failed-check-execution';
-import { pnpmDefaultEligibility } from './pnpm-age-policy';
+import { pnpmDefaultEligibility, pnpmPreInstallFingerprint } from './pnpm-age-policy';
 import { readPnpmAgeViolation } from './pnpm-age-violation';
 import { checkLogLimit, retainedCheckLog } from './retained-check-log';
 
@@ -59,8 +59,13 @@ export async function diagnoseFailedCheck(delivery: GitHubDelivery, job: TicketJ
         const { number: stepNumber, started_at: startedAt, completed_at: completedAt } = bound.install;
         diagnosis.step = { number: stepNumber, startedAt, completedAt };
         if (cached && sameExecution(cached, bound.identity) && cached.step?.number === stepNumber &&
-            cached.step.startedAt === startedAt && cached.step.completedAt === completedAt)
+            cached.step.startedAt === startedAt && cached.step.completedAt === completedAt) {
+            if (cached.packageAge?.eligibleAt && cached.pnpmPreInstallSha256 !== pnpmPreInstallFingerprint(native.steps, bound.install)) {
+                const { packageVersion, publishedAt, cutoffAt } = cached.packageAge;
+                return describe(summary, { ...diagnosis, packageAge: { packageVersion, publishedAt, cutoffAt } });
+            }
             return describe(summary, { ...cached, visible: true });
+        }
 
         const retained = retainedCheckLog(store, job, bound.identity, check, run, pr);
         const age = (retained && readPnpmAgeViolation(retained, bound.install)) ||
@@ -73,7 +78,10 @@ export async function diagnoseFailedCheck(delivery: GitHubDelivery, job: TicketJ
             const workspace = await contents('pnpm-workspace.yaml');
             const workflow = await contents(bound.path);
             const eligibleAt = pnpmDefaultEligibility({ manifest, workspace, workflow }, bound.install, age, native.steps);
-            if (eligibleAt) diagnosis.packageAge.eligibleAt = eligibleAt;
+            if (eligibleAt) {
+                diagnosis.packageAge.eligibleAt = eligibleAt;
+                diagnosis.pnpmPreInstallSha256 = pnpmPreInstallFingerprint(native.steps, bound.install);
+            }
         } catch (error) {
             if (heldBy(error)) throw error;
         }

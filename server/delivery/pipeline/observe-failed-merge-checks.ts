@@ -1,4 +1,3 @@
-import { withoutPackageAgeDetail } from '../../../src/contracts/failed-check-diagnosis';
 import type { TicketJob } from '../../../src/shared';
 import { heldBy } from '../../github/quota-hold';
 import { digest } from '../../store/readback-evidence';
@@ -25,18 +24,11 @@ export async function observeFailedMergeChecks(delivery: GitHubDelivery, job: Ti
     let hold;
     if (allowSupplementalReads && job.stage === 'merge' && automation && ['pin-courier', 'dependabot'].includes(automation.bot)) {
         const project = digest(store.project), paused = store.state.paused, draining = store.state.draining;
-        const { detail: priorDetail, failedCheckDiagnosis: priorDiagnosis } = job;
+        const priorDiagnosis = job.failedCheckDiagnosis;
         try { ({ detail, diagnosis } = await diagnoseFailedCheck(delivery, job, failure)); }
         catch (error) { hold = heldBy(error); if (!hold) throw error; }
-        if (!canonical()) return hold;
-        if (digest(adoptionFor(store, job)) !== automation.adoption) {
-            if (priorDiagnosis?.visible && job.failedCheckDiagnosis === priorDiagnosis) {
-                job.failedCheckDiagnosis = { ...priorDiagnosis, visible: false };
-                if (job.detail === priorDetail) job.detail = withoutPackageAgeDetail(priorDetail, priorDiagnosis.packageAge);
-            }
-            return hold;
-        }
-        if (job.failedCheckDiagnosis !== priorDiagnosis || digest(job) !== jobBefore || digest(store.project) !== project ||
+        if (!canonical() || digest(adoptionFor(store, job)) !== automation.adoption ||
+            job.failedCheckDiagnosis !== priorDiagnosis || digest(job) !== jobBefore || digest(store.project) !== project ||
             store.state.paused !== paused || store.state.draining !== draining) return hold;
     }
     if (job.stage === 'merge' && job.status === 'watching') job.status = 'blocked';

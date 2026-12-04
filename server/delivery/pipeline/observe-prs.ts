@@ -20,6 +20,7 @@ import { resumeProviderReviews } from '../parking/resume-provider-review';
 import { observeMetadataParks } from '../parking/observe-metadata-parks';
 import type { QuotaHold } from '../../github/quota-governor';
 import { queueMergeNotice } from '../../conversations/notifications';
+import { withoutPackageAgeDetail } from '../../../src/contracts/failed-check-diagnosis';
 import type { GitHubDelivery } from './github-delivery';
 import type { DependencyStores } from './dependencies';
 
@@ -36,8 +37,7 @@ export async function observe(this: GitHubDelivery, dependencyStores?: () => Dep
     for (const job of this.jobs.filter(j => j.status === 'watching' || j.stage === 'merge' && ['blocked', 'interrupted'].includes(j.status))) {
         const initialWait = observeInventoryWait(this, job);
         let waiting = initialWait;
-        const priorDiagnosis = job.failedCheckDiagnosis;
-        let handledFailure = false;
+        const { detail: priorDetail, failedCheckDiagnosis: priorDiagnosis } = job;
         try {
             const p = await this.verifyPR(job);
             if (waiting && await waiting(p)) continue;
@@ -154,7 +154,6 @@ export async function observe(this: GitHubDelivery, dependencyStores?: () => Dep
         catch (error) {
             if (waiting || !initialWait && observeInventoryWait(this, job)) continue;
             if (error instanceof CurrentChecksFailed) {
-                handledFailure = true;
                 const hold = await observeFailedMergeChecks(this, job, error, !supplementalHold);
                 supplementalHold ??= hold;
             }
@@ -168,8 +167,11 @@ export async function observe(this: GitHubDelivery, dependencyStores?: () => Dep
             }
         }
         finally {
-            if (!handledFailure && priorDiagnosis && job.failedCheckDiagnosis === priorDiagnosis)
-                job.failedCheckDiagnosis = { ...priorDiagnosis, visible: false };
+            // An applied result replaces the record. A discarded result leaves the prior evidence to withdraw here.
+            if (priorDiagnosis && job.failedCheckDiagnosis === priorDiagnosis) {
+                if (priorDiagnosis.visible) job.failedCheckDiagnosis = { ...priorDiagnosis, visible: false };
+                if (job.detail === priorDetail) job.detail = withoutPackageAgeDetail(priorDetail, priorDiagnosis.packageAge);
+            }
         }
     }
     await observeHumanMoves(this);

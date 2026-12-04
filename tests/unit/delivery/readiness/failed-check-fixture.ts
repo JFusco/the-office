@@ -9,7 +9,7 @@ export const repository = 'JFusco/accessibility-standards';
 export const head = '06c26b54ac1a5814030bab216303361b28025bdc';
 const base = 'cd32368910fba432e2bb7a01f0e6a16974ffb19a';
 const repoId = 1469289671, prId = 5634708789;
-const branch = 'renovate/ui-design-brain-1.x';
+const pinCourierBranch = 'renovate/ui-design-brain-1.x';
 const bot = { login: 'pin-courier[bot]', id: 351979519 };
 export const install = { number: 9, name: 'Install dependencies', status: 'completed', conclusion: 'failure',
     started_at: '2026-12-03T20:49:55Z', completed_at: '2026-12-03T20:49:57Z' };
@@ -23,30 +23,43 @@ export const pnpmLog = [
 ].join('\n');
 // Exact Accessibility #90 Quality workflow at the retained check head.
 export const workflow = readFileSync(new URL('./support/accessibility-quality.yml', import.meta.url), 'utf8');
+// Include runner setup and the store/cache steps in the reconstructed job metadata.
 export const installJobSteps = [
+    { number: 1, name: 'Set up job', status: 'completed', conclusion: 'success',
+        started_at: '2026-12-03T20:49:44Z', completed_at: '2026-12-03T20:49:46Z' },
     { number: 2, name: 'Checkout', status: 'completed', conclusion: 'success',
         started_at: '2026-12-03T20:49:46Z', completed_at: '2026-12-03T20:49:47Z' },
+    { number: 3, name: 'Setup Node', status: 'completed', conclusion: 'success',
+        started_at: '2026-12-03T20:49:47Z', completed_at: '2026-12-03T20:49:52Z' },
     { number: 4, name: 'Classify verification scope', status: 'completed', conclusion: 'success',
         started_at: '2026-12-03T20:49:52Z', completed_at: '2026-12-03T20:49:52Z' },
     { number: 5, name: 'Lightweight verification', status: 'completed', conclusion: 'skipped',
         started_at: '2026-12-03T20:49:52Z', completed_at: '2026-12-03T20:49:52Z' },
     { number: 6, name: 'Enable pnpm via Corepack', status: 'completed', conclusion: 'success',
         started_at: '2026-12-03T20:49:52Z', completed_at: '2026-12-03T20:49:53Z' },
+    { number: 7, name: 'Get pnpm store path', status: 'completed', conclusion: 'success',
+        started_at: '2026-12-03T20:49:53Z', completed_at: '2026-12-03T20:49:54Z' },
+    { number: 8, name: 'Cache pnpm store', status: 'completed', conclusion: 'success',
+        started_at: '2026-12-03T20:49:54Z', completed_at: '2026-12-03T20:49:55Z' },
     install,
 ];
 export const manifest = '{"packageManager":"pnpm@11.29.0"}';
 export const workspace = 'publicHoistPattern: ["@commitlint/cli"]\npackages: [.]\n';
 
-export function failedCheckFixture(quota?: QuotaGate) {
+export function failedCheckFixture(quota?: QuotaGate, kind: 'pin-courier' | 'dependabot' = 'pin-courier') {
     const f = fakeGitHub(91, { repository });
+    const author = kind === 'dependabot' ? { login: 'dependabot[bot]' } : bot;
+    const branch = kind === 'dependabot' ? 'dependabot/npm_and_yarn/ui-design-brain-1.18.10' : pinCourierBranch;
     const repo = { id: repoId, full_name: repository };
     const pr = { id: prId, number: 90, html_url: `https://github.com/${repository}/pull/90`, title: 'Update ui-design-brain',
-        body: 'Closes #91', state: 'open', draft: false, mergeable: true, user: bot, merged_at: null,
+        body: 'Closes #91', state: 'open', draft: false, mergeable: true, user: author, merged_at: null,
         head: { sha: head, ref: branch, repo }, base: { sha: base, ref: 'main', repo } };
     f.state.prs.push(pr);
-    f.state.prCommits[90] = [{ author: bot, committer: { login: 'web-flow' }, commit: { verification: { verified: true } } }];
+    f.state.prCommits[90] = [{ author, committer: { login: 'web-flow' }, commit: { verification: { verified: true } } }];
+    f.state.prFiles[90] = ['package.json', 'pnpm-lock.yaml'];
     const job = f.candidate({ stage: 'merge', status: 'watching', existingPR: true, pr: 90, prUrl: pr.html_url, head, branch });
-    const adoption = { id: 'pin-90', title: pr.title, bot: 'pin-courier' as const, pr: 90, issue: 91, status: 'adopted' as const, at: '2026-12-03T20:50:00Z', url: pr.html_url, detail: '' };
+    const adoption = { id: 'adoption-90', title: pr.title, ...(kind === 'pin-courier' ? { bot: kind } : {}),
+        pr: 90, issue: 91, status: 'adopted' as const, at: '2026-12-03T20:50:00Z', url: pr.html_url, detail: '' };
     f.store.state.coordination!.adoptions = [adoption];
 
     const observations = [
