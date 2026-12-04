@@ -1,4 +1,4 @@
-import { basename, resolve } from 'node:path';
+import { basename, isAbsolute, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type { StageResult, TicketJob } from '../../../../src/shared';
 import { containedFile } from '../../../cec/workflow';
@@ -11,11 +11,14 @@ import type { ReviewAttempt } from './receipt-store';
 
 export class ReviewRepairEvidenceError extends Error {}
 
-/** Resolve only the exact files named by this negative review's source-repair resolution. */
+/** Verify the named repair evidence and retain only attributable locators for the writer. */
 export function reviewRepairEvidence(store: Store, job: TicketJob, attempt: ReviewAttempt,
     issued: TechnicalReviewAssignment, result: StageResult) {
-    const ids = result.resolution?.kind === 'source-repair' ? result.resolution.evidenceIds : [];
+    const resolution = result.resolution?.kind === 'source-repair' ? result.resolution : undefined;
+    const ids = resolution?.evidenceIds ?? [];
     const fail = (reason: string): never => { throw new ReviewRepairEvidenceError(reason); };
+    if (!resolution?.findingIds.length || resolution.findingIds.some(id => result.findings.filter(finding => finding.id === id).length !== 1))
+        fail('source-repair-finding-ambiguous');
     if (!ids.length || new Set(ids).size !== ids.length) fail('source-repair-evidence-ambiguous');
     const evidence = ids.map(id => {
         const matches = result.evidence.filter(item => item.id === id);
@@ -24,9 +27,11 @@ export function reviewRepairEvidence(store: Store, job: TicketJob, attempt: Revi
         return matches[0];
     });
     const root = resolve(store.dataRoot, 'ticket-work', job.id);
-    const owned = (path: string, directory: string) => pathWithin(directory, path) && containedFile(path, directory);
-    const outside = evidence.filter(item => !owned(item.path, root) && !owned(item.path, job.worktree));
-    if (!outside.length) return { evidence, assigned: false };
+    const owned = (path: string, directory: string) => isAbsolute(path) && pathWithin(directory, resolve(path)) && containedFile(path, directory);
+    const local = (path: string) => owned(path, root) || owned(path, job.worktree);
+    const outside = evidence.filter(item => !local(item.path));
+    const retained = result.evidence.filter(item => item.commit === job.head && (local(item.path) || outside.includes(item)));
+    if (!outside.length) return { evidence: retained, assigned: false };
 
     const { writer } = issued, candidate = writer.candidate;
     const step = job.steps[writer.step];
@@ -64,5 +69,5 @@ export function reviewRepairEvidence(store: Store, job: TicketJob, attempt: Revi
                 ? 'source-repair-input-missing' : 'source-repair-input-altered');
         }
     }
-    return { evidence, assigned: true };
+    return { evidence: retained, assigned: true };
 }

@@ -478,8 +478,9 @@ read-back checks the original move, card revision, and the receipt for the
 unedited comment. That one comment and its associated issue timestamp may
 account for the change in GitHub metadata. The reconciliation records its own
 receipt, retains the original decision, and reserves the ordinary source repair
-in the same transaction. The stopped-card scheduler owns the return to the saved
-lane before Alex can start. The receipt inspector shows the recovery beside the
+in the same transaction. The stopped-card scheduler verifies the return to the saved lane before Alex can
+start. The exact-worker request waits in the existing delivery queue while session
+inventory is starting or a competing owner is still reported. The receipt inspector shows the recovery beside the
 original decision. A repeated request for the same recovered review returns its
 completed request ID.
 
@@ -3371,7 +3372,7 @@ read-back candidate's; for a base update the board preflight's commit, else the 
 update's run; for closeout a pending cleanup's original run, else the closeout recovery
 candidate's; and for `reconcile-review` with a head the one run a started stopped-base handoff
 holds (already resolved, or with that run's completion on record and the job at the PR review),
-or the run of a saved negative continuation review. A form without a head is admitted only when
+the run of a saved negative continuation review, or the original worker of an eligible historical technical-review refusal. A form without a head is admitted only when
 the handler's saved-result form is what would run: no exact original stands, and the job is the
 one that form reads (`prepare-pr` and blocked; `update-base` and stopped; for closeout the first
 job of that key at `closeout`, cancelled ones included, since that is how the saved closeout is

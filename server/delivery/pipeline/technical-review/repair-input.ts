@@ -18,13 +18,14 @@ export function technicalReviewRepairInput(store: Store, job: TicketJob) {
     if (recovered && (receipt.decision?.reason !== historicalRepairRefusal || receipt.decision.disposition !== 'declined' ||
         receipt.decision.unresolvedWrite || recovered.attemptId !== receipt.id || recovered.resultSha256 !== receipt.completion.resultSha256))
         throw new Error('The original technical review recovery receipt conflicts');
+    if (recovered?.stoppedCardId && (job.stoppedCard?.id !== recovered.stoppedCardId || job.stoppedCard.phase !== 'released'))
+        throw new Error('The original technical review stopped card has not been released');
     const bytes = readReviewResultBytes(store.dataRoot, receipt.id, receipt.completion.resultSha256);
     const result = TechnicalReviewResultSchema.parse(JSON.parse(bytes.toString('utf8')).result);
     if (result.commit !== job.head || !job.repairCycle.pendingFindingIds.every(id => result.findings.some(finding => finding.id === id)))
         throw new Error('The reserved technical review findings do not match the repair');
-    if (recovered || receipt.manifest) {
-        const issued = readIssuedReview(store.dataRoot, receipt);
-        reviewRepairEvidence(store, job, receipt, issued, result);
-    }
-    return { findings: result.findings.filter(finding => job.repairCycle!.pendingFindingIds.includes(finding.id)), evidence: result.evidence };
+    const evidence = recovered || receipt.manifest
+        ? reviewRepairEvidence(store, job, receipt, readIssuedReview(store.dataRoot, receipt), result).evidence
+        : result.evidence;
+    return { findings: result.findings.filter(finding => job.repairCycle!.pendingFindingIds.includes(finding.id)), evidence };
 }

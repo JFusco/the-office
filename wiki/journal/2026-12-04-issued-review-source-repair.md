@@ -16,7 +16,10 @@ against the assignment before entering the ordinary bounded repair. An eligible
 historical refusal can be reconciled once under the existing exact-worker
 request. The separate recovery receipt preserves the original decision and lets
 Alex receive the original named finding. The normal stopped-card return,
-independent review, and checks still apply.
+independent review, and checks still apply. A recovered review waits for clear
+session ownership before claim. The return receipt must verify before the
+stopped card releases Alex. Existing stores gain the recovery column on their
+first successful recovery write, keeping a fenced startup unchanged.
 
 Isolated tests exercise mixed candidate and supplied evidence, unavailable
 artifacts, and exact-worker recovery. The stopped-card fixture checks the

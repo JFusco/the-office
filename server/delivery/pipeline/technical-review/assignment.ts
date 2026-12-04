@@ -75,6 +75,7 @@ export const reviewRecoverySchema = z.strictObject({
     claimId: z.string().min(1),
     attemptId: z.string().min(1),
     resultSha256: sha256Schema,
+    stoppedCardId: z.string().min(1).optional(),
 });
 export type ReviewRecovery = z.infer<typeof reviewRecoverySchema>;
 

@@ -30,11 +30,17 @@ export function savedReviewRepairCandidate(store: Store, job: TicketJob, head: s
         job.mergeApprovalRequired || job.prerequisites?.length && !job.savedPrerequisiteHandoff) return;
     const attempt = listReviewAttempts(store.db, store.project.id, job.id).at(-1);
     const decision = attempt?.decision;
-    if (!attempt || attempt.id !== head || attempt.recovery || decision?.reason !== historicalRepairRefusal ||
-        decision.disposition !== 'declined' || decision.verdict !== 'blocked' || decision.unresolvedWrite ||
-        !isDeepStrictEqual(decision.transition, { from: 'review', to: 'review', status: 'blocked' }) ||
-        job.detail !== `Technical review declined (${historicalRepairRefusal}).` || job.updatedAt !== decision.at ||
-        job.steps.length !== job.technicalReviewWriter.step + 1 || job.steps.some(step => step.workerId === head)) return;
+    if (!attempt || attempt.id !== head) return;
+    if (attempt.recovery || job.steps.some(step => step.workerId === head))
+        throw new Error('The original review has already been consumed');
+    if (decision?.reason !== historicalRepairRefusal || decision.disposition !== 'declined' ||
+        decision.verdict !== 'blocked' || decision.unresolvedWrite ||
+        !isDeepStrictEqual(decision.transition, { from: 'review', to: 'review', status: 'blocked' }))
+        throw new Error('The original decision does not qualify as a certain historical review refusal');
+    if (job.detail !== `Technical review declined (${historicalRepairRefusal}).` || job.updatedAt !== decision.at)
+        throw new Error('The original job stop changed after the review decision');
+    if (job.steps.length !== job.technicalReviewWriter.step + 1)
+        throw new Error('Another delivery step followed the original writer');
     if (store.state.paused || store.state.draining || holdReason(store.project, job.key) ||
         job.boardUpdates?.some(update => update.status !== 'verified') ||
         job.steps.some(step => hasUncertainEffects(step.stage, step.result)) || !deliveryEffectsSettled(store, job.id))

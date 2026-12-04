@@ -140,8 +140,9 @@ export async function decideTechnicalReview(delivery: GitHubDelivery, job: Ticke
             const park = !!result && handsOff(store) && needsDecision(result, job);
             if (!reason && result && result.outcome !== 'reroute' && result.outcome !== 'passed' && !park && !applyRepair)
                 reason = repairProblem || 'review-verdict-declined';
+            let repairEvidence: StageResult['evidence'] | undefined;
             if (!reason && applyRepair && issued && result) {
-                try { reviewRepairEvidence(store, job, attempt, issued, result); }
+                try { repairEvidence = reviewRepairEvidence(store, job, attempt, issued, result).evidence; }
                 catch (error) { reason = error instanceof ReviewRepairEvidenceError ? error.message : 'source-repair-preflight-refused'; }
             }
             if (!reason && result?.outcome === 'passed' &&
@@ -160,7 +161,7 @@ export async function decideTechnicalReview(delivery: GitHubDelivery, job: Ticke
             }
 
             if (!reason && result && (park || applyRepair)) {
-                job.steps.push({ stage: 'review', result: safeReviewHistory(result), workerId: attempt.id });
+                job.steps.push({ stage: 'review', result: safeReviewHistory(repairEvidence ? { ...result, evidence: repairEvidence } : result), workerId: attempt.id });
                 if (park && admitTechnicalReviewPark(delivery, job, result, attempt.id)) decision.reason = 'review-park-queued';
                 else if (applyRepair) { applyRepair(); decision.reason = 'source-repair-queued'; }
                 else { job.status = 'blocked'; decision.reason = 'review-park-unavailable'; }

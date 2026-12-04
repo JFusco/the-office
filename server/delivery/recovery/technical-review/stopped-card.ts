@@ -29,7 +29,7 @@ export function reviewStopReceipts(store: Store, job: TicketJob) {
 }
 
 const commentEditQuery = `query($id:ID!){node(id:$id){__typename ... on IssueComment {
-    id databaseId url body lastEditedAt issue {number url repository{nameWithOwner}}
+    id fullDatabaseId url body lastEditedAt issue {number url repository{nameWithOwner}}
     userContentEdits(first:1){totalCount nodes{id} pageInfo{hasNextPage}}
 }}}`;
 
@@ -67,7 +67,7 @@ export async function readReviewStopComment(delivery: GitHubDelivery, job: Ticke
         throw new Error('The exact provider stop comment cannot be bound to its edit history');
     const { node } = await projectGraphql(store, execute, commentEditQuery, { id: rest.node_id }) ?? {};
     const edits = node?.userContentEdits;
-    if (node?.__typename !== 'IssueComment' || node.id !== rest.node_id || node.databaseId !== receipt.id ||
+    if (node?.__typename !== 'IssueComment' || node.id !== rest.node_id || String(node.fullDatabaseId) !== String(receipt.id) ||
         node.url !== receipt.url || node.body !== body || node.issue?.number !== source.issue.number ||
         node.issue.url !== target || node.issue.repository?.nameWithOwner !== store.project.repository ||
         node.lastEditedAt !== null || edits?.totalCount !== 0 || edits?.pageInfo?.hasNextPage !== false ||

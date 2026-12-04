@@ -54,6 +54,8 @@ export function recordReviewRecovery(db: DatabaseSync, attempt: ReviewAttempt, r
         attempt.decision.disposition !== 'declined' || attempt.decision.unresolvedWrite ||
         attempt.id !== recovery.attemptId || attempt.completion?.resultSha256 !== recovery.resultSha256)
         throw new Error('The historical review recovery receipt is ineligible or conflicts');
+    const columns = db.prepare(`PRAGMA table_info(${table})`).all();
+    if (!columns.some(column => column.name === 'recovery')) db.exec(`ALTER TABLE ${table} ADD COLUMN recovery TEXT`);
     if (db.prepare(`UPDATE ${table} SET recovery=? WHERE project=? AND id=? AND recovery IS NULL AND decision=? AND completion=?`)
         .run(JSON.stringify(recovery), attempt.project, attempt.id, JSON.stringify(attempt.decision), JSON.stringify(attempt.completion)).changes !== 1)
         throw new Error('The original review was changed or recovered already');

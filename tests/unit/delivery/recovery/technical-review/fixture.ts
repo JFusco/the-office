@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { GitHubDelivery } from '../../../../../server/delivery/pipeline/github-delivery';
 import { storeReviewBytes } from '../../../../../server/delivery/pipeline/technical-review/artifacts';
-import { checkoutIdentity } from '../../../../../server/delivery/pipeline/technical-review/checkout';
+import { prepareWriterHandoff } from '../../../../../server/delivery/pipeline/technical-review/writer-handoff';
+import { withAssignment } from '../../../../../server/workers/assignment-context';
 import { recordReviewCompletion, recordReviewDecision, recordReviewManifest, startReviewAttempt } from '../../../../../server/delivery/pipeline/technical-review/receipt-store';
 import { stoppedAt } from '../../../../../server/delivery/stopped-card/eligible';
 import { projectById } from '../../../../../server/office/projects';
@@ -14,7 +15,7 @@ import { TechnicalReviewResultSchema } from '../../../../../server/workers/stage
 import type { EffectIntent, StageResult, WorkTime } from '../../../../../src/shared';
 import { registerDeliveryFixture } from '../../../../fixtures/delivery-claim';
 
-export function reviewFixture(options: { live?: boolean; stoppedCard?: boolean; change?: (result: ReturnType<typeof TechnicalReviewResultSchema.parse>) => void } = {}) {
+export async function reviewFixture(options: { live?: boolean; stoppedCard?: boolean; change?: (result: ReturnType<typeof TechnicalReviewResultSchema.parse>) => void } = {}) {
     const root = mkdtempSync(resolve(tmpdir(), 'office-issued-repair-'));
     const database = resolve(root, 'office.sqlite');
     const project = projectById('cms-field-vocabulary');
@@ -27,10 +28,10 @@ export function reviewFixture(options: { live?: boolean; stoppedCard?: boolean; 
         title: 'Synthetic source change', body: 'Original issue instructions', labels: [], assignees: [{ id: 1, login: 'JFusco' }] };
     const observedIssue = structuredClone(issue);
     const route = { project: 'board', item: 'card', field: 'status', source: 'reviewing', block: 'blocked' };
-    const stopComment = { id: 10, node_id: 'comment-node', issue_url: `https://api.github.com/repos/${project.repository}/issues/5`,
-        html_url: issueUrl + '#issuecomment-10', user: { login: 'JFusco' }, body: 'Exact saved Office stop message',
+    const stopComment = { id: 3000000000, node_id: 'comment-node', issue_url: `https://api.github.com/repos/${project.repository}/issues/5`,
+        html_url: issueUrl + '#issuecomment-3000000000', user: { login: 'JFusco' }, body: 'Exact saved Office stop message',
         created_at: '2026-12-04T13:30:37Z', updated_at: '2026-12-04T13:30:37Z', author_association: 'OWNER' };
-    const remote = { edited: false, incompleteEdits: false, branch: false, dirty: false, lane: route.block,
+    const remote = { edited: false, incompleteEdits: false, fullCommentId: String(stopComment.id) as string | undefined, branch: false, dirty: false, lane: route.block,
         revision: '2026-12-04T13:30:34Z', comments: options.stoppedCard ? [stopComment] : [],
         observe: () => {}, writes: 0 };
     const execute: GitHubDelivery['execute'] = async (program, args, command) => {
@@ -54,13 +55,13 @@ export function reviewFixture(options: { live?: boolean; stoppedCard?: boolean; 
                 let data;
                 if (query.includes('projectV2(number:')) data = { user: { projectV2: { id: route.project,
                     fields: { nodes: [{ id: route.field, name: 'Status', options: [
-                        { id: route.source, name: 'In review' }, { id: route.block, name: 'Blocked' },
+                        { id: route.source, name: 'In review' }, { id: route.block, name: 'Blocked' }, { id: 'progress', name: 'In progress' },
                     ] }], pageInfo: { hasNextPage: false } } } } };
                 else if (query.includes('items(first:')) data = { node: { items: { nodes: [{ id: route.item,
                     content: { __typename: 'Issue', number: 5, repository: { nameWithOwner: project.repository } } }],
                     pageInfo: { hasNextPage: false } } } };
                 else if (query.includes('userContentEdits')) data = { node: { __typename: 'IssueComment', id: stopComment.node_id,
-                    databaseId: stopComment.id, url: stopComment.html_url, body: stopComment.body,
+                    fullDatabaseId: remote.fullCommentId, url: stopComment.html_url, body: stopComment.body,
                     issue: { number: 5, url: issueUrl, repository: { nameWithOwner: project.repository } },
                     lastEditedAt: remote.edited ? '2026-12-04T13:30:37Z' : null,
                     userContentEdits: remote.incompleteEdits ? null : { totalCount: 0, nodes: [], pageInfo: { hasNextPage: false } } } };
@@ -70,18 +71,18 @@ export function reviewFixture(options: { live?: boolean; stoppedCard?: boolean; 
                 else throw new Error('Unexpected GraphQL operation');
                 return JSON.stringify({ data });
             }
-            if (args[1].includes('/issues/comments/10')) return JSON.stringify(stopComment);
+            if (args[1].includes('/issues/comments/' + stopComment.id)) return JSON.stringify(stopComment);
             if (args[1].includes('/comments?')) return JSON.stringify(remote.comments);
             if (args[1].endsWith('/issues/5')) { remote.observe(); return JSON.stringify(observedIssue); }
         }
         throw new Error(`Unexpected fixture command ${program} ${args.join(' ')}`);
     };
-    const bridge = { refresh: async () => {}, forProject: () => ({ fresh: true, complete: true, ownership: { status: 'clear' } }) };
+    const bridge = { firstCompleteAt: at, refresh: async () => {}, forProject: () => ({ fresh: true, complete: true, ownership: { status: 'clear' } }) };
     const delivery = new GitHubDelivery(store, {} as never, execute, bridge as never);
     delivery.enqueue(key);
     const job = delivery.jobs[0];
     registerDeliveryFixture(store, job);
-    Object.assign(job, { head, branch, worktree, stage: 'review', status: options.live ? 'working' : 'blocked', updatedAt: at, admittedAssignees: ['JFusco'] });
+    Object.assign(job, { head, branch, worktree, stage: 'implement', status: 'working', updatedAt: at, admittedAssignees: ['JFusco'] });
     const repoFile = resolve(worktree, 'source.md');
     mkdirSync(resolve(worktree, '.git'), { recursive: true });
     writeFileSync(repoFile, 'Synthetic candidate');
@@ -111,16 +112,24 @@ export function reviewFixture(options: { live?: boolean; stoppedCard?: boolean; 
     };
 
     const initialClaim = claimStage('implement');
-    const writerResult = { ...negative, outcome: 'passed' as const, evidence: [], findings: [], resolution: null };
+    const writerFile = resolve(root, 'ticket-work', job.id, 'review-writer-writer-1', 'checks.txt');
+    mkdirSync(resolve(writerFile, '..'), { recursive: true });
+    writeFileSync(writerFile, 'Exact writer output');
+    const writerResult = { ...negative, outcome: 'passed' as const,
+        evidence: [{ ...evidence('checks', writerFile), kind: 'checks' as const }], findings: [], resolution: null };
     const writer = worker('writer-1', initialClaim.id, 'developer', 'github-implement', writerResult);
-    store.finishClaim(initialClaim.id, 'completed');
-    const checks = storeReviewBytes(root, resolve(writer.dir, 'input-0'), 'Exact writer output');
-    const savedWriter = storeReviewBytes(root, resolve(writer.dir, 'review-accepted-writer.json'), JSON.stringify(writerResult));
+    storeReviewBytes(root, resolve(writer.dir, 'assignment.json'), JSON.stringify({ id: 'writer-1', claimId: initialClaim.id }));
     job.steps.push({ stage: 'implement', result: writerResult });
-    job.technicalReviewWriter = { step: 0, resultSha256: digest(writerResult), attempt: 'writer-1', claim: initialClaim.id,
-        candidate: { head, worktree, branch, checkoutSha256: checkoutIdentity(worktree) }, savedResult: savedWriter,
-        inputs: [{ id: 'writer-evidence-1', suppliedBy: 'writer-1', producer: 'writer-1', locator: 'original witness',
-            required: false, gap: null, expectedSha256: checks.sha256, artifact: checks }] };
+    const originalCandidate = JSON.stringify({ id: job.id, stage: job.stage, head: job.head, branch: job.branch, worktree: job.worktree });
+    await withAssignment(initialClaim, 'delivery', async () => {
+        const issued = await prepareWriterHandoff(delivery, job, writerResult, 0, new Set(), digest([]), originalCandidate);
+        if (!issued) throw new Error('The production writer issuer refused the fixture');
+        issued.assertCurrent();
+        job.technicalReviewWriter = issued.binding;
+    });
+    store.finishClaim(initialClaim.id, 'completed');
+    const checks = job.technicalReviewWriter!.inputs[0].artifact!;
+    Object.assign(job, { stage: 'review', status: options.live ? 'working' : 'blocked' });
     negative.evidence.push(evidence('source', repoFile), evidence('saved-check', checks.path));
     options.change?.(negative);
     const reviewClaim = claimStage('review'), attempt = 'review-1';

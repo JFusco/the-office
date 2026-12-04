@@ -63,6 +63,7 @@ export async function reconcileReview(this: GitHubDelivery, key: string,original
     if(originalWorkId&&this.jobs.some(job=>job.key===key&&job.implementationContinuation&&job.stage!=='lead-pr'))return reconcileContinuationReview(this,key,originalWorkId);
     const candidate = originalWorkId && this.jobs.find(j => j.key === key && j.stage === 'review' && j.technicalReviewWriter && j.status !== 'cancelled');
     if (candidate) return reconcileTechnicalReviewRepair(this, candidate, originalWorkId);
+    if (originalWorkId) throw new Error('No saved review recovery matches the original worker and current stage');
     const job = this.jobs.find(j => j.key === key && j.stage === 'lead-pr' && ['blocked', 'interrupted'].includes(j.status));
     const work = job && this.store.state.workLog?.filter(w => w.requestId === job.id && w.stage === 'github-lead-pr').at(-1);
     if (!job || !work || work.status !== 'completed' || !work.sessionId || this.store.state.workLog?.some(w => w.requestId === job.id && w.status === 'running'))

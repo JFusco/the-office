@@ -82,8 +82,10 @@ export async function reconcileTechnicalReviewRepair(delivery: GitHubDelivery, j
     store.transaction(() => {
         const original = guard(), at = store.clock.now().toISOString();
         recordReviewRecovery(store.db, original, { version: 1, at, requestId: request.id,
-            claimId: claim.id, attemptId: original.id, resultSha256: original.completion!.resultSha256 });
-        job.steps.push({ stage: 'review', workerId: original.id, result: safeReviewHistory(result) });
+            claimId: claim.id, attemptId: original.id, resultSha256: original.completion!.resultSha256,
+            stoppedCardId: job.stoppedCard?.id });
+        const { evidence } = reviewRepairEvidence(store, job, original, issued, result);
+        job.steps.push({ stage: 'review', workerId: original.id, result: safeReviewHistory({ ...result, evidence }) });
         prepared.apply();
         job.updatedAt = at;
         job.stageEnqueuedAt = at;

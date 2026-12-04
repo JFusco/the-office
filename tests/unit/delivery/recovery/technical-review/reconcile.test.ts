@@ -1,19 +1,24 @@
 import { linkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test } from 'vitest';
+import { GitHubDelivery } from '../../../../../server/delivery/pipeline/github-delivery';
+import { reviewRepairEvidence } from '../../../../../server/delivery/pipeline/technical-review/repair-evidence';
+import { technicalReviewAssignmentSchema, type TechnicalReviewAssignment } from '../../../../../server/delivery/pipeline/technical-review/assignment';
 import { decideTechnicalReview } from '../../../../../server/delivery/pipeline/technical-review/decide-review';
 import { deliveryTask } from '../../../../../server/delivery/pipeline/delivery-task';
 import { technicalReviewRepairInput } from '../../../../../server/delivery/pipeline/technical-review/repair-input';
 import { readReviewAttempt } from '../../../../../server/delivery/pipeline/technical-review/receipt-store';
 import { routeHeadFault } from '../../../../../server/incidents/repair/route-head';
 import { waitingForCard, scheduleStoppedCards } from '../../../../../server/delivery/stopped-card/schedule';
+import { inventoryStartupWait, STARTUP_WAIT_REASON } from '../../../../../server/scheduling/inventory-startup-wait';
 import { enqueueRequest, executeRequest } from '../../../../../server/scheduling/requests';
 import { Store } from '../../../../../server/store/store';
 import { withAssignment } from '../../../../../server/workers/assignment-context';
 import type { HarnessRequest } from '../../../../../src/shared';
+import { claimedDelivery } from '../../../../fixtures/delivery-claim';
 import { reviewFixture } from './fixture';
 
-type Fixture = ReturnType<typeof reviewFixture>;
+type Fixture = Awaited<ReturnType<typeof reviewFixture>>;
 const attempt = ({ store, project, attempt }: Fixture) => readReviewAttempt(store.db, project.id, attempt)!;
 const effects = ({ store }: Fixture) => store.db.prepare('SELECT body FROM effects ORDER BY id').all();
 const submitReview = (world: Fixture) => enqueueRequest(world.store, 'reconcile-review', world.job.key, world.attempt);
@@ -29,7 +34,7 @@ async function runScheduledRequest(world: Fixture, request: HarnessRequest, kind
 }
 
 test.each([false, true])('the original native review queues one scoped repair after guarded readback (stopped card %s)', async stoppedCard => {
-    const world = reviewFixture({ stoppedCard });
+    const world = await reviewFixture({ stoppedCard });
     try {
         const { store, job, negative } = world;
         const original = attempt(world);
@@ -78,6 +83,8 @@ test.each([false, true])('the original native review queues one scoped repair af
 
 test.each([
     ['edited and restored', (world: Fixture) => { world.remote.edited = true; }, /edited or its edit history/],
+    ['different full comment ID', (world: Fixture) => { world.remote.fullCommentId = '3000000001'; }, /edit history is incomplete/],
+    ['missing full comment ID', (world: Fixture) => { world.remote.fullCommentId = undefined; }, /edit history is incomplete/],
     ['missing edit coverage', (world: Fixture) => { world.remote.incompleteEdits = true; }, /edit history is incomplete/],
     ['changed card revision', (world: Fixture) => { world.remote.revision = '2026-12-04T14:00:05Z'; }, /changed the stopped issue card/],
     ['late issue timestamp', (world: Fixture) => { world.observedIssue.updated_at = '2026-12-04T13:30:45Z'; }, /timestamp differs/],
@@ -86,14 +93,16 @@ test.each([
     ['added human comment', (world: Fixture) => { world.remote.comments.push({ ...world.stopComment, id: 11,
         html_url: world.observedIssue.html_url + '#issuecomment-11', body: 'New instruction' }); }, /issue or its comments changed/],
     ['missing stop comment', (world: Fixture) => { world.remote.comments.pop(); }, /stop comment or issue timestamp differs/],
+    ['changed stop', (world: Fixture) => { world.job.updatedAt = '2026-12-04T14:30:00Z'; }, /stop changed after/],
+    ['later delivery step', (world: Fixture) => { world.job.steps.push(structuredClone(world.job.steps[0])); }, /Another delivery step/],
     ['published branch', (world: Fixture) => { world.remote.branch = true; }, /already on the remote/],
     ['dirty candidate', (world: Fixture) => { world.remote.dirty = true; }, /checkout moved/],
-    ['mutated sealed input', (world: Fixture) => { rmSync(world.checks.path); writeFileSync(world.checks.path, 'changed'); }, /source-repair-input-altered|unavailable-input-citation/],
+    ['mutated sealed input', (world: Fixture) => { rmSync(world.checks.path); writeFileSync(world.checks.path, 'changed'); }, /required-input-altered:writer-evidence-1/],
     ['failed final transaction', (world: Fixture) => { world.store.db.exec(`CREATE TRIGGER fail_recovery BEFORE INSERT ON events
         WHEN json_extract(new.body,'$.kind') = 'delivery-repair-requested'
         BEGIN SELECT RAISE(ABORT, 'failed fixture commit'); END`); }, /failed fixture commit/],
 ] as const)('refused recovery preserves the original state when %s', async (_case, mutate, reason) => {
-    const world = reviewFixture({ stoppedCard: true });
+    const world = await reviewFixture({ stoppedCard: true });
     try {
         mutate(world);
         const job = structuredClone(world.job), original = attempt(world), originalEffects = effects(world);
@@ -108,8 +117,111 @@ test.each([
     } finally { world.close(); }
 });
 
+test('only the exact headed recovery waits for the first complete inventory and clear ownership', async () => {
+    const world = await reviewFixture();
+    try {
+        const request = submitReview(world);
+        world.bridge.firstCompleteAt = '';
+        expect(inventoryStartupWait(world.store, request, world.bridge as never)?.reason).toBe(STARTUP_WAIT_REASON);
+        expect(inventoryStartupWait(world.store, { ...request, head: '' }, world.bridge as never)).toBeNull();
+        world.bridge.firstCompleteAt = '2026-12-04T14:00:00Z';
+        const clear = world.bridge.forProject;
+        world.bridge.forProject = () => ({ fresh: true, complete: true, ownership: { status: 'owned' } });
+        expect(inventoryStartupWait(world.store, request, world.bridge as never)?.reason).toContain('clear candidate ownership');
+        world.bridge.forProject = clear;
+        expect(inventoryStartupWait(world.store, request, world.bridge as never)).toBeNull();
+        expect(request.status).toBe('queued');
+    } finally { world.close(); }
+});
+
+test('a headed review request cannot fall through to the saved PR reader', async () => {
+    const world = await reviewFixture();
+    try {
+        world.job.stage = 'lead-pr';
+        world.job.pr = 7;
+        const request = submitReview(world);
+        await runScheduledRequest(world, request);
+        expect(request).toMatchObject({ status: 'blocked', detail: expect.stringContaining('No saved review recovery matches') });
+        expect(world.job.steps).toHaveLength(1);
+        expect(attempt(world).recovery).toBeNull();
+    } finally { world.close(); }
+});
+
+test('a moved Block revision cannot release a recovered technical-review card', async () => {
+    const world = await reviewFixture({ stoppedCard: true });
+    try {
+        const request = submitReview(world);
+        await runScheduledRequest(world, request);
+        expect(request.status).toBe('completed');
+        const settledBlockEffects = effects(world);
+        world.remote.revision = '2026-12-04T13:33:00Z';
+        scheduleStoppedCards(world.store);
+        const cardRequest = world.store.state.coordination!.requests!.find(item => item.action === 'reconcile-stopped-card')!;
+        await runScheduledRequest(world, cardRequest);
+        expect(cardRequest).toMatchObject({ status: 'blocked', detail: expect.stringContaining('could not be returned') });
+        expect(waitingForCard(world.job)).toBe(true);
+        expect(world.job.stoppedCard?.phase).toBe('commented');
+        expect(effects(world)).toEqual(settledBlockEffects);
+        expect(world.remote.writes).toBe(0);
+        expect(() => technicalReviewRepairInput(world.store, world.job)).toThrow(/card has not been released/);
+    } finally { world.close(); }
+});
+
+test('the actual developer invocation receives only attributable original repair evidence', async () => {
+    const world = await reviewFixture({ stoppedCard: true, change: result => {
+        result.evidence.push({ ...result.evidence[1], id: 'unissued-advisory', path: '/outside/unissued.txt' });
+    } });
+    try {
+        const request = submitReview(world);
+        await runScheduledRequest(world, request);
+        expect(request.status, request.detail).toBe('completed');
+        expect(waitingForCard(world.job)).toBe(true);
+        scheduleStoppedCards(world.store);
+        const cardRequest = world.store.state.coordination!.requests!.find(item => item.action === 'reconcile-stopped-card')!;
+        await runScheduledRequest(world, cardRequest);
+        expect(cardRequest.status, cardRequest.detail).toBe('completed');
+        expect(waitingForCard(world.job)).toBe(false);
+        const prompts: string[] = [];
+        const delivery = new GitHubDelivery(world.store, { agents: { run: async (_role: string, prompt: string) => {
+            prompts.push(prompt);
+            throw new Error('Fixture stopped after recording the task');
+        } } } as never, world.execute);
+        await claimedDelivery(world.store, world.job, () => delivery.step(world.job), false);
+        expect(prompts, world.job.detail).toHaveLength(1);
+        const marker = 'ORIGINAL TECHNICAL REVIEW REPAIR INPUT: ';
+        expect(prompts[0].startsWith(marker)).toBe(true);
+        expect(JSON.parse(prompts[0].split('\n')[0].slice(marker.length))).toEqual({
+            findings: world.negative.findings, evidence: world.negative.evidence.slice(0, 2),
+        });
+        expect(prompts[0]).not.toContain('/outside/unissued.txt');
+        expect(attempt(world).completion?.resultSha256).toBe(world.completion.resultSha256);
+    } finally { world.close(); }
+});
+
+test.each([
+    ['wrong head', (issued: TechnicalReviewAssignment) => { issued.writer.candidate.head = 'c'.repeat(40); }, 'source-repair-writer-unverified'],
+    ['wrong review claim', (issued: TechnicalReviewAssignment) => { issued.claim = 'other'; }, 'source-repair-writer-unverified'],
+    ['wrong review project', (issued: TechnicalReviewAssignment) => { issued.project = 'other'; }, 'source-repair-writer-unverified'],
+    ['partial input', (issued: TechnicalReviewAssignment) => { issued.writer.inputs[0].gap = 'partial'; }, 'source-repair-input-unissued'],
+    ['mismatched expected digest', (issued: TechnicalReviewAssignment) => { issued.writer.inputs[0].expectedSha256 = 'e'.repeat(64); }, 'source-repair-input-unissued'],
+    ['duplicate input identity', (issued: TechnicalReviewAssignment) => { issued.writer.inputs.push({ ...issued.writer.inputs[0] }); }, 'source-repair-input-unissued'],
+    ['different input leaf', (issued: TechnicalReviewAssignment, world: Fixture) => {
+        issued.writer.inputs[0].artifact!.path += '-noncanonical';
+        world.negative.evidence[1].path = issued.writer.inputs[0].artifact!.path;
+    }, 'source-repair-input-unissued'],
+] as const)('issued evidence evaluates %s before admission', async (_case, mutate, reason) => {
+    const world = await reviewFixture();
+    try {
+        const issued = technicalReviewAssignmentSchema.parse(world.manifest), original = attempt(world);
+        expect(reviewRepairEvidence(world.store, world.job, original, issued, world.negative).assigned).toBe(true);
+        mutate(issued, world);
+        world.job.technicalReviewWriter = issued.writer;
+        expect(() => reviewRepairEvidence(world.store, world.job, original, issued, world.negative)).toThrow(reason);
+    } finally { world.close(); }
+});
+
 test('a delivery claim cannot consume the review recovery', async () => {
-    const world = reviewFixture();
+    const world = await reviewFixture();
     try {
         const request = submitReview(world);
         await runScheduledRequest(world, request, 'delivery');
@@ -119,7 +231,7 @@ test('a delivery claim cannot consume the review recovery', async () => {
 });
 
 test('an otherwise exact request waits when another session owns the candidate', async () => {
-    const world = reviewFixture();
+    const world = await reviewFixture();
     try {
         world.bridge.forProject = () => ({ fresh: true, complete: true, ownership: { status: 'owned' } });
         const request = submitReview(world);
@@ -131,18 +243,20 @@ test('an otherwise exact request waits when another session owns the candidate',
 });
 
 test('historical review storage remains readable and migrates before a successful reconciliation', async () => {
-    const world = reviewFixture();
+    const world = await reviewFixture();
     try {
         world.store.db.exec('ALTER TABLE technical_review_attempts DROP COLUMN recovery');
         expect(attempt(world).recovery).toBeNull();
         const reopened = new Store(world.database, world.project, world.root);
         try {
+            expect(reopened.db.prepare('PRAGMA table_info(technical_review_attempts)').all().map(row => row.name)).not.toContain('recovery');
             const job = reopened.state.coordination!.jobs![0];
             const restarted = { ...world, job, store: reopened };
             const request = submitReview(restarted);
             await runScheduledRequest(restarted, request);
             expect(request.status, request.detail).toBe('completed');
             expect(attempt(restarted).recovery?.requestId).toBe(request.id);
+            expect(reopened.db.prepare('PRAGMA table_info(technical_review_attempts)').all().map(row => row.name)).toContain('recovery');
         } finally { reopened.close(); }
     } finally { world.close(); }
 });
@@ -156,14 +270,18 @@ test.each([
         (result: Fixture['negative']) => { result.citedInputIds = []; }],
     ['ambiguous review evidence ID', () => {}, 'source-repair-evidence-ambiguous',
         (result: Fixture['negative']) => { result.evidence.push({ ...result.evidence[1] }); }],
+    ['redundant owned path spelling', () => {}, 'source-repair-queued',
+        (result: Fixture['negative']) => { result.evidence[0].path = result.evidence[0].path.replace('/source.md', '/./source.md'); }],
+    ['ambiguous finding ID', () => {}, 'source-repair-finding-ambiguous',
+        (result: Fixture['negative']) => { result.findings.push({ ...result.findings[0] }); }],
     ['bound', () => {}, 'source-repair-queued', undefined],
-    ['missing', (world: Fixture) => rmSync(world.checks.path), 'unavailable-input-citation:writer-evidence-1', undefined],
+    ['missing', (world: Fixture) => rmSync(world.checks.path), 'required-input-missing:writer-evidence-1', undefined],
     ['symlink', (world: Fixture) => { const original = resolve(world.root, 'alternate'); writeFileSync(original, 'Exact writer output');
-        rmSync(world.checks.path); symlinkSync(original, world.checks.path); }, 'unavailable-input-citation:writer-evidence-1', undefined],
-    ['hardlink', (world: Fixture) => linkSync(world.checks.path, resolve(world.root, 'alternate')), 'unavailable-input-citation:writer-evidence-1', undefined],
+        rmSync(world.checks.path); symlinkSync(original, world.checks.path); }, 'required-input-altered:writer-evidence-1', undefined],
+    ['hardlink', (world: Fixture) => linkSync(world.checks.path, resolve(world.root, 'alternate')), 'required-input-altered:writer-evidence-1', undefined],
     ['changed writer', (world: Fixture) => { world.store.state.workLog![0].claimId = 'other'; }, 'source-repair-writer-unverified', undefined],
 ] as const)('live technical review evaluates %s evidence through the issued assignment', async (_case, mutate, reason, change) => {
-    const world = reviewFixture({ live: true, change });
+    const world = await reviewFixture({ live: true, change });
     try {
         mutate(world);
         const outcome = await withAssignment(world.reviewClaim, 'delivery', () => decideTechnicalReview(world.delivery, world.job, {
