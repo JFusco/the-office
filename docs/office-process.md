@@ -2206,7 +2206,7 @@ flowchart TD
     TIME --> PUB["Configured guarded publication and read-back"]
 ```
 
-For Slack read-back, the harness compares the message's own text from its saved channel and timestamp. A connector may return a link preview as a separate field. If a thread combines the two, the reader checks the history entry for the same message. A flattened or changed body that fails comparison keeps the original delivery uncertain. Recovery reads the same delivery without sending again.
+For Slack read-back, the harness compares the message's own text from its saved channel and timestamp. A connector may return a link preview as a separate field. If detailed history or a thread combines the two, the reader requests concise history in a narrow window around the timestamp and checks the exact entry. For a DM it addresses history with the verified user ID and checks the observed conversation ID. A flattened or changed body that fails comparison keeps the original delivery uncertain. Recovery reads the same delivery without sending again.
 
 
 Harper supplies advisory guidance across roles; exposure is not proof of use or
