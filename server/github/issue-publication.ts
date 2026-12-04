@@ -1,11 +1,13 @@
 import { savedAuthor } from './identity/office-authors';
 import { readVendorIssueCreator, weeklyAppCreate } from '../maintenance/vendor-issue-creator';
+import { IncompleteIssueInventory, readVendorIssueOperator } from '../maintenance/vendor-issue-operator';
 import { humanDefaultAssignee } from './identity/human-default-assignee';
 import { FeatureError } from '../features/progression/failure';
 import { z } from 'zod';
 import type { FeatureManifest, FeatureManifestItem, FeatureOperation } from '../../src/contracts/features';
 import type { EffectIntent } from '../../src/shared';
 import type { Store } from '../store/store';
+import type { EffectReadback } from '../store/effects';
 import { command } from '../workers/process';
 import { cardStatus, projectCards, projectGraphql, setCardStatus, statusField } from '../delivery/board/project-graphql';
 import type { FeaturePublisher, PublicationReceipt } from '../features/publication';
@@ -117,16 +119,31 @@ export class GitHubIssuePublisher implements FeaturePublisher {
         return await this.verify(receipt, finalContent) && await this.verify(receipt, assignment) && (!board || await this.verify(receipt, board));
     }
     /** Complete issue inventory for create preflight and recovery, including closed matches. */
-    async allIssues() {
-        const pages = JSON.parse(await this.execute('gh', ['api', 'repos/' + this.store.project.repository + '/issues?state=all&per_page=100', '--paginate', '--slurp'], { readOnly: true, timeout: 60000 }));
-        if (!Array.isArray(pages) || !pages.length || pages.some(page => !Array.isArray(page))) throw new Error('Incomplete GitHub issue coverage');
-        return pages.flat().filter(issue => !issue.pull_request);
+    async allIssues(includePullRequests = false) {
+        const output = await this.execute('gh', ['api', 'repos/' + this.store.project.repository + '/issues?state=all&per_page=100', '--paginate', '--slurp'],
+            { readOnly: true, timeout: 60000, cwd: this.store.project.repo });
+        let pages: unknown;
+        try { pages = JSON.parse(output); }
+        catch (error) {
+            if (includePullRequests) throw new IncompleteIssueInventory();
+            throw error;
+        }
+        if (!Array.isArray(pages) || !pages.length || pages.some(page => !Array.isArray(page))) throw new IncompleteIssueInventory();
+        const issues = pages.flat();
+        return includePullRequests ? issues : issues.filter(issue => !issue.pull_request);
     }
-    async readBack(intent: Readonly<EffectIntent>) {
+    async readBack(intent: Readonly<EffectIntent>, mode: 'immediate' | 'reconcile' = 'reconcile'): Promise<EffectReadback<PublicationReceipt>> {
         const payload = intent.payload as { operation: FeatureOperation; key: string; marker: string };
         if (weeklyAppCreate(this.store.project, intent))
             return readVendorIssueCreator(this.store.project, intent, () => this.allIssues(), key => this.issue(key),
                 (issue, receipt) => this.verifyIssue(issue, receipt, payload.operation, intent));
+        if (this.store.project.id === 'cms-field-vocabulary' && intent.id.startsWith('cms-issue:'))
+            return readVendorIssueOperator(this.store.project, intent, {
+                viewer: () => this.api('user'),
+                issue: key => this.issue(key),
+                inventory: () => this.allIssues(true),
+                verifyContent: (issue, receipt, operation) => this.verifyIssue(issue, receipt, operation, intent),
+            }, mode);
         let key = payload.key;
         if (payload.operation.kind === 'create') {
             const matches = (await this.allIssues()).filter(i => String(i.body).split(/\r?\n/).some(line => line.trim() === payload.marker));

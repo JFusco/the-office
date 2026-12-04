@@ -128,6 +128,11 @@ export interface WorkFailure {
     detail: string;
     dispatched: boolean;
 }
+export type EffectVerificationReason =
+    'invalid-intent' | 'invalid-receipt' | 'reader-unavailable' | 'reader-mismatch' |
+    'exact-read-refused' | 'inventory-read-refused' | 'malformed-coverage' | 'identity-mismatch' |
+    'author-mismatch' | 'marker-mismatch' | 'content-mismatch' | 'duplicate-marker' | 'evidence-absent';
+
 export interface EffectIntent<T = unknown> {
     id: string;
     work: WorkRef;
@@ -146,6 +151,8 @@ export interface EffectIntent<T = unknown> {
     elapsedMs: number | null;
     /** The original verifier explicitly returned false. Older rows and unavailable reads omit this observation. */
     firstVerification?: 'returned-false';
+    /** A fixed diagnostic supplied by the original verifier when it refused the saved receipt. */
+    firstVerificationReason?: EffectVerificationReason;
     /** An attributable later Status read conflicted with this fresh-target episode's original final mutation receipt. */
     freshReviewConflict?: { episode: string; option: string | null; revision: string };
     /** Set when an attempted write was read back as never having landed (`Effects.notLanded`); the intent is then `rejected`. */
