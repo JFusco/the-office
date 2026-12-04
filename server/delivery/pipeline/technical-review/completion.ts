@@ -34,7 +34,7 @@ function readCompletionArtifact(root: string, attemptId: string, file: string) {
     return { reference: { path, bytes: bytes.length, sha256: byteDigest(bytes) }, body: JSON.parse(bytes.toString('utf8')) };
 }
 
-export function completedReviewResult(store: Store, attempt: ReviewAttempt, returned: StageResult) {
+export function completedReviewResult(store: Store, attempt: ReviewAttempt, returned?: StageResult) {
     const completion = attempt.completion;
     const worker = store.state.workLog?.find(item => item.id === attempt.id);
     if (!completion || !worker || worker.requestId !== attempt.job || worker.claimId !== attempt.claim ||
@@ -42,7 +42,7 @@ export function completedReviewResult(store: Store, attempt: ReviewAttempt, retu
         worker.sessionId !== completion.session || !completedExecution(store, worker)) throw new Error('Review execution proof is incomplete');
     const saved = JSON.parse(readReviewResultBytes(store.dataRoot, attempt.id, completion.resultSha256).toString('utf8'));
     if (saved.session !== completion.session ||
-        saved.provider !== completion.provider || !isDeepStrictEqual(saved.result, returned))
+        saved.provider !== completion.provider || returned && !isDeepStrictEqual(saved.result, returned))
         throw new Error('Review completion does not match its returned result');
     const execution = readCompletionArtifact(store.dataRoot, attempt.id, 'execution-completion.json');
     if (execution.body.workerId !== attempt.id || execution.body.session !== completion.session ||
@@ -54,6 +54,24 @@ export function completedReviewResult(store: Store, attempt: ReviewAttempt, retu
         throw new Error('Review provider binding changed');
     const proof: CompletionArtifacts = { 'execution-completion': execution.reference, 'provider-binding': provider.reference };
     return { result: TechnicalReviewResultSchema.parse(saved.result), proof };
+}
+
+function artifactProblem(name: string, error: unknown) {
+    return `${name}-${(error as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'altered'}`;
+}
+
+export function issuedMaterialsProblem(root: string, attempt: ReviewAttempt, assignment: TechnicalReviewAssignment, completionArtifacts: CompletionArtifacts) {
+    if (!attempt.manifest) return 'manifest-missing';
+    if (!attempt.completion) return 'result-missing';
+    try { readReviewResultBytes(root, attempt.id, attempt.completion.resultSha256); }
+    catch (error) { return artifactProblem('result', error); }
+    for (const [name, ref] of Object.entries({ manifest: attempt.manifest, prompt: assignment.prompt, schema: assignment.schema, instructions: assignment.instructions,
+        writer: assignment.writer.savedResult, lessons: assignment.lessons, ...completionArtifacts })) {
+        if (!ref) continue;
+        try { verifyReviewBytes(root, ref); }
+        catch (error) { return artifactProblem(name, error); }
+    }
+    return null;
 }
 
 export function reviewLookupEvidence(store: Store, attempt: string, citations: readonly string[]) {

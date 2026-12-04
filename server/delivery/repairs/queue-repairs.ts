@@ -145,22 +145,33 @@ Save no source changes. Prior job/evidence: ${JSON.stringify(job)}.`, schema, { 
 }
 
 export async function queueSourceRepair(this: GitHubDelivery, job: TicketJob, result: StageResult, root: string) {
-    const apply = await prepareSourceRepair(this, job, result, root);
-    if (!apply) return false;
-    apply();
+    const prepared = await prepareSourceRepair(this, job, result, root);
+    if (!prepared.apply) return false;
+    prepared.apply();
     return true;
 }
 
-export async function prepareSourceRepair(delivery: GitHubDelivery, job: TicketJob, result: StageResult, root: string) {
+interface SourceRepairAdmission {
+    ownsJob?: () => boolean;
+    verifyEvidence?: () => void;
+}
+
+export async function prepareSourceRepair(delivery: GitHubDelivery, job: TicketJob, result: StageResult, root: string,
+    admission: SourceRepairAdmission = {}): Promise<{ apply: () => void; reason?: never } | { apply?: never; reason: string }> {
     const self = delivery;
     const repairView = await adoptedReviewCandidate(self, job, result, root);
     const named = handsOff(self.store), ids = githubRepairEligible(job, repairView, named);
     const publishedAccepted = !!job.pr && job.implementationContinuation?.phase === 'acceptance';
     const nativeAdoptionPending = !!(job.implementationContinuation || job.discoveryRecovery || job.implementationRecovery) && !publishedAccepted;
-    if (!ids || nativeAdoptionPending || holdReason(self.store.project, job.key) || self.jobs.find(current => current.id === job.id) !== job || job.status !== 'working' || self.store.state.paused || job.steps.some(step => hasUncertainEffects(step.stage, step.result))) return;
-    if (!retainRepairEvidence(repairView, job.stage, root, repairView.worktree, named)) return;
-    if (job.repairCycle?.pendingFindingIds.some(id => !result.findings.some(f => f.id === id))) return;
-    if (repairView.worktree === self.store.project.repo || result.paidRuns !== 0) return;
+    if (!ids || nativeAdoptionPending) return { reason: 'source-repair-scope-ineligible' };
+    if (holdReason(self.store.project, job.key) || self.jobs.find(current => current.id === job.id) !== job ||
+        !(admission.ownsJob ? admission.ownsJob() : job.status === 'working') || self.store.state.paused ||
+        job.steps.some(step => hasUncertainEffects(step.stage, step.result))) return { reason: 'source-repair-ownership-or-effects-unverified' };
+    if (admission.verifyEvidence) admission.verifyEvidence();
+    else if (!retainRepairEvidence(repairView, job.stage, root, repairView.worktree, named)) return { reason: 'source-repair-evidence-unavailable' };
+    if (job.repairCycle?.pendingFindingIds.some(id => !result.findings.some(f => f.id === id)))
+        return { reason: 'source-repair-prior-findings-missing' };
+    if (repairView.worktree === self.store.project.repo || result.paidRuns !== 0) return { reason: 'source-repair-candidate-or-paid-runs-unverified' };
     let publishedHead: string | undefined;
     if (job.pr) {
         const published = await self.verifyPR(job, true);
@@ -174,7 +185,7 @@ export async function prepareSourceRepair(delivery: GitHubDelivery, job: TicketJ
     await verifyRepairCandidate(self.store.project, { head: result.commit, branch: repairView.branch, worktree: repairView.worktree }, self.execute);
     if (job.head && job.head !== result.commit)
         await self.execute('git', ['merge-base', '--is-ancestor', job.head, result.commit], { cwd: repairView.worktree, timeout: 10000, readOnly: true });
-    return () => {
+    return { apply: () => {
         job.head = result.commit; job.worktree = repairView.worktree; job.branch = repairView.branch;
         job.repairCycle = reserveRepair(job.repairCycle, ids, job.stage, job.head);
         if (publishedHead) { job.repairCycle.publishedHead = publishedHead; job.repairReason = 'source'; }
@@ -193,5 +204,5 @@ export async function prepareSourceRepair(delivery: GitHubDelivery, job: TicketJ
             job.detail = `Alex retains delivery ownership and repairs ${ids.join(', ')} on the same candidate (round ${job.repairCycle.attempts}/6).`;
         }
         self.store.emit('delivery-repair-requested', job.detail, 'developer', job.key);
-    };
+    } };
 }

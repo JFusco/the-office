@@ -68,6 +68,19 @@ export type ReviewCandidate = z.infer<typeof reviewCandidateSchema>;
 export type WriterHandoff = z.infer<typeof writerHandoffSchema>;
 export type TechnicalReviewAssignment = z.infer<typeof technicalReviewAssignmentSchema>;
 
+export const reviewRecoverySchema = z.strictObject({
+    version: z.literal(1),
+    at: z.iso.datetime(),
+    requestId: z.string().min(1),
+    claimId: z.string().min(1),
+    attemptId: z.string().min(1),
+    resultSha256: sha256Schema,
+    stoppedCardId: z.string().min(1).optional(),
+});
+export type ReviewRecovery = z.infer<typeof reviewRecoverySchema>;
+
+export const historicalRepairRefusal = 'review-verdict-declined';
+
 export interface ReviewCompletion {
     provider: 'codex' | 'claude';
     session: string;

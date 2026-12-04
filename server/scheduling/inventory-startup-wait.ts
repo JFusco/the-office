@@ -1,5 +1,7 @@
 import { priorMove } from '../delivery/stopped-card/board-write';
 import { attributedRequest } from '../delivery/recovery/attributed-writer/original';
+import { historicalRepairRefusal } from '../delivery/pipeline/technical-review/assignment';
+import { readReviewAttempt } from '../delivery/pipeline/technical-review/receipt-store';
 import { boardPreflightCandidate } from '../delivery/recovery/board-preflight';
 import type { Store } from '../store/store';
 import type { SessionBridge } from '../workers/session-bridge';
@@ -35,12 +37,35 @@ function readsInventory(store: Store, request: Pick<HarnessRequest, 'action' | '
     catch { return true; }
 }
 
+function stoppedReviewRepair(store: Store, request: Pick<HarnessRequest, 'action' | 'key' | 'head'>): boolean {
+    if (request.action !== 'reconcile-review' || !request.head) return false;
+    const job = store.state.coordination?.jobs?.find(item => item.key === request.key &&
+        item.stage === 'review' && item.status === 'blocked' && item.technicalReviewWriter);
+    if (!job) return false;
+    try {
+        const attempt = readReviewAttempt(store.db, store.project.id, request.head);
+        return attempt?.job === job.id && !attempt.recovery && attempt.decision?.reason === historicalRepairRefusal;
+    } catch {
+        return false; // The request handler owns malformed receipt errors.
+    }
+}
+
 /**
  * A queued request that reads the shared session inventory waits until that inventory has been complete once since the
- * Office started, so a cold read after a restart cannot spend it. Its handler's own ownership check is unchanged, and
- * nothing waits without a bridge.
+ * Office started. A saved review repair also needs clear current ownership before claim, including when the bridge
+ * is unavailable.
  */
-export function inventoryStartupWait(store: Store, request: Pick<HarnessRequest, 'action' | 'key' | 'head' | 'status' | 'boardPreflightId'>, bridge?: Pick<SessionBridge, 'firstCompleteAt'>): WorkEligibility | null {
-    if (request.status !== 'queued' || bridge?.firstCompleteAt !== '' || !readsInventory(store, request)) return null;
-    return { state: 'waiting', reason: STARTUP_WAIT_REASON, owner: 'Office', nextCheckAt: null };
+export function inventoryStartupWait(store: Store, request: Pick<HarnessRequest, 'action' | 'key' | 'head' | 'status' | 'boardPreflightId'> &
+    Partial<Pick<HarnessRequest, 'id'>>, bridge?: Pick<SessionBridge, 'firstCompleteAt'> & Partial<Pick<SessionBridge, 'forProject'>>): WorkEligibility | null {
+    if (request.status !== 'queued') return null;
+    const reviewRepair = stoppedReviewRepair(store, request);
+    if (reviewRepair ? !bridge?.firstCompleteAt : bridge?.firstCompleteAt === '' && readsInventory(store, request))
+        return { state: 'waiting', reason: STARTUP_WAIT_REASON, owner: 'Office', nextCheckAt: null };
+    if (reviewRepair) {
+        const observed = bridge?.forProject?.(store, request.key, request.id);
+        if (!observed?.complete || !observed.fresh || observed.ownership.status !== 'clear')
+            return { state: 'waiting', reason: 'Waiting for clear candidate ownership before reconciling the saved review',
+                owner: 'Office', nextCheckAt: null };
+    }
+    return null;
 }

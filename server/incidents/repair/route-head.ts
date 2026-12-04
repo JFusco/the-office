@@ -1,6 +1,7 @@
 import { writerRestartPending } from '../../delivery/attempts/restart-writer';
 import { boardPreflightCandidate } from '../../delivery/recovery/board-preflight';
 import { closeoutRecoveryCandidate } from '../../delivery/recovery/closeout/closeout-recovery-evidence';
+import { savedReviewRepairCandidate } from '../../delivery/recovery/technical-review/candidate';
 import { savedNegativeContinuationReview } from '../../delivery/recovery/implementation/continuation-review-readback';
 import { implementationRecoveryCandidate } from '../../delivery/recovery/implementation/implementation-recovery';
 import { hasSavedPrerequisiteResult, savedPrerequisiteOriginal } from '../../delivery/recovery/implementation/saved-prerequisite-handoff';
@@ -45,6 +46,7 @@ export interface HandlerRules {
     /** Whether a run finished with its completion on record, as the handoff read-back requires of the run it reads. */
     completedRun: (store: Store, work: WorkTime) => boolean;
     continuationReview: (store: Store, job: TicketJob, head: string) => unknown;
+    technicalReviewRepair: (store: Store, job: TicketJob, head: string) => unknown;
 }
 
 export const HANDLER_RULES: HandlerRules = {
@@ -64,6 +66,7 @@ export const HANDLER_RULES: HandlerRules = {
     baseHandoffResolved: stoppedBaseHandoffResolved,
     completedRun: completedExecution,
     continuationReview: savedNegativeContinuationReview,
+    technicalReviewRepair: savedReviewRepairCandidate,
 };
 
 const STOPPED: readonly string[] = ['blocked', 'interrupted'];
@@ -115,6 +118,7 @@ const ACCEPTS: Record<string, (store: Store, job: TicketJob, head: string, rules
             if (['lead', 'checkout'].includes(recovery.phase) && runs.some(run => run.id === head)) return exact && STOPPED.includes(job.status) && job.stage === 'lead-pr' && rules.completedRun(store, runs[0]) ? head : null;
         }
         if (jobsOf(store, job.key).some(other => other.implementationContinuation && other.stage !== 'lead-pr')) return rules.continuationReview(store, job, head) ? head : null;
+        if (job.stage === 'review' && job.technicalReviewWriter) return rules.technicalReviewRepair(store, job, head) ? head : null;
         // Anything else is read as the saved review, which takes no head.
         return '';
     },

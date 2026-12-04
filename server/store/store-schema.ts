@@ -4,7 +4,7 @@ export function initializeStoreSchema(db: DatabaseSync): void {
     CREATE TABLE IF NOT EXISTS sign_in_return_tries (selection TEXT PRIMARY KEY, job TEXT NOT NULL, at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS technical_review_attempts (
         project TEXT NOT NULL, id TEXT NOT NULL, job TEXT NOT NULL, claim TEXT NOT NULL, created_at TEXT NOT NULL,
-        manifest TEXT, completion TEXT, decision TEXT, PRIMARY KEY(project,id)
+        manifest TEXT, completion TEXT, decision TEXT, recovery TEXT, PRIMARY KEY(project,id)
     );
     CREATE INDEX IF NOT EXISTS technical_review_job ON technical_review_attempts(project,job);
     CREATE TABLE IF NOT EXISTS feature_assessments (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, ticket_key TEXT NOT NULL, body TEXT NOT NULL);

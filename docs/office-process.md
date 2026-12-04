@@ -461,6 +461,29 @@ original receipts. If instructions change after Block is verified and before
 the comment is sent, the Office records the park as superseded. A return to
 the authorized pickup lane queues a fresh review on the same candidate.
 
+A technical review that requests source repair can name evidence from the
+candidate, the ticket's saved artifacts, or a private writer input in its issued
+assignment. For a private input, Office matches the named finding and evidence
+to the exact candidate, writer, review attempt, and cited input ID. It verifies
+the file's ownership, byte length, and digest before reserving the ordinary
+repair. A failed check leaves a specific refusal. Alex receives the original
+finding from the sealed review, and the repaired candidate needs independent
+review and checks.
+
+A stopped unpublished review with the historical `review-verdict-declined`
+decision can be read back with the existing `reconcile-review` request and that
+review worker's ID. The exact current candidate and frozen instructions must
+qualify. If Office already moved the card to Block and posted a stop comment,
+read-back checks the original move, card revision, and the receipt for the
+unedited comment. That one comment and its associated issue timestamp may
+account for the change in GitHub metadata. The reconciliation records its own
+receipt, retains the original decision, and reserves the ordinary source repair
+in the same transaction. The stopped-card scheduler verifies the return to the saved lane before Alex can
+start. The exact-worker request waits in the existing delivery queue while session
+inventory is starting or a competing owner is still reported. The receipt inspector shows the recovery beside the
+original decision. A repeated request for the same recovered review returns its
+completed request ID.
+
 Offline tests apply Draft-07 Ajv to the schema the CLI received. Office parses
 the decoded response with Zod. Codex may wrap complete JSON in a presentation
 fence, which the runtime removes before parsing. Older stored results use their
@@ -2032,12 +2055,15 @@ Morgan or Joe:
   - `resume-discovery`, `reconcile-implementation`, `reconcile-validation`, `adopt-candidate`,
     `reconcile-scope-repair` and `cleanup-merged-candidate`;
   - `reconcile-preparation` and `reconcile-closeout` with a head;
-  - `reconcile-base-update` whose head is the board-preflight head its job admits.
+  - `reconcile-base-update` whose head is the board-preflight head its job admits;
+  - `reconcile-review` whose head names the exact declined technical-review worker for the stopped job.
 
-  Other work keeps running. The wait opens at the first read with complete coverage and does not
-  return. The request's own ownership check still runs at execution and refuses an incomplete, stale,
-  owned or uncertain read as before. A startup wait alone records no stopped work; a hold on the
-  request's key and a pause or drain keep their own subjects.
+  Other work keeps running. The startup wait ends at the first read with complete coverage.
+  Of these requests, only the headed recovery of a declined technical review also waits before
+  claim for fresh, complete inventory that confirms clear candidate ownership. This wait can
+  return as inventory or ownership changes. The request's own ownership check still runs at
+  execution. A startup wait alone records no stopped work. A hold on the request's key and a
+  pause or drain keep their own subjects.
 - A Brain result stops for read-back when it is blocked or reports a write whose outcome is unknown.
   A write refused before it took effect is a known outcome and does not stop a completed run.
 - A failed project refresh or assignment read is retried by Ellis; Morgan is told only after
@@ -3349,7 +3375,7 @@ read-back candidate's; for a base update the board preflight's commit, else the 
 update's run; for closeout a pending cleanup's original run, else the closeout recovery
 candidate's; and for `reconcile-review` with a head the one run a started stopped-base handoff
 holds (already resolved, or with that run's completion on record and the job at the PR review),
-or the run of a saved negative continuation review. A form without a head is admitted only when
+the run of a saved negative continuation review, or the original worker of an eligible historical technical-review refusal. A form without a head is admitted only when
 the handler's saved-result form is what would run: no exact original stands, and the job is the
 one that form reads (`prepare-pr` and blocked; `update-base` and stopped; for closeout the first
 job of that key at `closeout`, cancelled ones included, since that is how the saved closeout is
