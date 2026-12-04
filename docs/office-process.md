@@ -1890,9 +1890,14 @@ whose outcome is unknown, or run the stage. The PM read-back before a plain resu
 and that the step's own inputs (findings an earlier run left open, an earlier failed or blocked
 result, the repair budget, the routing of any repair) are not in themselves blockers: the harness
 routes them after the step. A hold such a result reports that is still current remains a blocker,
-and the read-back still returns any current hold. A first pickup, a QA handoff, a QA plan retry
-and a saved-source continuation follow other routes and are told no step. The resume event
-names the step.
+and the read-back still returns any current hold. A first pickup, a QA handoff, and a
+saved-source continuation follow their own routes. The ordinary resume event names its step.
+
+The one-time CEC-154 corrected-plan decision is spent. The Office reads its saved proof
+and original incomplete result to identify the corrected attempt, apply its QA guidance,
+and attribute the operator's decision. If a restored store contains a queued decision,
+the CEC delivery queue blocks it before resume once dispatch is eligible. The saved
+binding and attempt and repair counters are preserved.
 
 A QA or retest run that a provider capacity limit (usage limit, rate limit or quota) cut off
 before it returned a result is run again at the next resume. Nothing is reconstructed: the harness
@@ -2565,7 +2570,7 @@ Each project database keeps an append-only admission journal (`server/store/admi
 It records new scheduler claims, effect intents, and queued harness and delivery requests in the
 same transaction as that write and outside the saved state. The journaled writers are
 `Store.claimWork`, `Effects.execute`, `enqueueRequest`, `requestDelivery`, the history-retirement,
-PR-metadata, QA plan-retry and saved-implementation operator commands, and the closeout cleanup
+PR-metadata and saved-implementation operator commands, and the closeout cleanup
 request. The completed receipt of a synchronous review, implement or assignment-review resume,
 or of a writer release, adds no admission-journal row. One start-up migration that queues a legacy `adopt-candidate`
 request is not journaled. It runs identically in every release.
