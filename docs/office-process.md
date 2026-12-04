@@ -1858,9 +1858,14 @@ whose outcome is unknown, or run the stage. The PM read-back before a plain resu
 and that the step's own inputs (findings an earlier run left open, an earlier failed or blocked
 result, the repair budget, the routing of any repair) are not in themselves blockers: the harness
 routes them after the step. A hold such a result reports that is still current remains a blocker,
-and the read-back still returns any current hold. A first pickup, a QA handoff, a QA plan retry
-and a saved-source continuation follow other routes and are told no step. The resume event
-names the step.
+and the read-back still returns any current hold. A first pickup, a QA handoff, and a
+saved-source continuation follow their own routes. The ordinary resume event names its step.
+
+The one-time CEC-154 corrected-plan decision is spent. The Office reads its saved proof
+and original incomplete result to identify the corrected attempt, apply its QA guidance,
+and attribute the operator's decision. If a restored store contains a queued decision,
+the CEC delivery queue blocks it before resume once dispatch is eligible. The saved
+binding and attempt and repair counters are preserved.
 
 A QA or retest run that a provider capacity limit (usage limit, rate limit or quota) cut off
 before it returned a result is run again at the next resume. Nothing is reconstructed: the harness
