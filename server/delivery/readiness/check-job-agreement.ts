@@ -25,3 +25,9 @@ export function checkJobAgreement(check: any, job: any, expected: { repository: 
         job.html_url === check.details_url && job.check_run_url === `https://api.github.com/repos/${expected.repository}/check-runs/${check.id}`;
     return { identity, differing: STATE.filter(field => job?.[field] !== check[field]), moving: isKnownCheckStatus(check.status) && isKnownCheckStatus(job?.status) && (UNFINISHED.includes(check.status) || UNFINISHED.includes(job.status)) };
 }
+
+/** The check's canonical repository/run/job path, before any current attempt can be attributed to it. */
+export function actionsRunId(check: any, repository: string): number | undefined {
+    const match = typeof check.details_url === 'string' && check.details_url.match(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/actions\/runs\/(\d+)\/job\/(\d+)$/);
+    if (match && match[1] === repository && Number(match[3]) === check.id && positive(Number(match[2]))) return Number(match[2]);
+}

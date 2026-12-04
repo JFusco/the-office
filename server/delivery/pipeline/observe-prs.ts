@@ -1,6 +1,8 @@
 import { observeInventoryWait } from '../repairs/bot-redo/observe-inventory-wait';
 import { observeHumanMoves } from '../stopped-card/observe-human-move';
 import { observeAutomationMerge } from '../readiness/automation-merge';
+import { CurrentChecksFailed } from '../readiness/current-checks-failed';
+import { observeFailedMergeChecks } from './observe-failed-merge-checks';
 import { checksReadAgain, resumeReviewedMerge } from '../readiness/github-check-selection';
 import { refreshMergeReview } from '../readiness/refresh-merge-review';
 import { applyReviewWait, readReviewWait } from '../readiness/review-wait';
@@ -16,7 +18,9 @@ import { deliveryInputSha256, deliveryResearchContext, deliveryResearchSha256 } 
 import { restartStoppedWriters } from '../attempts/restart-stopped-writers';
 import { resumeProviderReviews } from '../parking/resume-provider-review';
 import { observeMetadataParks } from '../parking/observe-metadata-parks';
+import type { QuotaHold } from '../../github/quota-governor';
 import { queueMergeNotice } from '../../conversations/notifications';
+import { withoutPackageAgeDetail } from '../../../src/contracts/failed-check-diagnosis';
 import type { GitHubDelivery } from './github-delivery';
 import type { DependencyStores } from './dependencies';
 
@@ -29,9 +33,11 @@ export async function observe(this: GitHubDelivery, dependencyStores?: () => Dep
     await retireStartedImplementations(this, dependencyStores);
     await restartStoppedWriters(this);
     await refreshStoppedConflicts(this);
+    let supplementalHold: QuotaHold | undefined;
     for (const job of this.jobs.filter(j => j.status === 'watching' || j.stage === 'merge' && ['blocked', 'interrupted'].includes(j.status))) {
         const initialWait = observeInventoryWait(this, job);
         let waiting = initialWait;
+        const { detail: priorDetail, failedCheckDiagnosis: priorDiagnosis } = job;
         try {
             const p = await this.verifyPR(job);
             if (waiting && await waiting(p)) continue;
@@ -147,13 +153,24 @@ export async function observe(this: GitHubDelivery, dependencyStores?: () => Dep
         }
         catch (error) {
             if (waiting || !initialWait && observeInventoryWait(this, job)) continue;
-            if (checksReadAgain(error)) {
+            if (error instanceof CurrentChecksFailed) {
+                const hold = await observeFailedMergeChecks(this, job, error, !supplementalHold);
+                supplementalHold ??= hold;
+            }
+            else if (checksReadAgain(error)) {
                 job.status = 'watching';
                 job.detail = `Waiting for current GitHub check coverage: ${error.message}`;
             }
             else {
                 if (job.stage === 'merge' && job.status === 'watching' && !job.mergeAttempt && !job.mergeCommit) job.status = 'blocked';
                 job.detail = `PR observation unavailable: ${String(error)}`;
+            }
+        }
+        finally {
+            // An applied result replaces the record. A discarded result leaves the prior evidence to withdraw here.
+            if (priorDiagnosis && job.failedCheckDiagnosis === priorDiagnosis) {
+                if (priorDiagnosis.visible) job.failedCheckDiagnosis = { ...priorDiagnosis, visible: false };
+                if (job.detail === priorDetail) job.detail = withoutPackageAgeDetail(priorDetail, priorDiagnosis.packageAge);
             }
         }
     }

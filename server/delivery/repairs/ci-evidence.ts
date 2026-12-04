@@ -4,6 +4,8 @@ import { digest } from '../../store/readback-evidence';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
 import type { TicketJob } from '../../../src/shared';
 
+export const currentAttemptMatches = (job: any, run: any) => run?.id === job.run_id && run.run_attempt === job.run_attempt;
+
 /** All failed check types enter diagnosis; only native Actions identities permit a retry. */
 export async function readCIFailure(delivery: GitHubDelivery, job: TicketJob) {
     const pr = await delivery.verifyPR(job, true);
@@ -19,9 +21,9 @@ export async function readCIFailure(delivery: GitHubDelivery, job: TicketJob) {
         const native = await delivery.api(`actions/jobs/${check.id}`);
         const run = await delivery.api(`actions/runs/${native.run_id}`);
         if (native.id !== check.id || native.head_sha !== job.head || native.conclusion !== check.conclusion ||
-            run.id !== native.run_id || run.head_sha !== job.head || run.repository?.full_name !== delivery.store.project.repository ||
+            !currentAttemptMatches(native, run) || run.head_sha !== job.head || run.repository?.full_name !== delivery.store.project.repository ||
             run.head_repository?.full_name !== delivery.store.project.repository || run.head_branch !== pr.head.ref ||
-            !run.pull_requests?.some((p: any) => p.number === job.pr) || run.run_attempt !== native.run_attempt)
+            !run.pull_requests?.some((p: any) => p.number === job.pr))
             throw new Error('Failed Actions job/run identity changed');
         if (!runs.some(r => r.id === run.id)) runs.push(run);
         const text = await delivery.execute('gh', ['api', `repos/${delivery.store.project.repository}/actions/jobs/${check.id}/logs`, '--allow-escape-sequences'], { cwd: delivery.store.project.repo, readOnly: true, timeout: 60000 });

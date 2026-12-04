@@ -41,6 +41,7 @@ import { bindDelivery } from '../../features/delivery-binding';
 import { scopeRepairResumeInstruction, scopeRepairResumeNextStage } from '../recovery/scope-repair/scope-repair-resume';
 import { retireUnstartedDelivery } from '../recovery/retire-unstarted-delivery';
 import { requireSavedPrerequisites } from '../recovery/implementation/saved-prerequisite-handoff';
+import { CurrentChecksFailed, selectedFailureSummary } from '../readiness/current-checks-failed';
 import { CheckStillFinishing, checksReadAgain, CurrentChecksWait } from '../readiness/github-check-selection';
 import { SourceClosed } from './source-closed';
 import { writerRestartInstruction } from '../attempts/restart-instruction';
@@ -468,7 +469,8 @@ export class GitHubDelivery {
             if (error instanceof FreshMergeReview && job.stage === 'lead-pr' && job.status === 'queued') return;
             const waiting = checksReadAgain(error) && job.stage === 'merge' && !job.mergeAttempt && !this.store.state.paused;
             job.status = this.store.state.paused ? 'interrupted' : waiting ? 'watching' : 'blocked';
-            job.detail = String(error);
+            delete job.failedCheckDiagnosis;
+            job.detail = error instanceof CurrentChecksFailed ? selectedFailureSummary(error, this.store.project.repository) : String(error);
             // Only a job kept watching is labelled a provider wait; the same read anywhere else is a stop like any other.
             job.stop = stopReason(waiting && error instanceof CheckStillFinishing ? new CurrentChecksWait(error.message) : error, this.store.state.paused, this.store.clock.now());
             if (job.refusalPickup && !job.refusalPickup.dispatched && job.stage === 'implement' &&

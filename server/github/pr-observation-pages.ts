@@ -2,8 +2,9 @@
  * Structure checks for the open-PR inventory's GraphQL pages, before anything is projected. A page that is malformed,
  * repeats a node, names another repository, PR or head, or does not advance fails the whole read.
  */
+import { failPRInventory as fail } from './pr-inventory-error';
+
 const OID = /^[0-9a-f]{40}$/;
-const fail = (what: string): never => { throw new Error(`GitHub PR inventory ${what}`); };
 export const isOid = (value: unknown): value is string => typeof value === 'string' && OID.test(value);
 
 /**

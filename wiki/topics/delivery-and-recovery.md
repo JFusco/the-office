@@ -30,6 +30,8 @@ The disabled-by-default CMS handoff consumes an authenticated sealed comparison,
 
 Codex receives each CMS vendor finding's source URL as a required string. Office validates and cleans it before saving the review, then validates saved findings again at issue handoff. [CMS vendor-review output schema](../journal/2026-12-01-cms-vendor-review-output-schema.md)
 
+A qualified adopted bot's current-head Quality failure can carry a verified job link and dependency age evidence. An inconsistent open PR inventory keeps the last verified snapshot and waits for the next normal poll. [GitHub check and inventory diagnostics](../journal/2026-12-03-github-check-diagnostics.md)
+
 The Office gives models implementation and review decisions. The harness owns candidate worktrees, GitHub and board mutations, merge readiness, and closeout. Durable Effects preserve mutation intent and reconcile uncertain outcomes through provider read-back.
 
 An ordinary GitHub technical review binds its input to the accepted implementation, candidate and issuing claim. The saved receipt records the original verdict, the harness decision and the transition it authorized. A superseded verdict stays inspectable without supplying review credit. [Technical review receipt](../journal/2026-12-01-github-technical-review-receipts.md)

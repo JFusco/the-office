@@ -261,6 +261,7 @@ export interface TicketJob {
     featureBinding?: import('./contracts/features').FeatureBinding;
     featureFloor?: { review: 'focused' | 'full'; validation?: WorkApproach['validation']; checks?: string[] };
     ciRepairs?: import('./contracts/ci-repair').CIRepair[];
+    failedCheckDiagnosis?: import('./contracts/failed-check-diagnosis').FailedCheckDiagnosis;
     prMetadataRepair?: import('./contracts/pr-metadata').PRMetadataRepair;
     prMetadataRepairHistory?: import('./contracts/pr-metadata').PRMetadataRepair[];
     stoppedBaseUpdate?: import('./contracts/stopped-base-update').StoppedBaseUpdate;
@@ -658,6 +659,7 @@ export interface GitHubRun {
 }
 export interface GitHubState {
     status: Activity;
+    observationFailure?: 'pr-inventory';
     observedAt: string;
     error: string;
     issues: GitHubIssue[];

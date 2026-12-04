@@ -2287,6 +2287,8 @@ an answer that cannot have changed.
   covers, fails before any further check page. A read failure, including partial `errors` or a timeout,
   keeps the prior rows and observation time, sets the status to `blocked`, and records the current error.
   A quota deferral keeps the prior rows and observation time and restores the prior status and error.
+  The Outbox keeps the original inventory error and shows the next normal poll as the action. The
+  same item records recovery when a coherent poll publishes. IT retains project-progress ownership.
   Only a complete inventory is published, and nothing is cached.
   `server/github/pr-observation-shape.ts` gives each PR the REST-built shape: REST casing,
   `[bot]` logins, three-valued `mergeable`, links from closing directives in the full body before it is
@@ -2297,6 +2299,14 @@ an answer that cannot have changed.
   decision reads it. A check or review value that is not a GraphQL enum, an unknown PR state, mergeability or
   status state, a missing actor, an unavailable review commit or an invalid run ID fails the read. The
   monitor no longer reads the open-pulls list or a PR's detail, reviews, check runs or statuses each refresh.
+- **Current-head check evidence.** A complete selection with failed checks names the effective blockers.
+  For a qualified Pin Courier or Dependabot merge, the ordinary PR observer can read one failed Quality
+  job's exact current attempt and bounded install log. A verified pnpm age violation names the package
+  and its publication time. The detail shows when it first meets the age rule if policy evidence
+  supports that time, or the cutoff reported by pnpm if eligibility is uncertain. The observer reuses
+  the log and policy result only after the job and run agree on that attempt again. A core quota hold
+  defers the additional reads while ordinary protected observation continues. Merge, Effects preflight and reviewed-merge resumption
+  keep their existing authorization and current-head check decisions.
 - **Terminal reads once.** A PR the last observation had open that a complete inventory no longer lists is
   read by number once. A close or merge reuses that detail, reads every review, check-run and status page of
   the head it returned, and appends the row in prior order with its URL, state and `mergedAt`; the next poll
