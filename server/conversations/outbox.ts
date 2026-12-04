@@ -22,6 +22,7 @@ import { isSavedPlanFollowup } from '../../src/conversations/saved-plan-followup
 import { ownerStepItems, sameOwnerSteps } from './owner-step-items';
 import { metadataParkAction } from './metadata-park-action';
 import type { WriterRecoveryView } from '../../src/contracts/writer-restart';
+import { githubProgressAction, resolveGitHubInventoryAction } from './github-progress-action';
 import { capabilityBlockedReviews, latestReviews } from './capability-blocked';
 export function conversationResolved(state: OfficeSnapshot, message: TeamMessage): boolean {
     return !!message.resolvedBy || ctoInputRecovered(state, message) || state.messages.some(reply => reply.actionId === `message:${message.id}` && reply.from === 'pm' && reply.status === 'answered' &&
@@ -102,8 +103,9 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: im
         item('intake', 'Help Morgan check the mailbox', state.intake.error, 'pm');
     if (state.azure.status === 'blocked' && state.azure.error && !teamOwnsIT('project-progress'))
         item('azure', 'Restore the Azure connection', state.azure.error, 'pm');
-    if (state.github?.status === 'blocked' && state.github.error && !teamOwnsIT('project-progress'))
-        item('github', 'Restore the GitHub connection', state.github.error, 'pm');
+    const github = githubProgressAction(state.github);
+    if (github && !teamOwnsIT('project-progress'))
+        item('github', github.title, github.detail, 'pm', '', '', undefined, github.nextAction);
     for (const run of state.maintenance?.runs || [])
         if (maintenanceNeedsHumanFollowup(state, run, at) && (requiresVendorReadback(state, run) || !awaitingRepair('maintenance', run.id)))
             item(`maintenance:${run.id}`, `Read back ${state.project?.name || 'project'} maintenance`, requiresVendorReadback(state, run) ? vendorReadbackDetail(run) : `${run.stage}: ${run.error}`, 'pm');
@@ -174,6 +176,8 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: im
         if (scoped && old.id === `maintenance:${scoped.id}`) old.maintenanceReadback = 'original-vendor';
         else delete old.maintenanceReadback;
         if (scoped && !current.has(old.id)) old.detail = vendorReadbackDetail(scoped);
+        if (!current.has(old.id) && !github && (old.status === 'resolved' || state.github?.status === 'idle' && !!state.github.observedAt && !state.github.error))
+            resolveGitHubInventoryAction(old);
         if (!current.has(old.id) && old.status !== 'resolved') {
             const retired = state.maintenance?.runs.find(run => run.retirement && (old.id === `maintenance:${run.id}` || old.id === `checkpoint:${run.checkpointId}`));
             if (retired?.retirement) {

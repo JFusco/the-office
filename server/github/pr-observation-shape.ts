@@ -4,7 +4,7 @@ import { closingDirectives } from './pr-links';
 import { isOid } from './pr-observation-pages';
 import type { ObservedPR } from './pr-observation-graphql';
 
-const fail = (what: string): never => { throw new Error(`GitHub PR inventory ${what}`); };
+import { failPRInventory as fail } from './pr-inventory-error';
 const PR_STATES: Record<string, string> = { OPEN: 'open', CLOSED: 'closed', MERGED: 'closed' };
 const MERGEABLE: Record<string, boolean | null> = { MERGEABLE: true, CONFLICTING: false, UNKNOWN: null };
 /** A GraphQL enum value: REST passes check and review values through as strings, so a new one passes here too, in REST casing. */

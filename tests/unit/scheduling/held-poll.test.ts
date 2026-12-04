@@ -1,6 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { cleanupFakes, fakeGitHub, BASE, HEAD, REPOSITORY } from '../delivery/support/fake-github';
 import { adoptDependabot } from '../../../server/delivery/intake/dependabot/adopt';
+import { failedCheckFixture } from '../delivery/readiness/failed-check-fixture';
 import { GitHubDelivery } from '../../../server/delivery/pipeline/github-delivery';
 import { currentGitHubSource } from '../../../server/github/call-scope';
 import { GitHubCalls } from '../../../server/github/github-calls';
@@ -185,4 +186,22 @@ test('a failed dependency lookup under a GraphQL-only reserve keeps the routing 
         expect(observed).toHaveBeenCalledTimes(1);
         expect(x.c.state.listener).toMatchObject({ error: REFUSED, deferredUntil: UNTIL });
     } finally { observed.mockRestore(); }
+});
+
+test('a core hold defers supplemental failed-check evidence while live PR observation continues', async () => {
+    const x = await belowTheFloor();
+    const f = failedCheckFixture(x.github.governor);
+    const c = new Coordinator(f.store, f.engine, f.execute);
+    c.activate(new Date(T0 - 3600000));
+    Object.assign(c.state.listener, { error: REFUSED, assigned: [prior] });
+    expect(await c.poll(new Date(T0))).toEqual({ until: UNTIL });
+    expect(f.calls.filter(path => f.supplemental.includes(path))).toEqual([]);
+    expect(f.job).toMatchObject({ status: 'blocked', detail: 'Current-head checks failed: quality, commitlint.' });
+    expect(f.job.failedCheckDiagnosis).toBeUndefined();
+    expect(f.second.detail).toContain('Joe must approve merging PR #92');
+    expect(c.state.listener).toMatchObject({ error: REFUSED, deferredUntil: UNTIL });
+    x.at(RESET * 1000);
+    await f.delivery.observe();
+    expect(f.calls.filter(path => f.supplemental.includes(path))).toEqual(f.supplemental);
+    expect(f.job.failedCheckDiagnosis?.packageAge?.eligibleAt).toBe('2026-12-04T20:45:31.000Z');
 });
