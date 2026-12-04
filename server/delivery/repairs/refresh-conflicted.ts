@@ -1,3 +1,4 @@
+import { currentAttestedRecheck } from '../publication/attested-metadata-state';
 import { conflictRefreshesUsed } from './conflict-refresh-budget';
 import { holdReason } from '../../office/project-holds';
 import { harnessDelivers } from '../harness/scope';
@@ -42,7 +43,7 @@ export function refreshSettled(store: Store, job: TicketJob, ownClaimId?: string
  * `stopped` a readiness review that stopped (`refresh-stopped-conflicts.ts`).
  */
 export function refreshEligible(store: Store, job: TicketJob, p: any, claimed = false, stopped = false): boolean {
-    if (!harnessDelivers(store, job) || !(job.stage === 'merge' ? ['blocked', 'interrupted', 'watching'].includes(job.status)
+    if (currentAttestedRecheck(job) || !harnessDelivers(store, job) || !(job.stage === 'merge' ? ['blocked', 'interrupted', 'watching'].includes(job.status)
         : job.stage === 'lead-pr' && (job.status === 'watching' || claimed && job.status === 'working' || stopped && ['blocked', 'interrupted'].includes(job.status))))
         return false;
     // A source-repair cycle with findings still pending keeps its own reconciliation contract. A finished one is only

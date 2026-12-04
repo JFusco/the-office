@@ -9,12 +9,13 @@ const keys = (value: object, expected: string[]) => isDeepStrictEqual(Object.key
 /** True when a binding carries no stale-description proof, or exactly the shape a takeover saves for its own head and bytes. */
 export function validStaleProof(binding: Binding): boolean {
     const proof: StaleDescriptionProof | undefined = binding.staleDescription;
-    if (proof === undefined) return !Object.hasOwn(binding, 'staleDescription');
+    if (proof === undefined) return !Object.hasOwn(binding, 'staleDescription') && !binding.attestation;
     const s = proof?.source, r = proof?.revision;
     return !!proof && typeof proof === 'object' && keys(proof, ['route', 'head', 'source', 'contentSha256', 'revision']) && proof.route === 'stale-own-description' &&
         HEAD.test(proof.head) && proof.head !== binding.head && proof.contentSha256 === binding.beforeSha256 && proof.contentSha256 === digest(binding.before) &&
         !!r && keys(r, ['sha256', 'edits', 'lastEditId', 'lastEditedAt']) && SHA.test(r.sha256) && Number.isSafeInteger(r.edits) && r.edits >= 0 &&
         (r.lastEditId === null || typeof r.lastEditId === 'string') && (r.lastEditedAt === null || typeof r.lastEditedAt === 'string') &&
+        (!binding.attestation || !!binding.attestation.id && Array.isArray(binding.attestation.advisoryIds) && s?.kind === 'effect' && s.operation === 'github-pr-metadata') &&
         !!s && (s.kind === 'effect' ? keys(s, ['kind', 'effectId', 'operation']) && !!s.effectId && ['github-pr-create', 'github-pr-metadata', 'ci-pr-metadata'].includes(s.operation)
             : s.kind === 'maintenance' && keys(s, ['kind', 'runId', 'step', 'workerId']) && !!s.runId && Number.isSafeInteger(s.step) && s.step > 0 && !!s.workerId);
 }

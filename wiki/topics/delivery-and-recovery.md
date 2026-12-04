@@ -119,6 +119,8 @@ decision still requires the Office's saved history. [Advisory metadata findings]
 
 An accepted conflict integration can carry an explicit advisory from the original technical review to the metadata gate. A published park can be rechecked by an operator on the exact head. Original review, comment and board evidence govern which cards the Office returns before it queues the ordinary metadata assessment. [Conflict metadata recovery](../journal/2026-12-04-conflict-metadata-recovery.md)
 
+A later checked and published conflict head can supersede a verified description while its previous readiness review is pending. An exact operator attestation binds one new review, the original stopped-card settlement and the body revision. Fresh review and provider checks govern merge. [Attested metadata recheck](../journal/2026-12-04-attested-metadata-recheck.md)
+
 The three-refresh limit for a reviewed PR charges every base update except a proven unpublished source repair on that candidate. The original job supplies the named request, writer dispositions, next review and first publication receipt. [Counting conflict refreshes after source repair](../journal/2026-12-01-published-conflict-refresh-budget.md)
 
 A stopped original implementation can retire after native proof of owner delivery and individual proof that every writer refused before tools. The checkout, original stop and worker history are retained. See [the owner completion change](../journal/2026-12-01-owner-completion.md). Older assignments can establish the original candidate from the worker’s native prompt and the refusal from its terminal receipt and transcript. [Historical writer refusals](../journal/2026-12-02-historical-owner-refusals.md)

@@ -13,6 +13,7 @@ import { currentAssignment } from '../../workers/assignment-context';
 import { holdReason } from '../../office/project-holds';
 import { stoppedAt, stoppedCardEligible } from './eligible';
 import { moveStoppedCard } from './move';
+import { releaseAttestedStoppedCard } from './attested-card-readback';
 import { commentOnStop } from './comment';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
 import type { HarnessRequest, TicketJob } from '../../../src/shared';
@@ -33,6 +34,7 @@ export async function reconcileStoppedCard(delivery: GitHubDelivery, job: Ticket
             throw new Error('The stopped card requires its own delivery claim');
         requireDeliveryAuthority(store, job, { request, stoppedCard: card.id });
     };
+    if (await releaseAttestedStoppedCard(delivery, job, guard)) return;
     const continuation = job.baseBoardPreflight?.blockedContinuation, admitted = completedBoardContinuation(store, job);
     if (continuation && !job.baseBoardPreflight?.acceptedHead && !continuation.writerClaim && job.stage === 'update-base' &&
         continuation.episode !== card.id) throw new Error('The pending continuation no longer matches the original stopped-card episode');
