@@ -1,3 +1,4 @@
+import { officeTime } from '../contracts/office-time';
 import { ITDeskBlockers } from '../health/ITDeskBlockers';
 import { lessonsView } from '../knowledge/lessons-view';
 import { withoutIdentifiers } from '../office/without-identifiers';
@@ -134,7 +135,7 @@ export function AgentDesk({
             .map((e) => (
               <div className="flex items-start gap-3 border-b border-log-entry-rule py-3 text-10" key={e.id}>
                 <time className="min-w-9.75 pt-0.5 text-8 text-log-entry-time">
-                  {new Date(e.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  {officeTime(e.at)}
                 </time>
                 <WorkSummary detail={withoutIdentifiers(e.message)} textClassName="text-log-entry-ink wrap-anywhere" />
               </div>

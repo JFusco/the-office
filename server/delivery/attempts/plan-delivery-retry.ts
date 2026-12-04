@@ -1,3 +1,4 @@
+import { officeTime } from '../../../src/contracts/office-time';
 import { bindRetry, queuedDetail, scopedRetry, withdrawRetry } from './retry-binding';
 import { QUOTA_FALLBACK_MS, quotaCap } from './transient-schedule';
 import type { DeliveryRetryDecision } from './delivery-retry';
@@ -48,21 +49,21 @@ export function planDeliveryRetry(job: TicketJob, decision: DeliveryRetryDecisio
         r.failure ??= { category: 'provider-limit', retryAt: iso(due), detail: decision.diagnostic!, dispatched: true };
         if (needsTimer) {
             r.nextAt = iso(Math.min(due, quotaCap(r.quota.since)));
-            return `GitHub quota wait until ${r.nextAt}; no attempt counted`;
+            return `GitHub quota wait until ${officeTime(r.nextAt, 'second')}; no attempt counted`;
         }
         if (Date.parse(r.nextAt) > quotaCap(r.quota.since)) {
             r.nextAt = iso(quotaCap(r.quota.since));
-            return `GitHub quota wait until ${r.nextAt}; no attempt counted`;
+            return `GitHub quota wait until ${officeTime(r.nextAt, 'second')}; no attempt counted`;
         }
         if (migrated && now.getTime() < Date.parse(r.nextAt))
-            return `existing GitHub quota wait retained until ${r.nextAt}; no attempt counted`;
+            return `existing GitHub quota wait retained until ${officeTime(r.nextAt, 'second')}; no attempt counted`;
     } else if (needsTimer) {
         // A distinct stop that is not a quota refusal ends the quota episode.
         if (r.failure?.category === 'provider-limit') delete r.failure;
         delete r.quota;
         r.limit = policy.limit;
         r.nextAt = iso(now.getTime() + policy.delays[r.attempts]);
-        return `${decision.mode === 'base-preflight' ? 'base-update preflight read' : decision.mode === 'read' ? 'read-only review' : decision.mode === 'board' ? 'card read-back' : 'publication'} retry ${r.attempts + 1}/${r.limit} scheduled for ${r.nextAt}`;
+        return `${decision.mode === 'base-preflight' ? 'base-update preflight read' : decision.mode === 'read' ? 'read-only review' : decision.mode === 'board' ? 'card read-back' : 'publication'} retry ${r.attempts + 1}/${r.limit} scheduled for ${officeTime(r.nextAt, 'second')}`;
     }
     if (now.getTime() < Date.parse(r.nextAt)) return;
     const quota = policy.kind === 'quota';

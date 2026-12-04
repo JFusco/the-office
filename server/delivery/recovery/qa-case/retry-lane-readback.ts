@@ -1,3 +1,4 @@
+import { officeTime } from '../../../../src/contracts/office-time';
 import { isDeepStrictEqual } from 'node:util';
 import { workKey, type HarnessRequest, type TicketJob, type WorkClaim } from '../../../../src/shared';
 import type { Store } from '../../../store/store';
@@ -30,6 +31,6 @@ export function retryCaseLaneReadback(store: Store, request: HarnessRequest, job
         claims.some(c => c.id === w.claimId)) || store.db.prepare('SELECT 1 FROM effects WHERE work_key=? LIMIT 1').get(workKey(ref)))
         throw new Error('The lane refusal has prior worker activity, Effects, or no exact retired claim');
     request.status = 'queued';
-    store.emit('qa-case-lane-retry', `${request.key}: retry original request ${request.id}; ${request.detail} at ${stop.at}, retired claim ${ended[0].id}.`, 'qa', request.key);
+    store.emit('qa-case-lane-retry', `${request.key}: retry original request ${request.id}; ${request.detail} at ${officeTime(stop.at, 'second')}, retired claim ${ended[0].id}.`, 'qa', request.key);
     return request;
 }

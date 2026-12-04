@@ -1,3 +1,4 @@
+import { officeTime } from '../../src/contracts/office-time';
 import type { TeamMessage } from '../../src/shared';
 import { replacedReadback } from '../conversations/conversation-recovery';
 import { recoveryHeld } from './held-recovery';
@@ -68,7 +69,7 @@ export async function recoverAttempt(context: ITContext, id: string, detail: str
             return;
         }
         if (r.nextAt && Date.parse(r.nextAt) > now.getTime()) {
-            followUps.push({ id, owner: 'IT', detail: `Read-only recovery ${r.attempts}/3 did not finish. Next check ${r.nextAt}.`, nextAt: r.nextAt });
+            followUps.push({ id, owner: 'IT', detail: `Read-only recovery ${r.attempts}/3 did not finish. Next check ${officeTime(r.nextAt, 'second')}.`, nextAt: r.nextAt });
             return;
         }
         r.attempts++;

@@ -1,3 +1,4 @@
+import { officeTime } from '../../src/contracts/office-time';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { writeDurable } from '../release/durable-file';
@@ -62,7 +63,7 @@ export function readForwardingStatus(paths: RunnerPaths, { origin, journal, last
     let summary: ForwardingSummary;
     try { summary = ForwardingSummary.parse(JSON.parse(read.text)); }
     catch { return { known: false as const, reason: `${paths.forwarding} is not a valid summary` }; }
-    if (summary.state === 'in-progress') return { known: false as const, reason: `pass ${summary.pass} started reporting at ${summary.at} and did not finish` };
+    if (summary.state === 'in-progress') return { known: false as const, reason: `pass ${summary.pass} started reporting at ${officeTime(summary.at, 'second')} and did not finish` };
     if (origin === null || summary.origin !== origin) return { known: false as const, reason: `the last summary was for ${summary.origin}, not this Office`, at: summary.at, halt: summary.halt };
     const diagnostics = { at: summary.at, uncertain: summary.uncertain, conflicts: summary.conflicts, halt: summary.halt, detail: summary.detail };
     const unknown = (reason: string) => ({ known: false as const, reason, ...diagnostics });

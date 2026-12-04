@@ -25,7 +25,7 @@ test('an interrupted conversation and a maintenance read-back quote what stopped
  expect(recommendedReply(s,'GH-9','message:m1','pm')).toContain('stopped with “Worker exited with surviving subprocesses; effects require reconciliation”');
  s.maintenance={runs:[{id:'run-1',requestedAt:'2026-11-19T22:00:34.475Z',status:'blocked',error:'Complete original output for command session 6124 remains unavailable.'} as any]} as any;
  const reply=recommendedReply(s,'','maintenance:run-1','pm');
- expect(reply).toContain('from 2026-11-19');expect(reply).toContain('“Complete original output for command session 6124 remains unavailable.”');
+ expect(reply).toContain('from Nov 19, 2026 at 5:00 PM EST');expect(reply).toContain('“Complete original output for command session 6124 remains unavailable.”');
 });
 test('a blocked ticket, a stopped job, a question and an unsent notice each name their own blocker',()=>{
  const s=initialSnapshot();s.coordination=coordination();

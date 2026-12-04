@@ -1,3 +1,4 @@
+import { officeTime } from '../../../src/contracts/office-time';
 import { subjectKey, type Incident, type ResumeAssessment, type ResumeOutcomeKind } from '../../../src/contracts/incidents';
 import { stopDatedBefore } from './stop-dated-before';
 
@@ -35,12 +36,12 @@ export function incidentVerdict(incident: Incident, standings: ResumeAssessment[
     if (incident.state === 'verified') {
         const verifiedAt = incident.verified?.at;
         const stopped = again(fix?.deployed?.at ?? verifiedAt ?? '');
-        return stopped.length ? { state: 'recurred', detail: `After the incident was verified${verifiedAt ? ` at ${verifiedAt}` : ''}, the ledger observed another stop for the same cause.`, subjects: stopped } : null;
+        return stopped.length ? { state: 'recurred', detail: `After the incident was verified${verifiedAt ? ` at ${officeTime(verifiedAt, 'second')}` : ''}, the ledger observed another stop for the same cause.`, subjects: stopped } : null;
     }
     if (incident.state !== 'deployed' || !fix?.deployed) return null;
     const outcome = (subject: string) => fix.outcomes?.find(held => held.subject === subject)?.outcome;
     const recurred = [...new Set([...(fix.outcomes ?? []).filter(held => held.outcome === 'recurred').map(held => held.subject), ...again(fix.deployed.at)])];
-    if (recurred.length) return { state: 'recurred', detail: `The cause stopped work again after the fix was found in the running release at ${fix.deployed.at}.`, subjects: recurred };
+    if (recurred.length) return { state: 'recurred', detail: `The cause stopped work again after the fix was found in the running release at ${officeTime(fix.deployed.at, 'second')}.`, subjects: recurred };
     if (!standings) return null;
     const accounted = fix.bindings.every(binding => {
         const standing = standings.find(held => held.subject === binding.subject)?.standing;

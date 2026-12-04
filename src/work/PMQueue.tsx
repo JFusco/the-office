@@ -1,3 +1,4 @@
+import { officeTime } from '../contracts/office-time';
 import { DrawerTopic, useDrawerReturnRow } from '../office/drawer/DrawerTopic';
 import { motion } from 'motion/react';
 import { useLayoutEffect, useRef, type ComponentProps, type RefObject } from 'react';
@@ -123,7 +124,7 @@ export function PMQueue({snapshot, onOpen, reduced = true}: {
             .map(row => [row.projectName,row.key,row.progress.phase,row.progress.owner,row.progress.next].filter(Boolean).join(' · ')).join('. ')}</span>
         <PanelHeader icon={<Inbox size={26}/>}>PM queue</PanelHeader>
         {snapshot.mode === 'live' && !live && <p className={mutedCopy}>Last confirmed{time &&
-            <> · <time dateTime={time}>{new Date(time).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}</time></>}</p>}
+            <> · <time dateTime={time}>{officeTime(time)}</time></>}</p>}
         {[...projects].sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([id, project]) =>
             <DrawerTopic available={project.rows.length > 0} key={id} title={project.name} detail={project.rows.length}>
                 <ProjectQueue rows={project.rows} snapshot={snapshot} onOpen={onOpen} reduced={reduced} changes={changes}/>

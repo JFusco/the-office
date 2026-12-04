@@ -1,3 +1,4 @@
+import { officeTime } from '../contracts/office-time';
 import { LoadingState } from '../ui/LoadingState';
 import { useEffect, useRef, useState } from 'react';
 import type { KnowledgeLookupResponse } from '../contracts/knowledge-lookups';
@@ -12,7 +13,7 @@ import { RecordedEvidence } from './content/RecordedEvidence';
 function Lookup({ query, response }: { query: string; response: KnowledgeLookupResponse }) {
     return <section aria-label="Selected lookup" className="border-t border-drawer-line pt-4">
         <h5 className="font-heading text-15">Lookup {response.index}</h5>
-        <p className="my-2 text-11 text-muted">{response.outcome} · <time dateTime={response.at}>{new Date(response.at).toLocaleString()}</time></p>
+        <p className="my-2 text-11 text-muted">{response.outcome} · <time dateTime={response.at}>{officeTime(response.at)}</time></p>
         <p className="my-3 break-words text-12">Query: {query}</p>
         <EvidencePacket text={response.text} selected={response.selected}/>
         <OriginalText text={response.text || 'No evidence available.'} label="Exact lookup response"/>
