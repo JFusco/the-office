@@ -50,7 +50,7 @@ Dependency-bot PRs (Dependabot, pin-courier, wiki-sync) are [adopted automatical
 
 A delivery job stopped by a transient GitHub failure is [retried by the harness](../journal/2026-11-27-transient-github-retries.md), including a read-back-first retry of a hands-off draft; an uncertain write is only ever read back, never resent.
 
-An owned, published base update has one counted preflight read retry before writer dispatch. The original claim must identify the failed read and still be free of a worker or preceding board mutation. [Base-update preflight](../journal/2026-12-01-update-base-preflight.md)
+An owned, published base update has one counted preflight read retry before writer dispatch. The original claim identifies the failed read and must be free of a worker. A later PR card read can qualify when the preceding issue-card Effect and its Status revision have verified. [Base-update preflight recovery](../journal/2026-12-04-settled-conflict-board-preflight.md)
 
 An uncertain board move in a later conflict update is read back against the original attempt and can continue on the same job and PR. The reentry claim checks its retained field revision, current target and writer ownership. [Later conflict board read-back](../journal/2026-12-01-later-conflict-board-readback.md)
 

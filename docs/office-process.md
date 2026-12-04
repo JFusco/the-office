@@ -1472,14 +1472,30 @@ IT's pass and the `reconcile-read-retries` command alike).
   saved move is verified), and after the cards are
   verified it only reads the branch, PR, link and both cards back and adopts them; anything else goes to
   Joe with zero pushes, creates, edits or card moves. No limit is based on a saved draft's age.
-- **Published base updates.** A hands-off `update-base` claim can retry one transient issue, PR or board
-  read after 30 seconds. The stop identifies the original worker-free claim and its candidate. Board reads
-  qualify only before the first attempted card write in that claim. Unmarked historical stops keep their
-  existing recovery route. The bound retry checks admission, holds, outstanding work and writes, then
-  reads the isolated checkout, published ref, native PR link and current issue owners. A failed board
-  preflight also reads the current cards. Success returns to ordinary stage admission under the same
-  claim. Another transient preflight failure exhausts the read allowance. Writer restart counts, salvage
-  refs and repair releases stay with the writer that earned them.
+- **Published base updates.** A hands-off `update-base` claim can retry one transient issue, PR or
+  board read after 30 seconds. The stop identifies the original worker-free claim and its candidate.
+  A board read qualifies before the first write, or when reading the PR card after this claim's
+  issue-card move settled through Effects with a verified Status mutation receipt. The retry binds
+  that receipt and the failed card read. Historical stops without proof retain their existing
+  recovery route. Before downgrading, finish affected board operations or hold their jobs and
+  pending retries, with their proof and Effects retained for a compatible release. Older readers
+  lack these revision checks. The immediately preceding reader also rejects the new candidate
+  identity, which includes the settled board proof.
+
+  The retry checks admission, holds, outstanding work and writes, then reads the isolated checkout,
+  published ref, native PR link and current issue owners. After a settled issue-card move it checks
+  both cards, the board Status field and the saved issue-card revision. It can move the remaining
+  PR card once when its observed revision and lane still allow it. It rechecks both revisions before
+  the writer starts. Project Status has no conditional write, so a human edit during dispatch can
+  still race that final observation. An unconfirmed write requires ordinary board read-back through
+  its saved Effect. If immediate read-back is unavailable, IT can queue the existing claimed
+  `reconcile-base-update` request for the exact retired, worker-free claim. It reads the original
+  card and settles its Effect before crediting the move. That read-back sends no card mutation and
+  grants no counted retry.
+
+  Success returns to ordinary stage admission under the same claim. Another transient preflight
+  failure exhausts the read allowance. Writer restart counts, salvage refs and repair releases stay
+  with the writer that earned them.
 - **Schedule.** The three short counted waits (30 s, 2 min, 5 min), then for a GitHub server error
   (500, 502, 503, 504) that keeps failing, counted waits of 15, 30 and 60 minutes; an attempt is spent
   when the job is queued, and a further failure after the last one exhausts the allowance. Intake,

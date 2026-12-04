@@ -30,7 +30,7 @@ export function boardPreflightHistory(store: Store, job: TicketJob, pending: Boa
         const following = job.steps[index + 1];
         const board = job.boardUpdates?.some(update => {
             const at = Date.parse(update.at);
-            return update.status === 'verified' && update.stage === 'update-base' && update.target === 'In progress' &&
+            return update.status === 'verified' && update.stage === 'update-base' && update.target.trim().toLowerCase() === 'in progress' &&
                 update.head === input && priorEnd < at && at <= start && update.project === pending[0].project;
         });
         const published = result.prId === 0 && publication > index ||

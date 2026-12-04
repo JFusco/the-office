@@ -1,3 +1,4 @@
+import { reconcileOrdinaryLaneWrite } from './base-preflight-status';
 import { initialBacklog } from './initial-backlog';
 import { assertDeliveryMayMutate } from '../harness/guards';
 import { laneWrite, moveCardOnce } from './lane-effect';
@@ -19,8 +20,10 @@ export class ProjectProgress {
  async reconcile(job:TicketJob){
   for(const update of job.boardUpdates||[])if(update.status!=='verified'){
    // A move a recovery read back as not at its target stays a person's: the read never becomes a write.
-   if(await this.value(update.item,update.field)!==update.option)throw new Error(update.readBack?.outcome==='not-at-target'?`Board transition was ${NOT_AT_TARGET}; a person resolves it`:'Previous board transition remains uncertain; read back the saved attempt before another write');
-   update.status='verified';update.detail='Original board transition verified by read-back; no mutation repeated.';this.store.save();
+   const original = update.detail;
+   const reconciled = await reconcileOrdinaryLaneWrite(this.store, this.execute, job, update);
+   if(!reconciled&&await this.value(update.item,update.field)!==update.option)throw new Error(update.readBack?.outcome==='not-at-target'?`Board transition was ${NOT_AT_TARGET}; a person resolves it`:'Previous board transition remains uncertain; read back the saved attempt before another write');
+   update.status='verified';update.detail=reconciled?`Original board transition verified by read-back; prior failure: ${original}`:'Original board transition verified by read-back; no mutation repeated.';this.store.save();
   }
  }
  async reviewStarted(job:TicketJob){
