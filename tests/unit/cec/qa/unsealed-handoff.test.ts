@@ -8,7 +8,9 @@ import { projectById } from '../../../../server/office/projects';
 import { ticket, decision } from '../parking/fixtures';
 import { withAssignment } from '../../../../server/workers/assignment-context';
 import { continueUnsealedQA } from '../../../../server/cec/qa/continue-unsealed-qa';
-import { requestDelivery } from '../../../../server/cec/pilot-delivery';
+import { drainDelivery, requestDelivery, resume } from '../../../../server/cec/pilot-delivery';
+import { jiraBinding } from '../../../../server/office/project-bindings';
+import * as workers from '../../../../server/workers/process';
 import { qaPlanEvidenceGap } from '../../../../server/cec/qa/run-directory';
 import { prepareCECQA } from '../../../../server/qa/prepare-assignment';
 import { cecPrompt } from '../../../../server/cec/prompts/cec';
@@ -106,4 +108,41 @@ test('an ordinary resume keeps the legacy protocol and an explicit handoff canno
         expect(()=>requestDelivery.call({store:f.store} as any,f.t.key,'start-pilot',undefined,{qaHandoff:f.input})).toThrow('explicit resume');
         expect(()=>requestDelivery.call({store:f.store} as any,f.t.key,'resume-ticket',undefined,{qaHandoff:{...f.input,acknowledgeIncompleteHistory:false}})).toThrow();
     }finally{f.close();}
+});
+
+test.each(['matching', 'changed status', 'missing PR'] as const)('queued Office QA handoff with %s read-back', async observed => {
+    const f = fixture();
+    const command = vi.spyOn(workers, 'command').mockImplementation(f.execute);
+    const alive = vi.spyOn(workers, 'processGroupAlive').mockReturnValue(false);
+    try {
+        f.request.status = 'queued';
+        const before = structuredClone(f.t.results.retest);
+        const readback = vi.fn(async () => {
+            expect(f.request.status).toBe('working');
+            return { key: f.t.key, status: observed === 'changed status' ? 'In Progress' : f.t.status,
+                existingPrId: observed === 'missing PR' ? 0 : f.t.prId, assignee: jiraBinding(f.store.project).account,
+                subtask: false, boardMember: true, blocker: '', existingOwner: '' };
+        });
+        const engine = { store: f.store, busy: false, agents: { active: new Map(), readback }, jira: { execute: f.execute },
+            implementationOwnership: clear, resume };
+        await withAssignment(f.claim, 'delivery', () => drainDelivery.call(engine as never, f.request.id));
+        expect(readback).toHaveBeenCalledWith(f.t.key, '', f.request.id);
+        expect(f.t.stage).toBe('retest');
+        expect(f.t.attempt).toBe(5);
+        expect(f.t.results.retest).toEqual(before);
+        if (observed === 'matching') {
+            expect(f.request.status).toBe('completed');
+            expect(f.request.officeQAHandoff?.consumedAt).toBeTruthy();
+            expect(f.t.officeQAHandoffs?.[0]).toMatchObject({ requestId: f.request.id, stage: 'retest', attempt: 5 });
+        } else {
+            expect(f.request.status).toBe('blocked');
+            expect(f.request.error).toContain('Current Jira status or PR changed');
+            expect(f.request.officeQAHandoff?.consumedAt).toBeUndefined();
+            expect(f.t.officeQAHandoffs).toBeUndefined();
+        }
+    } finally {
+        command.mockRestore();
+        alive.mockRestore();
+        f.close();
+    }
 });

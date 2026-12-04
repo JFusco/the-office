@@ -1,4 +1,3 @@
-import { consumeQAPlanRetry } from './qa/consume-plan-retry';
 import { settleDevUpdates } from './settle-dev-update';
 import { confirmSetupStopCap } from './qa/setup-stop-cap';
 import { continueUnsealedQA } from './qa/continue-unsealed-qa';
@@ -107,6 +106,7 @@ export async function drainDelivery(this: Engine, selectedId?: string) {
     request.status = 'working';
     this.store.emit('delivery-started', `${request.key} is leaving the implementation queue.`, 'pm', request.key);
     try {
+        if (request.qaPlanRetry) throw new Error('The one-time QA plan retry has retired. Its original decision and evidence are retained.');
         if (request.action === 'continue-saved-implementation')
             await continueImplementation(this, request);
         else if (request.action === 'start-pilot')
@@ -235,7 +235,7 @@ export async function resume(this: Engine, key: string, background = true) {
         throw new Error('Office is paused or pipeline is occupied');
     const qaHandoff = this.store.state.deliveryQueue?.find(r => r.key === key && r.status === 'working' && r.officeQAHandoff);
     // A plain resume after repeated QA setup stops shows the count once before spending another attempt.
-    const capped = qaHandoff || this.store.state.deliveryQueue?.some(r => r.key === key && r.status === 'working' && r.qaPlanRetry) ? null : confirmSetupStopCap(t);
+    const capped = qaHandoff ? null : confirmSetupStopCap(t);
     if (capped) {
         t.blocker = capped; t.activity = 'blocked';
         this.store.emit('qa-setup-capped', capped, 'pm', key);
@@ -274,16 +274,14 @@ export async function resume(this: Engine, key: string, background = true) {
     const moved = await candidateBranchMoved(this.store, t);
     if (moved) throw new Error(moved);
     assertFeatureGate(this.store, key);
-    const qaRetry = this.store.state.deliveryQueue?.find(r => r.key === key && r.status === 'working' && r.qaPlanRetry);
-    if ((qaRetry || qaHandoff) && (live.key !== key || live.status !== t.status || live.existingPrId !== t.prId))
+    if (qaHandoff && (live.key !== key || live.status !== t.status || live.existingPrId !== t.prId))
         throw new Error('Current Jira status or PR changed; preserve the approved incomplete QA decision');
-    if (qaRetry) await consumeQAPlanRetry(this.store, qaRetry, this.store.dataRoot, this.implementationOwnership);
     if (qaHandoff) await continueUnsealedQA(this.store, qaHandoff, this.store.dataRoot, this.implementationOwnership, undefined, undefined, live);
-    if (!qaRetry && !qaHandoff) recoverSavedPlan(this.store, t, this.store.dataRoot);
+    if (!qaHandoff) recoverSavedPlan(this.store, t, this.store.dataRoot);
     // A recorded draft pull request on a head that moved forward is taken as it stands; the stage is not run again.
-    const movedHead = !qaRetry && !qaHandoff && await resumeMovedHead(this.store, this.jira.execute, t);
+    const movedHead = !qaHandoff && await resumeMovedHead(this.store, this.jira.execute, t);
     // One named step per resume (server/cec/resume-step.ts).
-    const step = qaRetry || qaHandoff || movedHead ? undefined : await decidedResumeStep(this.store, t, { savedCompletion: () => !!savedStageCompletion(this.store, t, t.stage, ResultSchema), continuableSession: () => this.agents.continuable(t) });
+    const step = qaHandoff || movedHead ? undefined : await decidedResumeStep(this.store, t, { savedCompletion: () => !!savedStageCompletion(this.store, t, t.stage, ResultSchema), continuableSession: () => this.agents.continuable(t) });
     if (step === 'reconstruct') {
         const read = await this.agents.reconcile(t), observed = { ...read, receipts: ownReceipts(t, read.receipts) };
         const gap = await movedHeadUnconfirmed(this.jira.execute, t, t.stage, observed) || resultGate(t, t.stage, observed, resolve(this.store.dataRoot, 'runs', t.runId));
