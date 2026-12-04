@@ -84,7 +84,7 @@ export function inspectTechnicalReviews(dataRoot: string, project: string, jobId
                     gap: input.gap, integrity: artifactStatus(dataRoot, input.artifact) })),
                 integrity: { manifest: artifactStatus(dataRoot, attempt.manifest), result: resultIntegrity,
                     prompt: assignment && artifactStatus(dataRoot, assignment.prompt), schema: assignment && artifactStatus(dataRoot, assignment.schema) },
-                decision: attempt.decision, privateInputs: contents };
+                decision: attempt.decision, recovery: attempt.recovery, privateInputs: contents };
         }) };
     } finally {
         db.close();

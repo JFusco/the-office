@@ -3,6 +3,7 @@ import { originalAdoption } from '../delivery/recovery/attributed-writer/receipt
 import { reconcileQACase } from '../delivery/recovery/qa-case/reconcile';
 import { currentAssignment } from '../workers/assignment-context';
 import { retireDashboard } from '../delivery/recovery/dashboard/retire';
+import { completedTechnicalReviewRecovery } from '../delivery/recovery/technical-review/reconcile';
 import { reconcileDiagnosis } from '../delivery/recovery/repair-diagnosis/reconcile-diagnosis';
 import { retireIncompleteHistory } from '../operations/retire-history';
 import { stopReason } from '../delivery/pipeline/stop-reason';
@@ -58,6 +59,8 @@ export function enqueueRequest(store: Store, action: string, key = '', head = ''
         lane = 'operations';
     const adopted = action === 'reconcile-base-update' && originalAdoption(store,{key,head});
     if (adopted) return adopted;
+    const recoveredReview = action === 'reconcile-review' && head && completedTechnicalReviewRecovery(store, key, head);
+    if (recoveredReview) return recoveredReview;
     const requests = store.state.coordination!.requests ??= [];
     const job = action === 'reconcile-base-update' && /^[a-f0-9]{40}$/.test(head)
         ? store.state.coordination?.jobs?.find(candidate => candidate.key === key && candidate.head === head && candidate.status !== 'cancelled') : undefined;
@@ -276,7 +279,9 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
                 break;
             default: throw new Error('Operation has no registered handler');
         }
-        if (request.action !== 'reconcile-base-update' || request.status === 'working') {
+        const completedReviewRecovery = request.action === 'reconcile-review' && request.head &&
+            completedTechnicalReviewRecovery(store, request.key, request.head) === request;
+        if (!completedReviewRecovery && (request.action !== 'reconcile-base-update' || request.status === 'working')) {
             request.status = 'completed';
             request.detail = deferred ? quotaLow(deferred) : 'Harness operation finished; provider and work records contain the verified disposition.';
         }

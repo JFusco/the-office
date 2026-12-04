@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
-import { closeSync, constants, fstatSync, openSync, readSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { readBoundedBytesNoFollowSync } from '../../../store/owned-artifact';
 import { ownedPath } from '../../../store/readback-evidence';
 import type { ReviewArtifact, ReviewInput } from './assignment';
 
@@ -8,24 +10,17 @@ export const REVIEW_ARTIFACT_LIMIT = 8 * 1024 * 1024;
 export const byteDigest = (bytes: string | Buffer) => createHash('sha256').update(bytes).digest('hex');
 
 export function readReviewBytes(dataRoot: string, path: string, maximum = REVIEW_ARTIFACT_LIMIT): Buffer {
-    ownedPath({ dataRoot }, path);
-    const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-    try {
-        const stat = fstatSync(fd);
-        if (!stat.isFile() || stat.nlink !== 1) throw new Error('Unowned review artifact');
-        if (stat.size > maximum) throw new RangeError('Oversized review artifact');
-        const bytes = Buffer.alloc(stat.size);
-        for (let offset = 0; offset < bytes.length;) {
-            const count = readSync(fd, bytes, offset, bytes.length - offset, null);
-            if (!count) throw new Error('Review artifact changed during read');
-            offset += count;
-        }
-        if (readSync(fd, Buffer.alloc(1), 0, 1, null) || fstatSync(fd).mtimeMs !== stat.mtimeMs)
-            throw new Error('Review artifact changed during read');
-        return bytes;
-    } finally {
-        closeSync(fd);
+    const ownership = ownedPath({ dataRoot }, path), leaf = ownership.at(-1)!;
+    const result = readBoundedBytesNoFollowSync(path, maximum);
+    if ('reason' in result) {
+        if (result.reason === 'too-large') throw new RangeError('Oversized review artifact');
+        if (result.reason === 'missing') throw Object.assign(new Error('Review artifact is missing'), { code: 'ENOENT' });
+        throw new Error('Unowned or changed review artifact');
     }
+    if (result.identity.dev !== leaf.dev || result.identity.ino !== leaf.ino ||
+        !isDeepStrictEqual(ownedPath({ dataRoot }, path), ownership))
+        throw new Error('Review artifact changed during read');
+    return result.bytes;
 }
 
 export function storeReviewBytes(dataRoot: string, path: string, content: Buffer | string): ReviewArtifact {

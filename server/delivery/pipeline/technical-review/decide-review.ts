@@ -16,10 +16,12 @@ import { deliveryNextStage, type GitHubDelivery } from '../github-delivery';
 import { quotaWriterReview } from '../quota-writer-review';
 import { hasUncertainEffects } from '../uncertain-effects';
 import { unresolvedWorkerFailure } from '../unresolved-worker';
-import { reviewEvidenceProblem, verifyReviewBytes } from './artifacts';
+import { reviewEvidenceProblem } from './artifacts';
+import { safeReviewHistory } from './history';
+import { ReviewRepairEvidenceError, reviewRepairEvidence } from './repair-evidence';
 import type { ReviewCompletion, ReviewDecision, TechnicalReviewAssignment } from './assignment';
 import { assertReviewCheckoutStatus, checkoutIdentity, observeReviewCheckout } from './checkout';
-import { type CompletionArtifacts, completedReviewResult, readIssuedReview, readReviewResultBytes, reviewLookupEvidence } from './completion';
+import { type CompletionArtifacts, completedReviewResult, issuedMaterialsProblem, readIssuedReview, reviewLookupEvidence } from './completion';
 import { reviewInstructionsSnapshot } from './instructions';
 import { readReviewAttempt, recordReviewDecision, type ReviewAttempt } from './receipt-store';
 import { claimOwnsReview } from './writer-handoff';
@@ -30,31 +32,6 @@ interface ReviewReturn {
     completion?: ReviewCompletion;
     result?: StageResult;
     previousWorkers: Set<string>;
-}
-
-function safeReviewHistory(result: StageResult): StageResult {
-    return { ...structuredClone(result), summary: `Technical review verdict: ${result.outcome}.`, blocker: '',
-        evidence: result.evidence.map(item => ({ ...item, summary: '', url: '', environment: '' })),
-        findings: result.findings.map(item => ({ ...item, summary: '', expected: '', actual: '' })),
-        receipts: result.receipts.map(item => ({ ...item, detail: '' })) };
-}
-
-function artifactProblem(name: string, error: unknown) {
-    return `${name}-${(error as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'altered'}`;
-}
-
-function issuedMaterialsProblem(root: string, attempt: ReviewAttempt, assignment: TechnicalReviewAssignment, completionArtifacts: CompletionArtifacts) {
-    if (!attempt.manifest) return 'manifest-missing';
-    if (!attempt.completion) return 'result-missing';
-    try { readReviewResultBytes(root, attempt.id, attempt.completion.resultSha256); }
-    catch (error) { return artifactProblem('result', error); }
-    for (const [name, ref] of Object.entries({ manifest: attempt.manifest, prompt: assignment.prompt, schema: assignment.schema, instructions: assignment.instructions,
-        writer: assignment.writer.savedResult, lessons: assignment.lessons, ...completionArtifacts })) {
-        if (!ref) continue;
-        try { verifyReviewBytes(root, ref); }
-        catch (error) { return artifactProblem(name, error); }
-    }
-    return null;
 }
 
 export async function decideTechnicalReview(delivery: GitHubDelivery, job: TicketJob, returned: ReviewReturn): Promise<ReviewDecision> {
@@ -76,6 +53,7 @@ export async function decideTechnicalReview(delivery: GitHubDelivery, job: Ticke
     let observed: ReviewDecision['observed'];
     let checkout: string | undefined;
     let applyRepair: (() => void) | undefined;
+    let repairProblem = '';
 
     try { issued = readIssuedReview(store.dataRoot, first); }
     catch { problem = first.manifest ? 'invalid-assignment-manifest' : 'assignment-refused-before-launch'; }
@@ -89,8 +67,16 @@ export async function decideTechnicalReview(delivery: GitHubDelivery, job: Ticke
             catch { problem = 'saved-prerequisites-unverified'; }
         }
         if (['blocked', 'failed'].includes(native.outcome) && native.resolution?.kind === 'source-repair' && claimOwnsReview(store, job, returned.claim, 'review')) {
-            try { applyRepair = await prepareSourceRepair(delivery, job, structuredClone(native), resolve(store.dataRoot, 'ticket-work', job.id)); }
-            catch { problem = 'source-repair-preflight-refused'; }
+            const result = native, assignment = issued;
+            try {
+                const prepared = await prepareSourceRepair(delivery, job, structuredClone(result), resolve(store.dataRoot, 'ticket-work', job.id), {
+                    verifyEvidence: () => { reviewRepairEvidence(store, job, first, assignment, result); },
+                });
+                applyRepair = prepared.apply;
+                repairProblem = prepared.reason ?? '';
+            } catch (error) {
+                repairProblem = error instanceof ReviewRepairEvidenceError ? error.message : 'source-repair-preflight-refused';
+            }
         }
         try { checkout = (await observeReviewCheckout(delivery, issued.writer.candidate)).checkoutSha256; }
         catch { problem ||= 'candidate-checkout-changed'; }
@@ -153,7 +139,11 @@ export async function decideTechnicalReview(delivery: GitHubDelivery, job: Ticke
             if (!reason && result && !savedPrerequisiteFindingsResolved(job, 'review', result)) reason = 'original-findings-unresolved';
             const park = !!result && handsOff(store) && needsDecision(result, job);
             if (!reason && result && result.outcome !== 'reroute' && result.outcome !== 'passed' && !park && !applyRepair)
-                reason = 'review-verdict-declined';
+                reason = repairProblem || 'review-verdict-declined';
+            if (!reason && applyRepair && issued && result) {
+                try { reviewRepairEvidence(store, job, attempt, issued, result); }
+                catch (error) { reason = error instanceof ReviewRepairEvidenceError ? error.message : 'source-repair-preflight-refused'; }
+            }
             if (!reason && result?.outcome === 'passed' &&
                 (findingsBlock(store, result.findings, finding => finding.status === 'open') ||
                 !result.evidence.some(item => item.kind === 'review' && item.commit === job.head))) reason = 'review-evidence-or-findings-incomplete';

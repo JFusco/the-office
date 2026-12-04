@@ -4,7 +4,7 @@ export function initializeStoreSchema(db: DatabaseSync): void {
     CREATE TABLE IF NOT EXISTS sign_in_return_tries (selection TEXT PRIMARY KEY, job TEXT NOT NULL, at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS technical_review_attempts (
         project TEXT NOT NULL, id TEXT NOT NULL, job TEXT NOT NULL, claim TEXT NOT NULL, created_at TEXT NOT NULL,
-        manifest TEXT, completion TEXT, decision TEXT, PRIMARY KEY(project,id)
+        manifest TEXT, completion TEXT, decision TEXT, recovery TEXT, PRIMARY KEY(project,id)
     );
     CREATE INDEX IF NOT EXISTS technical_review_job ON technical_review_attempts(project,job);
     CREATE TABLE IF NOT EXISTS feature_assessments (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, ticket_key TEXT NOT NULL, body TEXT NOT NULL);
@@ -31,4 +31,7 @@ export function initializeStoreSchema(db: DatabaseSync): void {
     CREATE TABLE IF NOT EXISTS github_write_routes (project_id TEXT NOT NULL, operation TEXT NOT NULL, activation_effect_id TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('active','revoked')), PRIMARY KEY(project_id,operation));
     CREATE INDEX IF NOT EXISTS effects_app_writer ON effects(json_extract(body,'$.writer.operation')) WHERE json_extract(body,'$.writer.principal')='app';
   `);
+    const reviewColumns = db.prepare('PRAGMA table_info(technical_review_attempts)').all();
+    if (!reviewColumns.some(column => column.name === 'recovery'))
+        db.exec('ALTER TABLE technical_review_attempts ADD COLUMN recovery TEXT');
 }

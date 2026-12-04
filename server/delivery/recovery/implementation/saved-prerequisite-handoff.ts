@@ -142,14 +142,16 @@ export function savedPrerequisiteFindingsResolved(job:TicketJob,stage:string,res
  return !job.savedPrerequisiteHandoff||!['review','validate'].includes(stage)||job.savedPrerequisiteHandoff.findingIds.every(id=>result.findings.some(f=>f.id===id&&(stage==='validate'?f.status==='verified':f.status!=='open')));
 }
 /** Fresh provider confirmation immediately before any independent acceptance stage. */
-export async function requireSavedPrerequisites(delivery:GitHubDelivery,job:TicketJob){
+export async function requireSavedPrerequisites(delivery:GitHubDelivery,job:TicketJob,record=true){
  const saved=job.savedPrerequisiteHandoff;if(!saved)return true;
  const file=artifact(delivery.store,saved.proofPath),proof=JSON.parse(readFileSync(file.path,'utf8'));
  requireThat(file.sha256===saved.proofSha256&&proof.originalWorkId===saved.originalWorkId&&proof.head===saved.head&&isDeepStrictEqual(job.prerequisites,proof.prerequisites)&&isDeepStrictEqual(saved.findingIds,proof.findingIds),'Saved prerequisite proof or conditions changed');
  assertContinuationWorker(delivery.store,{worker:proof.originalWorker,files:proof.files,result:{},assignment:proof.assignment});
  requireThat(isDeepStrictEqual(rootArtifact(proof.native.root,proof.native.file.path),proof.native.file)&&isDeepStrictEqual(continuationWorktree(job.worktree),proof.worktree),'Saved original native or worktree ownership changed');
  const dependencies=qualified(delivery.store,{prerequisites:job.prerequisites}as StageResult,job.id),observed=await readDependencies(delivery,dependencies);
- const observations=delivery.store.state.coordination!.dependencyObservations??=[];
- for(const {identity,...observation}of observed){const old=observations.find(o=>workKey(o.target)===workKey(observation.target)&&o.condition===observation.condition);if(old)Object.assign(old,observation);else observations.push(observation);}
+ if(record){
+  const observations=delivery.store.state.coordination!.dependencyObservations??=[];
+  for(const {identity,...observation}of observed){const old=observations.find(o=>workKey(o.target)===workKey(observation.target)&&o.condition===observation.condition);if(old)Object.assign(old,observation);else observations.push(observation);}
+ }
  return observed.every(o=>o.complete);
 }

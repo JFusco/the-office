@@ -2,6 +2,7 @@ import { afterEach, expect, test } from 'vitest';
 import { writerRestartPending } from '../../../../server/delivery/attempts/restart-writer';
 import { boardPreflightCandidate } from '../../../../server/delivery/recovery/board-preflight';
 import { closeoutRecoveryCandidate } from '../../../../server/delivery/recovery/closeout/closeout-recovery-evidence';
+import { savedReviewRepairCandidate } from '../../../../server/delivery/recovery/technical-review/candidate';
 import { savedNegativeContinuationReview } from '../../../../server/delivery/recovery/implementation/continuation-review-readback';
 import { implementationRecoveryCandidate } from '../../../../server/delivery/recovery/implementation/implementation-recovery';
 import { hasSavedPrerequisiteResult, savedPrerequisiteOriginal } from '../../../../server/delivery/recovery/implementation/saved-prerequisite-handoff';
@@ -41,7 +42,7 @@ test('each rule is the handler\'s own function, under the name that says which',
         savedPrerequisite: hasSavedPrerequisiteResult, savedPrerequisiteOriginal, implementation: implementationRecoveryCandidate, validation: validationReadbackCandidate, scopeRepair: scopeRepairResumeCandidate,
         publishedDraft: publishedDraftConflictCandidate, completedDraft: completedConflictDraftCandidate, postConflictPreparation: postConflictReadbackCandidate, preparation: preparationReadbackCandidate,
         boardPreflight: boardPreflightCandidate, stoppedBaseUpdate: stoppedBaseUpdateCandidate, writerRestartPending, closeout: closeoutRecoveryCandidate,
-        baseHandoffResolved: stoppedBaseHandoffResolved, completedRun: completedExecution, continuationReview: savedNegativeContinuationReview,
+        baseHandoffResolved: stoppedBaseHandoffResolved, completedRun: completedExecution, continuationReview: savedNegativeContinuationReview, technicalReviewRepair: savedReviewRepairCandidate,
     };
     expect(Object.keys(HANDLER_RULES).sort()).toEqual(Object.keys(own).sort());
     for (const [name, rule] of Object.entries(own)) expect(HANDLER_RULES[name as keyof HandlerRules], name).toBe(rule);
@@ -179,6 +180,11 @@ test('reconcile-review without a head is not checked; with one it takes the star
     expect(routeHeadFault(unasked.store, unasked.job, action, '', all)).toBeNull();
     // With a head and nothing else, the handler would read the saved review, which takes none.
     expect(world().fault(action, 'worker-1')).toBe(READS(action, '', 'worker-1'));
+
+    const technical = world(job('1', { stage: 'review', status: 'blocked', technicalReviewWriter: {} }));
+    const original = { technicalReviewRepair: (_store: Store, _job: TicketJob, head: string) => head === 'review-worker' };
+    expect(technical.fault(action, 'review-worker', original)).toBeNull();
+    expect(technical.fault(action, 'another-worker', original)).toBe(NOTHING(action, 'another-worker'));
 
     const handoff = (over: Record<string, unknown> = {}, runs: Record<string, unknown>[] = [{ id: 'handoff-1', claimId: 'claim-1' }], phase = 'lead') => {
         const w = world(job('1', { stage: 'lead-pr', stoppedBaseUpdate: { phase, handoffStarted: { claimId: 'claim-1' } }, ...over }));

@@ -461,6 +461,28 @@ original receipts. If instructions change after Block is verified and before
 the comment is sent, the Office records the park as superseded. A return to
 the authorized pickup lane queues a fresh review on the same candidate.
 
+A technical review that requests source repair can name evidence from the
+candidate, the ticket's saved artifacts, or a private writer input in its issued
+assignment. For a private input, Office matches the named finding and evidence
+to the exact candidate, writer, review attempt, and cited input ID. It verifies
+the file's ownership, byte length, and digest before reserving the ordinary
+repair. A failed check leaves a specific refusal. Alex receives the original
+finding from the sealed review, and the repaired candidate needs independent
+review and checks.
+
+A stopped unpublished review with the historical `review-verdict-declined`
+decision can be read back with the existing `reconcile-review` request and that
+review worker's ID. The exact current candidate and frozen instructions must
+qualify. If Office already moved the card to Block and posted a stop comment,
+read-back checks the original move, card revision, and the receipt for the
+unedited comment. That one comment and its associated issue timestamp may
+account for the change in GitHub metadata. The reconciliation records its own
+receipt, retains the original decision, and reserves the ordinary source repair
+in the same transaction. The stopped-card scheduler owns the return to the saved
+lane before Alex can start. The receipt inspector shows the recovery beside the
+original decision. A repeated request for the same recovered review returns its
+completed request ID.
+
 Offline tests apply Draft-07 Ajv to the schema the CLI received. Office parses
 the decoded response with Zod. Codex may wrap complete JSON in a presentation
 fence, which the runtime removes before parsing. Older stored results use their
