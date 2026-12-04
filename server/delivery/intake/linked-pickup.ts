@@ -11,12 +11,14 @@ import { linkedOwnershipApplies, pickupBlocker, pickupOwners } from './pickup-ow
 import { holdReason } from '../../office/project-holds';
 import { handsOff } from '../harness/scope';
 import { issueAssignees } from '../../github/identity/issue-assignees';
+import { promotionWait } from './backlog-promotion-ledger';
 
 /** Resolve the already discovered PR against this pass's issue evidence. A missing verification suppresses ordinary admission too. */
 export function linkedPickup(context: IntakeContext, delivery: GitHubDelivery, issues: AssignedIssue[], linked: Set<string>) {
     return async (key: string, pr: number, native: boolean, discovery?: LinkedPullObservation) => {
         linked.add(key);
         const { state, store } = context;
+        if (promotionWait(store, key, undefined, false)) return false;
         const job = state.jobs?.find(row => row.key === key && row.status !== 'cancelled');
         if (anotherTrackerOwnsPR(state, key, pr)) return false;
         if (dashboardBlock(store.project.repository, key, issues.find(row => row.key === key)?.dashboardDisposition)) return false;

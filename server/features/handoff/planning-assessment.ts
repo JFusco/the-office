@@ -10,6 +10,7 @@ import { assessmentEpisode, assessmentEnabled, saveAssessment, closeAssessment, 
 import { readEvidence, evidenceDirectory } from './evidence-artifacts';
 import { captureRequest } from './capture-store';
 import { enrollFromAssessment } from './enroll-from-assessment';
+import { capturePickupWait } from './intake-eligibility';
 const text=z.string().trim().min(1).max(20000);
 export const AssessmentSchema=z.object({disposition:z.enum(['ordinary','planning']),rationale:text,requirements:z.array(text).max(100),acceptanceCriteria:z.array(text).max(100),settledDecisions:z.array(text).max(100),openQuestions:z.array(text).max(30),imageObservations:z.array(z.object({evidenceId:text,observation:text}).strict()).max(0)}).strict();
 const controllers=new WeakMap<Store,Map<string,{attemptId:string;generation:number;policyDigest:string;controller:AbortController}>>();
@@ -27,7 +28,7 @@ export async function assessPlanning(store:Store,workers:WorkerRuntime,id:string
  if(!claim)throw new Error('Assessment requires its namespaced scheduler claim');
  const generation=episode.generation,policyDigest=featurePolicy(store.project.id,FEATURE_PLANNING).digest;
  const capturing=()=>['queued','working'].includes(captureRequest(store,'assessment:'+id)?.status||'');
- const live=()=>{const e=assessmentEpisode(store,id);return e&&store.activeClaims().some(c=>c.id===claim.id&&c.status==='running')&&!store.state.paused&&!store.state.draining&&!e.closedAt&&e.generation===generation&&assessmentEnabled(store)&&featurePolicy(store.project.id,FEATURE_PLANNING).digest===policyDigest?e:undefined;};
+ const live=()=>{const e=assessmentEpisode(store,id);return e&&store.activeClaims().some(c=>c.id===claim.id&&c.status==='running')&&!store.state.paused&&!store.state.draining&&!e.closedAt&&!capturePickupWait(store,e.key)&&e.generation===generation&&assessmentEnabled(store)&&featurePolicy(store.project.id,FEATURE_PLANNING).digest===policyDigest?e:undefined;};
  const current=()=>capturing()?undefined:live();
  if(!current())return;
  if(episode.result?.disposition==='planning'){

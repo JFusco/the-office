@@ -15,11 +15,11 @@ export function priorMove(store: Store, job: TicketJob, card: StoppedCard, retur
 }
 
 /** A different unsettled write needs this exact field intact for its own read-back. */
-export function assertFieldSettled(store: Store, route: Route, ownId: string, provedUpdate?: BoardUpdate) {
+export function assertFieldSettled(store: Store, route: Pick<Route, 'project' | 'item' | 'field'>, ownId: string, provedUpdate?: BoardUpdate) {
     const uncertain = store.state.coordination?.jobs?.some(job => job.boardUpdates?.some(update =>
         update !== provedUpdate && update.item === route.item && update.field === route.field && update.status !== 'verified'));
     const effect = store.db.prepare(`SELECT 1 FROM effects WHERE id != ? AND status IN ('prepared','dispatching','uncertain')
-        AND json_extract(body,'$.operation') = 'github-project-status' AND json_extract(body,'$.target') IN (?, ?)
+        AND json_extract(body,'$.operation') IN ('github-project-status','lesson-issue-lane') AND json_extract(body,'$.target') IN (?, ?)
         AND COALESCE(json_extract(body,'$.payload.field'), ?) = ? LIMIT 1`).get(ownId, `${route.project}:${route.item}`, route.item, route.field, route.field);
     if (uncertain || effect) throw new Error('An earlier write to this card needs read-back before another board move');
 }

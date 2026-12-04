@@ -11,7 +11,8 @@ interface Assignment { assignees: string[] }
 export const assignmentIntent = (store: Store, number: number) => activeEffectId(store, `assign-unowned:${store.project.repository}:${number}`);
 
 /** One additive assignment for the canonical open issue. An uncertain write is reconciled against its original human. */
-export async function assignUnownedIssue(store: Store, execute: Execute, number: number, guard: () => void, beforeWrite?: () => Promise<void>, authorizedHuman?: string, onClaim?: (id: string) => void): Promise<string[]> {
+export async function assignUnownedIssue(store: Store, execute: Execute, number: number, guard: () => void, beforeWrite?: () => Promise<void>,
+    authorizedHuman?: string, onClaim?: (id: string) => void, finalPreflight?: () => Promise<void>): Promise<string[]> {
     const repository = store.project.repository, path = `repos/${repository}/issues/${number}`, url = `https://github.com/${repository}/issues/${number}`;
     const id = assignmentIntent(store, number), prior = store.getEffect<Assignment>(id);
     const assertCurrent = () => {
@@ -60,6 +61,7 @@ export async function assignUnownedIssue(store: Store, execute: Execute, number:
         preflight: async () => {
             await beforeWrite?.();
             if (!(await read()).empty || (authorizedHuman ?? humanDefaultAssignee(store)) !== human) throw new Error('Issue assignment changed before dispatch');
+            await finalPreflight?.();
             assertCurrent();
         },
         claim: () => {
@@ -75,7 +77,7 @@ export async function assignUnownedIssue(store: Store, execute: Execute, number:
             return { assignees: [human] };
         },
         verify: async () => hasHuman((await read()).owners),
-    });
+    }, { credentialCheck: finalPreflight });
     const { owners } = await read();
     guard();
     if (!hasHuman(owners)) throw new Error('Issue assignment changed before admission');

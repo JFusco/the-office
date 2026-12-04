@@ -59,6 +59,8 @@ export interface PickupBoardValue {
 }
 export interface AssignedIssue {
     pickupBoard?: PickupBoardValue;
+    observedBacklogPromotion?: string;
+    linkedPickup?: boolean;
     dashboardDisposition?: 'informational' | 'unverified' | 'candidate';
     /** GitHub owners observed together in the complete issue read. */
     assignees?: string[];

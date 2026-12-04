@@ -10,7 +10,7 @@ export interface AssessmentResult {
  imageObservations: { evidenceId: string; observation: string }[];
 }
 export interface AssessmentEpisode {
- id: string; projectId: string; key: string; openedAt: string; eligibleAt?: string; departedAt?: string; closedAt?: string; outcome?: AssessmentOutcome;
+ id: string; projectId: string; key: string; openedAt: string; eligibleAt?: string; backlogPromotionId?: string; awaitingReady?: boolean; departedAt?: string; closedAt?: string; outcome?: AssessmentOutcome;
  disposition: 'pending' | 'ordinary' | 'planning' | 'unavailable'; generation: number; providerVersion: string; evidence?: FeatureEvidenceRef;
  policyDigest: string; enqueuedAt: string; attempts: number; nextAt?: string; startedAt?: string; attemptId?: string; recoveredAttemptId?: string;
  reason: string; featureId?: string; result?: AssessmentResult; decidedBy?: 'harness' | 'pm'; rule?: string; observedFields?: unknown;
@@ -26,6 +26,10 @@ export function assessmentEpisode(store: Store, id: string): AssessmentEpisode |
 export function latestAssessment(store: Store, key: string): AssessmentEpisode | undefined {
  const row=store.db.prepare('SELECT body FROM feature_assessments WHERE project_id=? AND ticket_key=? ORDER BY rowid DESC LIMIT 1').get(store.project.id,key) as {body:string}|undefined;
  return row&&JSON.parse(row.body);
+}
+export function needsPromotionSuccessor(episode: AssessmentEpisode | undefined, promotionId: string | undefined) {
+ return !!promotionId && !!episode?.closedAt && episode.backlogPromotionId !== promotionId &&
+  ['ordinary-by-rule','ordinary-by-model','ordinary-by-unavailable','ordinary-by-deadline'].includes(episode.outcome || '');
 }
 export function saveAssessment(store: Store, episode: AssessmentEpisode) {
  if(episode.projectId!==store.project.id) throw new Error('Assessment belongs to another project');

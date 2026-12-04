@@ -11,6 +11,7 @@ import { assessmentEnabled, assessmentEpisode, assessmentEpisodes, saveAssessmen
 import { captureRequests, captureRequest, saveCaptureRequest, requestCapture, type CaptureRequest } from './capture-store';
 import { captureTicketEvidence } from './ticket-evidence';
 import { assessmentSignal } from './assessment-signals';
+import { capturePickupWait } from './intake-eligibility';
 export function captureAllowed(store: Store, target: string) {
  const key = target.startsWith('assessment:') && assessmentEpisode(store,target.slice('assessment:'.length))?.key;
  if(key && dashboardBlock(store.project.repository,key,store.state.coordination?.listener.assigned.find(i=>i.key===key)?.dashboardDisposition)) return false;
@@ -27,14 +28,18 @@ export function maintainCaptureRequests(store:Store,now=store.clock.now()) {
 }
 export function scheduledCaptures({store}:OfficeEntry,capture:typeof captureTicketEvidence=captureTicketEvidence):ScheduledWork[] {
  if(!capturesEnabled(store))return [];
- return captureRequests(store).filter(r=>captureAllowed(store,r.target)&&(r.status==='queued'||r.status==='working')).map(request=>({store,work:{projectId:store.project.id,kind:'reconciliation',id:'evidence-capture:'+request.target},stage:'evidence-capture',rank:3,enqueuedAt:request.enqueuedAt,
-  eligibility:{state:store.state.paused||store.state.draining?'waiting':request.status==='working'?'running':Date.parse(request.dueAt)>store.clock.now().getTime()?'waiting':'runnable',reason:store.state.paused?'Project is paused':'Capture assigned ticket evidence',owner:'Morgan',nextCheckAt:request.dueAt},
+ return captureRequests(store).filter(r=>captureAllowed(store,r.target)&&(r.status==='queued'||r.status==='working')).map(request=>{
+  const wait=capturePickupWait(store,request.key);
+  return {store,work:{projectId:store.project.id,kind:'reconciliation',id:'evidence-capture:'+request.target},stage:'evidence-capture',rank:3,enqueuedAt:request.enqueuedAt,
+  eligibility:{state:store.state.paused||store.state.draining||wait?'waiting':request.status==='working'?'running':Date.parse(request.dueAt)>store.clock.now().getTime()?'waiting':'runnable',reason:store.state.paused?'Project is paused':wait||'Capture assigned ticket evidence',owner:'Morgan',nextCheckAt:request.dueAt},
   identity:()=>JSON.stringify(captureRequest(store,request.target)),
-  claimEligible:()=>captureAllowed(store,request.target)&&captureRequest(store,request.target)?.generation===request.generation&&captureRequest(store,request.target)?.status==='queued'&&Date.parse(request.dueAt)<=store.clock.now().getTime()&&!store.state.paused&&!store.state.draining,
+  claimEligible:()=>captureAllowed(store,request.target)&&!capturePickupWait(store,request.key)&&captureRequest(store,request.target)?.generation===request.generation&&captureRequest(store,request.target)?.status==='queued'&&Date.parse(request.dueAt)<=store.clock.now().getTime()&&!store.state.paused&&!store.state.draining,
   execute:async()=>{
-   store.transaction(()=>{const current=captureRequest(store,request.target);if(!current||current.generation!==request.generation)throw new Error('Capture generation changed');current.status='working';current.attempts=(current.attempts??0)+1;saveCaptureRequest(store,current);});
+   const started=store.transaction(()=>{const current=captureRequest(store,request.target);if(!current||current.generation!==request.generation)throw new Error('Capture generation changed');if(capturePickupWait(store,current.key))return false;current.status='working';current.attempts=(current.attempts??0)+1;saveCaptureRequest(store,current);return true;});
+   if(!started)return;
    try{const result=await capture(store,request.key);store.transaction(()=>{
     const current=captureRequest(store,request.target);if(!current||current.generation!==request.generation||!captureAllowed(store,request.target))return;
+    if(capturePickupWait(store,current.key)){failEvidenceCapture(store,current,'Ready intake changed during capture');return;}
     current.status='complete';current.completedAt=result.reference.capturedAt;saveCaptureRequest(store,current);
     const episode=request.target.startsWith('assessment:')?assessmentEpisode(store,request.target.slice(11)):undefined;
     if(episode&&!episode.closedAt&&assessmentEnabled(store)){
@@ -58,5 +63,5 @@ export function scheduledCaptures({store}:OfficeEntry,capture:typeof captureTick
     store.emit('ticket-evidence-captured',request.key+': captured ticket evidence','pm',request.key);
    });}catch(error){store.transaction(()=>{const current=captureRequest(store,request.target);if(!current||current.generation!==request.generation)return;failEvidenceCapture(store,current,error);});}
   }
- } satisfies ScheduledWork));
+ } satisfies ScheduledWork;});
 }

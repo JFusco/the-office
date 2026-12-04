@@ -68,12 +68,26 @@ flowchart TD
 Morgan first checks the configured project, assignee, intake status, supported
 issue type, existing feature/delivery/PR ownership, holds and prerequisites.
 On a hands-off GitHub project with automatic pickup enabled, Morgan considers
-open issues on the configured board in Ready first, then Backlog. The harness
-keeps existing human assignees. For an eligible unassigned issue, it adds the
-project's default human through an Effect and verifies the assignment on GitHub
-before creating a delivery. An uncertain write waits for read-back. Holds,
-structured prerequisites, existing owners and deliberate stops still apply.
-A return to Backlog after delivery began keeps the issue out of automatic pickup.
+open issues on the configured board in Ready first. For a new unlinked Backlog
+issue, the harness requires the sole current card, its exact Status revision,
+one project-add event and one initial move into Backlog. A removal, later move,
+or incomplete history leaves the card in place. Holds, structured prerequisites,
+existing owners, producer handoffs and deliberate stops still apply.
+The harness keeps existing human assignees or verifies an additive assignment to
+the project's default human. It then claims one Status Effect to move the card
+to Ready and independently verifies its correlated revision. GitHub's mutation
+can overwrite a simultaneous edit made after the final preflight read.
+An uncertain write waits for its original read-back and appears in Morgan's
+outbox. Morgan also gets one durable event per unresolved Effect, with its reason.
+A later inventory must observe the verified Ready revision and human owner
+before automatic assessment or delivery can proceed. If that observation differs,
+Morgan gets one event naming the Effect, observed lane and revision.
+An unlinked Backlog episode waits through other lanes for qualifying Ready
+membership. With assessment enabled, a matching promotion starts a fresh evidence
+capture before a new automatic job, including when a pull request has since linked
+to the issue.
+The automatic lane is Ready on each hands-off GitHub project. Ordinary projects
+use their saved lane.
 A natively linked PR can settle the owners of an existing delivery once.
 Jobs keep their admitted owners across setting changes. A recovered draft verifies
 those owners again before its next board write and before completing the recovery.

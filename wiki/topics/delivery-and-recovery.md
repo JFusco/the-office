@@ -81,7 +81,7 @@ An ordinary Slack read-back recognizes the exact bare hostname label of a litera
 - [Wiki sync adoption](../../docs/wiki-sync-adoption.md)
 - [Initial hands-off delivery](https://github.com/JFusco/the-office/pull/1), [Brain hands-off rollout](https://github.com/JFusco/the-office/pull/19), [harness simplification](https://github.com/JFusco/the-office/pull/212), and [harness-owned intake](https://github.com/JFusco/the-office/pull/335)
 
-[Hands-off issue pickup](../journal/2026-11-29-human-assignee-and-pickup.md) retains the verified human assignees on each delivery. An open issue in Ready or Backlog can enter when admission permits it and its ownership is verified. Changing the project default applies to new assignments.
+[Hands-off issue pickup](../journal/2026-11-29-human-assignee-and-pickup.md) retains the verified human assignees on each delivery. New unlinked issues enter from Ready. The harness can [prepare an eligible Backlog card](../journal/2026-12-04-hands-off-backlog-ready.md) by confirming its first placement, verifying the human owner, and moving it to Ready once. Assessment and delivery wait for a later observation of that verified card. Changing the project default applies to new assignments.
 
 After three accepted base updates, a target advance before draft publication may qualify for one separately recorded integration of the retained merge. Morgan establishes the original job and refs. Alex integrates the approved target, and Sam reviews the exact candidate before the existing draft claim can push it. [Stale unpublished conflict repair](../journal/2026-11-30-stale-unpublished-conflict-repair.md)
 
