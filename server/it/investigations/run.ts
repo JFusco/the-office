@@ -3,7 +3,7 @@ import { OfficeFixResult, OFFICE_FIX_PROMPT, validateOfficeFix } from './office-
 import type { ITInvestigation } from '../../../src/contracts/it-investigations';
 import { z } from 'zod';
 import { sanitize } from '../../office/security';
-import { investigationEvidence } from './evidence';
+import { investigationEvidence, investigationEvidenceDigests } from './evidence';
 import { investigationReady } from './readiness';
 import { processGroupAlive } from '../../workers/process';
 import { syncInvestigations } from './ledger';
@@ -41,10 +41,7 @@ export async function runInvestigation(store: Store, id: string, run: Investigat
         const current = store.state.it?.investigations?.find(entry => entry.id === id);
         if (!current) return;
         if (current.report) (current.diagnosisHistory ??= []).push({ supersededAt: store.clock.now().toISOString(), report: current.report, reportEvidence: current.reportEvidence || [] });
-        current.reportEvidence = packet.evidence.flatMap(item => {
-            const hash = (item.facts as { sha256?: unknown })?.sha256;
-            return typeof hash === 'string' && /^[a-f0-9]{64}$/.test(hash) ? [{ ref: item.ref, sha256: hash }] : [];
-        });
+        current.reportEvidence = investigationEvidenceDigests(packet.evidence);
         current.report = report; current.status = report.blocker ? 'blocked' : 'diagnosed'; current.nextAt = ''; current.lastError = '';
         captureLearning(store, { kind: 'investigation', id: entry.id }, entry.source.ticket, 'it-investigation', String(entry.attempts), report, report.summary);
         store.emit('it-investigation-diagnosed', `${report.summary} ${subprocess ? 'Office fix proposal or evidence blocker is ready for Morgan.' : 'Original outcome requires its own verified resolution.'}`, 'it', entry.source.ticket);
