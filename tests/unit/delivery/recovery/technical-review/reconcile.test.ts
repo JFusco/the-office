@@ -9,9 +9,12 @@ import { deliveryTask } from '../../../../../server/delivery/pipeline/delivery-t
 import { technicalReviewRepairInput } from '../../../../../server/delivery/pipeline/technical-review/repair-input';
 import { readReviewAttempt } from '../../../../../server/delivery/pipeline/technical-review/receipt-store';
 import { routeHeadFault } from '../../../../../server/incidents/repair/route-head';
+import { officeCapacity } from '../../../../../server/office/projects';
 import { waitingForCard, scheduleStoppedCards } from '../../../../../server/delivery/stopped-card/schedule';
 import { inventoryStartupWait, STARTUP_WAIT_REASON } from '../../../../../server/scheduling/inventory-startup-wait';
 import { enqueueRequest, executeRequest } from '../../../../../server/scheduling/requests';
+import { scheduledWork, type OfficeEntry } from '../../../../../server/scheduling/scheduled-work';
+import { Scheduler } from '../../../../../server/scheduling/scheduler';
 import { Store } from '../../../../../server/store/store';
 import { withAssignment } from '../../../../../server/workers/assignment-context';
 import type { HarnessRequest } from '../../../../../src/shared';
@@ -120,17 +123,45 @@ test.each([
 test('only the exact headed recovery waits for the first complete inventory and clear ownership', async () => {
     const world = await reviewFixture();
     try {
+        const { store, bridge, execute } = world;
         const request = submitReview(world);
-        world.bridge.firstCompleteAt = '';
-        expect(inventoryStartupWait(world.store, request, world.bridge as never)?.reason).toBe(STARTUP_WAIT_REASON);
-        expect(inventoryStartupWait(world.store, { ...request, head: '' }, world.bridge as never)).toBeNull();
-        world.bridge.firstCompleteAt = '2026-12-04T14:00:00Z';
-        const clear = world.bridge.forProject;
-        world.bridge.forProject = () => ({ fresh: true, complete: true, ownership: { status: 'owned' } });
-        expect(inventoryStartupWait(world.store, request, world.bridge as never)?.reason).toContain('clear candidate ownership');
-        world.bridge.forProject = clear;
-        expect(inventoryStartupWait(world.store, request, world.bridge as never)).toBeNull();
-        expect(request.status).toBe('queued');
+        const coordinator: { execute: typeof execute; sessionBridge?: Partial<typeof bridge> } = { execute };
+        const entry = { store, engine: {}, conversations: {}, coordinator } as unknown as OfficeEntry;
+        const stores = new Map([[store.project.id, store]]);
+        const scheduler = new Scheduler(officeCapacity(), store.clock);
+        const claims = () => store.db.prepare("SELECT 1 FROM work_claims WHERE json_extract(body, '$.work.id') = ?").all(request.id);
+        const wait = async (reason: string) => {
+            const items = scheduledWork(entry, stores, store.clock.now());
+            expect(items.find(item => item.work.id === request.id)?.eligibility).toMatchObject({ state: 'waiting', reason });
+            await scheduler.pump([{ store, items }]);
+            expect(request.status).toBe('queued');
+            expect(claims()).toHaveLength(0);
+        };
+        await wait(STARTUP_WAIT_REASON);
+        const completeAt = bridge.firstCompleteAt;
+        bridge.firstCompleteAt = '';
+        coordinator.sessionBridge = bridge;
+        await wait(STARTUP_WAIT_REASON);
+        expect(inventoryStartupWait(store, { ...request, head: '' }, { firstCompleteAt: bridge.firstCompleteAt })).toBeNull();
+        bridge.firstCompleteAt = completeAt;
+        const ownershipWait = 'Waiting for clear candidate ownership before reconciling the saved review';
+        coordinator.sessionBridge = { firstCompleteAt: completeAt };
+        await wait(ownershipWait);
+        coordinator.sessionBridge = bridge;
+        const clear = bridge.forProject;
+        for (const observed of [
+            { ...clear(), complete: false },
+            { ...clear(), fresh: false },
+            { ...clear(), ownership: { status: 'owned' } },
+            { ...clear(), ownership: { status: 'uncertain' } },
+        ]) {
+            bridge.forProject = () => observed;
+            await wait(ownershipWait);
+        }
+        bridge.forProject = clear;
+        await scheduler.pump([{ store, items: scheduledWork(entry, stores, store.clock.now()) }]);
+        expect(request.status, request.detail).toBe('completed');
+        expect(claims()).toHaveLength(1);
     } finally { world.close(); }
 });
 
@@ -164,6 +195,48 @@ test('a moved Block revision cannot release a recovered technical-review card', 
         expect(effects(world)).toEqual(settledBlockEffects);
         expect(world.remote.writes).toBe(0);
         expect(() => technicalReviewRepairInput(world.store, world.job)).toThrow(/card has not been released/);
+    } finally { world.close(); }
+});
+
+test('a second stop on the recovered head returns its own card and keeps the original findings', async () => {
+    const world = await reviewFixture({ stoppedCard: true });
+    try {
+        const { store, job, remote, negative } = world;
+        const request = submitReview(world);
+        await runScheduledRequest(world, request);
+        expect(request.status, request.detail).toBe('completed');
+        const original = job.stoppedCard!;
+        const runCardRequest = async () => {
+            scheduleStoppedCards(store);
+            const cardRequest = store.state.coordination!.requests!.find(item => item.action === 'reconcile-stopped-card' &&
+                item.head === job.stoppedCard?.id)!;
+            await runScheduledRequest(world, cardRequest);
+            expect(cardRequest.status, cardRequest.detail).toBe('completed');
+        };
+        await runCardRequest();
+        expect(original.phase).toBe('released');
+        const returned = store.getEffect<{ item: string }>(`harness:${job.id}:stopped-card:${original.id}:return`)!;
+        expect(returned.status).toBe('verified');
+
+        job.status = 'blocked';
+        job.detail = 'The repair stopped again before changing the candidate.';
+        await runCardRequest();
+        expect(job.stoppedCard).toMatchObject({ stage: 'update-base', phase: 'commented' });
+        expect(job.stoppedCard?.id).not.toBe(original.id);
+        expect(job.head).toBe(negative.commit);
+        expect(remote.lane).toBe(job.stoppedCard?.route?.block);
+
+        job.status = 'queued';
+        await runCardRequest();
+        expect(job.stoppedCard?.phase).toBe('released');
+        expect(remote.lane).toBe(job.stoppedCard?.route?.source);
+        expect(remote.writes).toBe(3);
+        expect(store.getEffect(returned.id)).toEqual(returned);
+        expect(technicalReviewRepairInput(store, job)?.findings).toEqual(negative.findings);
+
+        store.putEffect({ ...returned, target: 'board:other-card', payload: { ...returned.payload, item: 'other-card' },
+            receipt: { ...(returned.receipt as object), item: 'other-card' } });
+        expect(() => technicalReviewRepairInput(store, job)).toThrow(/verified Effect receipt/);
     } finally { world.close(); }
 });
 

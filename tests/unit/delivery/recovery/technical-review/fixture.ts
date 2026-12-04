@@ -49,7 +49,7 @@ export async function reviewFixture(options: { live?: boolean; stoppedCard?: boo
                 if (query.includes('updateProjectV2ItemFieldValue')) {
                     remote.writes++;
                     remote.lane = variables.option;
-                    remote.revision = '2026-12-04T13:40:00Z';
+                    remote.revision = new Date(Date.UTC(2026, 11, 4, 13, 40, remote.writes)).toISOString();
                     return JSON.stringify({ data: {} });
                 }
                 let data;
@@ -71,8 +71,13 @@ export async function reviewFixture(options: { live?: boolean; stoppedCard?: boo
                 else throw new Error('Unexpected GraphQL operation');
                 return JSON.stringify({ data });
             }
+            if (args[1].endsWith('/issues/5/comments') && args.includes('POST')) {
+                const id = stopComment.id + 1, body = args.find(arg => arg.startsWith('body='))!.slice(5);
+                remote.comments.push({ ...stopComment, id, body, html_url: issueUrl + '#issuecomment-' + id });
+                return '{}';
+            }
             if (args[1].includes('/issues/comments/' + stopComment.id)) return JSON.stringify(stopComment);
-            if (args[1].includes('/comments?')) return JSON.stringify(remote.comments);
+            if (args[1].includes('/comments?')) return JSON.stringify(args.includes('--slurp') ? [remote.comments] : remote.comments);
             if (args[1].endsWith('/issues/5')) { remote.observe(); return JSON.stringify(observedIssue); }
         }
         throw new Error(`Unexpected fixture command ${program} ${args.join(' ')}`);

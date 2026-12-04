@@ -1,6 +1,7 @@
 import type { TicketJob } from '../../../../src/shared';
 import type { Store } from '../../../store/store';
 import { TechnicalReviewResultSchema } from '../../../workers/stage-result-schema';
+import { hasRecoveredReviewCardReturn } from '../../recovery/technical-review/card-return';
 import { historicalRepairRefusal } from './assignment';
 import { readIssuedReview, readReviewResultBytes } from './completion';
 import { readReviewAttempt } from './receipt-store';
@@ -18,8 +19,12 @@ export function technicalReviewRepairInput(store: Store, job: TicketJob) {
     if (recovered && (receipt.decision?.reason !== historicalRepairRefusal || receipt.decision.disposition !== 'declined' ||
         receipt.decision.unresolvedWrite || recovered.attemptId !== receipt.id || recovered.resultSha256 !== receipt.completion.resultSha256))
         throw new Error('The original technical review recovery receipt conflicts');
-    if (recovered?.stoppedCardId && (job.stoppedCard?.id !== recovered.stoppedCardId || job.stoppedCard.phase !== 'released'))
-        throw new Error('The original technical review stopped card has not been released');
+    if (recovered?.stoppedCardId) {
+        if (job.stoppedCard?.phase !== 'released')
+            throw new Error('The technical review repair stopped card has not been released');
+        if (job.stoppedCard.id !== recovered.stoppedCardId && !hasRecoveredReviewCardReturn(store, job, recovered.stoppedCardId))
+            throw new Error('The original technical-review card return has no verified Effect receipt');
+    }
     const bytes = readReviewResultBytes(store.dataRoot, receipt.id, receipt.completion.resultSha256);
     const result = TechnicalReviewResultSchema.parse(JSON.parse(bytes.toString('utf8')).result);
     if (result.commit !== job.head || !job.repairCycle.pendingFindingIds.every(id => result.findings.some(finding => finding.id === id)))

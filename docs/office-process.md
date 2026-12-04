@@ -2055,12 +2055,15 @@ Morgan or Joe:
   - `resume-discovery`, `reconcile-implementation`, `reconcile-validation`, `adopt-candidate`,
     `reconcile-scope-repair` and `cleanup-merged-candidate`;
   - `reconcile-preparation` and `reconcile-closeout` with a head;
-  - `reconcile-base-update` whose head is the board-preflight head its job admits.
+  - `reconcile-base-update` whose head is the board-preflight head its job admits;
+  - `reconcile-review` whose head names the exact declined technical-review worker for the stopped job.
 
-  Other work keeps running. The wait opens at the first read with complete coverage and does not
-  return. The request's own ownership check still runs at execution and refuses an incomplete, stale,
-  owned or uncertain read as before. A startup wait alone records no stopped work; a hold on the
-  request's key and a pause or drain keep their own subjects.
+  Other work keeps running. The startup wait ends at the first read with complete coverage.
+  Of these requests, only the headed recovery of a declined technical review also waits before
+  claim for fresh, complete inventory that confirms clear candidate ownership. This wait can
+  return as inventory or ownership changes. The request's own ownership check still runs at
+  execution. A startup wait alone records no stopped work. A hold on the request's key and a
+  pause or drain keep their own subjects.
 - A Brain result stops for read-back when it is blocked or reports a write whose outcome is unknown.
   A write refused before it took effect is a known outcome and does not stop a completed run.
 - A failed project refresh or assignment read is retried by Ellis; Morgan is told only after

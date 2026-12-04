@@ -2,7 +2,7 @@ import { returnFreshCard } from '../recovery/fresh-target/card';
 import { protectedAlertOriginal } from '../closeout/covered-alert/protect-original';
 import { restoreBlockedDecision } from '../recovery/board-block-disposition';
 import { assertBoardAdmissionBinding, assertBoardContinuation, blockedBoardEpisodeId, completedBoardContinuation } from '../recovery/board-block-history';
-import { recoveredReviewCardId, verifyRecoveredReviewCardReturn } from '../recovery/technical-review/card-return';
+import { hasRecoveredReviewCardReturn, recoveredReviewCardId, verifyRecoveredReviewCardReturn } from '../recovery/technical-review/card-return';
 import { stopReason } from '../pipeline/stop-reason';
 import { blockedOwnerRefusal, proveBlockedBoard } from '../recovery/board-block-proof';
 import type { BoardPreflightOwnership } from '../recovery/board-preflight-provider';
@@ -74,7 +74,8 @@ export async function reconcileStoppedCard(delivery: GitHubDelivery, job: Ticket
     if (card.phase === 'commented' && (!['blocked', 'interrupted'].includes(job.status) || priorMove(store, job, card, true)?.dispatchedAt)) {
         const saved = job.baseBoardPreflight?.blockedContinuation;
         const recoveredCard = recoveredReviewCardId(store, job);
-        if (recoveredCard && recoveredCard !== card.id) throw new Error('The saved technical review belongs to another stopped-card episode');
+        if (recoveredCard && recoveredCard !== card.id && !hasRecoveredReviewCardReturn(store, job, recoveredCard))
+            throw new Error('The original technical-review card return has no verified Effect receipt');
         if (!priorMove(store, job, card, true)?.dispatchedAt) assertBoardContinuation(store, job);
         const required = saved?.episode === card.id && !saved.refusal;
         const verify = async () => {
@@ -90,7 +91,7 @@ export async function reconcileStoppedCard(delivery: GitHubDelivery, job: Ticket
         };
         const moved = await moveStoppedCard(store, execute, job, card, true, guard, shouldBlock,
             required ? verify : undefined, required ? claimReturn : undefined);
-        if (recoveredCard) {
+        if (recoveredCard === card.id) {
             if (!moved) throw new Error('The original technical-review stopped card could not be returned');
             await verifyRecoveredReviewCardReturn(store, execute, job, card);
         }
