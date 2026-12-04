@@ -119,3 +119,17 @@ test.each(['tracker first', 'additional issue first'])('a later native link keep
     expect(f.effects()).toEqual(receipts);
     expect(f.externalWrites).toEqual([]);
 });
+
+test('queued routing refuses a later native link to another issue for the retained PR', async () => {
+    const f = dependabotTrackerFixture();
+    await f.discover();
+    const original = f.delivery.jobs[0].id, receipts = f.effects();
+    f.links.refs.push({ number: 241, url: `https://github.com/${REPOSITORY}/issues/241` });
+
+    const route = () => f.delivery.routeExisting('GH-241', 239, ['JFusco'], () => true);
+    expect(await route()).toBe(false);
+    expect(await route()).toBe(false);
+    expect(f.delivery.jobs.map(job => job.id)).toEqual([original]);
+    expect(f.effects()).toEqual(receipts);
+    expect(f.externalWrites).toEqual([]);
+});

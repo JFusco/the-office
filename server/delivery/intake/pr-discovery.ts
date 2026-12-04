@@ -1,4 +1,5 @@
 import { linkedPickup } from './linked-pickup';
+import { anotherTrackerOwnsPR } from './dependency-bots/dependabot-tracker-progress';
 import { closingIssues } from './closing-issues';
 import { defaultPickupStatus } from './default-pickup';
 import { handsOff } from '../harness/scope';
@@ -120,6 +121,7 @@ export async function routeExisting(this: GitHubDelivery, key: string, pr: numbe
         return false;
     if (!(await closingIssues(this.store, this.execute, pr)).has(`https://github.com/${this.store.project.repository}/issues/${Number(key.slice(3))}`)) return false;
     if (allow && !allow()) return false;
+    if (anotherTrackerOwnsPR(this.store.state.coordination, key, pr)) return false;
     this.enqueue(key, pr, undefined, { kind: 'linked-pr', reference: `https://github.com/${this.store.project.repository}/pull/${pr}` }, owners);
     return true;
 }

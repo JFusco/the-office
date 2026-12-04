@@ -1,5 +1,5 @@
 import { relinkedTrackerLane } from './dependency-bots/relinked-tracker-lane';
-import { dependabotTrackerProgress, trackerRecoveryHeld } from './dependency-bots/dependabot-tracker-progress';
+import { anotherTrackerOwnsPR, dependabotTrackerProgress, trackerRecoveryHeld } from './dependency-bots/dependabot-tracker-progress';
 import { heldBy } from '../../github/quota-hold';
 import { dashboardBlock, dashboardDisposition } from './dependency-bots/dashboard-identity';
 import { pendingIssueAssignment } from '../../github/pending-issue-assignment';
@@ -18,10 +18,7 @@ export function linkedPickup(context: IntakeContext, delivery: GitHubDelivery, i
         linked.add(key);
         const { state, store } = context;
         const job = state.jobs?.find(row => row.key === key && row.status !== 'cancelled');
-        const anotherTrackerOwnsPR = () => state.jobs?.some(row => row.key !== key && row.pr === pr && row.existingPR &&
-            row.automaticStatus === 'In progress' && row.admission?.kind === 'linked-pr' &&
-            state.adoptions?.some(record => record.bot === undefined && record.pr === pr && `GH-${record.issue}` === row.key));
-        if (anotherTrackerOwnsPR()) return false;
+        if (anotherTrackerOwnsPR(state, key, pr)) return false;
         if (dashboardBlock(store.project.repository, key, issues.find(row => row.key === key)?.dashboardDisposition)) return false;
         if (job && (job.pr !== pr || !job.existingPR)) return false;
         if (!context.pickup.enabled || !state.enabled || store.state.paused || store.state.draining) return false;
@@ -86,7 +83,7 @@ export function linkedPickup(context: IntakeContext, delivery: GitHubDelivery, i
             if (!verified?.owners.length) return false;
             return store.transaction(() => {
                 if (recovery && !recovery()) return trackerRecoveryHeld(delivery, key, pr, 'Admission', 'Ownership, controls, or the original receipts changed during read-back.');
-                if (anotherTrackerOwnsPR() || pickupBlocker(context, observed, pr, progress) || pendingIssueAssignment(store, Number(key.slice(3)))) return false;
+                if (anotherTrackerOwnsPR(state, key, pr) || pickupBlocker(context, observed, pr, progress) || pendingIssueAssignment(store, Number(key.slice(3)))) return false;
                 if (job) {
                     if (!linkedOwnershipApplies(job, pr)) return false;
                     job.admittedAssignees = [...verified.owners];

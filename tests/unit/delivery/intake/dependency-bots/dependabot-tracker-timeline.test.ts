@@ -7,10 +7,13 @@ import { dependabotTrackerFixture, TRACKER_HEAD } from '../../support/dependabot
 afterEach(cleanupFakes);
 
 test.each([
-    ['33', '36', true], ['28', '36', false], ['29', '36', true], ['36', '36', true],
-    ['37', '38', false], ['33', '32', false], ['33', '41', true], ['33', '42', false],
-])('correlates provider seconds :%s and :%s to the verified :31.776 write', async (previous, latest, expected) => {
+    ['31.776', '33', '36', true], ['31.776', '28', '36', false], ['31.776', '29', '36', true], ['31.776', '36', '36', true],
+    ['31.776', '37', '38', false], ['31.776', '33', '32', false], ['31.776', '33', '41', true], ['31.776', '33', '42', false],
+    ['31.000', '36', '36', true], ['31.000', '33', '41', true],
+])('correlates the verified :%s write with provider seconds :%s and :%s (admit %s)', async (verified, previous, latest, expected) => {
     const f = dependabotTrackerFixture();
+    f.cardReceipt.verifiedAt = f.at(verified);
+    f.store.putEffect(f.cardReceipt);
     f.events[0].createdAt = f.at(previous);
     f.events[1].createdAt = f.at(latest);
     const proof = dependabotTrackerEffects(f.store, f.adoption, f.boardValue.item, TRACKER_HEAD)!;
