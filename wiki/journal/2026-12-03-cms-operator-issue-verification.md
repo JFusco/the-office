@@ -1,8 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-12-03-verify-weekly-cms-issue-creates-under-the-saved-writer-6551abc957.md]
-issue: 'https://github.com/JFusco/the-office/issues/1223'
-issues: ['https://github.com/JFusco/the-office/issues/1223']
+issue: 'https://github.com/jfusco/the-office/issues/1223'
+issues: ['https://github.com/jfusco/the-office/issues/1223']
 ---
 
 # Verify CMS issue creates under the original operator
