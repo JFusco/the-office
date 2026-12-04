@@ -1,6 +1,11 @@
 import { afterEach, expect, test } from 'vitest';
 import { fakeGitHub, cleanupFakes } from '../delivery/support/fake-github';
 import { assignUnownedIssue, assignmentIntent } from '../../../server/github/assign-unowned-issue';
+import { promoteBacklog } from '../../../server/delivery/intake/backlog-promotion';
+import { GitHubDelivery } from '../../../server/delivery/pipeline/github-delivery';
+import { Coordinator } from '../../../server/scheduling/coordination';
+import { githubIssueInventory } from '../../../server/scheduling/github-issue-inventory';
+import type { Execute } from '../../../server/delivery/board/project-graphql';
 afterEach(cleanupFakes);
 
 function fixture() {
@@ -59,4 +64,23 @@ test('an uncertain assignment remains bound to the original human across a chang
     x.setOwners(['JFusco','changed']); expect(await x.assign()).toEqual(['JFusco','changed']);
     x.setOwners([]); await expect(x.assign()).rejects.toThrow();
     expect(x.sends()).toBe(1);
+});
+
+test('a native closing PR appearing during the final assignment GET prevents both pickup writes', async () => {
+    const f = fakeGitHub();
+    f.state.issue.assignees = [];
+    f.state.cards[0].status = 'backlog';
+    const id = assignmentIntent(f.store, 5);
+    const execute: Execute = async (program, args, options) => {
+        if (args[1] === `repos/${f.store.project.repository}/issues/5` && f.store.getEffect(id)?.status === 'prepared')
+            f.state.prs.push({ number: 119, state: 'open', body: 'Closes #5' });
+        return f.execute(program, args, options);
+    };
+    const coordinator = new Coordinator(f.store, f.engine, execute);
+    coordinator.activate(new Date('2026-10-31T12:00:00Z'));
+    const [issue] = githubIssueInventory([[f.state.issue]], (await f.engine.github.board())!, f.store.project.repository);
+    await expect(promoteBacklog(coordinator, new GitHubDelivery(f.store, f.engine, execute), issue)).rejects.toThrow('closing pull request');
+    expect(f.store.getEffect(id)).toMatchObject({ status: 'rejected', dispatchedAt: '' });
+    expect(f.state.mutations).toEqual([]);
+    expect(coordinator.state.jobs).toEqual([]);
 });

@@ -61,7 +61,9 @@ export async function pickupOwners(context: IntakeContext, delivery: GitHubDeliv
             if (!board || board.error || cards?.length !== 1 || cards[0].status !== issue.pickupStatus) throw new Error('Pickup board card changed');
             guard();
         };
-        owners = await assignUnownedIssue(store, delivery.execute, number, guard, promotion?.preflight ?? currentLane);
+        owners = promotion
+            ? await assignUnownedIssue(store, delivery.execute, number, guard, undefined, undefined, undefined, promotion.preflight)
+            : await assignUnownedIssue(store, delivery.execute, number, guard, currentLane);
     }
     guard();
     const latest = state.listener.reviews.slice().reverse().find(row => row.key === issue.key);
