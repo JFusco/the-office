@@ -8,7 +8,7 @@ import { Store } from '../../../../server/store/store';
 import { projectById } from '../../../../server/office/projects';
 import type { command } from '../../../../server/workers/process';
 import { ticket, decision } from '../parking/fixtures';
-import { accessProbe } from './fixtures';
+import { accessProbe, expectedQAArtifacts } from './fixtures';
 import { inspectClosedQAPlan } from '../../../../server/cec/qa/inspect-closed-plan';
 import { requestQAPlanRetry } from '../../../../server/cec/qa/request-plan-retry';
 import { consumeQAPlanRetry } from '../../../../server/cec/qa/consume-plan-retry';
@@ -16,10 +16,24 @@ import { withAssignment } from '../../../../server/workers/assignment-context';
 import { qaRunDirectory, qaPlanEvidenceGap } from '../../../../server/cec/qa/run-directory';
 import { cecPrompt } from '../../../../server/cec/prompts/cec';
 const clear = async () => ({ complete: true, fresh: true, ownership: { status: 'clear' } });
-function fixture() {
+const reads = vi.hoisted(() => ({ path: '', count: 0, atReducer: 0 }));
+vi.mock('node:fs', async original => {
+    const fs = await original<typeof import('node:fs')>();
+    return {
+        ...fs,
+        readFileSync(...args: Parameters<typeof fs.readFileSync>) {
+            if (args[0] === reads.path) reads.count++;
+            return fs.readFileSync(...args);
+        },
+    };
+});
+
+function fixture(separateStoreRoot = false) {
     let now = Date.parse('2026-11-14T11:59:00Z');
     const root = mkdtempSync(resolve(tmpdir(), 'qa-plan-')), clock = { now: () => new Date(now), monotonic: () => now };
-    const store = new Store(':memory:', projectById('cec'), root, clock), t = ticket();
+    const storeRoot = separateStoreRoot ? resolve(root, 'store') : root;
+    mkdirSync(storeRoot, { recursive: true });
+    const store = new Store(':memory:', projectById('cec'), storeRoot, clock), t = ticket();
     Object.assign(t, { key: 'CEC-154', stage: 'retest', activity: 'blocked', attempt: 4, worktree: '/synthetic/candidate', prId: 0, repairAttempts: { F1: 2 } });
     t.approach = { plan: 'reviewed', review: 'focused', validation: 'browser', reason: 'Actual feedback acceptance', checks: [] } as any;
     const run = resolve(root, 'runs', t.runId), qa = resolve(run, '.qa/runs/qa-retest-4'), dir = resolve(root, 'sessions/12345678-1234-4234-9234-123456789abc');
@@ -54,22 +68,46 @@ function fixture() {
         authority_digests: [{ name: 'plan', path: resolve(qa, 'plan.json'), digest: planDigest },
             { name: 'intake', path: resolve(qa, 'intake.json'), digest: intake.content_digest },
             { name: 'orchestration-state', path: resolve(qa, 'orchestration/state.json'), digest: state.content_digest }] }] };
-    const execute = vi.fn(async (program: string, args: string[], _options?: Parameters<typeof command>[2]) =>
-        program === 'git' ? args[0] === 'rev-parse' ? t.commit : '' : JSON.stringify(batch));
+    const execute = vi.fn(async (program: string, args: string[], _options?: Parameters<typeof command>[2]) => {
+        if (program === 'python3') reads.atReducer = reads.count;
+        return program === 'git' ? args[0] === 'rev-parse' ? t.commit : '' : JSON.stringify(batch);
+    });
     return { root, store, t, result, run, qa, dir, work, request, plan, state, batch, write, execute,
         close() { store.close(); rmSync(root, { recursive: true, force: true }); } };
 }
 
 test('read-only proof retains pending/missing-final history and only inspects the public reducer', async () => {
-    const f = fixture(); try {
+    const f = fixture(true);
+    try {
+        const expected = expectedQAArtifacts(f.qa, f.dir);
+        Object.assign(reads, { path: resolve(f.qa, 'plan.json'), count: 0, atReducer: 0 });
         const old = readFileSync(resolve(f.qa, 'orchestration/state.json'));
         const proof = await inspectClosedQAPlan(f.store, f.t.key, f.root, f.execute, () => false);
+        expect(reads.atReducer).toBe(1);
+        expect(reads.count).toBe(2);
+        expect(proof.artifacts).toEqual(expected);
         expect(proof.toRunDir).toBe(resolve(f.run, '.qa/runs/qa-retest-5'));
         expect(proof.workerId).toBe(f.work.id); expect(f.t.attempt).toBe(4);
         expect(readFileSync(resolve(f.qa, 'orchestration/state.json'))).toEqual(old);
         expect(f.execute.mock.calls.filter(c => c[0] === 'python3')).toHaveLength(1);
         expect(f.execute.mock.calls.some(c => c[1].includes('--advance'))).toBe(false);
-    } finally { f.close(); }
+    } finally {
+        reads.path = '';
+        f.close();
+    }
+});
+
+test.each(['malformed', 'oversized'] as const)('rejects %s plan JSON before inspecting the reducer', async kind => {
+    const f = fixture();
+    try {
+        const input = kind === 'oversized' ? '{'.padEnd(4 * 1024 * 1024 + 1) : '{';
+        writeFileSync(resolve(f.qa, 'plan.json'), input);
+        const result = inspectClosedQAPlan(f.store, f.t.key, f.root, f.execute, () => false);
+        await expect(result).rejects.toThrow(kind === 'oversized' ? 'QA access-plan artifact exceeds the bounded inspection limit' : SyntaxError);
+        expect(f.execute).not.toHaveBeenCalled();
+    } finally {
+        f.close();
+    }
 });
 
 test.each(['live-group','active-lane','open-call','binding','mutation','unknown-usage','uncertain-receipt','native-failure',
