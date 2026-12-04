@@ -1,3 +1,4 @@
+import { officeTime } from '../contracts/office-time';
 import { DrawerTopic, useDrawerReturnRow } from '../office/drawer/DrawerTopic';
 import { prerequisiteKeys } from './pm-queue';
 import type { OfficeSnapshot } from '../shared';
@@ -50,7 +51,7 @@ export function InboxQueue({ snapshot, onOpen }: { snapshot: OfficeSnapshot; onO
           <strong className="text-13 leading-normal">{row.title}</strong>
           <span className="text-12 leading-normal">{row.summary}</span>
           <span className="text-12 leading-normal">Next: {row.next}</span>
-          <small className={meta}>Last update {row.at ? new Date(row.at).toLocaleTimeString() : 'unavailable'}{snapshot.serverTime && Date.now()-Date.parse(snapshot.serverTime)>35000 ? ' · Connection stale; progress unconfirmed' : ''}</small>
+          <small className={meta}>Last update {row.at ? officeTime(row.at) : 'unavailable'}{snapshot.serverTime && Date.now()-Date.parse(snapshot.serverTime)>35000 ? ' · Connection stale; progress unconfirmed' : ''}</small>
         </button>)}
         {!active.length && <p className={mutedCopy}>No delivery or intake worker currently active in this project.</p>}
       </Section>

@@ -1,3 +1,4 @@
+import { officeTime } from '../../../../src/contracts/office-time';
 import { afterEach, expect, test, vi } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
 import { compareMemory } from '../../../../server/incidents/deployed-fixes';
@@ -94,7 +95,7 @@ test('a subject that stops again for the same cause after its resume has recurre
     stopAgain(w, 0, 't2');
     w.observed(7);
     expect(judge(w, 8)).toEqual([ONE]);
-    const detail = `The subject stopped again for this incident's cause, seen at ${later(7).toISOString()}, after its resume.`;
+    const detail = `The subject stopped again for this incident's cause, seen at ${officeTime(later(7), 'second')}, after its resume.`;
     expect(outcomes(w)).toEqual([{ subject: ONE, outcome: 'recurred', detail, event: eventId(w.id, 'resume-outcome', resumeIdentity(w.id, ONE, 'cli-bind-1'), 'recurred'), at: later(8).toISOString() }]);
     expect(recorded(w).map(event => [event.body.outcome, event.body.replaces])).toEqual([['advanced', null], ['recurred', 'advanced']]);
     // Nothing replaces it, whatever the job does next.
@@ -163,7 +164,7 @@ test('an operator\'s command after the admission makes the outcome moved-by-hand
     leave(w, 0); leave(w, 1);
     expect(judge(w)).toEqual([ONE, TWO]);
     expect(outcomes(w).map(outcome => [outcome.subject, outcome.outcome, outcome.detail])).toEqual([
-        [ONE, 'moved-by-hand', `An operator's command (pr-review-recheck) moved the job at ${move.at}, after its resume.`], [TWO, 'advanced', 'The job left review for lead-pr after its resume.']]);
+        [ONE, 'moved-by-hand', `An operator's command (pr-review-recheck) moved the job at ${officeTime(move.at, 'second')}, after its resume.`], [TWO, 'advanced', 'The job left review for lead-pr after its resume.']]);
 });
 
 test('a job or a request the project no longer holds is gone', async () => {
@@ -345,7 +346,7 @@ test('an operator\'s move is read by the request\'s own key, so it is still foun
     w.store.state.coordination!.jobs = [];
     expect(judge(w)).toEqual([ONE, TWO]);
     expect(outcomes(w).map(outcome => [outcome.subject, outcome.outcome, outcome.detail])).toEqual([
-        [ONE, 'moved-by-hand', `An operator's command (candidate-review-recheck) moved the job at ${move.at}, after its resume.`], [TWO, 'gone', 'The project no longer holds the job.']]);
+        [ONE, 'moved-by-hand', `An operator's command (candidate-review-recheck) moved the job at ${officeTime(move.at, 'second')}, after its resume.`], [TWO, 'gone', 'The project no longer holds the job.']]);
 });
 
 test('a recurrence is still found once the projection has let the cleared subject go: the ledger recorded it opening', async () => {
@@ -363,7 +364,7 @@ test('a recurrence is still found once the projection has let the cleared subjec
     w.ledger.record({ events: [], incidents: [{ ...incident, revision: incident.revision + 1, subjects: [] }] });
     expect(judge(w, 9)).toEqual([ONE]);
     expect(outcomes(w).map(outcome => [outcome.subject, outcome.outcome, outcome.detail])).toEqual([[TWO, 'advanced', 'The job left review for lead-pr after its resume.'],
-        [ONE, 'recurred', `The subject stopped again for this incident's cause, seen at ${later(7).toISOString()}, after its resume.`]]);
+        [ONE, 'recurred', `The subject stopped again for this incident's cause, seen at ${officeTime(later(7), 'second')}, after its resume.`]]);
     // Recorded as recurred, it is not looked up again.
     let asked = 0;
     const openedAfter = w.ledger.openedAfter.bind(w.ledger);
@@ -452,7 +453,7 @@ test('a resume that shows nothing for 24 hours is stalled, once, and not a minut
     admit(w);
     expect(judge(w, 5 + DAY - 1)).toEqual([]);
     expect(judge(w, 5 + DAY)).toEqual([ONE, TWO]);
-    const detail = `Nothing has moved for this resume since ${later(5).toISOString()}: 24 hours without progress, and no wait that explains it.`;
+    const detail = `Nothing has moved for this resume since ${officeTime(later(5), 'second')}: 24 hours without progress, and no wait that explains it.`;
     expect(outcomes(w).map(outcome => [outcome.subject, outcome.outcome, outcome.detail])).toEqual([[ONE, 'stalled', detail], [TWO, 'stalled', detail]]);
     expect(judge(w, 5 + 2 * DAY)).toEqual([]);
     // Not final: the job moving on replaces it.
@@ -484,7 +485,7 @@ test('a run of the job or of the resume\'s own request, and a change in how the 
     expect(judge(w, 300 + DAY - 1)).toEqual([]);
     // Chained gives way to stalled.
     expect(judge(w, 300 + DAY)).toEqual([THREE]);
-    expect(outcomes(w).map(outcome => [outcome.subject, outcome.outcome, outcome.detail.match(/since (\S+):/)![1]])).toEqual([[ONE, 'stalled', later(120).toISOString()], [TWO, 'stalled', later(200).toISOString()], [THREE, 'stalled', later(300).toISOString()]]);
+    expect(outcomes(w).map(outcome => [outcome.subject, outcome.outcome, outcome.detail.match(/since (.+): 24 hours/)![1]])).toEqual([[ONE, 'stalled', officeTime(later(120), 'second')], [TWO, 'stalled', officeTime(later(200), 'second')], [THREE, 'stalled', officeTime(later(300), 'second')]]);
     expect(recorded(w).filter(event => event.body.subject === THREE).map(event => [event.body.outcome, event.body.replaces])).toEqual([['chained', null], ['stalled', 'chained']]);
 });
 
@@ -554,7 +555,7 @@ test('whether a subject opened again is told by the order the ledger wrote it in
     stopAgain(w, 0, 't2');
     w.observed(3);
     expect(judge(w, 4)).toEqual([ONE]);
-    expect(outcomes(w)).toMatchObject([{ subject: ONE, outcome: 'recurred', detail: `The subject stopped again for this incident's cause, seen at ${later(3).toISOString()}, after its resume.` }]);
+    expect(outcomes(w)).toMatchObject([{ subject: ONE, outcome: 'recurred', detail: `The subject stopped again for this incident's cause, seen at ${officeTime(later(3), 'second')}, after its resume.` }]);
 });
 
 test('a stop that happened while the fix was not serving, first seen after the fix served again, is not a recurrence', async () => {

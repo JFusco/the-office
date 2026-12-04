@@ -56,7 +56,7 @@ test('the deferral is one routine follow-up naming when observation resumes', ()
     const followUps: any[] = [], current = new Set<string>();
     const context = { store: { project: projectById('brain') }, engine: { quota: { hold: () => ({ until: UNTIL }) } }, it: { recoveries: {} }, current, followUps } as any;
     expect(quotaDeferred(context, 'project-progress')).toBe(true);
-    expect(followUps).toEqual([{ id: 'project-progress', owner: 'IT', detail: `GitHub quota low. Observation resumes at ${UNTIL}.`, nextAt: UNTIL, routine: true }]);
+    expect(followUps).toEqual([{ id: 'project-progress', owner: 'IT', detail: `GitHub quota low. Observation resumes at Nov 26, 2026 at 8:30:00 AM EST.`, nextAt: UNTIL, routine: true }]);
     expect([...current]).toEqual(['project-progress']);
     expect(quotaDeferred({ ...context, engine: {} }, 'project-progress')).toBe(false);
 });

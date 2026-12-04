@@ -1,3 +1,4 @@
+import { officeTime } from '../../../src/contracts/office-time';
 import { cardStatus, projectCards, setCardStatus, statusField } from '../board/project-graphql';
 import { resolveLane } from '../board/move-lane';
 import { activeEffectId, harnessEffect } from '../harness/effect';
@@ -44,7 +45,7 @@ export async function metadataPark(delivery: GitHubDelivery, job: TicketJob, gua
             }
             await guard();
             return cards.map(card => ({ stage: park.stage, head: r.binding.head, project: field.projectId, item: card.id, field: field.fieldId, option: review.id,
-                target: review.name, at: store.clock.now().toISOString(), status: 'verified' as const, detail: `Original metadata park at ${park.at} returned after single metadata publication.` }));
+                target: review.name, at: store.clock.now().toISOString(), status: 'verified' as const, detail: `Original metadata park at ${officeTime(park.at, 'second')} returned after single metadata publication.` }));
         },
     };
 }

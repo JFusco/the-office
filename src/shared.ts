@@ -1267,6 +1267,7 @@ export interface OfficeSnapshot {
     jiraQueueProgress?: import('./contracts/ticket-progress').JiraQueueProgress[];
     teamQueue?: {
         project: string;
+        repository?: string;
         projectName: string;
         job: TicketJob;
         cacheInvestigationEnded?: true;

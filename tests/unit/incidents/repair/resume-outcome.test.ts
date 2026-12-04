@@ -1,3 +1,4 @@
+import { officeTime } from '../../../../src/contracts/office-time';
 import { expect, test } from 'vitest';
 import { resumeOutcome, type OutcomeEvidence } from '../../../../server/incidents/repair/resume-outcome';
 import type { ResumeOutcomeKind } from '../../../../src/contracts/incidents';
@@ -31,7 +32,7 @@ test('advanced: the declared boundary is crossed', () => {
 });
 
 test('recurred: the ledger recorded the subject opening after the admission and the mark, whatever else is true', () => {
-    const recurred = { outcome: 'recurred', detail: `The subject stopped again for this incident's cause, seen at ${LATER}, after its resume.` };
+    const recurred = { outcome: 'recurred', detail: `The subject stopped again for this incident's cause, seen at ${officeTime(LATER, 'second')}, after its resume.` };
     expect(resumeOutcome(pending(REOPENED))).toEqual(recurred);
     // It outranks every other reading, and replaces every outcome recorded before it.
     expect(resumeOutcome(pending({ ...REOPENED, ...LEFT, ...MOVED, ...ELSEWHERE, ...STALLED, request: undefined, job: undefined, binding: UNDECLARED }))).toEqual(recurred);
@@ -105,7 +106,7 @@ test('untested: the binding does not say how the job stood, the fix declared no 
 });
 
 test('moved-by-hand: an operator\'s command after the admission, ahead of the boundary and of an undeclared one', () => {
-    const moved = { outcome: 'moved-by-hand', detail: `An operator's command (pr-review-recheck) moved the job at ${LATER}, after its resume.` };
+    const moved = { outcome: 'moved-by-hand', detail: `An operator's command (pr-review-recheck) moved the job at ${officeTime(LATER, 'second')}, after its resume.` };
     expect(resumeOutcome(pending(MOVED))).toEqual(moved);
     expect(resumeOutcome(pending({ ...MOVED, ...LEFT }))).toEqual(moved);
     expect(resumeOutcome(pending({ ...MOVED, binding: UNDECLARED }))).toEqual(moved);
@@ -133,7 +134,7 @@ test('the same evidence gives the same reading, however often it is asked', () =
 });
 
 test('stalled: nothing has moved for 24 hours; said after every final reading, ahead of chained, and once', () => {
-    const stalled = { outcome: 'stalled', detail: `Nothing has moved for this resume since ${ADMITTED}: 24 hours without progress, and no wait that explains it.` };
+    const stalled = { outcome: 'stalled', detail: `Nothing has moved for this resume since ${officeTime(ADMITTED, 'second')}: 24 hours without progress, and no wait that explains it.` };
     expect(resumeOutcome(pending(STALLED))).toEqual(stalled);
     // A resume that also ran into another stop is stalled, not chained; and one already called chained becomes stalled.
     expect(resumeOutcome(pending({ ...STALLED, ...ELSEWHERE }))).toEqual(stalled);
@@ -160,7 +161,7 @@ test('a stalled resume is not final: anything final replaces it; it is not said 
 test('a ticket\'s outcome is read by the same rules and says ticket where a job\'s says job', () => {
     const ticket = (over: Partial<OutcomeEvidence> = {}) => resumeOutcome(pending({ noun: 'ticket', ...over }));
     expect(ticket({ request: request(null) })).toEqual({ outcome: 'untested', detail: 'The resume was admitted before outcomes were judged: how the ticket stood then was not recorded.' });
-    expect(ticket(MOVED)).toEqual({ outcome: 'moved-by-hand', detail: `An operator's command (pr-review-recheck) moved the ticket at ${LATER}, after its resume.` });
+    expect(ticket(MOVED)).toEqual({ outcome: 'moved-by-hand', detail: `An operator's command (pr-review-recheck) moved the ticket at ${officeTime(LATER, 'second')}, after its resume.` });
     expect(ticket(LEFT)).toEqual({ outcome: 'advanced', detail: 'The ticket left review for lead-pr after its resume.' });
     expect(ticket({ job: undefined })).toEqual({ outcome: 'gone', detail: 'The project no longer holds the ticket.' });
     expect(ticket({ job: job({ status: 'cancelled' }) })).toEqual({ outcome: 'gone', detail: 'The ticket was cancelled before the boundary was crossed.' });
@@ -187,7 +188,7 @@ test('an assignment review is judged from the review it supplies in place of a j
     expect(reviewed({ review: open, ...ELSEWHERE })).toMatchObject({ outcome: 'chained' });
     // A command for its ticket moves it, ahead of the crossing and of its absence, and is said as the ticket's.
     for (const review of [{ status: 'ready', crossing: { crossed: true, detail: 'left ready' } }, { crossing: { crossed: false } }] as const)
-        expect(reviewed({ review, moved: { kind: 'pickup-deferred', at: LATER } })).toEqual({ outcome: 'moved-by-hand', detail: `An operator's command (pickup-deferred) for the review's ticket was recorded at ${LATER}, after its resume.` });
+        expect(reviewed({ review, moved: { kind: 'pickup-deferred', at: LATER } })).toEqual({ outcome: 'moved-by-hand', detail: `An operator's command (pickup-deferred) for the review's ticket was recorded at ${officeTime(LATER, 'second')}, after its resume.` });
     expect(reviewed({ request: request(null) })).toEqual({ outcome: 'untested', detail: 'The resume was admitted before outcomes were judged: how the review stood then was not recorded.' });
 });
 
@@ -206,6 +207,6 @@ test('a checkpoint is judged from the record it supplies in place of a job: its 
     expect(checkpoint({ record: { exists: true, crossing: { crossed: false } }, ...ELSEWHERE })).toMatchObject({ outcome: 'chained' });
     // A retry queued for its original run moves it, ahead of the crossing and of its absence, and is said without naming an operator.
     for (const record of [{ exists: true, crossing: { crossed: true, detail: 'native proof' } }, { exists: false, crossing: { crossed: false } }] as const)
-        expect(checkpoint({ record, moved: { kind: 'checkpoint-retry-queued', at: LATER } })).toEqual({ outcome: 'moved-by-hand', detail: `A retry of the checkpoint's original run was queued at ${LATER}, after its resume.` });
+        expect(checkpoint({ record, moved: { kind: 'checkpoint-retry-queued', at: LATER } })).toEqual({ outcome: 'moved-by-hand', detail: `A retry of the checkpoint's original run was queued at ${officeTime(LATER, 'second')}, after its resume.` });
     expect(checkpoint({ request: { repairResume: {} } as OutcomeEvidence['request'] })).toEqual({ outcome: 'untested', detail: 'The resume was admitted before outcomes were judged: how the checkpoint stood then was not recorded.' });
 });

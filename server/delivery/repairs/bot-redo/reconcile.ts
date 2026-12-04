@@ -1,3 +1,4 @@
+import { officeTime } from '../../../../src/contracts/office-time';
 import { savedAuthor } from '../../../github/identity/office-authors';
 import { reconcileGitHubWrite } from '../../../github/identity/write-boundary';
 import { assessDeliveryEligibility } from '../../harness/delivery-authority';
@@ -81,7 +82,7 @@ async function awaitOutcome(delivery: GitHubDelivery, job: TicketJob, pr: any, r
     const { store } = delivery, now = store.clock.now().getTime(), effect = redo.effectId ? store.getEffect<RedoPayload>(redo.effectId) : undefined;
     if (redo.route === 'renovate-unavailable') { reportStop(store, job, redo, UNAVAILABLE(job, redo)); return true; }
     if (redo.route === 'renovate-requested' || effect?.status === 'verified' && redo.route === 'renovate-checkbox') {
-        if (now - Date.parse(redo.firstSeenAt) > OVERDUE.renovate) reportStop(store, job, redo, `Pin Courier has not rebased PR #${job.pr} since ${redo.firstSeenAt} (13-hour reporting clock); still observing for its new head.`);
+        if (now - Date.parse(redo.firstSeenAt) > OVERDUE.renovate) reportStop(store, job, redo, `Pin Courier has not rebased PR #${job.pr} since ${officeTime(redo.firstSeenAt, 'second')} (13-hour reporting clock); still observing for its new head.`);
         else waitOnBot(job, waitingDetail(job, redo));
         return true;
     }

@@ -1,3 +1,4 @@
+import { officeTime } from '../../src/contracts/office-time';
 import { pendingClaimedReviewMove } from '../delivery/recovery/fresh-target/final-move';
 import { freshTargetRunnable } from '../delivery/recovery/fresh-target/stage';
 import { prepareWriterAdmission } from '../delivery/intake/dependabot/writer-admission';
@@ -93,7 +94,7 @@ export async function pump(this: Coordinator, selection?: string | { kind: 'deli
                 retry.nextAt = '';
                 stalled.startRetries = (stalled.startRetries || 0) + 1;
                 this.queueCheckpointRetry(stalled, recovery, { retryAfter: new Date(Date.now() + START_RETRY_MS).toISOString() });
-                stalled.detail = `Brain maintenance did not start (${reason}). Nothing was claimed or written; it is tried again after ${stalled.retryAt} (${stalled.startRetries} of ${MAX_START_RETRIES}).`;
+                stalled.detail = `Brain maintenance did not start (${reason}). Nothing was claimed or written; it is tried again after ${officeTime(stalled.retryAt, 'second')} (${stalled.startRetries} of ${MAX_START_RETRIES}).`;
                 this.store.emit('maintenance-not-started', stalled.detail, 'pm');
                 this.store.save();
                 return;
@@ -120,7 +121,7 @@ export async function pump(this: Coordinator, selection?: string | { kind: 'deli
                 retry.exhausted = retry.attempts >= 3;
                 // A slow read must not consume its own retry delay while it is running.
                 retry.nextAt = new Date(Date.now() + ATTEMPT_DELAYS_MS[Math.min(retry.attempts - 1, 2)]).toISOString();
-                this.store.emit('maintenance-recovery-followup', retry.exhausted ? `Recovery needs a precise team follow-up after three read-backs: ${String(error)}` : `Morgan will retry the read-only reconciliation at ${retry.nextAt}; no original write was replayed.`, 'pm');
+                this.store.emit('maintenance-recovery-followup', retry.exhausted ? `Recovery needs a precise team follow-up after three read-backs: ${String(error)}` : `Morgan will retry the read-only reconciliation at ${officeTime(retry.nextAt, 'second')}; no original write was replayed.`, 'pm');
             }
             this.store.save();
             return;

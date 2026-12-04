@@ -1,3 +1,4 @@
+import { officeTime } from '../../src/contracts/office-time';
 import { finishVendorReadbackAlias } from '../maintenance/pre-tool-vendor-readback';
 import { vendorReadbackAction } from '../maintenance/vendor-readback-action';
 import { defaultPickupStatus } from '../delivery/intake/default-pickup';
@@ -111,7 +112,7 @@ export async function pump(this: Conversations, id?: string) {
             for (const note of reply.notes)
                 this.store.state.projectNotes.push({ id: crypto.randomUUID(), ticket: message.ticket, ...note, requestId: message.id, createdAt: new Date().toISOString() });
             const path = resolve(this.artifactsRoot, 'project-notes.md');
-            writeFileSync(path, '# Office project notes\n\n' + this.store.state.projectNotes.map(n => `## ${n.summary}\n\n${n.detail}\n\n${n.ticket || 'Office'} · ${n.createdAt} · Request ${n.requestId}\n`).join('\n'), { mode: 0o600 });
+            writeFileSync(path, '# Office project notes\n\n' + this.store.state.projectNotes.map(n => `## ${n.summary}\n\n${n.detail}\n\n${n.ticket || 'Office'} · ${officeTime(n.createdAt, 'second')} · Request ${n.requestId}\n`).join('\n'), { mode: 0o600 });
             answer.receipts.push({ id: crypto.randomUUID(), action: 'project-note', target: path, verified: true, uncertain: false, detail: `Saved ${reply.notes.length} project note${reply.notes.length === 1 ? '' : 's'}` });
             this.store.emit('project-notes-updated', 'Morgan updated the project notes.', 'pm', message.ticket);
         }

@@ -17,6 +17,6 @@ test('recent notice headings identify completed goals and retain merge ticket ke
     const html = renderToStaticMarkup(createElement(Checkpoints, { snapshot }));
     expect(html).toMatch(/<strong[^>]*>Deliver the integration · Slack sent<\/strong>/);
     expect(html).toMatch(/<strong[^>]*>CEC-999 · Slack queued<\/strong>/);
-    expect(html).toMatch(/<strong[^>]*>CEC-1 · 2026-11-01 · 1\.000h · posted<\/strong>/);
+    expect(html).toMatch(/<strong[^>]*>CEC-1 · Nov 1, 2026 · 1\.000h · posted<\/strong>/);
     expect(html).not.toContain('<form');
 });

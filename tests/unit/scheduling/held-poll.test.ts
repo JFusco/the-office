@@ -14,7 +14,7 @@ afterEach(cleanupFakes);
 
 const T0 = Date.parse('2026-11-26T13:00:00.000Z'), RESET = T0 / 1000 + 1800, UNTIL = new Date(RESET * 1000).toISOString();
 const REFUSED = 'Error: gh exited 1: API rate limit exceeded for user ID 486049. (HTTP 403)';
-const QUOTA_LOW = `GitHub quota low. Observation resumes at ${UNTIL}.`;
+const QUOTA_LOW = `GitHub quota low. Observation resumes at Nov 26, 2026 at 8:30:00 AM EST.`;
 const BODY = 'Updates `eslint` from 10.3.0 to 10.4.0';
 const prior = { key: 'GH-5', summary: 'Restore', url: `https://github.com/${REPOSITORY}/issues/5`, assignee: 'JFusco', status: 'open', statusId: '', updated: '', type: 'GitHub issue', subtask: false, pickupStatus: 'Ready' };
 

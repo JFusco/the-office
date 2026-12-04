@@ -1,3 +1,4 @@
+import { officeTime } from '../../../src/contracts/office-time';
 import { matchingOwner } from '../../delivery/intake/admitted-assignees';
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
@@ -55,7 +56,7 @@ export async function closeNativeRefresh(store: Store, engine: Engine, key: stri
         if (fingerprint(currentComments.map(comment => [comment.id, comment.body, comment.updated_at])) !== expectedComments)
             throw new Error('Issue comments changed; reassess new human instructions before closeout');
     };
-    const text = `Office native refresh acceptance · ${nativeRunId}\n\n${result.summary}\n\n${result.criteria.map(criterion => `- ${criterion.requirement}: ${criterion.evidence}`).join('\n')}\n\nNative completion: ${completed.completedAt}. Original failed runs, repair links and last-good evidence remain retained. This closes this issue only after its own requirements were reconciled.`;
+    const text = `Office native refresh acceptance · ${nativeRunId}\n\n${result.summary}\n\n${result.criteria.map(criterion => `- ${criterion.requirement}: ${criterion.evidence}`).join('\n')}\n\nNative completion: ${officeTime(completed.completedAt, 'second')}. Original failed runs, repair links and last-good evidence remain retained. This closes this issue only after its own requirements were reconciled.`;
     ownComment = await operations.comment(number, nativeRunId, text, preflight);
     await operations.closeIssue(number, nativeRunId, preflight);
     await operations.done(number, nativeRunId, preflight);
