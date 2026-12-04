@@ -1,8 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-12-03-preserve-ongoing-bot-redo-stop-identity-27d39b822b.md]
-issue: 'https://github.com/JFusco/the-office/issues/1217'
-issues: ['https://github.com/JFusco/the-office/issues/1217']
+issue: 'https://github.com/jfusco/the-office/issues/1217'
+issues: ['https://github.com/jfusco/the-office/issues/1217']
 ---
 
 # Preserve ongoing bot redo stop identity
