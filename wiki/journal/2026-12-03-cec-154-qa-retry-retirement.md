@@ -1,6 +1,8 @@
 ---
 topics: [session-evidence]
 plans: [2026-12-03-retire-the-one-time-cec-154-qa-retry-766ce9970b.md]
+issue: 'https://github.com/jfusco/the-office/issues/1238'
+issues: ['https://github.com/jfusco/the-office/issues/1238']
 ---
 
 # CEC-154 QA retry retirement
