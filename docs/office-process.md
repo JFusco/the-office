@@ -2543,7 +2543,7 @@ Each project database keeps an append-only admission journal (`server/store/admi
 It records new scheduler claims, effect intents, and queued harness and delivery requests in the
 same transaction as that write and outside the saved state. The journaled writers are
 `Store.claimWork`, `Effects.execute`, `enqueueRequest`, `requestDelivery`, the history-retirement,
-PR-metadata, QA plan-retry and saved-implementation operator commands, and the closeout cleanup
+PR-metadata and saved-implementation operator commands, and the closeout cleanup
 request. The completed receipt of a synchronous review, implement or assignment-review resume,
 or of a writer release, adds no admission-journal row. One start-up migration that queues a legacy `adopt-candidate`
 request is not journaled. It runs identically in every release.
