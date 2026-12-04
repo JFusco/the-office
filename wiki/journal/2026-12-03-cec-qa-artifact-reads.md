@@ -1,6 +1,8 @@
 ---
 topics: [session-evidence]
 plans: [2026-12-03-bind-cec-qa-decision-inputs-to-their-recorded-digests-d144cc5bdc.md]
+issue: 'https://github.com/jfusco/the-office/issues/1220'
+issues: ['https://github.com/jfusco/the-office/issues/1220']
 ---
 
 # CEC QA artifact reads
