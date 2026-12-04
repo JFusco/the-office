@@ -29,11 +29,10 @@ export function ownTracking(i: any, pr: number, bot = 'dependabot', authors: rea
         (!repository || i.html_url === `https://github.com/${repository}/issues/${i.number}`);
 }
 
-export async function findTrackingIssue(store: Store, execute: Execute, pr: number, known = 0, bot = 'dependabot', scan = !known, creating?: string): Promise<TrackingIssue | null> {
+function trackingIssueMatcher(store: Store, pr: number, known: number, bot: string, creating?: string) {
     const central = bot === 'pin-courier' && centralCompanionHandoff(store.project.repository);
     const author = known ? trackingIssueAuthor(store, known, pr, bot) : undefined;
-    // Every author's issues, all pages: no single-creator filter, so a bot-written tracking issue is found too.
-    const matches = (i: any) => {
+    return (i: any) => {
         if (dashboardDisposition(store.project.repository, i)) return false;
         const login = i?.user?.login;
         const marker = !i.pull_request && String(i.body || '').split(/\r?\n/).some((line: string) => line.trim() === trackingMarker(pr, bot)) &&
@@ -58,8 +57,16 @@ export async function findTrackingIssue(store: Store, execute: Execute, pr: numb
         }
         return central && centralCompanionIssue(i, store.project.repository, pr);
     };
+}
+
+export function knownDependabotTracker(store: Store, issue: any, pr: number, number: number): boolean {
+    return issue?.number === number && issue.state === 'open' && trackingIssueMatcher(store, pr, number, 'dependabot')(issue);
+}
+
+export async function findTrackingIssue(store: Store, execute: Execute, pr: number, known = 0, bot = 'dependabot', scan = !known, creating?: string): Promise<TrackingIssue | null> {
+    // Every author's issues, all pages: no single-creator filter, so a bot-written tracking issue is found too.
     const issues = scan ? await readRepo(store, execute, 'issues?state=all&per_page=100', true) : [await readRepo(store, execute, `issues/${known}`)];
-    const found = issues.filter(matches);
+    const found = issues.filter(trackingIssueMatcher(store, pr, known, bot, creating));
     if (found.length > 1)
         throw new Error(`Dependency PR #${pr} has ${found.length} tracking issues; reconcile before adoption`);
     if (!found[0] || known && found[0].number !== known) return null;

@@ -45,7 +45,7 @@ export async function inPickupLane(store: Store, execute: Execute, pulls: any[],
  * Why this is not genuinely Dependabot's own PR, or '' when it is. Joe's rule: no project refuses a Dependabot
  * update for what it changes (npm, GitHub Actions or any other ecosystem); only someone else's commits disqualify it.
  */
-export async function refusal(store: Store, execute: Execute, p: any): Promise<string> {
+export async function refusal(store: Store, execute: Execute, p: any, observedCommits?: readonly any[]): Promise<string> {
     if (p.draft)
         return 'it is a draft';
     if (!p.head?.ref?.startsWith('dependabot/'))
@@ -54,7 +54,7 @@ export async function refusal(store: Store, execute: Execute, p: any): Promise<s
         return 'it comes from another repository';
     if (p.base?.ref !== store.project.target)
         return `it targets ${p.base?.ref}, not ${store.project.target}`;
-    const commits = await readRepo(store, execute, `pulls/${p.number}/commits?per_page=100`, true);
+    const commits = observedCommits ?? await readRepo(store, execute, `pulls/${p.number}/commits?per_page=100`, true);
     // Author identity alone can be spoofed; Dependabot's commits are also GitHub-verified.
     // An author email can be set by anyone; Dependabot's commits are also committed and signed by GitHub itself (web-flow).
     const foreign = commits.filter((c: any) => c.author?.login !== DEPENDABOT || c.committer?.login !== 'web-flow' || c.commit?.verification?.verified !== true);

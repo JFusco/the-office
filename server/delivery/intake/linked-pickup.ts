@@ -1,9 +1,12 @@
 import { relinkedTrackerLane } from './dependency-bots/relinked-tracker-lane';
+import { anotherTrackerOwnsPR, dependabotTrackerProgress, trackerRecoveryHeld } from './dependency-bots/dependabot-tracker-progress';
+import { heldBy } from '../../github/quota-hold';
 import { dashboardBlock, dashboardDisposition } from './dependency-bots/dashboard-identity';
 import { pendingIssueAssignment } from '../../github/pending-issue-assignment';
 import type { AssignedIssue } from '../../../src/shared';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
 import type { IntakeContext } from './admission';
+import type { LinkedPullObservation } from './pr-discovery';
 import { linkedOwnershipApplies, pickupBlocker, pickupOwners } from './pickup-owners';
 import { holdReason } from '../../office/project-holds';
 import { handsOff } from '../harness/scope';
@@ -11,10 +14,11 @@ import { issueAssignees } from '../../github/identity/issue-assignees';
 
 /** Resolve the already discovered PR against this pass's issue evidence. A missing verification suppresses ordinary admission too. */
 export function linkedPickup(context: IntakeContext, delivery: GitHubDelivery, issues: AssignedIssue[], linked: Set<string>) {
-    return async (key: string, pr: number, native: boolean) => {
+    return async (key: string, pr: number, native: boolean, discovery?: LinkedPullObservation) => {
         linked.add(key);
         const { state, store } = context;
         const job = state.jobs?.find(row => row.key === key && row.status !== 'cancelled');
+        if (anotherTrackerOwnsPR(state, key, pr)) return false;
         if (dashboardBlock(store.project.repository, key, issues.find(row => row.key === key)?.dashboardDisposition)) return false;
         if (job && (job.pr !== pr || !job.existingPR)) return false;
         if (!context.pickup.enabled || !state.enabled || store.state.paused || store.state.draining) return false;
@@ -32,37 +36,62 @@ export function linkedPickup(context: IntakeContext, delivery: GitHubDelivery, i
         const adopted = state.adoptions?.find(a => a.status === 'adopted' && a.pr === pr && `GH-${a.issue}` === key);
         if (!context.pickup.enabled || !native && (job || !adopted)) return false;
         let issue = issues.find(row => row.key === key);
+        let recovery: (() => boolean) | undefined;
         if (adopted) {
             // A specialist may have created and assigned its issue after the inventory was read.
-            const number = Number(key.slice(3)), current = await delivery.api(`issues/${number}`);
-            const owners = issueAssignees(current?.assignees), url = `https://github.com/${store.project.repository}/issues/${number}`;
-            if (!owners?.length || current.pull_request || current.state !== 'open' || current.number !== number || current.html_url !== url) return false;
-            const board = await delivery.engine.github.board();
-            const cards = board?.items.filter(card => card.repository === store.project.repository && card.number === number && card.url === url);
-            if (!board || board.error || cards?.length !== 1) return false;
-            const lane = cards[0].status;
-            if (lane !== 'In review' && !(lane === 'In progress' && native && !job && adopted.bot === 'pin-courier')) return false;
-            issue = { dashboardDisposition: dashboardDisposition(store.project.repository, current), key, url, assignees: owners, assignee: owners[0], summary: current.title, status: 'open', statusId: '',
-                updated: current.updated_at, type: 'GitHub issue', subtask: false, pickupStatus: lane };
+            const firstDependabot = native && !job && adopted.bot === undefined;
+            const number = Number(key.slice(3)), url = `https://github.com/${store.project.repository}/issues/${number}`;
+            let stage = 'Issue assignment';
+            try {
+                const current = await delivery.api(`issues/${number}`);
+                const owners = issueAssignees(current?.assignees);
+                if (!owners?.length || current.pull_request || current.state !== 'open' || current.number !== number || current.html_url !== url)
+                    return firstDependabot ? trackerRecoveryHeld(delivery, key, pr, stage, 'The open issue or its human assignees could not be verified.') : false;
+                stage = 'Project card';
+                const board = await delivery.engine.github.board();
+                const cards = board?.items.filter(card => card.repository === store.project.repository && card.number === number && card.url === url);
+                if (!board || board.error || cards?.length !== 1)
+                    return firstDependabot ? trackerRecoveryHeld(delivery, key, pr, stage, 'The configured board did not verify one card.') : false;
+                const [card] = cards, lane = card.status;
+                const movedDependabot = firstDependabot && lane === 'In progress';
+                if (lane !== 'In review' && !(lane === 'In progress' && native && !job && adopted.bot === 'pin-courier') && !movedDependabot) return false;
+                issue = { dashboardDisposition: dashboardDisposition(store.project.repository, current), key, url, assignees: owners, assignee: owners[0], summary: current.title, status: 'open', statusId: '',
+                    updated: current.updated_at, type: 'GitHub issue', subtask: false, pickupStatus: lane };
+                if (movedDependabot) {
+                    stage = 'Project status history';
+                    const identity = board.url === store.project.githubProject?.url && card.pickupBoard?.item === card.id ? card.pickupBoard : undefined;
+                    const proof = await dependabotTrackerProgress(context, delivery, adopted, issue, current, identity, discovery);
+                    if (!proof) return false;
+                    recovery = proof;
+                }
+            } catch (error) {
+                if (!firstDependabot || heldBy(error)) throw error;
+                return trackerRecoveryHeld(delivery, key, pr, stage, 'The required read was unavailable or incomplete.');
+            }
         }
         if (!issue) return false;
         const observed = issue;
         try {
-            const pull = await delivery.api(`pulls/${pr}`);
-            if (pull.number !== pr || pull.html_url !== `https://github.com/${store.project.repository}/pull/${pr}` ||
-                pull.base?.repo?.full_name !== store.project.repository || !pull.head?.sha || pull.state !== 'open' || pull.merged_at) return false;
-            const progress = !!adopted && observed.pickupStatus === 'In progress' && await relinkedTrackerLane(store, delivery.execute, adopted);
-            const verified = await pickupOwners(context, delivery, observed, pr, progress);
+            let progress = !!recovery;
+            if (!recovery) {
+                const pull = await delivery.api(`pulls/${pr}`);
+                if (pull.number !== pr || pull.html_url !== `https://github.com/${store.project.repository}/pull/${pr}` ||
+                    pull.base?.repo?.full_name !== store.project.repository || !pull.head?.sha || pull.state !== 'open' || pull.merged_at) return false;
+                progress = !!adopted && observed.pickupStatus === 'In progress' && await relinkedTrackerLane(store, delivery.execute, adopted);
+            }
+            const verified = recovery ? { owners: observed.assignees ?? [], lane: 'In progress', prerequisites: [] } : await pickupOwners(context, delivery, observed, pr, progress);
             if (!verified?.owners.length) return false;
             return store.transaction(() => {
-                if (pickupBlocker(context, observed, pr, progress) || pendingIssueAssignment(store, Number(key.slice(3)))) return false;
+                if (recovery && !recovery()) return trackerRecoveryHeld(delivery, key, pr, 'Admission', 'Ownership, controls, or the original receipts changed during read-back.');
+                if (anotherTrackerOwnsPR(state, key, pr) || pickupBlocker(context, observed, pr, progress) || pendingIssueAssignment(store, Number(key.slice(3)))) return false;
                 if (job) {
                     if (!linkedOwnershipApplies(job, pr)) return false;
                     job.admittedAssignees = [...verified.owners];
                 } else {
                     delivery.enqueue(key, pr, verified.lane, { kind: 'linked-pr', reference: `https://github.com/${store.project.repository}/pull/${pr}` }, verified.owners);
                     const admitted = delivery.jobs.find(row => row.key === key && row.pr === pr && row.status !== 'cancelled')!;
-                    if (verified.prerequisites.length) admitted.prerequisites = structuredClone(verified.prerequisites);
+                    const prerequisites = recovery ? state.listener.reviews.slice().reverse().find(review => review.key === key)?.prerequisites : verified.prerequisites;
+                    if (prerequisites?.length) admitted.prerequisites = structuredClone(prerequisites);
                 }
                 return true;
             });
