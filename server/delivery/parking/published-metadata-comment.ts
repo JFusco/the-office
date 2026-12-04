@@ -7,10 +7,11 @@ import type { TicketJob } from '../../../src/shared';
 
 /** A published decision must still be the Office's exact comment and the sole intervening issue change. */
 export async function verifyPublishedMetadataComment(delivery: GitHubDelivery, job: TicketJob, baselineAt = job.reviewContext?.issueUpdatedAt): Promise<void> {
-    const { store, execute } = delivery, park = job.parked!, route = park.metadata!.route;
+    const { store, execute } = delivery, { route, verified } = job.parked!.metadata!;
     const baseline = Date.parse(baselineAt ?? '');
-    if (!park.metadata!.verified || !Number.isFinite(baseline) ||
-        ![route.issue, ...route.prs].every(item => park.metadata!.verified!.items.includes(item)))
+    const items = [route.issue, ...route.prs];
+    if (!verified || !Number.isFinite(baseline) || verified.items.length !== items.length ||
+        !items.every(item => verified.items.includes(item)))
         throw new Error('Published metadata park has no original review and complete Block coverage');
     const comments = parkIntents(store, job).filter(effect => effect.operation === 'github-issue-comment' && !!effect.dispatchedAt);
     if (comments.length !== 1 || comments[0].status !== 'verified' || !comments[0].receipt)

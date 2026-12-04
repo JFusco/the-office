@@ -8,9 +8,8 @@ import { METADATA_FINDING } from '../publication/metadata-admission';
 import { assertParkDecision, assertParkLocal, assertParkRoute } from './metadata-park-freshness';
 import { metadataParkRecheck, publishedMetadataRecheckCurrent } from './metadata-park-recheck';
 import { parkIntents, settleParkWrites, unreadStopWords } from './park-writes';
-import { metadataReturnEffectIds, restoreMetadataRecheckCards } from './metadata-recheck-cards';
+import { assertMetadataRecheckCardsCurrent, metadataReturnEffectIds, restoreMetadataRecheckCards } from './metadata-recheck-cards';
 import { preparedParkWrites, retirePreparedParkWrites } from './release-metadata-park';
-import { statusRevision } from '../stopped-card/status-revision';
 import { verifyPublishedMetadataComment } from './published-metadata-comment';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
 import type { TicketJob } from '../../../src/shared';
@@ -87,15 +86,13 @@ export async function recoverMetadataPark(delivery: GitHubDelivery, job: TicketJ
     try {
         const cards = await restoreMetadataRecheckCards(delivery, job, park, guard, assertCurrent);
         await guard();
-        for (const card of cards)
-            if ((await statusRevision(store, delivery.execute, card.item, card.field)).option !== card.option)
-                throw new Error('A returned metadata card left the verified review lane');
+        await assertMetadataRecheckCardsCurrent(delivery, saved.binding.route, cards);
         store.transaction(() => {
             assertCurrent();
             retirePreparedParkWrites(store, job);
             if (!deliveryEffectsSettled(store, job.id)) throw new Error('A metadata return still requires read-back');
             const detail = 'The Office verified its stale description and the original metadata park returns. A read-only metadata assessment is queued.';
-            (job.boardUpdates ??= []).push(...cards);
+            (job.boardUpdates ??= []).push(...cards.map(card => card.update));
             (job.releasedParks ??= []).push({ ...structuredClone(park), releasedAt: store.clock.now().toISOString(), releaseReason: detail });
             delete job.parked;
             assertMetadataBinding(delivery, job, bound, 'admission');

@@ -1,8 +1,11 @@
 import { expect, test } from 'vitest';
 import { metadataParkFixture } from '../../../fixtures/metadata-park';
 import { assessPRMetadata } from '../../../../server/delivery/publication/metadata-assessment';
+import { metadataOwnership } from '../../../../server/delivery/publication/metadata-provider';
 import { digest } from '../../../../server/store/readback-evidence';
 import { finishMetadataPark } from '../../../../server/delivery/parking/finish-metadata-park';
+import { metadataReturnEffectIds } from '../../../../server/delivery/parking/metadata-recheck-cards';
+import { resumeParked } from '../../../../server/delivery/parking/resume';
 import { requeuePRReview } from '../../../../server/scheduling/review-transitions';
 import { conflictMetadataAdvisories } from '../../../../server/delivery/publication/conflict-metadata-advisories';
 import { REPOSITORY } from '../support/fake-github';
@@ -15,6 +18,8 @@ const wholeSecond = (time: string) => new Date(Math.floor(Date.parse(time) / 100
 
 function setup() {
     const f = metadataParkFixture(), { job, store, result, pr } = f;
+    const now = store.clock.now().getTime();
+    store.clock = { ...store.clock, now: () => new Date(now) };
     const evidence = { id: 'checks', kind: 'checks' as const, path: '/fixture/checks', summary: 'Current checks', commit: job.head,
         environment: 'Office harness', url: '', observedAt: store.clock.now().toISOString() };
     const passed = { ...result, outcome: 'passed' as const, blocker: '', findings: [], evidence: [] };
@@ -50,7 +55,9 @@ function setup() {
         payload: { head: earlier, branch: job.branch }, receipt: { number: job.pr, url: job.prUrl, contentSha256: digest({ title: pr.title, body: pr.body }) },
         createdAt: baseline, dispatchedAt: baseline, verifiedAt: baseline, elapsedMs: 1, error: '' });
 
-    const changed = new Map<string, string>(), later = new Map<string, string>();
+    const changed = new Map<string, string>(), returnEvents = new Map<string, string>(), originalLanes = new Map<string, string>();
+    const returnEffects = () => [...metadataReturnEffectIds(store, job, job.parked!)]
+        .flatMap(id => store.getEffect<{ item: string }>(id) ?? []);
     let humanEvent = false, lose = false;
     f.hooks.respond = ({ request }) => {
         if (!request) return;
@@ -60,30 +67,34 @@ function setup() {
         const values = (id: string, at: string) => ({ id, fieldValues: { nodes: [{
             id: `status-${id}`, updatedAt: at, optionId: card(id).status, field: { id: 'status' },
         }], pageInfo: { hasNextPage: false } } });
+        if (query.startsWith('mutation') && vars.option === 'block')
+            originalLanes.set(vars.item, f.state.lanes.find(lane => lane.id === card(vars.item).status)!.name);
         if (query.includes('clientMutationId:$mutation')) {
             const at = wholeSecond(store.clock.now().toISOString());
             card(vars.item).status = vars.option;
             changed.set(vars.item, at);
-            later.set(vars.item, at);
+            returnEvents.set(vars.item, at);
             if (lose) { lose = false; throw new Error('synthetic lost return response'); }
             return JSON.stringify({ data: { updateProjectV2ItemFieldValue: {
                 clientMutationId: vars.mutation, projectV2Item: values(vars.item, at),
             } } });
         }
-        if (query.includes('updatedAt optionId') && vars.item)
-            return JSON.stringify({ data: { node: values(vars.item, changed.get(vars.item) ?? wholeSecond(blockEffect(vars.item).dispatchedAt)) } });
+        if (query.includes('updatedAt optionId') && vars.item) {
+            const at = changed.get(vars.item) ?? wholeSecond(blockEffect(vars.item)?.dispatchedAt ?? baseline);
+            return JSON.stringify({ data: { node: values(vars.item, at) } });
+        }
         if (query.includes('PROJECT_V2_ITEM_STATUS_CHANGED_EVENT')) {
             const id = vars.number === job.pr ? 'pr-card' : 'issue-card', effect = blockEffect(id);
             const event = { __typename: 'ProjectV2ItemStatusChangedEvent', id: `block-${id}`, createdAt: wholeSecond(effect.verifiedAt),
-                project: { id: effect.payload.project }, actor: { login: 'JFusco' }, wasAutomated: false, previousStatus: 'In review', status: 'Block' };
+                project: { id: effect.payload.project }, actor: { login: 'JFusco' }, wasAutomated: false, previousStatus: originalLanes.get(id), status: 'Block' };
             const events = [event];
-            if (later.has(id)) events.push({ ...event, id: `return-${id}`, createdAt: later.get(id)!,
+            if (returnEvents.has(id)) events.push({ ...event, id: `return-${id}`, createdAt: returnEvents.get(id)!,
                 actor: { login: humanEvent ? 'SomeoneElse' : 'JFusco' }, previousStatus: 'Block', status: 'In review' });
             return JSON.stringify({ data: { viewer: { login: 'JFusco' }, repository: { nameWithOwner: REPOSITORY,
                 [id === 'issue-card' ? 'issue' : 'pullRequest']: { number: vars.number, timelineItems: { nodes: events, pageInfo: { hasNextPage: false } } } } } });
         }
         if (query.includes('RENAMED_TITLE_EVENT')) {
-            const c = f.state.comments.at(-1) as any;
+            const c = f.state.comments.find(comment => comment.node_id === 'office-park-comment');
             return JSON.stringify({ data: { repository: { nameWithOwner: REPOSITORY, issue: { number: vars.number,
                 updatedAt: c.updated_at, lastEditedAt: null, timelineItems: { pageInfo: { hasNextPage: false }, nodes: [
                     { __typename: 'IssueComment', id: c.node_id, createdAt: c.created_at, updatedAt: c.updated_at },
@@ -101,7 +112,35 @@ function setup() {
         requeuePRReview(store, job, job.head);
         return f.run(() => finishMetadataPark(f.delivery, job));
     };
-    return { ...f, changed, park, recheck, loseResponse: () => { lose = true; }, humanReturn: () => { humanEvent = true; } };
+    const resumeFromPickup = () => {
+        const pickup = job.parked!.metadata!.route.pickup;
+        f.state.cards.find(card => card.id === 'issue-card')!.status = pickup.option;
+        return resumeParked(store, [job], [{
+            key: job.key, summary: f.state.issue.title, url: f.issueUrl, assignee: 'JFusco', status: 'open',
+            statusId: '', updated: f.state.issue.updated_at, type: 'GitHub issue', subtask: false, pickupStatus: pickup.name,
+        }], store.state.coordination!.pickup!, new Map([[store.project.id, store]]), store.clock.now());
+    };
+    const addHumanComment = () => {
+        const original = f.state.comments[0];
+        const id = original.id + 1;
+        const stamp = new Date(Date.parse(original.created_at) + 1000).toISOString();
+        f.state.comments.push({ id, body: 'Human scope changed', html_url: `${f.issueUrl}#issuecomment-${id}`,
+            user: { login: 'SomeoneElse' }, created_at: stamp, updated_at: stamp, node_id: 'human-comment' });
+        f.state.issue.updated_at = stamp;
+    };
+    return { ...f, changed, originalLanes, returnEffects, returnEvents, park, recheck, resumeFromPickup, addHumanComment,
+        loseResponse: () => { lose = true; }, humanReturn: () => { humanEvent = true; } };
+}
+
+async function parkWithoutComment(f: ReturnType<typeof setup>) {
+    f.hooks.before = call => {
+        if (call.request?.query.includes('items(first') && f.effects().some(effect => effect.payload.item === 'issue-card' && effect.status === 'verified'))
+            throw new Error('synthetic board inventory read failure');
+    };
+    await expect(f.parkNow()).rejects.toThrow('synthetic board inventory read failure');
+    expect(f.job.parked?.published).toBe(false);
+    expect(f.writes.moves).toEqual(['issue-card>block']);
+    f.hooks.before = undefined;
 }
 
 test('a published metadata park requires an exact operator recheck and queues normal preparation after two verified returns', async () => {
@@ -135,23 +174,84 @@ test('an unattributable or later card Status change leaves the published decisio
 test('a human comment after the original review refuses the published park recovery', async () => {
     const f = setup();
     await f.park();
-    const original = f.state.comments[0] as any;
-    f.state.comments.unshift({ ...original, id: original.id + 1, body: 'Human scope changed' });
+    f.addHumanComment();
     await expect(f.recheck()).rejects.toThrow('issue comment changed');
     expect(f.job.parked?.published).toBe(true);
     expect(f.writes.moves).toHaveLength(2);
 });
 
-test('a verified return survives a lost response and is settled under its original Effect without another mutation', async () => {
+test('the recorded pickup lane resumes fresh review after both returns verify and the final recheck refuses', async () => {
     const f = setup();
+    await f.park();
+    const { head } = f.job;
+    const { pickup, review } = f.job.parked!.metadata!.route;
+    expect(pickup.option).not.toBe(review.id);
+    f.hooks.before = call => {
+        if (call.args[1]?.includes('/issues/5/comments?') && f.returnEffects().filter(effect => effect.status === 'verified').length === 2) {
+            f.hooks.before = undefined;
+            f.addHumanComment();
+        }
+    };
+    await expect(f.recheck()).rejects.toThrow('An issue comment changed after the original metadata review');
+    expect(f.job.parked?.published).toBe(true);
+    expect(f.returnEffects().map(effect => effect.status)).toEqual(['verified', 'verified']);
+    expect(f.resumeFromPickup()).toEqual([f.job.key]);
+    expect(f.job).toMatchObject({ stage: 'lead-pr', status: 'queued', head });
+    expect(f.job.parked).toBeUndefined();
+    expect(f.job.prMetadataRepair).toBeUndefined();
+    expect(f.writes.posts).toHaveLength(1);
+});
+
+test('an attempted return from a park that started in In progress settles under its original Effect after a lost response', async () => {
+    const f = setup();
+    for (const card of f.state.cards) card.status = 'progress';
     await f.park();
     f.loseResponse();
     await expect(f.recheck()).rejects.toThrow('synthetic lost return response');
     expect(f.job.parked?.published).toBe(true);
     expect(f.writes.posts).toHaveLength(1);
+    const [attempt] = f.returnEffects();
+    expect(attempt.status).toBe('uncertain');
     await expect(f.recheck()).resolves.toBe(true);
+    expect(f.store.getEffect(attempt.id)).toMatchObject({ status: 'verified', receipt: { event: 'return-issue-card' } });
     expect(f.writes.moves).toEqual(['issue-card>block', 'pr-card>block', 'issue-card>review', 'pr-card>review']);
 });
+
+test('an original Block transition reported from a human lane refuses the first return', async () => {
+    const f = setup();
+    await f.park();
+    f.originalLanes.set('issue-card', 'Done');
+    await expect(f.recheck()).rejects.toThrow('Original board Status history does not corroborate');
+    expect(f.job.parked?.published).toBe(true);
+    expect(f.job.prMetadataRepair).toBeUndefined();
+    expect(f.writes.moves).toEqual(['issue-card>block', 'pr-card>block']);
+});
+
+test.each(['later Status revision and event', 'later event alone', 'missing attempt duration'])(
+    'a lost response remains uncertain with %s even when the return actor matches', async evidence => {
+        const f = setup();
+        await f.park();
+        f.loseResponse();
+        await expect(f.recheck()).rejects.toThrow('synthetic lost return response');
+        const [attempt] = f.returnEffects();
+        expect(attempt).toMatchObject({ status: 'uncertain', writer: { login: 'JFusco' } });
+        const later = Date.parse(attempt.dispatchedAt) + 2 * 60 * 60 * 1000;
+        f.store.clock = { ...f.store.clock, now: () => new Date(later + 1000) };
+        if (evidence === 'missing attempt duration') {
+            f.store.putEffect({ ...attempt, elapsedMs: null });
+        } else {
+            const stamp = wholeSecond(new Date(later).toISOString());
+            f.returnEvents.set('issue-card', stamp);
+            if (evidence === 'later Status revision and event') f.changed.set('issue-card', stamp);
+        }
+        await expect(f.recheck()).rejects.toThrow(evidence === 'missing attempt duration' ? 'unverified after read-back' : 'does not corroborate the Office Block and return');
+        expect(f.store.getEffect(attempt.id)?.status).toBe('uncertain');
+        expect(f.job.parked?.published).toBe(true);
+        expect(f.job.prMetadataRepair).toBeUndefined();
+        expect(f.lane('pr-card')).toBe('block');
+        expect(f.writes.moves).toEqual(['issue-card>block', 'pr-card>block', 'issue-card>review']);
+    }
+);
 
 test('only the original typed, accepted advisory can cross the integrated head', () => {
     const f = setup();
@@ -175,23 +275,130 @@ test('a human move into the destination cannot reconcile a lost Office return', 
     expect(f.job.parked?.published).toBe(true);
     expect(f.job.prMetadataRepair).toBeUndefined();
     expect(f.writes.moves).toEqual(['issue-card>block', 'pr-card>block', 'issue-card>review']);
+    expect(f.returnEffects().map(effect => effect.status)).toEqual(['uncertain']);
+    expect(f.resumeFromPickup()).toEqual([]);
+    expect(f.job).toMatchObject({ stage: 'lead-pr', status: 'blocked', parked: { published: true } });
 });
 
 test('an unfinished park only returns its issue card when the PR card never moved and the comment never went out', async () => {
     const f = setup();
-    f.hooks.before = call => {
-        if (call.request?.query.includes('items(first') && f.effects().some(effect => effect.payload.item === 'issue-card' && effect.status === 'verified'))
-            throw new Error('synthetic board inventory read failure');
-    };
-    await expect(f.parkNow()).rejects.toThrow('synthetic board inventory read failure');
-    expect(f.job.parked?.published).toBe(false);
-    expect(f.writes.moves).toEqual(['issue-card>block']);
-    f.hooks.before = undefined;
+    await parkWithoutComment(f);
     await expect(f.run(() => finishMetadataPark(f.delivery, f.job))).resolves.toBe(true);
     expect(f.job).toMatchObject({ stage: 'prepare-pr', status: 'queued' });
     expect(f.job.parked).toBeUndefined();
     expect(f.writes.moves).toEqual(['issue-card>block', 'issue-card>review']);
     expect(f.writes.posts).toEqual([]);
+});
+
+test('a body edit before any return releases the unfinished park through the ordinary delivery pass', async () => {
+    const f = setup();
+    await parkWithoutComment(f);
+    const edited = 'Closes #5\nHuman metadata edit';
+    f.pr.body = edited;
+    await f.pass();
+    expect(f.job).toMatchObject({ stage: 'lead-pr', status: 'blocked', releasedParks: [{
+        published: false, releaseReason: expect.stringContaining('PR #200 was edited after the review'),
+    }] });
+    expect(f.job.parked).toBeUndefined();
+    expect(f.job.prMetadataRepair).toBeUndefined();
+    expect(f.pr.body).toBe(edited);
+    expect(f.writes.moves).toEqual(['issue-card>block']);
+    expect(f.writes.posts).toEqual([]);
+    expect(f.state.mutations.some(attempt => attempt.method === 'PATCH')).toBe(false);
+});
+
+test('a body edit after a return was attempted keeps the unfinished park and original Effect', async () => {
+    const f = setup();
+    await parkWithoutComment(f);
+    f.loseResponse();
+    await expect(f.recheck()).rejects.toThrow('synthetic lost return response');
+    const [attempt] = f.returnEffects();
+    f.pr.body = 'Closes #5\nHuman metadata edit after return';
+    await f.pass();
+    expect(f.job).toMatchObject({ stage: 'lead-pr', status: 'blocked', parked: { published: false },
+        detail: expect.stringContaining('PR #200 was edited after the review') });
+    expect(f.job.releasedParks).toBeUndefined();
+    expect(f.job.prMetadataRepair).toBeUndefined();
+    expect(f.store.getEffect(attempt.id)?.status).toBe('uncertain');
+    expect(f.writes.moves).toEqual(['issue-card>block', 'issue-card>review']);
+    expect(f.writes.posts).toEqual([]);
+});
+
+test('a later Status revision in the same review lane prevents the assessment handoff', async () => {
+    const f = setup();
+    await f.park();
+    f.hooks.after = call => {
+        if (!call.request?.query.includes('RENAMED_TITLE_EVENT')) return;
+        const returns = f.returnEffects().filter(effect => effect.status === 'verified');
+        if (returns.length !== 2) return;
+        const issueReturn = returns.find(effect => effect.payload.item === 'issue-card')!;
+        f.changed.set('issue-card', wholeSecond(new Date(Date.parse(issueReturn.verifiedAt) + 1000).toISOString()));
+    };
+    await expect(f.recheck()).rejects.toThrow('changed from its verified review Status revision');
+    expect(f.lane('issue-card')).toBe('review');
+    expect(f.returnEffects().map(effect => effect.status)).toEqual(['verified', 'verified']);
+    expect(f.job).toMatchObject({ stage: 'lead-pr', status: 'blocked', parked: { published: true } });
+    expect(f.job.releasedParks).toBeUndefined();
+    expect(f.job.prMetadataRepair).toBeUndefined();
+});
+
+test('an untouched companion card that leaves reviewable lanes prevents the assessment handoff', async () => {
+    const f = setup();
+    await parkWithoutComment(f);
+    f.hooks.after = call => {
+        if (call.request?.query.includes('clientMutationId:$mutation'))
+            f.state.cards.find(card => card.id === 'pr-card')!.status = 'block';
+    };
+    await expect(f.recheck()).rejects.toThrow('An untouched metadata card left a reviewable lane');
+    expect(f.lane('pr-card')).toBe('block');
+    expect(f.writes.moves).toEqual(['issue-card>block', 'issue-card>review']);
+    expect(f.job).toMatchObject({ stage: 'lead-pr', status: 'blocked', parked: { published: false } });
+    expect(f.job.releasedParks).toBeUndefined();
+    expect(f.job.prMetadataRepair).toBeUndefined();
+});
+
+test('the published park refuses returns when a later card in its verified Block coverage disappears', async () => {
+    const f = setup();
+    f.hooks.after = call => {
+        if (call.request?.query.startsWith('mutation') && call.request.variables.item === 'issue-card')
+            f.state.cards.push({ id: 'later-pr-card', kind: 'PullRequest', number: f.job.pr, status: 'block' });
+    };
+    await f.park();
+    f.hooks.after = undefined;
+    expect(f.job.parked?.metadata).toMatchObject({
+        route: { prs: ['pr-card'] }, verified: { items: ['issue-card', 'pr-card', 'later-pr-card'] },
+    });
+    const [comment] = structuredClone(f.state.comments);
+    f.state.cards = f.state.cards.filter(card => card.id !== 'later-pr-card');
+    await expect(f.recheck()).rejects.toThrow('complete Block coverage');
+    expect(f.job).toMatchObject({ stage: 'lead-pr', status: 'blocked', parked: { published: true } });
+    expect(f.job.prMetadataRepair).toBeUndefined();
+    expect(f.returnEffects()).toEqual([]);
+    expect(f.writes.moves).toEqual(['issue-card>block', 'pr-card>block']);
+    expect(f.writes.posts).toHaveLength(1);
+    expect(f.state.comments).toEqual([comment]);
+});
+
+test('metadata publication preflight revalidates the archived decision result and original issue comment', async () => {
+    const f = setup();
+    await f.park();
+    await f.recheck();
+    const check = () => f.run(() => metadataOwnership(f.delivery, f.job));
+    await expect(check()).resolves.toBeUndefined();
+
+    const metadata = f.job.releasedParks![0].metadata!;
+    const original = metadata.resultSha256;
+    metadata.resultSha256 = digest('Different archived result');
+    await expect(check()).rejects.toThrow('Original published metadata park and review are unavailable');
+    metadata.resultSha256 = original;
+
+    f.hooks.after = call => {
+        if (call.args[1]?.includes(`/issues/${f.job.pr}/comments?`)) {
+            f.hooks.after = undefined;
+            f.addHumanComment();
+        }
+    };
+    await expect(check()).rejects.toThrow('An issue comment changed after the original metadata review');
 });
 
 test('a comment arriving after park recovery blocks the assessment before a worker is started', async () => {

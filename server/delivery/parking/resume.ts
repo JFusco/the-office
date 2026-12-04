@@ -18,7 +18,10 @@ export function resumeParked(store: Store, jobs: TicketJob[], assigned: Assigned
     for (const job of jobs) {
         const parked = job.parked, technical = parked?.technicalReview;
         if (!parked || parked.refusalStep !== undefined || protectedAlertOriginal(store,job) || job.status !== 'blocked' || (!parked.published && !technical?.supersededAt)) continue;
-        if (parked.metadata && [...metadataReturnEffectIds(store, job, parked)].some(id => !!store.getEffect(id)?.dispatchedAt)) continue;
+        if (parked.metadata && [...metadataReturnEffectIds(store, job, parked)].some(id => {
+            const effect = store.getEffect(id);
+            return !!effect?.dispatchedAt && effect.status !== 'verified';
+        })) continue;
         const lane = assigned.find(issue => issue.key === job.key)?.pickupStatus;
         if (lane !== pickupStatus || holdReason(store.project, job.key) || job.steps.some(step => hasUncertainEffects(step.stage, step.result)) || dependencyEligibility(job.prerequisites || [], stores, now))
             continue;
