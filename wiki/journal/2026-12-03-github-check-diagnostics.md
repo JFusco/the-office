@@ -2,6 +2,8 @@
 title: GitHub check and inventory diagnostics
 topics: [delivery-and-recovery]
 plans: [2026-12-03-explain-failed-github-checks-and-pr-inventory-errors-9c431966b3.md]
+issue: 'https://github.com/jfusco/the-office/issues/1232'
+issues: ['https://github.com/jfusco/the-office/issues/1232']
 ---
 
 # GitHub check and inventory diagnostics
