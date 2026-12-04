@@ -450,6 +450,13 @@ test('a new native closing PR waits for one successor to the older automatic dec
     expect(latestAssessment(store, 'GH-5')?.outcome).toBe('ordinary-by-rule');
     await x.c.poll();
     expect(x.c.state.jobs).toMatchObject([{ key: 'GH-5', pr: 119, existingPR: true, admittedAssignees: ['JFusco'] }]);
+    x.f.state.cards[0].status = 'review';
+    x.f.state.cards[0].editedAt = '2026-10-31T12:01:00Z';
+    await x.c.poll();
+    await x.c.poll();
+    expect(promotionWait(store, 'GH-5', x.c.state.listener.assigned[0])).toBeUndefined();
+    expect(store.replay(0).filter(event => event.kind === 'pickup-promotion-unobserved')).toEqual([]);
+    expect(x.c.state.jobs).toHaveLength(1);
     expect(x.writes()).toHaveLength(1);
 });
 

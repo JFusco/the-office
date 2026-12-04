@@ -92,7 +92,8 @@ export function promotionWait(store: Pick<Store, 'getEffect' | 'project' | 'stat
     if (!saved?.dispatchedAt) return;
     if (saved.status !== 'verified') return 'Waiting for the original Backlog-to-Ready write to be verified';
     // A job already admitted from Ready consumed the first-observation fence. Its own recovery and lane rules now apply.
-    if (store.state.coordination?.jobs?.some(job => job.key === key && job.admission?.kind === 'pickup' &&
+    if (store.state.coordination?.jobs?.some(job => job.key === key &&
+        (job.admission?.kind === 'pickup' || job.admission?.kind === 'linked-pr') &&
         job.automaticStatus === 'Ready' && Date.parse(job.requestedAt) >= Date.parse(saved.verifiedAt))) return;
     if (requireObserved && (issue?.observedBacklogPromotion !== saved.id || !matchingPromotion(saved, issue)))
         return 'Waiting to observe the verified Ready card and its human owner';
