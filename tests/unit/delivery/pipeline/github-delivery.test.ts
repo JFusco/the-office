@@ -1168,7 +1168,7 @@ test.each(['latest-failure','latest-pending','approval','disabled','paused','dra
 test('new current-head checks at merge effect preflight retain failure rather than sending a merge',async()=>{
  const a=setup();a.job.pr=700;a.job.prUrl=a.pr.html_url;a.job.head=head;a.pr.draft=false;a.store.state.coordination!.merges={enabled:true,authorizedAt:'human'};a.job.stage='merge';a.job.steps=[{stage:'lead-pr',result:a.result('review')}];const api=a.delivery.api.bind(a.delivery);let reads=0;
  a.delivery.api=async path=>{if(path.includes('/check-runs')&&++reads===2)a.setCheckConclusion('failure');return api(path);};
- await expect(a.delivery.merge(a.job)).rejects.toThrow('Current-head checks');expect(reads).toBe(2);expect(a.calls.some(c=>c.includes('/merge --method PUT'))).toBe(false);expect(a.store.getEffect(a.job.mergeIntentId!)?.dispatchedAt).toBeFalsy();
+ await expect(a.delivery.merge(a.job)).rejects.toThrow('Current-head checks');expect(reads).toBe(2);expect(a.calls.filter(c=>/actions\/(?:jobs|runs)\//.test(c))).toEqual([]);expect(a.calls.some(c=>c.includes('/merge --method PUT'))).toBe(false);expect(a.store.getEffect(a.job.mergeIntentId!)?.dispatchedAt).toBeFalsy();
 });
 
 
@@ -1180,7 +1180,7 @@ test('known pending current-head checks remain provider wait then release the sa
 });
 test('a provider wait that becomes a failure stays denied rather than queuing source repair or repeating review',async()=>{
  const a=acceptedMergeResume();a.setCheckConclusion('pending');await a.delivery.observe();expect(a.job.status).toBe('watching');
- a.setCheckConclusion('failure');await a.delivery.observe();expect(a.job).toMatchObject({stage:'merge',status:'blocked'});expect(a.job.detail).toContain('Current-head checks have not all passed');expect(a.run).not.toHaveBeenCalled();expect(a.job.repairReason).toBeUndefined();expect(a.calls.some(c=>c.includes('/merge --method PUT'))).toBe(false);
+ a.setCheckConclusion('failure');await a.delivery.observe();expect(a.job).toMatchObject({stage:'merge',status:'blocked'});expect(a.job.detail).toContain('Current-head checks failed');expect(a.run).not.toHaveBeenCalled();expect(a.job.repairReason).toBeUndefined();expect(a.calls.some(c=>c.includes('/merge --method PUT'))).toBe(false);
 });
 test('merge-stage pending preflight is a reversible provider wait and preserves the prepared effect without sending it',async()=>{
  const a=acceptedMergeResume();await a.delivery.observe();a.setCheckConclusion('pending');await a.delivery.step(a.job);

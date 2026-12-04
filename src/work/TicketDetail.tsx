@@ -1,4 +1,5 @@
 import { QAResultsCard } from './QAResultsCard';
+import { failedCheckLink } from './failed-check-link';
 import { withoutIdentifiers } from '../office/without-identifiers';
 import { prerequisiteKeys } from './pm-queue';
 import { DependencyNotice } from './DependencyNotice';
@@ -126,6 +127,7 @@ export function TicketDetail({
   act: (action: string, key?: string) => void;
   onOpen: (key: string) => void;
 }) {
+  const failedJobUrl = failedCheckLink(job, snapshot.project?.repository);
   const queued = snapshot.deliveryQueue?.find((r) => r.key === t.key && ['queued', 'working'].includes(r.status));
   const review = snapshot.coordination?.listener.reviews
     .slice()
@@ -183,7 +185,12 @@ export function TicketDetail({
             <SectionTitle className="mb-4">Office delivery · {job.status}</SectionTitle>
             
             <WorkSummary detail={withoutIdentifiers(job.detail)} flush />
-            {job.prUrl ? <Link url={job.prUrl}>PR #{job.pr}</Link> : null}
+            {job.prUrl || failedJobUrl ? (
+              <div className="flex flex-wrap gap-3">
+                {job.prUrl ? <Link url={job.prUrl}>PR #{job.pr}</Link> : null}
+                {failedJobUrl ? <Link url={failedJobUrl}>Failed Quality job</Link> : null}
+              </div>
+            ) : null}
             {job.stage === 'lead-pr' && ['blocked', 'interrupted', 'watching'].includes(job.status) ? (
               <Button className="mt-5" onClick={() => act('review-pr', t.key)}>
                 Recheck PR

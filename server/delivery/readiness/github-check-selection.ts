@@ -1,3 +1,5 @@
+import { CurrentChecksFailed, completedCheckFailed, commitStatusFailed } from './current-checks-failed';
+import { actionsRunId } from './check-job-agreement';
 import { matchingOwner } from '../intake/admitted-assignees';
 import {isDeepStrictEqual} from 'node:util';
 import {checkJobAgreement,isKnownCheckStatus} from './check-job-agreement';
@@ -37,10 +39,10 @@ export async function selectCurrentChecks(delivery:GitHubDelivery,job:TicketJob,
   requireThat(pr.number===job.pr&&pr.head?.sha===head&&typeof pr.head.ref==='string'&&pr.base?.repo?.full_name===repo&&pr.base.ref===store.project.target,'Current PR context is unavailable');
   const bound=[];
   for(const c of group){
-   const match=typeof c.details_url==='string'&&c.details_url.match(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/actions\/runs\/(\d+)\/job\/(\d+)$/);
-   requireThat(match&&match[1]===repo&&Number(match[3])===c.id&&id(Number(match[2]))&&id(c.check_suite?.id)&&time(c.started_at)&&(!c.completed_at||time(c.completed_at)),'Canonical Actions job/run link required');
+   const runId=actionsRunId(c,repo);
+   requireThat(runId&&id(c.check_suite?.id)&&time(c.started_at)&&(!c.completed_at||time(c.completed_at)),'Canonical Actions job/run link required');
    const j=await delivery.api(`actions/jobs/${c.id}`);
-   const agreement=checkJobAgreement(c,j,{repository:repo,head,runId:Number(match[2])});
+   const agreement=checkJobAgreement(c,j,{repository:repo,head,runId});
    requireThat(agreement.identity,'Actions job does not match exact check-run');
    // A check that finishes between the two reads was read mid-flight. That is its own error, not a `CurrentChecksWait`:
    // nothing may take it as "checks are pending". Only the merge stage reads again on it (`checksReadAgain`).
@@ -80,7 +82,7 @@ export async function selectCurrentChecks(delivery:GitHubDelivery,job:TicketJob,
  }
  return {raw,effective,superseded,workflows};
 }
-function runIdentity(r:any,repository:string,head:string,pr:any){
+export function runIdentity(r:any,repository:string,head:string,pr:any){
  requireThat(id(r?.id)&&id(r.workflow_id)&&id(r.run_number)&&id(r.run_attempt)&&id(r.check_suite_id)&&r.head_sha===head&&typeof r.path==='string'&&r.path.startsWith('.github/workflows/')&&
   r.repository?.full_name===repository&&id(r.repository.id)&&r.head_repository?.full_name===repository&&id(r.head_repository.id)&&r.head_branch===pr.head.ref&&typeof r.event==='string'&&!!r.event&&time(r.created_at)&&
   Array.isArray(r.pull_requests)&&r.pull_requests.length===1,'Incomplete workflow context; supersession denied');
@@ -96,12 +98,15 @@ export function checksPending(selection:Awaited<ReturnType<typeof selectCurrentC
   (selection.effective.some(pending)||selection.workflows.some(pending)||statuses.statuses.some((s:any)=>s.state==='pending'));
 }
 export function checksFailed(selection:Awaited<ReturnType<typeof selectCurrentChecks>>,statuses:any,head:string){
- validateStatuses(statuses,head);return [...selection.effective,...selection.workflows].some(c=>c.status==='completed'&&['failure','timed_out','action_required'].includes(c.conclusion))||statuses.statuses.some((s:any)=>['failure','error'].includes(s.state));
+ validateStatuses(statuses,head);return [...selection.effective,...selection.workflows].some(completedCheckFailed)||statuses.statuses.some(commitStatusFailed);
 }
 function validateStatuses(s:any,head:string){requireThat(s?.sha===head&&Number.isInteger(s.total_count)&&s.total_count>=0&&s.total_count<=100&&Array.isArray(s.statuses)&&s.statuses.length===s.total_count,'Complete current-head commit statuses required');}
 export async function currentMergeChecks(delivery:GitHubDelivery,job:TicketJob,p:any){
  const checks=await delivery.api(`commits/${p.head.sha}/check-runs?per_page=100`),statuses=await delivery.api(`commits/${p.head.sha}/status`),selection=await selectCurrentChecks(delivery,job,checks,p,statuses);
- if(!checksPassed(selection,statuses,p.head.sha)){if(checksPending(selection,statuses,p.head.sha))throw new CurrentChecksWait('Current-head checks are still running');throw new Error('Current-head checks have not all passed');}return selection;
+ if(checksPassed(selection,statuses,p.head.sha))return selection;
+ if(checksPending(selection,statuses,p.head.sha))throw new CurrentChecksWait('Current-head checks are still running');
+ if(checksFailed(selection,statuses,p.head.sha))throw new CurrentChecksFailed(p.head.sha,selection,statuses);
+ throw new Error('Current-head checks have not all passed');
 }
 /** Observation queues only an unchanged, already accepted Lead assessment. Scheduler still owns all effects. */
 export async function resumeReviewedMerge(delivery:GitHubDelivery,job:TicketJob,p:any){

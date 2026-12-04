@@ -9,6 +9,7 @@ import { terminalPRs } from './pr-transitions';
 import { GRAPHQL_WORK, type QuotaGate, type QuotaHold } from './quota-governor';
 import { heldBy, quotaCheck, type QuotaCheck } from './quota-hold';
 import { boardReadFailure } from './board-read-failure';
+import { PRInventoryError } from './pr-inventory-error';
 
 export class GitHubMonitor {
   polling=false;
@@ -114,7 +115,9 @@ export class GitHubMonitor {
     }catch(e){
       // A hold met mid-read is a deferral: the status and error before the read stand, and a first observation stays absent.
       if(heldBy(e)){if(standing)Object.assign(prior,standing);else delete this.store.state.github;throw e;}
-      prior.status='blocked';prior.error=String(e);this.store.state.github=prior;this.store.emit('github-blocked',prior.error,'pm');
+      prior.status='blocked';prior.error=String(e);
+      if(e instanceof PRInventoryError)prior.observationFailure='pr-inventory';else delete prior.observationFailure;
+      this.store.state.github=prior;this.store.emit('github-blocked',prior.error,'pm');
     }
     finally{this.polling=false;this.store.save();}
   }

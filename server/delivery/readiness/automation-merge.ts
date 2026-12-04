@@ -1,11 +1,14 @@
 import { refusal as dependabotRefusal } from '../intake/dependabot/qualify';
 import { pinCourier } from '../intake/dependency-bots/pin-courier';
 import { wikiSync } from '../intake/dependency-bots/wiki-sync';
+import { adoptionFor } from '../repairs/bot-redo/ledger';
+import { digest } from '../../store/readback-evidence';
 import { nativeLinked } from '../repairs/bot-redo/recovery-reader';
 import { assertDeliveryMayMutate } from '../harness/guards';
 import { assessDeliveryEligibility } from '../harness/delivery-authority';
 import { assertAutomationEffects } from './automation-effects';
 import { observeAutomationConflict } from './automation-conflict';
+import { CurrentChecksFailed } from './current-checks-failed';
 import { currentMergeChecks } from './github-check-selection';
 import { harnessMayMerge } from './merge-ceiling';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
@@ -56,7 +59,9 @@ export async function observeAutomationMerge(delivery: GitHubDelivery, job: Tick
     if (conflict !== null) return conflict;
     if (!nativeLinked(pr)) throw new Error('PR is not natively linked to this exact project issue');
     if (!mayMerge) return false;
-    if (!await automationMergePolicy(delivery, { ...job, head: pr.head?.sha }, pr)) return false;
+    const adoption = digest(adoptionFor(delivery.store, job));
+    const bot = await automationMergePolicy(delivery, { ...job, head: pr.head?.sha }, pr);
+    if (!bot) return false;
     if (pr.state !== 'open' || pr.draft || pr.mergeable !== true) throw Error('Automation PR waits for GitHub merge readiness');
     assertAutomationEffects(delivery.store, job);
     if (job.head !== pr.head.sha) {
@@ -64,7 +69,11 @@ export async function observeAutomationMerge(delivery: GitHubDelivery, job: Tick
         job.head = pr.head.sha; job.branch = pr.head.ref;
         delete job.reviewContext; delete job.reviewInputSha256;
     }
-    await currentMergeChecks(delivery, job, pr);
+    try { await currentMergeChecks(delivery, job, pr); }
+    catch (error) {
+        if (error instanceof CurrentChecksFailed) error.automation = { bot, pr, adoption };
+        throw error;
+    }
     job.stage = 'merge'; job.status = 'queued';
     job.detail = 'Current-head GitHub checks passed; Office merge queued under Joe’s no-extra-review/QA direction.';
     return true;

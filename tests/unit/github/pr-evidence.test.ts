@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,6 +15,8 @@ import { FROZEN_GOLDEN, frozenRerun } from './support/frozen-prs';
 import { TS_HEAD, TS_REST_LATEST, TS_RUNS, TS_SUITES } from './support/gate-fixtures';
 import { generatedPR, graphqlPulls, included, isInventoryQuery, pr20, pr21, pr22, pr30, REPOSITORY, run, type Answer, type GraphqlPR, type RestPR } from './support/pull-fixtures';
 import { Engine } from '../../../server/scheduling/engine';
+import { currentOutbox } from '../../../server/conversations/current-outbox';
+import { legacyPRInventoryCountError } from '../../../server/github/pr-inventory-error';
 import { CommandFailure } from '../../../server/workers/process';
 
 const cleanup: (() => void)[] = [];
@@ -23,9 +25,9 @@ const MERGED = '2026-11-26T11:00:00Z';
 const FOUR_FAMILIES = /pulls\/\d+$|pulls\/\d+\/reviews|\/check-runs|\/statuses|pulls\?state=open/;
 
 /** An isolated Brain store without a board; its clock is in the past so a marker it writes predates every observation. */
-function store() {
+function store(now = () => new Date('2026-01-01T00:00:00Z')) {
     const root = mkdtempSync(join(tmpdir(), 'office-pr-evidence-'));
-    const value = new Store(':memory:', { ...projectById('brain'), githubProject: undefined }, root, { now: () => new Date('2026-01-01T00:00:00Z'), monotonic: () => 0 });
+    const value = new Store(':memory:', { ...projectById('brain'), githubProject: undefined }, root, { now, monotonic: () => 0 });
     cleanup.push(() => { value.close(); rmSync(root, { recursive: true, force: true }); });
     return value;
 }
@@ -50,7 +52,7 @@ function provider(s: Store, open: () => GraphqlPR[], rest: () => Record<number, 
         if (path.includes('/statuses')) return JSON.stringify([pr.statuses]);
         return JSON.stringify(pr.detail);
     };
-    return { monitor: new GitHubMonitor(s, execute as any), pulls, restCalls };
+    return { monitor: new GitHubMonitor(s, execute as any), pulls, restCalls, execute };
 }
 const snapshot = (s: Store) => ({ project: s.project, github: s.state.github, tickets: s.state.tickets, coordination: s.state.coordination } as unknown as OfficeSnapshot);
 
@@ -195,6 +197,60 @@ test.each([
     await provider(s, inventory, undefined, answer).monitor.poll();
     expect(s.state.github).toMatchObject({ status: 'blocked', observedAt: before.observedAt, prs: before.prs });
     expect(s.state.github!.error).toMatch(/GitHub PR inventory|Something went wrong/);
+});
+
+test('transient open-count inconsistency retains the snapshot during the next poll and clears the same outbox item', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    cleanup.push(vi.useRealTimers);
+    const time = (iso: string) => vi.setSystemTime(new Date(iso));
+    const s = store(() => new Date());
+    time('2026-12-03T21:30:00.000Z');
+    await provider(s, inventory).monitor.poll();
+    const before = structuredClone(s.state.github!);
+    time('2026-12-03T21:32:44.395Z');
+    await provider(s, inventory, undefined, (kind, body, variables) => {
+        if (kind === 'root' && variables.after) body.data.repository.pullRequests.totalCount++;
+        return body;
+    }).monitor.poll();
+    expect(s.state.github).toEqual({ ...before, status: 'blocked', error: legacyPRInventoryCountError, observationFailure: 'pr-inventory' });
+    const saved = () => s.state.outbox.find(action => action.id === 'github');
+    const served = () => currentOutbox(s).find(action => action.id === 'github');
+    const open = { id: 'github', status: 'open', title: 'GitHub open PR count changed or was missing', detail: legacyPRInventoryCountError,
+        createdAt: '2026-12-03T21:32:44.395Z', updatedAt: '2026-12-03T21:32:44.395Z', nextAction: expect.stringContaining('next normal GitHub poll') };
+    expect(saved()).toMatchObject(open);
+
+    const providerRead = provider(s, inventory).execute;
+    let release!: () => void;
+    const latch = new Promise<void>(resolve => { release = resolve; });
+    let defer = false, suspend = true;
+    const until = '2026-12-03T21:33:55.000Z';
+    const monitor = new GitHubMonitor(s, async (program, args, options) => {
+        if (isInventoryQuery(options) && suspend) { suspend = false; await latch; defer = true; }
+        return providerRead(program, args, options);
+    }, { hold: () => defer ? { until } : undefined });
+    const refreshing = monitor.poll();
+    try {
+        expect(s.state.github?.status).toBe('working');
+        expect(served()).toMatchObject(open);
+        expect(saved()).toMatchObject(open);
+    } finally { release(); }
+    expect(await refreshing).toEqual({ until });
+    expect(s.state.github).toEqual({ ...before, status: 'blocked', error: legacyPRInventoryCountError, observationFailure: 'pr-inventory' });
+    expect(served()).toMatchObject(open);
+
+    defer = false;
+    time('2026-12-03T21:34:04.375Z');
+    const saveEvent = s.emit.bind(s);
+    const event = vi.spyOn(s, 'emit').mockImplementation((...args) => {
+        if (args[0] === 'github-observed') time('2026-12-03T21:34:04.515Z');
+        return saveEvent(...args);
+    });
+    try { await monitor.poll(); } finally { event.mockRestore(); }
+    expect(s.state.github).toMatchObject({ status: 'idle', observedAt: '2026-12-03T21:34:04.375Z', error: '' });
+    expect(s.state.github?.observationFailure).toBeUndefined();
+    expect(saved()).toMatchObject({ ...open, status: 'resolved', title: 'GitHub PR inventory recovered', updatedAt: '2026-12-03T21:34:04.515Z',
+        nextAction: 'A normal GitHub poll published a verified snapshot.' });
+    expect(served()).toEqual(saved());
 });
 
 test.each(['root', 'runs'] as const)('a %s request timing out after successful pages blocks the observation, keeps the last rows and publishes no pipelines', async kind => {
