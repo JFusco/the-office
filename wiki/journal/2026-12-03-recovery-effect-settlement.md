@@ -1,8 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-12-03-share-the-recovery-effect-guard-e95e4b58c6.md]
-issue: 'https://github.com/JFusco/the-office/issues/1260'
-issues: ['https://github.com/JFusco/the-office/issues/1260']
+issue: 'https://github.com/jfusco/the-office/issues/1260'
+issues: ['https://github.com/jfusco/the-office/issues/1260']
 ---
 
 # Share recovery Effect settlement checks
