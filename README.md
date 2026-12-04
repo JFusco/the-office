@@ -17,7 +17,7 @@ changes. Run `pnpm run verify:ci` locally to execute both.
 
 ## Requirements and setup
 
-- Node.js 24.14–24.x and pnpm 10.
+- Node.js 24.14–24.x and pnpm 12.
 - Local Codex and Claude CLIs with their existing authenticated connections.
 - GitHub CLI, and the relevant native Jira/Azure tools for configured projects.
 - Installed Brain, Jira Ticket Creator, and QA Team workflows where those native stages are used.

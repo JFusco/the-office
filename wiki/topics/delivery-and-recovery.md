@@ -164,3 +164,5 @@ and the Office writes the archive consumed by the PM. The receipt identifies the
 bytes the Office observed itself writing. Other shell-cache activity remains unknown.
 The delivery owner rechecks the saved evidence and current claim before first PM
 dispatch. [Diagnostic receipt and ownership](../journal/2026-12-02-post-merge-workflow-log-receipts.md)
+
+Development and CI use the Corepack pin in package.json for pnpm 12.26.0. [Toolchain upgrade](../journal/2026-12-03-pnpm-12.md)
