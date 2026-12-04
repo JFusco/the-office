@@ -1,8 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-12-03-share-the-draft-publication-read-receipt-ee4815d47d.md]
-issue: 'https://github.com/JFusco/the-office/issues/1218'
-issues: ['https://github.com/JFusco/the-office/issues/1218']
+issue: 'https://github.com/jfusco/the-office/issues/1218'
+issues: ['https://github.com/jfusco/the-office/issues/1218']
 ---
 
 # Share the draft publication read receipt
