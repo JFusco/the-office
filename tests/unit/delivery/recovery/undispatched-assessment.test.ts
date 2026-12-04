@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { ciFixture, newHead, oldHead } from '../../../fixtures/ci-repair';
 import { claimedDelivery } from '../../../fixtures/delivery-claim';
 import { requeueUndispatchedAssessments } from '../../../../server/delivery/recovery/undispatched-assessment';
@@ -31,6 +31,67 @@ test('a stop after an accepted conflict assessment is queued again once per runn
     Object.assign(f.job, { status: 'blocked', detail: REFUSED, stop: { kind: 'unclassified', at: '' } });
     expect(requeue(f)).toEqual([]);
     expect(requeue(f, 'release-2')).toEqual([f.job.key]);
+});
+
+test('requeue uses the fresh Effect ledger for this delivery and keeps dispatched rejections blocked', () => {
+    const f = stopped();
+    const { id } = f.job;
+    const projectId = f.store.project.id;
+    const key = workKey({ projectId, kind: 'delivery', id });
+    const insert = f.store.db.prepare('INSERT INTO effects(id, work_key, status, body) VALUES (?, ?, ?, ?)');
+    // SQLite accepts JSON5 in its index. The recovery reader requires strict JSON.
+    insert.run('other-project', workKey({ projectId: 'elsewhere', kind: 'delivery', id }), 'uncertain', '{status: "uncertain"}');
+    insert.run('other-kind', workKey({ projectId, kind: 'issue', id }), 'uncertain', '{status: "uncertain"}');
+    insert.run('other-delivery', workKey({ projectId, kind: 'delivery', id: 'someone-else' }), 'uncertain', '{status: "uncertain"}');
+    insert.run('old-verified-id', key, 'verified', JSON.stringify({ status: 'verified', dispatchedAt: 'sent' }));
+    insert.run('old-rejected-id', key, 'rejected', JSON.stringify({ status: 'rejected', dispatchedAt: 'sent', notLandedAt: 'read back' }));
+
+    expect(requeue(f)).toEqual([]);
+    expect(f.job.status).toBe('blocked');
+    f.store.db.prepare('UPDATE effects SET body=? WHERE id=?')
+        .run(JSON.stringify({ status: 'rejected' }), 'old-rejected-id');
+    expect(requeue(f)).toEqual([f.job.key]);
+});
+
+test('requeue parses all scoped Effect bodies and propagates malformed JSON', () => {
+    const f = stopped();
+    const key = workKey({ projectId: f.store.project.id, kind: 'delivery', id: f.job.id });
+    const insert = f.store.db.prepare('INSERT INTO effects(id, work_key, status, body) VALUES (?, ?, ?, ?)');
+    const prepared = JSON.stringify({ status: 'prepared' });
+    const uncertain = JSON.stringify({ status: 'uncertain' });
+    insert.run('prepared', key, 'verified', prepared);
+    insert.run('uncertain', key, 'verified', uncertain);
+
+    const parse = vi.spyOn(JSON, 'parse');
+    try {
+        expect(requeue(f)).toEqual([]);
+        expect(parse).toHaveBeenCalledWith(prepared);
+        expect(parse).toHaveBeenCalledWith(uncertain);
+    } finally {
+        parse.mockRestore();
+    }
+
+    f.store.db.prepare('UPDATE effects SET body=? WHERE id=?').run('{status: "uncertain"}', 'uncertain');
+    expect(() => requeue(f)).toThrow(SyntaxError);
+    expect(f.job.status).toBe('blocked');
+});
+
+test('requeue preserves ledger read timing around the claim and saved-head gates', () => {
+    const f = stopped();
+    const work = { projectId: f.store.project.id, kind: 'delivery' as const, id: f.job.id };
+    f.store.db.prepare('INSERT INTO effects(id, work_key, status, body) VALUES (?, ?, ?, ?)')
+        .run('malformed', workKey(work), 'uncertain', '{status: "uncertain"}');
+
+    const claim = f.store.claimWork(work, 'unit', f.job.stage, 'delivery')!;
+    const claimed = structuredClone(f.job);
+    expect(requeue(f)).toEqual([]);
+    expect(f.job).toEqual(claimed);
+
+    f.store.finishClaim(claim.id, 'completed');
+    f.job.head = newHead;
+    const stale = structuredClone(f.job);
+    expect(requeue(f)).toEqual([]);
+    expect(f.job).toEqual(stale);
 });
 
 test('anything that is not that stop, or is not settled, is left exactly as it is', () => {

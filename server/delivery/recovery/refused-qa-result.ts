@@ -7,7 +7,8 @@ import { withoutReviewAdvisories } from '../findings/review-advisories';
 import { harnessDelivers } from '../harness/scope';
 import { hasUncertainEffects } from '../pipeline/github-delivery';
 import type { Store } from '../../store/store';
-import { workKey, type StageResult, type TicketJob } from '../../../src/shared';
+import { deliveryEffectsSettled } from './delivery-effects-settled';
+import type { StageResult, TicketJob } from '../../../src/shared';
 
 let running: string | undefined;
 /** The revision of the code this service is running; read once. */
@@ -62,9 +63,7 @@ export function requeueRefusedQAResults(store: Store, jobs: TicketJob[], revisio
         const runs = store.state.workLog?.filter(work => work.requestId === job.id) || [];
         if (runs.some(work => work.status === 'running') || runs.filter(work => work.stage === 'github-validate').at(-1)?.executionStatus !== 'completed') continue;
         if (store.activeClaims().some(claim => claim.work.kind === 'delivery' && claim.work.id === job.id)) continue;
-        const effects = (store.db.prepare('SELECT body FROM effects WHERE work_key=?')
-            .all(workKey({ projectId: store.project.id, kind: 'delivery', id: job.id })) as { body: string }[]).map(row => JSON.parse(row.body));
-        if (effects.some(effect => effect.status !== 'verified' && !(effect.status === 'rejected' && !effect.dispatchedAt))) continue;
+        if (!deliveryEffectsSettled(store, job.id)) continue;
         if (!acceptableRefusedQA(store, job)) continue;
         const at = store.clock.now().toISOString();
         // A refusal from before the gate recorded one is recorded now, while the stop still says what it was.

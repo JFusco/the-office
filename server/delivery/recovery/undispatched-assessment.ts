@@ -6,7 +6,8 @@ import { metadataAppliesToHead } from '../publication/metadata-context';
 import { hasUncertainEffects } from '../pipeline/github-delivery';
 import { conflictOnlyAssessment } from '../repairs/conflict-repair';
 import type { Store } from '../../store/store';
-import { workKey, type StageResult, type TicketJob } from '../../../src/shared';
+import { deliveryEffectsSettled } from './delivery-effects-settled';
+import type { StageResult, TicketJob } from '../../../src/shared';
 
 const LEAD_REVIEW_EVIDENCE = 'Office Lead review';
 let running: string | undefined;
@@ -53,9 +54,7 @@ export function requeueUndispatchedAssessments(store: Store, jobs: TicketJob[], 
         const runs = store.state.workLog?.filter(work => work.requestId === job.id) || [];
         if (runs.some(work => work.status === 'running') || runs.filter(work => work.stage === 'github-lead-pr').at(-1)?.executionStatus !== 'completed') continue;
         if (store.activeClaims().some(claim => claim.work.kind === 'delivery' && claim.work.id === job.id)) continue;
-        const effects = (store.db.prepare('SELECT body FROM effects WHERE work_key=?')
-            .all(workKey({ projectId: store.project.id, kind: 'delivery', id: job.id })) as { body: string }[]).map(row => JSON.parse(row.body));
-        if (effects.some(effect => effect.status !== 'verified' && !(effect.status === 'rejected' && !effect.dispatchedAt))) continue;
+        if (!deliveryEffectsSettled(store, job.id)) continue;
         job.assessmentRedispatch = { revision, step: job.steps.length - 1, at: store.clock.now().toISOString() };
         job.status = 'queued';
         job.detail = 'The saved conflict assessment was accepted but not acted on; the harness acts on it again without another review. Prior reviews, effects and repair budgets retained.';
