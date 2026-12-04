@@ -9,6 +9,10 @@ import { metadataProvider, metadataOwnership } from './metadata-provider';
 import { savedMetadataAssessment } from './metadata-assessment';
 import { savedMetadataReview } from './metadata-review-proof';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
+import { assertAttestedSelection, currentAttestedRecheck } from './attested-metadata-state';
+import { retainsMetadataAdvisories } from './attested-metadata-advisories';
+import { verifyAttestedReviewCard } from '../stopped-card/attested-card-readback';
+import { verifyAttestedPostWrite } from './attested-description-history';
 import type { StageResult, TicketJob } from '../../../src/shared';
 
 function verdict(job: TicketJob, result: StageResult, allowOrdinaryBlock = false): void {
@@ -32,6 +36,8 @@ export async function acceptMetadataReview(delivery: GitHubDelivery, job: Ticket
         !delivery.store.activeClaims().some(c => isDeepStrictEqual(c, claim)))
         throw new Error('Actual fresh metadata readiness claim is required');
     verdict(job, result, true);
+    if (r.binding.attestation && !retainsMetadataAdvisories(result.findings, r.binding.attestation.advisoryIds))
+        throw new Error('Fresh Lead review must retain the original open advisories');
     const workers = (delivery.store.state.workLog || []).filter(w => !before.has(w.id) && w.requestId === job.id && w.stage === 'github-lead-pr');
     if (workers.length !== 1 || workers[0].role !== 'lead' || workers[0].claimId !== claim.id || !completedExecution(delivery.store, workers[0]))
         throw new Error('One completed actual fresh Lead readiness worker is required');
@@ -58,11 +64,19 @@ async function currentMetadata(delivery: GitHubDelivery, job: TicketJob): Promis
     const selected = savedMetadataAssessment(delivery, job).selected!, pr = await metadataProvider(delivery, job);
     if (pr.title !== selected.title || pr.body !== selected.body) throw new Error('Reviewed metadata changed');
     await metadataOwnership(delivery, job, false);
+    const repair = job.prMetadataRepair!;
+    if (repair.binding.attestation) {
+        await verifyAttestedReviewCard(delivery, job);
+        await verifyAttestedPostWrite(delivery, job, repair);
+    }
     assertMetadataBinding(delivery, job);
 }
 
 /** Rechecked at ordinary merge preflight, including after intervening awaits. */
 export async function requireMetadataReview(delivery: GitHubDelivery, job: TicketJob): Promise<void> {
+    const selected = currentAttestedRecheck(job);
+    if (selected && (!selected.consumedBy || selected.consumedBy !== job.prMetadataRepair?.id || !job.prMetadataRepair.binding.attestation))
+        throw new Error('The selected description has not been published and independently reviewed');
     if (!metadataAppliesToHead(delivery.store, job)) return;
     assertMetadataBinding(delivery, job);
     const r = job.prMetadataRepair!, proof = savedMetadataReview(job, r);
@@ -75,5 +89,8 @@ export async function requireMetadataReview(delivery: GitHubDelivery, job: Ticke
     const file = artifact(delivery.store, proof.resultPath), native = JSON.parse(readFileSync(file.path, 'utf8'));
     if (file.sha256 !== proof.resultSha256 || native.session !== worker.sessionId) throw new Error('Fresh metadata review proof changed');
     verdict(job, native.result);
+    if (selected && (assertAttestedSelection(delivery.store, job, r) !== selected ||
+        !retainsMetadataAdvisories(native.result.findings, selected.advisoryIds)))
+        throw new Error('The retained Lead review does not preserve the operator selection and open advisories');
     await currentMetadata(delivery, job);
 }

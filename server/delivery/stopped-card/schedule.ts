@@ -1,5 +1,6 @@
 import { protectedAlertOriginal } from '../closeout/covered-alert/protect-original';
 import { priorMove } from './board-write';
+import { currentAttestedRecheck } from '../publication/attested-metadata-state';
 import { randomUUID } from 'node:crypto';
 import { assessDeliveryEligibility } from '../harness/delivery-authority';
 import { shown } from '../parking/metadata-park-words';
@@ -22,6 +23,7 @@ export function scheduleStoppedCards(store: Store) {
         if (job.status === 'cancelled' || protectedAlertOriginal(store,job)) continue;
         if (job.freshTarget && !['return-card','finish-draft','complete'].includes(job.freshTarget.phase)) continue;
         const previous = job.stoppedCard;
+        if (currentAttestedRecheck(job) && previous?.phase === 'released') continue;
         if ((!previous || previous.phase === 'released') && stoppedCardEligible(store, job)) {
             if (store.activeClaims().some(claim => claim.work.kind === 'delivery' && claim.work.id === job.id) ||
                 store.state.coordination?.requests?.some(r => r.key === job.key && ['queued', 'working'].includes(r.status)) ||

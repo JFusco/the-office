@@ -1,3 +1,4 @@
+import { queueAttestedMetadataReview } from '../delivery/recovery/attested-metadata-intent';
 import type { FeatureBinding } from '../../src/contracts/features';
 import { intakeDisposition, closeIntakeEpisode } from '../features/handoff/intake-disposition';
 import { assessmentEnabled } from '../features/handoff/disposition-store';
@@ -60,7 +61,8 @@ export function recheckCandidate(this: Coordinator, key: string) {
     this.store.emit('candidate-review-recheck', requeueCandidateReview(job, this.store), 'lead', key);
 }
 
-export function recheckPR(this: Coordinator, key: string, head?: string) {
+export function recheckPR(this: Coordinator, key: string, head?: string, attestation?: unknown) {
+    if (attestation !== undefined) return queueAttestedMetadataReview(this.store, key, head, attestation);
     const job = this.state.jobs!.find(j => j.key === key && j.status !== 'cancelled');
     if (!job) throw new Error('Only an inactive PR review or a merge preflight with no attempted write can be rechecked');
     this.store.emit('pr-review-recheck', requeuePRReview(this.store, job, head), 'lead', key);

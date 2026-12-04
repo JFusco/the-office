@@ -75,7 +75,7 @@ export class Coordinator {
     preparePR(key: string) { return preparePR.call(this, key); }
     updateCandidateBase(key: string) { return updateCandidateBase.call(this, key); }
     recheckCandidate(key: string) { return recheckCandidate.call(this, key); }
-    recheckPR(key: string, head?: string) { return recheckPR.call(this, key, head); }
+    recheckPR(key: string, head?: string, attestation?: unknown) { return recheckPR.call(this, key, head, attestation); }
     recheck(key: string) { return recheck.call(this, key); }
     async deferNonReady(key: string) { return deferNonReady.call(this, key); }
     /** `check` is the background poll's quota check; dispatch-time callers read without one. */

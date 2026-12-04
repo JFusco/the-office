@@ -265,9 +265,14 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
             case 'requeue-implement':
                 requeueWaitedImplement(store, key);
                 break;
-            case 'review-pr':
-                coordinator!.recheckPR(key, head);
+            case 'review-pr': {
+                const attestation = parsed.metadataAttestation;
+                if (attestation !== undefined && (url.searchParams.getAll('project').length !== 1 || url.searchParams.get('project') !== store.project.id || !coordinator))
+                    throw new Error('An explicit configured project is required for an operator metadata attestation');
+                const approved = coordinator!.recheckPR(key, head, attestation);
+                if (approved) return json({ accepted: true, id: approved.id, outcome: approved.consumedBy ? 'consumed' : 'queued' }, 202);
                 break;
+            }
             case 'review-assignment':
                 coordinator!.recheck(key);
                 break;

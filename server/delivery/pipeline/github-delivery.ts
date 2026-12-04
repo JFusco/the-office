@@ -106,6 +106,8 @@ import { deliveryTask } from './delivery-task';
 import { acceptStageResult } from './accept-stage-result';
 import { runCIRepair } from '../repairs/run-ci-repair';
 import { assertMetadataBinding, metadataAppliesToHead } from '../publication/metadata-context';
+import { assertAttestedSelection, currentAttestedRecheck } from '../publication/attested-metadata-state';
+import { verifyAttestedReviewCard } from '../stopped-card/attested-card-readback';
 export { hasUncertainEffects };
 export function pendingPreparationCheck(f: StageResult['findings'][number], checksPending = false) {
     if (['source-acceptance', 'review', 'supporting-references'].includes(f.id))
@@ -280,13 +282,19 @@ export class GitHubDelivery {
             if (job.stage === 'lead-pr') {
                 if (await finishMetadataPark(this, job)) return;
                 if (job.parked?.published) throw new Error('The published park still requires its original decision or an exact metadata recheck');
-                if (await runCIRepair(this, job, issue, root)) return;
+                const attested = currentAttestedRecheck(job);
+                if (attested) {
+                    assertAttestedSelection(this.store, job, attested.consumedBy ? job.prMetadataRepair : undefined);
+                    await verifyAttestedReviewCard(this, job);
+                } else if (await runCIRepair(this, job, issue, root)) return;
                 const reviewed = await this.verifyPR(job);
                 // A draft a maintenance run already reviewed and verified is marked ready by the harness, not waited on.
-                if (returnDraftToPromotion(this.store, job, reviewed)) {
+                if (!attested && returnDraftToPromotion(this.store, job, reviewed)) {
                     this.store.emit('pr-promotion-queued', `${job.key}: ${job.detail}`, 'pm', job.key);
                     return;
                 }
+                if (attested && reviewed.mergeable === false)
+                    throw new Error('The exact operator-selected head now conflicts with its target');
                 const wait = await readReviewWait(this, job, reviewed);
                 if (wait) {
                     endDeliveryQuota(job);
@@ -296,9 +304,9 @@ export class GitHubDelivery {
                     this.store.emit('pr-review-waiting', `${job.key}: ${wait.detail}`, 'lead', job.key);
                     return;
                 }
-                if (await redispatchSavedAssessment(this, job, root)) return;
+                if (!attested && await redispatchSavedAssessment(this, job, root)) return;
                 const saved = job.steps.filter(s => s.stage === 'lead-pr').at(-1)?.result;
-                if ((job.reviewInputSha256 === deliveryInputSha256(this.store, job.key) || !job.reviewInputSha256 && !deliveryHumanInputs(this.store, job.key).length) && job.reviewContext?.issueUpdatedAt && job.reviewContext.prUpdatedAt && job.reviewContext.baseSha && job.reviewContext.issueUpdatedAt === issue.updated_at && job.reviewContext.step === job.steps.length - 1 && saved?.outcome === 'passed' && saved.prId === job.pr && !job.steps.some(s => hasUncertainEffects(s.stage, s.result)) && saved.evidence.length && !findingsBlock(this.store, saved.findings, f => f.status === 'open') && !hasUncertainEffects('lead-pr', saved)) {
+                if (!attested && (job.reviewInputSha256 === deliveryInputSha256(this.store, job.key) || !job.reviewInputSha256 && !deliveryHumanInputs(this.store, job.key).length) && job.reviewContext?.issueUpdatedAt && job.reviewContext.prUpdatedAt && job.reviewContext.baseSha && job.reviewContext.issueUpdatedAt === issue.updated_at && job.reviewContext.step === job.steps.length - 1 && saved?.outcome === 'passed' && saved.prId === job.pr && !job.steps.some(s => hasUncertainEffects(s.stage, s.result)) && saved.evidence.length && !findingsBlock(this.store, saved.findings, f => f.status === 'open') && !hasUncertainEffects('lead-pr', saved)) {
                     const current = await this.verifyPR(job);
                     if (current.state === 'open' && current.base.ref === project.target && job.reviewContext.target === current.base.ref && job.reviewContext.baseSha === current.base.sha && job.reviewContext.prUpdatedAt === current.updated_at && job.reviewContext.head === current.head.sha && saved.commit === current.head.sha) {
                         await this.finishLeadReview(job, saved, current);
@@ -314,7 +322,7 @@ export class GitHubDelivery {
             if(job.implementationContinuation?.sourceConfig&&!job.implementationContinuation.sourceConfig.reviewedSha256&&['repair','technical-review'].includes(job.implementationContinuation.phase)){await runSourceConfiguration(this,job);return;}
             const technicalPhase = !!job.implementationContinuation && job.implementationContinuation.phase !== 'acceptance';
             const recoveredFindingIds = job.savedPrerequisiteHandoff?.findingIds || (job.implementationRecovery?.kind === 'candidate' ? job.candidateRecovery?.findingIds : job.discoveryRecovery?.findingIds);
-            if (!refreshing && ['review', 'lead-pr'].includes(job.stage) && !technicalPhase)
+            if (!refreshing && ['review', 'lead-pr'].includes(job.stage) && !technicalPhase && !(job.stage === 'lead-pr' && currentAttestedRecheck(job)))
                 await new ProjectProgress(this.store, this.execute).reviewStarted(job);
             const continuation = job.implementationContinuation && (!job.pr || technicalPhase) && ['review', 'scope-repair', 'validate'].includes(job.stage) ? await this.continuationGuard(job) : undefined;
             const reviewStart = job.stage === 'lead-pr' ? await this.verifyPR(job) : undefined;

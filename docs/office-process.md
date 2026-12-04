@@ -1694,13 +1694,36 @@ dispatched is only read back. A fresh Lead readiness review of the same head mus
 A refused or unprovable attribution is the ordinary human edit below; changes during the reads make the
 decision ineligible.
 
-When a new head needs another metadata repair for the same job and pull request, the earlier handoff must
-have finished its independent review and have a verified publication Effect. The handoff and its evidence
-stay in the job history, while the same save binds a fresh attempt to the new head. Each exact head can
-consume the handoff only once in a job, even if it returns as the current head later. An unsettled original
-Effect must be read back first. Admission verifies the retained history and rechecks the saved review, park,
-and previously bound attempts before it replaces the active binding. Both metadata admission routes still
-require their own current-head evidence, and the CI repair path keeps its existing ownership check.
+A later metadata finding can bind a new repair after the prior publication and independent review
+are verified. The whole earlier record stays in history. Each exact job head can consume the handoff
+once, including if that head returns later. The CI metadata route keeps its existing ownership checks.
+
+A conflict integration can publish a descendant of a verified metadata write while the previous
+Lead readiness review is still pending. For this ordering, an operator can send `review-pr` with the
+explicit project, ticket and exact head plus `metadataAttestation`. The command is the authority.
+It records the prior publication and stopped-card Effect IDs, current PR and edit revision, both
+approval references and their audit digest. A historical description under the shared login needs
+the operator's confirmation of that exact revision and agreement to leave the description untouched
+through verification. The approval is for one body update. A changed selection or authorization
+cannot start a second attempt. The earlier repair remains in its recorded review phase.
+
+The ordinary stopped-card claim first observes the original, receiptless Block attempt. To release
+an attempt that never landed, it requires the original source Status revision, a complete issue
+project timeline through dispatch and a second matching provider read. A receiptless Block value or
+later Status edit is held. The original Effect settlement and card release are saved together. The
+next Lead verifies that same card revision without moving it. The selected review must independently
+confirm the metadata finding and retain every bound source advisory. The harness holds a preliminary
+pass or different disposition for reconciliation. After admission, both linter outcomes use the
+same exact revision and write-order checks.
+
+The guarded body-only write reads the live revision just before dispatch. GitHub does not condition
+the PATCH on the revision, so the operator coordinates the write and the Office verifies afterward
+that all prior edits remain and exactly one new edit matches the selected body. Extra or ambiguous
+edits hold readiness on the original Effect. A lost response is read back on that Effect without
+another PATCH. Fresh Lead readiness must verify the reserved metadata finding, preserve the carried
+advisories and recheck the saved description and card revisions before the ordinary merge gates.
+Closeout can credit the cards already in Done. A card needing a fresh write stays pending while the
+harness accounts for merge and candidate cleanup.
 
 When neither route applies, the harness parks the job instead (`server/delivery/parking/park-unadmitted-metadata.ts`): one decision
 comment names the pull request, the field, the edit the finding asks for and every other open finding,
