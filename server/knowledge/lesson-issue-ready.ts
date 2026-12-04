@@ -3,6 +3,7 @@ import type { Store } from '../store/store';
 import type { command } from '../workers/process';
 import { cardStatus, projectCards, setCardStatus, statusField } from '../delivery/board/project-graphql';
 import { defaultPickupStatus } from '../delivery/intake/default-pickup';
+import { assertFieldSettled } from '../delivery/stopped-card/board-write';
 
 export type Wait = (ms: number) => Promise<void>;
 const pause: Wait = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -30,6 +31,11 @@ async function move(store: Store, execute: typeof command, lessonId: string, id:
         preflight: async () => {
             if (!instruction(store, lessonId)?.lanePending) throw new Error('The lesson issue lane was already settled');
             if (!firstLane(await cardStatus(store, execute, payload.item, payload.field), payload)) throw new Error('The card left its first lane before the move');
+            assertFieldSettled(store, payload, id);
+        },
+        claim: () => {
+            try { assertFieldSettled(store, payload, id); }
+            catch (error) { return String(error); }
         },
         dispatch: async saved => { await setCardStatus(store, execute, saved.project, saved.item, saved.field, saved.option); return { item: saved.item }; },
         verify: async (_receipt, saved) => await cardStatus(store, execute, saved.item, saved.field) === saved.option,

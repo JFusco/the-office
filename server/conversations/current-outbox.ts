@@ -7,6 +7,7 @@ import { deliveryRetryDecisions } from '../delivery/attempts/delivery-retry';
 import type { Store } from '../store/store';
 import { currentCacheDisposition } from '../delivery/recovery/cache-disposition/current';
 import { projectOutbox, type WriterReads } from './outbox';
+import { promotionEffects } from '../delivery/intake/backlog-promotion-ledger';
 
 /**
  * A project's outbox as it reads now, for every place it is saved or served, and for validating a reply to one of
@@ -25,5 +26,8 @@ export function currentOutbox(store: Pick<Store, 'db' | 'project' | 'state' | 'c
             if (!store.state.workflowCacheDisposition || job.id !== store.state.workflowCacheDisposition.job) return;
             const original = store.state.coordination?.jobs?.find(j => j.id === job.id);
             return original && currentCacheDisposition(store, original)?.summary;
-        } : undefined);
+        } : undefined, promotionEffects(store, 'attempted').filter(effect => !!effect.dispatchedAt).map(effect => ({
+            id: effect.id, key: 'GH-' + effect.work.id, url: `https://github.com/${store.project.repository}/issues/${effect.work.id}`,
+            detail: effect.error || 'The original Ready write has no verified read-back.',
+        })));
 }

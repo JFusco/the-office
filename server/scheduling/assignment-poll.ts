@@ -10,6 +10,8 @@ import { handsOff } from '../delivery/harness/scope';
 import { reconcileMailbox } from '../cec/reconcile-mailbox';
 import { pendingTrackerLink } from '../delivery/intake/dependency-bots/pending-tracker-link';
 import { admitVerifiedCards } from '../delivery/intake/verified-pickup';
+import { reconcileBacklogPromotions } from '../delivery/intake/backlog-promotion';
+import { markObservedPromotions, promotionEffects } from '../delivery/intake/backlog-promotion-ledger';
 import { linkedPickup } from '../delivery/intake/linked-pickup';
 import { admittedOwners, matchingOwner } from '../delivery/intake/admitted-assignees';
 import { settleStoppedReviews } from '../delivery/intake/settle-stopped-reviews';
@@ -48,6 +50,7 @@ import { pollWhileHeld } from './held-poll';
 export async function readAssignments(this: Coordinator, check?: QuotaCheck, trace?: PollTrace): Promise<AssignedIssue[]>  {
     if (this.store.project.provider === 'github') {
         check?.();
+        const verifiedPromotions = handsOff(this.store) ? promotionEffects(this.store, 'verified') : [];
         const automatic = handsOff(this.store) && this.pickup.enabled && this.state.enabled && !this.store.state.paused && !this.store.state.draining;
         const assignee = automatic ? undefined : humanDefaultAssignee(this.store);
         const active = this.state.jobs?.filter(job => !['completed','cancelled'].includes(job.status)) || [];
@@ -88,6 +91,7 @@ export async function readAssignments(this: Coordinator, check?: QuotaCheck, tra
             }
         }
         check?.();
+        markObservedPromotions(rows, verifiedPromotions);
         return rows;
     }
     const jira = jiraBinding(this.store.project);
@@ -137,6 +141,8 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
     let outcome: 'completed' | 'held' | 'failed' = 'failed';
     let recoveryReadPass: ReturnType<typeof startRecoveryReadPass>;
     try {
+        if (this.store.project.provider === 'github')
+            await reconcileBacklogPromotions(this.store, this.execute);
         // Under a GitHub quota hold only protected work runs, and no reader error is written (./held-poll.ts). The
         // assignment read and everything that consumes it depend on the GraphQL board, so both resources count.
         const quotaHold = backgroundHold(this.store.project, this.engine.quota, GRAPHQL_WORK);
@@ -162,7 +168,7 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
         trace?.readComplete();
         await readBackRepairAssignments(this.store, this.engine, this.execute, assigned);
         const previous = new Map(listener.assigned.map(i => [i.key, i]));
-        observeAssessmentAssignments(this.store, assigned, this.pickup, this.store.clock.now());
+        if (!handsOff(this.store)) observeAssessmentAssignments(this.store, assigned, this.pickup, this.store.clock.now());
         // The read is complete, so a stopped review can be settled against it; nothing else ever looks at one again.
         // An empty read settles a review only when Jira itself says that review's ticket is resolved or reassigned.
         const held = (key: string) => !!holdReason(this.store.project, key);
@@ -254,6 +260,8 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
             const linked = new Set<string>();
             await withGitHubSource('discovery', () => delivery.discover(assigned, inventory, linkedPickup(this, delivery, assigned, linked)));
             if (handsOff(this.store)) {
+                for (const issue of assigned) if (linked.has(issue.key)) issue.linkedPickup = true;
+                observeAssessmentAssignments(this.store, assigned, this.pickup, this.store.clock.now());
                 await unparkReleasedWaits(this.store, this.execute, this.state.jobs!, this.pickup, now);
                 await unparkSignedIn(this.store, this.execute, this.state.jobs!, this.pickup);
                 const owned = assigned.filter(issue => {

@@ -70,6 +70,10 @@ export function fakeGitHub(issueNumber = 5, options: { onDisk?: boolean; reposit
         checks: {} as Record<string, any[]>,
         trees: {} as Record<string, { truncated?: boolean; tree: { path: string; type: string; mode: string; sha: string }[] }>,
         events: {} as Record<number, any[]>,
+        backlogHistory: () => ({ nodes: [
+            { __typename: 'AddedToProjectV2Event', id: 'added', createdAt: CREATED, project: { id: 'project' } },
+            { __typename: 'ProjectV2ItemStatusChangedEvent', id: 'backlogged', createdAt: CREATED, project: { id: 'project' }, previousStatus: '', status: 'Backlog' },
+        ] as any[], pageInfo: { hasNextPage: false, endCursor: '' } }),
         targetTip: BASE,
         /** What the release-marker walk (`git log -z`) returns; empty is a range with no commit. */
         markerLog: '',
@@ -223,6 +227,23 @@ export function fakeGitHub(issueNumber = 5, options: { onDisk?: boolean; reposit
         throw new Error(`Unexpected synthetic command: ${line}`);
     };
     function graphql({ query, variables }: { query: string; variables: any }) {
+        if (query.includes('OfficeInitialBacklog')) {
+            const config = project.githubProject, cardRows = state.cards.filter(card => card.kind === 'Issue' && card.number === issueNumber), author = state.issue.user;
+            return { data: {
+                user: { login: config.owner, projectV2: { id: 'project', number: config.number, url: config.url,
+                    fields: { nodes: [{ id: 'status', name: 'Status', options: state.lanes }], pageInfo: { hasNextPage: false } } } },
+                repository: { nameWithOwner: repository, issue: { id: 'issue-node', number: issueNumber, url: issueUrl,
+                    state: state.issue.state.toUpperCase(), body: state.issue.body, author: author && { login: author.login, databaseId: author.id },
+                    assignees: { nodes: state.issue.assignees, pageInfo: { hasNextPage: false } },
+                    closedByPullRequestsReferences: { totalCount: state.prs.filter(pr => pr.state === 'open' && linked(pr)).length },
+                    projectItems: { nodes: cardRows.map(card => ({ id: card.id, createdAt: CREATED, isArchived: false,
+                        project: { id: 'project', url: config.url }, fieldValueByName: { id: `value-${card.id}`, updatedAt: card.editedAt || CREATED,
+                            optionId: card.status, name: state.lanes.find(option => option.id === card.status)?.name, field: { id: 'status' } } })),
+                        pageInfo: { hasNextPage: false } },
+                    timelineItems: state.backlogHistory(),
+                } },
+            } };
+        }
         if (query.includes('OfficePickupClosingIssues')) {
             const pr = state.prs.find(p => p.number === variables.pr);
             return { data: { repository: { nameWithOwner: repository, pullRequest: pr && { number: pr.number, url: pr.html_url,
@@ -266,7 +287,10 @@ export function fakeGitHub(issueNumber = 5, options: { onDisk?: boolean; reposit
                     state: state.issue.state.toUpperCase(), assignees: { nodes: state.issue.assignees, pageInfo: { hasNextPage: false } } } }) };
     }
     let engine = new Engine(store);
-    const board = async () => ({ title: 'CMS', url: 'https://github.com/users/JFusco/projects/6', description: '', readme: '', observedAt: '', error: '', lanes: state.lanes.map(l => l.name), items: state.cards.filter(c => c.kind === 'Issue').map(c => ({ id: c.id, number: c.number, title: '', url: issueUrl, repository, state: state.issue.state, status: state.lanes.find(l => l.id === c.status)!.name })) });
+    const board = async () => ({ title: 'CMS', url: project.githubProject.url, description: '', readme: '', observedAt: '', error: '', lanes: state.lanes.map(l => l.name), items: state.cards.filter(c => c.kind === 'Issue').map(c => ({
+        id: c.id, number: c.number, title: '', url: issueUrl, repository, state: state.issue.state, status: state.lanes.find(l => l.id === c.status)!.name,
+        pickupBoard: { project: 'project', item: c.id, field: 'status', option: c.status, revision: JSON.stringify([`value-${c.id}`, c.editedAt || CREATED]) },
+    })) });
     engine.github.board = board;
     let delivery = new GitHubDelivery(store, engine, execute as any);
     /** An on-disk store closed and opened again against the same synthetic remote, as after a restart. */

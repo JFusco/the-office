@@ -13,6 +13,7 @@ import { jiraBinding } from '../office/project-bindings';
 import { PROJECT_BINDINGS } from '../office/projects';
 import { currentAssignment } from '../workers/assignment-context';
 import { handsOff } from '../delivery/harness/scope';
+import { automaticPickupStatus } from '../delivery/intake/automatic-lane';
 import { holdAssessmentIntake } from '../features/handoff/intake-routing';
 import { closeIntakeEpisode } from '../features/handoff/intake-disposition';
 import { enqueueRequest } from './requests';
@@ -180,7 +181,8 @@ export async function pump(this: Coordinator, selection?: string | { kind: 'deli
                 review.detail = 'The issue is closed or no longer assigned for intake.';
                 return;
             }
-            if (review.workRequested === 'automatic' && (!this.pickup.enabled || (current.pickupStatus ?? current.status) !== this.pickup.status)) {
+            if (review.workRequested === 'automatic' && (!this.pickup.enabled ||
+                (current.pickupStatus ?? current.status) !== automaticPickupStatus(this.store.project, this.pickup.status))) {
                 review.workRequested = undefined;
             }
             if (this.store.transaction(() => holdAssessmentIntake(this.store, review))) return;

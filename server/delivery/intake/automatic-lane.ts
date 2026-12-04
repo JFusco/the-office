@@ -1,15 +1,25 @@
 import type { AssignedIssue, TicketJob } from '../../../src/shared';
 import type { IntakeContext } from './admission';
 import { handsOff } from '../harness/scope';
+import type { OfficeProject } from '../../../src/shared';
+import { projectPolicy } from '../../office/project-policy';
 
-/** Backlog is a starting lane only for an issue the Office has never taken on. */
+export function automaticPickupStatus(project: Pick<OfficeProject, 'id' | 'provider'>, configured: string) {
+    return project.provider === 'github' && projectPolicy(project).handsOff ? 'Ready' : configured;
+}
+
+export function firstBacklog(context: IntakeContext, issue: AssignedIssue) {
+    return context.store.project.provider === 'github' && handsOff(context.store) && issue.pickupStatus === 'Backlog' &&
+        !context.state.jobs?.some(job => job.key === issue.key);
+}
+
+/** Ordinary automatic jobs start from the observed pickup lane. */
 export function automaticLane({ store, state, pickup }: IntakeContext, issue: AssignedIssue): boolean {
     const lane = issue.pickupStatus ?? issue.status;
     if (!pickup.enabled) return false;
-    if (!handsOff(store)) return lane === pickup.status;
+    if (lane !== automaticPickupStatus(store.project, pickup.status)) return false;
+    if (!handsOff(store)) return true;
     const history = state.jobs?.filter(job => job.key === issue.key) ?? [];
-    if (lane === 'Backlog') return !history.length;
-    if (lane !== 'Ready') return false;
     const prior = history.at(-1);
     if (!prior || prior.status !== 'cancelled' || prior.backlogRetired === true) return true;
     const cleanup = prior.candidateCleanup;

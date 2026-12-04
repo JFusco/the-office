@@ -10,7 +10,7 @@ import type { AssignedIssue, AssignmentReview } from '../../../src/shared';
 
 /** Repeated at the end of a queued review, including after every asynchronous PR read. */
 export function reviewAdmission(context: Coordinator, review: AssignmentReview, issue: AssignedIssue, pr = 0): Admission | undefined {
-    const input = { key: review.key, workRequested: review.workRequested, prerequisites: review.prerequisites ?? [], featureBinding: review.featureBinding };
+    const input = { key: review.key, workRequested: review.workRequested, prerequisites: review.prerequisites ?? [], featureBinding: review.featureBinding, issue };
     const { store, state } = context;
     const reason = dashboardBlock(store.project.repository, issue.key, issue.dashboardDisposition) || review.prerequisiteError || (!state.enabled || store.state.paused || store.state.draining ? 'Project intake is inactive' : '') ||
         (issue.key !== review.key || issue.observationOnly || !issue.assignee ? 'The issue has no current intake assignment' : '') ||

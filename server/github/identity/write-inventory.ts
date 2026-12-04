@@ -73,6 +73,7 @@ export const WRITE_INVENTORY: readonly InventoryEntry[] = [
     direct('feature-board', 'graphql-add-project-item', 'server/features/publication.ts'),
     direct('improvement-board', 'graphql-add-project-item', 'server/knowledge/admit-improvement.ts'),
     harness('github-project-status', 'graphql-update-single-select', 'server/delivery/board/lane-effect.ts'),
+    direct('github-project-status', 'graphql-update-single-select', 'server/delivery/intake/backlog-promotion.ts'),
     harness('github-project-status', 'graphql-update-single-select', 'server/delivery/recovery/pr-metadata-park.ts'),
     harness('github-project-status', 'graphql-update-single-select', 'server/delivery/intake/dependabot/tracking-issue.ts'),
     harness('github-project-status', 'graphql-update-single-select', 'server/delivery/intake/dependabot/alert-issue.ts'),

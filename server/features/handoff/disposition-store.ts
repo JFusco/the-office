@@ -10,7 +10,7 @@ export interface AssessmentResult {
  imageObservations: { evidenceId: string; observation: string }[];
 }
 export interface AssessmentEpisode {
- id: string; projectId: string; key: string; openedAt: string; eligibleAt?: string; departedAt?: string; closedAt?: string; outcome?: AssessmentOutcome;
+ id: string; projectId: string; key: string; openedAt: string; eligibleAt?: string; backlogPromotionId?: string; departedAt?: string; closedAt?: string; outcome?: AssessmentOutcome;
  disposition: 'pending' | 'ordinary' | 'planning' | 'unavailable'; generation: number; providerVersion: string; evidence?: FeatureEvidenceRef;
  policyDigest: string; enqueuedAt: string; attempts: number; nextAt?: string; startedAt?: string; attemptId?: string; recoveredAttemptId?: string;
  reason: string; featureId?: string; result?: AssessmentResult; decidedBy?: 'harness' | 'pm'; rule?: string; observedFields?: unknown;

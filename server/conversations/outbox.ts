@@ -24,6 +24,7 @@ import { metadataParkAction } from './metadata-park-action';
 import type { WriterRecoveryView } from '../../src/contracts/writer-restart';
 import { githubProgressAction, resolveGitHubInventoryAction } from './github-progress-action';
 import { capabilityBlockedReviews, latestReviews } from './capability-blocked';
+import { BACKLOG_PROMOTION } from '../delivery/intake/backlog-promotion-ledger';
 export function conversationResolved(state: OfficeSnapshot, message: TeamMessage): boolean {
     return !!message.resolvedBy || ctoInputRecovered(state, message) || state.messages.some(reply => reply.actionId === `message:${message.id}` && reply.from === 'pm' && reply.status === 'answered' &&
         reply.receipts.every(receipt => receipt.verified && !receipt.uncertain) &&
@@ -35,7 +36,7 @@ export type WriterReads = (job: TicketJob) => WriterRecoveryView | undefined;
 // Reconcile a durable tray against observable work, never against an acknowledgement.
 export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: import('../incidents/repair/freeze-reads').FreezeReads | null,
     retries?: RetryReads, writerReads?: WriterReads, vendorHistory?: (message: TeamMessage) => boolean,
-    cacheDecision?: (job: TicketJob) => string | undefined): HumanAction[] {
+    cacheDecision?: (job: TicketJob) => string | undefined, backlogPromotions?: { id: string; key: string; url: string; detail: string }[]): HumanAction[] {
     const outbox = (state.outbox || []).map(a => ({ ...a }));
     const now = at.toISOString(), current = new Set<string>();
     // Work a harness repair in progress covers is not a person's to read back while that wait holds; its item returns when the wait ends.
@@ -93,6 +94,9 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: im
         if (run.blockerFollowup && ['blocked', 'interrupted'].includes(run.blockerFollowup.status))
             item(`maintenance-blocker:${run.id}`, 'Read back the source repair handoff', run.blockerFollowup.detail, 'pm');
     const latest = latestReviews(state);
+    for (const promotion of backlogPromotions ?? outbox.filter(action => action.id.startsWith(BACKLOG_PROMOTION) && action.status === 'open')
+        .map(action => ({ id: action.id, key: action.ticket, detail: action.detail, url: action.url })))
+        item(promotion.id, `Read back ${promotion.key} Ready promotion`, promotion.detail, 'pm', promotion.key, promotion.url);
     const capabilityBlocked = capabilityBlockedReviews(state, latest, id => awaitingRepair('intake', id));
     if (capabilityBlocked.length)
         item('ownership-capability', 'Office cannot check other active sessions', `New development is paused for ${capabilityBlocked.map(r => r.key).join(', ')} because the Office worker cannot read current Codex/Claude session ownership. This is an Office capability blocker, not a request for merge approval. Existing linked PRs continue through Sam.\n${capabilityBlocked.map(r => `${r.key}: ${r.detail}`).join('\n')}`, 'pm');
