@@ -1,13 +1,15 @@
 import { expect, test, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import { acceptStageResult } from '../../../../server/delivery/pipeline/accept-stage-result';
-import { attestedCloseoutCards } from '../../../../server/delivery/closeout/attested-closeout-cards';
 import { attestedMetadataAdvisories } from '../../../../server/delivery/publication/attested-metadata-advisories';
+import { currentAttestedRecheck } from '../../../../server/delivery/publication/attested-metadata-state';
 import { ownDescription } from '../../../../server/delivery/publication/own-description';
 import { readDescriptionHistory } from '../../../../server/delivery/publication/description-history';
 import { refreshEligible } from '../../../../server/delivery/repairs/refresh-conflicted';
 import type { StageResult } from '../../../../src/shared';
 import { attestedMetadataFixture, NOTE } from '../../../fixtures/attested-metadata';
+import { claimedDelivery } from '../../../fixtures/delivery-claim';
 import { queueAttestedMetadataReview } from '../../../../server/delivery/recovery/attested-metadata-intent';
 import { metadataAdmissionRefusal } from '../../../../server/delivery/publication/metadata-context';
 import { releaseAttestedStoppedCard, verifyAttestedReviewCard } from '../../../../server/delivery/stopped-card/attested-card-readback';
@@ -93,16 +95,77 @@ test.each([false, true])('selected repair archives the prior write, then publish
     await withAssignment(readiness, 'delivery', () => acceptMetadataReview(f.delivery, job, final, beforeWorkers));
     await withAssignment(readiness, 'delivery', () => requireMetadataReview(f.delivery, job));
     expect(job.prMetadataRepair?.phase).toBe('done');
-    job.status = 'watching';
-    expect(refreshEligible(store, job, { ...f.pr, mergeable: false })).toBe(false);
-    job.stage = 'closeout';
-    expect(await attestedCloseoutCards(f.delivery, job)).toBe(false);
-    f.state.cards[0].status = 'done';
-    expect(await attestedCloseoutCards(f.delivery, job)).toBe(true);
-    expect(f.state.mutations).toHaveLength(0);
+    const conflicting = { ...f.pr, mergeable: false };
+    const moved = { ...f.pr, mergeable: true, head: { ...f.pr.head, sha: 'e'.repeat(40) } };
+    for (const current of [conflicting, moved]) {
+        await expect(withAssignment(readiness, 'delivery', () => f.delivery.finishLeadReview(job, final, current)))
+            .rejects.toThrow('The exact attested readiness head or mergeability changed before review finished');
+        expect(job).toMatchObject({ head: selection.head, stage: 'lead-pr', status: 'working' });
+        expect(currentAttestedRecheck(job)).toBe(approval);
+        expect(f.state.mutations).toHaveLength(0);
+    }
+    const authorized = { ...job, status: 'watching' as const, mergeAuthorization: { head: job.head, at: store.clock.now().toISOString() } };
+    expect(refreshEligible(store, { ...authorized, attestedMetadataRecheck: undefined }, conflicting)).toBe(true);
+    expect(refreshEligible(store, authorized, conflicting)).toBe(false);
     expect(job.prMetadataRepairHistory).toEqual([f.prior]);
     expect(f.writes.patches).toBe(2);
     store.finishClaim(readiness.id, 'completed');
+
+    const mergeCommit = 'f'.repeat(40);
+    Object.assign(job, { stage: 'closeout', status: 'queued', mergeCommit });
+    Object.assign(f.pr, { state: 'closed', merged_at: store.clock.now().toISOString(), merge_commit_sha: mergeCommit });
+    f.state.runs.push({ name: 'Quality', head_sha: mergeCommit, event: 'push', head_branch: store.project.target, status: 'completed', conclusion: 'success' });
+    f.state.localBranches.add(job.branch);
+    f.state.remote[job.branch] = job.head;
+    const markerComments = () => f.state.comments.filter(comment => comment.body.includes(`Office closeout ${job.id}`));
+    const cardMutations = () => f.state.mutations.filter(mutation => mutation.target === 'project');
+    const closeout = () => claimedDelivery(store, job, () => f.delivery.step(job), false);
+
+    await closeout();
+    expect(job).toMatchObject({ stage: 'closeout', status: 'watching', mergeCommit });
+    expect(job.stop).toBeUndefined();
+    expect(f.state.issue.state).toBe('closed');
+    expect(markerComments()).toHaveLength(1);
+    expect(f.state.cards[0].status).toBe('review');
+    expect(cardMutations()).toHaveLength(0);
+    const cleanup = structuredClone(job.candidateCleanup);
+    expect(cleanup).toMatchObject({ status: 'done', detail: 'Removed the candidate worktree, local branch, remote branch.', at: expect.any(String) });
+    expect(existsSync(job.worktree)).toBe(false);
+
+    f.state.cards[0].status = 'done';
+    await f.delivery.observe();
+    expect(job).toMatchObject({ stage: 'closeout', status: 'queued', mergeCommit });
+    await closeout();
+    expect(job).toMatchObject({ stage: 'closeout', status: 'completed', mergeCommit });
+    const saved = job.steps.at(-1)!;
+    expect(saved).toMatchObject({ stage: 'closeout', result: { outcome: 'passed', commit: mergeCommit } });
+    const evidence = JSON.parse(readFileSync(saved.result.evidence[0].path, 'utf8'));
+    expect(evidence).toMatchObject({ mergeCommit, lane: 'Done' });
+    expect(evidence.candidateCleanup).toEqual(cleanup);
+    expect(job.candidateCleanup).toEqual(cleanup);
+    expect(markerComments()).toHaveLength(1);
+    expect(cardMutations()).toHaveLength(0);
+});
+
+test.each([1, 2])('attested Lead review blocks before dispatch when PR read %i reports a different head', async changedRead => {
+    const f = await attestedMetadataFixture(), { store, job } = f;
+    const approval = queueAttestedMetadataReview(store, job.key, job.head, f.selection);
+    await releaseAttestedStoppedCard(f.delivery, job, () => {});
+    const beforeWorkers = structuredClone(store.state.workLog);
+    const run = vi.spyOn(f.engine.agents, 'run').mockRejectedValue(new Error('Unexpected Lead dispatch'));
+    const read = vi.spyOn(f.delivery, 'verifyPR');
+    if (changedRead === 2) read.mockResolvedValueOnce(f.pr);
+    read.mockResolvedValueOnce({ ...f.pr, mergeable: true, head: { ...f.pr.head, sha: 'e'.repeat(40) } });
+
+    await claimedDelivery(store, job, () => f.delivery.step(job), false);
+
+    expect(read).toHaveBeenCalledTimes(changedRead);
+    expect(job).toMatchObject({ head: f.selection.head, stage: 'lead-pr', status: 'blocked' });
+    expect(job.detail).toContain('The exact operator-selected head changed or now conflicts with its target');
+    expect(currentAttestedRecheck(job)).toBe(approval);
+    expect(run).not.toHaveBeenCalled();
+    expect(store.state.workLog).toEqual(beforeWorkers);
+    expect(f.state.mutations).toHaveLength(0);
 });
 
 test.each(['human moved to Block', 'timeline page unavailable', 'provider change in the dispatch second', 'human reselected In review'])(
@@ -149,6 +212,16 @@ test.each(['competing card claim', 'earlier card stop', 'omitted advisory', 'clo
     },
 );
 
+test('operator selection refuses matching historical Lead results that both omit the carried advisory', async () => {
+    const f = await attestedMetadataFixture({ omitHistoricalLeadAdvisory: true }), { store, job, selection } = f;
+    expect(() => queueAttestedMetadataReview(store, job.key, job.head, selection))
+        .toThrow('The prior review and conflict writers did not retain the original advisories');
+    expect(job.status).toBe('blocked');
+    expect(job.attestedMetadataRecheck).toBeUndefined();
+    expect(store.getEffect(f.block.id)).toEqual(f.block);
+    expect(f.state.mutations).toHaveLength(0);
+});
+
 test.each(['preliminary pass', 'old-head evidence', 'advisory missing'] as const)(
     'the actual preliminary Lead entry point holds %s without queueing merge or publication', async scenario => {
         const f = await attestedMetadataFixture(), { store, job } = f;
@@ -187,3 +260,17 @@ test.each(['app writer', 'foreign editor', 'edit before dispatch'] as const)(
         expect(ownDescription(store, job, read, undefined, f.selection.priorEffect).owned).toBe(false);
     },
 );
+
+test('historical shared-login attestation accepts an edit in the next provider second', async () => {
+    const f = await attestedMetadataFixture(), { store, job, selection } = f;
+    const dispatchedAt = '2026-12-04T20:00:16.581Z', editedAt = '2026-12-04T20:00:17Z';
+    const native = f.pr as typeof f.pr & { edits: { createdAt: string; editedAt: string }[]; last_edited_at: string };
+    Object.assign(native.edits[0], { createdAt: editedAt, editedAt });
+    native.last_edited_at = editedAt;
+    store.putEffect({ ...f.priorEffect, dispatchedAt });
+    const read = await readDescriptionHistory(store, f.delivery.execute, job.pr);
+    expect(read.revision).toMatchObject({ lastEditId: selection.editId, lastEditedAt: editedAt });
+    expect(ownDescription(store, job, read, undefined, selection.priorEffect)).toMatchObject({
+        owned: true, attribution: { head: f.oldHead, source: { effectId: selection.priorEffect }, contentSha256: selection.titleBodySha256 },
+    });
+});

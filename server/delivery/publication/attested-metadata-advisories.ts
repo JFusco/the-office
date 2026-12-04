@@ -41,10 +41,6 @@ export function attestedMetadataAdvisories(store: Store, job: TicketJob, prior: 
         isAttestedMetadataFinding(job, step.result, prior.binding.head)).lastIndexOf(true);
     const priorLead = job.steps[sourceIndex + 1 + priorLeadIndex];
     if (priorLeadIndex < 0) return;
-    const required = priorLead.result.findings.filter(finding => finding.status === 'open' && finding.id !== metadataId);
-    const ids = required.map(finding => finding.id);
-    if (!required.every(finding => openAdvisory(source.result.findings, finding.id)) ||
-        !retainsMetadataAdvisories(original.result.findings, ids)) return;
 
     const updates = job.steps.slice(sourceIndex + 1, stop).flatMap((step, offset) =>
         step.stage === 'update-base' ? [{ step, index: sourceIndex + 1 + offset }] : []);
@@ -56,12 +52,15 @@ export function attestedMetadataAdvisories(store: Store, job: TicketJob, prior: 
             !hasUncertainEffects(step.stage, step.result) && job.decisions?.filter(decision => decision.stage === 'update-base' && decision.role === 'pm' &&
                 decision.approach.plan === 'none' && decision.approach.review === 'none' && decision.approach.validation === 'developer-checks' &&
                 acceptedConflictUpdate(store, job, index, decision.at)).length === 1;
-        if (!checked || !required.every(finding => openAdvisory(step.result.findings, finding.id)) ||
-            !job.steps.slice(index + 1, stop).some(candidate => publishedStep(job, candidate, step.result.commit))) return;
+        if (!checked || !job.steps.slice(index + 1, stop).some(candidate => publishedStep(job, candidate, step.result.commit))) return;
     }
+    const carried = source.result.findings.map(finding => finding.id).filter(id => id !== metadataId &&
+        openAdvisory(source.result.findings, id) && updates.every(({ step }) => openAdvisory(step.result.findings, id)));
+    if (!retainsMetadataAdvisories(priorLead.result.findings, carried)) return;
+    const ids = priorLead.result.findings.filter(finding => finding.status === 'open' && finding.id !== metadataId).map(finding => finding.id);
+    if (!retainsMetadataAdvisories(original.result.findings, ids)) return;
     const chain = job.steps.slice(sourceIndex + 1, stop);
     if (chain.some(step => ['implement', 'scope-repair', 'validate'].includes(step.stage) ||
-        required.some(finding => step.result.findings.some(item => item.id === finding.id) &&
-            !openAdvisory(step.result.findings, finding.id)))) return;
+        ids.some(id => step.result.findings.some(item => item.id === id) && !openAdvisory(step.result.findings, id)))) return;
     return ids;
 }

@@ -60,7 +60,8 @@ export async function harnessCloseout(delivery: GitHubDelivery, job: TicketJob, 
         await moveLane(store, execute, job, 'Done', guard, job.pr, { id: `closeout:${job.mergeCommit}` });
     // The merge is delivered; the candidate goes so the repository stays a clean slate. Cleanup
     // never holds a delivered closeout: a pending removal is reported and retried by the poll.
-    recordCandidateCleanup(store, job, await removeCandidate(store, execute, job, guard, head).catch(error => error instanceof Error ? error : new Error(String(error))));
+    if (!attested || job.candidateCleanup?.status !== 'done')
+        recordCandidateCleanup(store, job, await removeCandidate(store, execute, job, guard, head).catch(error => error instanceof Error ? error : new Error(String(error))));
     if (attested && !lane) throw new AttestedCloseoutWait('Office verified the merge and checked candidate cleanup. It is watching the original cards for Done.');
     return harnessStageResult(job, root, {
         stage: 'closeout', commit: job.mergeCommit, summary: `PR #${job.pr} merged and verified; issue closed, closeout comment posted, card ${lane || 'Done'}.`,

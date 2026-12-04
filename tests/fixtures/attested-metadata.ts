@@ -12,7 +12,7 @@ import type { EffectIntent, Finding, StageResult } from '../../src/shared';
 export const NOTE: Finding = { id: 'applicability', status: 'open', advisory: true, summary: 'Documented source inference', expected: '', actual: '', attempts: 0 };
 const BLOCK = { id: 'pr-metadata', status: 'open', advisory: false, summary: 'Describe the current head', expected: '', actual: '', attempts: 0 } as const;
 
-export async function attestedMetadataFixture() {
+export async function attestedMetadataFixture({ omitHistoricalLeadAdvisory = false } = {}) {
     const f = metadataFixture(true, { onDisk: true });
     const started = Date.parse('2026-12-04T19:00:00Z');
     let now = started;
@@ -41,10 +41,19 @@ export async function attestedMetadataFixture() {
             { stage: 'prepare-pr', result: step(head) });
     };
     const lead = (head: string) => step(head, [BLOCK, NOTE], { outcome: 'blocked', resolution: null });
+    const saveHistoricalLead = (head: string) => {
+        const result = lead(head);
+        if (omitHistoricalLeadAdvisory) result.findings = [BLOCK];
+        const claim = store.claimWork(work, 'lead', 'lead-pr')!;
+        const native = f.nativeAssessment(result, { stage: 'github-lead-pr', claim });
+        native.worker.status = 'blocked';
+        store.finishClaim(claim.id, 'completed');
+        job.steps.push({ stage: 'lead-pr', result });
+    };
     store.finishClaim(f.claim.id, 'completed');
     job.steps = [{ stage: 'review', result: step(originalHead, [NOTE], { prId: 0 }) }, { stage: 'draft', result: draft(originalHead) }];
     update(oldHead);
-    job.steps.push({ stage: 'lead-pr', result: lead(oldHead) });
+    saveHistoricalLead(oldHead);
     const assessment = store.claimWork(work, 'prepare-pr', 'prepare-pr')!;
     const { withAssignment } = await import('../../server/workers/assignment-context');
     const originalExecute = f.delivery.execute;
@@ -74,11 +83,7 @@ export async function attestedMetadataFixture() {
     const push = effect(`harness:${job.id}:push:${newHead}`, 'git-push', `${store.project.repository}:${job.branch}`, `push:${newHead}`, { head: newHead, branch: job.branch });
     store.putEffect(push);
     now += 1000;
-    const originalLead = lead(newHead), reviewClaim = store.claimWork(work, 'lead', 'lead-pr')!;
-    const native = f.nativeAssessment(originalLead, { stage: 'github-lead-pr', claim: reviewClaim });
-    native.worker.status = 'blocked';
-    store.finishClaim(reviewClaim.id, 'completed');
-    job.steps.push({ stage: 'lead-pr', result: originalLead });
+    saveHistoricalLead(newHead);
     job.stage = 'lead-pr'; job.status = 'blocked'; job.detail = 'Original readiness stop';
     job.reviewInputSha256 = deliveryInputSha256(store, job.key);
     job.stop = { kind: 'unclassified', at: new Date(now).toISOString() };

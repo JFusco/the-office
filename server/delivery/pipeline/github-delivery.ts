@@ -294,8 +294,8 @@ export class GitHubDelivery {
                     this.store.emit('pr-promotion-queued', `${job.key}: ${job.detail}`, 'pm', job.key);
                     return;
                 }
-                if (attested && reviewed.mergeable === false)
-                    throw new Error('The exact operator-selected head now conflicts with its target');
+                if (attested && (reviewed.mergeable === false || reviewed.head.sha !== job.head))
+                    throw new Error('The exact operator-selected head changed or now conflicts with its target');
                 const wait = await readReviewWait(this, job, reviewed);
                 if (wait) {
                     endDeliveryQuota(job);
@@ -327,6 +327,8 @@ export class GitHubDelivery {
                 await new ProjectProgress(this.store, this.execute).reviewStarted(job);
             const continuation = job.implementationContinuation && (!job.pr || technicalPhase) && ['review', 'scope-repair', 'validate'].includes(job.stage) ? await this.continuationGuard(job) : undefined;
             const reviewStart = job.stage === 'lead-pr' ? await this.verifyPR(job) : undefined;
+            if (reviewStart && currentAttestedRecheck(job) && (reviewStart.mergeable === false || reviewStart.head.sha !== job.head))
+                throw new Error('The exact operator-selected head changed or now conflicts with its target');
             if (reviewStart) trackAdoptedReview(this.store, this.jobs, job, reviewStart);
             let policyInstruction = '';
             if (reviewStart) {
