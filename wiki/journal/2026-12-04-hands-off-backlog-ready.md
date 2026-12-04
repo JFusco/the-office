@@ -2,6 +2,8 @@
 title: Hands-off Backlog reaches Ready before assessment
 date: 2026-12-04
 topics: [delivery-and-recovery]
+issue: 'https://github.com/jfusco/the-office/issues/1261'
+issues: ['https://github.com/jfusco/the-office/issues/1261']
 ---
 
 Hands-off intake could leave an issue in Backlog while the assessment scheduler waited for Ready. Intake in turn required the assessment to finish before it verified an owner.
