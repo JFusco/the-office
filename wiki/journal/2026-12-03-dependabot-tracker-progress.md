@@ -1,8 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-12-03-office-1219-recover-the-adopted-dependabot-tracker-76aac69361.md]
-issue: 'https://github.com/JFusco/the-office/issues/1219'
-issues: ['https://github.com/JFusco/the-office/issues/1219']
+issue: 'https://github.com/jfusco/the-office/issues/1219'
+issues: ['https://github.com/jfusco/the-office/issues/1219']
 ---
 
 # Recover an adopted Dependabot tracker moved by Projects
