@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
-import { parse } from 'yaml';
+import { parseAllDocuments } from 'yaml';
 import { SANDBOX_RUNTIME } from '../../../server/overseer/worker-sandbox-runtime';
 
 /**
@@ -12,7 +12,9 @@ const repository = (file: string) => readFileSync(new URL(`../../../${file}`, im
 
 test('the manifest, the lockfile and SANDBOX_RUNTIME pin the same sandbox runtime release', () => {
     const manifest = JSON.parse(repository('package.json')) as { dependencies?: Record<string, string> };
-    const lock = parse(repository('pnpm-lock.yaml')) as {
+    const documents = parseAllDocuments(repository('pnpm-lock.yaml'));
+    expect(documents.flatMap(document => document.errors)).toEqual([]);
+    const lock = documents.at(-1)?.toJS() as {
         importers?: Record<string, { dependencies?: Record<string, { specifier?: string; version?: string }> }>;
         packages?: Record<string, { resolution?: { integrity?: string } }>;
     };

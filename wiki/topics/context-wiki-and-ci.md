@@ -31,3 +31,5 @@ merge. [Bounded PR read-back](../journal/2026-12-02-graphify-pr-read.md)
 - [Wiki mechanics](../MECHANICS.md), [Quality workflow](../../.github/workflows/quality.yml), and [installation issue](https://github.com/JFusco/the-office/issues/553)
 
 The map refresh verifies the recorded source revision after rebuilding. [Freshness check](../journal/2026-11-29-verified-graphify-source.md)
+
+Development and CI use the Corepack pin in package.json for pnpm 12.26.0. [Toolchain upgrade](../journal/2026-12-03-pnpm-12.md)

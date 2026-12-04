@@ -33,8 +33,8 @@ test('a changed directory or any symlink below the owned root refuses launch pol
     }
 });
 test('real offline pnpm installs keep standalone and nested project workspaces out of the Office ancestor', async () => {
-    const pnpm = process.env.npm_execpath;
-    expect(pnpm, 'Run through the documented pnpm test script so its actual pnpm executable is available').toBeTruthy();
+    const { packageManager: pnpm } = await import('../../../../package.json');
+    expect(pnpm).toMatch(/^pnpm@\d+\.\d+\.\d+$/);
     for (const ownWorkspace of [false, true]) {
         const f = fixture(); try {
             writeFileSync(resolve(f.root, 'package.json'), '{"name":"owned-office-parent","private":true}');
@@ -46,14 +46,14 @@ test('real offline pnpm installs keep standalone and nested project workspaces o
                 cwd = resolve(f.cwd, 'packages', 'viewer'); mkdirSync(cwd, { recursive: true });
                 writeFileSync(resolve(cwd, 'package.json'), '{"name":"owned-viewer","private":true}');
             }
-            const args = [pnpm!, 'install', '--offline', '--ignore-scripts', '--lockfile-only', '--no-frozen-lockfile', '--store-dir', resolve(f.root, 'store')];
+            const args = [pnpm, 'install', '--offline', '--ignore-scripts', '--lockfile-only', '--no-frozen-lockfile', '--store-dir', resolve(f.root, 'store')];
             if (!ownWorkspace) {
-                await command(process.execPath, args, { cwd, env: { COREPACK_ENABLE_NETWORK: '0' }, timeout: 20000 });
+                await command('corepack', args, { cwd, env: { COREPACK_ENABLE_NETWORK: '0' }, timeout: 20000 });
                 expect(existsSync(resolve(f.root, 'pnpm-lock.yaml')), 'control must reproduce ancestor discovery').toBe(true);
                 rmSync(resolve(f.root, 'pnpm-lock.yaml'));
             }
             const env = { ...candidateWorkspaceEnvironment(f.root, f.job, f.cwd), COREPACK_ENABLE_NETWORK: '0' };
-            await command(process.execPath, args, { cwd, env, timeout: 20000 });
+            await command('corepack', args, { cwd, env, timeout: 20000 });
             expect(existsSync(resolve(f.cwd, 'pnpm-lock.yaml'))).toBe(true);
             expect(existsSync(resolve(f.root, 'pnpm-lock.yaml'))).toBe(false);
             expect(existsSync(resolve(f.root, 'node_modules'))).toBe(false);

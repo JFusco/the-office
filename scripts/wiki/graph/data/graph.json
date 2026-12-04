@@ -5166,7 +5166,7 @@
           "url": "https://github.com/jfusco/the-office/issues/1248"
         }
       ],
-      "bytes": 705,
+      "bytes": 986,
       "degree": 3,
       "x": -0.888835,
       "y": -0.458227,
@@ -8342,7 +8342,7 @@
       "type": "plan",
       "aliases": [],
       "githubRefs": [],
-      "bytes": 515,
+      "bytes": 513,
       "degree": 3,
       "x": 0.993144,
       "y": -0.116901,
@@ -8841,7 +8841,7 @@
           "url": "https://github.com/jfusco/the-office/pull/550"
         }
       ],
-      "bytes": 50041,
+      "bytes": 50039,
       "degree": 142,
       "x": 0.994749,
       "y": -0.102343,
@@ -8860,8 +8860,8 @@
           "url": "https://github.com/jfusco/the-office/issues/553"
         }
       ],
-      "bytes": 3080,
-      "degree": 22,
+      "bytes": 3209,
+      "degree": 25,
       "x": 0.996141,
       "y": -0.087764,
       "size": 8
@@ -8903,8 +8903,8 @@
           "url": "https://github.com/jfusco/the-office/pull/335"
         }
       ],
-      "bytes": 22760,
-      "degree": 213,
+      "bytes": 22631,
+      "degree": 210,
       "x": 0.99732,
       "y": -0.073165,
       "size": 8
@@ -9414,6 +9414,13 @@
       "relation": "topic"
     },
     {
+      "id": "133ae49e8d9c4ac3",
+      "source": "wiki/topics/context-wiki-and-ci.md",
+      "target": "wiki/journal/2026-12-03-pnpm-12.md",
+      "type": "link",
+      "relation": "link"
+    },
+    {
       "id": "135432a90c3bbf36",
       "source": "wiki/topics/delivery-and-recovery.md",
       "target": "wiki/journal/2026-12-01-accessibility-source-comparison.md",
@@ -9531,13 +9538,6 @@
       "target": "wiki/plans/2026-11-26-overseer-phase-7a-isolated-worker-environment-59e2648ff3.md",
       "type": "link",
       "relation": "link"
-    },
-    {
-      "id": "191fb31bf2d742b7",
-      "source": "wiki/journal/2026-12-03-pnpm-12.md",
-      "target": "wiki/topics/delivery-and-recovery.md",
-      "type": "topic",
-      "relation": "topic"
     },
     {
       "id": "198e6956fabe3389",
@@ -10383,6 +10383,13 @@
       "id": "4800f873a3fc776c",
       "source": "wiki/journal/2026-12-02-verified-cms-source-handoff.md",
       "target": "wiki/topics/delivery-and-recovery.md",
+      "type": "topic",
+      "relation": "topic"
+    },
+    {
+      "id": "49597b58c8fd4f94",
+      "source": "wiki/plans/2026-12-04-upgrade-to-pnpm-12-26-0-663461ceff.md",
+      "target": "wiki/topics/context-wiki-and-ci.md",
       "type": "topic",
       "relation": "topic"
     },
@@ -11584,6 +11591,13 @@
       "relation": "plan"
     },
     {
+      "id": "8b02385978331cef",
+      "source": "wiki/journal/2026-12-03-pnpm-12.md",
+      "target": "wiki/topics/context-wiki-and-ci.md",
+      "type": "topic",
+      "relation": "topic"
+    },
+    {
       "id": "8bdf9f8c39648ecf",
       "source": "wiki/journal/2026-11-26-overseer-phase-6c-launcher.md",
       "target": "wiki/plans/2026-11-26-overseer-phase-6c-launcher-runner-pin-and-launchagent-for-647-cd16bfae80.md",
@@ -12177,13 +12191,6 @@
       "target": "wiki/topics/delivery-and-recovery.md",
       "type": "topic",
       "relation": "topic"
-    },
-    {
-      "id": "a8deb46a4f6f04ab",
-      "source": "wiki/topics/delivery-and-recovery.md",
-      "target": "wiki/journal/2026-12-03-pnpm-12.md",
-      "type": "link",
-      "relation": "link"
     },
     {
       "id": "a8e179482fd52cc0",
@@ -13297,13 +13304,6 @@
       "target": "wiki/journal/2026-12-01-github-technical-review-receipts.md",
       "type": "link",
       "relation": "link"
-    },
-    {
-      "id": "e5279e84bf681797",
-      "source": "wiki/plans/2026-12-04-upgrade-to-pnpm-12-26-0-663461ceff.md",
-      "target": "wiki/topics/delivery-and-recovery.md",
-      "type": "topic",
-      "relation": "topic"
     },
     {
       "id": "e56d58329e2a8982",
