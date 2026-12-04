@@ -8,9 +8,18 @@ import { sanitizeObject } from '../../office/security';
 import type { Store } from '../../store/store';
 import type { ITInvestigation } from '../../../src/contracts/it-investigations';
 
+type InvestigationEvidenceRow = { ref: string; facts: unknown };
+
+export function investigationEvidenceDigests(evidence: readonly InvestigationEvidenceRow[]) {
+    return evidence.flatMap(item => {
+        const hash = (item.facts as { sha256?: unknown })?.sha256;
+        return typeof hash === 'string' && /^[a-f0-9]{64}$/.test(hash) ? [{ ref: item.ref, sha256: hash }] : [];
+    });
+}
+
 /** Whitelisted small completion/error metadata only; never provider turns, credentials or arbitrary paths. */
 export function investigationEvidence(store: Store, entry: ITInvestigation) {
-    const evidence: { ref: string; facts: unknown }[] = [];
+    const evidence: InvestigationEvidenceRow[] = [];
     const delivery = store.state.slackDeliveries?.find(delivery => delivery.requestId === entry.source.requestId && (entry.source.kind !== 'slack' || delivery.id === entry.source.id));
     if (delivery) evidence.push({ ref: `delivery:${delivery.id}`, facts: { status: delivery.status, createdAt: delivery.createdAt, updatedAt: delivery.updatedAt, error: delivery.error.slice(0, 1000), channelId: delivery.channelId, messageTs: delivery.messageTs, permalink: delivery.permalink } });
     for (const id of entry.source.workerIds.slice(-8)) {

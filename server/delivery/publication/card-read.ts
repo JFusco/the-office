@@ -10,7 +10,7 @@ const executingRevision = runtimeRevision().hash;
 /** The fixed command of a draft's recorded card read; its query and variables travel on stdin. */
 export const CARD_READ_ARGS = ['api', 'graphql', '--input', '-'] as const;
 const OUTCOMES = /^(?:started|completed|missing-field|incomplete|graphql-error|unclassified-error|http-\d{3})$/;
-const saved = (update: BoardUpdate) => ({ stage: update.stage, head: update.head, project: update.project, item: update.item, field: update.field, option: update.option, at: update.at });
+const savedBoardUpdate = (update: BoardUpdate) => ({ stage: update.stage, head: update.head, project: update.project, item: update.item, field: update.field, option: update.option, at: update.at });
 
 /**
  * Reads one saved card move of a draft back with the fixed item-field query, recorded the way a draft's publication
@@ -25,7 +25,7 @@ export async function readSavedCard(store: Store, execute: typeof command, job: 
     const input = { query: CARD_STATUS_QUERY, variables: { item: update.item } };
     const proof = { protocol: 'draft-card-read-v1', revision: executingRevision, repository, issue: Number(job.key.slice(3)), jobId: job.id, head: job.head,
         pr: job.pr, boundPr: pr, key: job.key, claim, lane, read: 'card-status', program: 'gh', args: [...CARD_READ_ARGS], input,
-        update: saved(update), readOnly: true, attempts: [] as { at: string; outcome: string }[] };
+        update: savedBoardUpdate(update), readOnly: true, attempts: [] as { at: string; outcome: string }[] };
     proof.attempts.push({ at: store.clock.now().toISOString(), outcome: 'started' }); save(proof);
     let data: any;
     try {
@@ -58,7 +58,7 @@ export function validCardRead(store: Store, job: TicketJob, claim: WorkClaim, pr
         job.pr > 0 && (proof.pr === job.pr || proof.pr === 0 && proof.boundPr === job.pr) &&
         proof.lane === 'delivery' && isDeepStrictEqual(proof.claim, { ...claim, status: 'running', endedAt: '' }) && proof.program === 'gh' && proof.readOnly === true &&
         isDeepStrictEqual(proof.args, [...CARD_READ_ARGS]) && isDeepStrictEqual(proof.input, { query: CARD_STATUS_QUERY, variables: { item: update?.item } }) &&
-        update?.stage === 'draft' && update.head === job.head && (job.boardUpdates || []).some(saved => isDeepStrictEqual({ stage: saved.stage, head: saved.head, project: saved.project, item: saved.item, field: saved.field, option: saved.option, at: saved.at }, update)) &&
+        update?.stage === 'draft' && update.head === job.head && (job.boardUpdates || []).some(candidate => isDeepStrictEqual(savedBoardUpdate(candidate), update)) &&
         Array.isArray(proof.attempts) && proof.attempts.length === 1 && proof.attempts.every((attempt: any) => Date.parse(attempt.at) >= Date.parse(claim.claimedAt) &&
             Date.parse(attempt.at) <= Date.parse(claim.endedAt) && OUTCOMES.test(attempt.outcome));
 }

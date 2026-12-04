@@ -14,6 +14,8 @@ An answered Harper handoff can report terminal local reads while leaving the com
 
 CEC QA parses the bytes used to compute each artifact digest, then rechecks freshness before recording the decision. [CEC QA artifact reads](../journal/2026-12-03-cec-qa-artifact-reads.md)
 
+The draft card receipt writer and validator share the saved board-update fields. The IT investigation report and requeue check share the ordered ref and digest fields. [Saved evidence projections](../journal/2026-12-03-saved-evidence-projections.md)
+
 ## Evidence
 
 - [Session awareness](../../docs/session-awareness.md) and [worker lifecycle diagnostics](../../docs/worker-lifecycle-diagnostics.md)

@@ -2,7 +2,7 @@ import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { CARD_STATUS_QUERY } from '../../../../server/delivery/board/project-graphql';
-import { readSavedCard } from '../../../../server/delivery/publication/card-read';
+import { readSavedCard, validCardRead } from '../../../../server/delivery/publication/card-read';
 import { readPublication } from '../../../../server/delivery/publication/read-command';
 import { withAssignment } from '../../../../server/workers/assignment-context';
 import type { command } from '../../../../server/workers/process';
@@ -102,6 +102,37 @@ test.each(['card', 'pr'] as const)('%s read retains an assignment that differs f
         else await expect(readPublication(f.store, execute, f.job, f.root, 'pull-request', 200)).resolves.toEqual({ number: 200 });
     });
     expect(receipt(f, '', 'completed').proof).toMatchObject({ claim: presented, lane: 'delivery' });
+});
+
+test('a pre-PR card receipt validates only its exact saved update and bound PR', async () => {
+    const f = draftFixture();
+    f.job.pr = 0;
+    f.job.boardUpdates = [f.update];
+    const execute: typeof command = async () => JSON.stringify({ data: { node: {
+        id: f.update.item,
+        fieldValues: {
+            nodes: [{ field: { id: f.update.field }, optionId: f.update.option }],
+            pageInfo: { hasNextPage: false },
+        },
+    } } });
+
+    await expect(withAssignment(f.claim, 'delivery', () =>
+        readSavedCard(f.store, execute, f.job, f.root, f.update, 200))).resolves.toBe('review');
+    const { proof } = receipt(f, f.claim.id, 'completed');
+    expect(proof.pr).toBe(0);
+    expect(JSON.stringify(proof.update)).toBe(JSON.stringify({
+        stage: 'draft', head: f.job.head, project: 'board', item: 'issue-card',
+        field: 'status', option: 'review', at: f.update.at,
+    }));
+
+    f.store.finishClaim(f.claim.id, 'completed');
+    const row = f.store.db.prepare('SELECT body FROM work_claims WHERE id=?').get(f.claim.id) as { body: string };
+    const claim = JSON.parse(row.body);
+    f.job.pr = 200;
+    expect(validCardRead(f.store, f.job, claim, proof)).toBe(true);
+    expect(validCardRead(f.store, f.job, claim, { ...proof, update: { ...proof.update, option: 'progress' } })).toBe(false);
+    expect(validCardRead(f.store, f.job, claim, { ...proof, update: { ...proof.update, status: 'uncertain' } })).toBe(false);
+    expect(validCardRead(f.store, f.job, claim, { ...proof, boundPr: 201 })).toBe(false);
 });
 
 test('a failed initial artifact write leaves no attempt row and never executes the read', async () => {
