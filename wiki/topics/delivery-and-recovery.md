@@ -1,5 +1,7 @@
 # GitHub delivery and recovery
 
+An adopted Dependabot tracker can enter linked delivery from In progress after a verified GitHub Projects automation move. The original tracker write and native PR link bind the one read-only admission. Incomplete evidence holds that tracker for a later poll. [Dependabot tracker pickup](../journal/2026-12-03-dependabot-tracker-progress.md)
+
 A Slack history entry can distinguish the delivered message from its GitHub preview. The same comparison governs the first verification and recovery. [Slack preview read-back](../journal/2026-12-03-slack-preview-readback.md)
 
 Brain intake checks a stopped nightly’s reservation against the verified producer of a filed lesson or adopted pull request. [Independent Brain issue handoffs](../journal/2026-12-03-independent-brain-issue-handoffs.md)

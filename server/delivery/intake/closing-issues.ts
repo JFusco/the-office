@@ -7,6 +7,15 @@ const query = `query OfficePickupClosingIssues($owner:String!, $name:String!, $p
     } }
 }`;
 
+const boundQuery = query.replace('number url closingIssuesReferences', 'number url state headRefOid baseRefOid headRefName baseRefName closingIssuesReferences');
+
+interface ClosingIssuePull {
+    head: string;
+    base: string;
+    headRef: string;
+    baseRef: string;
+}
+
 /** gh api --paginate supplies this named cursor itself for a fixed publication read. */
 export const publicationClosingQuery = query.replaceAll('$after', '$endCursor');
 
@@ -39,12 +48,15 @@ export function publishedClosingIssues(pages: unknown, repository: string, pr: n
 }
 
 /** Complete native references bound to this repository and PR. An incomplete page stops discovery. */
-export async function closingIssues(store: Store, execute: Execute, pr: number): Promise<Set<string>> {
+export async function closingIssues(store: Store, execute: Execute, pr: number, expected?: ClosingIssuePull): Promise<Set<string>> {
     const repository = store.project.repository, [owner, name] = repository.split('/');
     const urls = new Set<string>(), cursors = new Set<string>();
     let after = '';
     do {
-        const data = await projectGraphql(store, execute, query, { owner, name, pr, ...(after ? { after } : {}) });
+        const data = await projectGraphql(store, execute, expected ? boundQuery : query, { owner, name, pr, ...(after ? { after } : {}) });
+        const pull = data?.repository?.pullRequest;
+        if (expected && (pull?.state !== 'OPEN' || pull.headRefOid !== expected.head || pull.baseRefOid !== expected.base ||
+            pull.headRefName !== expected.headRef || pull.baseRefName !== expected.baseRef)) throw new Error('Native closing issue pull request changed');
         after = appendPage(data, repository, pr, urls, cursors);
     } while (after);
     return urls;
