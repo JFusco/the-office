@@ -9,7 +9,6 @@ import { admitFreshTarget } from '../../delivery/recovery/fresh-target/admit';
 import { integratePublishedTarget } from '../../delivery/recovery/published-target/admit';
 import { continuePublishedDraft } from '../../delivery/recovery/unsent-draft/continue-published';
 import { admitStaleDraft } from '../../delivery/recovery/stale-draft/admit';
-import { requestQAPlanRetry } from '../../cec/qa/request-plan-retry';
 import { enqueueHistoryRetirement } from '../../operations/retire-history';
 import { decideImplementation } from '../../cec/implementation-continuation/intent';
 import { enqueueMetadataRecovery } from '../../delivery/recovery/pr-metadata-intent';
@@ -59,7 +58,7 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
         if (body.length > 4096)
             return json({ error: 'Command is too large' }, 413);
         const parsed = JSON.parse(body);
-        const { action, key, scheduled, authorization, pickup, assignee, notifications, time, merges, replacementProject, replacementId, messageId, checkpointId, head, timeClassification, timeScope, discovery, closeoutSupervisionProof, qaCaseSelection, lessonId, knowledge, channel, slackSupersession, lessonPromotion, prMetadataRecovery, dashboardRetirement, historyRetirement, implementationContinuation, qaPlanRetry, qaHandoff, appTrial, unsentDraft, staleDraft, publishedDraft, publishedTarget, retainedCandidate, workflowAudit, supersededBase } = parsed;
+        const { action, key, scheduled, authorization, pickup, assignee, notifications, time, merges, replacementProject, replacementId, messageId, checkpointId, head, timeClassification, timeScope, discovery, closeoutSupervisionProof, qaCaseSelection, lessonId, knowledge, channel, slackSupersession, lessonPromotion, prMetadataRecovery, dashboardRetirement, historyRetirement, implementationContinuation, qaHandoff, appTrial, unsentDraft, staleDraft, publishedDraft, publishedTarget, retainedCandidate, workflowAudit, supersededBase } = parsed;
         if (key && (typeof key !== 'string' || !validTicket(store.project, key)))
             return json({ error: 'Issue key does not belong to this project' }, 400);
         switch (action) {
@@ -101,7 +100,6 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
                 () => releaseIdentity({ root: ROOT, dataRoot: DATA, loadedHash: loadedRevision.hash })) }, 202);
             // Joe's approved GitHub App trial: checked against the store, config and GitHub, then sent once through Effects.
             case 'app-trial-comment': return json(await appTrialComment(store, command, appTrial), 200);
-            case 'continue-qa-plan': return json(await requestQAPlanRetry(store, key, qaPlanRetry, DATA, engine.implementationOwnership), 202);
             case 'continue-saved-implementation': return json(await decideImplementation(store, key, implementationContinuation, engine.implementationOwnership), 202);
             case 'recover-cto-input': return json(recoverCTOInput(store, messageId, DATA), 202);
             case 'inspect-provider-dashboard': {

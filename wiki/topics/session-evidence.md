@@ -16,6 +16,8 @@ CEC QA parses the bytes used to compute each artifact digest, then rechecks fres
 
 The draft card receipt writer and validator share the saved board-update fields. The IT investigation report and requeue check share the ordered ref and digest fields. [Saved evidence projections](../journal/2026-12-03-saved-evidence-projections.md)
 
+CEC-154's one-time corrected QA plan has retired. The saved proof binds the corrected attempt and leaves the original result incomplete. The delivery queue refuses a restored unused binding at dispatch. [CEC-154 retry history](../journal/2026-12-03-cec-154-qa-retry-retirement.md)
+
 ## Evidence
 
 - [Session awareness](../../docs/session-awareness.md) and [worker lifecycle diagnostics](../../docs/worker-lifecycle-diagnostics.md)
