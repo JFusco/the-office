@@ -4,17 +4,18 @@ import { basePreflightFixture, HTTP499 } from '../support/base-preflight';
 
 afterEach(cleanupFakes);
 
-test('the second card read proves an original pre-dispatch failure only while the claim has sent no write', async () => {
+test('the second card read witnesses a pre-worker failure after no write or a settled issue card move', async () => {
     for (const alreadyCorrect of [true, false]) {
         const o = basePreflightFixture();
         if (!alreadyCorrect) o.f.state.cards[0].status = 'ready';
         await o.pump();
         expect(o.job.detail).toContain(HTTP499);
         expect(o.worker).not.toHaveBeenCalled();
-        expect(o.job.stop?.basePreflight?.kind === 'board').toBe(alreadyCorrect);
+        expect(o.job.stop?.basePreflight?.kind).toBe('board');
+        expect(!!o.job.stop?.basePreflight?.settledBoard).toBe(!alreadyCorrect);
         expect(o.f.state.mutations.length).toBe(alreadyCorrect ? 0 : 1);
         o.tick();
-        expect(!!o.job.retry?.nextAt).toBe(alreadyCorrect);
+        expect(o.job.retry?.nextAt).toBeTruthy();
     }
 });
 

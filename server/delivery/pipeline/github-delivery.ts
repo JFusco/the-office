@@ -99,6 +99,7 @@ import { queueConflictRepair, queueCIRepair, recoverMergeCI, queueSourceRepair }
 import { trackAdoptedReview } from '../readiness/track-adopted-review';
 import { continuationGuard } from '../recovery/implementation/continuation-guard';
 import { preparationChecksPending } from '../readiness/preparation-checks';
+import type { BasePreflightBoardRetry } from '../attempts/base-preflight-board';
 import { basePreflightReads, exhaustBasePreflight } from '../attempts/base-preflight-read';
 import { stagePrompt } from './stage-prompts';
 import { deliveryTask } from './delivery-task';
@@ -172,7 +173,7 @@ export class GitHubDelivery {
     /** Refresh asynchronous facts, then repeat synchronous grant/claim/evidence fences at persistence. */
     async continuationGuard(job: TicketJob,reconciliation?:import('../../../src/shared').HarnessRequest) { return continuationGuard.call(this, job, reconciliation); }
     async queueSourceRepair(job: TicketJob, result: StageResult, root: string) { return queueSourceRepair.call(this, job, result, root); }
-    async step(job: TicketJob, stores?: () => import('./dependencies').DependencyStores) {
+    async step(job: TicketJob, stores?: () => import('./dependencies').DependencyStores, retryBoard?: BasePreflightBoardRetry) {
         if (job.freshTarget && await runFreshTargetStage(this, job)) return;
         if (waitingForCard(job)) { scheduleStoppedCards(this.store); return; }
         const alertDecision = writerAdmission(this, job, stores);
@@ -187,8 +188,9 @@ export class GitHubDelivery {
         const blockedEpisode = job.stage === 'update-base' && !job.baseBoardPreflight?.acceptedHead && job.baseBoardPreflight?.blockedContinuation;
         const boardAdmission = completedBoardContinuation(this.store, job);
         let preserveDisposition = false;
+        let workerDispatched = false;
         let publishedWriter: ReturnType<typeof publishedWriterInvocation>;
-        const preflight = basePreflightReads(this.store, job, this.execute);
+        const preflight = basePreflightReads(this.store, job, this.execute, retryBoard);
         const pickup = job.stage === 'implement' ? job.refusalPickup : undefined;
         const pickupClaim = pickup && !pickup.dispatched ? currentReviewAssignment()?.claim : undefined;
         const pickupDisplaced = () => pickupClaim && !claimOwnsReview(this.store, job, pickupClaim, 'implement');
@@ -251,7 +253,11 @@ export class GitHubDelivery {
             }
             if (!refreshing && harnessDelivers(this.store, job) && job.stage === 'update-base') {
                 const head = job.head;
-                await moveLane(this.store, preflight.lane, job, 'In progress', () => { preflight.guard(); assertDeliveryMayMutate(this.store, this.jobs, job, head); }, job.pr, recoveredBoard?.operation);
+                const authority = () => assertDeliveryMayMutate(this.store, this.jobs, job, head);
+                const guard = () => { preflight.guard(); authority(); };
+                const operation = recoveredBoard ? recoveredBoard.operation : preflight.operation;
+                await moveLane(this.store, preflight.lane, job, 'In progress', guard, job.pr,
+                    recoveredBoard || !operation ? operation : { ...operation, claim: guard, readBackGuard: () => { preflight.guardClaim(); authority(); } });
             }
             if (job.stage === 'draft' && job.approach) {
                 const next = nextJobStage({ ...job, stage: 'validate' });
@@ -384,12 +390,14 @@ export class GitHubDelivery {
             }
             if (!result) {
                 if (recoveredBoard) await recoveredBoard.verify(true);
+                if (retryBoard) await retryBoard.verifyWorker();
                 preflight.guard();
                 if (role === 'developer') recordWait = accountQuotaWait(this.store, job,
                     pickupWriter && (wait => pickupWriter.retainQuotaMove(wait, beforeWorkers)));
                 if (pickupWriter) await pickupWriter.claimWorker();
                 const task = deliveryTask({ store: this.store, project, job, root, issue, instructions, policyInstruction, discoveryNote, technicalPhase, recoveredFindingIds });
                 if (role === 'developer') publishedWriter = publishedWriterInvocation(this.store, job);
+                workerDispatched = true;
                 result = await this.engine.agents.run(role, task, ResultSchema, { technicalReviewWriter: job.stage === 'implement' && ordinaryWriter(this.store, job), officeQA: job.stage === 'validate', artifactsRoot: root, cwd: job.worktree || project.repo, readOnly: ['review', 'lead-pr'].includes(job.stage), ticket: job.key, stage: `github-${job.stage}`, requestId: job.id, enqueuedAt: job.requestedAt, timeout: qaTimeLimit(job.stage === 'validate', job.approach) ?? 60 * 60 * 1000, inactivityTimeout: STAGE_STALL_LIMIT_MS });
                 publishedWriter = undefined;
                 recordWait = undefined;
@@ -483,7 +491,7 @@ export class GitHubDelivery {
             if (proof && job.stop.kind === 'transient') {
                 job.stop.basePreflight = proof;
                 if (job.retry?.binding?.claim === proof.claim) exhaustBasePreflight(job);
-            }
+            } else if (retryBoard && !workerDispatched) exhaustBasePreflight(job);
             await persistMarkerStop(this, job, error);
             stopRefresh(job, error, this.store.clock.now().toISOString());
             retainDraftFailure(job, error, this.store.clock.now().toISOString());

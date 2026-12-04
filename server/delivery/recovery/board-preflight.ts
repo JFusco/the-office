@@ -5,6 +5,8 @@ import { deliveryInputSha256 } from '../../github/github-context';
 import { digest } from '../../store/readback-evidence';
 import { currentAssignment } from '../../workers/assignment-context';
 import { harnessDelivers } from '../harness/scope';
+import { hasOrdinaryLaneWrite, ordinaryLaneWrite, reconcileOrdinaryLaneWrite } from '../board/base-preflight-status';
+import { retiredStageClaim } from './published-target/retired-claim';
 import { cardStatus } from '../board/project-graphql';
 import { hasUncertainEffects, type GitHubDelivery } from '../pipeline/github-delivery';
 import { boardPreflightHistory } from './board-preflight-history';
@@ -15,7 +17,9 @@ import type { Store } from '../../store/store';
 import type { BaseBoardPreflight } from '../../../src/contracts/base-board-preflight';
 import { workKey, type HarnessRequest, type TicketJob } from '../../../src/shared';
 
-const boardStop = (job: TicketJob) => job.stage === 'update-base' && job.status === 'blocked' && /^Error: Board transition needs read-back:/.test(job.detail);
+const boardStop = (job: TicketJob) => job.stage === 'update-base' && job.status === 'blocked' &&
+    (/^Error: Board transition needs read-back:/.test(job.detail) || job.stop?.kind === 'uncertain-effect' &&
+        job.boardUpdates?.some(update => update.status === 'uncertain' && hasOrdinaryLaneWrite(job, update)));
 const stoppedContinuation = (job: TicketJob) => job.stage === 'update-base' && ['blocked', 'interrupted'].includes(job.status) &&
     job.baseBoardPreflight && !job.baseBoardPreflight.acceptedHead;
 
@@ -33,18 +37,31 @@ function originalBoardPreflight(store: Store, job: TicketJob) {
     if (blockId && job.baseBoardPreflight?.blockedContinuation) throw new Error('The original pre-writer continuation was already spent');
     const block = blockId ? blockedBoardHistory(store, job, 'blocked') : undefined;
     if (block) assertBlockedBoardWork(store, job);
-    const sibling = stoppedContinuation(job) && siblingBoardPreflight(store, job, pending);
+    const sibling = stoppedContinuation(job) ? siblingBoardPreflight(store, job, pending) : undefined;
+    const ordinary = !block && !sibling && pending.length === 1 ? ordinaryLaneWrite(store, job, pending[0]) : undefined;
+    if (ordinary) {
+        const binding = job.retry?.binding;
+        const claim = retiredStageClaim(store, job, 'update-base',
+            binding?.mode === 'base-preflight' && binding.preflight?.claim === ordinary.claim ? binding.claim : ordinary.claim);
+        const sent = Date.parse(ordinary.effect.dispatchedAt), stopped = Date.parse(job.stop?.at ?? '');
+        if (job.stop?.kind !== 'uncertain-effect' ||
+            !(Date.parse(claim.claimedAt) <= sent && sent <= stopped && stopped <= Date.parse(claim.endedAt)) ||
+            store.state.workLog?.some(work => work.claimId === claim.id))
+            throw new Error('The ordinary board Effect requires its retired pre-writer delivery claim');
+    }
     if (!block && !sibling && (!boardStop(job) || !pending.length || pending.some(update => update.status !== 'uncertain' || update.stage !== 'update-base' || update.head !== job.head ||
-        update.target !== 'In progress' || update.uncertainEffect || update.readBack || !Number.isFinite(Date.parse(update.at)))))
+        update.target.trim().toLowerCase() !== 'in progress' || update.uncertainEffect && update.uncertainEffect !== ordinary?.effect.id ||
+        update.readBack || !Number.isFinite(Date.parse(update.at)))))
         throw new Error('The exact original uncertain board attempt is unavailable');
     const effects = (store.db.prepare('SELECT body FROM effects WHERE work_key=?').all(workKey({ projectId: store.project.id, kind: 'delivery', id: job.id })) as { body: string }[]).map(row => JSON.parse(row.body));
-    if (effects.some(effect => (!sibling || effect.id !== sibling.id) && effect.status !== 'verified' && !(effect.status === 'rejected' && !effect.dispatchedAt)))
+    if (effects.some(effect => effect.id !== sibling?.id && effect.id !== ordinary?.effect.id &&
+        effect.status !== 'verified' && !(effect.status === 'rejected' && !effect.dispatchedAt)))
         throw new Error('An original external Effect remains unsettled');
     const commits = block || sibling ? [] : boardPreflightHistory(store, job, pending);
     const moves = pending.map(({ project, item, field, option, head, at }) => ({ project, item, field, option, head, at }));
     const identity = sibling ? { moves, effect: sibling.id, revision: sibling.revision }
-        : commits.length ? { moves, stop: job.stop, stepCount: job.steps.length } : moves;
-    return { id: blockId ?? `board-preflight:${job.id}:${digest(identity)}`, head: job.head, pending, commits, sibling, block };
+        : ordinary || commits.length ? { moves, effect: ordinary?.effect.id, stop: job.stop, stepCount: job.steps.length } : moves;
+    return { id: blockId ?? `board-preflight:${job.id}:${digest(identity)}`, head: job.head, pending, commits, sibling, ordinary, block };
 }
 
 /** The original board stop can be read before the writer for that particular base update. */
@@ -66,7 +83,7 @@ export async function reconcileBoardPreflight(delivery: GitHubDelivery, request:
     const admission = originalBoardPreflight(store, job);
     if (request.head !== admission.head) throw new Error('Original board-preflight head lease is required');
     if (request.boardPreflightId ? request.boardPreflightId !== admission.id :
-        !!admission.block || !!admission.sibling || admission.commits.length > 0 || admission.pending.some(move => !(Date.parse(move.at) <= Date.parse(request.requestedAt))))
+        !!admission.block || !!admission.sibling || !!admission.ordinary || admission.commits.length > 0 || admission.pending.some(move => !(Date.parse(move.at) <= Date.parse(request.requestedAt))))
         throw new Error('Original board-preflight attempt changed or lacks an exact request binding');
     const registered = store.state.coordination?.requests?.find(current => current.id === request.id), claim = currentAssignment()?.claim;
     if (!registered || registered !== request || registered.status !== 'working' || registered.action !== 'reconcile-base-update' ||
@@ -77,7 +94,7 @@ export async function reconcileBoardPreflight(delivery: GitHubDelivery, request:
         claim.lane === 'delivery' && store.state.coordination?.requests?.filter(r => r.boardPreflightId === admission.id).length === 1;
     const requestJson = JSON.stringify(registered), claimJson = JSON.stringify(claim);
     const saved = JSON.stringify(job), project = JSON.stringify(store.project), inputs = deliveryInputSha256(store, job.key);
-    const { pending, commits, sibling } = admission;
+    const { pending, commits, sibling, ordinary } = admission;
     const assertCurrent = () => {
         if (!boundRequestCurrent() || store.state.coordination?.requests?.find(current => current.id === request.id) !== registered || JSON.stringify(registered) !== requestJson ||
             currentAssignment()?.claim !== claim || JSON.stringify(claim) !== claimJson || !store.activeClaims().some(current => current.id === claim.id && JSON.stringify(current) === claimJson))
@@ -99,6 +116,11 @@ export async function reconcileBoardPreflight(delivery: GitHubDelivery, request:
     } else if (sibling) await reconcileSiblingBoardPreflight(delivery, job, sibling, ownerGuard, assertCurrent);
     else if (commits.length) proof = await proveBaseBoardPreflight(delivery, job, pending[0], job.stop!.at, request.id, commits, ownerGuard, assertCurrent);
     else await readFirstBoardPreflight(delivery, job, pending, ownerGuard, assertCurrent);
+    if (ordinary) {
+        await ownerGuard();
+        if (!await reconcileOrdinaryLaneWrite(store, delivery.execute, job, pending[0], assertCurrent))
+            throw new Error('The original base-update board Effect is unavailable');
+    }
     const detail = blocked ? 'Morgan verified the original ownership stop. The stopped-card claim must prove its return before the original update-base writer.' : 'Original In progress board transition read back before this update-base writer started. Same stage queued with prior evidence and repair budget retained.';
     store.transition('board-preflight-reconciled', `${job.key}: ${detail}`, () => {
         assertCurrent();

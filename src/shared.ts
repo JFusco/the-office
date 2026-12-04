@@ -107,6 +107,13 @@ export interface BasePreflightRead {
     identity: string;
     kind: 'issue' | 'pr' | 'board';
     item?: string;
+    /** The issue-card write settled before the distinct PR-card read failed. */
+    settledBoard?: Pick<BoardUpdate, 'project' | 'item' | 'field' | 'option'> & {
+        operation: string;
+        effect: string;
+        updateAt: string;
+        revision: string;
+    };
 }
 /** What one planned delivery retry is bound to: the job, its stop, its work and why it was admitted. */
 export interface DeliveryRetryBinding {

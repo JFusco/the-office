@@ -66,10 +66,11 @@ export async function enterBoundRetry(delivery: GitHubDelivery, job: TicketJob, 
     const root = resolve(store.dataRoot, 'ticket-work', job.id), head = job.head;
     mkdirSync(root, { recursive: true });
     const guard = () => assertDeliveryMayMutate(store, delivery.jobs, job, head);
+    let board: Awaited<ReturnType<typeof recheckBasePreflight>> = undefined;
     try {
         if (harnessDelivers(store, job)) requireDeliveryAuthority(store, job);
         // A board recovery whose moves are all verified already has no card to read: its provenance read is its first.
-        if (binding.mode === 'base-preflight') await recheckBasePreflight(delivery, job, binding.preflight!);
+        if (binding.mode === 'base-preflight') board = await recheckBasePreflight(delivery, job, binding.preflight!);
         else if (binding.mode === 'board') { if (!await readBackSavedDraftUpdates(store, delivery.execute, job, root, binding, guard, job.pr || savedPublication(store, job))) await draftProvenanceRead(delivery, job, root); }
         else if (binding.mode === 'draft') await draftProvenanceRead(delivery, job, root);
         else if (job.existingPR && !job.worktree) {
@@ -111,5 +112,5 @@ export async function enterBoundRetry(delivery: GitHubDelivery, job: TicketJob, 
         store.save();
         return;
     }
-    await delivery.step(job);
+    await delivery.step(job, undefined, board);
 }

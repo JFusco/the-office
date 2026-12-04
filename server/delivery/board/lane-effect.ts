@@ -1,6 +1,7 @@
 import { EffectUncertainError } from '../../store/effects';
+import { reconcileOrdinaryLaneWrite } from './base-preflight-status';
 import { activeEffectId, effectIdGuard, harnessEffect } from '../harness/effect';
-import { cardStatus, setCardStatus, type Execute, type StatusField } from './project-graphql';
+import { cardStatus, setCardStatus, type Execute, type ProjectCard, type StatusField } from './project-graphql';
 import { hasStatusWriteReceipt, verifyStatusWrite, writeStatusWithReceipt, type StatusTarget, type StatusWriteReceipt } from './status-write-receipt';
 import type { Store } from '../../store/store';
 import type { BoardUpdate, TicketJob } from '../../../src/shared';
@@ -9,8 +10,12 @@ import type { BoardUpdate, TicketJob } from '../../../src/shared';
 export interface LaneOperation {
     id: string;
     retainIntent?: boolean;
+    /** Bind each discovered card to its exact Status mutation receipt. */
+    captureStatusReceipt?: boolean;
+    readCardStatus?: (card: ProjectCard, cards: ProjectCard[], field: StatusField, read: () => Promise<string | undefined>) => Promise<string | undefined>;
     pickupFrom?: { item: string; option: string };
     claim?: () => void;
+    readBackGuard?: () => void;
     beforeCardWrite?: (item: string, effectId: string) => Promise<void>;
     /** An admitted issue move requires its exact field revision, even when other cards are included. */
     boundIssue?: { target: StatusTarget; assertCurrent: () => void; verify: () => Promise<void> };
@@ -38,7 +43,8 @@ export function laneWrite(store: Store, job: Pick<TicketJob, 'id'>, operation: L
  */
 export async function moveCardOnce(store: Store, execute: Execute, job: TicketJob, item: string, field: StatusField, option: { id: string; name: string }, operation: LaneOperation, guard: () => void, update: BoardUpdate): Promise<void> {
     const boundIssue = operation.boundIssue?.target.item === item ? operation.boundIssue : undefined;
-    const target = boundIssue?.target ?? (operation.boundCard?.item === item ? operation.boundCard : undefined);
+    const target = boundIssue?.target ?? (operation.boundCard?.item === item ? operation.boundCard : undefined)
+        ?? (operation.captureStatusReceipt ? { project: field.projectId, item, field: field.fieldId, option: option.id } : undefined);
     if (target && (target.project !== field.projectId || target.field !== field.fieldId || target.option !== option.id))
         throw new Error('The bound board card, Status field or target option changed');
     const key = laneEffectKey(operation, item);
@@ -86,6 +92,18 @@ export async function moveCardOnce(store: Store, execute: Execute, job: TicketJo
             update.detail = String(error);
             if ((target || operation.retainIntent) && error instanceof EffectUncertainError) update.uncertainEffect = error.intentId;
             store.save();
+            if (operation.captureStatusReceipt && error instanceof EffectUncertainError) {
+                try {
+                    const readBackGuard = operation.readBackGuard ?? guard;
+                    if (await reconcileOrdinaryLaneWrite(store, execute, job, update, readBackGuard)) {
+                        readBackGuard();
+                        update.status = 'verified';
+                        update.detail = `Original board transition verified by read-back; prior failure: ${String(error)}`;
+                        store.save();
+                    }
+                }
+                catch { /* Keep the original failure and leave any unconfirmed write open. */ }
+            }
         }
         // Nothing was sent now or before: a guard or preflight refused (a hold, a pause, a changed job). Say so as it is.
         if (!sent && earlier !== 'unread' || (target || operation.retainIntent) && error instanceof EffectUncertainError) throw error;

@@ -54,7 +54,8 @@ export async function moveLane(store: Store, execute: Execute, job: TicketJob, l
         cards.some(card => !operation.settledCards!.includes(card.id)))) throw new Error('The original settled board membership changed');
     let readBoundIssue: BoardUpdate | undefined;
     for (const card of cards) {
-        const current = await cardStatus(store, execute, card.id, field.fieldId);
+        const read = () => cardStatus(store, execute, card.id, field.fieldId);
+        const current = await (operation?.readCardStatus ? operation.readCardStatus(card, cards, field, read) : read());
         if (card.id === operation?.settledCard || operation?.settledCards?.includes(card.id)) {
             if (current !== option.id) throw new Error('The recovered board card left its verified lane');
             continue;
