@@ -1,22 +1,38 @@
-import { afterEach, expect, test } from 'vitest';
-import { cleanupFakes, fakeGitHub, BASE, HEAD, REPOSITORY } from '../delivery/support/fake-github';
+import { afterEach, expect, test, vi } from 'vitest';
+import { cleanupFakes, fakeGitHub, preparePromotion, BASE, HEAD, REPOSITORY } from '../delivery/support/fake-github';
 import { Coordinator } from '../../../server/scheduling/coordination';
 import { noticeState } from '../../../server/conversations/notifications';
 import { currentGitHubSource } from '../../../server/github/call-scope';
 import { trackingMarker } from '../../../server/delivery/intake/dependabot/tracking-issue';
-import { promotionBase, promotionIntent } from '../../../server/delivery/intake/backlog-promotion-ledger';
+import { promotionBase, promotionIntent, promotionWait } from '../../../server/delivery/intake/backlog-promotion-ledger';
 import { FEATURE_PLANNING } from '../../../server/office/config';
-import { latestAssessment } from '../../../server/features/handoff/disposition-store';
+import { assessmentEpisodes, closeAssessment, latestAssessment, openAssessment } from '../../../server/features/handoff/disposition-store';
 import { scheduledCaptures } from '../../../server/features/handoff/scheduled-captures';
 import { storeEvidence } from '../../../server/features/handoff/evidence-artifacts';
 import { blankEvidence } from '../../../server/features/handoff/evidence-contract';
+import type { ProjectPolicyInput } from '../../../server/office/project-policy-config';
+import { PROJECT_POLICY_INPUTS } from '../../../server/office/projects';
+import { assertFieldSettled } from '../../../server/delivery/stopped-card/board-write';
+import { implementationLane } from '../../../server/delivery/intake/automatic-lane';
+import { promoteBacklog } from '../../../server/delivery/intake/backlog-promotion';
+import { GitHubDelivery } from '../../../server/delivery/pipeline/github-delivery';
+import { captureRequest, saveCaptureRequest } from '../../../server/features/handoff/capture-store';
+import { maintainAssessmentWork } from '../../../server/features/handoff/maintenance';
+
+const projectPolicies = PROJECT_POLICY_INPUTS as Map<string, ProjectPolicyInput>;
+
 afterEach(cleanupFakes);
+const brainPolicy = FEATURE_PLANNING.brain;
+afterEach(() => {
+    if (brainPolicy) FEATURE_PLANNING.brain = brainPolicy;
+    else delete FEATURE_PLANNING.brain;
+});
 
 const LIST = `repos/${REPOSITORY}/pulls?state=open&per_page=100`, ASSIGNED = `repos/${REPOSITORY}/issues?state=open&assignee=JFusco&per_page=100`;
 const ALL_OPEN = `repos/${REPOSITORY}/issues?state=open&per_page=100`;
 const ready = { key: 'GH-5', summary: 'Restore', url: `https://github.com/${REPOSITORY}/issues/5`, assignee: 'JFusco', status: 'open', statusId: '', updated: '', type: 'GitHub issue', subtask: false, pickupStatus: 'Ready' };
-const pull = (number: number, extra: Record<string, any>) => ({ number, html_url: `https://github.com/${REPOSITORY}/pull/${number}`, state: 'open', draft: false, merged_at: null,
-    user: { login: 'someone' }, title: `PR ${number}`, body: '', head: { sha: HEAD, ref: `branch-${number}`, repo: { full_name: REPOSITORY } }, base: { ref: 'main', sha: BASE, repo: { full_name: REPOSITORY } }, ...extra });
+const pull = (number: number, extra: Record<string, any>, repository = REPOSITORY) => ({ number, html_url: `https://github.com/${repository}/pull/${number}`, state: 'open', draft: false, merged_at: null,
+    user: { login: 'someone' }, title: `PR ${number}`, body: '', head: { sha: HEAD, ref: `branch-${number}`, repo: { full_name: repository } }, base: { ref: 'main', sha: BASE, repo: { full_name: repository } }, ...extra });
 
 /**
  * A hands-off poll over the shared GitHub double, with the open-PR list split across two pages and every call
@@ -24,16 +40,18 @@ const pull = (number: number, extra: Record<string, any>) => ({ number, html_url
  * `options.realAssignments` keeps the Coordinator's own assignment and board read, answering the assigned-issue list
  * in two pages from the double's issue; `options.failOnce` makes the first `gh api` read of a matching path fail.
  */
-function poll(options: { pages?: (open: any[]) => unknown; alerts?: any[]; noNativeLinks?: boolean; realAssignments?: boolean; failOnce?: RegExp; repository?: string } = {}) {
+function poll(options: { pages?: (open: any[]) => unknown; alerts?: any[]; noNativeLinks?: boolean; realAssignments?: boolean; failOnce?: RegExp; repository?: string; onDisk?: boolean } = {}) {
     const repository = options.repository ?? REPOSITORY;
-    const f = fakeGitHub(5, { repository }), calls: { source: string; line: string }[] = [];
+    const f = fakeGitHub(5, { repository, onDisk: options.onDisk }), calls: { source: string; line: string }[] = [];
     let failed = false;
+    const issues = () => [f.state.issue, ...Object.values(f.state.issues)].filter(issue => issue.state === 'open');
+    const backlogReads: { prepared: boolean; issue: any }[] = [];
     const execute = async (program: string, args: string[], rest: any) => {
         calls.push({ source: currentGitHubSource(), line: `${program} ${args.join(' ')}${String(rest?.input || '').includes('mutation') ? ' mutation' : ''}` });
         if (program === 'gh' && options.failOnce?.test(args[1] || '') && !failed) { failed = true; throw new Error('gh exited 1: HTTP 502'); }
-        if (program === 'gh' && args[1] === `repos/${repository}/issues?state=open&per_page=100`) return JSON.stringify([[f.state.issue].filter(issue => issue.state === 'open'), []]);
+        if (program === 'gh' && args[1] === `repos/${repository}/issues?state=open&per_page=100`) return JSON.stringify([issues(), []]);
         if (program === 'gh' && args[1] === `repos/${repository}/issues?state=open&assignee=JFusco&per_page=100`)
-            return JSON.stringify([[f.state.issue].filter(issue => issue.state === 'open' && issue.assignees?.some((a: any) => a.login === 'JFusco')), []]);
+            return JSON.stringify([issues().filter(issue => issue.assignees?.some((a: any) => a.login === 'JFusco')), []]);
         if (program === 'gh' && args[1] === `repos/${repository}/pulls?state=open&per_page=100`) {
             const open = f.state.prs.filter(p => p.state === 'open');
             return JSON.stringify(options.pages ? options.pages(open) : [open.slice(0, 1), open.slice(1)]);
@@ -45,7 +63,14 @@ function poll(options: { pages?: (open: any[]) => unknown; alerts?: any[]; noNat
                 closingIssuesReferences: { nodes: [], pageInfo: { hasNextPage: false } } } } } });
         }
         if (program === 'gh' && args[0] === 'pr' && args[1] === 'view' && options.noNativeLinks) return JSON.stringify({ closingIssuesReferences: [] });
-        return (f.execute as any)(program, args, rest);
+        if (String(rest?.input || '').includes('OfficeInitialBacklog')) {
+            const { issue } = JSON.parse(rest.input).variables;
+            const prepared = promotionIntent(f.store, 'GH-' + issue).saved?.status === 'prepared';
+            const response = await f.execute(program, args, rest);
+            backlogReads.push({ prepared, issue: JSON.parse(response).data.repository.issue });
+            return response;
+        }
+        return f.execute(program, args, rest);
     };
     const c = new Coordinator(f.store, f.engine, execute as any);
     c.activate(new Date('2026-10-31T12:00:00Z'));
@@ -53,7 +78,7 @@ function poll(options: { pages?: (open: any[]) => unknown; alerts?: any[]; noNat
     f.engine.agents.run = async () => { throw new Error('No model run expected'); };
     const traversals = () => calls.filter(call => call.line === `gh api ${LIST} --paginate --slurp`).length;
     const writes = () => calls.filter(call => /POST|PATCH|DELETE|mutation/.test(call.line));
-    return { f, c, calls, traversals, writes };
+    return { f, c, execute, backlogReads, calls, traversals, writes };
 }
 
 test('manual GitHub assignment reads retain the historical human default', async () => {
@@ -126,11 +151,161 @@ test('a return to Backlog after qualification is refused by final provider prefl
         return x.f.state.backlogHistory();
     };
     await x.c.poll();
+    expect(x.backlogReads.filter(read => read.prepared).map(read => read.issue)).toMatchObject([{
+        projectItems: { nodes: [{ fieldValueByName: { optionId: 'backlog', updatedAt: '2026-10-31T12:00:02.000Z' } }] },
+        timelineItems: { nodes: [...initial.nodes,
+            { id: 'ready', previousStatus: 'Backlog', status: 'Ready' },
+            { id: 'returned', previousStatus: 'Ready', status: 'Backlog' }] },
+    }]);
     expect(x.f.store.getEffect(promotionBase(x.f.store, 'GH-5'))).toMatchObject({ status: 'rejected', dispatchedAt: '' });
+    expect(x.c.state.jobs).toEqual([]);
+    expect(x.writes()).toEqual([]);
     await x.c.poll();
     expect(x.f.state.cards[0].status).toBe('backlog');
     expect(x.c.state.jobs).toEqual([]);
     expect(x.writes()).toEqual([]);
+});
+
+test('history proving a Backlog return is read only once per card revision', async () => {
+    const x = poll({ realAssignments: true });
+    const card = x.f.state.cards[0];
+    card.status = 'backlog';
+    const initial = x.f.state.backlogHistory();
+    const readyMove = { ...initial.nodes[1], id: 'ready', previousStatus: 'Backlog', status: 'Ready' };
+    const returned = { ...readyMove, id: 'returned', previousStatus: 'Ready', status: 'Backlog' };
+    x.f.state.backlogHistory = vi.fn(() => ({ ...initial, nodes: [...initial.nodes, readyMove, returned] }));
+    for (let index = 0; index < 3; index++) await x.c.poll();
+    expect(x.f.state.backlogHistory).toHaveBeenCalledTimes(1);
+    card.editedAt = '2026-10-31T12:01:00.000Z';
+    await x.c.poll();
+    expect(x.f.state.backlogHistory).toHaveBeenCalledTimes(2);
+    expect(x.c.state.jobs).toEqual([]);
+    expect(x.writes()).toEqual([]);
+});
+
+test('an add-only history can qualify later at the same card revision', async () => {
+    const x = poll({ realAssignments: true });
+    x.f.state.cards[0].status = 'backlog';
+    const initial = x.f.state.backlogHistory();
+    x.f.state.backlogHistory = () => ({ ...initial, nodes: initial.nodes.slice(0, 1) });
+    await x.c.poll();
+    expect(x.backlogReads).toHaveLength(1);
+    expect(x.writes()).toEqual([]);
+    x.f.state.backlogHistory = () => initial;
+    await x.c.poll();
+    expect(x.f.store.getEffect(promotionBase(x.f.store, 'GH-5'))?.status).toBe('verified');
+    expect(x.writes()).toHaveLength(1);
+    expect(x.c.state.jobs).toEqual([]);
+});
+
+test('an unsent preparation releases its field fence after restart and a human move', async () => {
+    const x = poll({ realAssignments: true, onDisk: true });
+    x.f.state.cards[0].status = 'backlog';
+    const [issue] = await x.c.readAssignments();
+    const intent = preparePromotion(x.f.store, issue);
+    expect(() => assertFieldSettled(x.f.store, intent.payload, 'other')).toThrow('earlier write');
+    const { store, engine } = x.f.reopen();
+    const c = new Coordinator(store, engine, x.execute);
+    x.f.state.cards[0].status = 'progress';
+    x.f.state.cards[0].editedAt = '2026-10-31T12:01:00.000Z';
+    await c.poll();
+    expect(c.state.listener.error).toBe('');
+    expect(store.getEffect(intent.id)).toMatchObject({ status: 'rejected', dispatchedAt: '' });
+    expect(() => assertFieldSettled(store, intent.payload, 'other')).not.toThrow();
+    expect(c.state.jobs).toEqual([]);
+    expect(x.f.state.mutations).toEqual([]);
+});
+
+test('a board without a Ready option leaves a first Backlog issue untouched', async () => {
+    const x = poll({ realAssignments: true });
+    x.f.state.issue.assignees = [];
+    x.f.state.cards[0].status = 'backlog';
+    x.f.state.lanes = x.f.state.lanes.filter(option => option.name !== 'Ready');
+    await x.c.poll();
+    expect(x.c.state.listener.error).toBe('');
+    expect(x.c.state.listener.assigned).toMatchObject([{ key: 'GH-5', pickupStatus: 'Backlog' }]);
+    expect(x.c.state.jobs).toEqual([]);
+    expect(x.writes()).toEqual([]);
+});
+
+test('historical Backlog admission keeps implementation authority and excludes fresh pickup', async () => {
+    const x = poll({ realAssignments: true });
+    x.c.pickup.status = 'Triage';
+    x.f.state.cards[0].status = 'backlog';
+    const prior = x.f.candidate({ status: 'cancelled', automaticStatus: 'Backlog', admittedAssignees: ['JFusco'] });
+    expect(implementationLane(x.f.store, prior, 'Backlog')).toBe(true);
+    await x.c.poll();
+    expect(x.c.state.jobs).toMatchObject([{ id: prior.id, status: 'cancelled' }]);
+    expect(x.backlogReads).toEqual([]);
+    expect(x.writes()).toEqual([]);
+});
+
+test('the Accessibility scanner owns its marked card while an unowned sibling advances', async () => {
+    const projectId = 'accessibility-standards';
+    const previous = projectPolicies.get(projectId);
+    projectPolicies.set(projectId, { handsOff: true });
+    try {
+        const x = poll({ realAssignments: true, repository: 'JFusco/accessibility-standards' });
+        x.f.store.project.id = projectId;
+        x.c.pickup.status = 'Triage';
+        x.f.state.cards[0].status = 'backlog';
+        Object.assign(x.f.state.issue, {
+            body: `<!-- official-source:${'a'.repeat(64)} -->`,
+            user: { login: 'github-actions[bot]', id: 41898282 }, assignees: [],
+        });
+        x.f.state.issues[6] = { ...x.f.state.issue, number: 6, html_url: x.f.issueUrl.replace(/5$/, '6'),
+            node_id: 'sibling-issue', body: '', user: { login: 'person' }, assignees: [] };
+        x.f.state.cards.push({ id: 'sibling-card', kind: 'Issue', number: 6, status: 'backlog' });
+        await x.c.poll();
+        expect(x.backlogReads[0].issue.author).toMatchObject({ __typename: 'Bot', login: 'github-actions', databaseId: 41898282 });
+        expect(x.f.state.issue.assignees).toEqual([]);
+        expect(x.f.state.issues[6].assignees).toEqual([{ login: 'JFusco' }]);
+        expect(x.f.state.cards.map(card => card.status)).toEqual(['backlog', 'ready']);
+        expect(x.c.state.jobs).toEqual([]);
+        expect(x.f.state.mutations).toMatchObject([{ method: 'POST', target: expect.stringMatching(/\/issues\/6\/assignees$/) },
+            { method: 'GRAPHQL', args: [expect.stringContaining('"item":"sibling-card"')] }]);
+        await x.c.poll();
+        expect(x.c.state.listener.error).toBe('');
+        expect(x.c.state.jobs).toMatchObject([{ key: 'GH-6', automaticStatus: 'Ready', admittedAssignees: ['JFusco'] }]);
+        expect(x.writes()).toHaveLength(2);
+    } finally {
+        if (previous) projectPolicies.set(projectId, previous);
+        else projectPolicies.delete(projectId);
+    }
+});
+
+test.each([false, true])('a verified Effect uses exact observation after a policy change, changed revision %s', async changed => {
+    const x = poll({ realAssignments: true });
+    const { store } = x.f;
+    const previous = projectPolicies.get(store.project.id);
+    x.f.state.cards[0].status = 'backlog';
+    await x.c.poll();
+    const id = promotionBase(store, 'GH-5');
+    expect(store.getEffect(id)?.status).toBe('verified');
+    if (changed) x.f.state.cards[0].editedAt = '2026-10-31T12:01:00.000Z';
+    const revision = JSON.stringify(['value-issue-card', x.f.state.cards[0].editedAt]);
+    projectPolicies.set(store.project.id, { handsOff: false });
+    try {
+        await x.c.poll();
+        await x.c.poll();
+        const [issue] = x.c.state.listener.assigned;
+        const events = store.replay(0).filter(event => event.kind === 'pickup-promotion-unobserved');
+        if (changed) {
+            expect(issue.observedBacklogPromotion).toBeUndefined();
+            expect(promotionWait(store, 'GH-5', issue)).toContain('Waiting to observe');
+            expect(events).toMatchObject([{ role: 'pm', ticket: 'GH-5', message: expect.stringContaining(id) }]);
+            expect(events[0].message).toContain('lane Ready, revision ' + revision);
+        } else {
+            expect(issue.observedBacklogPromotion).toBe(id);
+            expect(promotionWait(store, 'GH-5', issue)).toBeUndefined();
+            expect(events).toEqual([]);
+        }
+        expect(x.c.state.jobs).toEqual([]);
+        expect(x.writes()).toHaveLength(1);
+    } finally {
+        if (previous) projectPolicies.set(store.project.id, previous);
+        else projectPolicies.delete(store.project.id);
+    }
 });
 
 test('Brain uses the same Ready transition and normal assessment even with saved Triage', async () => {
@@ -171,6 +346,152 @@ test('Brain uses the same Ready transition and normal assessment even with saved
         if (previous) FEATURE_PLANNING.brain = previous;
         else delete FEATURE_PLANNING.brain;
     }
+});
+
+function assessmentPoll() {
+    const x = poll({ realAssignments: true, repository: 'JFusco/brain' }), { store, engine } = x.f;
+    store.project.id = 'brain';
+    FEATURE_PLANNING.brain = { assessment: { enabled: true, ordinaryLabels: ['task'] } };
+    const entry = { store, engine, coordinator: x.c } as Parameters<typeof scheduledCaptures>[0];
+    const capture = async () => {
+        const evidence = blankEvidence('brain', 'GH-5', 'github', x.f.issueUrl);
+        evidence.labels = ['task'];
+        evidence.coverage = { issue: { state: 'complete' }, comments: { state: 'complete' }, children: { state: 'complete' } };
+        return { evidence, reference: storeEvidence(store, evidence) };
+    };
+    return { ...x, store, entry, capture };
+}
+
+test('an unpromoted Backlog episode waits through Block, including interrupted capture recovery', async () => {
+    const x = assessmentPoll(), { store } = x;
+    const card = x.f.state.cards[0];
+    card.status = 'backlog';
+    const history = x.f.state.backlogHistory();
+    x.f.state.backlogHistory = () => ({ ...history, nodes: history.nodes.slice(0, 1) });
+    await x.c.poll();
+    const episode = latestAssessment(store, 'GH-5')!;
+    const target = 'assessment:' + episode.id;
+    const request = captureRequest(store, target)!;
+    expect(scheduledCaptures(x.entry, x.capture)[0].claimEligible?.()).toBe(false);
+    saveCaptureRequest(store, { ...request, status: 'working', attempts: 3 });
+    card.status = 'block';
+    await x.c.poll();
+    expect(scheduledCaptures(x.entry, x.capture)[0].claimEligible?.()).toBe(false);
+    maintainAssessmentWork(x.entry);
+    expect(captureRequest(store, target)).toMatchObject({ status: 'queued', attempts: 2 });
+    expect(latestAssessment(store, 'GH-5')).toMatchObject({ id: episode.id, disposition: 'pending' });
+    expect(latestAssessment(store, 'GH-5')?.closedAt).toBeUndefined();
+    expect(x.c.state.jobs).toEqual([]);
+    card.status = 'ready';
+    await x.c.poll();
+    expect(scheduledCaptures(x.entry, x.capture)[0].claimEligible?.()).toBe(true);
+    expect(x.writes()).toEqual([]);
+});
+
+test.each(['success', 'failure'] as const)('late capture %s cannot decide the promotion-bound generation', async result => {
+    const x = assessmentPoll(), { store } = x;
+    const [card] = x.f.state.cards.splice(0);
+    await x.c.poll();
+    const episode = latestAssessment(store, 'GH-5')!, target = 'assessment:' + episode.id;
+    const old = captureRequest(store, target)!;
+    const evidence = await x.capture();
+    let complete!: () => void;
+    const deferred = new Promise<typeof evidence>((resolve, reject) => {
+        complete = () => result === 'success' ? resolve(evidence) : reject(new Error('old capture failed'));
+    });
+    const [work] = scheduledCaptures(x.entry, () => deferred);
+    expect(work.claimEligible?.()).toBe(true);
+    const working = work.execute();
+    expect(captureRequest(store, target)).toMatchObject({ status: 'working', generation: old.generation, attempts: 1 });
+    card.status = 'backlog';
+    x.f.state.cards.push(card);
+    await x.c.poll();
+    const id = promotionBase(store, 'GH-5');
+    expect(store.getEffect(id)?.status).toBe('verified');
+    expect(captureRequest(store, target)?.status).toBe('working');
+    await x.c.poll();
+    const next = captureRequest(store, target)!;
+    expect(next).toMatchObject({ status: 'queued', generation: old.generation + 1, providerVersion: old.providerVersion });
+    expect(next.attempts ?? 0).toBe(0);
+    expect(latestAssessment(store, 'GH-5')).toMatchObject({ id: episode.id, backlogPromotionId: id, disposition: 'pending' });
+    complete();
+    await working;
+    expect(captureRequest(store, target)).toEqual(next);
+    expect(latestAssessment(store, 'GH-5')?.closedAt).toBeUndefined();
+    expect(x.c.state.jobs).toEqual([]);
+    const [current] = scheduledCaptures(x.entry, x.capture);
+    expect(current.claimEligible?.()).toBe(true);
+    await current.execute();
+    expect(latestAssessment(store, 'GH-5')).toMatchObject({ id: episode.id, outcome: 'ordinary-by-rule' });
+});
+
+test('a new native closing PR waits for one successor to the older automatic decision', async () => {
+    const x = assessmentPoll(), { store } = x;
+    const old = openAssessment(store, 'GH-5', x.f.state.issue.updated_at, false);
+    closeAssessment(store, old, 'ordinary-by-rule');
+    x.f.state.cards[0].status = 'backlog';
+    await x.c.poll();
+    const id = promotionBase(store, 'GH-5');
+    expect(store.getEffect(id)?.status).toBe('verified');
+    x.f.state.prs.push(pull(119, { body: 'Closes #5' }, store.project.repository));
+    await x.c.poll();
+    expect(x.c.state.listener.error).toBe('');
+    const successor = latestAssessment(store, 'GH-5')!;
+    expect(successor).toMatchObject({ backlogPromotionId: id, disposition: 'pending' });
+    expect(successor.id).not.toBe(old.id);
+    expect(x.c.state.listener.assigned[0]).toMatchObject({ linkedPickup: true });
+    expect(x.c.state.jobs).toEqual([]);
+    await x.c.poll();
+    expect(assessmentEpisodes(store).map(episode => episode.id)).toEqual([old.id, successor.id]);
+    expect(x.c.state.jobs).toEqual([]);
+    const work = scheduledCaptures(x.entry, x.capture).find(work => work.work.id.endsWith(successor.id))!;
+    expect(work.claimEligible?.()).toBe(true);
+    await work.execute();
+    expect(latestAssessment(store, 'GH-5')?.outcome).toBe('ordinary-by-rule');
+    await x.c.poll();
+    expect(x.c.state.jobs).toMatchObject([{ key: 'GH-5', pr: 119, existingPR: true, admittedAssignees: ['JFusco'] }]);
+    expect(x.writes()).toHaveLength(1);
+});
+
+test('a queued promoted Ready review keeps automatic intent under a saved Triage lane', async () => {
+    const x = poll({ realAssignments: true });
+    x.c.pickup.status = 'Triage';
+    x.f.state.cards[0].status = 'backlog';
+    await x.c.poll();
+    const review = { id: 'queued-ready', key: 'GH-5', summary: 'Restore', url: x.f.issueUrl, detail: '', owner: '',
+        status: 'queued' as const, workRequested: 'automatic' as const, queuedAt: '', startedAt: '', endedAt: '' };
+    x.c.state.listener.reviews.push(review);
+    await x.c.pump({ kind: 'intake', id: review.id });
+    expect(review.workRequested).toBe('automatic');
+    expect(x.c.state.jobs).toMatchObject([{ key: 'GH-5', automaticStatus: 'Ready', admittedAssignees: ['JFusco'] }]);
+});
+
+test.each(['new link', 'disabled pickup'] as const)('Ready-visible uncertainty holds assessment and later reconciles with %s', async change => {
+    const x = assessmentPoll(), { store } = x;
+    const id = promotionBase(store, 'GH-5');
+    x.f.state.cards[0].status = 'backlog';
+    const [issue] = await x.c.readAssignments();
+    const execute: typeof x.execute = (program, args, options) => {
+        if (options?.input?.includes('query($item:ID!)')) throw new Error('Independent read unavailable');
+        return x.execute(program, args, options);
+    };
+    await expect(promoteBacklog(x.c, new GitHubDelivery(store, x.f.engine, execute), issue)).rejects.toThrow('Independent read unavailable');
+    const blocked = new Coordinator(store, x.f.engine, execute);
+    await blocked.poll();
+    expect(store.getEffect(id)).toMatchObject({ status: 'uncertain', receipt: { mutation: id } });
+    expect(blocked.state.listener.assigned[0]).toMatchObject({ pickupStatus: 'Ready' });
+    expect(blocked.state.listener.assigned[0].observedBacklogPromotion).toBeUndefined();
+    expect(scheduledCaptures(x.entry, x.capture)[0].claimEligible?.()).toBe(false);
+    expect(latestAssessment(store, 'GH-5')).toMatchObject({ disposition: 'pending' });
+    expect(blocked.state.jobs).toEqual([]);
+    if (change === 'new link') x.f.state.prs.push(pull(119, { body: 'Closes #5' }, store.project.repository));
+    else x.c.pickup.enabled = false;
+    await x.c.poll();
+    expect(x.c.state.listener.error).toBe('');
+    expect(store.getEffect(id)?.status).toBe('verified');
+    expect(x.c.state.listener.assigned[0].observedBacklogPromotion).toBe(id);
+    expect(x.c.state.jobs).toEqual([]);
+    expect(x.writes()).toHaveLength(1);
 });
 
 test('an ordinary project still leaves Backlog alone and queues a human-assigned card in its selected lane', async () => {

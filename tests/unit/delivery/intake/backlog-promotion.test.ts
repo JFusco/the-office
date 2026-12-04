@@ -1,14 +1,16 @@
 import { afterEach, expect, test } from 'vitest';
 import { promoteBacklog, reconcileBacklogPromotions } from '../../../../server/delivery/intake/backlog-promotion';
-import { promotionBase } from '../../../../server/delivery/intake/backlog-promotion-ledger';
+import { promotionBase, type PromotionTarget } from '../../../../server/delivery/intake/backlog-promotion-ledger';
 import { assertFieldSettled } from '../../../../server/delivery/stopped-card/board-write';
 import { currentOutbox } from '../../../../server/conversations/current-outbox';
 import { Coordinator } from '../../../../server/scheduling/coordination';
 import { githubIssueInventory } from '../../../../server/scheduling/github-issue-inventory';
-import { cleanupFakes, fakeGitHub } from '../support/fake-github';
+import { cleanupFakes, fakeGitHub, preparePromotion } from '../support/fake-github';
 import type { Execute } from '../../../../server/delivery/board/project-graphql';
 import { Engine } from '../../../../server/scheduling/engine';
 import { GitHubDelivery } from '../../../../server/delivery/pipeline/github-delivery';
+
+import { learningLesson } from '../../knowledge/knowledge-fixture';
 
 afterEach(cleanupFakes);
 
@@ -20,7 +22,15 @@ test('lost mutation response leaves one durable follow-up and excludes a competi
     c.activate(new Date('2026-10-31T12:00:00Z'));
     const [issue] = githubIssueInventory([[f.state.issue]], (await f.engine.github.board())!, f.store.project.repository);
     await expect(promoteBacklog(c, f.delivery, issue)).rejects.toThrow('lost response');
-    const id = promotionBase(f.store, issue.key), { store, engine, delivery } = f.reopen();
+    const id = promotionBase(f.store, issue.key);
+    expect(f.store.state.events.filter(event => event.kind === 'pickup-promotion-unverified')).toMatchObject([
+        { role: 'pm', ticket: issue.key, message: expect.stringMatching(new RegExp(`GH-5.*${id}.*lost response`)) },
+    ]);
+    f.store.transaction(() => {
+        for (let index = 0; index < 101; index++) f.store.emit('unrelated', 'Fixture history');
+    });
+    expect(f.store.state.events.some(event => event.kind === 'pickup-promotion-unverified')).toBe(false);
+    const { store, engine, delivery } = f.reopen();
     const restored = new Coordinator(store, engine, f.execute);
     const effect = store.getEffect(id)!;
     expect(effect).toMatchObject({ status: 'uncertain', receipt: null });
@@ -30,7 +40,7 @@ test('lost mutation response leaves one durable follow-up and excludes a competi
     expect(f.state.cards[0].status).toBe('ready');
     expect(f.state.mutations.filter(action => action.method === 'GRAPHQL')).toHaveLength(1);
     expect(currentOutbox(store).filter(action => action.id === id && action.status === 'open')).toHaveLength(1);
-    expect(store.state.events.filter(event => event.kind === 'pickup-promotion-unverified')).toHaveLength(1);
+    expect(store.replay(0).filter(event => event.kind === 'pickup-promotion-unverified')).toHaveLength(1);
     expect(() => assertFieldSettled(store, issue.pickupBoard!, 'competing-effect')).toThrow('earlier write');
 });
 
@@ -55,6 +65,81 @@ test.each([false, true])('a saved correlated response reads back without resendi
     await expect(held.poll()).resolves.toMatchObject({ until });
     expect(f.store.getEffect(id)?.status).toBe(conflict ? 'uncertain' : 'verified');
     expect(f.state.mutations.filter(action => action.method === 'GRAPHQL')).toHaveLength(1);
+});
+
+test.each(['lesson', 'status intent'] as const)('a competing %s holds the field before either pickup write', async conflict => {
+    const f = fakeGitHub();
+    f.state.cards[0].status = 'backlog';
+    f.state.issue.assignees = [];
+    const c = new Coordinator(f.store, f.engine, f.execute);
+    c.activate(new Date('2026-10-31T12:00:00Z'));
+    const [issue] = githubIssueInventory([[f.state.issue]], (await f.engine.github.board())!, f.store.project.repository);
+    if (conflict === 'lesson') {
+        f.store.state.knowledge!.lessons.push(learningLesson('pending-move', {
+            repositoryInstruction: { status: 'filed', issueUrl: issue.url, lanePending: true },
+        }));
+    } else {
+        const { project, item, field } = issue.pickupBoard!;
+        f.store.putEffect({
+            id: 'older-status-write', work: { projectId: f.store.project.id, kind: 'issue', id: '5' },
+            attemptId: 'older-status-write', operation: 'github-project-status', authorization: 'office-harness',
+            target: project + ':' + item, payload: { project, item, field, option: 'block' }, expectedState: {},
+            status: 'uncertain', createdAt: '2026-10-31', dispatchedAt: '2026-10-31', verifiedAt: '', elapsedMs: null, error: '', receipt: null,
+        });
+    }
+    await expect(promoteBacklog(c, f.delivery, issue)).rejects.toThrow(conflict === 'lesson' ? 'lesson handoff' : 'earlier write');
+    expect(f.state.mutations).toEqual([]);
+    expect(c.state.jobs).toEqual([]);
+});
+
+test.each([false, true])('a withdrawn owner cannot be added back, saved preparation %s', async prepared => {
+    const f = fakeGitHub();
+    f.state.cards[0].status = 'backlog';
+    f.state.issue.assignees = [{ login: 'alice' }];
+    const c = new Coordinator(f.store, f.engine, f.execute);
+    c.activate(new Date('2026-10-31T12:00:00Z'));
+    c.state.humanDefaultAssignee = 'alice';
+    const [issue] = githubIssueInventory([[f.state.issue]], (await f.engine.github.board())!, f.store.project.repository);
+    const intent = prepared ? preparePromotion(f.store, issue) : undefined;
+    f.state.issue.assignees = [];
+    // In the saved-preparation case even the inventory already reflects the withdrawal.
+    const observed = prepared ? { ...issue, assignees: [], assignee: '' } : issue;
+    await expect(promoteBacklog(c, f.delivery, observed)).rejects.toThrow(prepared ? 'prepared Backlog promotion' : 'withdrawn');
+    if (intent) expect(f.store.getEffect(intent.id)).toMatchObject({ status: 'rejected', dispatchedAt: '' });
+    expect(f.state.issue.assignees).toEqual([]);
+    expect(f.state.mutations).toEqual([]);
+    expect(c.state.jobs).toEqual([]);
+});
+
+test.each(['owner', 'closing PR'] as const)('a changed %s at final preflight refuses unsent and allows a qualified retry', async change => {
+    const f = fakeGitHub();
+    f.state.cards[0].status = 'backlog';
+    const id = promotionBase(f.store, 'GH-5');
+    const initialOwners = [...f.state.issue.assignees];
+    let changed = false;
+    const execute: Execute = async (program, args, options) => {
+        if (!changed && options?.input?.includes('OfficeInitialBacklog') && f.store.getEffect(id)?.status === 'prepared') {
+            changed = true;
+            if (change === 'owner') f.state.issue.assignees = [{ login: 'new-owner' }];
+            else f.state.prs.push({ number: 119, state: 'open', body: 'Closes #5' });
+        }
+        return f.execute(program, args, options);
+    };
+    const c = new Coordinator(f.store, f.engine, execute);
+    c.activate(new Date('2026-10-31T12:00:00Z'));
+    const [issue] = githubIssueInventory([[f.state.issue]], (await f.engine.github.board())!, f.store.project.repository);
+    const delivery = new GitHubDelivery(f.store, f.engine, execute);
+    await expect(promoteBacklog(c, delivery, issue)).rejects.toThrow(change === 'owner' ? 'owners changed' : 'closing pull request');
+    expect(f.store.getEffect(id)).toMatchObject({ status: 'rejected', dispatchedAt: '' });
+    expect(f.state.mutations).toEqual([]);
+    f.state.issue.assignees = initialOwners;
+    f.state.prs = [];
+    await promoteBacklog(c, delivery, issue);
+    expect(f.store.getEffect<PromotionTarget>(id + ':retry-1')).toMatchObject({
+        status: 'verified', receipt: { mutation: id + ':retry-1', option: 'ready' },
+    });
+    expect(f.state.mutations.map(action => action.method)).toEqual(['GRAPHQL']);
+    expect(c.state.jobs).toEqual([]);
 });
 
 test('overlapping attempts share a single Status dispatch', async () => {

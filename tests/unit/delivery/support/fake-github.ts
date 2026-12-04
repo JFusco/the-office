@@ -5,8 +5,9 @@ import { Store } from '../../../../server/store/store';
 import { Engine } from '../../../../server/scheduling/engine';
 import { GitHubDelivery } from '../../../../server/delivery/pipeline/github-delivery';
 import { projectById } from '../../../../server/office/projects';
+import { promotionBase, type PromotionBefore, type PromotionTarget } from '../../../../server/delivery/intake/backlog-promotion-ledger';
 import { coordination } from '../../../../server/scheduling/coordination';
-import type { TicketJob } from '../../../../src/shared';
+import type { AssignedIssue, EffectIntent, TicketJob } from '../../../../src/shared';
 
 export const REPOSITORY = 'JFusco/cms-field-vocabulary';
 export const BASE = 'b'.repeat(40);
@@ -32,6 +33,20 @@ export function editDescription(pr: any, body: string, at = new Date(Date.UTC(20
     if (!pr.includes_created_edit) { pr.edits.push({ id: `UCE_${pr.number}_original`, createdAt: at, editedAt: pr.created_at || CREATED, deletedAt: null }); pr.includes_created_edit = true; }
     pr.edits.unshift({ id: `UCE_${pr.number}_${editSeconds}_${pr.edits.length}`, createdAt: at, editedAt: at, deletedAt: null });
     pr.last_edited_at = at; pr.body = body;
+}
+
+export function preparePromotion(store: Store, issue: AssignedIssue, owners = issue.assignees ?? []) {
+    const id = promotionBase(store, issue.key);
+    const { project, item, field, option, revision } = issue.pickupBoard!;
+    const intent: EffectIntent<PromotionTarget> = {
+        id, work: { projectId: store.project.id, kind: 'issue', id: issue.key.slice(3) }, attemptId: id,
+        operation: 'github-project-status', target: project + ':' + item, authorization: 'office-harness',
+        payload: { project, item, field, option: 'ready', beforeRevision: revision },
+        expectedState: { url: issue.url, issue: 'issue-node', owners, option, events: ['added', 'backlogged'] } satisfies PromotionBefore,
+        status: 'prepared', createdAt: CREATED, dispatchedAt: '', verifiedAt: '', elapsedMs: null, error: '', receipt: null,
+    };
+    store.putEffect(intent);
+    return intent;
 }
 
 /** Stateful, synthetic GitHub + git + board for hands-off delivery tests. Never touches a real provider. */
@@ -85,7 +100,9 @@ export function fakeGitHub(issueNumber = 5, options: { onDisk?: boolean; reposit
         loseResponse: (_program: string, _args: string[]) => false as boolean,
         onDispatch: (_workflow: string, _inputs: Record<string, string>, _run: any) => {},
     };
-    const linked = (pr: any) => state.nativeLinks[pr.number] ?? new RegExp(`Closes #${issueNumber}\\b`).test(pr.body || '');
+    const issueFor = (number: number) => number === issueNumber ? state.issue : state.issues[number];
+    const linked = (pr: any, number = issueNumber) =>
+        (number === issueNumber ? state.nativeLinks[pr.number] : undefined) ?? new RegExp(`Closes #${number}\\b`).test(pr.body || '');
     const prJson = (pr: any) => ({ number: pr.number, url: pr.html_url, state: pr.merged_at ? 'MERGED' : pr.state === 'open' ? 'OPEN' : 'CLOSED', headRefOid: pr.head.sha, baseRefName: pr.base.ref, isDraft: pr.draft, title: pr.title, body: pr.body, closingIssuesReferences: linked(pr) ? [{ url: issueUrl, number: issueNumber }] : [] });
     const fields = (args: string[]) => Object.fromEntries(args.flatMap((arg, i) => args[i - 1] === '-f' ? [[arg.slice(0, arg.indexOf('=')), arg.slice(arg.indexOf('=') + 1)]] : []));
     const method = (args: string[]) => args[args.indexOf('-X') + 1] && args.includes('-X') ? args[args.indexOf('-X') + 1] : args.includes('--method') ? args[args.indexOf('--method') + 1] : '';
@@ -188,11 +205,13 @@ export function fakeGitHub(issueNumber = 5, options: { onDisk?: boolean; reposit
             if (path.includes('/comments') && args.includes('-f')) { const comment = { id: 900 + state.comments.length, html_url: `${issueUrl}#issuecomment-${900 + state.comments.length}`, user: { login: 'JFusco' }, body: args[args.indexOf('-f') + 1].slice(5) }; state.comments.push(comment); return JSON.stringify(comment); }
             if (path.includes('issues/comments/')) return JSON.stringify(state.comments.find(c => path.endsWith(`/${c.id}`)));
             if (path.includes(`/issues/${issueNumber}/comments`)) return JSON.stringify([state.comments]);
-            if (path.endsWith(`/issues/${issueNumber}/assignees`) && args.includes('POST')) {
+            const assignment = path.match(/\/issues\/(\d+)\/assignees$/);
+            if (assignment && args.includes('POST')) {
+                const issue = issueFor(number(assignment));
                 const { assignees } = JSON.parse(options.input || '{}') as { assignees: string[] };
-                const current = state.issue.assignees as { login: string }[];
+                const current = issue.assignees as { login: string }[];
                 current.push(...assignees.filter(login => !current.some(person => person.login === login)).map(login => ({ login })));
-                return JSON.stringify(state.issue);
+                return JSON.stringify(issue);
             }
             if (path.endsWith(`/issues/${issueNumber}`)) return JSON.stringify(state.issue);
             if (path.includes('/pulls?state=open&base=')) return JSON.stringify([state.prs.filter(pr => pr.state === 'open' && pr.base.ref === decodeURIComponent(path.split('base=')[1].split('&')[0]))]);
@@ -228,19 +247,24 @@ export function fakeGitHub(issueNumber = 5, options: { onDisk?: boolean; reposit
     };
     function graphql({ query, variables }: { query: string; variables: any }) {
         if (query.includes('OfficeInitialBacklog')) {
-            const config = project.githubProject, cardRows = state.cards.filter(card => card.kind === 'Issue' && card.number === issueNumber), author = state.issue.user;
+            const config = project.githubProject, issue = issueFor(variables.issue);
+            const cardRows = state.cards.filter(card => card.kind === 'Issue' && card.number === variables.issue);
+            const author = issue?.user, bot = author?.login?.endsWith('[bot]');
+            const timelineItems = state.backlogHistory();
             return { data: {
                 user: { login: config.owner, projectV2: { id: 'project', number: config.number, url: config.url,
                     fields: { nodes: [{ id: 'status', name: 'Status', options: state.lanes }], pageInfo: { hasNextPage: false } } } },
-                repository: { nameWithOwner: repository, issue: { id: 'issue-node', number: issueNumber, url: issueUrl,
-                    state: state.issue.state.toUpperCase(), body: state.issue.body, author: author && { login: author.login, databaseId: author.id },
-                    assignees: { nodes: state.issue.assignees, pageInfo: { hasNextPage: false } },
-                    closedByPullRequestsReferences: { totalCount: state.prs.filter(pr => pr.state === 'open' && linked(pr)).length },
+                repository: { nameWithOwner: repository, issue: issue && { id: issue.node_id ?? 'issue-node', number: issue.number, url: issue.html_url,
+                    state: issue.state.toUpperCase(), body: issue.body,
+                    author: author && { ...(query.includes('author{__typename') && { __typename: bot ? 'Bot' : 'User' }),
+                        login: bot ? author.login.slice(0, -5) : author.login, databaseId: author.id },
+                    assignees: { nodes: issue.assignees, pageInfo: { hasNextPage: false } },
+                    closedByPullRequestsReferences: { totalCount: state.prs.filter(pr => pr.state === 'open' && linked(pr, issue.number)).length },
                     projectItems: { nodes: cardRows.map(card => ({ id: card.id, createdAt: CREATED, isArchived: false,
                         project: { id: 'project', url: config.url }, fieldValueByName: { id: `value-${card.id}`, updatedAt: card.editedAt || CREATED,
                             optionId: card.status, name: state.lanes.find(option => option.id === card.status)?.name, field: { id: 'status' } } })),
                         pageInfo: { hasNextPage: false } },
-                    timelineItems: state.backlogHistory(),
+                    timelineItems,
                 } },
             } };
         }
@@ -288,7 +312,7 @@ export function fakeGitHub(issueNumber = 5, options: { onDisk?: boolean; reposit
     }
     let engine = new Engine(store);
     const board = async () => ({ title: 'CMS', url: project.githubProject.url, description: '', readme: '', observedAt: '', error: '', lanes: state.lanes.map(l => l.name), items: state.cards.filter(c => c.kind === 'Issue').map(c => ({
-        id: c.id, number: c.number, title: '', url: issueUrl, repository, state: state.issue.state, status: state.lanes.find(l => l.id === c.status)!.name,
+        id: c.id, number: c.number, title: '', url: issueFor(c.number)?.html_url ?? issueUrl, repository, state: issueFor(c.number)?.state ?? state.issue.state, status: state.lanes.find(l => l.id === c.status)!.name,
         pickupBoard: { project: 'project', item: c.id, field: 'status', option: c.status, revision: JSON.stringify([`value-${c.id}`, c.editedAt || CREATED]) },
     })) });
     engine.github.board = board;

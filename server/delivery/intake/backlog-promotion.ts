@@ -10,7 +10,7 @@ import { assertFieldSettled } from '../stopped-card/board-write';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
 import type { IntakeContext } from './admission';
 import { initialBacklogStatus } from './backlog-status';
-import { promotionEffects, promotionIntent, type PromotionBefore } from './backlog-promotion-ledger';
+import { promotionEffects, promotionIntent, reportPromotionWait, type PromotionBefore, type PromotionTarget } from './backlog-promotion-ledger';
 import { pickupBlocker, pickupOwners } from './pickup-owners';
 
 /** Read back the saved target before fresh inventory, including under a background quota hold. */
@@ -22,9 +22,12 @@ export async function reconcileBacklogPromotions(store: Store, execute: Execute)
             return { verified: hasStatusWriteReceipt(receipt, effect.payload, saved.id) &&
                 await verifyStatusWrite(store, execute, effect.payload, receipt), receipt, requireUnchangedIntent: true };
         }).catch(() => false);
-        const key = 'GH-' + effect.work.id, message = `${key} awaits read-back of Backlog-to-Ready Effect ${effect.id}.`;
-        if (!settled && !store.state.events.some(event => event.kind === 'pickup-promotion-unverified' && event.message === message))
-            store.emit('pickup-promotion-unverified', message, 'pm', key);
+        if (!settled) {
+            const current = store.getEffect<typeof effect.payload>(effect.id);
+            if (current && ['dispatching', 'uncertain'].includes(current.status))
+                reportPromotionWait(store, current, 'pickup-promotion-unverified',
+                    current.error || 'Waiting for a matching receipt and independent Status read-back.');
+        }
     }
 }
 
@@ -50,8 +53,14 @@ export async function promoteBacklog(context: IntakeContext, delivery: GitHubDel
         const first = await read();
         guard();
         const field = first.target;
-        if (saved && !isDeepStrictEqual(saved.payload, field))
-            throw new Error('The prepared promotion no longer matches the card');
+        const binding = (owners: string[]): PromotionBefore => ({
+            url: issue.url, issue: first.issueId, owners: [...owners].sort(), option: first.source, events: first.events,
+        });
+        if (saved && (!isDeepStrictEqual(saved.payload, field) || !isDeepStrictEqual(saved.expectedState, binding(first.owners))))
+            throw new Error('The prepared Backlog promotion no longer matches the issue and card');
+        const observedOwners = issue.assignees ?? (issue.assignee ? [issue.assignee] : []);
+        if (observedOwners.some(owner => !first.owners.some(current => current.toLowerCase() === owner.toLowerCase())))
+            throw new Error('A human owner was withdrawn after the Backlog observation');
         const assertNoCompetingMove = () => {
             assertFieldSettled(store, field, id);
             if (store.state.knowledge?.lessons.some(lesson => lesson.repositoryInstruction?.lanePending &&
@@ -69,8 +78,8 @@ export async function promoteBacklog(context: IntakeContext, delivery: GitHubDel
             },
         });
         if (!owner?.owners.length || pendingIssueAssignment(store, number)) return;
-        const before: PromotionBefore = { url: issue.url, issue: first.issueId, owners: [...owner.owners].sort(), option: first.source, events: first.events };
-        if (saved && (!isDeepStrictEqual(saved.payload, field) || !isDeepStrictEqual(saved.expectedState, before)))
+        const before = binding(owner.owners);
+        if (saved && !isDeepStrictEqual(saved.expectedState, before))
             throw new Error('The prepared Backlog promotion no longer matches the issue and card');
         const assertCurrent = () => {
             guard();
@@ -96,6 +105,9 @@ export async function promoteBacklog(context: IntakeContext, delivery: GitHubDel
         }, { board: field.project, field: field.field, credentialCheck: preflight });
     } catch (error) {
         rejectPrepared(error);
+        const current = store.getEffect<PromotionTarget>(id);
+        if (current?.status === 'uncertain' && current.dispatchedAt)
+            reportPromotionWait(store, current, 'pickup-promotion-unverified', current.error || sanitize(String(error)));
         throw error;
     }
 }

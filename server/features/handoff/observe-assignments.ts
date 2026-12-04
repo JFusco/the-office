@@ -5,7 +5,7 @@ import type { Store } from '../../store/store';
 import { FEATURE_PLANNING } from '../../office/config';
 import { featurePolicy } from '../progression/policy';
 import { enrolled } from '../enrollment-gate';
-import { assessmentEnabled, assessmentEpisodes, latestAssessment, openAssessment, saveAssessment, closeAssessment } from './disposition-store';
+import { assessmentEnabled, assessmentEpisodes, latestAssessment, openAssessment, saveAssessment, closeAssessment, needsPromotionSuccessor } from './disposition-store';
 import { requestCapture, captureRequest } from './capture-store';
 import { automaticPickupStatus } from '../../delivery/intake/automatic-lane';
 import { promotionWait } from '../../delivery/intake/backlog-promotion-ledger';
@@ -21,8 +21,7 @@ export function observeAssessmentAssignments(store:Store,assigned:AssignedIssue[
    let episode=latestAssessment(store,issue.key);
    const owned=store.state.coordination?.jobs?.some(j=>j.key===issue.key&&j.status!=='cancelled')||store.state.tickets.some(t=>t.key===issue.key&&t.pilot);
    const newPromotion=eligible&&issue.observedBacklogPromotion&&episode?.backlogPromotionId!==issue.observedBacklogPromotion;
-   if(newPromotion&&episode?.closedAt&&!owned&&!enrolled(store,issue.key)&&
-    ['ordinary-by-rule','ordinary-by-model','ordinary-by-unavailable','ordinary-by-deadline'].includes(episode.outcome||''))
+   if(eligible&&needsPromotionSuccessor(episode,issue.observedBacklogPromotion)&&!owned&&!enrolled(store,issue.key))
     episode=openAssessment(store,issue.key,issue.updated,true,now);
    if(!episode||episode.departedAt&&!enrolled(store,issue.key)&&!owned)episode=openAssessment(store,issue.key,issue.updated,eligible,now);
    if(episode.closedAt){
@@ -30,8 +29,13 @@ export function observeAssessmentAssignments(store:Store,assigned:AssignedIssue[
     continue;
    }
    if(store.state.coordination?.listener.reviews.some(r=>r.key===issue.key&&r.workRequested==='manual'&&!r.featureBinding&&['queued','working'].includes(r.status))){closeAssessment(store,episode,'ordinary-by-start',now,'Existing explicit Start retained');continue;}
-   const becameEligible=eligible&&!episode.eligibleAt;
-   if(becameEligible)episode.eligibleAt=now.toISOString();
+   if(eligible){
+    episode.eligibleAt ||= now.toISOString();
+    delete episode.awaitingReady;
+   }else if(!owned&&!issue.linkedPickup){
+    const previous=store.state.coordination?.listener.assigned.find(row=>row.key===issue.key);
+    if(issue.pickupStatus==='Backlog'||previous?.pickupStatus==='Backlog'&&!previous.linkedPickup)episode.awaitingReady=true;
+   }
    if(newPromotion){
     episode.backlogPromotionId=issue.observedBacklogPromotion;
     episode.eligibleAt=now.toISOString();
@@ -40,7 +44,7 @@ export function observeAssessmentAssignments(store:Store,assigned:AssignedIssue[
    }
    const policy=featurePolicy(store.project.id,FEATURE_PLANNING),capture=captureRequest(store,'assessment:'+episode.id);
    if(episode.providerVersion!==issue.updated||episode.policyDigest!==policy.digest||!capture||newPromotion){
-    requestCapture(store,'assessment:'+episode.id,issue.key,capture?'provider-version':'observation',issue.updated,now.toISOString());
+    requestCapture(store,'assessment:'+episode.id,issue.key,newPromotion?'authorization':capture?'provider-version':'observation',issue.updated,now.toISOString());
     episode.providerVersion=issue.updated;
     if(episode.policyDigest!==policy.digest){episode.policyDigest=policy.digest;episode.generation++;episode.result=undefined;episode.enqueuedAt=now.toISOString();}
    }

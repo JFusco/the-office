@@ -4,6 +4,7 @@ import { accessibilitySources } from '../../office/daily-checkpoint-route';
 import { scannerAuthored, issueLines } from '../../maintenance/scanner-issue-evidence';
 import { sourceMarker } from '../../maintenance/source-observation';
 import { issueAssignees } from '../../github/identity/issue-assignees';
+import { restLogin } from '../../github/pr-observation-shape';
 import { boardStatusIdentity } from '../../github/issue-board-value';
 import { projectGraphql, type Execute } from '../board/project-graphql';
 import type { PromotionTarget } from './backlog-promotion-ledger';
@@ -13,7 +14,7 @@ const query = `query OfficeInitialBacklog($owner:String!,$name:String!,$issue:In
         ... on ProjectV2SingleSelectField{id name options{id name}}
     } pageInfo{hasNextPage}}}}
     repository(owner:$owner,name:$name){nameWithOwner issue(number:$issue){id number url state body
-        author{login ... on Bot{databaseId}}
+        author{__typename login ... on Bot{databaseId}}
         assignees(first:100){nodes{login} pageInfo{hasNextPage}}
         closedByPullRequestsReferences(first:1,includeClosedPrs:false){totalCount}
         projectItems(first:100,includeArchived:false){nodes{id createdAt isArchived project{id url}
@@ -29,12 +30,18 @@ const query = `query OfficeInitialBacklog($owner:String!,$name:String!,$issue:In
     }}
 }`;
 
+const disqualifiedPlacements = new WeakMap<Store, Map<string, string>>();
+const initialHistoryRequired = 'Project history does not prove an initial move into Backlog';
+
 export async function initialBacklogStatus(store: Store, execute: Execute, issue: AssignedIssue) {
     const board = store.project.githubProject, observed = issue.pickupBoard;
     if (!board || !observed?.revision) throw new Error('The observed Backlog card has no exact Status revision');
     const repository = store.project.repository, [owner, name] = repository.split('/'), number = Number(issue.key.slice(3));
     const url = `https://github.com/${repository}/issues/${number}`;
     if (!Number.isSafeInteger(number) || number < 1 || issue.url !== url) throw new Error('The issue identity is incomplete');
+    const placement = JSON.stringify([url, observed.project, observed.item, observed.field, observed.revision]);
+    const disqualified = disqualifiedPlacements.get(store) ?? new Map<string, string>();
+    if (disqualified.get(issue.key) === placement) throw new Error(initialHistoryRequired);
     const events = [], seen = new Set<string>(), cursors = new Set<string>();
     let after = '', previousTime = -Infinity, proof;
     do {
@@ -45,7 +52,7 @@ export async function initialBacklogStatus(store: Store, execute: Execute, issue
             data?.repository?.nameWithOwner !== repository || !remote?.id || remote.number !== number || remote.url !== url || remote.state !== 'OPEN')
             throw new Error('The open issue or configured board changed');
         if (remote.closedByPullRequestsReferences?.totalCount !== 0) throw new Error('A closing pull request exists or its coverage is incomplete');
-        const scanner = { ...remote, node_id: remote.id, user: { login: remote.author?.login, id: remote.author?.databaseId } };
+        const scanner = { ...remote, node_id: remote.id, user: { login: remote.author ? restLogin(remote.author, 'Issue') : undefined, id: remote.author?.databaseId } };
         if (accessibilitySources(store.project) && scannerAuthored(scanner) && issueLines(scanner).some(line => sourceMarker.test(line)))
             throw new Error('The Accessibility scanner owns the source handoff');
         const identity = Array.isArray(project.fields?.nodes) ? boardStatusIdentity(project) : undefined;
@@ -82,9 +89,17 @@ export async function initialBacklogStatus(store: Store, execute: Execute, issue
         if (timeline.pageInfo.hasNextPage && (typeof after !== 'string' || !after || cursors.has(after))) throw new Error('Project history pagination did not advance');
         cursors.add(after);
     } while (after);
+    // Cache only positive evidence of a later move or membership change in a complete history.
+    const additions = events.filter(event => event.__typename === 'AddedToProjectV2Event');
+    const changes = events.filter(event => event.__typename === 'ProjectV2ItemStatusChangedEvent');
+    if (additions.length > 1 || changes.length > 1 || changes.some(event => typeof event.previousStatus === 'string' && event.previousStatus !== '') ||
+        events.some(event => event.__typename === 'RemovedFromProjectV2Event')) {
+        disqualified.set(issue.key, placement);
+        disqualifiedPlacements.set(store, disqualified);
+    }
     const [add, status] = events;
     if (!proof || events.length !== 2 || add.__typename !== 'AddedToProjectV2Event' ||
         status.__typename !== 'ProjectV2ItemStatusChangedEvent' || status.previousStatus !== '' || status.status !== 'Backlog' ||
-        Date.parse(status.createdAt) < proof.added) throw new Error('Project history does not prove an initial move into Backlog');
+        Date.parse(status.createdAt) < proof.added) throw new Error(initialHistoryRequired);
     return { ...proof, events: [add.id as string, status.id as string] };
 }

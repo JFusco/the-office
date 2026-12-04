@@ -78,9 +78,16 @@ the project's default human. It then claims one Status Effect to move the card
 to Ready and independently verifies its correlated revision. GitHub's mutation
 can overwrite a simultaneous edit made after the final preflight read.
 An uncertain write waits for its original read-back and appears in Morgan's
-outbox. A later inventory must observe the verified Ready revision and human
-owner before automatic assessment or delivery can proceed. The automatic lane
-is Ready on each hands-off GitHub project. Ordinary projects use their saved lane.
+outbox. Morgan also gets one durable event per unresolved Effect, with its reason.
+A later inventory must observe the verified Ready revision and human owner
+before automatic assessment or delivery can proceed. If that observation differs,
+Morgan gets one event naming the Effect, observed lane and revision.
+An unlinked Backlog episode waits through other lanes for qualifying Ready
+membership. With assessment enabled, a matching promotion starts a fresh evidence
+capture before a new automatic job, including when a pull request has since linked
+to the issue.
+The automatic lane is Ready on each hands-off GitHub project. Ordinary projects
+use their saved lane.
 A natively linked PR can settle the owners of an existing delivery once.
 Jobs keep their admitted owners across setting changes. A recovered draft verifies
 those owners again before its next board write and before completing the recovery.

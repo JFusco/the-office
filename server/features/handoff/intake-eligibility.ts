@@ -30,16 +30,14 @@ export function assessmentPromotionWait(store: Store, key: string) {
     return promotionWait(store, key, issue) || '';
 }
 
-/** Keep early capture decisions from treating an unlinked Backlog observation as intake. */
+/** A Backlog episode waits through other lanes until qualifying Ready membership. */
 export function capturePickupWait(store: Store, key: string) {
     if (store.project.provider !== 'github' || !handsOff(store)) return '';
     if (enrolled(store, key)) return '';
     const issue = store.state.coordination?.listener.assigned.find(row => row.key === key);
-    if (!issue) {
-        const episode = latestAssessment(store, key);
-        if (episode && !episode.eligibleAt) return 'Waiting for current configured intake membership';
-    }
-    return assessmentPromotionWait(store, key) || (issue?.pickupStatus === 'Backlog' && !issue.linkedPickup
+    const episode = latestAssessment(store, key);
+    if (!issue && episode && (!episode.eligibleAt || episode.awaitingReady)) return 'Waiting for current configured intake membership';
+    return assessmentPromotionWait(store, key) || (!issue?.linkedPickup && (issue?.pickupStatus === 'Backlog' || episode?.awaitingReady)
         ? automaticTicketIntakeWait(store, key) : '');
 }
 /** Explicitly created planning is allowed outside intake. Approved delivery keeps its own fences. */

@@ -1,5 +1,6 @@
 import { maintenanceIntakeOwner } from '../../maintenance/intake-owner';
 import { handsOff } from '../harness/scope';
+import { assessmentEnabled, latestAssessment, needsPromotionSuccessor } from '../../features/handoff/disposition-store';
 import { intakeDisposition } from '../../features/handoff/intake-disposition';
 import { enrolled, featureGate } from '../../features/enrollment-gate';
 import { promotionWait } from './backlog-promotion-ledger';
@@ -11,9 +12,14 @@ import type { Admission, IntakeContext, IntakeRequest } from './admission';
 /** Evaluate the same local ownership and prerequisites before assignment and at final admission. */
 export function admissionBlocker(context: IntakeContext, input: IntakeRequest, now: Date, linkedPR?: number): Admission | undefined {
     const { store, state } = context;
-    const promotion = promotionWait(store, input.key, input.issue ?? state.listener.assigned.find(issue => issue.key === input.key),
-        input.workRequested === 'automatic');
+    const issue = input.issue ?? state.listener.assigned.find(row => row.key === input.key);
+    const automatic = input.workRequested === 'automatic';
+    const promotion = promotionWait(store, input.key, issue, automatic);
     if (promotion) return { status: 'held', detail: promotion, owner: '' };
+    if (automatic && !input.featureBinding && issue?.observedBacklogPromotion && assessmentEnabled(store) &&
+        !state.jobs?.some(job => job.key === input.key && job.status !== 'cancelled') &&
+        needsPromotionSuccessor(latestAssessment(store, input.key), issue.observedBacklogPromotion))
+        return { status: 'held', detail: 'Waiting for fresh assessment after the Ready observation', owner: '' };
     const disposition = intakeDisposition(store, input.key, input.featureBinding);
     if (disposition.kind !== 'proceed') return { status: 'held', detail: disposition.reason, owner: '', assessmentHold: disposition };
     return intakeControls(context, input, now, linkedPR);

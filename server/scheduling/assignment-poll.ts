@@ -11,7 +11,7 @@ import { reconcileMailbox } from '../cec/reconcile-mailbox';
 import { pendingTrackerLink } from '../delivery/intake/dependency-bots/pending-tracker-link';
 import { admitVerifiedCards } from '../delivery/intake/verified-pickup';
 import { reconcileBacklogPromotions } from '../delivery/intake/backlog-promotion';
-import { markObservedPromotions, promotionEffects } from '../delivery/intake/backlog-promotion-ledger';
+import { markObservedPromotions, promotionEffects, rejectStalePromotions } from '../delivery/intake/backlog-promotion-ledger';
 import { linkedPickup } from '../delivery/intake/linked-pickup';
 import { admittedOwners, matchingOwner } from '../delivery/intake/admitted-assignees';
 import { settleStoppedReviews } from '../delivery/intake/settle-stopped-reviews';
@@ -50,7 +50,8 @@ import { pollWhileHeld } from './held-poll';
 export async function readAssignments(this: Coordinator, check?: QuotaCheck, trace?: PollTrace): Promise<AssignedIssue[]>  {
     if (this.store.project.provider === 'github') {
         check?.();
-        const verifiedPromotions = handsOff(this.store) ? promotionEffects(this.store, 'verified') : [];
+        const verifiedPromotions = promotionEffects(this.store, 'verified');
+        const preparedPromotions = promotionEffects(this.store, 'prepared');
         const automatic = handsOff(this.store) && this.pickup.enabled && this.state.enabled && !this.store.state.paused && !this.store.state.draining;
         const assignee = automatic ? undefined : humanDefaultAssignee(this.store);
         const active = this.state.jobs?.filter(job => !['completed','cancelled'].includes(job.status)) || [];
@@ -91,7 +92,8 @@ export async function readAssignments(this: Coordinator, check?: QuotaCheck, tra
             }
         }
         check?.();
-        markObservedPromotions(rows, verifiedPromotions);
+        rejectStalePromotions(this.store, rows, preparedPromotions);
+        markObservedPromotions(rows, verifiedPromotions, this.store);
         return rows;
     }
     const jira = jiraBinding(this.store.project);
