@@ -17,7 +17,8 @@ changes. Run `pnpm run verify:ci` locally to execute both.
 
 ## Requirements and setup
 
-- Node.js 24.14–24.x and pnpm 10.
+- Node.js 24.14–24.x with Corepack. Install the pnpm version pinned in
+  `package.json` before running the offline tests.
 - Local Codex and Claude CLIs with their existing authenticated connections.
 - GitHub CLI, and the relevant native Jira/Azure tools for configured projects.
 - Installed Brain, Jira Ticket Creator, and QA Team workflows where those native stages are used.
@@ -33,6 +34,7 @@ file handles; session/project identity, complete records and the five-second
 read deadline still apply.
 
 ```sh
+corepack enable && corepack install
 pnpm install
 mkdir -p .local
 cp office-config.example.json .local/office-config.json

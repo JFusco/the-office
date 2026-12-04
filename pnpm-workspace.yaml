@@ -1,5 +1,5 @@
-onlyBuiltDependencies:
-  - esbuild
+allowBuilds:
+  esbuild: true
 minimumReleaseAgeExclude:
   - framer-motion@14.7.1
   - motion-dom@14.7.1
