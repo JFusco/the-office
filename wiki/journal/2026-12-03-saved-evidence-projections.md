@@ -1,6 +1,8 @@
 ---
 topics: [session-evidence]
 plans: [2026-12-03-share-saved-evidence-projections-a73f565597.md]
+issue: 'https://github.com/jfusco/the-office/issues/1239'
+issues: ['https://github.com/jfusco/the-office/issues/1239']
 ---
 
 # Saved evidence projections
