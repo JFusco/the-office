@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { workKey } from '../../src/shared';
 import type { EffectIntent, WorkRef } from '../../src/shared';
+import type { EffectVerificationReason } from '../../src/contracts/work';
 import type { EffectWriter, WriteQualification } from '../../src/contracts/write-identity';
 import type { Store } from './store';
 import { sanitize } from '../office/security';
@@ -15,7 +16,7 @@ export class WriterRefused extends Error {
     constructor(public intentId: string, detail: string) { super(detail); this.name = 'WriterRefused'; }
 }
 /** A successful verification may carry the adapter's actor-bearing evidence; a plain boolean carries none. */
-export interface EffectVerification { verified: boolean; qualification?: WriteQualification }
+export interface EffectVerification { verified: boolean; qualification?: WriteQualification; reason?: EffectVerificationReason }
 export interface EffectReadback<R> extends EffectVerification {
     receipt: R;
     /** Commit this positive observation only if the intent still equals the snapshot given to the reader. */
@@ -124,6 +125,7 @@ export class Effects {
         const started = this.store.clock.monotonic();
         let late = false;
         let verificationReturnedFalse = false;
+        let verificationReason: EffectVerificationReason | undefined;
         try {
             const receipt = await operation.dispatch(structuredClone(intent.payload));
             // Each transition changes only the fields it owns, and only on the row as it is now.
@@ -134,7 +136,9 @@ export class Effects {
             const result = verification(await operation.verify(receipt, intent.payload));
             if (!result.verified) {
                 verificationReturnedFalse = result.verified === false;
-                throw new Error('Independent read-back did not verify the saved operation');
+                verificationReason = result.reason;
+                throw new Error('Independent read-back did not verify the saved operation' +
+                    (verificationReason ? ` (${verificationReason})` : ''));
             }
             const verifiedAt = this.store.clock.now().toISOString(), elapsedMs = Math.max(0, this.store.clock.monotonic() - started);
             const verified = this.store.transaction(() => {
@@ -155,11 +159,15 @@ export class Effects {
         }
         catch (error) {
             if (late) throw error;
-            const detail = sanitize(String(error)), elapsedMs = Math.max(0, this.store.clock.monotonic() - started);
+            const detail = sanitize(verificationReason && error instanceof Error ? error.message : String(error));
+            const elapsedMs = Math.max(0, this.store.clock.monotonic() - started);
             const failed = this.store.transaction(() => {
                 const applied = this.store.updateEffect(id, 'dispatching', current => {
                     current.status = 'uncertain';
-                    if (verificationReturnedFalse) current.firstVerification = 'returned-false';
+                    if (verificationReturnedFalse) {
+                        current.firstVerification = 'returned-false';
+                        if (verificationReason) current.firstVerificationReason = verificationReason;
+                    }
                     current.error = detail;
                     current.elapsedMs = elapsedMs;
                 });

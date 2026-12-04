@@ -22,6 +22,8 @@ checkout and scoped Effects before issue closure and local retirement. [Covered 
 
 Weekly CMS maintenance hands evidenced vendor changes to ordinary delivery as verified issues. The delivery job publishes the draft and records the description for its commit. [Weekly CMS handoff](../journal/2026-12-01-cms-weekly-issue-handoff.md) A verified weekly App create distinguishes the original issue POST from recovery by marker. [CMS issue creator](../journal/2026-12-03-weekly-cms-issue-creator.md)
 
+The CMS operator read-back checks the active reader, the returned issue and all-state marker uniqueness. An immediate check can repeat when the exact issue matches and the inventory has yet to show its row. The original Effect retains its POST receipt and first refusal reason. [CMS operator issue verification](../journal/2026-12-03-cms-operator-issue-verification.md)
+
 Weekly CMS vendor reviews can also leave an unverified, unassigned release-index report in the project-level Maintenance drawer. Each contributing run remains visible. A verified handoff needs independently authenticated captures, a pinned offline comparison and separately verified issue ownership. [CMS source coverage reports](../journal/2026-12-02-cms-source-coverage-reports.md)
 
 The disabled-by-default CMS handoff consumes an authenticated sealed comparison, verifies the existing issue assignment separately and groups dated observations locally. The captured evidence and weekly reports retain separate provenance. [Verified CMS source handoff](../journal/2026-12-02-verified-cms-source-handoff.md)

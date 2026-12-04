@@ -6,9 +6,11 @@ import type { command } from '../workers/process';
 import type { Store } from '../store/store';
 import type { MaintenanceRun } from '../../src/shared';
 import type { FeatureManifestItem, FeatureOperation } from '../../src/contracts/features';
+import type { EffectVerificationReason } from '../../src/contracts/work';
 import type { PublicationReceipt } from '../features/publication';
 import { maintenanceIntakeOwner } from './intake-owner';
 import { weeklyAppCreate } from './vendor-issue-creator';
+import { invalidVendorIssueOperatorIntent } from './vendor-issue-operator';
 import { vendorIssueDraft, vendorIssueEvidence, type VendorFinding } from './vendor-finding';
 
 interface Issue { number: number; node_id: string; html_url: string; state: string; title: string; body: string | null; pull_request?: unknown }
@@ -19,8 +21,12 @@ export async function resolveVendorIssue(store: Store, run: MaintenanceRun, find
     const effectId = activeEffectId(store, 'cms-issue:' + marker);
     const prior = store.getEffect<PublicationReceipt>(effectId);
     if (prior && ['dispatching', 'uncertain'].includes(prior.status)) {
-        if (!await reconcileGitHubWrite(store, effectId, intent => publisher.readBack(intent)))
-            throw new Error('CMS issue creation still needs read-back under its original writer');
+        let reason: EffectVerificationReason | undefined = invalidVendorIssueOperatorIntent(store.project, prior) ? 'invalid-intent' : undefined;
+        if (reason || !await reconcileGitHubWrite(store, effectId, async intent => {
+            const result = await publisher.readBack(intent);
+            reason = result.reason;
+            return result;
+        })) throw new Error('CMS issue creation still needs read-back under its original writer' + (reason ? ` (${reason})` : ''));
     }
     const saved = store.getEffect<PublicationReceipt>(effectId);
     const known = saved?.status === 'verified' ? Number((saved.receipt as PublicationReceipt | null)?.key.slice(3)) : 0;
@@ -60,7 +66,10 @@ export async function resolveVendorIssue(store: Store, run: MaintenanceRun, find
             const receipt = await publisher.dispatch(item, operation, '', marker);
             return appCreate ? { ...receipt, cmsCreateOrigin: 'post' } : receipt;
         },
-        verify: async () => (await publisher.readBack(store.getEffect(effectId)!)).verified,
+        verify: async () => {
+            const { verified, reason } = await publisher.readBack(store.getEffect(effectId)!, 'immediate');
+            return { verified, reason };
+        },
     });
     const issue: Issue = await readRepo(store, execute, 'issues/' + receipt.key.slice(3));
     if (!exact(issue) || issue.state !== 'open' || issue.html_url !== receipt.url) throw new Error('Created CMS issue changed before handoff');

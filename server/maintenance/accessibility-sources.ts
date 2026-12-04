@@ -20,6 +20,7 @@ import { writerSuccessor } from '../github/identity/writer-successor';
 import type { Store } from '../store/store';
 import { command } from '../workers/process';
 import { candidateOwner } from './candidate-ownership';
+import { invalidVendorIssueOperatorIntent } from './vendor-issue-operator';
 import { scannerAuthored, issueLines, issueSource, type SourceIssue } from './scanner-issue-evidence';
 import { canonical, coverage, scopeContains, sha256, sourceMarker } from './source-observation';
 import { sha } from '../store/readback-evidence';
@@ -93,10 +94,14 @@ export async function reconcileSourceEffects(store: Store, run: MaintenanceRun, 
     const pending = sourceEffects(store, run.id).filter(unsettled);
     if (!pending.length) return;
     for (const effect of pending) {
-        const verified = await reconcileGitHubWrite<unknown>(store, effect.id, async intent => {
+        let reason: EffectIntent['firstVerificationReason'] =
+            run.issueHandoff && invalidVendorIssueOperatorIntent(store.project, effect) ? 'invalid-intent' : undefined;
+        const verified = !reason && await reconcileGitHubWrite<unknown>(store, effect.id, async intent => {
             if (intent.operation === 'github-issue-create' && run.issueHandoff) {
-                const marker = (intent.payload as { marker: string }).marker;
-                return new GitHubIssuePublisher(store, { id: run.id, marker: () => marker }, execute).readBack(intent);
+                const marker = () => (intent.payload as { marker: string }).marker;
+                const result = await new GitHubIssuePublisher(store, { id: run.id, marker }, execute).readBack(intent);
+                reason = result.reason;
+                return result;
             }
             if (effect.operation === 'github-issue-assign') {
                 const number = Number(effect.target.split('/').at(-1));
@@ -130,7 +135,8 @@ export async function reconcileSourceEffects(store: Store, run: MaintenanceRun, 
             }
             return { verified: false, receipt: null };
         });
-        if (!verified) throw new Error(`${effect.operation} for ${effect.target} remains unverified after readback`);
+        if (!verified) throw new Error(`${effect.operation} for ${effect.target} remains unverified after readback` +
+            (reason ? ` (${reason})` : ''));
     }
 }
 
