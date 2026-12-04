@@ -47,7 +47,19 @@ export async function attestedMetadataFixture() {
     job.steps.push({ stage: 'lead-pr', result: lead(oldHead) });
     const assessment = store.claimWork(work, 'prepare-pr', 'prepare-pr')!;
     const { withAssignment } = await import('../../server/workers/assignment-context');
+    const originalExecute = f.delivery.execute;
+    f.delivery.execute = async (program, args, options) => {
+        const response = await originalExecute(program, args, options);
+        if (program === 'gh' && args.includes('PATCH')) {
+            const native = pr as typeof pr & { edits: { editor: unknown; createdAt: string; editedAt: string }[]; last_edited_at: string };
+            const editedAt = new Date(now).toISOString();
+            Object.assign(native.edits[0], { editedAt, createdAt: editedAt, editor: { login: 'JFusco', id: 'legacy-actor' } });
+            native.last_edited_at = editedAt;
+        }
+        return response;
+    };
     const prepared = await withAssignment(assessment, 'delivery', () => harnessPrepare(f.delivery, job, f.root, true));
+    f.delivery.execute = originalExecute;
     job.steps.push({ stage: 'prepare-pr', result: prepared! });
     store.finishClaim(assessment.id, 'completed');
     const priorId = `harness:${job.id}:pr-metadata:${f.record.id}`, prior = structuredClone(f.record);

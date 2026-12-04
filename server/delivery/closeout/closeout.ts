@@ -1,4 +1,4 @@
-import { attestedCloseoutCards } from './attested-closeout-cards';
+import { AttestedCloseoutWait, attestedCloseoutCards } from './attested-closeout-cards';
 import { currentAttestedRecheck } from '../publication/attested-metadata-state';
 import { moveLane } from '../board/move-lane';
 import { removeCandidate } from '../candidate/remove-candidate';
@@ -61,7 +61,7 @@ export async function harnessCloseout(delivery: GitHubDelivery, job: TicketJob, 
     // The merge is delivered; the candidate goes so the repository stays a clean slate. Cleanup
     // never holds a delivered closeout: a pending removal is reported and retried by the poll.
     recordCandidateCleanup(store, job, await removeCandidate(store, execute, job, guard, head).catch(error => error instanceof Error ? error : new Error(String(error))));
-    if (attested && !lane) throw new Error('Office verified the merge and attempted candidate cleanup. Board closeout needs the original cards observed in Done.');
+    if (attested && !lane) throw new AttestedCloseoutWait('Office verified the merge and checked candidate cleanup. It is watching the original cards for Done.');
     return harnessStageResult(job, root, {
         stage: 'closeout', commit: job.mergeCommit, summary: `PR #${job.pr} merged and verified; issue closed, closeout comment posted, card ${lane || 'Done'}.`,
         receipts: [receipt('issue-close', 'Verify issue closure', issueUrl, 'Issue closed state read back'), receipt('issue-comment', 'Create focused issue closeout comment', comment.url, 'Marker comment read back'), receipt('board-status', 'Verify existing board card status', store.project.githubProject?.url || '', `${lane || 'Done'} read back`)],

@@ -1,3 +1,4 @@
+import { AttestedCloseoutWait } from '../closeout/attested-closeout-cards';
 import { publishedWriterInvocation, captureFailedCandidate } from '../recovery/published-target/capture-failed-candidate';
 import { PublishedTargetMoved } from '../recovery/published-target/refs';
 import { ReleaseMarkerRefusal } from '../publication/release-marker-stop';
@@ -488,6 +489,13 @@ export class GitHubDelivery {
             if (job.status === 'working' && job.stage === 'lead-pr' && job.parked === claimedPark && claimedPark?.metadata?.recheck &&
                 claim?.work.id === job.id && this.store.activeClaims().some(active => active.id === claim.id && active.status === 'running'))
                 delete claimedPark.metadata.recheck;
+            if (error instanceof AttestedCloseoutWait && job.stage === 'closeout' && !this.store.state.paused) {
+                job.status = 'watching';
+                job.detail = error.message;
+                delete job.stop;
+                this.store.save();
+                return;
+            }
             if (error instanceof FreshMergeReview && job.stage === 'lead-pr' && job.status === 'queued') return;
             const waiting = checksReadAgain(error) && job.stage === 'merge' && !job.mergeAttempt && !this.store.state.paused;
             job.status = this.store.state.paused ? 'interrupted' : waiting ? 'watching' : 'blocked';

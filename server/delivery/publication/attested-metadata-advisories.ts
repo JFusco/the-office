@@ -23,7 +23,7 @@ export function retainsMetadataAdvisories(findings: Finding[], required: readonl
 export function isAttestedMetadataFinding(job: TicketJob, result: StageResult, head = job.head): boolean {
     const open = result.findings.filter(finding => finding.status === 'open');
     return ['blocked', 'failed'].includes(result.outcome) && !result.resolution && result.commit === head && result.prId === job.pr &&
-        result.branch === job.branch && result.worktree === job.worktree && !hasUncertainEffects('lead-pr', result) &&
+        result.branch === job.branch && result.worktree === job.worktree && result.evidence.some(item => item.commit === head) && !hasUncertainEffects('lead-pr', result) &&
         new Set(result.findings.map(finding => finding.id)).size === result.findings.length &&
         open.some(finding => finding.id === metadataId && finding.advisory !== true) &&
         onlyMetadataAdvisories(job, open.filter(finding => finding.id !== metadataId));
@@ -33,15 +33,18 @@ export function isAttestedMetadataFinding(job: TicketJob, result: StageResult, h
 export function attestedMetadataAdvisories(store: Store, job: TicketJob, prior: PRMetadataRepair, stop: number): string[] | undefined {
     const original = job.steps[stop];
     if (original?.stage !== 'lead-pr' || !isAttestedMetadataFinding(job, original.result, original.result.commit)) return;
-    const required = original.result.findings.filter(finding => finding.status === 'open' && finding.id !== metadataId);
     const sourceIndex = job.steps.slice(0, stop).map(step => step.stage).lastIndexOf('review');
     const source = job.steps[sourceIndex];
     if (source?.result.outcome !== 'passed' || source.result.branch !== job.branch || source.result.worktree !== job.worktree ||
-        hasUncertainEffects(source.stage, source.result) || !required.every(finding => openAdvisory(source.result.findings, finding.id))) return;
+        hasUncertainEffects(source.stage, source.result)) return;
     const priorLeadIndex = job.steps.slice(sourceIndex + 1, prior.publishedAfterStep).map(step => step.stage === 'lead-pr' &&
         isAttestedMetadataFinding(job, step.result, prior.binding.head)).lastIndexOf(true);
     const priorLead = job.steps[sourceIndex + 1 + priorLeadIndex];
-    if (priorLeadIndex < 0 || !required.every(finding => openAdvisory(priorLead.result.findings, finding.id))) return;
+    if (priorLeadIndex < 0) return;
+    const required = priorLead.result.findings.filter(finding => finding.status === 'open' && finding.id !== metadataId);
+    const ids = required.map(finding => finding.id);
+    if (!required.every(finding => openAdvisory(source.result.findings, finding.id)) ||
+        !retainsMetadataAdvisories(original.result.findings, ids)) return;
 
     const updates = job.steps.slice(sourceIndex + 1, stop).flatMap((step, offset) =>
         step.stage === 'update-base' ? [{ step, index: sourceIndex + 1 + offset }] : []);
@@ -60,5 +63,5 @@ export function attestedMetadataAdvisories(store: Store, job: TicketJob, prior: 
     if (chain.some(step => ['implement', 'scope-repair', 'validate'].includes(step.stage) ||
         required.some(finding => step.result.findings.some(item => item.id === finding.id) &&
             !openAdvisory(step.result.findings, finding.id)))) return;
-    return required.map(finding => finding.id);
+    return ids;
 }

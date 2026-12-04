@@ -36,8 +36,9 @@ export async function acceptMetadataReview(delivery: GitHubDelivery, job: Ticket
         !delivery.store.activeClaims().some(c => isDeepStrictEqual(c, claim)))
         throw new Error('Actual fresh metadata readiness claim is required');
     verdict(job, result, true);
-    if (r.binding.attestation && !retainsMetadataAdvisories(result.findings, r.binding.attestation.advisoryIds))
-        throw new Error('Fresh Lead review must retain the original open advisories');
+    if (r.binding.attestation && (!result.evidence.some(item => item.commit === r.binding.head) ||
+        !retainsMetadataAdvisories(result.findings, r.binding.attestation.advisoryIds)))
+        throw new Error('Fresh Lead review must cite the exact head and retain the original open advisories');
     const workers = (delivery.store.state.workLog || []).filter(w => !before.has(w.id) && w.requestId === job.id && w.stage === 'github-lead-pr');
     if (workers.length !== 1 || workers[0].role !== 'lead' || workers[0].claimId !== claim.id || !completedExecution(delivery.store, workers[0]))
         throw new Error('One completed actual fresh Lead readiness worker is required');
@@ -90,6 +91,7 @@ export async function requireMetadataReview(delivery: GitHubDelivery, job: Ticke
     if (file.sha256 !== proof.resultSha256 || native.session !== worker.sessionId) throw new Error('Fresh metadata review proof changed');
     verdict(job, native.result);
     if (selected && (assertAttestedSelection(delivery.store, job, r) !== selected ||
+        !native.result.evidence.some((item: StageResult['evidence'][number]) => item.commit === r.binding.head) ||
         !retainsMetadataAdvisories(native.result.findings, selected.advisoryIds)))
         throw new Error('The retained Lead review does not preserve the operator selection and open advisories');
     await currentMetadata(delivery, job);

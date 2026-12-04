@@ -1,4 +1,12 @@
 import { expect, test, vi } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { acceptStageResult } from '../../../../server/delivery/pipeline/accept-stage-result';
+import { attestedCloseoutCards } from '../../../../server/delivery/closeout/attested-closeout-cards';
+import { attestedMetadataAdvisories } from '../../../../server/delivery/publication/attested-metadata-advisories';
+import { ownDescription } from '../../../../server/delivery/publication/own-description';
+import { readDescriptionHistory } from '../../../../server/delivery/publication/description-history';
+import { refreshEligible } from '../../../../server/delivery/repairs/refresh-conflicted';
+import type { StageResult } from '../../../../src/shared';
 import { attestedMetadataFixture, NOTE } from '../../../fixtures/attested-metadata';
 import { queueAttestedMetadataReview } from '../../../../server/delivery/recovery/attested-metadata-intent';
 import { metadataAdmissionRefusal } from '../../../../server/delivery/publication/metadata-context';
@@ -79,9 +87,19 @@ test.each([false, true])('selected repair archives the prior write, then publish
     const final = f.step(job.head, [{ ...result.findings[0], status: 'verified' }, NOTE]);
     job.steps.push({ stage: 'lead-pr', result: final });
     f.nativeAssessment(final, { stage: 'github-lead-pr', claim: readiness });
+    const oldEvidence = { ...final, evidence: final.evidence.map(item => ({ ...item, commit: f.oldHead })) };
+    await expect(withAssignment(readiness, 'delivery', () => acceptMetadataReview(f.delivery, job, oldEvidence, beforeWorkers)))
+        .rejects.toThrow('cite the exact head');
     await withAssignment(readiness, 'delivery', () => acceptMetadataReview(f.delivery, job, final, beforeWorkers));
     await withAssignment(readiness, 'delivery', () => requireMetadataReview(f.delivery, job));
     expect(job.prMetadataRepair?.phase).toBe('done');
+    job.status = 'watching';
+    expect(refreshEligible(store, job, { ...f.pr, mergeable: false })).toBe(false);
+    job.stage = 'closeout';
+    expect(await attestedCloseoutCards(f.delivery, job)).toBe(false);
+    f.state.cards[0].status = 'done';
+    expect(await attestedCloseoutCards(f.delivery, job)).toBe(true);
+    expect(f.state.mutations).toHaveLength(0);
     expect(job.prMetadataRepairHistory).toEqual([f.prior]);
     expect(f.writes.patches).toBe(2);
     store.finishClaim(readiness.id, 'completed');
@@ -105,5 +123,67 @@ test.each(['human moved to Block', 'timeline page unavailable', 'provider change
             expect(store.getEffect(f.block.id)?.status).toBe('uncertain');
         }
         expect(f.state.mutations).toHaveLength(0);
+    },
+);
+
+test.each(['competing card claim', 'earlier card stop', 'omitted advisory', 'closed advisory'])(
+    'operator selection refuses %s before saving or releasing anything', async condition => {
+        const f = await attestedMetadataFixture(), { store, job, selection } = f;
+        if (condition === 'competing card claim') {
+            const request = { id: randomUUID(), key: job.key, action: 'reconcile-stopped-card' as const,
+                head: job.stoppedCard!.id, status: 'queued' as const, lane: 'delivery' as const, requestedAt: store.clock.now().toISOString(), detail: '' };
+            (store.state.coordination!.requests ??= []).push(request);
+            store.claimWork({ projectId: store.project.id, kind: 'reconciliation', id: request.id }, 'card-claim', 'reconcile-stopped-card');
+        }
+        if (condition === 'earlier card stop') job.stoppedCard!.stop = JSON.stringify([job.stage, f.oldHead, job.stop!.at]);
+        if (condition === 'omitted advisory') job.steps.at(-1)!.result.findings = [job.steps.at(-1)!.result.findings[0]];
+        if (condition === 'closed advisory') {
+            job.steps.at(-1)!.result.findings = [job.steps.at(-1)!.result.findings[0], { ...NOTE, status: 'verified' }];
+        }
+        if (condition === 'omitted advisory' || condition === 'closed advisory')
+            expect(attestedMetadataAdvisories(store, job, f.prior, job.steps.length - 1)).toBeUndefined();
+        expect(() => queueAttestedMetadataReview(store, job.key, job.head, selection)).toThrow();
+        expect(job.status).toBe('blocked');
+        expect(job.attestedMetadataRecheck).toBeUndefined();
+        expect(store.getEffect(f.block.id)).toEqual(f.block);
+    },
+);
+
+test.each(['preliminary pass', 'old-head evidence', 'advisory missing'] as const)(
+    'the actual preliminary Lead entry point holds %s without queueing merge or publication', async scenario => {
+        const f = await attestedMetadataFixture(), { store, job } = f;
+        const selection = queueAttestedMetadataReview(store, job.key, job.head, f.selection);
+        await releaseAttestedStoppedCard(f.delivery, job, () => {});
+        job.status = 'working';
+        const claim = store.claimWork({ projectId: store.project.id, kind: 'delivery', id: job.id }, 'selected-lead', 'lead-pr')!;
+        const beforeWorkers = new Set(store.state.workLog?.map(work => work.id));
+        const current = f.lead(job.head);
+        const result: StageResult = scenario === 'preliminary pass' ? f.step(job.head, [NOTE]) :
+            scenario === 'old-head evidence' ? { ...current, evidence: current.evidence.map(item => ({ ...item, commit: f.oldHead })) } :
+            { ...current, findings: [current.findings[0]] };
+        f.nativeAssessment(result, { stage: 'github-lead-pr', claim });
+        await expect(withAssignment(claim, 'delivery', () => acceptStageResult.call(f.delivery, {
+            job, result, root: f.root, project: store.project, issue: f.state.issue, role: 'lead', continuation: undefined, reviewStart: f.pr,
+            inputSha256: deliveryInputSha256(store, job.key), beforeWorkers, technicalPhase: false,
+            candidateAtStart: JSON.stringify({ id: job.id, stage: job.stage, head: job.head, branch: job.branch, worktree: job.worktree }),
+        }))).rejects.toThrow();
+        expect(job.steps.at(-1)?.result).toEqual(result);
+        expect(job.stage).toBe('lead-pr');
+        expect(selection.consumedBy).toBeUndefined();
+        expect(f.writes.patches).toBe(1);
+    },
+);
+
+test.each(['app writer', 'foreign editor', 'edit before dispatch'] as const)(
+    'historical shared-login attestation refuses %s', async condition => {
+        const f = await attestedMetadataFixture(), { store, job } = f;
+        const historical = store.getEffect(f.selection.priorEffect)!;
+        const native = f.pr as typeof f.pr & { edits: { editor: { login: string } }[] };
+        if (condition === 'app writer') store.putEffect({ ...historical, writer: { ...historical.writer!, principal: 'app' } });
+        if (condition === 'foreign editor') native.edits[0].editor.login = 'someone-else';
+        if (condition === 'edit before dispatch') store.putEffect({ ...historical,
+            dispatchedAt: new Date(Date.parse(f.selection.editedAt) + 2000).toISOString() });
+        const read = await readDescriptionHistory(store, f.delivery.execute, job.pr);
+        expect(ownDescription(store, job, read, undefined, f.selection.priorEffect).owned).toBe(false);
     },
 );

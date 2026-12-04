@@ -1,3 +1,4 @@
+import { OPERATOR_LOGIN } from '../../github/identity/office-authors';
 import { digest } from '../../store/readback-evidence';
 import { maintenanceDraftProvenance } from '../../maintenance/draft-provenance';
 import { uneditedDescription, type DescriptionHistory } from './description-history';
@@ -66,8 +67,11 @@ export function ownDescription(store: Store, job: Pick<TicketJob, 'key' | 'branc
     const latest = writes.at(-1)!, older = writes.slice(0, -1);
     if (older.some(w => Date.parse(w.effect.dispatchedAt) === Date.parse(latest.effect.dispatchedAt))) return refuse('two Office writes of this description were dispatched at the same time');
     if (attestedEffect) {
+        const edit = pr.edits.find(item => item.id === pr.revision.lastEditId);
         if (latest.effect.id !== attestedEffect || latest.effect.operation !== 'github-pr-metadata' ||
-            latest.effect.status !== 'verified' || latest.contentSha256 !== live)
+            latest.effect.status !== 'verified' || latest.contentSha256 !== live || latest.effect.writer?.principal !== 'operator' ||
+            latest.effect.writer.login !== OPERATOR_LOGIN || edit?.editor?.login !== OPERATOR_LOGIN ||
+            !(Math.floor(Date.parse(edit.editedAt) / 1000) >= Math.floor(Date.parse(latest.effect.dispatchedAt) / 1000)))
             return refuse('the approved Effect is not the latest verified Office publication of the live description');
         return { owned: true, attribution: { head: latest.head, source: { kind: 'effect', effectId: latest.effect.id, operation: latest.effect.operation }, contentSha256: live } };
     }

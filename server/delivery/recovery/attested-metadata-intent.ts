@@ -9,6 +9,7 @@ import { continuationWorkerProof } from './implementation/continuation-evidence'
 import { attestedMetadataAdvisories } from '../publication/attested-metadata-advisories';
 import { assertAttestedSelection } from '../publication/attested-metadata-state';
 import { dispatchedMetadataEffect } from '../publication/metadata-effect';
+import { stoppedAt } from '../stopped-card/eligible';
 import { hasUncertainEffects } from '../pipeline/uncertain-effects';
 import type { Store } from '../../store/store';
 import type { AttestedMetadataRecheck } from '../../../src/contracts/pr-metadata';
@@ -52,12 +53,17 @@ export function queueAttestedMetadataReview(store: Store, key: string, head: str
     }
     const prior = job.prMetadataRepair, card = job.stoppedCard, step = job.steps.length - 1, inputSha256 = deliveryInputSha256(store, key);
     const priorEffect = prior && dispatchedMetadataEffect(store, job, prior);
+    const cardRequests = store.state.coordination?.requests?.filter(request => request.action === 'reconcile-stopped-card' &&
+        request.key === key && request.head === card?.id) ?? [];
+    const competing = store.activeClaims().some(claim =>
+        claim.work.kind === 'delivery' && claim.work.id === job.id ||
+        claim.work.kind === 'reconciliation' && cardRequests.some(request => request.id === claim.work.id));
     if (!prior || !priorEffect || priorEffect.id !== selection.priorEffect || !card || card.phase !== 'pending' || !card.route ||
-        selection.blockEffect !== `harness:${job.id}:stopped-card:${card.id}:block` || !job.stop || job.parked ||
+        selection.blockEffect !== `harness:${job.id}:stopped-card:${card.id}:block` || !job.stop || card.stop !== stoppedAt(job) || job.parked ||
         job.stage !== 'lead-pr' || job.status !== 'blocked' || job.reviewInputSha256 !== inputSha256 ||
         job.mergeAttempt || job.mergeCommit || job.mergeIntentId || job.mergeApprovalRequired ||
         job.steps.some(saved => hasUncertainEffects(saved.stage, saved.result)) ||
-        store.activeClaims().some(claim => claim.work.kind === 'delivery' && claim.work.id === job.id))
+        competing || cardRequests.some(request => request.status === 'working'))
         throw new Error('The selected metadata review, prior publication or stopped-card episode is unavailable');
     const block = store.getEffect(selection.blockEffect);
     if (!block?.dispatchedAt || block.receipt !== null || !['dispatching', 'uncertain'].includes(block.status))

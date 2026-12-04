@@ -179,6 +179,8 @@ export async function finishLeadReview(this: GitHubDelivery, job: TicketJob, res
     if (hasUncertainEffects('lead-pr', result))
         throw new Error('Uncertain review effects require reconciliation');
     const root = resolve(this.store.dataRoot, 'ticket-work', job.id), p = current || await this.verifyPR(job);
+    if (currentAttestedRecheck(job) && (p.head.sha !== job.head || p.mergeable === false))
+        throw new Error('The exact attested readiness head or mergeability changed before review finished');
     assertStoppedBaseMergeReady(this.store, job, p.head.sha);
     job.head = p.head.sha;
     if (result.commit === p.head.sha && result.evidence.length) {

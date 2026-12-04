@@ -5,6 +5,8 @@ import { statusRevision } from '../stopped-card/status-revision';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
 import type { TicketJob } from '../../../src/shared';
 
+export class AttestedCloseoutWait extends Error {}
+
 /** Observe Done for this recovery; a closeout without a protected write leaves human Status changes intact. */
 export async function attestedCloseoutCards(delivery: GitHubDelivery, job: TicketJob): Promise<boolean> {
     const { store, execute } = delivery, selected = currentAttestedRecheck(job), proof = selected?.releasedCard;
