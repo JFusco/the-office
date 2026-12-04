@@ -32,10 +32,12 @@ test('the ordinary poll blocks GH-91, renders the exact job and separate PR link
 test.each(['job fetch', 'contents fetch', 'bad JSON', 'bad YAML', 'stale attempt', 'foreign URL', 'incomplete selection'])(
     '%s retains the block and still observes the following job and post-loop work', async kind => {
         const f = failedCheckFixture(), post = vi.spyOn(humanMoves, 'observeHumanMoves');
-        const prior = { ...f.job, id: 'stopped-card-job', key: 'GH-98', status: 'blocked', stage: 'implement',
+        const prior: typeof f.job = { ...f.job, id: 'stopped-card-job', key: 'GH-98', status: 'blocked', stage: 'implement',
             pr: 0, prUrl: '', existingPR: false, worktree: '', steps: [], stoppedCard: {
-                phase: 'commented', route: { item: 'issue-card', field: 'status', block: 'block' },
-            } } as typeof f.job;
+                id: 'card-move', stop: 'fixture-stop', stage: 'implement', reason: 'Saved fixture block',
+                repository: f.store.project.repository, phase: 'commented',
+                route: { project: 'project', item: 'issue-card', field: 'status', source: 'progress', block: 'block' },
+            } };
         f.delivery.jobs.push(prior);
         const fail = () => { throw Error('private provider transport detail'); };
         if (kind === 'job fetch') {

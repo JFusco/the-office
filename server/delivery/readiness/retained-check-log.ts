@@ -13,7 +13,9 @@ export function retainedCheckLog(store: Store, job: TicketJob, identity: FailedC
             !/^[\w-]{1,80}$/.test(job.id) || !/^[\w-]{1,80}$/.test(repair.id)) continue;
         const path = resolve(store.dataRoot, 'ticket-work', job.id, `ci-failure-${repair.id}.json`);
         if (repair.evidencePath !== path) continue;
-        const directory = ownedPath(store, dirname(path)).at(-1)!.path;
+        let directory: string;
+        try { directory = ownedPath(store, dirname(path)).at(-1)!.path; }
+        catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue; throw error; }
         const file = readBoundedBytesNoFollowSync(resolve(directory, basename(path)), checkLogLimit, process.getuid?.());
         if (!('bytes' in file)) continue;
         const evidence = JSON.parse(file.bytes.toString('utf8'));

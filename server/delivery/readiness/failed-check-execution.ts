@@ -8,7 +8,7 @@ const positive = (value: unknown) => Number.isSafeInteger(value) && Number(value
 
 export function qualityRunId(check: any, repository: string) {
     if (check.app?.slug !== 'github-actions' || !positive(check.app.id) || !positive(check.id) ||
-        !positive(check.check_suite?.id) || !Number.isFinite(Date.parse(check.started_at)) ||
+        !positive(check.check_suite?.id) || typeof check.started_at !== 'string' || typeof check.completed_at !== 'string' ||
         !(Date.parse(check.started_at) <= Date.parse(check.completed_at))) return;
     return actionsRunId(check, repository);
 }
