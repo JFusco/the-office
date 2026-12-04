@@ -72,7 +72,7 @@ export async function diagnoseFailedCheck(delivery: GitHubDelivery, job: TicketJ
             const manifest = await contents('package.json');
             const workspace = await contents('pnpm-workspace.yaml');
             const workflow = await contents(bound.path);
-            const eligibleAt = pnpmDefaultEligibility({ manifest, workspace, workflow }, bound.install, age);
+            const eligibleAt = pnpmDefaultEligibility({ manifest, workspace, workflow }, bound.install, age, native.steps);
             if (eligibleAt) diagnosis.packageAge.eligibleAt = eligibleAt;
         } catch (error) {
             if (heldBy(error)) throw error;

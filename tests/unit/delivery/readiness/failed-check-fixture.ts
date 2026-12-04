@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { fakeGitHub } from '../support/fake-github';
 import { GitHubDelivery } from '../../../../server/delivery/pipeline/github-delivery';
 import { Engine } from '../../../../server/scheduling/engine';
@@ -21,29 +21,19 @@ export const pnpmLog = [
     '2026-12-03T20:49:57.4822407Z [ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION] 1 lockfile entries failed verification:',
     '2026-12-03T20:49:57.4823600Z   ui-design-brain@1.18.10 was published at 2026-12-03T20:45:31.000Z, within the minimumReleaseAge cutoff (2026-12-02T20:49:55.922Z)',
 ].join('\n');
-export const workflow = `name: Quality
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-jobs:
-  quality:
-    name: quality
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          fetch-depth: 0
-          ref: ${'${{ github.event.pull_request.head.sha || github.sha }}'}
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
-        with:
-          node-version: "24.14.0"
-      - name: Enable pnpm via Corepack
-        run: corepack enable && corepack install
-      - name: Get pnpm store path
-        run: echo "STORE_PATH=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-`;
+// Exact Accessibility #90 Quality workflow at the retained check head.
+export const workflow = readFileSync(new URL('./support/accessibility-quality.yml', import.meta.url), 'utf8');
+export const installJobSteps = [
+    { number: 2, name: 'Checkout', status: 'completed', conclusion: 'success',
+        started_at: '2026-12-03T20:49:46Z', completed_at: '2026-12-03T20:49:47Z' },
+    { number: 4, name: 'Classify verification scope', status: 'completed', conclusion: 'success',
+        started_at: '2026-12-03T20:49:52Z', completed_at: '2026-12-03T20:49:52Z' },
+    { number: 5, name: 'Lightweight verification', status: 'completed', conclusion: 'skipped',
+        started_at: '2026-12-03T20:49:52Z', completed_at: '2026-12-03T20:49:52Z' },
+    { number: 6, name: 'Enable pnpm via Corepack', status: 'completed', conclusion: 'success',
+        started_at: '2026-12-03T20:49:52Z', completed_at: '2026-12-03T20:49:53Z' },
+    install,
+];
 export const manifest = '{"packageManager":"pnpm@11.29.0"}';
 export const workspace = 'publicHoistPattern: ["@commitlint/cli"]\npackages: [.]\n';
 
@@ -74,7 +64,7 @@ export function failedCheckFixture(quota?: QuotaGate) {
             details_url: `https://github.com/${repository}/actions/runs/${entry.runId}/job/${entry.checkId}`, check_suite: { id: entry.suite } };
         const native = { id: check.id, name: check.name, head_sha: head, run_id: entry.runId, run_attempt: 1, html_url: check.details_url,
             check_run_url: `https://api.github.com/repos/${repository}/check-runs/${check.id}`, status: check.status, conclusion: check.conclusion,
-            started_at: check.started_at, completed_at: check.completed_at, steps: index === 0 ? [structuredClone(install)] : [] };
+            started_at: check.started_at, completed_at: check.completed_at, steps: index === 0 ? structuredClone(installJobSteps) : [] };
         const run = { id: entry.runId, workflow_id: entry.workflowId, check_suite_id: entry.suite, run_attempt: 1, run_number: index + 20,
             head_sha: head, head_branch: branch, status: 'completed', conclusion: 'failure', event: 'pull_request',
             path: `.github/workflows/${entry.name}.yml`, created_at: created(entry.created), repository: repo, head_repository: repo,
