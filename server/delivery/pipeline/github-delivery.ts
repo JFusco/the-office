@@ -470,7 +470,7 @@ export class GitHubDelivery {
             const waiting = checksReadAgain(error) && job.stage === 'merge' && !job.mergeAttempt && !this.store.state.paused;
             job.status = this.store.state.paused ? 'interrupted' : waiting ? 'watching' : 'blocked';
             delete job.failedCheckDiagnosis;
-            job.detail = error instanceof CurrentChecksFailed ? selectedFailureSummary(error) : String(error);
+            job.detail = error instanceof CurrentChecksFailed ? selectedFailureSummary(error, this.store.project.repository) : String(error);
             // Only a job kept watching is labelled a provider wait; the same read anywhere else is a stop like any other.
             job.stop = stopReason(waiting && error instanceof CheckStillFinishing ? new CurrentChecksWait(error.message) : error, this.store.state.paused, this.store.clock.now());
             if (job.refusalPickup && !job.refusalPickup.dispatched && job.stage === 'implement' &&

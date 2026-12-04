@@ -1,5 +1,6 @@
 import { QAResultsCard } from './QAResultsCard';
 import { failedCheckLink } from './failed-check-link';
+import { withoutPackageAgeDetail } from '../contracts/failed-check-diagnosis';
 import { withoutIdentifiers } from '../office/without-identifiers';
 import { prerequisiteKeys } from './pm-queue';
 import { DependencyNotice } from './DependencyNotice';
@@ -184,7 +185,10 @@ export function TicketDetail({
           <Section>
             <SectionTitle className="mb-4">Office delivery · {job.status}</SectionTitle>
             
-            <WorkSummary detail={withoutIdentifiers(job.detail)} flush />
+            <WorkSummary
+              detail={withoutIdentifiers(failedJobUrl ? job.detail : withoutPackageAgeDetail(job.detail, job.failedCheckDiagnosis?.packageAge))}
+              flush
+            />
             {job.prUrl || failedJobUrl ? (
               <div className="flex flex-wrap gap-3">
                 {job.prUrl ? <Link url={job.prUrl}>PR #{job.pr}</Link> : null}

@@ -1,5 +1,6 @@
 import { sanitize } from '../../office/security';
 import { stripVTControlCharacters } from 'node:util';
+import semver from 'semver';
 import type { PackageAgeFailure } from '../../../src/contracts/failed-check-diagnosis';
 
 const instant = '(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z)';
@@ -42,6 +43,7 @@ export function readPnpmAgeViolation(log: string, step: InstallStep): TimedAgeVi
     const match = detail[2].match(packageRow);
     if (!match || sanitize(match[1]) !== match[1] || match[1].length > 214 || !installStepContains(step, detailAt) || detailAt < reportedAt) return;
     const [, packageVersion, published, cutoff] = match;
+    if (!semver.valid(packageVersion.slice(packageVersion.lastIndexOf('@') + 1))) return;
     const publishedAt = milliseconds(published), cutoffAt = milliseconds(cutoff);
     if (!(cutoffAt < publishedAt && publishedAt <= reportedAt)) return;
     return { packageVersion, publishedAt: new Date(publishedAt).toISOString(), cutoffAt: new Date(cutoffAt).toISOString(), reportedAt };

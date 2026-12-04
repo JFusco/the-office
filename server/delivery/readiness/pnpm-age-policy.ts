@@ -4,6 +4,7 @@ import { installStepContains, type InstallStep, type TimedAgeViolation } from '.
 const defaultMinutes = 1440; // pnpm 11.29.0's default minimumReleaseAge.
 const installCommand = 'pnpm install --frozen-lockfile';
 const corepackCommand = 'corepack enable && corepack install';
+const storePathCommand = 'echo "STORE_PATH=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"';
 const ref = '${{ github.event.pull_request.head.sha || github.sha }}';
 const policySetting = /^(?:minimumreleaseage.*|referencetime|configdir|userconfig|workspaceDir|packagemanagerstrict.*)$/i;
 const action = /^actions\/(checkout|setup-node|cache)@[a-f0-9]{40}$/;
@@ -44,14 +45,14 @@ export function pnpmDefaultEligibility(sources: { manifest: string; workspace: s
     if (install.run !== installCommand || install.uses || overrides(install) ||
         before.some((entry: any) => !record(entry) || overrides(entry))) return;
     const checks = before.filter((entry: any) => typeof entry.uses === 'string' && entry.uses.startsWith('actions/checkout@'));
+    const corepack = before.filter((entry: any) => entry.run === corepackCommand && entry.uses === undefined);
     if (checks.length !== 1 || before[0] !== checks[0] || checks[0].with?.ref !== ref || checks[0].with?.path !== undefined ||
-        checks[0].with?.repository !== undefined || before.filter((entry: any) => entry.run === corepackCommand).length !== 1) return;
+        checks[0].with?.repository !== undefined || checks[0].if !== undefined || corepack.length !== 1 || corepack[0].if !== undefined) return;
 
     // Prior commands/actions can replace the checkout or set the age policy for later steps.
     const unsafe = before.some((entry: any) => {
-        if (entry.uses !== undefined) return typeof entry.uses !== 'string' || !action.test(entry.uses);
-        if (entry.run === corepackCommand || entry.run === 'echo "STORE_PATH=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"') return false;
-        return typeof entry.run !== 'string' || /GITHUB_ENV|GITHUB_PATH|(?:pnpm|npm|corepack)|minimum.?release.?age|reference.?time|config\.ya?ml|checkout|\beval\b|\bsource\b/i.test(entry.run);
+        if (entry.uses !== undefined) return typeof entry.uses !== 'string' || !action.test(entry.uses) || entry.run !== undefined;
+        return entry.run !== corepackCommand && entry.run !== storePathCommand;
     });
     if (unsafe) return;
     const delay = defaultMinutes * 60_000, cut = Date.parse(age.cutoffAt) + delay;

@@ -102,10 +102,12 @@ export function checksFailed(selection:Awaited<ReturnType<typeof selectCurrentCh
 }
 function validateStatuses(s:any,head:string){requireThat(s?.sha===head&&Number.isInteger(s.total_count)&&s.total_count>=0&&s.total_count<=100&&Array.isArray(s.statuses)&&s.statuses.length===s.total_count,'Complete current-head commit statuses required');}
 export async function currentMergeChecks(delivery:GitHubDelivery,job:TicketJob,p:any){
+ // An ordinary observer can apply a failure only while it still owns this job state.
+ const jobSnapshot=digest(job);
  const checks=await delivery.api(`commits/${p.head.sha}/check-runs?per_page=100`),statuses=await delivery.api(`commits/${p.head.sha}/status`),selection=await selectCurrentChecks(delivery,job,checks,p,statuses);
  if(checksPassed(selection,statuses,p.head.sha))return selection;
  if(checksPending(selection,statuses,p.head.sha))throw new CurrentChecksWait('Current-head checks are still running');
- if(checksFailed(selection,statuses,p.head.sha))throw new CurrentChecksFailed(p.head.sha,selection,statuses);
+ if(checksFailed(selection,statuses,p.head.sha))throw new CurrentChecksFailed(p.head.sha,selection,statuses,jobSnapshot);
  throw new Error('Current-head checks have not all passed');
 }
 /** Observation queues only an unchanged, already accepted Lead assessment. Scheduler still owns all effects. */

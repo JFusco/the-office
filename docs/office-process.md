@@ -2264,10 +2264,11 @@ an answer that cannot have changed.
   monitor no longer reads the open-pulls list or a PR's detail, reviews, check runs or statuses each refresh.
 - **Current-head check evidence.** A complete selection with failed checks names the effective blockers.
   For a qualified Pin Courier or Dependabot merge, the ordinary PR observer can read one failed Quality
-  job's exact current attempt and bounded install log. A corroborated pnpm age violation can name the
-  package and when it first meets the observed policy. The log and policy result is reused only after
-  the job and run agree on that attempt again. A core quota hold defers the additional reads while
-  ordinary protected observation continues. Merge, Effects preflight and reviewed-merge resumption
+  job's exact current attempt and bounded install log. A verified pnpm age violation names the package
+  and its publication time. The detail shows when it first meets the age rule if policy evidence
+  supports that time, or the cutoff reported by pnpm if eligibility is uncertain. The observer reuses
+  the log and policy result only after the job and run agree on that attempt again. A core quota hold
+  defers the additional reads while ordinary protected observation continues. Merge, Effects preflight and reviewed-merge resumption
   keep their existing authorization and current-head check decisions.
 - **Terminal reads once.** A PR the last observation had open that a complete inventory no longer lists is
   read by number once. A close or merge reuses that detail, reads every review, check-run and status page of

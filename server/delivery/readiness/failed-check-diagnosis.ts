@@ -1,4 +1,4 @@
-import { failedCheckUrl, type FailedCheckDiagnosis, type FailedCheckIdentity } from '../../../src/contracts/failed-check-diagnosis';
+import { failedCheckUrl, packageAgeDetail, type FailedCheckDiagnosis, type FailedCheckIdentity } from '../../../src/contracts/failed-check-diagnosis';
 import type { TicketJob } from '../../../src/shared';
 import { heldBy, quotaCheck } from '../../github/quota-hold';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
@@ -18,15 +18,13 @@ function sameExecution(saved: FailedCheckDiagnosis, current: FailedCheckIdentity
 
 function describe(summary: string, diagnosis: FailedCheckDiagnosis): Result {
     const age = diagnosis.packageAge;
-    const detail = age ? `${summary} Quality dependency installation failed because pnpm’s minimum release age rule rejected ${age.packageVersion}, published at ${age.publishedAt}.` +
-        (age.eligibleAt ? ` The package first meets the observed age rule at ${age.eligibleAt}.` : '') : summary;
-    return { detail, diagnosis };
+    return { detail: age ? summary + packageAgeDetail(age) : summary, diagnosis };
 }
 
 /** Read-only, bounded evidence for one selected hosted job. Only the observation path calls this. */
 export async function diagnoseFailedCheck(delivery: GitHubDelivery, job: TicketJob, failure: CurrentChecksFailed): Promise<Result> {
-    const summary = selectedFailureSummary(failure);
     const { store, execute } = delivery, { repository, target } = store.project;
+    const summary = selectedFailureSummary(failure, repository);
     const { head, pr: number, failedCheckDiagnosis: cached } = job;
     const pr = failure.automation?.pr;
     const checks = failure.selection.effective.filter(check => check.name === 'quality' && check.app?.slug === 'github-actions');
@@ -68,12 +66,17 @@ export async function diagnoseFailedCheck(delivery: GitHubDelivery, job: TicketJ
         const age = (retained && readPnpmAgeViolation(retained, bound.install)) ||
             readPnpmAgeViolation(await read(`actions/jobs/${check.id}/logs`, checkLogLimit), bound.install);
         if (!age) return describe(summary, diagnosis);
-        const manifest = await contents('package.json');
-        const workspace = await contents('pnpm-workspace.yaml');
-        const workflow = await contents(bound.path);
-        const eligibleAt = pnpmDefaultEligibility({ manifest, workspace, workflow }, bound.install, age);
         const { packageVersion, publishedAt, cutoffAt } = age;
-        diagnosis.packageAge = { packageVersion, publishedAt, cutoffAt, ...(eligibleAt && { eligibleAt }) };
+        diagnosis.packageAge = { packageVersion, publishedAt, cutoffAt };
+        try {
+            const manifest = await contents('package.json');
+            const workspace = await contents('pnpm-workspace.yaml');
+            const workflow = await contents(bound.path);
+            const eligibleAt = pnpmDefaultEligibility({ manifest, workspace, workflow }, bound.install, age);
+            if (eligibleAt) diagnosis.packageAge.eligibleAt = eligibleAt;
+        } catch (error) {
+            if (heldBy(error)) throw error;
+        }
         return describe(summary, diagnosis);
     } catch (error) {
         if (heldBy(error)) throw error;

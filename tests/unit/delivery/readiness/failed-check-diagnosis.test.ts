@@ -57,11 +57,21 @@ test.each(['expired', 'oversized', 'unrelated log'])('returns the bound check wi
     expect(f.scratch.every(path => !existsSync(path))).toBe(true);
 });
 
-test('a quota hold is returned to the observer as the original signal', async () => {
+test.each([['log', 2], ['contents', 3]])('a quota hold in the %s read reaches the observer as the original signal', async (_kind, index) => {
     const f = failedCheckFixture(), failure = await selectedFailure(f);
     const held = new QuotaHeld({ until: '2026-12-03T21:00:00Z' });
-    f.routes.set(f.logPath, () => { throw held; });
+    f.routes.set(f.supplemental[index], () => { throw held; });
     await expect(diagnoseFailedCheck(f.delivery, f.job, failure)).rejects.toBe(held);
+    expect(f.calls.filter(path => f.supplemental.includes(path))).toEqual(f.supplemental.slice(0, index + 1));
+    expect(f.job.failedCheckDiagnosis).toBeUndefined();
+});
+
+test.each(['01.18.10', '1.18.10-rc..1'])('keeps the bound check without policy reads for invalid version %s', async version => {
+    const f = failedCheckFixture(), failure = await selectedFailure(f);
+    f.routes.set(f.logPath, pnpmLog.replace('1.18.10', version));
+    const outcome = await diagnoseFailedCheck(f.delivery, f.job, failure);
+    expect(outcome).toMatchObject({ detail: 'Current-head checks failed: quality, commitlint.', diagnosis: { checkId: f.quality.check.id, visible: true } });
+    expect(outcome.diagnosis?.packageAge).toBeUndefined();
     expect(f.calls.filter(path => f.supplemental.includes(path))).toEqual(f.supplemental.slice(0, 3));
 });
 
