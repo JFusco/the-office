@@ -34,7 +34,7 @@ export const parkCommentAuthor = (store: Store, job: Pick<TicketJob, 'id' | 'ste
  * by the expected author, with a positive id, the canonical issue-comment anchor and the saved receipt when there is
  * one. Anything else, or two of them, needs reconciliation and throws.
  */
-export async function readParkComment(store: Store, execute: Execute, comment: ParkComment, receipt?: unknown): Promise<CommentReceipt | null> {
+export async function readParkComment(store: Store, execute: Execute, comment: ParkComment, receipt?: unknown, inspect?: (comments: unknown[], matchedId: number) => void): Promise<CommentReceipt | null> {
     const pages = JSON.parse(await execute('gh', ['api', `repos/${store.project.repository}/issues/${comment.issue}/comments?per_page=100`, '--paginate', '--slurp'], { cwd: store.project.repo, timeout: 60000, readOnly: true }));
     if (!Array.isArray(pages) || !pages.length || pages.some(page => !Array.isArray(page) || page.length > 100))
         throw new Error('Complete issue comment pages are required to read the decision comment');
@@ -49,6 +49,7 @@ export async function readParkComment(store: Store, execute: Execute, comment: P
         throw new Error(`The comment that starts with ${comment.marker} is not the Office's exact decision comment; it needs reconciliation`);
     const read: CommentReceipt = { id: found.id, url: found.html_url };
     if (receipt != null && !isDeepStrictEqual(receipt, read)) throw new Error(`The decision comment ${read.url} does not match its saved receipt; it needs reconciliation`);
+    inspect?.(comments, read.id);
     return read;
 }
 

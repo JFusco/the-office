@@ -35,13 +35,18 @@ function ownedBefore(job: Reviewed, at: number): Set<string> {
  * `withoutReviewAdvisories` keeps reading the review alone.
  */
 export function metadataCarriedAdvisoryIds(store: Pick<Store, 'project'>, job: Reviewed): Set<string> {
-    const carried = new Map([...reviewAdvisoryIds(store, job)].map(id => [id, job.steps.map(step => step.stage).lastIndexOf('review')]));
+    const reviewAt = job.steps.map(step => step.stage).lastIndexOf('review');
+    const review = job.steps[reviewAt]?.result;
+    const carried = new Map([...reviewAdvisoryIds(store, job)]
+        .filter(id => review?.findings.filter(finding => finding.id === id).length === 1 &&
+            review.findings.some(finding => finding.id === id && finding.advisory !== false))
+        .map(id => [id, reviewAt]));
     const at = job.steps.map(step => step.stage).lastIndexOf('validate'), validation = job.steps[at]?.result;
     if (handsOff(store) && job.head && validation?.outcome === 'passed' && validation.commit === job.head) {
         const owned = ownedBefore(job, at);
-        for (const finding of validation.findings) if (finding.status === 'open' && !owned.has(finding.id) && !carried.has(finding.id)) carried.set(finding.id, at);
+        for (const finding of validation.findings) if (finding.status === 'open' && finding.advisory !== false && !owned.has(finding.id) && !carried.has(finding.id)) carried.set(finding.id, at);
     }
-    return new Set([...carried].filter(([id, from]) => !job.steps.slice(from + 1).some(step => (step.result.findings || []).some(f => f.id === id && f.status !== 'open'))).map(([id]) => id));
+    return new Set([...carried].filter(([id, from]) => !job.steps.slice(from + 1).some(step => (step.result.findings || []).some(f => f.id === id && (f.status !== 'open' || f.advisory === false)))).map(([id]) => id));
 }
 
 /**

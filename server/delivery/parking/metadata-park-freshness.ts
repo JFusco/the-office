@@ -36,20 +36,20 @@ export function assertParkPickup(store: GitHubDelivery['store'], name: string): 
  * Throws unless the pass still holds the job's delivery claim and the saved review step, its result, the human
  * inputs and the pull request identity are the ones the park was decided on. Local only.
  */
-export function assertParkLocal(delivery: GitHubDelivery, job: TicketJob, parked: Parked): void {
+export function assertParkLocal(delivery: GitHubDelivery, job: TicketJob, parked: Parked, publishedRecheck = false): void {
     const { store } = delivery, binding = parked.metadata!, step = job.steps[binding.step];
     assertDeliveryMayMutate(store, delivery.jobs, job, binding.pr.head);
-    if (job.parked !== parked || parked.published || !harnessDelivers(store, job) || job.stage !== 'lead-pr' || job.steps.length !== binding.step + 1 || step?.stage !== 'lead-pr' ||
+    if (job.parked !== parked || parked.published && !publishedRecheck || !harnessDelivers(store, job) || job.stage !== 'lead-pr' || job.steps.length !== binding.step + 1 || step?.stage !== 'lead-pr' ||
         digest(step.result) !== binding.resultSha256 || job.pr !== binding.pr.number || job.prUrl !== binding.pr.url || job.branch !== binding.pr.branch || parked.marker !== decisionMarker(job))
         throw new ParkSuperseded('the saved review of this job changed');
     if (deliveryInputSha256(store, job.key) !== binding.inputSha256) throw new ParkSuperseded('new human input arrived after the review');
 }
 
 /** Throws unless the live pull request is the open, unmerged one the review read, at its head and with the title and body it read. */
-export async function assertParkDecision(delivery: GitHubDelivery, job: TicketJob, parked: Parked): Promise<void> {
+export async function assertParkDecision(delivery: GitHubDelivery, job: TicketJob, parked: Parked) {
     const { store } = delivery, binding = parked.metadata!, name = `PR #${binding.pr.number}`;
     const repository = store.project.repository;
-    await delivery.verifyPR(job, true, async kind => {
+    return delivery.verifyPR(job, true, async kind => {
         if (kind === 'issue-links') {
             return JSON.parse(await delivery.execute('gh', ['pr', 'view', String(job.pr), '--repo', repository, '--json', 'closingIssuesReferences'],
                 { cwd: store.project.repo, timeout: 60000, readOnly: true }));

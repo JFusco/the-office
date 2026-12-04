@@ -266,7 +266,7 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
                 requeueWaitedImplement(store, key);
                 break;
             case 'review-pr':
-                coordinator!.recheckPR(key);
+                coordinator!.recheckPR(key, head);
                 break;
             case 'review-assignment':
                 coordinator!.recheck(key);
