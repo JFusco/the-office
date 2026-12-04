@@ -1,5 +1,5 @@
 import { INVESTIGATION_ATTEMPTS } from './budget';
-import { investigationEvidence } from './evidence';
+import { investigationEvidence, investigationEvidenceDigests } from './evidence';
 import { investigationReady } from './readiness';
 import { INVOCATION_SOURCE_REFS } from './invocation-source';
 import { OFFICE_SOURCE_PATHS } from './office-source';
@@ -17,11 +17,7 @@ export function requeueInvestigationEvidence(store: Store, entry: ITInvestigatio
         !['completed', 'failed', 'blocked', 'interrupted'].includes(work.status) || alive(work.processId)) ||
         store.activeClaims().some(claim => claim.work.id === entry.id)) return false;
     const refs = new Set([...INVOCATION_SOURCE_REFS, `artifact:${entry.source.id}/launch-policy.json`]);
-    const packet = evidence(store, entry).evidence;
-    const valid = packet.flatMap(item => {
-        const hash = (item.facts as { sha256?: unknown })?.sha256;
-        return typeof hash === 'string' && /^[a-f0-9]{64}$/.test(hash) ? [{ ref: item.ref, sha256: hash }] : [];
-    });
+    const valid = investigationEvidenceDigests(evidence(store, entry).evidence);
     const required = [...OFFICE_SOURCE_PATHS.map(path => `office-source:${path}`), ...INVOCATION_SOURCE_REFS];
     if (!required.every(ref => valid.some(item => item.ref === ref))) return false;
     const current = valid.filter(item => refs.has(item.ref));
