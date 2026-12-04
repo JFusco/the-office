@@ -1645,9 +1645,13 @@ original shape.
 
 The stale own-description route (`server/delivery/publication/stale-own-description.ts`) reads all
 open companions. Each must be an advisory the passed review or validation of the current head left
-open (`metadataCarriedAdvisoryIds` in `server/delivery/findings/review-advisories.ts`). The harness
-also proves the live description is its own, written for an earlier head of this pull request and
-unedited since.
+open (`metadataCarriedAdvisoryIds` in `server/delivery/findings/review-advisories.ts`). An accepted
+conflict integration can carry an advisory from the earlier independent review. The Office requires
+the same explicit open advisory in that review, the accepted update and the current blocked Lead
+result. The original developer claim and PM decision, exact-head checks and verified publication bind
+the update. Protected QA findings, pending repairs and explicit blockers remain protected. The
+harness also proves the live description is its own, written for an earlier head of this pull request
+and unedited since.
 
 - The pull request's description history is read whole (`description-history.ts`); a partial or
   malformed answer is a read error, never a negative answer.
@@ -1744,6 +1748,24 @@ is returned to a lane a review starts from, when a fresh review still applies. A
 needs every recorded card and the enabled pickup lane named in its original instruction. Jobs the harness
 does not deliver, source resolutions, incomplete prior metadata bindings, and replayed conflict assessments
 keep the reconciliation stop.
+A bound metadata park can be reconsidered when the saved conflict integration carried only the
+eligible advisories beside `pr-metadata`. The claimed readiness pass verifies the original review,
+exact live description, current inputs, issue ownership, board route and Office authorship. An
+unpublished park that has sent its decision comment reads the original comment back through the
+ordinary park path. For a published park, an explicit operator `review-pr` command must supply the
+exact head. The claimed pass also verifies the original comment and checks the supported issue
+revision and timeline for intervening scope or discussion changes. The original comment stays in
+the issue history. Other published parks still use their normal pickup route.
+
+The Office returns only the cards the exact park placed in Block. Each return requires the verified
+Block Effect, current Status revision, and attributable board history. It uses one return Effect per
+card. A lost response is read back under the same Effect using a verified mutation receipt or
+attributable transition evidence. The active park remains while a return cannot be verified.
+The Office archives the park and queues the ordinary read-only metadata assessment in one save after
+the required returns verify. Repository lint, guarded body-only publication and a fresh independent
+Lead readiness review still govern the same PR. A failed assessment stops in preparation with its
+own detail and the card returns retained.
+
 Before rolling back past the stale own-description route, drain or hold its bound repairs so an older
 release cannot publish without the proof; dispatched writes are reconciled by read-back.
 

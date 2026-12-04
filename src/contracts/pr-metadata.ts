@@ -11,6 +11,8 @@ export interface PRMetadataRepair {
         before: { title: string; body: string }; beforeSha256: string;
         /** Only on a stale own-description takeover; absent on every other binding, so their digests are unchanged. */
         staleDescription?: StaleDescriptionProof;
+        /** The published park and original issue revision rechecked before metadata publication. */
+        publishedPark?: { step: number; at: string; issueUpdatedAt: string };
     };
     original?: Omit<PRMetadataRecoveryIntent, 'jobId' | 'head'> & { requestId: string; historySha256: string; returnedEffects?: string[] };
     assessmentStartedAt?: string;

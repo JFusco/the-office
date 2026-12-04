@@ -279,6 +279,7 @@ export class GitHubDelivery {
             }
             if (job.stage === 'lead-pr') {
                 if (await finishMetadataPark(this, job)) return;
+                if (job.parked?.published) throw new Error('The published park still requires its original decision or an exact metadata recheck');
                 if (await runCIRepair(this, job, issue, root)) return;
                 const reviewed = await this.verifyPR(job);
                 // A draft a maintenance run already reviewed and verified is marked ready by the harness, not waited on.
@@ -473,7 +474,12 @@ export class GitHubDelivery {
                 this.store.emit('github-delivery-blocked', shortSummary(job.detail), 'pm', job.key);
                 return;
             }
+            const claimedPark = job.parked;
             job = this.jobs.find(current => current.id === job.id) || job;
+            const claim = currentReviewAssignment()?.claim;
+            if (job.status === 'working' && job.stage === 'lead-pr' && job.parked === claimedPark && claimedPark?.metadata?.recheck &&
+                claim?.work.id === job.id && this.store.activeClaims().some(active => active.id === claim.id && active.status === 'running'))
+                delete claimedPark.metadata.recheck;
             if (error instanceof FreshMergeReview && job.stage === 'lead-pr' && job.status === 'queued') return;
             const waiting = checksReadAgain(error) && job.stage === 'merge' && !job.mergeAttempt && !this.store.state.paused;
             job.status = this.store.state.paused ? 'interrupted' : waiting ? 'watching' : 'blocked';

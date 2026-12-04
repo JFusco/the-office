@@ -3,6 +3,7 @@ import type { TicketJob } from '../../src/shared';
 import { hasUncertainEffects } from '../delivery/pipeline/uncertain-effects';
 import { assertHarnessMayMerge } from '../delivery/readiness/merge-ceiling';
 import type { Store } from '../store/store';
+import { requestPublishedMetadataRecheck } from '../delivery/parking/metadata-park-recheck';
 
 /**
  * Requeues a stopped candidate review: a job at `review` that is blocked or interrupted, none of
@@ -27,11 +28,17 @@ export function requeueCandidateReview(job: TicketJob, store?: Store): string {
  * uncertain effect is refused: its effects are reconciled first. Returns the detail it set; throws,
  * changing nothing, otherwise. Emits nothing, as above.
  */
-export function requeuePRReview(store: Store, job: TicketJob): string {
+export function requeuePRReview(store: Store, job: TicketJob, operatorHead?: string): string {
     // A published park waits for its issue card to come back (`server/delivery/parking/resume.ts`): a new review would
     // leave the decision unanswered. A park that stopped part way may be rechecked, which finishes it first.
-    if (job.parked?.published)
+    if (job.parked?.published) {
+        if (operatorHead && requestPublishedMetadataRecheck(store, job, operatorHead)) {
+            job.status = 'queued';
+            job.detail = 'Exact published metadata park queued for Office recheck.';
+            return job.detail;
+        }
         throw new Error('Parked for a decision on the issue: do what its comment asks, then move the issue card back to the pickup lane to resume it. A new review does not resume a parked job');
+    }
     const mergePreflight = job.stage === 'merge' && !job.mergeAttempt && job.status === 'blocked';
     const mergeRecovery = job.stage === 'ci-recovery' && ['blocked', 'interrupted'].includes(job.status) && !!job.mergeCommit && !job.ciFollowupKey;
     if (!mergePreflight && !mergeRecovery && (job.stage !== 'lead-pr' || !['blocked', 'interrupted', 'watching'].includes(job.status)))

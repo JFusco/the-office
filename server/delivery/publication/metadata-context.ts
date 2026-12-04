@@ -53,7 +53,7 @@ function settledEarlierMetadataRepair(store: Store, job: TicketJob, repair: PRMe
 }
 
 /** A stale own-description proof joins the binding before its digest; without one the binding is byte-for-byte the earlier shape. */
-export function bindMetadata(delivery: GitHubDelivery, job: TicketJob, pr: any, findingIds: string[], origin: PRMetadataRepair['origin'], stale?: StaleDescriptionProof): PRMetadataRepair {
+export function bindMetadata(delivery: GitHubDelivery, job: TicketJob, pr: any, findingIds: string[], origin: PRMetadataRepair['origin'], stale?: StaleDescriptionProof, publishedPark?: PRMetadataRepair['binding']['publishedPark']): PRMetadataRepair {
     const alreadyBound = origin === 'lead-pr' ? metadataAdmissionRefusal(delivery.store, job) : job.prMetadataRepair;
     if (!harnessDelivers(delivery.store, job) || alreadyBound || !findingIds.length || new Set(findingIds).size !== findingIds.length ||
         pr.number !== job.pr || pr.html_url !== job.prUrl || pr.state !== 'open' || pr.merged_at || pr.head?.sha !== job.head || pr.head?.ref !== job.branch ||
@@ -66,19 +66,20 @@ export function bindMetadata(delivery: GitHubDelivery, job: TicketJob, pr: any, 
         pr: job.pr, url: job.prUrl, head: job.head, branch: job.branch, base: pr.base.ref, worktree: job.worktree,
         inputSha256: deliveryInputSha256(delivery.store, job.key), findingIds: [...findingIds], before, beforeSha256: digest(before),
         ...(stale ? { staleDescription: structuredClone(stale) } : {}),
+        ...(publishedPark ? { publishedPark: structuredClone(publishedPark) } : {}),
     };
     if (!validStaleProof(binding) || stale && origin !== 'lead-pr') throw new Error('Exact stale-description proof is required');
     return { id: randomUUID(), origin, phase: 'assessment', binding, bindingSha256: digest(binding) };
 }
 
-export function assertMetadataBinding(delivery: GitHubDelivery, job: TicketJob, repair = job.prMetadataRepair, mode: 'retained' | 'admission' = 'retained'): asserts repair is PRMetadataRepair {
+export function assertMetadataBinding(delivery: GitHubDelivery, job: TicketJob, repair = job.prMetadataRepair, mode: 'retained' | 'admission' = 'retained', admissionPark?: NonNullable<TicketJob['parked']>): asserts repair is PRMetadataRepair {
     const { store } = delivery, b = repair?.binding;
     const claim = currentAssignment()?.claim, claimId = claim?.id;
     const mergeIntent = job.mergeIntentId ? store.getEffect<Record<string, unknown>>(job.mergeIntentId) : undefined;
     const ownPreparedMerge = repair?.phase === 'done' && job.stage === 'merge' && claim?.work.kind === 'delivery' && claim.work.id === job.id && claim.stage === 'merge' &&
         !!mergeIntent && ['prepared', 'rejected'].includes(mergeIntent.status) && mergeIntent.operation === 'github-merge' && mergeIntent.work.projectId === store.project.id && mergeIntent.work.kind === 'delivery' && mergeIntent.work.id === job.id && mergeIntent.payload.sha === job.head && !mergeIntent.dispatchedAt;
     const admitting = mode === 'admission';
-    if (!repair || !b || (admitting ? !!job.parked || !!metadataAdmissionRefusal(store, job) || repair.origin !== 'lead-pr' || repair.phase !== 'assessment' || !!repair.assessmentStartedAt || job.stage !== 'lead-pr' : job.prMetadataRepair !== repair) ||
+    if (!repair || !b || (admitting ? (job.parked ?? undefined) !== admissionPark || !!metadataAdmissionRefusal(store, job) || repair.origin !== 'lead-pr' || repair.phase !== 'assessment' || !!repair.assessmentStartedAt || job.stage !== 'lead-pr' : job.prMetadataRepair !== repair) ||
         delivery.jobs.filter(j => j.id === job.id).length !== 1 || delivery.jobs.find(j => j.id === job.id) !== job ||
         !harnessDelivers(store, job) || digest(b) !== repair.bindingSha256 || b.projectId !== store.project.id || b.repository !== store.project.repository || b.jobId !== job.id || b.key !== job.key ||
         b.pr !== job.pr || b.url !== job.prUrl || b.head !== job.head || b.branch !== job.branch || b.base !== store.project.target || b.worktree !== job.worktree ||
@@ -93,3 +94,15 @@ export function assertMetadataBinding(delivery: GitHubDelivery, job: TicketJob, 
         throw new Error('Bound PR metadata identity, source gates, inputs or controls changed');
 }
 
+
+/** Persist an admitted assessment on the ordinary delivery lane. The caller owns the admission transaction. */
+export function queueMetadataAssessment(job: TicketJob, repair: PRMetadataRepair, detail: string): void {
+    if (job.prMetadataRepair) (job.prMetadataRepairHistory ??= []).push(job.prMetadataRepair);
+    job.prMetadataRepair = repair;
+    delete job.reviewContext;
+    delete job.reviewInputSha256;
+    delete job.lastPRFingerprint;
+    job.stage = 'prepare-pr';
+    job.status = 'queued';
+    job.detail = detail;
+}

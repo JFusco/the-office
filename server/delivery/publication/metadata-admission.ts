@@ -3,14 +3,14 @@ import { workKey, type Finding, type StageResult, type TicketJob } from '../../.
 import { deliveryInputSha256 } from '../../github/github-context';
 import { digest } from '../../store/readback-evidence';
 import { harnessDelivers } from '../harness/scope';
-import { assertMetadataBinding, bindMetadata, metadataAdmissionRefusal } from './metadata-context';
+import { assertMetadataBinding, bindMetadata, metadataAdmissionRefusal, queueMetadataAssessment } from './metadata-context';
 import { onlyMetadataAdvisories } from './metadata-advisories';
 import { metadataWorkspace } from './metadata-workspace';
 import { lintPRContent, PRContentRejected } from './pr-body';
 import { readDescriptionHistory } from './description-history';
 import { matchesBoundDescription } from './description-continuity';
 import { ownDescription } from './own-description';
-import { staleOwnDescription } from './stale-own-description';
+import { staleMetadataCompanions, staleOwnDescription } from './stale-own-description';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
 
 export const METADATA_FINDING = 'pr-metadata';
@@ -112,12 +112,9 @@ export async function evaluatePRMetadata(delivery: GitHubDelivery, job: TicketJo
         assertMetadataBinding(delivery, job, bound, 'admission');
         if (!sameReview() || metadataState() !== priorState)
             return ineligible('the saved review or prior metadata repair changed before admission');
-        if (rejected && !onlyMetadataAdvisories(job, others))
+        if (rejected ? !onlyMetadataAdvisories(job, others) : !staleMetadataCompanions(store, job, others, bound.binding.staleDescription?.head))
             return ineligible('a companion finding became protected before metadata admission');
-        if (job.prMetadataRepair) (job.prMetadataRepairHistory ??= []).push(job.prMetadataRepair);
-        job.prMetadataRepair = bound;
-        delete job.reviewContext; delete job.reviewInputSha256; delete job.lastPRFingerprint;
-        job.stage = 'prepare-pr'; job.status = 'queued'; job.detail = detail;
+        queueMetadataAssessment(job, bound, detail);
         return { route: 'takeover' };
     });
     if (!rejected) {

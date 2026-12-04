@@ -60,10 +60,10 @@ export function recheckCandidate(this: Coordinator, key: string) {
     this.store.emit('candidate-review-recheck', requeueCandidateReview(job, this.store), 'lead', key);
 }
 
-export function recheckPR(this: Coordinator, key: string) {
+export function recheckPR(this: Coordinator, key: string, head?: string) {
     const job = this.state.jobs!.find(j => j.key === key && j.status !== 'cancelled');
     if (!job) throw new Error('Only an inactive PR review or a merge preflight with no attempted write can be rechecked');
-    this.store.emit('pr-review-recheck', requeuePRReview(this.store, job), 'lead', key);
+    this.store.emit('pr-review-recheck', requeuePRReview(this.store, job, head), 'lead', key);
 }
 
 export function recheck(this: Coordinator, key: string) {

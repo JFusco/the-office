@@ -9,8 +9,8 @@ import type { TicketJob } from '../../../src/shared';
 import type { PRMetadataRepair } from '../../../src/contracts/pr-metadata';
 
 /** A stored head is not a validation workspace; never fall back to the Office or project root. */
-export async function metadataWorkspace(delivery: GitHubDelivery, job: TicketJob, install = false, admission?: PRMetadataRepair): Promise<string> {
-    const guard = () => assertMetadataBinding(delivery, job, admission || job.prMetadataRepair, admission ? 'admission' : 'retained');
+export async function metadataWorkspace(delivery: GitHubDelivery, job: TicketJob, install = false, admission?: PRMetadataRepair, park?: NonNullable<TicketJob['parked']>): Promise<string> {
+    const guard = () => assertMetadataBinding(delivery, job, admission || job.prMetadataRepair, admission ? 'admission' : 'retained', park);
     guard();
     const { store, execute } = delivery, root = realpathSync(resolve(store.dataRoot, 'ticket-work', job.id));
     if (!job.worktree || !isAbsolute(job.worktree)) throw new Error('Owned exact-head metadata workspace is required');
