@@ -6,8 +6,9 @@ import { freezeReads } from '../incidents/repair/freeze-reads';
 import { deliveryRetryDecisions } from '../delivery/attempts/delivery-retry';
 import type { Store } from '../store/store';
 import { currentCacheDisposition } from '../delivery/recovery/cache-disposition/current';
-import { projectOutbox, type WriterReads } from './outbox';
-import { promotionEffects } from '../delivery/intake/backlog-promotion-ledger';
+import { projectOutbox, type BacklogPromotionAction, type WriterReads } from './outbox';
+import { isDeepStrictEqual } from 'node:util';
+import { BACKLOG_PROMOTION, promotionEffects } from '../delivery/intake/backlog-promotion-ledger';
 
 /**
  * A project's outbox as it reads now, for every place it is saved or served, and for validating a reply to one of
@@ -16,7 +17,10 @@ import { promotionEffects } from '../delivery/intake/backlog-promotion-ledger';
  * own store. `state` is given when the caller serves a scoped copy of the project's state.
  */
 export function currentOutbox(store: Pick<Store, 'db' | 'project' | 'state' | 'clock' | 'activeClaims'>, state: OfficeSnapshot = store.state,
-    writerReads?: WriterReads, { suppressCacheFollowup = true } = {}): HumanAction[] {
+    writerReads?: WriterReads, { suppressCacheFollowup = true, backlogPromotions }: {
+        suppressCacheFollowup?: boolean;
+        backlogPromotions?: BacklogPromotionAction[];
+    } = {}): HumanAction[] {
     const at = store.clock.now();
     let effects: ReturnType<typeof unsettledEffects> | undefined;
     return projectOutbox(state, at, freezeReads(store, at), deliveryRetryDecisions(store, at), writerReads,
@@ -26,8 +30,17 @@ export function currentOutbox(store: Pick<Store, 'db' | 'project' | 'state' | 'c
             if (!store.state.workflowCacheDisposition || job.id !== store.state.workflowCacheDisposition.job) return;
             const original = store.state.coordination?.jobs?.find(j => j.id === job.id);
             return original && currentCacheDisposition(store, original)?.summary;
-        } : undefined, promotionEffects(store, 'attempted').filter(effect => !!effect.dispatchedAt).map(effect => ({
-            id: effect.id, key: 'GH-' + effect.work.id, url: `https://github.com/${store.project.repository}/issues/${effect.work.id}`,
-            detail: effect.error || 'The original Ready write has no verified read-back.',
-        })));
+        } : undefined, backlogPromotions);
+}
+
+/** Intake refreshes promotion actions from Effects. Other transactions keep the saved projection. */
+export function refreshBacklogPromotionOutbox(store: Store, attempted = promotionEffects(store, 'attempted')) {
+    if (!attempted.length && !store.state.outbox?.some(action => action.status === 'open' && action.id.startsWith(BACKLOG_PROMOTION))) return;
+    const backlogPromotions = attempted.filter(effect => !!effect.dispatchedAt).map(effect => ({
+        id: effect.id, key: 'GH-' + effect.work.id, url: `https://github.com/${store.project.repository}/issues/${effect.work.id}`,
+        detail: effect.error,
+    }));
+    const projection = currentOutbox(store, store.state, undefined, { backlogPromotions });
+    if (!isDeepStrictEqual(store.state.outbox, projection))
+        store.transaction(() => { store.state.outbox = projection; });
 }

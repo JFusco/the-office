@@ -12,9 +12,12 @@ import type { IntakeContext } from './admission';
 import { initialBacklogStatus } from './backlog-status';
 import { promotionEffects, promotionIntent, reportPromotionWait, type PromotionBefore, type PromotionTarget } from './backlog-promotion-ledger';
 import { pickupBlocker, pickupOwners } from './pickup-owners';
+import { refreshBacklogPromotionOutbox } from '../../conversations/current-outbox';
+import { backlogPromotionActionFields } from '../../conversations/outbox';
 
 /** Read back the saved target before fresh inventory, including under a background quota hold. */
 export async function reconcileBacklogPromotions(store: Store, execute: Execute) {
+    const pending: ReturnType<typeof promotionEffects> = [];
     for (const effect of promotionEffects(store, 'attempted')) {
         if (!effect.dispatchedAt) continue;
         const settled = await reconcileGitHubWrite(store, effect.id, async saved => {
@@ -23,12 +26,15 @@ export async function reconcileBacklogPromotions(store: Store, execute: Execute)
                 await verifyStatusWrite(store, execute, effect.payload, receipt), receipt, requireUnchangedIntent: true };
         }).catch(() => false);
         if (!settled) {
-            const current = store.getEffect<typeof effect.payload>(effect.id);
-            if (current && ['dispatching', 'uncertain'].includes(current.status))
+            const current = store.getEffect<PromotionTarget>(effect.id);
+            if (current && ['dispatching', 'uncertain'].includes(current.status)) {
+                pending.push(current);
                 reportPromotionWait(store, current, 'pickup-promotion-unverified',
                     current.error || 'Waiting for a matching receipt and independent Status read-back.');
+            }
         }
     }
+    refreshBacklogPromotionOutbox(store, pending);
 }
 
 /** Prepare only one issue. The next inventory read, independently of this mutation, supplies Ready. */
@@ -99,6 +105,12 @@ export async function promoteBacklog(context: IntakeContext, delivery: GitHubDel
             claim: () => {
                 try { assertCurrent(); }
                 catch (error) { return String(error); }
+                // Persist the follow-up with the dispatch claim, before the provider can change Status.
+                const at = store.clock.now().toISOString();
+                store.state.outbox = [
+                    { ...backlogPromotionActionFields({ id, key, url: issue.url }), status: 'open', createdAt: at, updatedAt: at },
+                    ...store.state.outbox.filter(action => action.id !== id),
+                ];
             },
             dispatch: ({ project, item, field, option }) => writeStatusWithReceipt(store, execute, { project, item, field, option }, id),
             verify: async (receipt, target) => hasStatusWriteReceipt(receipt, target, id) && await verifyStatusWrite(store, execute, target, receipt),
@@ -108,6 +120,8 @@ export async function promoteBacklog(context: IntakeContext, delivery: GitHubDel
         const current = store.getEffect<PromotionTarget>(id);
         if (current?.status === 'uncertain' && current.dispatchedAt)
             reportPromotionWait(store, current, 'pickup-promotion-unverified', current.error || sanitize(String(error)));
+        if (current?.dispatchedAt) refreshBacklogPromotionOutbox(store);
         throw error;
     }
+    refreshBacklogPromotionOutbox(store);
 }

@@ -33,10 +33,15 @@ export function conversationResolved(state: OfficeSnapshot, message: TeamMessage
 /** Backstop for a hang without a restart: adoption is a few provider calls, so one unfinished this long needs a look. */
 export const ADOPTION_STALLED_MS = 5 * 60 * 1000;
 export type WriterReads = (job: TicketJob) => WriterRecoveryView | undefined;
+export type BacklogPromotionAction = { id: string; key: string; url: string; detail?: string };
+export function backlogPromotionActionFields({ id, key, url, detail }: BacklogPromotionAction) {
+    return { id, title: `Read back ${key} Ready promotion`, detail: detail || 'The original Ready write has no verified read-back.',
+        role: 'pm' as const, ticket: key, url };
+}
 // Reconcile a durable tray against observable work, never against an acknowledgement.
 export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: import('../incidents/repair/freeze-reads').FreezeReads | null,
     retries?: RetryReads, writerReads?: WriterReads, vendorHistory?: (message: TeamMessage) => boolean,
-    cacheDecision?: (job: TicketJob) => string | undefined, backlogPromotions?: { id: string; key: string; url: string; detail: string }[]): HumanAction[] {
+    cacheDecision?: (job: TicketJob) => string | undefined, backlogPromotions?: BacklogPromotionAction[]): HumanAction[] {
     const outbox = (state.outbox || []).map(a => ({ ...a }));
     const now = at.toISOString(), current = new Set<string>();
     // Work a harness repair in progress covers is not a person's to read back while that wait holds; its item returns when the wait ends.
@@ -95,8 +100,10 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: im
             item(`maintenance-blocker:${run.id}`, 'Read back the source repair handoff', run.blockerFollowup.detail, 'pm');
     const latest = latestReviews(state);
     for (const promotion of backlogPromotions ?? outbox.filter(action => action.id.startsWith(BACKLOG_PROMOTION) && action.status === 'open')
-        .map(action => ({ id: action.id, key: action.ticket, detail: action.detail, url: action.url })))
-        item(promotion.id, `Read back ${promotion.key} Ready promotion`, promotion.detail, 'pm', promotion.key, promotion.url);
+        .map(action => ({ id: action.id, key: action.ticket, detail: action.detail, url: action.url }))) {
+        const { id, title, detail, role, ticket, url } = backlogPromotionActionFields(promotion);
+        item(id, title, detail, role, ticket, url);
+    }
     const capabilityBlocked = capabilityBlockedReviews(state, latest, id => awaitingRepair('intake', id));
     if (capabilityBlocked.length)
         item('ownership-capability', 'Office cannot check other active sessions', `New development is paused for ${capabilityBlocked.map(r => r.key).join(', ')} because the Office worker cannot read current Codex/Claude session ownership. This is an Office capability blocker, not a request for merge approval. Existing linked PRs continue through Sam.\n${capabilityBlocked.map(r => `${r.key}: ${r.detail}`).join('\n')}`, 'pm');
