@@ -1,7 +1,8 @@
 import { linkedPickup } from '../../../../server/delivery/intake/linked-pickup';
 import { GitHubDelivery } from '../../../../server/delivery/pipeline/github-delivery';
+import { issueBoardValue } from '../../../../server/github/issue-board-value';
 import { fakeGitHub, REPOSITORY } from './fake-github';
-import type { AssignedIssue, DependabotAdoption, EffectIntent, PickupBoardValue } from '../../../../src/shared';
+import type { AssignedIssue, DependabotAdoption, EffectIntent } from '../../../../src/shared';
 
 export const TRACKER_HEAD = '1179798a73a68a9a38e328a5452809e266535710';
 const BASE = 'c4130d4bfd0cb81855df60c3a8d5556c1cf2d62b';
@@ -29,14 +30,18 @@ export function dependabotTrackerFixture() {
     const assigned = [{ key: 'GH-240', url: f.issueUrl, assignee: assignee.login, assignees: [assignee.login], pickupStatus: 'In progress' } as AssignedIssue];
     const boardProject = { id: PROJECT, number: 6, url: store.project.githubProject!.url, owner: { login: 'JFusco' } };
     const value = { id: VALUE, name: 'In progress', optionId: '47fc9ee4', updatedAt: at('35'), field: { id: FIELD } };
-    const boardValue: PickupBoardValue = { project: PROJECT, field: FIELD, item: CARD, option: value.optionId, revision: JSON.stringify([VALUE, value.updatedAt]) };
+    const page = <T>(nodes: T[]) => ({ nodes, pageInfo: { hasNextPage: false } });
+    const boardValue = issueBoardValue(
+        { project: PROJECT, field: FIELD, options: [{ id: value.optionId, name: value.name }] },
+        { id: CARD, fieldValues: page([{ ...value, field: { id: FIELD, name: 'Status' } }]) },
+    );
+    if (!boardValue) throw new Error('Expected a pickup board value for the audited Dependabot tracker');
     const events = [
         { id: 'PVTISC_lADOULdu1c8AAAABk6NzBM8AAAAI3zMIug', createdAt: at('33'), project: boardProject,
             previousStatus: 'Backlog', status: 'In review', wasAutomated: false, actor: { __typename: 'User', login: 'JFusco', databaseId: 486049 } },
         { id: 'PVTISC_lADOULdu1c8AAAABk6NzBM8AAAAI3zMvKg', createdAt: at('36'), project: boardProject,
             previousStatus: 'In review', status: 'In progress', wasAutomated: false, actor: { __typename: 'Bot', login: 'github-project-automation', databaseId: 113052574 } },
     ];
-    const page = <T>(nodes: T[]) => ({ nodes, pageInfo: { hasNextPage: false } });
     const finalIssue = { number: TRACKER, url: f.issueUrl, state: 'OPEN', assignees: page([{ login: 'JFusco' }]),
         projectItems: page([{ id: CARD, createdAt: at('16'), isArchived: false, project: boardProject, fieldValueByName: value }]), timelineItems: page(events) };
     const commit = { sha: TRACKER_HEAD, author: { login: 'dependabot[bot]' }, committer: { login: 'web-flow' }, commit: { verification: { verified: true } } };
