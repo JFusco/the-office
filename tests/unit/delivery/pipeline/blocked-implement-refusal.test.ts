@@ -66,11 +66,10 @@ test('the ordinary pump parks a refused blocked writer once with all of its evid
     } finally { x.upstream.close(); }
 });
 
-test.each(['missing evidence', 'nonqualifying', 'missing project', 'bad issue number', 'alias self-reference', 'cycle', 'overflow', 'ambiguous writer', 'Jira PR'])(
+test.each(['nonqualifying', 'missing project', 'bad issue number', 'alias self-reference', 'cycle', 'overflow', 'ambiguous writer', 'Jira PR'])(
     '%s retains its blocker without publishing or scheduling a stopped-card write', async mode => {
         const x = refusalFixture();
         try {
-            if (mode === 'missing evidence') x.raw.prerequisites = null;
             if (mode === 'nonqualifying') x.raw.resolution = null;
             if (mode === 'missing project') x.raw.prerequisites![0].target.projectId = 'unavailable';
             if (mode === 'bad issue number') x.raw.prerequisites![0].target.id = 'issue:pr:bad';
@@ -149,7 +148,7 @@ test.each(['sealed', 'substituted'])('only the %s worker result is checked again
 test('a later implement stop supersedes a locally retained refusal without another worker step', async () => {
     const x = refusalFixture();
     try {
-        x.raw.prerequisites = null;
+        x.raw.resolution = null;
         let firstCommitted: typeof x.job | undefined;
         const transaction = x.store.transaction.bind(x.store);
         x.store.transaction = operation => {
@@ -179,16 +178,49 @@ test('a later implement stop supersedes a locally retained refusal without anoth
     } finally { x.upstream.close(); }
 });
 
-test('hands-off disabled retains the rejected worker decision in PM and the outbox without a park', async () => {
+test.each(['reducing', 'non-reducing'])('a blocked writer without prerequisites parks with its own reason after a %s approach proposal', async proposal => {
+    const x = refusalFixture();
+    try {
+        const effective = structuredClone(x.job.approach);
+        x.raw.prerequisites = null;
+        if (proposal === 'non-reducing') {
+            x.raw.approach = { ...effective!, plan: 'brief', checks: ['pnpm test', 'pnpm build'], reason: 'Expand planning and checks' };
+        }
+        await x.perform(); x.reopen();
+        expect(x.job).toMatchObject({ status: 'blocked', detail: 'Decision needed: ' + x.raw.blocker, prerequisites: [x.previous],
+            parked: { stage: 'implement', reason: x.raw.blocker, published: true } });
+        expect(x.job.parked!.refusalStep).toBeUndefined();
+        expect(x.job.steps).toHaveLength(1);
+        expect(x.job.steps[0].result).toEqual(x.raw);
+        expect(x.job.steps[0].implementRefusal).toBeUndefined();
+        expect(x.job.stop?.implementRefusalStep).toBeUndefined();
+        expect(x.job.approach).toEqual(effective);
+        expect(x.job.decisions).toBeUndefined();
+        expect(x.f.state.comments).toHaveLength(1);
+        expect(JSON.stringify(x.f.state.comments[0])).toContain(x.raw.blocker);
+        expect(x.f.state.cards[0].status).toBe('block');
+        expect(JSON.stringify(x.job)).not.toContain(APPROACH_GUARD_REJECTION);
+    } finally { x.upstream.close(); }
+});
+
+test.each(['a named prerequisite', 'no prerequisite'])('a project without hands-off stops on the worker\u2019s own blocker with %s, with no refusal and no park', async mode => {
     const x = refusalFixture();
     try {
         // A distinct synthetic project uses the default manual policy.
         x.store.project.id = 'manual-project';
         x.job.automaticStatus = '';
+        if (mode === 'no prerequisite') x.raw.prerequisites = null;
+        const effective = structuredClone(x.job.approach);
         await x.perform(); x.reopen();
-        const { pm, outbox } = views(x, true);
-        expect(pm.detail).toContain(x.raw.blocker);
-        expect(outbox[0].detail).toContain(APPROACH_GUARD_REJECTION);
+        expect(x.job).toMatchObject({ status: 'blocked', detail: 'Error: ' + x.raw.blocker, prerequisites: [x.previous] });
+        expect(x.job.steps).toHaveLength(1);
+        expect(x.job.steps[0].result).toEqual(x.raw);
+        expect(x.job.steps[0].implementRefusal).toBeUndefined();
+        expect(x.job.stop?.implementRefusalStep).toBeUndefined();
+        expect(x.job.approach).toEqual(effective);
+        expect(x.job.decisions).toBeUndefined();
+        expect(JSON.stringify(x.job)).not.toContain(APPROACH_GUARD_REJECTION);
+        expect(views(x, true).pm.detail).toContain(x.raw.blocker);
         expect(x.job.parked).toBeUndefined();
         expect(x.f.state.comments).toHaveLength(0);
         expect(x.f.state.mutations).toHaveLength(0);

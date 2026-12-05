@@ -1,5 +1,7 @@
 # GitHub delivery and recovery
 
+A blocked implement records no approach and skips the approach guard, so the worker's reason is the stop reason; one that names structured prerequisites on a hands-off project still takes the refusal park, and a blocked result at any other stage keeps the guard. [Blocked verdict at implement](../journal/2026-12-05-blocked-verdict-at-implement.md)
+
 Server code may not gain a new literal that names one ticket, job or project, a new `TicketJob` field or a new resume route without a deliberate change to the pinned counts. [Ticket identity ratchet](../journal/2026-12-05-ticket-identity-ratchet.md)
 
 A retired Brain attempt may record later native completion independently of incomplete Office
