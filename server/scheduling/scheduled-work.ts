@@ -42,6 +42,8 @@ import type { Engine } from './engine';
 import type { Conversations } from '../conversations/conversations';
 import type { Coordinator } from './coordination';
 import { conversationResolved } from '../conversations/outbox';
+import { itHandoffRecovered } from '../../src/conversations/it-handoff';
+import { queuedITMessage } from '../conversations/it-conversations';
 import { deferredPickup } from '../../src/work/pickup-state';
 import { ROLE_NAMES, workKey, type WorkKind, type WorkEligibility } from '../../src/shared';
 import { dependencyEligibility, validatePrerequisites, type DependencyStores } from '../delivery/pipeline/dependencies';
@@ -122,14 +124,20 @@ export function scheduledWork(entry: OfficeEntry, stores: DependencyStores, now 
         // A settled duplicate never ran: a write of its ticket's delivery is not its own.
         const unstarted = supersededHandoff(message);
         const vendor = vendorReadbackAction(store.state, message.actionId, message.id);
+        const queuedIT = messageLane === 'it' && message.status === 'queued' && !vendor;
         const historyForVendor = vendor && ['failed', 'interrupted'].includes(message.status) &&
             vendorReadbackConversationHistory(store.state, message, unsettled ??= unsettledEffects(store));
         add('conversation', message, `conversation:${message.to}`, message.createdAt, 3, () => vendor && ['cto', 'it', 'knowledge'].includes(message.to)
             ? Promise.resolve(finishVendorReadbackAlias(store, message, vendor)) : message.to === 'cto' ? conversations.pumpCTO(message.id) : message.to === 'it' ? conversations.pumpIT(message.id) : message.to === 'knowledge' ? conversations.pumpKnowledge(message.id) : conversations.pump(message.id),
-            historyForVendor ? eligible('terminal', 'The maintenance read-back remains under its original Morgan action') : ['failed', 'interrupted'].includes(message.status) && original && conversationResolved(store.state, original) ? eligible('terminal', 'Original conversation has a verified read-back; failure history retained')
+            queuedIT && !queuedITMessage(store.state, message) ? eligible('blocked', 'Ellis’s conversation has no matching request or handoff', 'Ellis') :
+            historyForVendor ? eligible('terminal', 'The maintenance read-back remains under its original Morgan action') : ['failed', 'interrupted'].includes(message.status) && original && conversationResolved(store.state, original) ? eligible('terminal', itHandoffRecovered(store.state, original) ? 'Ellis’s handoff was answered; original failure kept as history' : 'Original conversation has a verified read-back; failure history retained')
                 // The same rule the outbox applies: a failed Slack read-back is history once its delivery is confirmed.
                 : ['failed', 'interrupted'].includes(message.status) && settledSlackReadback(store.state, message) ? eligible('terminal', 'The Slack delivery this was about is confirmed; the failed request is kept as history') : history(retiredFollowup(message, store.state.messages) || closedTicketReport(message, store.state.tickets) || supersededEvidenceRequest(message, store.state.messages), ['conversation', message.id],
                 ...(message.ticket && !unstarted ? (c.jobs || []).filter(job => job.key === message.ticket).map(job => ['delivery', job.id] as [WorkRef['kind'], string]) : [])));
+        if (queuedIT) items.at(-1)!.claimEligible = () => {
+            const queued = store.state.messages.find(row => row.id === message.id);
+            return !!queued && queuedITMessage(store.state, queued);
+        };
     }
     if (lane === 'it') items.push(...scheduledInvestigations(store, (prompt, schema, options) => engine.itAgents.run('it', prompt, schema, options), now));
     if (lane === 'knowledge') {

@@ -1129,6 +1129,8 @@ export interface TeamMessageResolution {
 }
 export interface TeamMessage {
     timing?: QueueTiming[];
+    /** Ellis's queued read of Morgan's exact saved answer. */
+    itHandoff?: { projectId: string; originalId: string; answerId: string };
     inputRecovery?: { originalMessageId: string; workerId: string; originalSha256: string; artifacts: { path: string; sha256: string }[] };
     slackReplacement?: import('./contracts/slack-supersession').SlackReplacementRequest;
     goalEvidenceReturn?: { requestId: string; answerId: string };

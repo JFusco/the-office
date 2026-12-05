@@ -15,10 +15,12 @@ import { sanitize } from '../office/security';
 import { ROLE_NAMES, type TeamMessage } from '../../src/shared';
 import { SlackMessages } from './slack';
 import { acceptedGoalReport, permitsGoalEvidenceReturn, queueCompletedGoalEvidenceReport } from '../leadership/goal-reporting';
+import { queueItHandoff } from './queue-it-handoff';
+import { finishLegacyItReadback } from './finish-legacy-it-readback';
 import type { Conversations } from './conversations';
 
 export async function pump(this: Conversations, id?: string) {
-    if (!id && this.store.state.messages.some(m => this.queuedITMessage(m)))
+    if (!id && this.store.state.messages.some(m => !m.itHandoff && this.queuedITMessage(m)))
         return this.pumpIT();
     if (!id && !this.runningCTO && !this.engine.ctoAgents.active.size && this.store.state.messages.some(m => ['human', 'pm'].includes(m.from) && m.to === 'cto' && m.status === 'queued'))
         return this.pumpCTO();
@@ -48,6 +50,7 @@ export async function pump(this: Conversations, id?: string) {
             this.store.emit('message-answered', 'Morgan confirmed the original Slack delivery.', 'pm');
             return;
         }
+        if (finishLegacyItReadback(this.store, message, originalId, reply => this.record(reply))) return;
         const vendor = vendorReadbackAction(this.store.state, message.actionId, message.id);
         if (vendor) {
             if (message.to === 'pm' && message.from === 'human' && message.recheck && !vendor.vendorReadback &&
@@ -89,6 +92,8 @@ export async function pump(this: Conversations, id?: string) {
         const goalReturn = message.to === 'pm' && !!goalReport && permitsGoalEvidenceReturn(this.store, message);
         if (evidenceReply && (reply.goalChanges.length || reply.pickupChange || reply.slackRequests.length || reply.notifyRoles.some(role => role !== 'cto') || !goalReport || goalReport.goalIds.length !== message.goalEvidenceRequest!.goalIds.length || goalReport.goalIds.some(id => !message.goalEvidenceRequest!.goalIds.includes(id)))) throw new Error('Goal evidence follow-up requires an owning-project report and cannot change goals, delivery or providers');
         const answer: TeamMessage = { ...message, id: crypto.randomUUID(), from: message.to, to: message.to, body: reply.reply, status: 'answered', createdAt: new Date().toISOString(), recipients: goalReturn ? ['cto'] : message.from === 'human' ? [...new Set(reply.notifyRoles)].filter(r => r !== message.to) : [], receipts: reply.receipts, recheck: false, error: '', question: reply.question };
+        const notifyEllis = message.to === 'pm' && answer.recipients.includes('it');
+        if (notifyEllis) answer.recipients = answer.recipients.filter(role => role !== 'it');
         if (message.to === 'pm' && !goalReport) answer.recipients = answer.recipients.filter(role => role !== 'cto');
         if (goalReport) answer.goalReport = goalReport;
         this.record(answer);
@@ -142,10 +147,17 @@ export async function pump(this: Conversations, id?: string) {
                 this.saveGoals(response.goalChanges, role, message.id);
                 this.record({ ...answer, id: crypto.randomUUID(), from: role, to: 'pm', body: response.reply, recipients: [], receipts: response.receipts, question: response.question, sessionId: this.store.state.agents.find(a => a.id === role)?.sessionId || '', createdAt: new Date().toISOString() });
             }
-        message.status = 'answered';
-        if (goalReturn && answer.recipients.includes('cto')) queueCompletedGoalEvidenceReport(this.store, message.id);
+        this.store.transaction(() => {
+            message.status = 'answered';
+            if (goalReturn && answer.recipients.includes('cto')) queueCompletedGoalEvidenceReport(this.store, message.id);
+            if (notifyEllis) {
+                answer.recipients.push('it');
+                queueItHandoff(this.store, message, answer);
+            }
+            const followup = notifyEllis ? ' and queued an operational follow-up for Ellis' : answer.recipients.length ? ' and informed the team' : '';
+            this.store.emit('message-answered', `${ROLE_NAMES[message.to]} handled your message${followup}.`, message.to, message.ticket);
+        });
         shouldRecheck = message.recheck && message.to !== 'it';
-        this.store.emit('message-answered', `${ROLE_NAMES[message.to]} handled your message${answer.recipients.length ? ' and informed the team' : ''}.`, message.to, message.ticket);
     }
     catch (e) {
         message.status = 'failed';

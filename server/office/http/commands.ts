@@ -33,6 +33,7 @@ import { decideOfficeProposal, mirrorOfficeKnowledge, retireOfficeLesson } from 
 import { configureChannelNotices } from '../../conversations/channel-notice';
 import { requeueWaitedImplement } from '../../delivery/recovery/implementation/requeue-waited-implement';
 import { recoverCTOInput } from '../../conversations/recover-cto-input';
+import { recoverItHandoff } from '../../conversations/recover-it-handoff';
 import { DATA, ROOT } from '../config';
 import { releaseIdentity } from '../release-identity';
 import { resumeUnsentDraft } from '../../delivery/recovery/unsent-draft/resume';
@@ -102,6 +103,9 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
             case 'app-trial-comment': return json(await appTrialComment(store, command, appTrial), 200);
             case 'continue-saved-implementation': return json(await decideImplementation(store, key, implementationContinuation, engine.implementationOwnership), 202);
             case 'recover-cto-input': return json(recoverCTOInput(store, messageId, DATA), 202);
+            case 'recover-it-handoff':
+                if (url.searchParams.get('project') !== store.project.id || offices.fenced()) return json({ error: 'An exact project and an open deployment fence are required' }, 409);
+                return json(recoverItHandoff(store, messageId), 202);
             case 'inspect-provider-dashboard': {
                 if (!coordinator) throw new Error('Project coordinator unavailable');
                 const result = await inspectDashboard(new GitHubDelivery(store, engine, coordinator.execute), coordinator, key, head);
