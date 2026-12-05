@@ -42,8 +42,9 @@ export const PROJECTS: OfficeProject[] = (configuredProjects(LOCAL_BINDINGS.proj
 ]).map(project => withLegacyGoalEvidence(project.id === historicalProject.id && project.provider === 'azure' && LEGACY_JIRA_CONNECTION.intakeListUrl ? { ...project, board: intakeLocation({ ...LEGACY_JIRA_CONNECTION, projectKey: historicalProject.key }) } : project, LEGACY_JIRA_CONNECTION));
 /** Each Jira/Azure project's connection and workflow, by project id. Read it through `jiraBinding` and `azureBinding`. */
 export const PROJECT_BINDINGS = projectBindings(PROJECTS, LEGACY_JIRA_CONNECTION, explicitBindingInputs(LOCAL_BINDINGS.projects, LEGACY_JIRA_CONNECTION));
+/** Browsers may land on the first available project. The implicit store still owns the original database. */
 export const defaultProjectId = PROJECTS.find(project => project.id === historicalProject.id)?.id ?? PROJECTS[0]?.id;
-export function projectById(id: string | undefined = defaultProjectId): OfficeProject {
+export function projectById(id: string | undefined = historicalProject.id): OfficeProject {
     const project = PROJECTS.find(p => p.id === id);
     if (!project)
         throw new Error('Unknown office project');

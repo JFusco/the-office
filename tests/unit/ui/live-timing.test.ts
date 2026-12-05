@@ -178,7 +178,7 @@ test('actual useOffice exposes its existing generation across batched reconnect,
         useEffect: (effect: any) => effects.push(effect),
     }));
     vi.stubGlobal('document', documentEvents); vi.stubGlobal('window', windowEvents); vi.stubGlobal('navigator', { onLine: true });
-    vi.stubGlobal('localStorage', { getItem: () => null, setItem: vi.fn() });
+    vi.stubGlobal('localStorage', { getItem: (key: string) => key === 'office.project' ? 'cec' : null, setItem: vi.fn() });
     vi.stubGlobal('EventSource', class extends EventTarget { close() {} });
     vi.stubGlobal('fetch', async (url: string) => ({ ok: true, json: async () => url === '/api/projects' ? { projects: [{ id: 'cec', name: 'CEC' }] } : timingFrame(6400, 0, ++sequence) }));
     const cleanups: Array<() => void> = [];

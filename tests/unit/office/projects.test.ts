@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { Store } from '../../../server/store/store';
 import { Engine } from '../../../server/scheduling/engine';
 import { Conversations } from '../../../server/conversations/conversations';
-import { projectById, officeCapacity, contextPacket, validTicket } from '../../../server/office/projects';
+import { PROJECTS, projectById, officeCapacity, contextPacket, validTicket } from '../../../server/office/projects';
 import { BrainMaintenance } from '../../../server/maintenance/brain/brain-maintenance';
 import { GitHubMonitor } from '../../../server/github/github';
 import { isInventoryQuery, noOpenPRs } from '../github/support/pull-fixtures';
@@ -26,6 +26,18 @@ function setup(id = 'cms-field-vocabulary', path = ':memory:', policy = 'SYNTHET
     return store;
 }
 const result: MaintenanceResult = { outcome: 'passed', summary: 'Unit fixture, not live proof', ledger: 'Synthetic ledger', receipts: [], candidates: [], blocker: '' };
+test('an implicit store cannot take another project’s identity when the original project is absent', () => {
+    const original = PROJECTS.slice();
+    try {
+        PROJECTS.splice(0, PROJECTS.length, projectById('brain'));
+        expect(() => projectById()).toThrow('Unknown office project');
+        expect(projectById('brain').id).toBe('brain');
+        PROJECTS.push(original.find(project => project.id === 'cec')!);
+        expect(projectById().id).toBe('cec');
+    } finally {
+        PROJECTS.splice(0, PROJECTS.length, ...original);
+    }
+});
 test('project stores preserve independent state and reject unknown projects and cross-project issue keys', () => {
     const jiraFixture = setup('cec'), cms = setup();
     jiraFixture.state.projectNotes.push({ id: 'cec-only', ticket: '', summary: 'CEC fixture', detail: 'Private CEC context', requestId: 'test', createdAt: '' });

@@ -1,3 +1,4 @@
+import historicalProject from '../src/contracts/historical-project.json' with { type: 'json' };
 import { Readable } from 'node:stream';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -15,8 +16,7 @@ else if(cmd==='verify-cms-source-handoff'){
 }
 else{
 const {PORT}=await import('./office/config');
-const {defaultProjectId}=await import('./office/projects');
-const projectIndex=rawArgs.indexOf('--project');const project=projectIndex>=0?rawArgs[projectIndex+1]:defaultProjectId;if(!project)throw new Error('--project requires a project ID');const args=rawArgs.filter((_,i)=>i!==projectIndex&&i!==projectIndex+1||projectIndex<0);const key=args.find(arg=>!arg.startsWith('--'));
+const projectIndex=rawArgs.indexOf('--project');const project=projectIndex>=0?rawArgs[projectIndex+1]:historicalProject.id;if(!project)throw new Error('--project requires a project ID');const args=rawArgs.filter((_,i)=>i!==projectIndex&&i!==projectIndex+1||projectIndex<0);const key=args.find(arg=>!arg.startsWith('--'));
 const scoped=(path:string)=>`${path}${path.includes('?')?'&':'?'}project=${encodeURIComponent(project)}`;
 const commands:Record<string,string>={intake:'check-mail',pause:'pause',resume:'resume',pilot:'start-pilot',continue:'resume-ticket',azure:'refresh-azure',maintenance:'maintenance',checkpoints:'activate-checkpoints',review:'review-assignment'};
 const base=`http://127.0.0.1:${PORT}`;
