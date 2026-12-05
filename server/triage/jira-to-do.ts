@@ -1,12 +1,12 @@
 import { jiraTriageSource } from './settings';
-import { MISSING_INTAKE } from '../cec/reconcile-mailbox';
+import { MISSING_INTAKE } from '../jira-azure/reconcile-mailbox';
 import { intakeDisposition } from '../features/handoff/intake-disposition';
 import { deliveryIntakeBlocker } from '../delivery/harness/delivery-eligibility';
 import { dependencyEligibility, validatePrerequisites } from '../delivery/pipeline/dependencies';
-import { enumerateIntakeList, type IntakeMatch } from '../cec/intake-enumeration';
-import { jira, jiraIssueRows } from '../cec/parking/jira-issue';
-import { applyIntakeObservation } from '../cec/intake-observation';
-import { eligibility } from '../cec/workflow';
+import { enumerateIntakeList, type IntakeMatch } from '../jira-azure/intake-enumeration';
+import { jira, jiraIssueRows } from '../jira-azure/parking/jira-issue';
+import { applyIntakeObservation } from '../jira-azure/intake-observation';
+import { eligibility } from '../jira-azure/workflow';
 import { enrolled } from '../features/enrollment-gate';
 import { jiraBinding } from '../office/project-bindings';
 import type { Coordinator } from '../scheduling/coordination';

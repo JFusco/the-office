@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { Store } from '../../../server/store/store';
 import { projectById } from '../../../server/office/projects';
 import { githubFollowupPrompt } from '../../../server/github/github-context';
-import { cecChatPrompt } from '../../../server/conversations/prompts/conversations';
+import { jiraChatPrompt } from '../../../server/conversations/prompts/conversations';
 import { PERSONAS, type TeamMessage } from '../../../src/shared';
 
 const cleanup: (() => void)[] = [];
@@ -25,5 +25,5 @@ test('GitHub chat names the responder and the team from the registry, keeping th
 test('CEC chat names the responder from the registry, keeping the role id', () => {
     const s = store();
     for (const role of ['pm', 'developer', 'qa'] as const)
-        expect(cecChatPrompt(s, role, message, '', null, [])).toMatch(new RegExp(`^Respond to Joe's office message as ${PERSONAS[role].name} \\(${role}\\)\\.`));
+        expect(jiraChatPrompt(s, role, message, '', null, [])).toMatch(new RegExp(`^Respond to Joe's office message as ${PERSONAS[role].name} \\(${role}\\)\\.`));
 });

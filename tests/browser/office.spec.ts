@@ -66,9 +66,9 @@ test('human outbox and PM conversation are accessible and preserve ticket contex
   state.outbox=[{id:'ticket:CEC-999:qa',title:'CEC-999 needs your help',detail:'Synthetic browser fixture: lower-environment access is blocked.',role:'qa',ticket:'CEC-999',url:'https://example.org/CEC-999',status:'open',createdAt:state.serverTime,updatedAt:state.serverTime}];
   state.tickets=[{key:'CEC-999',summary:'Browser interaction fixture',type:'Bug',status:'QA',stage:'qa',activity:'blocked',blocker:'Synthetic access blocker',results:{},findings:[],evidence:[],pilot:true}];
   const writes:any[]=[];
-  await page.route('**/api/office',route=>{state.snapshotSequence++;return route.fulfill({json:state});});
-  await page.route('**/api/events',route=>route.fulfill({contentType:'text/event-stream',body:`event: snapshot\ndata: ${JSON.stringify(state)}\n\n`}));
-  await page.route('**/api/messages',async route=>{const data=route.request().postDataJSON();writes.push(data);state.messages.push({...data,requestId:data.id,from:'human',to:data.role,status:'queued',createdAt:state.serverTime,sessionId:'',recipients:[],receipts:[],error:''});await route.fulfill({status:202,json:{accepted:true,id:data.id}});});
+  await page.route('**/api/office?project=cec',route=>{state.snapshotSequence++;return route.fulfill({json:state});});
+  await page.route('**/api/events?project=cec',route=>route.fulfill({contentType:'text/event-stream',body:`event: snapshot\ndata: ${JSON.stringify(state)}\n\n`}));
+  await page.route('**/api/messages?project=cec',async route=>{const data=route.request().postDataJSON();writes.push(data);state.messages.push({...data,requestId:data.id,from:'human',to:data.role,status:'queued',createdAt:state.serverTime,sessionId:'',recipients:[],receipts:[],error:''});await route.fulfill({status:202,json:{accepted:true,id:data.id}});});
   await page.goto('/');await page.getByRole('button',{name:/^Open your outbox,/}).click();
   await expect(page.getByRole('complementary',{name:'Your outbox'})).toBeVisible();await page.getByRole('button',{name:/^Needs your reply/}).click();await page.getByRole('button',{name:/CEC-999 needs your help/}).click();
   await page.getByRole('textbox',{name:'Your reply to Riley'}).fill('Synthetic test reply: please recheck access.');await page.getByRole('button',{name:'Send & recheck',exact:true}).click();

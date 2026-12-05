@@ -2,8 +2,8 @@ import {expect,test,vi} from 'vitest';
 import {Coordinator} from '../../../../server/scheduling/coordination';
 import {Engine} from '../../../../server/scheduling/engine';
 import {admit} from '../../../../server/delivery/intake/admission';
-import {dispatchNightly,requestDelivery} from '../../../../server/cec/pilot-delivery';
-import {FEATURE_PLANNING,CEC,HOLDS} from '../../../../server/office/config';
+import {dispatchNightly,requestDelivery} from '../../../../server/jira-azure/pilot-delivery';
+import {FEATURE_PLANNING,LEGACY_JIRA_CONNECTION,HOLDS} from '../../../../server/office/config';
 import {openAssessment,latestAssessment,closeAssessment} from '../../../../server/features/handoff/disposition-store';
 import {handoffFixture} from './fixture';
 const assigned=(key:string)=>({key,summary:'Synthetic',url:'',status:'To Do',pickupStatus:'Ready',updated:'v1'} as any);
@@ -27,7 +27,7 @@ test('explicit Start closes only when its manual request is accepted, and retry 
 });
 test('CEC nightly first observation waits for assessment and respects ordinary eligibility after fail-open',async()=>{
  const f=handoffFixture('cec');try{
- const ticket={key:'CEC-999',summary:'Synthetic',stage:'mailbox',blocker:'',pilot:false,assignee:CEC.account,subtask:false,boardMember:true,status:'Open',statusId:'1',type:'Build Task'} as any;f.store.state.tickets.push(ticket);
+ const ticket={key:'CEC-999',summary:'Synthetic',stage:'mailbox',blocker:'',pilot:false,assignee:LEGACY_JIRA_CONNECTION.account,subtask:false,boardMember:true,status:'Open',statusId:'1',type:'Build Task'} as any;f.store.state.tickets.push(ticket);
  const engine={store:f.store,busy:false,requestDelivery:(key:string,action:any,status?:string,routing?:any)=>requestDelivery.call(engine as any,key,action,status,routing)};
  await dispatchNightly.call(engine as any);expect(f.store.state.deliveryQueue||[]).toHaveLength(0);expect(latestAssessment(f.store,ticket.key)?.closedAt).toBeUndefined();
  closeAssessment(f.store,latestAssessment(f.store,ticket.key)!,'ordinary-by-deadline');await dispatchNightly.call(engine as any);expect(f.store.state.deliveryQueue).toHaveLength(1);expect(ticket.blocker).toBe('');

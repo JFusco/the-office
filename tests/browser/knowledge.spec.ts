@@ -46,10 +46,10 @@ test('Harper opens from the dock, retires a lesson with focus kept, and saves th
 
 test('Harper works on CEC too: office proposals, AGENTS.md filing and the weekly roll-up', async ({ page, request }) => {
   await setPreferences(request, { reducedMotion: true, quality: 'low' });
-  const cec = await (await request.get('/api/office')).json();
+  const jiraFixture = await (await request.get('/api/office')).json();
   const proposal = { id: 'p1', projectId: 'cec', rollupId: 'rollup:2026-11-06', kind: 'process', statement: 'Run the wiki build before every review', detail: 'Two projects drifted.', stages: ['review'], status: 'proposed', createdAt: at };
   await request.post('/__fixture/snapshot?project=cec', { data: {
-    agents: [...cec.agents, { id: 'knowledge', name: 'Harper', title: 'Knowledge engineer', activity: 'idle', task: 'Ready', ticket: '', sessionId: '', lastSeen: at }],
+    agents: [...jiraFixture.agents, { id: 'knowledge', name: 'Harper', title: 'Knowledge engineer', activity: 'idle', task: 'Ready', ticket: '', sessionId: '', lastSeen: at }],
     officeKnowledge: { proposals: [proposal], lessons: [] },
     knowledge: { enabled: true, consumed: [], pending: [], retrospectives: [], officeProposals: [proposal],
       lessons: [lesson('n1', 'Commit generated artifacts'), { ...lesson('s1', 'Use the shared fixture data'), repositoryInstruction: { status: 'proposed' } },
@@ -251,7 +251,7 @@ test('accepting a shared lesson shows progress, a failed attempt, and a verified
   let releaseLast!: () => void;
   const holdingLast = new Promise<void>(resolve => { releaseLast = resolve; });
   let writes = 0;
-  await page.route('**/api/commands', async route => {
+  await page.route('**/api/commands?project=cec', async route => {
     expect(route.request().postDataJSON().action).toBe('accept-office-lesson');
     if (++writes === 1) {
       await holding;

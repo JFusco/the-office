@@ -10,12 +10,12 @@ import { dashboardBindings, dashboardBlock } from '../delivery/intake/dependency
 import { observeDashboard } from '../delivery/intake/dependency-bots/observe-dashboard';
 import { readBackRepairAssignments } from '../maintenance/brain/repair-assignment-readback';
 import { currentOutbox } from '../conversations/current-outbox';
-import { twgConnection } from '../cec/twg-connection';
+import { twgConnection } from '../jira-azure/twg-connection';
 import { validTicket } from '../office/ticket-key';
 import { observeAssessmentAssignments } from '../features/handoff/observe-assignments';
 import { holdAssessmentIntake } from '../features/handoff/intake-routing';
 import { handsOff } from '../delivery/harness/scope';
-import { reconcileMailbox } from '../cec/reconcile-mailbox';
+import { reconcileMailbox } from '../jira-azure/reconcile-mailbox';
 import { pendingTrackerLink } from '../delivery/intake/dependency-bots/pending-tracker-link';
 import { admitVerifiedCards } from '../delivery/intake/verified-pickup';
 import { reconcileBacklogPromotions } from '../delivery/intake/backlog-promotion';

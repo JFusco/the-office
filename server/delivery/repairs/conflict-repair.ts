@@ -8,7 +8,7 @@ import {artifact,digest} from '../../store/readback-evidence';
 import {readFileSync} from 'node:fs';
 import {deliveryInputSha256} from '../../github/github-context';
 import {currentAssignment} from '../../workers/assignment-context';
-import {containedFile} from '../../cec/workflow';
+import {containedFile} from '../../jira-azure/workflow';
 import type {GitHubDelivery} from '../pipeline/github-delivery';
 import type {StageResult,TicketJob} from '../../../src/shared';
 

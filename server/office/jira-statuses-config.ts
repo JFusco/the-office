@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { text } from './parse-config-block';
 import type { JiraBinding, JiraStatusStage } from './project-bindings-config';
 
-/** The stage statuses CEC has always used; a project's `jira.statuses.stages` overrides any of them. */
+/** The stage statuses Jira has always used; a project's `jira.statuses.stages` overrides any of them. */
 export const DEFAULT_STAGE_STATUSES: Readonly<Record<JiraStatusStage, string>> = Object.freeze({
     understand: 'In Progress', 'code-review': 'Code Review', 'repair-review': 'Code Review', preview: 'Ready for QA', qa: 'QA', retest: 'QA',
 });

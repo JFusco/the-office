@@ -7,7 +7,7 @@ import { Agents, ResultSchema } from '../../../../server/workers/agents';
 import { captureWorkerKnowledge } from '../../../../server/knowledge/outcomes/worker-result';
 import { lessonCitation } from '../../../../server/knowledge/outcomes/citation';
 import { knowledgeStore, learningLesson, result } from '../knowledge-fixture';
-import { ticket } from '../../cec/parking/fixtures';
+import { ticket } from '../../jira-azure/parking/fixtures';
 
 test('the runtime binds the accepted Codex checkpoint, while a changed checkpoint cannot supply citations', async () => {
     const f = knowledgeStore('cec');

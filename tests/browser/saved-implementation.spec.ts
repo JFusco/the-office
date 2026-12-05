@@ -11,7 +11,7 @@ for (const decision of ['continue', 'hold', 'lost']) {
         const workerId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', fingerprint = 'a'.repeat(64);
         await request.post('/__fixture/snapshot?project=cec', { data: { tickets: [ticket], deliveryQueue: [], workLog: [{ id: workerId, ticket: ticket.key, stage: 'implement', status: 'failed', provider: 'claude', failure: { category: 'uncertain-effect' } }], outbox: [{ id: 'ticket:CEC-154:implement', role: 'developer', ticket: ticket.key, title: 'CEC-154 needs follow-up', detail: ticket.blocker, status: 'open', url: '', createdAt: '', updatedAt: '' }] } });
         let reads = 0, posts = 0;
-        await page.route('**/api/cec/saved-implementation?*', async route => { reads++; await route.fulfill({ json: { available: true, proof: { workerId, fingerprint, fileCount: 76, branch: 'codex/cec-154-original', head: 'b'.repeat(40) } } }); });
+        await page.route('**/api/jira/saved-implementation?*', async route => { reads++; await route.fulfill({ json: { available: true, proof: { workerId, fingerprint, fileCount: 76, branch: 'codex/cec-154-original', head: 'b'.repeat(40) } } }); });
         await page.route('**/api/commands*', async route => {
             posts++; expect(route.request().postDataJSON()).toEqual({ action: 'continue-saved-implementation', key: ticket.key,
                 implementationContinuation: { workerId, fingerprint, decision: decision === 'hold' ? 'hold' : 'continue', acknowledgeUncertainHistory: decision !== 'hold', note: 'Preserve saved edits.' } });

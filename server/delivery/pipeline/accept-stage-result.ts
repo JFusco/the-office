@@ -34,7 +34,7 @@ import { resolve } from 'node:path';
 import type { Store } from '../../store/store';
 import type { TicketJob, StageResult, Role } from '../../../src/shared';
 import { recordJobApproach, acceptConflictRepair, assertRecoveredImplementationApproach } from './approach';
-import { containedFile } from '../../cec/workflow';
+import { containedFile } from '../../jira-azure/workflow';
 import { implementationContinuationDecision, negativeTechnicalReview } from '../recovery/implementation/implementation-continuation';
 import { recordTechnicalBudget } from '../../knowledge/record-trigger';
 import {publishedDraftConflictCandidate,reconcilePublishedDraftConflict} from '../recovery/preparation/published-draft-conflict';

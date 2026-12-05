@@ -14,7 +14,7 @@ import {currentServices} from './service-health-view';
 import {itDiagnostics} from './it-diagnostics';
 import {ITFollowUps} from './ITFollowUps';
 import { blockedSummary } from './blocked-summary';
-export function ServiceHealthPanel({project='cec',liveIT,onChat}:{project?:string;liveIT?:ITState;onChat?:()=>void}){
+export function ServiceHealthPanel({project='',liveIT,onChat}:{project?:string;liveIT?:ITState;onChat?:()=>void}){
  const [savedReport,setReport]=useState<{project:string;report:HealthReport}|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(true),[refresh,setRefresh]=useState(0);
  const report=savedReport?.project===project?savedReport.report:null;
  const live=liveIT&&(!liveIT.projectId||liveIT.projectId===project)?liveIT:undefined;

@@ -3,17 +3,17 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { parseBindingBlocks } from '../../../server/office/project-binding-blocks';
-import { legacyCecBindings, projectBindings } from '../../../server/office/project-bindings-config';
+import { legacyProjectBindings, projectBindings } from '../../../server/office/project-bindings-config';
 import { configuredProjects, explicitBindingInputs } from '../../../server/office/projects';
 import { localBindings, type ProjectInput } from '../../../server/office/local-config';
 import { assertUniqueProjectKeys } from '../../../server/office/jira-project-keys';
-import { ACME_AUTHORITY, acmeEntry, cecEntry, legacyCec } from './second-project-fixture';
+import { ACME_AUTHORITY, acmeEntry, jiraEntry, legacyConnection } from './second-project-fixture';
 
 const roots: string[] = [];
 afterEach(() => { vi.unstubAllEnvs(); roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true })); });
 
 /** Loads an isolated office-config.json through the real loader. */
-function load(projects: object[], cec: object | undefined = legacyCec) {
+function load(projects: object[], cec: object | undefined = legacyConnection) {
     const root = mkdtempSync(resolve(tmpdir(), 'office-own-bindings-')); roots.push(root);
     vi.stubEnv('VITEST', ''); vi.stubEnv('NODE_ENV', 'production');
     writeFileSync(resolve(root, 'office-config.json'), JSON.stringify({ ...(cec ? { cec } : {}), projects }));
@@ -26,10 +26,10 @@ function without(path: string) {
     delete keys.reduce((value, key) => value[key], entry)[last];
     return entry;
 }
-const registry = (config: ReturnType<typeof load>) => projectBindings(configuredProjects(config.projects)!, legacyCec, explicitBindingInputs(config.projects, legacyCec));
+const registry = (config: ReturnType<typeof load>) => projectBindings(configuredProjects(config.projects)!, legacyConnection, explicitBindingInputs(config.projects, legacyConnection));
 
 test('a second Jira/Azure project loads and resolves to its own binding, with defaults and no secrets in its prompt', () => {
-    const config = load([cecEntry, acmeEntry]), bindings = registry(config), acme = bindings.get('acme')!;
+    const config = load([jiraEntry, acmeEntry]), bindings = registry(config), acme = bindings.get('acme')!;
     expect(configuredProjects(config.projects)![1]).toEqual({ id: 'acme', name: 'Acme', provider: 'azure', repo: '/tmp/acme-web', repository: 'acme-web', target: 'develop' });
     expect(acme.jira).toEqual({
         site: 'https://acme.example.net', cloudId: 'acme-cloud', account: 'acme-account', credentialAccount: 'office@acme.example', twgProfile: 'acme', projectKey: 'ACME', board: 12,
@@ -47,7 +47,7 @@ test('a second Jira/Azure project loads and resolves to its own binding, with de
     for (const secret of ['office@acme.example', '"acme"', 'acme-sub', 'acme-rg', '/tmp/acme-web', 'cec', 'Cec']) expect(JSON.stringify(acme.prompt)).not.toContain(secret);
     expect(Object.isFrozen(acme.prompt.repository) && Object.isFrozen(acme.jira.statuses.stages)).toBe(true);
     // cec, with no explicit blocks, keeps the legacy fold exactly.
-    expect(bindings.get('cec')).toEqual(legacyCecBindings(legacyCec));
+    expect(bindings.get('cec')).toEqual(legacyProjectBindings(legacyConnection));
 });
 
 test('optional keys override the defaults', () => {
@@ -86,7 +86,7 @@ test.each([
     ['azure.deployment.healthy', 'Project "acme": azure.deployment.healthy is required'],
     ['prompt.authority', 'Project "acme": prompt.authority is required'],
 ])('missing %s stops start-up', (path, message) => {
-    expect(() => load([cecEntry, without(path)])).toThrow(new Error(message));
+    expect(() => load([jiraEntry, without(path)])).toThrow(new Error(message));
 });
 
 test('missing blocks are named together', () => {
@@ -120,12 +120,12 @@ test.each([
     [variant(e => { e.prompt.preview = 5; }), 'Project "acme": prompt.preview must be a string'],
     [variant(e => { e.prompt = 'text'; }), 'Project "acme": prompt must be an object'],
 ])('an invalid second project stops start-up: %#', (entry, message) => {
-    expect(() => load([cecEntry, JSON.parse(JSON.stringify(entry))])).toThrow(new Error(message));
+    expect(() => load([jiraEntry, JSON.parse(JSON.stringify(entry))])).toThrow(new Error(message));
 });
 
 test('project keys are unique across configured Jira projects, and GitHub projects carry no blocks', () => {
-    expect(() => load([cecEntry, variant(e => { e.jira.projectKey = 'CEC'; })])).toThrow(new Error('Project "acme": jira.projectKey is already used by project "cec"'));
-    expect(() => load([variant(e => { e.jira.projectKey = 'CEC'; }), cecEntry])).toThrow(new Error('Project "acme": jira.projectKey is already used by project "cec"'));
+    expect(() => load([jiraEntry, variant(e => { e.jira.projectKey = 'CEC'; })])).toThrow(new Error('Project "acme": jira.projectKey is already used by project "cec"'));
+    expect(() => load([variant(e => { e.jira.projectKey = 'CEC'; }), jiraEntry])).toThrow(new Error('Project "acme": jira.projectKey is already used by project "cec"'));
     expect(() => load([acmeEntry, { ...acmeEntry, id: 'acme2', repository: 'acme-two' }])).toThrow(new Error('Project "acme2": jira.projectKey is already used by project "acme"'));
     const github = { id: 'web', name: 'Web', provider: 'github', repo: '/tmp/web', repository: 'owner/web', target: 'main' };
     for (const block of ['jira', 'azure', 'prompt'] as const)
@@ -136,17 +136,17 @@ test('project keys are unique across configured Jira projects, and GitHub projec
 
 test('the example configuration loads through the real loader, with its Jira/Azure example bound on its own', () => {
     const example = JSON.parse(readFileSync(resolve(__dirname, '../../../office-config.example.json'), 'utf8'));
-    const config = load(example.projects, example.cec);
-    const bound = explicitBindingInputs(config.projects, example.cec);
+    const config = load(example.projects, undefined);
+    const bound = explicitBindingInputs(config.projects, legacyConnection);
     expect([...bound.keys()]).toEqual(['acme']);
     expect(bound.get('acme')!.jira.projectKey).toBe('ACME');
     expect(bound.get('acme')!.prompt.repository).not.toHaveProperty('repo');
 });
 
 test('the second project needs no legacy cec block, and never reads one', () => {
-    const config = load([acmeEntry], undefined), acme = explicitBindingInputs(config.projects, legacyCec).get('acme')!;
+    const config = load([acmeEntry], undefined), acme = explicitBindingInputs(config.projects, legacyConnection).get('acme')!;
     expect(acme.jira.site).toBe('https://acme.example.net');
-    expect(parseBindingBlocks(acmeEntry, undefined)).toEqual(parseBindingBlocks(acmeEntry, legacyCec));
+    expect(parseBindingBlocks(acmeEntry, undefined)).toEqual(parseBindingBlocks(acmeEntry, legacyConnection));
     // A raw bindingBlocks key is replaced by the validated blocks.
     const smuggled = load([{ ...acmeEntry, bindingBlocks: { jira: { site: 'https://evil.example' } } }]).projects as ProjectInput[];
     expect(smuggled[0].bindingBlocks!.jira.site).toBe('https://acme.example.net');

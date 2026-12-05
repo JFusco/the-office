@@ -1,13 +1,13 @@
-import { resumeAfterSignIn } from '../cec/qa/resume-after-sign-in';
-import { az, correlatedBuild } from '../cec/azure';
-import { followProduction } from '../cec/production/follow-production';
+import { resumeAfterSignIn } from '../jira-azure/qa/resume-after-sign-in';
+import { az, correlatedBuild } from '../jira-azure/azure';
+import { followProduction } from '../jira-azure/production/follow-production';
 import { observePipelines } from '../pipelines/observe-pipelines';
 import { azurePipelines } from '../pipelines/azure-pipelines';
 import { githubWorkflows } from '../pipelines/github-workflows';
 import { azureBinding } from '../office/project-bindings';
 import { command } from '../workers/process';
 import { withGitHubSource } from '../github/call-scope';
-import { reconcileAndResumeParked } from '../cec/parking/resume-parked';
+import { reconcileAndResumeParked } from '../jira-azure/parking/resume-parked';
 import type { QuotaHold } from '../github/quota-governor';
 import type { Engine } from './engine';
 

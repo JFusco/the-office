@@ -1,19 +1,19 @@
 import { TechnicalReviewResultSchema, TechnicalReviewWriterResultSchema } from './stage-result-schema';
 import { defaultPickupStatus } from '../delivery/intake/default-pickup';
-import { bindGitHubQA, prepareCECQA } from '../qa/prepare-assignment';
-import { savedStageCompletion } from '../cec/saved-completion';
+import { bindGitHubQA, prepareJiraQA } from '../qa/prepare-assignment';
+import { savedStageCompletion } from '../jira-azure/saved-completion';
 import { STAGE_STALL_LIMIT_MS } from './stall-limit';
-import { assertContinuableWorktree, continuationPrompt, MAX_CONTINUATIONS, recordedContinuation, stageContinuation } from '../cec/stage-continuation';
+import { assertContinuableWorktree, continuationPrompt, MAX_CONTINUATIONS, recordedContinuation, stageContinuation } from '../jira-azure/stage-continuation';
 import { saveQAReport } from '../qa/save-report';
-import { RefusedQAResult } from '../cec/qa/refused-result';
+import { RefusedQAResult } from '../jira-azure/qa/refused-result';
 import { stageTimeLimit, qaTimeLimitGuidance } from '../qa/time-limit';
 import { isQAStage } from '../qa/assignment';
 import { knowledgePromptStore } from '../knowledge/office-state-view';
-import { CECReadbackSchema as ReadbackSchema } from '../cec/readback-schema';
-import { withCECPreflightPRs } from '../cec/preflight-pr-read';
-import { implementationWorkerContext } from '../cec/implementation-continuation/worker-context';
-import { verifyContinuationPreservation } from '../cec/implementation-continuation/preservation';
-import { az } from '../cec/azure';
+import { JiraReadbackSchema as ReadbackSchema } from '../jira-azure/readback-schema';
+import { withAzurePreflightPRs } from '../jira-azure/preflight-pr-read';
+import { implementationWorkerContext } from '../jira-azure/implementation-continuation/worker-context';
+import { verifyContinuationPreservation } from '../jira-azure/implementation-continuation/preservation';
+import { az } from '../jira-azure/azure';
 import { azureBinding } from '../office/project-bindings';
 import { harperHandoff } from '../knowledge/blocker-followups';
 import { featureDeliveryContext } from '../features/delivery-binding';
@@ -22,20 +22,19 @@ import { handsOff } from '../delivery/harness/scope';
 import { RESOLUTION_GUIDANCE, HANDS_OFF_RESOLUTION_GUIDANCE } from '../delivery/harness/resolution-guidance';
 export { RESOLUTION_GUIDANCE };
 import { slackSendPrompt, slackVerifyPrompt } from '../conversations/prompts/slack';
-import { itChatPrompt, ctoChatPrompt, cecChatPrompt } from '../conversations/prompts/conversations';
-import { cecIntakePrompt, cecReadbackPrompt, cecTransitionPrompt, cecReconcilePrompt } from '../cec/prompts/cec-reads';
-import { cecPrompt } from '../cec/prompts/cec';
-export { stageInstructions } from '../cec/prompts/cec';
+import { itChatPrompt, ctoChatPrompt, jiraChatPrompt } from '../conversations/prompts/conversations';
+import { jiraIntakePrompt, jiraReadbackPrompt, jiraTransitionPrompt, jiraReconcilePrompt } from '../jira-azure/prompts/jira-reads';
+import { jiraStagePrompt } from '../jira-azure/prompts/jira-stage';
+export { stageInstructions } from '../jira-azure/prompts/jira-stage';
 import { WorkerRuntime } from './worker-runtime';
 import { deferredPickup } from '../../src/work/pickup-state';
 import { shortSummary } from '../../src/work/work-summary';
-import { PICKUP_CHAT } from '../delivery/intake/pickup';
 import { assertStrictOutputSchema, completedOutput } from './structured-output';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { z } from 'zod';
 import { command } from './process';
-import { ROOT, CEC, SKILLS } from '../office/config';
+import { ROOT, SKILLS } from '../office/config';
 import { sanitize, sanitizeObject } from '../office/security';
 import type { Store } from '../store/store';
 import { ReplySchema, ConversationResultSchema } from '../conversations/conversations';
@@ -59,7 +58,7 @@ export class Agents extends WorkerRuntime {
     override async run<T>(role: Role, task: string, schema: z.ZodType<T>, opts: Parameters<WorkerRuntime['run']>[3] = {}): Promise<T> {
         bindGitHubQA(this.store, opts);
         // Native workers receive one strict object schema; legacy parsing is only for saved results.
-        return withCECPreflightPRs(this.store, opts.stage, opts.ticket, task, framed => {
+        return withAzurePreflightPRs(this.store, opts.stage, opts.ticket, task, framed => {
             if (!Object.is(schema, ResultSchema)) return super.run(role, framed, schema, opts);
             const citations = lessonPurpose(opts.stage, this.store.project.provider);
             const output = opts.technicalReview ? TechnicalReviewResultSchema : opts.technicalReviewWriter ? TechnicalReviewWriterResultSchema : citations
@@ -92,13 +91,13 @@ export class Agents extends WorkerRuntime {
             return this.run(role, githubFollowupPrompt(promptStore, role, message, brief, this.readWriterOutbox) + guidance, ConversationResultSchema, { cwd: this.store.project.repo, ticket: message.ticket, stage: deferredPickup(this.store.state, message.ticket, defaultPickupStatus(this.store.project)) ? 'deferred-conversation' : message.actionId ? 'conversation-readback' : 'conversation', requestId: message.requestId, enqueuedAt: brief ? undefined : message.createdAt, readOnly: !canFileGithubIssue(role, message, brief), effortKind: canFileGithubIssue(role, message, brief) || message.actionId.startsWith('message:') ? 'administrative' : undefined, timeout: 15 * 60 * 1000 });
         const ticket = message.ticket ? this.store.ticket(message.ticket) : null;
         const history = promptStore.state.messages.filter(m => m.id !== message.id && (message.ticket ? m.ticket === message.ticket : !m.ticket)).slice(-24);
-        return this.run(role, cecChatPrompt(promptStore, role, message, brief, ticket, history) + guidance, ConversationResultSchema, { ticket: message.ticket, stage: 'conversation', requestId: message.requestId, enqueuedAt: brief ? undefined : message.createdAt, readOnly: role !== 'pm' || !ticket, timeout: 15 * 60 * 1000 });
+        return this.run(role, jiraChatPrompt(promptStore, role, message, brief, ticket, history) + guidance, ConversationResultSchema, { ticket: message.ticket, stage: 'conversation', requestId: message.requestId, enqueuedAt: brief ? undefined : message.createdAt, readOnly: role !== 'pm' || !ticket, timeout: 15 * 60 * 1000 });
     }
     async intake() {
-        return this.run('pm', cecIntakePrompt(this.store), IntakeSchema, { readOnly: true, stage: 'intake', timeout: 15 * 60 * 1000 });
+        return this.run('pm', jiraIntakePrompt(this.store), IntakeSchema, { readOnly: true, stage: 'intake', timeout: 15 * 60 * 1000 });
     }
     async readback(key: string, continuationContext = '', requestId = '') {
-        return this.run('pm', cecReadbackPrompt(this.store, key) + (continuationContext ? `\n${continuationContext}` : ''), ReadbackSchema, { readOnly: true, stage: 'readback', timeout: 15 * 60 * 1000, ticket: key, requestId });
+        return this.run('pm', jiraReadbackPrompt(this.store, key) + (continuationContext ? `\n${continuationContext}` : ''), ReadbackSchema, { readOnly: true, stage: 'readback', timeout: 15 * 60 * 1000, ticket: key, requestId });
     }
     /** Whether the ticket's interrupted stage would be continued in its stopped session, worktree included. */
     async continuable(ticket: Ticket): Promise<boolean> { return !!await recordedContinuation(this.store, this.execute, ticket, ticket.stage); }
@@ -115,8 +114,8 @@ export class Agents extends WorkerRuntime {
             this.store.emit('worker-output-recovered', `${ticket.key}: the ${stage} result saved before the time limit is used as the stage result; no work replayed.`, role, ticket.key);
             return saved;
         }
-        const { officeQA, directory: qaDirectory } = prepareCECQA(this.store, ticket, stage, artifactRoot);
-        const prompt = featureDeliveryContext(this.store, ticket.featureBinding) + cecPrompt(this.store, ticket, stage, role, artifactRoot, qaDirectory) + (continued?.prompt || '') + (ticket.repairCycle?.phase === 'diagnosis' && stage === 'code-review' ? `\n${REPAIR_DIAGNOSIS}` : '');
+        const { officeQA, directory: qaDirectory } = prepareJiraQA(this.store, ticket, stage, artifactRoot);
+        const prompt = featureDeliveryContext(this.store, ticket.featureBinding) + jiraStagePrompt(this.store, ticket, stage, role, artifactRoot, qaDirectory) + (continued?.prompt || '') + (ticket.repairCycle?.phase === 'diagnosis' && stage === 'code-review' ? `\n${REPAIR_DIAGNOSIS}` : '');
         const featureEnhance = !!ticket.featureBinding && stage === 'enhance';
         const artifactOnly = featureEnhance || ['plan', 'plan-review', 'code-review', 'repair-review', 'ci-diagnose'].includes(stage);
         if (continued) await verifyContinuationPreservation(this.store, ticket);
@@ -149,9 +148,9 @@ export class Agents extends WorkerRuntime {
         return result;
     }
     async transition(ticket: Ticket, target: string): Promise<StageResult> {
-        return this.run('pm', cecTransitionPrompt(this.store, ticket, target), ResultSchema, { ticket: ticket.key, stage: 'transition' });
+        return this.run('pm', jiraTransitionPrompt(this.store, ticket, target), ResultSchema, { ticket: ticket.key, stage: 'transition' });
     }
     async reconcile(ticket: Ticket): Promise<StageResult> {
-        return this.run('pm', cecReconcilePrompt(this.store, ticket), ResultSchema, { ticket: ticket.key, stage: 'reconcile', readOnly: true });
+        return this.run('pm', jiraReconcilePrompt(this.store, ticket), ResultSchema, { ticket: ticket.key, stage: 'reconcile', readOnly: true });
     }
 }

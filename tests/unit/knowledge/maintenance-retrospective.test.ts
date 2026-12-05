@@ -195,10 +195,10 @@ test('delivery lessons tagged any reach maintenance stages; bare draft-pr stays 
     expect(knowledgeContext(store, 'github-implement')).not.toContain('MAINTENANCE-LESSON');
     expect(lessonPurpose('draft-pr', 'github')).toBe('maintenance');
     expect(lessonPurpose('draft-pr', 'azure')).toBe('implement');
-    const cec = setup('cec');
-    cec.store.state.knowledge!.lessons.push(lesson('CEC-IMPLEMENT', ['implement']), lesson('CEC-MAINTENANCE', ['maintenance']));
-    expect(knowledgeContext(cec.store, 'draft-pr')).toContain('CEC-IMPLEMENT');
-    expect(knowledgeContext(cec.store, 'draft-pr')).not.toContain('CEC-MAINTENANCE');
+    const jiraFixture = setup('cec');
+    jiraFixture.store.state.knowledge!.lessons.push(lesson('CEC-IMPLEMENT', ['implement']), lesson('CEC-MAINTENANCE', ['maintenance']));
+    expect(knowledgeContext(jiraFixture.store, 'draft-pr')).toContain('CEC-IMPLEMENT');
+    expect(knowledgeContext(jiraFixture.store, 'draft-pr')).not.toContain('CEC-MAINTENANCE');
 });
 
 test('artifacts are listed in natural order and the newest stage files are kept', () => {

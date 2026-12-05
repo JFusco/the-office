@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { createFixtureState } from '../../../browser/fixtures/office-data';
-import { jiraQueueProgress } from '../../../../server/cec/queue-progress';
+import { jiraQueueProgress } from '../../../../server/jira-azure/queue-progress';
 import { pmQueueItems, waitingOnlyOnPrerequisites } from '../../../../src/work/pm-queue';
 import { ticketProgress } from '../../../../src/work/timeline/ticket-progress';
 import { transitionKey } from '../../../../src/work/timeline/use-transitions';

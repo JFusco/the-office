@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { RepairResume, WorkRef } from '../../../src/contracts/work';
 import type { DeliveryRequest } from '../../../src/shared';
-import { consecutiveSetupStops, SETUP_STOP_CAP } from '../../cec/qa/setup-stop-cap';
+import { consecutiveSetupStops, SETUP_STOP_CAP } from '../../jira-azure/qa/setup-stop-cap';
 import type { Store } from '../../store/store';
 import { canonical } from '../canonical-json';
 import { redactEvidence } from '../redact-evidence';
@@ -51,7 +51,7 @@ const TICKET = 'ticket:';
  * Then the ticket's own `resume-ticket` request is queued through `queue`, with the binding, and
  * the subject's repair-wait marker is removed, in one transaction. The queue makes its own checks
  * (the feature gate, a ticket that is no resumable pilot) and touches no intake episode for a
- * repair resume (see server/cec/pilot-delivery.ts). A refusal writes nothing, the queue's own
+ * repair resume (see server/jira-azure/pilot-delivery.ts). A refusal writes nothing, the queue's own
  * included: that transaction is undone. The binding records the ticket's stage and the event
  * this admission emitted, for its outcome to be judged against later.
  *

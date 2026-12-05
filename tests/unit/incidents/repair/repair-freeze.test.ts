@@ -9,7 +9,7 @@ import { HOLDS } from '../../../../server/office/config';
 import type { Store } from '../../../../server/store/store';
 import type { WorkRef } from '../../../../src/contracts/work';
 import type { WorkTime } from '../../../../src/shared';
-import { decision, ticket as cecTicket } from '../../cec/parking/fixtures';
+import { decision, ticket as jiraTicket } from '../../jira-azure/parking/fixtures';
 import { markAwaitingRepair, NOTHING_STRONGER } from './mark-fixture';
 import { HOUR, later, world } from './repair-wait-fixture';
 
@@ -110,7 +110,7 @@ test('a write for the record that is unsettled now keeps its read-back, with no 
 test('a published Jira park keeps the ticket help item open even when its saved result waits on a release', () => {
     const w = world(stores, dbs), state = w.store.state, at = later(2);
     const reason = 'Wait for the fixed package release';
-    const ticket = cecTicket('Blocked');
+    const ticket = jiraTicket('Blocked');
     ticket.activity = 'blocked';
     ticket.blocker = `Decision needed: ${reason}`;
     ticket.parked = { stage: ticket.stage, reason, at: later(1).toISOString(), fromStatus: 'In Progress', marker: 'Office decision test', published: true };

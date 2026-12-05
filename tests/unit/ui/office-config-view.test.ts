@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test } from 'vitest';
 import { OfficeConfigView } from '../../../src/office/settings/OfficeConfigView';
 
-const config = { projects: [{ id: 'cec', name: 'CEC', provider: 'azure' as const, repository: 'cec-repo', target: 'staging', boardName: 'CEC Jira board', boardUrl: 'https://example.atlassian.net/board' }, { id: 'bare', name: 'Bare', provider: 'github' as const, repository: 'owner/bare', target: 'main', boardName: null, boardUrl: null }], cec: { site: 'https://example.atlassian.net', organization: 'https://dev.azure.com/example', project: 'example', repository: 'cec-repo', target: 'staging' }, holds: [{ key: 'CEC-1', reason: '<b>Hold</b> reason' }] };
+const config = { projects: [{ id: 'cec', name: 'CEC', provider: 'azure' as const, repository: 'cec-repo', target: 'staging', boardName: 'CEC Jira board', boardUrl: 'https://example.atlassian.net/board' }, { id: 'bare', name: 'Bare', provider: 'github' as const, repository: 'owner/bare', target: 'main', boardName: null, boardUrl: null }], jiraAzure: { site: 'https://example.atlassian.net', organization: 'https://dev.azure.com/example', project: 'example', repository: 'cec-repo', target: 'staging' }, holds: [{ key: 'CEC-1', reason: '<b>Hold</b> reason' }] };
 const render = (state: Parameters<typeof OfficeConfigView>[0]['state']) => renderToStaticMarkup(createElement(OfficeConfigView, { state, onRetry: () => { } }));
 
 test('distinguishes loading and failure, offering a retry', () => {
@@ -19,9 +19,9 @@ test('renders projects, the binding, escaped holds and the restart footer', () =
 });
 test('each Azure project shows its own Jira / Azure binding and its resolved policy', () => {
   const policy = { merge: 'human' as const, handsOff: false, checkpoint: { hour: 9, weekends: false } };
-  const cec = { ...config.projects[0], policy, jira: { site: 'https://example.atlassian.net', projectKey: 'CEC', intakeStatuses: ['To Do', 'Open'], defaultPickup: 'To Do' }, azure: { organization: 'https://dev.azure.com/example', project: 'example' } };
+  const jiraFixture = { ...config.projects[0], policy, jira: { site: 'https://example.atlassian.net', projectKey: 'CEC', intakeStatuses: ['To Do', 'Open'], defaultPickup: 'To Do' }, azure: { organization: 'https://dev.azure.com/example', project: 'example' } };
   const acme = { id: 'acme', name: 'Acme', provider: 'azure' as const, repository: 'acme-web', target: 'develop', boardName: null, boardUrl: null, policy: { ...policy, checkpoint: { hour: 17, weekends: true } }, jira: { site: 'https://acme.example.net', projectKey: 'ACME', intakeStatuses: ['Selected', 'Ready'], defaultPickup: 'Selected' }, azure: { organization: 'https://dev.azure.com/acme', project: 'Acme' } };
-  const html = render({ status: 'ready', config: { ...config, projects: [cec, acme, config.projects[1]] } });
+  const html = render({ status: 'ready', config: { ...config, projects: [jiraFixture, acme, config.projects[1]] } });
   for (const text of ['CEC · Jira / Azure binding', 'Acme · Jira / Azure binding', 'https://acme.example.net', 'ACME', 'Selected, Ready', 'https://dev.azure.com/acme · Acme', 'Human merges · not hands-off · checkpoint when enrolled 09:00, weekdays only', 'checkpoint when enrolled 17:00']) expect(html).toContain(text);
   // The legacy single card is only a fallback for a summary without per-project bindings.
   expect(html.match(/Jira \/ Azure binding/g)).toHaveLength(2);

@@ -73,7 +73,7 @@ describe('Office code-map refresh', () => {
     });
 
     it('includes source changes, deletions, and changes to the Graphify scope', () => {
-        for (const file of ['src/work/timeline/TicketTimeline.tsx', 'server/cec/queue-progress.ts', 'scripts/old.sh', '.graphifyignore']) {
+        for (const file of ['src/work/timeline/TicketTimeline.tsx', 'server/jira-azure/queue-progress.ts', 'scripts/old.sh', '.graphifyignore']) {
             const git = vi.fn().mockReturnValueOnce('').mockReturnValueOnce(file + '\0');
             expect(refreshNeeded(source, head, git)).toBe(true);
         }

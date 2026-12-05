@@ -4,7 +4,7 @@ import { hasTriagePromotion } from '../../delivery/intake/backlog-promotion-ledg
 import { jiraTriageSource } from '../../triage/settings';
 import { jiraBinding } from '../../office/project-bindings';
 import { holdReason } from '../../office/project-holds';
-import { eligibility } from '../../cec/workflow';
+import { eligibility } from '../../jira-azure/workflow';
 import { featureGate, currentApproval } from '../enrollment-gate';
 import { readHandoff, handoffBinding, sameBinding } from './handoff-readback';
 import { dependencyEligibility, validatePrerequisites, type DependencyStores } from '../../delivery/pipeline/dependencies';

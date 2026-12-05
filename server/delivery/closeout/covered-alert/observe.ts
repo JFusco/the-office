@@ -5,7 +5,7 @@ import { protectedAlertOriginal } from './protect-original';
 import { isDeepStrictEqual } from 'node:util';
 import type { DependabotAlertIssue, TicketJob } from '../../../../src/shared';
 import type { CoveredAlert } from '../../../../src/contracts/covered-alert';
-import { assertOwnership } from '../../../cec/implementation-continuation/intent';
+import { assertOwnership } from '../../../jira-azure/implementation-continuation/intent';
 import type { AlertAssessor } from '../../../office/alert-assessors';
 import { LOCAL_BINDINGS } from '../../../office/config';
 import { holdReason } from '../../../office/project-holds';

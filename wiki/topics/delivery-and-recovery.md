@@ -4,6 +4,8 @@ A retired Brain attempt may record later native completion independently of inco
 execution history. Exact native publication, capture dispositions and cleanup are verified;
 original uncertainty remains visible. [Later Brain completion](../journal/2026-12-05-later-brain-completion.md)
 
+Jira and Azure delivery now lives under `server/jira-azure/`. Configured projects supply their own ticket keys, workflow and authority. [Jira and Azure delivery naming](../journal/2026-12-05-jira-azure-delivery-naming.md)
+
 The assignment listener runs provider-specific triage before a new automatic handoff. The run of each provider can be exercised with isolated tickets and the production intake code. [Deterministic batch triage](../journal/2026-12-05-deterministic-batch-triage.md)
 
 Refused QA and undispatched conflict assessment recovery share a fresh Effect check by exact delivery work key. A dispatched rejection holds both routes even after a never-landed read-back. [Recovery Effect settlement](../journal/2026-12-03-recovery-effect-settlement.md)

@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from 'vitest';
 import { Store } from '../../../server/store/store';
-import { cecPrompt } from '../../../server/cec/prompts/cec';
+import { jiraStagePrompt } from '../../../server/jira-azure/prompts/jira-stage';
 import { stagePrompt } from '../../../server/delivery/pipeline/stage-prompts';
 import type { Stage, Ticket, TicketJob } from '../../../src/shared';
 
@@ -16,7 +16,7 @@ function setup(validation = 'browser') {
 test.each(['qa', 'retest', 'staging-qa', 'preview'] as Stage[])('%s browser stage includes actual-window, callback and same-run ownership guidance', stage => {
     const { store, ticket } = setup();
     ticket.results[stage] = { qaRunDir: `/tmp/qa-unit/.qa/runs/qa-${stage}-4` } as any;
-    const prompt = cecPrompt(store, ticket, stage, 'qa', '/tmp/qa-unit');
+    const prompt = jiraStagePrompt(store, ticket, stage, 'qa', '/tmp/qa-unit');
     expect(prompt).toContain(`canonical current QA run is /tmp/qa-unit/.qa/runs/qa-${stage}-4`);
     expect(prompt).toContain('Before asking Joe to sign in, show the exact existing window');
     expect(prompt).toContain('documented SSO callback origin');
@@ -28,16 +28,16 @@ test('a same-head access block resumes the same canonical QA run, while unknown 
     const { store, ticket } = setup();
     ticket.results.retest = { outcome: 'blocked', commit: ticket.commit, qaRunDir: '/tmp/qa-unit/.qa/runs/qa-retest-4', paidRuns: 0,
         resolution: { kind: 'permission', findingIds: [], evidenceIds: [] }, receipts: [] } as any;
-    expect(cecPrompt(store, ticket, 'retest', 'qa', '/tmp/qa-unit')).toContain('Resume this same access-blocked, same-head run');
+    expect(jiraStagePrompt(store, ticket, 'retest', 'qa', '/tmp/qa-unit')).toContain('Resume this same access-blocked, same-head run');
     ticket.results.retest!.paidRuns = null;
-    expect(cecPrompt(store, ticket, 'retest', 'qa', '/tmp/qa-unit')).not.toContain('Resume this same access-blocked');
+    expect(jiraStagePrompt(store, ticket, 'retest', 'qa', '/tmp/qa-unit')).not.toContain('Resume this same access-blocked');
     ticket.results.retest!.paidRuns = 0; ticket.results.retest!.commit = 'b'.repeat(40);
-    expect(cecPrompt(store, ticket, 'retest', 'qa', '/tmp/qa-unit')).not.toContain('Resume this same access-blocked');
+    expect(jiraStagePrompt(store, ticket, 'retest', 'qa', '/tmp/qa-unit')).not.toContain('Resume this same access-blocked');
 });
 
 test.each(['developer-checks', 'independent-checks'])('%s does not acquire a browser or human sign-in handoff', validation => {
     const { store, ticket } = setup(validation);
-    expect(cecPrompt(store, ticket, 'retest', 'qa', '/tmp/qa-unit')).not.toContain('BROWSER STARTUP AND ACCESS HANDOFF:');
+    expect(jiraStagePrompt(store, ticket, 'retest', 'qa', '/tmp/qa-unit')).not.toContain('BROWSER STARTUP AND ACCESS HANDOFF:');
 });
 
 test('GitHub browser validation receives the same guidance without widening its no-paid-run authority', () => {

@@ -4,8 +4,8 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Store } from '../../../server/store/store';
 import { Engine } from '../../../server/scheduling/engine';
-import { CEC, DATA } from '../../../server/office/config';
-import { JiraOperations } from '../../../server/cec/jira-operations';
+import { LEGACY_JIRA_CONNECTION, DATA } from '../../../server/office/config';
+import { JiraOperations } from '../../../server/jira-azure/jira-operations';
 import type { Stage, StageResult, Ticket, Evidence } from '../../../src/shared';
 const cleanup: string[] = [];
 const stores: Store[] = [];
@@ -24,7 +24,7 @@ function setup() {
     const artifactRoot = resolve(DATA, 'runs', runId);
     mkdirSync(artifactRoot, { recursive: true });
     cleanup.push(artifactRoot);
-    const t: Ticket = { key: 'CEC-999', summary: 'Synthetic engine test', type: 'Bug', status: 'QA', statusId: '10300', assignee: CEC.account, subtask: false, boardMember: true, url: '', updated: '', stage: 'qa', activity: 'waiting', blocker: '', runId, attempt: 0, commit: sha, branch: 'fixture', worktree: '', previewUrl: 'http://127.0.0.1:1234', prId: 9, results: {}, findings: [], evidence: [], pilot: true, observedAt: '' };
+    const t: Ticket = { key: 'CEC-999', summary: 'Synthetic engine test', type: 'Bug', status: 'QA', statusId: '10300', assignee: LEGACY_JIRA_CONNECTION.account, subtask: false, boardMember: true, url: '', updated: '', stage: 'qa', activity: 'waiting', blocker: '', runId, attempt: 0, commit: sha, branch: 'fixture', worktree: '', previewUrl: 'http://127.0.0.1:1234', prId: 9, results: {}, findings: [], evidence: [], pilot: true, observedAt: '' };
     store.state.tickets = [t];
     return { store, t, engine: new Engine(store), artifactRoot };
 }
@@ -86,7 +86,7 @@ test('a worker timeout cannot silently replay an uncertain paid/external effect'
     await drainStages(engine, t.key);
     expect(t.activity).toBe('blocked');
     expect(t.results.qa?.receipts[0].uncertain).toBe(true);
-    engine.agents.readback = async () => ({ key: t.key, assignee: CEC.account, subtask: false, boardMember: true, status: 'QA', statusId: '10300', updated: '', existingPrId: 9, existingOwner: '', blocker: '' });
+    engine.agents.readback = async () => ({ key: t.key, assignee: LEGACY_JIRA_CONNECTION.account, subtask: false, boardMember: true, status: 'QA', statusId: '10300', updated: '', existingPrId: 9, existingOwner: '', blocker: '' });
     engine.agents.reconcile = async () => output({ outcome: 'blocked', blocker: 'Provider effect still unknown' });
     await expect(engine.resume(t.key)).rejects.toThrow('Reconciliation incomplete');
     expect(executions).toBe(1);
@@ -96,7 +96,7 @@ test('nightly activation and its dated handover belong to CEC alone', () => {
     const store = new Store(':memory:', { id: 'acme', name: 'Acme', provider: 'azure', repo: '/tmp/acme', repository: 'acme-web', target: 'staging' }, mkdtempSync(resolve(DATA, 'acme-test-')));
     stores.push(store); cleanup.push(store.dataRoot);
     for (const authorization of [undefined, 'user-directed-handover-2026-10-27'])
-        expect(() => new Engine(store).enableNightly(authorization)).toThrow('activate-nightly is a CEC compatibility command');
+        expect(() => new Engine(store).enableNightly(authorization)).toThrow('activate-nightly is a historical compatibility command');
     expect(store.state.nightlyEnabled).toBeFalsy();
 });
 test('review cannot start when its Jira status transition lacks verified read-back', async () => {
@@ -119,7 +119,7 @@ test('an already-Code-Review PM receipt advances only after native readback, wit
     engine.jira = new JiraOperations(store, (async (_program: string, args: string[], options: { readOnly?: boolean }) => {
         nativeReads++; expect(args.slice(0, 4)).toEqual(['jira', 'workitem', 'get', t.key]); expect(options?.readOnly).toBe(true);
         return JSON.stringify({ data: [{ key: t.key, status: { name: 'Code Review', id: '10104' },
-            assignee: { accountId: CEC.account }, issuetype: { name: 'Improvement', subtask: false }, updated: 'unchanged' }] });
+            assignee: { accountId: LEGACY_JIRA_CONNECTION.account }, issuetype: { name: 'Improvement', subtask: false }, updated: 'unchanged' }] });
     }) as any);
     engine.agents.stage = async () => { reviews++; return output({ commit: sha, evidence: [proof(artifactRoot, 'review', sha)] }); };
     await engine.run(t.key);

@@ -1,4 +1,4 @@
-import { twgProfile } from '../cec/twg-connection';
+import { twgProfile } from '../jira-azure/twg-connection';
 import type { TimeEntry } from '../../src/shared';
 import type { TimeLedgerState } from '../../src/contracts/timing';
 import { publishableEntry } from './publishable';

@@ -5,7 +5,7 @@ import { maintenanceCandidates } from './maintenance-triggers';
 type JobRef = Pick<TicketJob, 'id' | 'steps'>;
 
 /**
- * Stable trigger identities. A subject id is a GitHub job UUID or a CEC run id (`cec-12-<uuid>`);
+ * Stable trigger identities. A subject id is a GitHub job UUID or a Jira run id (`<issue-key>-<uuid>`);
  * neither contains a colon, so the subject id is always the text before the first colon.
  */
 export const completedId = (job: Pick<TicketJob, 'id'>) => `${job.id}:completed`;
@@ -28,7 +28,7 @@ export function visibleTriggerIds(jobs: TicketJob[]): string[] {
     ].filter(Boolean));
 }
 
-/** The CEC equivalent: completed pilot runs, published Jira Blocked parks and exhausted repair windows. */
+/** The Jira equivalent: completed pilot runs, published Jira Blocked parks and exhausted repair windows. */
 export function visibleTicketTriggerIds(tickets: Ticket[]): string[] {
     return tickets.filter(ticket => ticket.runId).flatMap(ticket => [
         ticket.pilot && ticket.stage === 'complete' ? ticketCompletedId(ticket) : '',
@@ -39,7 +39,7 @@ export function visibleTicketTriggerIds(tickets: Ticket[]): string[] {
 
 export interface TerminalCandidate { id: string; trigger: RetrospectiveTrigger; subject: RetrospectiveSubjectKind; subjectId: string; key: string; stage: string; head: string; steps: number; reason: string; at: string }
 
-/** Stable terminal states are derived rather than hooked: completed or cancelled jobs, completed CEC runs, blocked or completed maintenance runs. */
+/** Stable terminal states are derived rather than hooked: completed or cancelled jobs, completed Jira runs, blocked or completed maintenance runs. */
 export function terminalCandidates(knowledge: KnowledgeState, jobs: TicketJob[], tickets: Ticket[] = [], maintenanceRuns: MaintenanceRun[] = [], reason?: (run: MaintenanceRun) => string | undefined): TerminalCandidate[] {
     const known = new Set([...knowledge.consumed, ...knowledge.pending.map(entry => entry.id)]);
     const fromJobs = jobs.flatMap(job => {

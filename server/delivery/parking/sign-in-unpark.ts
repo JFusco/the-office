@@ -1,7 +1,7 @@
 import { returnSelection } from './return-selection';
 import { resolve } from 'node:path';
 import { holdReason } from '../../office/project-holds';
-import { environmentWait } from '../../cec/qa/environment-wait';
+import { environmentWait } from '../../jira-azure/qa/environment-wait';
 import { browserPages, type ReadPages } from '../../qa/browser-pages';
 import { signInState } from '../../qa/sign-in-observed';
 import { readSignInWait } from '../../qa/sign-in-wait';

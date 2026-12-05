@@ -1,6 +1,8 @@
+import historicalProject from '../../src/contracts/historical-project.json' with { type: 'json' };
+import historicalInstallation from './historical-installation.json' with { type: 'json' };
 import type { OfficeProject } from '../../src/shared';
-import type { CECBinding } from './local-config';
-import { legacyCecPrompt } from './legacy-cec-prompt';
+import type { LegacyJiraConnection } from './local-config';
+import { legacyProjectPrompt } from './legacy-project-prompt';
 
 /** Delivery stages whose start moves the Jira issue to a status. */
 export type JiraStatusStage = 'understand' | 'code-review' | 'repair-review' | 'preview' | 'qa' | 'retest';
@@ -11,7 +13,7 @@ export interface JiraBinding {
     cloudId: string;
     /** Jira accountId used for assignment and actor checks. */
     account: string;
-    /** Keychain account of this project's Jira API token; absent for the legacy single-account CEC entry. */
+    /** Keychain account of this project's Jira API token; absent for the legacy single-account Jira entry. */
     credentialAccount?: string;
     /** Saved TWG login profile for this project's Jira calls; absent means TWG's default login. */
     twgProfile?: string;
@@ -72,14 +74,14 @@ function frozen<T>(value: T): T {
 }
 
 /**
- * The bindings CEC has always had: its connection comes from the top-level `cec` block, and its
+ * Historical Jira and Azure bindings: its connection comes from the original installation’s top-level connection, and its
  * workflow and deployment values are the ones that were written into the code.
  */
-export function legacyCecBindings(cec: CECBinding): ProjectBindings {
+export function legacyProjectBindings(connection: LegacyJiraConnection): ProjectBindings {
     return frozen({
         jira: {
-            site: cec.site, cloudId: cec.cloudId, account: cec.account, projectKey: 'CEC', board: cec.board,
-            ...(cec.intakeListUrl === undefined ? {} : { intakeListUrl: cec.intakeListUrl }),
+            site: connection.site, cloudId: connection.cloudId, account: connection.account, projectKey: historicalProject.key, board: connection.board,
+            ...(connection.intakeListUrl === undefined ? {} : { intakeListUrl: connection.intakeListUrl }),
             statuses: {
                 intake: [{ name: 'To Do', id: '10000' }, { name: 'Open', id: '1' }],
                 stages: { understand: 'In Progress', 'code-review': 'Code Review', 'repair-review': 'Code Review', preview: 'Ready for QA', qa: 'QA', retest: 'QA' },
@@ -90,18 +92,15 @@ export function legacyCecBindings(cec: CECBinding): ProjectBindings {
             },
         },
         azure: {
-            organization: cec.organization, project: cec.project, repositoryId: cec.repositoryId,
-            deployment: {
-                environment: 'staging', subscription: 'adcd54e8-229d-4a59-89ec-1713267e3ec9', resourceGroup: 'Cumulative-OS',
-                containerApp: 'ca-cos-conductor-shell-stg', container: 'ca-cos-conductor-shell-stg', healthPath: '/api/health', healthy: 'cos',
-            },
+            organization: connection.organization, project: connection.project, repositoryId: connection.repositoryId,
+            deployment: { ...historicalInstallation.staging, healthy: 'cos' },
             production: { branch: 'production', pipeline: 'prod-deploy' },
         },
-        prompt: legacyCecPrompt(cec),
+        prompt: legacyProjectPrompt(connection),
     });
 }
 
-/** Bindings by project id: every Azure project with explicit blocks, and the Azure project `cec` from the legacy block when it has none. */
-export function projectBindings(projects: readonly Pick<OfficeProject, 'id' | 'provider'>[], cec: CECBinding, explicit: ReadonlyMap<string, ProjectBindings> = new Map()): ReadonlyMap<string, ProjectBindings> {
-    return new Map(projects.filter(project => project.provider === 'azure' && (project.id === 'cec' || explicit.has(project.id))).map(project => [project.id, explicit.get(project.id) ?? legacyCecBindings(cec)] as const));
+/** Bindings by project id: every Azure project with explicit blocks, and the original project when it only has a top-level connection. */
+export function projectBindings(projects: readonly Pick<OfficeProject, 'id' | 'provider'>[], connection: LegacyJiraConnection, explicit: ReadonlyMap<string, ProjectBindings> = new Map()): ReadonlyMap<string, ProjectBindings> {
+    return new Map(projects.filter(project => project.provider === 'azure' && (project.id === historicalProject.id || explicit.has(project.id))).map(project => [project.id, explicit.get(project.id) ?? legacyProjectBindings(connection)] as const));
 }

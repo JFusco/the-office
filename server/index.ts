@@ -7,7 +7,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createServer } from 'vite';
 import { Offices } from './scheduling/offices';
-import { DATA, ROOT, PORT, CEC, HOLDS } from './office/config';
+import { DATA, ROOT, PORT, LEGACY_JIRA_CONNECTION, HOLDS } from './office/config';
 import { PROJECTS, PROJECT_BINDINGS, PROJECT_POLICY_INPUTS } from './office/projects';
 import { safeOrigin, sanitize } from './office/security';
 import { acquireServiceLock } from './office/service-lock';
@@ -46,7 +46,7 @@ const built = existsSync(resolve(ROOT, 'dist/index.html')) && process.env.OFFICE
 const vite = built ? null : await createServer({ configFile: resolve(ROOT, 'vite.config.ts'), server: { host: '127.0.0.1', port: PORT + 1, strictPort: true, hmr: { clientPort: PORT + 1 } } });
 if (vite)
     await vite.listen();
-const config = { projects: PROJECTS, cec: CEC, holds: HOLDS, bindings: PROJECT_BINDINGS, policies: PROJECT_POLICY_INPUTS };
+const config = { projects: PROJECTS, legacyJira: LEGACY_JIRA_CONNECTION, holds: HOLDS, bindings: PROJECT_BINDINGS, policies: PROJECT_POLICY_INPUTS };
 /** One project's snapshot as the browser receives it: redacted text. The unredacted object is never handed to a route. */
 function snapshot(project: string, purpose: 'a request' | 'a push') { return snapshotText(offices.get(project).store, () => offices.snapshot(project), purpose); }
 // Started once the stores are open, so startup itself is not counted as a late main thread.
@@ -74,9 +74,9 @@ async function respond(req: Request): Promise<Response> {
             const response = await route(req, url, service);
             if (response) return response;
         }
-        const project = url.searchParams.get('project') || offices.entries.keys().next().value || 'cec';
+        const project = url.searchParams.get('project') || offices.entries.keys().next().value;
         const { store, engine, conversations, coordinator } = offices.get(project);
-        const context = { ...service, project, store, engine, conversations, coordinator };
+        const context = { ...service, project: store.project.id, store, engine, conversations, coordinator };
         for (const route of [apiRoute, commandRoute, staticRoute]) {
             const response = await route(req, url, context);
             if (response) return response;

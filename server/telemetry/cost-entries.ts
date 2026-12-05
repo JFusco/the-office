@@ -20,7 +20,7 @@ const summary = (entry: CostEntry) => entry.partialRuns || entry.unpricedRuns
  */
 export function captureCost(store: Store): void {
     const time = store.state.coordination?.time, ledger = costLedger(store);
-    // Board cost exists only for GitHub projects; Jira/CEC cost is reported in Telemetry, not published.
+    // Board cost exists only for GitHub projects; Jira cost is reported in Telemetry, not published.
     if (!time || !ledger || store.project.provider !== 'github' || !time.enabled || time.scopePolicy !== 'model-work-v1') return;
     const now = store.clock.now().toISOString(), at = Date.parse(now);
     let changed = false;

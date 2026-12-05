@@ -1,0 +1,22 @@
+{
+  "automationPath": ".codex/automations/cec-nightly-jira-fixes/automation.toml",
+  "holds": {
+    "CEC-108": "Existing admin/access hold. Requires an explicit unblock update; do not probe or retry the production repair.",
+    "CEC-120": "Existing issue-specific draft/readiness hold. Requires explicit readiness approval."
+  },
+  "authority": "Joe approved the Living Dev/QA/PM plan on 2026-10-27. This selected ticket pilot authorizes focused source fixes, required tests, existing-ticket formatting with Jira Ticket Creator, meaningful Dev/QA comments, PM transitions, a draft staging PR and later removal of draft status after the team-selected verification passes. Necessary paid LOWER-ENVIRONMENT provider generations and focused retests are authorized and must be counted. Preserve existing issue-specific holds. No merge, auto-completion, deployment/retry, infrastructure/pipeline-definition/credential changes, production writes, shared-data repair or unrelated cleanup.",
+  "preview": "Use trusted COS root startup scripts with unique COS_DEV_PORT, dedicated DATABASE_URL/MIGRATION_DATABASE_URL local port and worktree-local .local/pg and storage. Never reuse a foreign DB or shared test data. Follow root env manifest; inherit approved development configuration securely without printing secrets. Record candidate HEAD, origin, health and cleanup ownership. If full app/live integrations cannot start, block. Do not substitute Storybook, static HTML or screenshots of unchanged staging.",
+  "reviewedPlanTicket": "CEC-154",
+  "staging": {
+    "environment": "staging",
+    "subscription": "adcd54e8-229d-4a59-89ec-1713267e3ec9",
+    "resourceGroup": "Cumulative-OS",
+    "containerApp": "ca-cos-conductor-shell-stg",
+    "container": "ca-cos-conductor-shell-stg",
+    "healthPath": "/api/health"
+  },
+  "savedImplementationRoute": "/api/cec/saved-implementation",
+  "copyEffectPrefix": "cec-implementation-copy:",
+  "copyOperation": "cec-copy-preserved-implementation",
+  "learningBaseline": "cec-stages"
+}

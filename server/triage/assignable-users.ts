@@ -1,7 +1,7 @@
 import { jiraBinding } from '../office/project-bindings';
-import { jiraAccount } from '../cec/parking/jira-account';
-import { jiraCredential } from '../cec/parking/jira-credential';
-import { jiraRest } from '../cec/parking/jira-rest';
+import { jiraAccount } from '../jira-azure/parking/jira-account';
+import { jiraCredential } from '../jira-azure/parking/jira-credential';
+import { jiraRest } from '../jira-azure/parking/jira-rest';
 import { assignableUsers } from '../github/identity/assignable-users';
 import type { Store } from '../store/store';
 import type { command } from '../workers/process';

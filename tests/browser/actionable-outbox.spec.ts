@@ -10,7 +10,7 @@ test(`saved plan follow-up survives ${blocker.startsWith('Error:') ? 'interrupte
     const ticket = { ...snapshot.tickets[0], key: 'CEC-154', pilot: true, stage: 'plan', activity: 'blocked', blocker, results: { plan: { outcome: 'passed', summary: 'Complete revised plan. Preserve saved Page Fields and Component references.' } } };
     snapshot.tickets = [ticket]; snapshot.outbox = [{ id: 'ticket:CEC-154:plan', role: 'developer', ticket: ticket.key, title: 'CEC-154 needs Office follow-up', detail: ticket.blocker, status: 'open', url: '', createdAt: '', updatedAt: '' }];
     await request.post('/__fixture/snapshot?project=cec', { data: snapshot });
-    let posts = 0; await page.route('**/api/commands', async route => { posts++; expect(route.request().postDataJSON()).toEqual({ action: 'resume-ticket', key: 'CEC-154' }); await route.abort(); });
+    let posts = 0; await page.route('**/api/commands?project=cec', async route => { posts++; expect(route.request().postDataJSON()).toEqual({ action: 'resume-ticket', key: 'CEC-154' }); await route.abort(); });
     await page.goto('/'); await page.getByRole('button', { name: /^Open your outbox,/ }).click(); await page.getByRole('button',{name:/^Needs your reply/}).click();
     await page.getByRole('button', { name: /CEC-154.*Open follow-up/ }).click();
     const detail = page.locator('[data-saved-plan-followup]'); await expect(detail).toContainText('No product answer or approval is needed');
@@ -50,7 +50,7 @@ test('ordinary follow-up exposes its reply field above history and sends to the 
 test('Avery input failure offers original-message recovery instead of a duplicate chat send', async ({ page, request }) => {
     const message = { id: 'avery-original', requestId: 'avery-original', from: 'human', to: 'cto', status: 'failed', body: 'The walkthrough videos are complete.', error: '{"input_error_code":"input_too_large"}', ticket: '', actionId: '', receipts: [], recipients: [], createdAt: '', sessionId: '', recheck: false };
     await request.post('/__fixture/snapshot?project=cec', { data: { messages: [message], outbox: [{ id: 'message:avery-original', role: 'cto', ticket: '', title: 'Avery’s reply needs Office recovery', detail: 'Context exceeded the input limit', status: 'open', url: '', createdAt: '', updatedAt: '' }] } });
-    let posts = 0; await page.route('**/api/commands', async route => { posts++; expect(route.request().postDataJSON()).toEqual({ action: 'recover-cto-input', messageId: message.id }); await route.abort(); });
+    let posts = 0; await page.route('**/api/commands?project=cec', async route => { posts++; expect(route.request().postDataJSON()).toEqual({ action: 'recover-cto-input', messageId: message.id }); await route.abort(); });
     await page.goto('/'); await page.getByRole('button', { name: /^Open your outbox,/ }).click(); await page.getByRole('button',{name:/^Needs your reply/}).click(); await page.locator('[data-outbox-item]').click();
     const followup = page.locator('[data-cto-input-followup]'); await expect(followup).toContainText('Your message was retained');
     await followup.getByRole('button', { name: 'Recover original message' }).click(); await expect(followup.getByRole('alert')).toContainText('do not send your original message again');

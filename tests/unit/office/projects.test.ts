@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { Store } from '../../../server/store/store';
 import { Engine } from '../../../server/scheduling/engine';
 import { Conversations } from '../../../server/conversations/conversations';
-import { projectById, officeCapacity, contextPacket, validTicket } from '../../../server/office/projects';
+import { PROJECTS, projectById, officeCapacity, contextPacket, validTicket } from '../../../server/office/projects';
 import { BrainMaintenance } from '../../../server/maintenance/brain/brain-maintenance';
 import { GitHubMonitor } from '../../../server/github/github';
 import { isInventoryQuery, noOpenPRs } from '../github/support/pull-fixtures';
@@ -26,10 +26,22 @@ function setup(id = 'cms-field-vocabulary', path = ':memory:', policy = 'SYNTHET
     return store;
 }
 const result: MaintenanceResult = { outcome: 'passed', summary: 'Unit fixture, not live proof', ledger: 'Synthetic ledger', receipts: [], candidates: [], blocker: '' };
+test('an implicit store cannot take another project’s identity when the original project is absent', () => {
+    const original = PROJECTS.slice();
+    try {
+        PROJECTS.splice(0, PROJECTS.length, projectById('brain'));
+        expect(() => projectById()).toThrow('Unknown office project');
+        expect(projectById('brain').id).toBe('brain');
+        PROJECTS.push(original.find(project => project.id === 'cec')!);
+        expect(projectById().id).toBe('cec');
+    } finally {
+        PROJECTS.splice(0, PROJECTS.length, ...original);
+    }
+});
 test('project stores preserve independent state and reject unknown projects and cross-project issue keys', () => {
-    const cec = setup('cec'), cms = setup();
-    cec.state.projectNotes.push({ id: 'cec-only', ticket: '', summary: 'CEC fixture', detail: 'Private CEC context', requestId: 'test', createdAt: '' });
-    cec.save();
+    const jiraFixture = setup('cec'), cms = setup();
+    jiraFixture.state.projectNotes.push({ id: 'cec-only', ticket: '', summary: 'CEC fixture', detail: 'Private CEC context', requestId: 'test', createdAt: '' });
+    jiraFixture.save();
     cms.save();
     expect(cms.state.projectNotes).toEqual([]);
     expect(cms.state.project?.repository).toBe('JFusco/cms-field-vocabulary');
@@ -51,17 +63,17 @@ test('separate database paths recover queued requests and goals without moving t
     expect(setup('cec').state.goals).toEqual([]);
 });
 test('shared capacity prevents another project taking the pipeline; pausing CMS does not abort CEC workers', () => {
-    const capacity = officeCapacity(), cec = new Engine(setup('cec'), capacity), cms = new Engine(setup(), capacity);
-    cec.busy = true;
+    const capacity = officeCapacity(), jiraFixture = new Engine(setup('cec'), capacity), cms = new Engine(setup(), capacity);
+    jiraFixture.busy = true;
     expect(cms.busy).toBe(true);
     expect(() => { cms.busy = true; }).toThrow('Another project');
-    cec.busy = false;
+    jiraFixture.busy = false;
     expect(cms.busy).toBe(false);
-    const cecController = new AbortController();
-    capacity.active.set('developer', cecController);
+    const jiraController = new AbortController();
+    capacity.active.set('developer', jiraController);
     cms.pause();
-    expect(cecController.signal.aborted).toBe(false);
-    expect(cec.agents.active).toBe(cms.agents.active);
+    expect(jiraController.signal.aborted).toBe(false);
+    expect(jiraFixture.agents.active).toBe(cms.agents.active);
 });
 test('CMS chat receives only its project context, permits explicit PM issue filing, and keeps handoffs read-only', async () => {
     const store = setup(), engine = new Engine(store), chat = new Conversations(store, engine, store.dataRoot);
@@ -198,10 +210,10 @@ test('GitHub observation paginates issues and retains last good evidence if a la
     expect(store.state.github?.observedAt).toBe(observedAt);
     expect(store.state.github?.issues[0].number).toBe(91);
 });
-test('CMS issue delivery stages cannot accidentally call the CEC Azure workflow', async () => {
+test('GitHub issues cannot enter the Jira delivery workflow', async () => {
     const engine = new Engine(setup());
     await expect(engine.startPilot('GH-91')).rejects.toThrow('CMS issues');
-    await expect(engine.resume('GH-91')).rejects.toThrow('CEC delivery stages');
+    await expect(engine.resume('GH-91')).rejects.toThrow('Use project chat to reconcile GitHub issues');
 });
 test('Brain uses its own dispatch and policy, preserves daily gate refusals and blocks false completion', async () => {
     const legacy = 'Keep historical outcomes as unverified reports.';

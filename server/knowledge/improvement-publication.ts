@@ -3,7 +3,7 @@ import type { FeatureManifest, FeatureManifestItem } from '../../src/contracts/f
 import type { Store } from '../store/store';
 import { command } from '../workers/process';
 import { GitHubIssuePublisher } from '../github/issue-publication';
-import { JiraIssuePublisher } from '../cec/issue-publication';
+import { JiraIssuePublisher } from '../jira-azure/issue-publication';
 import { jiraBinding } from '../office/project-bindings';
 export const improvementMarker = (id: string) => `office-improvement-${id}`;
 export function improvementProvider(store: Store, id: string, execute: typeof command = command) {

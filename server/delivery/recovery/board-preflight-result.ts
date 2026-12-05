@@ -1,5 +1,5 @@
 import { resolve } from 'node:path';
-import { containedFile } from '../../cec/workflow';
+import { containedFile } from '../../jira-azure/workflow';
 import { readBoardPreflightPR, readBoardPreflightTarget } from './board-preflight-provider';
 import { acceptConflictRepair } from '../pipeline/approach';
 import { handsOff } from '../harness/scope';

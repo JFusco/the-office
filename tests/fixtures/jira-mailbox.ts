@@ -4,7 +4,7 @@ import { PROJECT_BINDINGS, projectById } from '../../server/office/projects';
 import { Store } from '../../server/store/store';
 import { Engine } from '../../server/scheduling/engine';
 import { Coordinator } from '../../server/scheduling/coordination';
-import { JiraOperations } from '../../server/cec/jira-operations';
+import { JiraOperations } from '../../server/jira-azure/jira-operations';
 import { apiRoute } from '../../server/office/http/api-routes';
 import { commandRoute } from '../../server/office/http/commands';
 import type { command } from '../../server/workers/process';

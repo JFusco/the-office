@@ -33,7 +33,7 @@ export interface RetrospectivePacket {
     catalog: Record<string, LessonEvidence>;
 }
 
-/** Bounded, read-only facts about one finished job, CEC run or maintenance run, frozen for the duration of a retrospective. */
+/** Bounded, read-only facts about one finished job, Jira run or maintenance run, frozen for the duration of a retrospective. */
 export function retrospectiveFacts(store: Store, job: RetrospectiveSubject, pending: Pick<PendingRetrospective, 'id' | 'trigger' | 'blockedBy' | 'event'>): RetrospectivePacket {
     const { issueUrl, prUrl } = job, link = prUrl || issueUrl;
     const catalog: Record<string, LessonEvidence> = Object.create(null);

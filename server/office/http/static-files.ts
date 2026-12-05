@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { ROOT, PORT } from '../config';
-import { containedFile } from '../../cec/workflow';
+import { containedFile } from '../../jira-azure/workflow';
 import type { ServiceContext, RequestContext } from './context';
 import { json, fileResponse } from './responses';
 

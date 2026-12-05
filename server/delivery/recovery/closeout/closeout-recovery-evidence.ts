@@ -13,7 +13,7 @@ import {artifact,digest,readArtifact,sha,terminationObservation} from '../../../
 import {continuationArtifacts,continuationWorkerProof,continuationNativeReview} from '../implementation/continuation-evidence';
 import {preparationGateEvidence} from '../preparation/preparation-gates';
 import {workerProfile} from '../../../workers/worker-profiles';
-import {containedFile} from '../../../cec/workflow';
+import {containedFile} from '../../../jira-azure/workflow';
 import {closeoutReceipt} from '../../pipeline/github-delivery';
 import type {Store} from '../../../store/store';
 import type {TicketJob,StageResult} from '../../../../src/shared';

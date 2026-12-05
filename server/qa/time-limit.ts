@@ -2,7 +2,7 @@ import { officeValidation } from './assignment';
 import type { WorkApproach } from '../../src/shared';
 
 /**
- * Browser QA drives a real application through every acceptance case; a complete CEC-154 retest
+ * Browser QA drives a real application through every acceptance case; an earlier full retest
  * took the whole 45-minute default. Other routes keep the caller's limit.
  */
 export const BROWSER_QA_LIMIT_MS = 90 * 60 * 1000;
@@ -13,7 +13,7 @@ export function qaTimeLimit(qaStage: boolean, approach?: WorkApproach): number |
 }
 
 /**
- * A repair works through every open finding and reruns the required checks; CEC-154's ran past 40
+ * A repair works through every open finding and reruns the required checks; one repair ran past 40
  * minutes on five findings.
  */
 export const REPAIR_LIMIT_MS = 90 * 60 * 1000;

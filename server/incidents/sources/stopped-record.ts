@@ -5,7 +5,7 @@ import type { Prerequisite, StopReason, WorkRef } from '../../../src/contracts/w
 import type { MaintenanceRun, OfficeSnapshot, StageResult } from '../../../src/shared';
 import { deliveryRepairProjection } from '../../../src/work/delivery-repair-projection';
 import { readinessNeedsFollowup } from '../../../src/work/work-summary';
-import { REFUSED_RECEIPT } from '../../cec/qa/refused-result';
+import { REFUSED_RECEIPT } from '../../jira-azure/qa/refused-result';
 import type { StopFacts } from '../expected-block';
 import { normalizeCause } from '../normalize-cause';
 import { decidedFor, type DeliveryRetryDecision } from '../../delivery/attempts/delivery-retry';

@@ -70,8 +70,8 @@ test('no route: declared, undeclared boundary still routed, not in the inventory
 test('a job route bound to work in a project of another provider is no route, by the provider its incident recorded', () => {
     // Saved before the provider was compared: the same subject key and stage, in an incident whose cause is a CEC project's.
     const bound = incident(subjects => subjects.map(subject => routed(subject)));
-    const cec: Incident = { ...bound, cause: { ...bound.cause, provider: 'azure' } };
-    expect(assessResumes(cec, ENABLED, ROUTES)!.subjects.map(subject => [subject.standing, subject.reason])).toEqual(
+    const jiraFixture: Incident = { ...bound, cause: { ...bound.cause, provider: 'azure' } };
+    expect(assessResumes(jiraFixture, ENABLED, ROUTES)!.subjects.map(subject => [subject.standing, subject.reason])).toEqual(
         ['job-1', 'job-2', 'job-3'].map(id => ['no-route', `The bound route cannot resume it: reconcile-review resumes a GitHub delivery job, which brain/delivery/${id} is not.`]));
     expect(standings(assessResumes(bound, ENABLED, ROUTES))).toEqual([['job-1', 'due'], ['job-2', 'due'], ['job-3', 'due']]);
 });

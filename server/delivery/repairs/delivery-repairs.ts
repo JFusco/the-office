@@ -1,5 +1,5 @@
 import { writeFileSync } from 'node:fs';
-import { containedFile } from '../../cec/workflow';
+import { containedFile } from '../../jira-azure/workflow';
 import { command } from '../../workers/process';
 import { resolve } from 'node:path';
 import type { DeliveryRepairCycle, StageResult, TicketJob, Ticket, Stage, WorkApproach } from '../../../src/shared';

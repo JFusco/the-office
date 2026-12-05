@@ -21,7 +21,7 @@ const ticket=(now:number,over:Partial<Ticket>&Pick<Ticket,'key'|'summary'>):Tick
 const build=(now:number,id:number,result:string,status='completed'):AzureBuild=>({id,name:`Fixture pipeline ${id}`,status,result,commit:'f1x7ure'.padEnd(40,'0'),branch:'refs/heads/fixture/branch',url:`https://example.org/build/${id}`,
   durationMs:240000,queueMs:30000,observedAt:iso(now,3),linkedTickets:['CEC-102'],relatedPrIds:[42],stages:[{id:`stage-${id}`,type:'Job',attempt:1,name:'Fixture build job',state:'completed',result:result||'inProgress',issues:result==='failed'?['Fixture failure: unit test step exited 1']:[],durationMs:180000}]});
 
-function cec(now:number):OfficeSnapshot{
+function jiraFixture(now:number):OfficeSnapshot{
   return {revision:1,serverTime:iso(now),startedAt:iso(now,600),paused:false,pilotKey:'',mode:'live',
     project:{id:'cec',name:'CEC',provider:'azure',repo:'fixture-repo',repository:'fixture/cec',target:'staging',board:{name:'CEC Jira board',url:'https://verndale.atlassian.net/secure/RapidBoard.jspa?rapidView=9121'}},
     projects:[{id:'cec',name:'CEC',provider:'azure',paused:false,working:0,queued:1,needsYou:1},{id:'brain',name:'Brain',provider:'github',paused:false,working:0,queued:0,needsYou:0},{id:'cms-field-vocabulary',name:'CMS field vocabulary',provider:'github',paused:false,working:0,queued:0,needsYou:0}],
@@ -75,7 +75,7 @@ function github(now:number,id:'brain'|'cms-field-vocabulary'):OfficeSnapshot{
   const lanes=['Backlog','Ready','In progress','Done'];
   const items=[{n:255,title:'Fixture: refresh approved references',status:'Ready'},{n:256,title:'Fixture: tighten catalog validation',status:'In progress'},{n:257,title:'Fixture: archive the old index',status:'Done'},{n:258,title:'Fixture: draft the next capture',status:'Backlog'}]
     .map(i=>({id:`item-${i.n}`,number:i.n,title:i.title,url:`https://github.com/${repository}/issues/${i.n}`,repository,state:i.status==='Done'?'CLOSED':'OPEN',status:i.status}));
-  const base=cec(now);
+  const base=jiraFixture(now);
   return {...base,
     project:{id,name,provider:'github',repo:`fixture-${id}`,repository,target:'main',githubProject:{owner:'JFusco',number,url:`https://github.com/users/JFusco/projects/${number}`}},
     intake:{status:'idle',lastChecked:iso(now,30),error:'',schedule:brain?'Daily maintenance at 5:00 PM Eastern':'Daily follow-up at 3:00 PM Eastern'},
@@ -94,12 +94,12 @@ function github(now:number,id:'brain'|'cms-field-vocabulary'):OfficeSnapshot{
 const goals=(now:number):ProjectGoal[]=>[{id:'goal-1',project:'CEC',title:'Fixture: faster review handoffs',detail:'Synthetic goal for the CTO floor.',priority:1,status:'active',updatedAt:iso(now,300),requestId:'fixture'},{id:'goal-2',project:'Brain',title:'Fixture: weekly capture review',detail:'Synthetic idea.',priority:3,status:'idea',updatedAt:iso(now,400),requestId:'fixture'}];
 
 export function createFixtureState(now=Date.now()):FixtureState{
-  const snapshots={cec:cec(now),brain:github(now,'brain'),'cms-field-vocabulary':github(now,'cms-field-vocabulary')};
+  const snapshots={cec:jiraFixture(now),brain:github(now,'brain'),'cms-field-vocabulary':github(now,'cms-field-vocabulary')};
   for(const [key,snapshot] of Object.entries(snapshots)) if(snapshot.coordination)
     snapshot.coordination.triage={enabled:true,generation:1,assignee:key==='cec'?'fixture-joe':'FixtureUser'};
   for(const s of Object.values(snapshots)){s.ctoGoals=goals(now);s.leadershipReports=[{id:'report-1',requestId:'fixture',summary:'Fixture delivery report: one ticket in QA.',ticket:'CEC-102',createdAt:iso(now,200)}];}
   return {projects:[{id:'cec',name:'CEC'},{id:'brain',name:'Brain'},{id:'cms-field-vocabulary',name:'CMS field vocabulary'}],snapshots,preferences:{...OFFICE_PREFERENCE_DEFAULTS},
     config:{projects:[{id:'cec',name:'CEC',provider:'azure',repository:'fixture-cec',target:'staging',boardName:'CEC Jira board',boardUrl:'https://fixture.example/jira/board'},{id:'brain',name:'Brain',provider:'github',repository:'JFusco/brain',target:'main',boardName:'Brain GitHub board',boardUrl:'https://github.com/users/fixture/projects/8'},{id:'cms-field-vocabulary',name:'CMS field vocabulary',provider:'github',repository:'JFusco/cms-field-vocabulary',target:'main',boardName:null,boardUrl:null}],
-      cec:{site:'https://fixture.example',organization:'https://dev.azure.com/fixture',project:'fixture',repository:'fixture-cec',target:'staging'},holds:[{key:'CEC-108',reason:'Fixture hold: requires an explicit unblock update.'}]},
+      jiraAzure:{site:'https://fixture.example',organization:'https://dev.azure.com/fixture',project:'fixture',repository:'fixture-cec',target:'staging'},holds:[{key:'CEC-108',reason:'Fixture hold: requires an explicit unblock update.'}]},
     health:{checkedAt:iso(now,1),context:'Fixture checks: no real services are contacted.',services:[{id:'github',name:'GitHub',status:'connected',detail:'Fixture account verified.',checkedAt:iso(now,1)},{id:'anthropic',name:'Anthropic · Claude',status:'warning',detail:'Fixture: configured login, no model call made.',checkedAt:iso(now,1),nextStep:'Fixture next step.'},{id:'slack',name:'Slack',status:'unknown',detail:'Fixture: not verified.',checkedAt:iso(now,1)}]}};
 }

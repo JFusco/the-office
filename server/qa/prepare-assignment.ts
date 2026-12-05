@@ -2,7 +2,7 @@ import type { Store } from '../store/store';
 import type { Stage, Ticket } from '../../src/shared';
 import { isQAStage, legacyQA, officeQADirectory } from './assignment';
 /** Bind the actual new dispatch before provider work; old artifacts are never converted. */
-export function prepareCECQA(store: Store, ticket: Ticket, stage: Stage, root: string) {
+export function prepareJiraQA(store: Store, ticket: Ticket, stage: Stage, root: string) {
     const officeQA = isQAStage(stage) && !legacyQA(ticket, stage);
     const directory = officeQADirectory(root, stage, ticket.attempt, crypto.randomUUID());
     if (officeQA) {

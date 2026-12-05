@@ -4,7 +4,7 @@ import { Store } from '../../../server/store/store';
 import { coordination } from '../../../server/scheduling/coordination';
 import { Agents, KnowledgeQAResultSchema, ResultSchema } from '../../../server/workers/agents';
 import { WorkerRuntime } from '../../../server/workers/worker-runtime';
-import { resultGate } from '../../../server/cec/workflow';
+import { resultGate } from '../../../server/jira-azure/workflow';
 import type { Ticket } from '../../../src/shared';
 const stores:Store[]=[];afterEach(()=>{vi.restoreAllMocks();stores.splice(0).forEach(s=>s.close());});
 const makeStore=()=>{const s=new Store(':memory:');stores.push(s);return s;};

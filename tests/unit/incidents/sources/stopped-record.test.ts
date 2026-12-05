@@ -74,7 +74,7 @@ test('text a completed run handed back to a request, notice or conversation is o
 });
 
 test('the receipt wording the collector knows a cut-short stage by is the one the stage runner writes', () => {
-    expect(readFileSync(resolve(import.meta.dirname, '../../../../server/cec/ticket-stage-runner.ts'), 'utf8')).toContain(`'${INTERRUPTED_RECEIPT}'`);
+    expect(readFileSync(resolve(import.meta.dirname, '../../../../server/jira-azure/ticket-stage-runner.ts'), 'utf8')).toContain(`'${INTERRUPTED_RECEIPT}'`);
 });
 
 test('a mailbox checkpoint takes a repair restriction only from the run behind an intake error it still repeats', () => {

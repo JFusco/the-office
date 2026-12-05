@@ -9,7 +9,7 @@ import { blockingTrigger, isBlocking } from './blocking-trigger';
 
 const status = (state: WorkEligibility['state'], reason: string, nextCheckAt: string | null = null): WorkEligibility => ({ state, reason, owner: 'Harper', nextCheckAt });
 
-/** Subject ids (job UUIDs, CEC run ids or maintenance run ids) that a delivery or maintenance stage currently owns. */
+/** Subject ids (job UUIDs, Jira run ids or maintenance run ids) that a delivery or maintenance stage currently owns. */
 function busySubjects(store: Store): Set<string> {
     const ids = new Set<string>();
     for (const claim of store.activeClaims().filter(claim => claim.work.kind === 'delivery')) {
@@ -22,7 +22,7 @@ function busySubjects(store: Store): Set<string> {
     return ids;
 }
 
-/** Harper's queue: recorded triggers plus unrecorded terminal jobs, CEC runs and maintenance runs. Pure; reading never mutates. */
+/** Harper's queue: recorded triggers plus unrecorded terminal jobs, Jira runs and maintenance runs. Pure; reading never mutates. */
 export function scheduledRetrospectives(store: Store, run: KnowledgeRunner, now = store.clock.now(), context?:import('./context').KnowledgeContext, propose?: Parameters<typeof runRetrospective>[4]): ScheduledWork[] {
     const knowledge = store.state.knowledge;
     if (!knowledge) return [];

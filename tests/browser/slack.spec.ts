@@ -6,7 +6,7 @@ test('Slack confirmations link to verified messages; uncertain deliveries have n
   state.messages=[{...base,id:'slack-confirmed-fixture',requestId:'slack-confirmed-fixture'},{...base,id:'slack-uncertain-fixture',requestId:'slack-uncertain-fixture',status:'failed'}];
   state.slackDeliveries=[{id:'fixture-delivery',requestId:'slack-confirmed-fixture',targetType:'person',targetId:'UFIXTURE',targetName:'Joe Fixture',workspaceId:'TFIXTURE',text:'Synthetic mention <@UFIXTURE>',status:'confirmed',channelId:'DFIXTURE',messageTs:'1234567890.000001',permalink:'https://fixture.slack.com/archives/DFIXTURE/p1234567890000001'},
     {id:'fixture-uncertain',requestId:'slack-uncertain-fixture',targetType:'channel',targetId:'CFIXTURE',targetName:'#fixture',text:'Synthetic uncertain delivery',status:'uncertain',permalink:'https://evil.example/fake'}];
-  await page.route('**/api/office',r=>r.fulfill({json:state}));await page.route('**/api/events',r=>r.fulfill({contentType:'text/event-stream',body:`event: snapshot\ndata: ${JSON.stringify(state)}\n\n`}));
+  await page.route('**/api/office?project=cec',r=>r.fulfill({json:state}));await page.route('**/api/events?project=cec',r=>r.fulfill({contentType:'text/event-stream',body:`event: snapshot\ndata: ${JSON.stringify(state)}\n\n`}));
   await page.goto('/');await page.getByRole('button',{name:'Chat with Morgan',exact:true}).click();
   const cards=page.getByRole('complementary',{name:'Slack delivery'});await expect(cards).toHaveCount(2);
   await expect(cards.first().getByRole('link',{name:'View sent message'})).toHaveAttribute('href',state.slackDeliveries[0].permalink);

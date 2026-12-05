@@ -16,5 +16,5 @@ export const acmeEntry = {
 };
 
 /** The legacy `cec` block of the same office. */
-export const legacyCec = { site: 'https://cec.example.net', cloudId: 'cec-cloud', board: 7, account: 'cec-account', repo: '/tmp/cos', organization: 'https://dev.azure.com/cec', project: 'Cec', repository: 'cos', repositoryId: 'cec-repo-id', target: 'staging' };
-export const cecEntry = { id: 'cec', name: 'CEC', provider: 'azure', repo: legacyCec.repo, repository: legacyCec.repository, target: legacyCec.target };
+export const legacyConnection = { site: 'https://cec.example.net', cloudId: 'cec-cloud', board: 7, account: 'cec-account', repo: '/tmp/cos', organization: 'https://dev.azure.com/cec', project: 'Cec', repository: 'cos', repositoryId: 'cec-repo-id', target: 'staging' };
+export const jiraEntry = { id: 'cec', name: 'CEC', provider: 'azure', repo: legacyConnection.repo, repository: legacyConnection.repository, target: legacyConnection.target };

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { savedImplementationFollowup } from '../../../src/conversations/saved-implementation-followup';
-import { ticket, decision } from '../cec/parking/fixtures';
+import { ticket, decision } from '../jira-azure/parking/fixtures';
 
 test('offers saved-draft review only for the first failed native writer on the selected ticket', () => {
     const t = ticket(); Object.assign(t, { stage: 'implement', activity: 'blocked', commit: '', branch: '', worktree: '', prId: 0 });

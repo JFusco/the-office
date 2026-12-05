@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { OfficeProject, Coordination } from '../../src/shared';
-import { projectListScope } from '../cec/intake-scope';
+import { projectListScope } from '../jira-azure/intake-scope';
 import { jiraBinding } from '../office/project-bindings';
 import { HISTORICAL_ASSIGNEE } from '../github/identity/human-default-assignee';
 

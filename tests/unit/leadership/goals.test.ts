@@ -28,12 +28,12 @@ test('CTO goal changes are durable, preserve unrelated goals, and reject stale m
 });
 test('Avery answers while delivery is occupied, saves a list in the named project, and queues Morgan separately',async()=>{
  const {projectById,officeCapacity}=await import('../../../server/office/projects');
- const shared=officeCapacity(),cto=officeCapacity(),brainStore=new Store(':memory:',projectById('brain')),cecStore=new Store(':memory:',projectById('cec'));stores.push(brainStore,cecStore);
- const brain=new Engine(brainStore,shared,cto),cec=new Engine(cecStore,shared,cto),a=new Conversations(brainStore,brain,'/private/tmp'),b=new Conversations(cecStore,cec,'/private/tmp');a.archive=b.archive=()=>{};
+ const shared=officeCapacity(),cto=officeCapacity(),brainStore=new Store(':memory:',projectById('brain')),jiraStore=new Store(':memory:',projectById('cec'));stores.push(brainStore,jiraStore);
+ const brain=new Engine(brainStore,shared,cto),cec=new Engine(jiraStore,shared,cto),a=new Conversations(brainStore,brain,'/private/tmp'),b=new Conversations(jiraStore,cec,'/private/tmp');a.archive=b.archive=()=>{};
  const route=(name:string)=>name==='cec'||name==='CEC'?b:name==='brain'||name==='Brain'?a:(()=>{throw new Error('Unknown project');})();a.projectOffice=b.projectOffice=route;
  brain.busy=true;shared.active.set('developer',new AbortController());let calls=0;
  brain.ctoAgents.followup=async()=>{calls++;return {...reply,reply:'CEC goals prepared; Morgan direction queued.',notifyRoles:['pm'],handoffProject:'cec',goalChanges:[{id:'',expectedUpdatedAt:'',project:'CEC',title:'Designer content gap scan',detail:'Track orphaned and new content requirements.',priority:2,status:'planned'},{id:'',expectedUpdatedAt:'',project:'CEC',title:'Explicit designer notifications',detail:'Track a designer-triggered message to Conductor.',priority:3,status:'idea'}]} as any;};
  const message=a.enqueue({id:crypto.randomUUID(),role:'cto',body:'Add these two CEC goals and tell Morgan.'});await a.pumpCTO();
- expect(calls).toBe(1);expect(message.status).toBe('answered');expect(brain.busy).toBe(true);expect(shared.active.has('developer')).toBe(true);expect(brainStore.state.goals).toHaveLength(0);expect(cecStore.state.goals).toHaveLength(2);expect(cecStore.state.messages[0]).toMatchObject({from:'cto',to:'pm',status:'queued'});expect(brainStore.state.messages.at(-1)?.body).toContain('Goals & Ideas: CEC');
- await b.pump();expect(cecStore.state.messages[0].status).toBe('queued');shared.active.clear();brain.busy=false;cec.agents.followup=async()=>reply;await b.pump();expect(cecStore.state.messages[0].status).toBe('answered');
+ expect(calls).toBe(1);expect(message.status).toBe('answered');expect(brain.busy).toBe(true);expect(shared.active.has('developer')).toBe(true);expect(brainStore.state.goals).toHaveLength(0);expect(jiraStore.state.goals).toHaveLength(2);expect(jiraStore.state.messages[0]).toMatchObject({from:'cto',to:'pm',status:'queued'});expect(brainStore.state.messages.at(-1)?.body).toContain('Goals & Ideas: CEC');
+ await b.pump();expect(jiraStore.state.messages[0].status).toBe('queued');shared.active.clear();brain.busy=false;cec.agents.followup=async()=>reply;await b.pump();expect(jiraStore.state.messages[0].status).toBe('answered');
 });

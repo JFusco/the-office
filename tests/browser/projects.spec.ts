@@ -2,7 +2,7 @@ import { expect, test } from './fixture-test';
 import { evidence, fixtureMode } from './support';
 
 test('switching projects loads the real isolated API, scopes chat and restores CEC',async({page,request})=>{
-  const cec=await(await request.get('/api/office')).json();
+  const jiraFixture=await(await request.get('/api/office')).json();
   const cmsResponse=await request.get('/api/office?project=cms-field-vocabulary');expect(cmsResponse.ok()).toBe(true);
   const cms=await cmsResponse.json();expect(cms.project.repository).toBe('JFusco/cms-field-vocabulary');expect(cms.tickets.every((t:any)=>t.key.startsWith('GH-'))).toBe(true);
   // Read-only browser verification: capture chat writes instead of dispatching
@@ -21,7 +21,7 @@ test('switching projects loads the real isolated API, scopes chat and restores C
   await page.reload();await expect(page.getByLabel('Office project')).toHaveValue('cms-field-vocabulary');
   await page.getByLabel('Office project').selectOption('cec');await expect(page.getByRole('button',{name:'Azure operations',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Chat with Morgan',exact:true}).click();
-  for(const note of cms.projectNotes||[])if(!(cec.projectNotes||[]).some((n:any)=>n.id===note.id))await expect(page.getByText(note.summary,{exact:true})).toHaveCount(0);
+  for(const note of cms.projectNotes||[])if(!(jiraFixture.projectNotes||[]).some((n:any)=>n.id===note.id))await expect(page.getByText(note.summary,{exact:true})).toHaveCount(0);
 });
 
 test('scoped API rejects unknown projects and cross-project issue keys without dispatching work',async({request})=>{
@@ -33,7 +33,7 @@ test('scoped API rejects unknown projects and cross-project issue keys without d
 });
 
 test('pending project fetch and SSE snapshots cannot open stale drawers or dispatch actions (UI fixture)',async({page,request})=>{
-  const cec=await(await request.get('/api/office')).json(),cms=await(await request.get('/api/office?project=cms-field-vocabulary')).json();
+  const jiraFixture=await(await request.get('/api/office')).json(),cms=await(await request.get('/api/office?project=cms-field-vocabulary')).json();
   const held=new Set<string>(),writes:{url:string;body:any}[]=[];let release!:()=>void;
   const ready=new Promise<void>(resolve=>{release=resolve;});
   await page.route('**/api/**',async route=>{
@@ -42,7 +42,7 @@ test('pending project fetch and SSE snapshots cannot open stale drawers or dispa
     if(['/api/office','/api/events'].includes(url.pathname)){
       const target=url.searchParams.get('project')==='cms-field-vocabulary';
       if(target){held.add(url.pathname);await ready;}
-      const state=target?cms:cec;
+      const state=target?cms:jiraFixture;
       return url.pathname==='/api/events'?route.fulfill({contentType:'text/event-stream',body:`event: snapshot\ndata: ${JSON.stringify(state)}\n\n`}):route.fulfill({json:state});
     }
     return route.continue();
@@ -74,7 +74,7 @@ test('ticket drawer shows the team decision and skipped steps distinctly from pa
   const reason='Synthetic UI fixture: the small known change is covered by focused checks.';
   const approach={plan:'none',review:'none',validation:'developer-checks',checks:['Focused build/typecheck'],reason};
   state.tickets=[{key:'CEC-999',summary:'Synthetic approach display fixture',type:'Task',status:'In Progress',stage:'ci',activity:'waiting',blocker:'',commit:'',branch:'',prId:0,previewUrl:'',attempt:0,findings:[],evidence:[],results:{},approach,decisions:[{role:'pm',stage:'understand',at:new Date().toISOString(),approach}],skippedStages:Object.fromEntries(['plan','plan-review','code-review','preview','qa'].map(s=>[s,reason]))}];
-  await page.route('**/api/office',r=>r.fulfill({json:state}));await page.route('**/api/events',r=>r.fulfill({contentType:'text/event-stream',body:`event: snapshot\ndata: ${JSON.stringify(state)}\n\n`}));
+  await page.route('**/api/office?project=cec',r=>r.fulfill({json:state}));await page.route('**/api/events?project=cec',r=>r.fulfill({contentType:'text/event-stream',body:`event: snapshot\ndata: ${JSON.stringify(state)}\n\n`}));
   await page.goto('/');await page.getByRole('button',{name:/^Open PM mailbox,/}).click();await page.getByRole('button',{name:/^Project board/}).click();await page.getByRole('button',{name:/CEC-999 Synthetic approach display fixture/}).click();await page.getByRole('button',{name:'Approach and decisions'}).click();
   await expect(page.getByRole('heading',{name:'Team approach',exact:true})).toBeVisible();await expect(page.getByText('No separate plan',{exact:true})).toBeVisible();await expect(page.getByText('Developer checks',{exact:true})).toBeVisible();await page.getByRole('button',{name:/^Back to /}).click();await expect(page.getByRole('region',{name:'Ticket timeline'}).getByText(/ · skipped$/)).toHaveCount(5);await expect(page.locator('[data-stage-state=passed]')).toHaveCount(0);
 });
@@ -139,14 +139,14 @@ test('Open board follows the selected project for Jira and GitHub and remains vi
 });
 
 test('PM queue shows another project without switching views, then opens its project-qualified ticket (UI fixture)',async({page,request})=>{
-  const cec=await(await request.get('/api/office?project=cec')).json(),brain=await(await request.get('/api/office?project=brain')).json();
+  const jiraFixture=await(await request.get('/api/office?project=cec')).json(),brain=await(await request.get('/api/office?project=brain')).json();
   const queue=[{project:'brain',projectName:'Brain',review:{id:'fixture-brain',key:'GH-255',summary:'Synthetic cross-project arrival',url:'https://github.com/JFusco/brain/issues/255',queuedAt:new Date().toISOString(),startedAt:'',endedAt:'',status:'queued',workRequested:'manual',detail:'Waiting for Morgan to check existing sessions.',owner:''}}];
   queue.push({project:'cms-field-vocabulary',projectName:'CMS Field Vocabulary',review:{
     ...queue[0].review,id:'fixture-cms',summary:'A different project with the same ticket key',
   }});
-  cec.pmQueue=brain.pmQueue=queue;
-  await page.route('**/api/office*',async r=>r.fulfill({json:new URL(r.request().url()).searchParams.get('project')==='brain'?brain:cec}));
-  await page.route('**/api/events*',async r=>r.fulfill({contentType:'text/event-stream',body:`event: snapshot\ndata: ${JSON.stringify(new URL(r.request().url()).searchParams.get('project')==='brain'?brain:cec)}\n\n`}));
+  jiraFixture.pmQueue=brain.pmQueue=queue;
+  await page.route('**/api/office*',async r=>r.fulfill({json:new URL(r.request().url()).searchParams.get('project')==='brain'?brain:jiraFixture}));
+  await page.route('**/api/events*',async r=>r.fulfill({contentType:'text/event-stream',body:`event: snapshot\ndata: ${JSON.stringify(new URL(r.request().url()).searchParams.get('project')==='brain'?brain:jiraFixture)}\n\n`}));
   await page.goto('/');await page.getByLabel('Office project').selectOption('cec');
   await page.getByRole('button',{name:'PM queue 2: 2 active or queued, 0 waiting on prerequisites, 0 stopped',exact:true}).click();
   const panel=page.getByRole('complementary',{name:'PM queue',exact:true});
@@ -160,4 +160,17 @@ test('PM queue shows another project without switching views, then opens its pro
   await page.getByRole('button',{name:'Open Brain ticket',exact:true}).click();
   await expect(page.getByLabel('Office project')).toHaveValue('brain');await expect(page.getByRole('button',{name:'Discuss GH-255 with Morgan',exact:true})).toBeVisible();
   await page.screenshot({path:evidence('office-cross-project-pm-queue.png')});
+});
+
+
+test('a fresh browser connects after project discovery recovers', async ({page}) => {
+  test.skip(!fixtureMode, 'Requires the isolated Office fixture');
+  let reads = 0;
+  await page.route('**/api/projects', async route => {
+    if (++reads === 1) await route.fulfill({status: 503});
+    else await route.continue();
+  });
+  await page.goto('/');
+  await expect.poll(() => reads).toBeGreaterThan(1);
+  await expect(page.getByLabel('Office project')).toHaveValue('cec');
 });

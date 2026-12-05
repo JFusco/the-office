@@ -8,7 +8,7 @@
  * Cost is an estimate at API list price, not a bill or a CLI subscription charge.
  * Money is integer micro-USD; rounding to cents happens only at publication.
  */
-/** An issue key (GH-123, CEC-45). Labels such as "CMS maintenance (weekly)" are overhead, not a board item. */
+/** An issue key (GH-123, TASK-45). Labels such as "CMS maintenance (weekly)" are overhead, not a board item. */
 export const ISSUE_KEY = /^[A-Z][A-Z0-9]*-\d+$/;
 export type UsageCompleteness = 'complete' | 'partial' | 'unknown';
 export type CostCompleteness = 'complete' | 'partial' | 'unpriced';

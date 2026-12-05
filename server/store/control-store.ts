@@ -12,7 +12,7 @@ export interface CTOConfiguration {
     enabled: boolean;
     activatedAt: string;
 }
-/** Office-wide leadership state is deliberately separate from CEC's database. */
+/** Office-wide leadership state is deliberately separate from Jira's database. */
 export class ControlStore {
     readonly db: DatabaseSync;
     private statement: (sql: string) => StatementSync;

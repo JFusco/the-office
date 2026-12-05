@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { TicketJob } from '../../../../src/shared';
-import { assertOwnership } from '../../../cec/implementation-continuation/intent';
+import { assertOwnership } from '../../../jira-azure/implementation-continuation/intent';
 import type { DependencyStores } from '../../pipeline/dependencies';
 import type { GitHubDelivery } from '../../pipeline/github-delivery';
 import { ownerCompletionCheckout } from './checkout';

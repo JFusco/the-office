@@ -2,7 +2,7 @@ import {scopeRepairResumeCandidate,resumeBlockedScopeRepair} from './scope-repai
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {artifact} from '../../../store/readback-evidence';
-import {containedFile} from '../../../cec/workflow';
+import {containedFile} from '../../../jira-azure/workflow';
 import type {TicketJob,HarnessRequest} from '../../../../src/shared';
 import type {Store} from '../../../store/store';
 import type {GitHubDelivery} from '../../pipeline/github-delivery';

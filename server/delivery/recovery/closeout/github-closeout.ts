@@ -12,7 +12,7 @@ import type { TicketJob, StageResult, Role } from '../../../../src/shared';
 import { APPROACH_GUIDANCE, recordJobApproach, nextJobStage, reviewInstructions, acceptConflictRepair } from '../../pipeline/approach';
 import { ResultSchema } from '../../../workers/agents';
 import { command } from '../../../workers/process';
-import { containedFile } from '../../../cec/workflow';
+import { containedFile } from '../../../jira-azure/workflow';
 import type { GitHubDelivery } from '../../pipeline/github-delivery';
 import { hasUncertainEffects, closeoutReceipt } from '../../pipeline/github-delivery';
 export async function reconcileCloseout(this: GitHubDelivery, key: string) {
