@@ -4,7 +4,8 @@ import type { JiraBinding } from '../office/project-bindings-config';
 import type { Ticket } from '../../src/shared';
 
 const PAGE = 100, MAX_PAGES = 20;
-type Intake = Pick<Ticket, 'key' | 'summary' | 'type' | 'status' | 'statusId' | 'assignee' | 'subtask' | 'boardMember' | 'url' | 'updated'>;
+export type Intake = { issueId?: string } & Pick<Ticket, 'key' | 'summary' | 'type' | 'status' | 'statusId' | 'assignee' | 'subtask' | 'boardMember' | 'url' | 'updated' | 'priority'>;
+export type IntakeMatch = { assignee: string; status: { name: string; id: string }; key?: string; issueId?: string };
 const text = (value: unknown) => typeof value === 'string' ? value : '';
 
 /**
@@ -19,16 +20,19 @@ const text = (value: unknown) => typeof value === 'string' ? value : '';
  * refused. The tickets are returned in the list's own pickup order, highest priority first and oldest
  * first within a priority, as Jira orders them.
  */
-export async function enumerateIntakeList(execute: Execute, binding: JiraBinding): Promise<Intake[] | null> {
+export async function enumerateIntakeList(execute: Execute, binding: JiraBinding, match?: IntakeMatch): Promise<Intake[] | null> {
     const list = projectListScope(binding);
     if (!list) return null;
-    const statuses = binding.statuses.intake.map(status => JSON.stringify(status.name)).join(', ');
-    const scope = `${list.jql} AND status IN (${statuses}) AND issuetype NOT IN subTaskIssueTypes()`;
+    const statuses = (match ? [match.status] : binding.statuses.intake).map(status => JSON.stringify(status.name)).join(', ');
+    const assignee = match?.assignee ?? binding.account;
+    const selected = match ? `project = ${binding.projectKey} AND assignee = ${JSON.stringify(assignee)}` : list.jql;
+    const keyClause = match?.key ? ` AND key = ${JSON.stringify(match.key)}` : '';
+    const scope = `${selected} AND status IN (${statuses}) AND issuetype NOT IN subTaskIssueTypes()${keyClause}`;
     const read = (jql: string, fields: string) => jiraResponse(execute, binding, ['query', '--jql', jql, '--fields', fields, '--first', String(PAGE)], true);
     const tickets: Intake[] = [];
     let last = 0, more = false;
     for (let page = 0; page < MAX_PAGES; page++) {
-        const response = await read(`${scope}${last ? ` AND key > "${binding.projectKey}-${last}"` : ''} ORDER BY key ASC`, 'summary,status,issuetype,assignee,updated');
+        const response = await read(`${scope}${last ? ` AND key > "${binding.projectKey}-${last}"` : ''} ORDER BY key ASC`, match ? 'summary,status,issuetype,assignee,updated,priority' : 'summary,status,issuetype,assignee,updated');
         const issues = response?.data?.issues;
         if (!Array.isArray(issues) || issues.length > PAGE) throw new Error('Jira intake list page was incomplete');
         if (!issues.length) {
@@ -38,13 +42,15 @@ export async function enumerateIntakeList(execute: Execute, binding: JiraBinding
         }
         more = response.pageInfo?.hasNextPage === true;
         for (const issue of issues) {
-            const match = new RegExp(`^${binding.projectKey}-([1-9][0-9]*)$`).exec(text(issue?.key)), number = Number(match?.[1]);
-            if (!match || number <= last) throw new Error('Jira intake list did not advance in key order');
+            const ticketKey = new RegExp(`^${binding.projectKey}-([1-9][0-9]*)$`).exec(text(issue?.key)), number = Number(ticketKey?.[1]);
+            if (!ticketKey || number <= last) throw new Error('Jira intake list did not advance in key order');
             const status = issue.status, type = issue.issuetype, assignee = text(issue.assignee?.accountId);
-            if (assignee !== binding.account || !text(status?.name) || !text(status?.id) || !text(type?.name) || typeof type.subtask !== 'boolean' || !text(issue.summary))
+            if (assignee !== (match?.assignee ?? binding.account) || !text(status?.name) || !text(status?.id) || !text(type?.name) || typeof type.subtask !== 'boolean' || !text(issue.summary))
                 throw new Error(`Jira intake list returned ${issue.key} without the fields that decide eligibility, or assigned to someone else`);
+            if (match && (match.key && issue.key !== match.key || status.name !== match.status.name ||
+                status.id !== match.status.id || type.subtask)) throw new Error('Jira returned a ticket outside the exact triage match');
             last = number;
-            tickets.push({ key: issue.key, summary: issue.summary, type: type.name, status: status.name, statusId: status.id, assignee, subtask: type.subtask,
+            tickets.push({ key: issue.key, ...(match && { issueId: text(issue.id), priority: text(issue.priority?.name) || undefined }), summary: issue.summary, type: type.name, status: status.name, statusId: status.id, assignee, subtask: type.subtask,
                 boardMember: true, url: `${binding.site}/browse/${issue.key}`, updated: text(issue.updated) });
         }
     }

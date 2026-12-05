@@ -24,7 +24,7 @@ export async function parkTicket(store: Store, execute: Execute, t: Ticket, stag
     const reason = (result.blocker || result.summary).trim();
     const binding = jiraBinding(store.project);
     const live = await readIssue(execute, binding, t.key);
-    if (live.assignee !== binding.account) throw new Error('Jira assignee changed; not parking');
+    if (live.assignee !== (t.triageAssignee ?? binding.account)) throw new Error('Jira assignee changed; not parking');
     if (live.status === jiraBinding(store.project).statuses.blocked) throw new Error('Ticket is already Blocked in Jira; not taking it over');
     t.parked = { stage, reason, at: store.clock.now().toISOString(), fromStatus: live.status, marker: `${MARKER}${attemptId}`, published: false };
     delete t.resolvedDecision;
@@ -44,7 +44,7 @@ export async function moveToBlocked(store: Store, execute: Execute, t: Ticket): 
     await new Effects(store).execute({ id: parkEffectIds(marker).transition, ...effectFields(store, t), operation: 'jira-transition', payload: { to: jiraBinding(store.project).statuses.blocked, comment }, expectedState: { assignee: binding.account, from: fromStatus },
         preflight: async () => {
             const current = await readIssue(execute, binding, t.key);
-            if (current.assignee !== binding.account || current.status !== fromStatus)
+            if (current.assignee !== (t.triageAssignee ?? binding.account) || current.status !== fromStatus)
                 throw new Error('Jira assignee or status changed before parking');
             // Anything missing here stops the park before a write, so it is refused, not left uncertain.
             transitionId = await resolveBlockedTransition(execute, binding, t.key);
@@ -56,7 +56,7 @@ export async function moveToBlocked(store: Store, execute: Execute, t: Ticket): 
         dispatch: async () => transitionWithComment(execute, binding, credential!, t.key, transitionId, comment),
         verify: async () => {
             const current = await readIssue(execute, binding, t.key);
-            return current.status === jiraBinding(store.project).statuses.blocked && current.assignee === binding.account;
+            return current.status === jiraBinding(store.project).statuses.blocked && current.assignee === (t.triageAssignee ?? binding.account);
         } });
 }
 
@@ -78,7 +78,7 @@ export async function commentDecision(store: Store, execute: Execute, t: Ticket)
     await new Effects(store).execute({ id: parkEffectIds(marker, commentAttempt).comment, ...effectFields(store, t), operation: 'jira-comment', payload: { marker }, expectedState: { assignee: binding.account, status: jiraBinding(store.project).statuses.blocked },
         preflight: async () => {
             const current = await readIssue(execute, binding, t.key);
-            if (current.assignee !== binding.account || current.status !== jiraBinding(store.project).statuses.blocked)
+            if (current.assignee !== (t.triageAssignee ?? binding.account) || current.status !== jiraBinding(store.project).statuses.blocked)
                 throw new Error('Jira changed before the decision comment');
         },
         dispatch: async () => {

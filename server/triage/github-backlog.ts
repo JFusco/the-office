@@ -1,0 +1,43 @@
+import { createHash } from 'node:crypto';
+import type { AssignedIssue, Coordination, GitHubBoard } from '../../src/shared';
+import type { Store } from '../store/store';
+
+export function backlogIdentity(issue: AssignedIssue) {
+    const card = issue.pickupBoard;
+    if (!card || issue.pickupStatus !== 'Backlog') return;
+    return createHash('sha256').update(JSON.stringify([issue.url, card.project, card.item, card.field, card.option, card.revision])).digest('hex');
+}
+
+export function observeBacklog(store: Store, state: Coordination, board: GitHubBoard, issues: AssignedIssue[], generation: number) {
+    const settings = state.triage;
+    if (!settings?.enabled || settings.generation !== generation) return;
+    if (board.error || board.url !== store.project.githubProject?.url || !board.lanes.includes('Backlog') || !board.lanes.includes('Ready') ||
+        board.items.some(card => card.repository === store.project.repository && card.state === 'OPEN' && card.status === 'Backlog' && !card.pickupBoard))
+        throw new Error('GitHub triage cannot verify the configured board and Backlog revisions');
+
+    const previous = settings.github, cutoff = settings.githubCutoff;
+    if (cutoff && board.items.some(card => card.pickupBoard && card.pickupBoard.project !== cutoff.project))
+        throw new Error('GitHub triage saw a different project node after establishing its baseline');
+    const current: NonNullable<typeof settings.github> = { observed: {}, arrivals: {} };
+    for (const issue of issues) {
+        const card = issue.pickupBoard;
+        if (!card) continue;
+        const placement = backlogIdentity(issue);
+        current.observed[issue.key] = { item: card.item, lane: issue.pickupStatus || '', placement };
+        if (!placement) continue;
+        const before = previous?.observed[issue.key];
+        const known = previous?.arrivals[issue.key] === placement;
+        const afterCutoff = !!cutoff && Date.parse(JSON.parse(card.revision)[1]) > Date.parse(cutoff.time);
+        const entered = before ? before.item !== card.item || before.lane !== 'Backlog' ||
+            (afterCutoff && before.placement !== placement) : afterCutoff || !cutoff && !!previous;
+        const owned = state.jobs?.some(job => job.key === issue.key && job.status !== 'cancelled');
+        if ((known || entered) && !owned) current.arrivals[issue.key] = placement;
+    }
+    store.transaction(() => { settings.github = current; });
+}
+
+export function currentBacklogArrival(state: Coordination, issue: AssignedIssue) {
+    const settings = state.triage, placement = backlogIdentity(issue);
+    if (settings?.enabled && placement && settings.github?.arrivals[issue.key] === placement)
+        return { placement, generation: settings.generation, assignee: settings.assignee };
+}

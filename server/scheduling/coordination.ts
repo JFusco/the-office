@@ -9,6 +9,7 @@ import type { SessionBridge } from '../workers/session-bridge';
 import type { Store } from '../store/store';
 import type { Engine } from './engine';
 import { command } from '../workers/process';
+import { initializeTriage } from '../triage/settings';
 import { savePickup } from '../delivery/intake/pickup';
 import { BrainFollowup } from '../maintenance/brain/brain-followup';
 import type { AssignedIssue, Coordination, PickupPolicy } from '../../src/shared';
@@ -54,7 +55,7 @@ export class Coordinator {
     polling = false;
     sessionBridge?: SessionBridge;
     dependencyStores: () => DependencyStores = () => new Map([[this.store.project.id, this.store]]);
-    get pickup(): PickupPolicy { return this.state.pickup ??= { enabled: true, status: defaultPickupStatus(this.store.project) }; }
+    get pickup(): PickupPolicy { return this.state.pickup ?? { enabled: true, status: defaultPickupStatus(this.store.project) }; }
     configurePickup(input: unknown) { void this.state; savePickup(this.store, input); }
     requestWork(key: string, binding?: import('../../src/contracts/features').FeatureBinding) { return requestWork.call(this, key, binding); }
     enqueue(issue: AssignedIssue, workRequested?: 'automatic' | 'manual') {
@@ -64,13 +65,24 @@ export class Coordinator {
     constructor(public store: Store, public engine: Engine, readonly execute: typeof command = command, readonly pollTimings?: PollTimings, readonly mergeNoticeEvidence?: MergeNoticeEvidence,
         readonly recoveryReadEvidence?: RecoveryReadEvidence) { void this.state; }
     get state() { const c = this.store.state.coordination ??= coordination(); c.jobs ??= []; return c; }
-    activate(now = new Date()) {
+    initializeTriage() {
+        initializeTriage(this.store.project, this.state);
+        if (this.state.triage?.enabled) this.activate(this.store.clock.now(), true);
+        this.store.save();
+    }
+    activate(now = new Date(), runtimeOnly = false) {
         const c = this.state;
-        if (c.enabled)
+        const alreadyEnabled = c.enabled;
+        if (c.backgroundActivatedAt === undefined) c.backgroundActivatedAt = alreadyEnabled ? c.activatedAt : null;
+        if (!runtimeOnly && c.backgroundActivatedAt === null) c.backgroundActivatedAt = now.toISOString();
+        if (alreadyEnabled) {
+            if (!runtimeOnly) this.store.save();
             return;
+        }
         c.enabled = true;
         c.activatedAt = now.toISOString();
-        this.store.emit('coordination-enabled', 'The one-minute assignment listener is enabled.', 'pm');
+        c.listener.nextCheckAt = '';
+        this.store.emit('coordination-enabled', 'The assignment listener is enabled.', 'pm');
     }
     preparePR(key: string) { return preparePR.call(this, key); }
     updateCandidateBase(key: string) { return updateCandidateBase.call(this, key); }

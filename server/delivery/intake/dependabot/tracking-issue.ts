@@ -143,7 +143,9 @@ export async function ensureTrackingIssue(store: Store, execute: Execute, record
 export async function ensureReviewCards(store: Store, execute: Execute, record: { id: string }, issue: TrackingIssue, pr: number, pickupLane: string, guard: () => void | Promise<void>): Promise<void> {
     if (!store.project.githubProject)
         return;
-    const field = await statusField(store, execute), option = resolveLane(field, 'In review');
+    const field = await statusField(store, execute), triage = store.state.coordination?.triage;
+    const option = triage ? field.options.find(value => value.name === 'Backlog') : resolveLane(field, 'In review');
+    if (!option) throw new Error('The configured board has no Backlog status');
     const find = async (kind: 'Issue' | 'PullRequest', number: number) => (await projectCards(store, execute, field.projectId, [{ kind, number }]))[0] || null;
     const issueCard = async () => find('Issue', issue.number);
     const issueItem = await issueCard() ?? await harnessEffect(store, record, {
@@ -154,7 +156,7 @@ export async function ensureReviewCards(store: Store, execute: Execute, record: 
         },
         readBack: issueCard,
     });
-    const prItem = await find('PullRequest', pr);
+    const prItem = triage ? null : await find('PullRequest', pr);
     const cards = [{ item: issueItem, label: `tracking issue #${issue.number}`, tracking: true }, ...(prItem ? [{ item: prItem, label: `PR #${pr}`, tracking: false }] : [])];
     for (const { item, label, tracking } of cards) {
         const current = await cardStatus(store, execute, item.id, field.fieldId);
@@ -163,6 +165,7 @@ export async function ensureReviewCards(store: Store, execute: Execute, record: 
         // An owned tracking issue may already be In progress; its implementation is the existing PR.
         // Preserve Block/Done and unexpected PR lanes rather than overriding a human decision.
         const name = field.options.find(o => o.id === current)?.name.trim().toLowerCase() || '';
+        if (triage && name) continue;
         if (name && !['backlog', pickupLane.trim().toLowerCase(), ...(tracking ? ['in progress'] : [])].includes(name))
             throw new Error(`The ${label} card is in "${name}"; the harness will not move it`);
         const inReview = async () => await cardStatus(store, execute, item.id, field.fieldId) === option.id ? { lane: option.name } : null;

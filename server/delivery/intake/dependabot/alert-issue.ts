@@ -105,7 +105,8 @@ export async function ensureAlertIssue(store: Store, execute: Execute, record: {
  */
 export async function ensurePickupCard(store: Store, execute: Execute, record: { id: string }, issue: AlertIssue, pickupLane: string, guard: Guard, preserveExistingBacklog = false): Promise<void> {
     if (!store.project.githubProject) return;
-    const field = await statusField(store, execute), lanes = field.options.filter(o => o.name.trim().toLowerCase() === pickupLane.trim().toLowerCase());
+    const field = await statusField(store, execute), laneName = store.state.coordination?.triage ? 'Backlog' : pickupLane;
+    const lanes = field.options.filter(o => o.name.trim().toLowerCase() === laneName.trim().toLowerCase());
     if (lanes.length !== 1) throw new Error(`Project board needs exactly one "${pickupLane}" Status option; found ${lanes.length}`);
     const option = lanes[0];
     const card = async () => (await projectCards(store, execute, field.projectId, [{ kind: 'Issue', number: issue.number }]))[0] || null;

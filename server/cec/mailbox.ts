@@ -1,6 +1,7 @@
 import { jiraBinding } from '../office/project-bindings';
 import { randomUUID } from 'node:crypto';
 import { ingest } from './workflow';
+import { enumerateIntakeBoard } from './intake-board';
 import { enumerateIntakeList } from './intake-enumeration';
 import { type Ticket } from '../../src/shared';
 import type { Engine } from '../scheduling/engine';
@@ -32,7 +33,7 @@ export async function drainMail(this: Engine) {
     return true;
 }
 
-export async function checkMail(this: Engine, scheduled = false) {
+export async function checkMail(this: Engine, _scheduled = false) {
     if (this.store.state.paused)
         throw new Error('The office is paused');
     if (this.store.state.intake.status === 'working')
@@ -53,6 +54,8 @@ export async function checkMail(this: Engine, scheduled = false) {
     try {
         // The configured project list is read by the harness itself; only a board is still enumerated by a model.
         const result = { tickets: await enumerateIntakeList(this.jira.execute, jiraBinding(this.store.project)) as Ticket[] | null };
+        if (!result.tickets && this.store.state.coordination?.triage)
+            result.tickets = await enumerateIntakeBoard(this.jira.execute, jiraBinding(this.store.project)) as Ticket[];
         if (!result.tickets) {
             const read = await this.agents.intake();
             if (!read.complete)
@@ -62,8 +65,7 @@ export async function checkMail(this: Engine, scheduled = false) {
         ingest(this.store.project, this.store.state, result.tickets);
         this.store.state.intake = { ...this.store.state.intake, status: 'idle', lastChecked: new Date().toISOString(), error: '' };
         this.store.emit('mail-delivered', result.tickets.length ? `${result.tickets.length} eligible ticket${result.tickets.length === 1 ? '' : 's'} delivered to the PM mailbox.` : `No new tickets. Your ${jiraBinding(this.store.project).projectKey} backlog has been checked.`, 'pm');
-        if (scheduled && this.store.state.nightlyEnabled)
-            void this.dispatchNightly();
+
     }
     catch (e) {
         this.store.state.intake.status = 'blocked';

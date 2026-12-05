@@ -12,9 +12,9 @@ export const assignmentIntent = (store: Store, number: number) => activeEffectId
 
 /** One additive assignment for the canonical open issue. An uncertain write is reconciled against its original human. */
 export async function assignUnownedIssue(store: Store, execute: Execute, number: number, guard: () => void, beforeWrite?: () => Promise<void>,
-    authorizedHuman?: string, onClaim?: (id: string) => void, finalPreflight?: () => Promise<void>): Promise<string[]> {
+    authorizedHuman?: string, onClaim?: (id: string) => void, finalPreflight?: () => Promise<void>, placement?: string): Promise<string[]> {
     const repository = store.project.repository, path = `repos/${repository}/issues/${number}`, url = `https://github.com/${repository}/issues/${number}`;
-    const id = assignmentIntent(store, number), prior = store.getEffect<Assignment>(id);
+    const id = placement ? activeEffectId(store, `assign-unowned:${repository}:${number}:${placement}`) : assignmentIntent(store, number), prior = store.getEffect<Assignment>(id);
     const assertCurrent = () => {
         guard();
         if (pendingIssueAssignment(store, number, id)) throw new Error('Another issue assignment awaits reconciliation');
@@ -40,10 +40,10 @@ export async function assignUnownedIssue(store: Store, execute: Execute, number:
         })) throw new Error('Earlier issue assignment is awaiting read-back');
         const { owners } = await read();
         guard();
-        if (!owners.length) throw new Error('The previously assigned issue has no human owner');
+        if (placement ? !hasHuman(owners) : !owners.length) throw new Error('The previously verified human assignment was withdrawn');
         return owners;
     }
-    if (current.owners.length) {
+    if (placement ? hasHuman(current.owners) : current.owners.length) {
         if (store.getEffect(id)?.status === 'prepared') {
             store.updateEffect(id, 'prepared', intent => {
                 intent.status = 'rejected';
@@ -53,14 +53,14 @@ export async function assignUnownedIssue(store: Store, execute: Execute, number:
         if (pendingIssueAssignment(store, number)) throw new Error('An issue assignment awaits read-back');
         return current.owners;
     }
-    if (previouslyAssigned(store, number)) throw new Error('The previously assigned issue has no human owner');
-    if (!current.empty) throw new Error('Issue has an existing non-human assignee');
+    if (!placement && previouslyAssigned(store, number)) throw new Error('The previously assigned issue has no human owner');
+    if (!placement && !current.empty) throw new Error('Issue has an existing non-human assignee');
     await executeGitHubWrite(store, {
         id, work: { projectId: store.project.id, kind: 'issue', id: String(number) }, attemptId: id, operation: 'github-issue-assign', target: url, authorization: 'office-harness',
-        payload: { assignees: [human] }, expectedState: { assignees: [] },
+        payload: { assignees: [human] }, expectedState: { assignees: current.owners },
         preflight: async () => {
             await beforeWrite?.();
-            if (!(await read()).empty || (authorizedHuman ?? humanDefaultAssignee(store)) !== human) throw new Error('Issue assignment changed before dispatch');
+            if ((placement ? hasHuman((await read()).owners) : !(await read()).empty) || (authorizedHuman ?? humanDefaultAssignee(store)) !== human) throw new Error('Issue assignment changed before dispatch');
             await finalPreflight?.();
             assertCurrent();
         },
@@ -68,7 +68,7 @@ export async function assignUnownedIssue(store: Store, execute: Execute, number:
             try { assertCurrent(); }
             catch (error) { return String(error); }
             if ((authorizedHuman ?? humanDefaultAssignee(store)) !== human) return 'Default assignee changed before dispatch';
-            if (previouslyAssigned(store, number)) return 'A previous assignment was withdrawn';
+            if (!placement && previouslyAssigned(store, number)) return 'A previous assignment was withdrawn';
             onClaim?.(id);
         },
         dispatch: async payload => {

@@ -27,7 +27,7 @@ export class BrainFollowup {
   if(this.store.state.paused||!pickup.enabled||run.status!=='reconciled'||followup?.status!=='queued')return;
   // Persist before the worker may create anything. Restart/failure never
   // redispatches this writer; original receipts remain available for read-back.
-  const human=followup.human=humanDefaultAssignee(this.store), lane=pickup.status;
+  const human=followup.human=humanDefaultAssignee(this.store), lane=this.store.state.coordination?.triage?'Backlog':pickup.status;
   followup.status='working';this.store.save();
   try{
    const result=await this.engine.agents.run('pm',`Brain catalog blocker follow-up. Joe authorized hands-off team follow-through, including scoped repair intake. Read the reconciled maintenance evidence under ${this.store.dataRoot} for run ${run.id}, the current refresh issue/comments, current AGENTS, source registrations, linked repair PRs and source failure diagnostics. This is diagnosis and issue routing only; no source edits, source sync, nightly claim/retry, publication, merge, schedule or credential changes. Keep the refresh issue open until its own acceptance succeeds. Preserve failed catalogs, backoff, original run IDs and last-good coverage. A 403 is evidence to preserve, never permission to bypass provider restrictions.
@@ -38,7 +38,7 @@ Retained maintenance outcomes (historical evidence): ${JSON.stringify(run.steps.
    if(result.outcome!=='repair-issue'||!result.issue||!result.receipts.length||result.receipts.some(r=>r.uncertain||!r.verified))throw Error(result.summary||'Source repair routing needs read-back');
    const current = () => {
        const policy = this.store.state.coordination?.pickup ?? { enabled:true, status:'Ready' };
-       return policy.enabled && policy.status === lane && run.blockerFollowup === followup && followup.status === 'working' && followup.issue === result.issue;
+       return policy.enabled && (this.store.state.coordination?.triage ? 'Backlog' : policy.status) === lane && run.blockerFollowup === followup && followup.status === 'working' && followup.issue === result.issue;
    };
    await assignProducedIssue(this.store, this.execute, {
        number: result.issue, human, marker: `Office maintenance blocker ${run.id}`, receipts: result.receipts, current,

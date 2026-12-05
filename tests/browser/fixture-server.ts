@@ -1,3 +1,4 @@
+import { TriageChange } from '../../server/triage/settings';
 import { fixtureQuestions } from './question-fixture';
 import { brainFixture } from './brain-fixture';
 import { featureFixture } from './feature-fixture';
@@ -63,7 +64,16 @@ createServer(async(req,res)=>{
       if(url.pathname.startsWith('/api/features')){try{const result=featureFixture(s,url.pathname,data);for(const selected of streams.keys())push(selected);return json(res,result);}catch(error){return json(res,{error:String(error),code:(error as {code?:string}).code},409);}}
       if(url.pathname==='/api/commands'){
         const c=s.coordination!;
-        if(data.action==='configure-pickup')c.pickup={...c.pickup!,...data.pickup};
+        if(data.action==='configure-triage'){
+          const parsed=TriageChange.safeParse(data.triage), current=c.triage;
+          if(!parsed.success||!current||!url.searchParams.get('project'))return json(res,{error:'Invalid triage settings'},400);
+          const assignee=parsed.data.enabled?parsed.data.assignee:current.assignee;
+          if(!['FixtureUser','OtherUser','fixture-joe','fixture-coworker'].includes(assignee))return json(res,{error:'Unknown assignee'},400);
+          if(current.enabled!==parsed.data.enabled||current.assignee!==assignee)c.triage={enabled:parsed.data.enabled,assignee,generation:current.generation+1};
+          push(project);
+          return json(res,c.triage);
+        }
+        if(['configure-pickup','configure-human-assignee'].includes(data.action))return json(res,{error:'Use Automatic triage'},400);
         if(data.action==='configure-notifications')c.notices={policy:{...c.notices!.policy,...data.notifications},entries:c.notices!.entries};
         if(data.action==='configure-time')c.time={...c.time!,...data.time};
         if(data.action==='configure-merges')c.merges={enabled:!!data.merges?.enabled,authorizedAt:new Date().toISOString()};

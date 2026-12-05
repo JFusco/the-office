@@ -1,3 +1,4 @@
+import { prepareTriageHandoff } from '../triage/feature-handoff';
 import { uncertainPublications } from './release/reconcile-publication';
 import { pendingRounds } from './questions/pending-round';
 import { deliveryPreflight, type DeliveryPreflight } from './release/delivery-preflight';
@@ -44,6 +45,19 @@ export function scheduledFeatures({ store, engine, coordinator }: OfficeEntry): 
             execute: async () => {
                 if (reconcile) return engine.features.reconcile(feature.id);
                 if (!pending) return engine.features.step(feature.id);
+                const triage = store.state.coordination?.triage;
+                const admitted = triage && coordinator ? await prepareTriageHandoff(coordinator, pending.key).catch(() => undefined) : undefined;
+                if (triage && !admitted) {
+                    const assigned = store.state.coordination?.listener.assigned.find(issue => issue.key === pending.key);
+                    const ticket = store.state.tickets.find(row => row.key === pending.key);
+                    if (featureById(store, feature.id).revision === revision) {
+                        store.transaction(() => {
+                            if (assigned) delete assigned.observedBacklogPromotion;
+                            if (ticket && store.project.provider === 'azure') ticket.boardMember = false;
+                        });
+                    }
+                    return;
+                }
                 try {
                     store.transaction(() => {
                         const current = featureById(store, feature.id), item = current.publication.find(p => p.id === pending.id)!;
@@ -55,8 +69,10 @@ export function scheduledFeatures({ store, engine, coordinator }: OfficeEntry): 
                         if (decision.kind === 'conflict') throw new FeatureError('ownership', decision.reason);
                         if (!readHandoff(store, current, item)) {
                             const binding = handoffBinding(current, item);
-                            const record = store.project.provider === 'github' ? coordinator!.requestWork(item.key, binding) : engine.requestDelivery(item.key, 'start-pilot', undefined, {binding});
-                            item.handoff = {featureId: current.id, itemId: item.id, approvalId: binding.approvalId, kind: store.project.provider === 'github' ? 'review' : 'request', id: record.id};
+                            const record = admitted ? admitted(binding) : store.project.provider === 'github'
+                                ? { kind: 'review' as const, id: coordinator!.requestWork(item.key, binding).id }
+                                : { kind: 'request' as const, id: engine.requestDelivery(item.key, 'start-pilot', undefined, { binding }).id };
+                            item.handoff = { featureId: current.id, itemId: item.id, approvalId: binding.approvalId, ...record };
                         }
                         if (!readHandoff(store, current, item)) throw new Error('The exact authorized handoff did not read back');
                         item.queued = true;

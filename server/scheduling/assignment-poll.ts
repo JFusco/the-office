@@ -1,3 +1,10 @@
+import { readJiraAssignments } from '../triage/jira-assignments';
+import { reconcileTriageAssignments } from '../triage/reconcile-assignment';
+import { triageGitHub } from '../triage/github-ready';
+import { readBacklogCutoff } from '../triage/github-cutoff';
+import { observeBacklog } from '../triage/github-backlog';
+import { triageJira } from '../triage/jira-to-do';
+import { hasBackgroundAuthority } from '../triage/settings';
 import { dashboardBindings, dashboardBlock } from '../delivery/intake/dependency-bots/dashboard-identity';
 import { observeDashboard } from '../delivery/intake/dependency-bots/observe-dashboard';
 import { readBackRepairAssignments } from '../maintenance/brain/repair-assignment-readback';
@@ -52,7 +59,9 @@ export async function readAssignments(this: Coordinator, check?: QuotaCheck, tra
         check?.();
         const verifiedPromotions = promotionEffects(this.store, 'verified');
         const preparedPromotions = promotionEffects(this.store, 'prepared');
-        const automatic = handsOff(this.store) && this.pickup.enabled && this.state.enabled && !this.store.state.paused && !this.store.state.draining;
+        const settings = this.state.triage;
+        const triaging = Boolean(trace || this.polling) && settings?.enabled;
+        const automatic = (triaging || !settings && handsOff(this.store) && this.pickup.enabled) && this.state.enabled && !this.store.state.paused && !this.store.state.draining;
         const assignee = automatic ? undefined : humanDefaultAssignee(this.store);
         const active = this.state.jobs?.filter(job => !['completed','cancelled'].includes(job.status)) || [];
         const readPages = (login?: string) => observePollSource(trace, 'issues', async dispatched => {
@@ -61,6 +70,11 @@ export async function readAssignments(this: Coordinator, check?: QuotaCheck, tra
             dispatched();
             return JSON.parse(await this.execute('gh', ['api', `repos/${this.store.project.repository}/issues?state=open${filter}&per_page=100`, '--paginate', '--slurp'], { cwd: this.store.project.repo, timeout: 60000, readOnly: true }));
         });
+        if (triaging && !settings.githubCutoff) {
+            const cutoff = await readBacklogCutoff(this.store, this.execute);
+            if (settings !== this.state.triage) throw new Error('Triage settings changed before the board scan');
+            this.store.transaction(() => { settings.githubCutoff = cutoff; });
+        }
         const pages = await readPages(assignee);
         const board = await observePollSource(trace, 'board', dispatched => this.engine.github.board(check, undefined, dispatched));
         if (!board || board.error)
@@ -92,10 +106,12 @@ export async function readAssignments(this: Coordinator, check?: QuotaCheck, tra
             }
         }
         check?.();
+        if (triaging && settings === this.state.triage) observeBacklog(this.store, this.state, board, rows, settings.generation);
         rejectStalePromotions(this.store, rows, preparedPromotions);
         markObservedPromotions(rows, verifiedPromotions, this.store);
         return rows;
     }
+    if (this.state.triage) return readJiraAssignments(this);
     const jira = jiraBinding(this.store.project);
     const raw = JSON.parse(await this.execute('twg', ['jira', 'workitem', 'query', '--jql', `project = ${jira.projectKey} AND assignee = "${jira.account}" AND resolution = Unresolved ORDER BY key ASC`, '--fields', 'summary,status,assignee,updated,issuetype', '--first', '100', ...twgConnection(jira), '-o', 'json', '--output-summary', 'none'], { timeout: 60000, readOnly: true }));
     if (raw.error || raw.ok === false || !Array.isArray(raw.data?.issues) || raw.data.issues.length >= 100)
@@ -143,8 +159,10 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
     let outcome: 'completed' | 'held' | 'failed' = 'failed';
     let recoveryReadPass: ReturnType<typeof startRecoveryReadPass>;
     try {
-        if (this.store.project.provider === 'github')
+        if (this.store.project.provider === 'github') {
             await reconcileBacklogPromotions(this.store, this.execute);
+            if (this.state.triage) await reconcileTriageAssignments(this.store, this.execute);
+        }
         // Under a GitHub quota hold only protected work runs, and no reader error is written (./held-poll.ts). The
         // assignment read and everything that consumes it depend on the GraphQL board, so both resources count.
         const quotaHold = backgroundHold(this.store.project, this.engine.quota, GRAPHQL_WORK);
@@ -165,12 +183,24 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
             return hold;
         }
         const listener = this.state.listener;
+        const background = hasBackgroundAuthority(this.state);
+        if (this.state.triage && this.store.project.provider === 'azure') await triageJira(this);
         // Date the completed provider read, before downstream delivery work can make it older.
         const observedAt = this.store.clock.now().toISOString();
         trace?.readComplete();
-        await readBackRepairAssignments(this.store, this.engine, this.execute, assigned);
+        if (background) await readBackRepairAssignments(this.store, this.engine, this.execute, assigned);
+        const triageInventory = assigned;
+        const selected = this.state.triage?.assignee.toLowerCase();
+        if (this.store.project.provider === 'github' && selected && !handsOff(this.store)) {
+            assigned = assigned.flatMap(issue => {
+                const owner = issue.assignees?.find(login => login.toLowerCase() === selected);
+                if (owner) return [{ ...issue, assignee: owner }];
+                const active = this.state.jobs?.find(job => job.key === issue.key && job.status !== 'completed' && job.status !== 'cancelled');
+                return active && matchingOwner(active, issue.assignees?.map(login => ({ login }))) ? [{ ...issue, observationOnly: true }] : [];
+            });
+        }
         const previous = new Map(listener.assigned.map(i => [i.key, i]));
-        if (!handsOff(this.store)) observeAssessmentAssignments(this.store, assigned, this.pickup, this.store.clock.now());
+        if (background && !handsOff(this.store)) observeAssessmentAssignments(this.store, assigned, this.pickup, this.store.clock.now());
         // The read is complete, so a stopped review can be settled against it; nothing else ever looks at one again.
         // An empty read settles a review only when Jira itself says that review's ticket is resolved or reassigned.
         const held = (key: string) => !!holdReason(this.store.project, key);
@@ -178,7 +208,7 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
         const confirmedGone = assigned.length ? undefined : await this.readGoneTickets(stoppedReviewKeys(listener.reviews, key => held(key) || hasDelivery(key)));
         const settled = settleStoppedReviews(listener.reviews, { assigned, confirmedGone, now: this.store.clock.now(), held, hasDelivery });
         if (settled.length) this.store.emit('intake-reviews-settled', `Assignment reviews closed as history, their tickets no longer assigned or open: ${settled.join(', ')}.`, 'pm');
-        if (this.store.project.provider === 'azure')
+        if (this.store.project.provider === 'azure' && !this.state.triage)
             reconcileMailbox(this.store.state, new Set(assigned.filter(issue => (issue.pickupStatus ?? issue.status) === this.pickup.status).map(issue => issue.key)));
         for (const issue of assigned) {
             const before = previous.get(issue.key), eligible = !issue.observationOnly && this.pickup.enabled && (issue.pickupStatus ?? issue.status) === this.pickup.status;
@@ -190,7 +220,7 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
             else
                 this.store.state.tickets.push({ ...issue, boardMember: false, stage: 'mailbox', activity: 'waiting', blocker: '', runId: '', attempt: 0, commit: '', branch: '', worktree: '', previewUrl: '', prId: 0, results: {}, findings: [], evidence: [], pilot: false, observedAt: now.toISOString() });
             // Hands-off projects admit work deterministically after PR discovery below.
-            if (handsOff(this.store))
+            if (this.state.triage || handsOff(this.store))
                 continue;
             if (latest?.status === 'blocked' && latest.workRequested === 'automatic' && !eligible && !this.state.jobs?.some(j => j.key === issue.key && j.status !== 'cancelled')) {
                 latest.status = 'held';
@@ -218,7 +248,7 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
             if (eligible && (!before || transitioned || latest?.status === 'ready' && !this.engine.busy))
                 this.enqueue(issue, 'automatic');
         }
-        if (this.store.project.provider === 'azure' && (noticeState(this.store).policy.enabled || noticeState(this.store).policy.channel?.enabled)) {
+        if (background && this.store.project.provider === 'azure' && (noticeState(this.store).policy.enabled || noticeState(this.store).policy.channel?.enabled)) {
             const notices = noticeState(this.store), watched = this.store.state.azure.prs.filter(p => p.status === 'completed' && p.mergeCommit && p.closedAt && !notices.entries.some(n => n.prUrl === p.url && n.mergeCommit === p.mergeCommit)).map(pr => ({ pr, ticket: this.store.state.tickets.find(t => t.prId === pr.id) })).filter(x => x.ticket);
             if (watched.length) {
                 const keys = [...new Set(watched.map(x => x.ticket!.key))];
@@ -234,51 +264,57 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
             }
         }
         if (this.store.project.provider === 'github') {
-            const delivery = new GitHubDelivery(this.store, this.engine, this.execute);
-            // One complete open-PR list serves this pass's readers; a PR-body PATCH makes the next reader read it again.
-            for (const issue of assigned) {
-                if (!issue.dashboardDisposition) continue;
-                try { await observeDashboard(delivery, issue); }
-                catch (error) {
-                    if (heldBy(error)) throw error;
-                    const detail = issue.key + ' dashboard assignment awaits original read-back: ' + String(error);
-                    if (!this.store.state.events.some(e => e.kind === 'dashboard-readback-held' && e.message === detail))
-                        this.store.emit('dashboard-readback-held', detail, 'pm', issue.key);
-                }
-            }
+            const delivery = new GitHubDelivery(this.store, this.engine, this.execute, this.sessionBridge);
             const inventory = sharedPullInventory(delivery);
-            // Adoption creates the tracking issue; discovery routes the linked PR once the issue is assigned.
-            await withGitHubSource('bot-adoption', async () => {
-                await adoptDependabot(this.store, this.execute, this.state.jobs ??= [], this.pickup, inventory);
-                await adoptDependencyBot(this.store, this.execute, this.state.jobs!, this.pickup, pinCourier, inventory, undefined,
-                    record => pendingTrackerLink(this, delivery, assigned, record));
-                await adoptDependencyBot(this.store, this.execute, this.state.jobs!, this.pickup, wikiSync, inventory);
-            });
-            // An alert Dependabot left without a pull request becomes an issue; admission below picks it up like any other.
-            const retired = await withGitHubSource('alerts', () =>
-                trackDependabotAlerts(this.store, this.execute, this.state.jobs!, this.pickup, undefined, inventory, undefined,
-                    { delivery, stores: () => this.dependencyStores() }));
-            if (retired) assigned = assigned.filter(issue => !retired.has(issue.key));
-            const linked = new Set<string>();
-            await withGitHubSource('discovery', () => delivery.discover(assigned, inventory, linkedPickup(this, delivery, assigned, linked)));
-            if (handsOff(this.store)) {
-                for (const issue of assigned) if (linked.has(issue.key)) issue.linkedPickup = true;
-                observeAssessmentAssignments(this.store, assigned, this.pickup, this.store.clock.now());
-                await unparkReleasedWaits(this.store, this.execute, this.state.jobs!, this.pickup, now);
-                await unparkSignedIn(this.store, this.execute, this.state.jobs!, this.pickup);
-                const owned = assigned.filter(issue => {
-                    if (dashboardBlock(this.store.project.repository, issue.key, issue.dashboardDisposition)) return false;
-                    const job = this.state.jobs?.find(j => j.key === issue.key && j.status !== 'cancelled');
-                    return !job || !!matchingOwner(job, (issue.assignees ?? [issue.assignee]).map(login => ({ login })));
+            if (this.state.triage) await triageGitHub(this, delivery, triageInventory, inventory, now);
+            if (background) {
+                // One complete open-PR list serves this pass's readers; a PR-body PATCH makes the next reader read it again.
+                for (const issue of assigned) {
+                    if (!issue.dashboardDisposition) continue;
+                    try { await observeDashboard(delivery, issue); }
+                    catch (error) {
+                        if (heldBy(error)) throw error;
+                        const detail = issue.key + ' dashboard assignment awaits original read-back: ' + String(error);
+                        if (!this.store.state.events.some(e => e.kind === 'dashboard-readback-held' && e.message === detail))
+                            this.store.emit('dashboard-readback-held', detail, 'pm', issue.key);
+                    }
+                }
+                // Adoption creates the tracking issue; discovery routes the linked PR once the issue is assigned.
+                await withGitHubSource('bot-adoption', async () => {
+                    await adoptDependabot(this.store, this.execute, this.state.jobs ??= [], this.pickup, inventory);
+                    await adoptDependencyBot(this.store, this.execute, this.state.jobs!, this.pickup, pinCourier, inventory, undefined,
+                        record => pendingTrackerLink(this, delivery, assigned, record));
+                    await adoptDependencyBot(this.store, this.execute, this.state.jobs!, this.pickup, wikiSync, inventory);
                 });
-                resumeParked(this.store, this.state.jobs!, owned, this.pickup, this.dependencyStores(), now);
-                await resumeRefusalParks(this.store, this.execute, this.state.jobs!, owned, () => this.dependencyStores());
-                requeueParkedCardRefusals(this.store, this.state.jobs!);
-                requeueUndispatchedAssessments(this.store, this.state.jobs!);
-                requeueRefusedQAResults(this.store, this.state.jobs!);
-                await retireBacklogged(this.store, this.execute, this.state.jobs!, owned);
-                await retryCandidateCleanup(this.store, this.execute, this.state.jobs!);
-                await admitVerifiedCards(this, delivery, assigned, now, linked);
+                // An alert Dependabot left without a pull request becomes an issue; admission below picks it up like any other.
+                const retired = await withGitHubSource('alerts', () =>
+                    trackDependabotAlerts(this.store, this.execute, this.state.jobs!, this.pickup, undefined, inventory, undefined,
+                        { delivery, stores: () => this.dependencyStores() }));
+                if (retired) assigned = assigned.filter(issue => !retired.has(issue.key));
+                const linked = new Set<string>();
+                const routeLinked = linkedPickup(this, delivery, assigned, linked);
+                await withGitHubSource('discovery', () => delivery.discover(assigned, inventory, (key, pr, native, evidence) =>
+                    !this.state.triage || this.state.jobs?.some(job => job.key === key && job.status !== 'cancelled')
+                        ? routeLinked(key, pr, native, evidence) : Promise.resolve(false)));
+                if (handsOff(this.store)) {
+                    for (const issue of assigned) if (linked.has(issue.key)) issue.linkedPickup = true;
+                    observeAssessmentAssignments(this.store, assigned, this.pickup, this.store.clock.now());
+                    await unparkReleasedWaits(this.store, this.execute, this.state.jobs!, this.pickup, now);
+                    await unparkSignedIn(this.store, this.execute, this.state.jobs!, this.pickup);
+                    const owned = assigned.filter(issue => {
+                        if (dashboardBlock(this.store.project.repository, issue.key, issue.dashboardDisposition)) return false;
+                        const job = this.state.jobs?.find(j => j.key === issue.key && j.status !== 'cancelled');
+                        return !job || !!matchingOwner(job, (issue.assignees ?? [issue.assignee]).map(login => ({ login })));
+                    });
+                    resumeParked(this.store, this.state.jobs!, owned, this.pickup, this.dependencyStores(), now);
+                    await resumeRefusalParks(this.store, this.execute, this.state.jobs!, owned, () => this.dependencyStores());
+                    requeueParkedCardRefusals(this.store, this.state.jobs!);
+                    requeueUndispatchedAssessments(this.store, this.state.jobs!);
+                    requeueRefusedQAResults(this.store, this.state.jobs!);
+                    await retireBacklogged(this.store, this.execute, this.state.jobs!, owned);
+                    await retryCandidateCleanup(this.store, this.execute, this.state.jobs!);
+                    if (!this.state.triage) await admitVerifiedCards(this, delivery, assigned, now, linked);
+                }
             }
             await withGitHubSource('dependency-refresh', () => delivery.refreshDependencies(inventory));
             await withGitHubSource('pr-observation', () => {
@@ -293,9 +329,14 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
                 }
                 return withRecoveryReadPass(recoveryReadPass, () => delivery.observe(() => this.dependencyStores()));
             });
-            await withGitHubSource('merge-notices', () => observeGitHubMergeNotices(delivery, inventory, this.mergeNoticeEvidence));
+            if (background) await withGitHubSource('merge-notices', () => observeGitHubMergeNotices(delivery, inventory, this.mergeNoticeEvidence));
         }
-        for (const review of listener.reviews) if (review.status === 'queued') holdAssessmentIntake(this.store, review);
+        for (const review of listener.reviews) if (review.status === 'queued') {
+            if (this.state.triage && review.workRequested === 'automatic') {
+                review.status = 'held';
+                review.detail = 'Automatic intake now waits for the project triage rule.';
+            } else if (background) holdAssessmentIntake(this.store, review);
+        }
         listener.assigned = assigned;
         listener.lastCheckedAt = observedAt;
         listener.error = '';

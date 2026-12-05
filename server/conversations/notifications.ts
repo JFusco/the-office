@@ -15,6 +15,7 @@ export function noticeState(store: Store) { return store.state.coordination!.not
 export function configureNotices(store: Store, input: unknown) { const state = noticeState(store), settings = NoticeSettings.parse(input); state.policy = { ...state.policy, ...settings, enabledAt: settings.enabled ? (state.policy.enabled ? state.policy.enabledAt : new Date().toISOString()) : '' }; store.emit('merge-notices-configured', `${store.project.name} merge Slack notices ${settings.enabled ? 'enabled' : 'disabled'}.`, 'pm'); }
 export function queueMergeNotice(store: Store, input: {
     key: string;
+    deliveryId?: string;
     prUrl: string;
     mergeCommit: string;
     mergedAt: string;
@@ -40,7 +41,7 @@ export function queueMergeNotice(store: Store, input: {
         const event = `${store.project.repository}:${input.prUrl}:${input.mergeCommit}:${person.id}`;
         if (entries.some(e => e.event === event))
             continue;
-        entries.push({ id: crypto.randomUUID(), event, key: input.key, prUrl: input.prUrl, mergeCommit: input.mergeCommit, identity: person.id, email: person.email || '', text: mergeText(store, input), createdAt: new Date().toISOString(), status: 'queued', detail: 'Waiting for Morgan to verify the Slack recipient.' });
+        entries.push({ id: crypto.randomUUID(), event, key: input.key, ...(input.deliveryId && { deliveryId: input.deliveryId }), prUrl: input.prUrl, mergeCommit: input.mergeCommit, identity: person.id, email: person.email || '', text: mergeText(store, input), createdAt: new Date().toISOString(), status: 'queued', detail: 'Waiting for Morgan to verify the Slack recipient.' });
     }
     store.save();
 }

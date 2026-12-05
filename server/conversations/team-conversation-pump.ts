@@ -1,3 +1,5 @@
+import { configureTriage } from '../triage/configure';
+import { quotaCheck } from '../github/quota-hold';
 import { officeTime } from '../../src/contracts/office-time';
 import { finishVendorReadbackAlias } from '../maintenance/pre-tool-vendor-readback';
 import { vendorReadbackAction } from '../maintenance/vendor-readback-action';
@@ -100,7 +102,13 @@ export async function pump(this: Conversations, id?: string) {
         if (reply.pickupChange) {
             if (message.to !== 'pm')
                 throw new Error('Pickup configuration belongs to Morgan');
-            savePickup(this.store, reply.pickupChange);
+            const state = this.store.state.coordination;
+            if (state?.triage) {
+                if (message.from !== 'human' || 'status' in reply.pickupChange) throw new Error('Automatic triage uses the fixed provider rule');
+                await configureTriage({ store: this.store, state, execute: this.engine.execute }, reply.pickupChange,
+                    quotaCheck(this.store.project, this.engine.quota));
+            } else if ('status' in reply.pickupChange) savePickup(this.store, reply.pickupChange);
+            else throw new Error('Automatic triage is unavailable for this project');
         }
         if (reply.slackRequests.length) {
             if (message.to !== 'pm' || reply.question)

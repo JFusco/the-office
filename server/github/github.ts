@@ -1,3 +1,4 @@
+import { projectOwnerQuery } from '../triage/github-cutoff';
 import { boardStatusIdentity, issueBoardValue } from './issue-board-value';
 import { command } from '../workers/process';
 import type { Store } from '../store/store';
@@ -35,7 +36,7 @@ export class GitHubMonitor {
       const cursors=new Set<string>();
       do{
         check?.();
-        const query=`query($owner:String!,$number:Int!,$after:String){rateLimit{cost} user(login:$owner){projectV2(number:$number){id title url shortDescription readme fields(first:100){nodes{... on ProjectV2SingleSelectField{id name options{id name}}} pageInfo{hasNextPage}} items(first:100,after:$after){nodes{id fieldValues(first:100){nodes{... on ProjectV2ItemFieldSingleSelectValue{id updatedAt optionId name field{... on ProjectV2SingleSelectField{id name}}}} pageInfo{hasNextPage}} content{... on Issue{number title url state repository{nameWithOwner}}}} pageInfo{hasNextPage endCursor}}}}}`;
+        const query=`query($owner:String!,$number:Int!,$after:String){rateLimit{cost} ${projectOwnerQuery(config.url, '$owner')}{projectV2(number:$number){id title url shortDescription readme fields(first:100){nodes{... on ProjectV2SingleSelectField{id name options{id name}}} pageInfo{hasNextPage}} items(first:100,after:$after){nodes{id isArchived fieldValues(first:100){nodes{... on ProjectV2ItemFieldSingleSelectValue{id updatedAt optionId name field{... on ProjectV2SingleSelectField{id name}}}} pageInfo{hasNextPage}} content{... on Issue{number title url state repository{nameWithOwner}}}} pageInfo{hasNextPage endCursor}}}}}`;
         const args=['api','graphql','-f',`query=${query}`,'-f',`owner=${config.owner}`,'-F',`number=${config.number}`];
         if(after)args.push('-f',`after=${after}`);
         if(after===null)onFirstPage?.();
@@ -52,15 +53,19 @@ export class GitHubMonitor {
         else if(key!==firstIdentity)consistent=false;
         for(const item of p.items.nodes){
           if(item.fieldValues.pageInfo.hasNextPage)throw new Error('Project item fields are incomplete');
-          const issue=item.content;if(!issue?.repository)continue;
+          const issue=item.content;if(!issue?.repository || item.isArchived === true)continue;
           const pickupBoard=issueBoardValue(identity,item);
-          board.items.push({...(pickupBoard && {pickupBoard}),id:item.id,number:issue.number,title:issue.title,url:issue.url,repository:issue.repository.nameWithOwner,state:issue.state,status:item.fieldValues.nodes.find((v:any)=>v.field?.name==='Status')?.name||'No status'});
+          const priority=config.priorityFieldId && item.fieldValues.nodes.find((value:any)=>value.field?.id===config.priorityFieldId)?.name;
+          board.items.push({...(pickupBoard && {pickupBoard}),...(priority && {priority}),id:item.id,number:issue.number,title:issue.title,url:issue.url,repository:issue.repository.nameWithOwner,state:issue.state,status:item.fieldValues.nodes.find((v:any)=>v.field?.name==='Status')?.name||'No status'});
         }
         const next=p.items.pageInfo;
         if(next.hasNextPage&&(!next.endCursor||cursors.has(next.endCursor)))throw new Error('Project item pagination did not advance');
         if(next.hasNextPage)cursors.add(next.endCursor);
         after=next.hasNextPage?next.endCursor:null;
       }while(after);
+      if(this.store.state.coordination?.triage?.enabled &&
+        (!consistent || !firstIdentity || board?.url !== config.url || new Set(board?.items.map(item => item.id)).size !== board?.items.length))
+        throw new Error('Project board identity or membership was incomplete');
       if(!consistent)for(const item of board!.items)delete item.pickupBoard;
       return board;
     }catch(e){if(heldBy(e))throw e;return {...previous,title:previous?.title||this.store.project.name,url:config.url,description:previous?.description||'',readme:previous?.readme||'',observedAt:previous?.observedAt||'',lanes:previous?.lanes||[],items:previous?.items||[],error:boardReadFailure(e,refusal)};}

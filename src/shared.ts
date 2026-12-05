@@ -46,6 +46,7 @@ export interface OfficeProject {
         owner: string;
         number: number;
         url: string;
+        priorityFieldId?: string;
     };
     /** Automation sources whose open PRs the Office adopts without a person moving each card. Omitted on a hands-off GitHub project: all of them; `[]`: none. */
     autoAdopt?: ('dependabot' | 'pin-courier' | 'wiki-sync')[];
@@ -58,6 +59,7 @@ export interface PickupBoardValue {
     revision: string;
 }
 export interface AssignedIssue {
+    priority?: string;
     pickupBoard?: PickupBoardValue;
     observedBacklogPromotion?: string;
     linkedPickup?: boolean;
@@ -242,6 +244,8 @@ export interface DependabotWriterBinding {
 }
 
 export interface TicketJob {
+    triageEffect?: string;
+    priority?: string;
     /** Exact tracking identity saved before the first alert read. */
     dependabotWriterBinding?: DependabotWriterBinding;
     /** GitHub's fixed observation on the original job; closeout obtains independent proof. */
@@ -465,6 +469,7 @@ export interface NoticePolicy {
     };
 }
 interface NoticeEntry {
+    deliveryId?: string;
     id: string;
     event: string;
     key: string;
@@ -562,7 +567,20 @@ export interface SupersededWikiClose {
 }
 /** A Dependabot alert the harness turned into an issue because no pull request came for it. */
 export interface DependabotAlertIssue { covered?: import('./contracts/covered-alert').CoveredAlert; id: string; alert: number; package: string; issue: number; status: 'tracking' | 'tracked' | 'resolved' | 'blocked'; detail: string; at: string }
+export interface TriageSettings {
+    enabled: boolean;
+    generation: number;
+    assignee: string;
+    githubCutoff?: { project: string; time: string };
+    github?: {
+        observed: Record<string, { item: string; lane: string; placement?: string }>;
+        arrivals: Record<string, string>;
+    };
+}
+
 export interface Coordination {
+    triage?: TriageSettings;
+    backgroundActivatedAt?: string | null;
     humanDefaultAssignee?: string;
     /** Stopped work a harness repair in progress covers, by work kind and ID (see RepairWait). Absent when there is none. */
     repairWaits?: Record<string, import('./contracts/work').RepairWait>;
@@ -614,6 +632,7 @@ export interface GitHubBoard {
         state: string;
         status: string;
         pickupBoard?: PickupBoardValue;
+        priority?: string;
     }[];
 }
 export interface GitHubIssue {
@@ -844,6 +863,8 @@ export interface Receipt {
     detail: string;
 }
 export interface Ticket {
+    triageAssignee?: string;
+    priority?: string;
     /** The ticket after staging acceptance: promotion pull request and production deploy. */
     production?: import('./contracts/production').ProductionFollow;
     /** Last recorded stop; meaningful only while the ticket is blocked. */
@@ -1158,6 +1179,7 @@ export function slackMessageUrl(url: string, channelId: string, messageTs: strin
     }
 }
 export interface DeliveryRequest {
+    triage?: { generation: number; assignee: string; statusId: string };
     qaReadContinuation?: import('./contracts/qa-ownership-read').QAOwnershipReadContinuation;
     qaReadContinuationRepair?: import('./contracts/qa-ownership-read').QAOwnershipReadContinuation;
     officeQAHandoff?: import('./contracts/office-qa-handoff').OfficeQAHandoffRequest;

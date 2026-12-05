@@ -29,7 +29,7 @@ export async function reconcileAndResumeParked(store: Store, execute: Execute, r
         if (!t.parked) continue;
         if (!t.parked!.published) await settleParking(store, execute, t, issue);
         else if (t.parked!.resumeRequestedAt) followResume(store, t, issue);
-        else if (issue.status === t.parked!.fromStatus && issue.assignee === binding.account && !holdReason(store.project, t.key)) {
+        else if (issue.status === t.parked!.fromStatus && issue.assignee === (t.triageAssignee ?? binding.account) && !holdReason(store.project, t.key)) {
             try { requestResume(t.key); }
             catch (error) { note(store, t, `Decision needed: ${t.parked!.reason} Resume could not be queued: ${String(error)}`); continue; }
             t.parked!.resumeRequestedAt = new Date(now).toISOString();
@@ -39,7 +39,7 @@ export async function reconcileAndResumeParked(store: Store, execute: Execute, r
             store.save();
             resumed.push(t.key);
         }
-        else if (issue.assignee !== binding.account) note(store, t, `Decision needed: ${t.parked!.reason} Jira reassigned it; the Office will not resume it.`);
+        else if (issue.assignee !== (t.triageAssignee ?? binding.account)) note(store, t, `Decision needed: ${t.parked!.reason} Jira reassigned it; the Office will not resume it.`);
         else if (issue.status !== jiraBinding(store.project).statuses.blocked) note(store, t, `Decision needed: ${t.parked!.reason} Jira is now ${issue.status}; move it to ${t.parked!.fromStatus} to resume.`);
     }
     if (failed.length) throw new Error(failed.join('; '));

@@ -44,7 +44,7 @@ import { recordAdmission } from '../store/admission-journal';
  * when it runs: a failure under a closed feature gate ends it, where an ordinary request is
  * queued again (see drainDelivery).
  */
-export function requestDelivery(this: Engine, key: string, action: 'start-pilot' | 'resume-ticket', intakeStatus?: string, routing?: { binding?: FeatureBinding; automatic?: boolean; qaHandoff?: unknown; repairResume?: RepairResume; operator?: boolean }) {
+export function requestDelivery(this: Engine, key: string, action: 'start-pilot' | 'resume-ticket', intakeStatus?: string, routing?: { binding?: FeatureBinding; automatic?: boolean; triage?: import('../../src/shared').DeliveryRequest['triage']; qaHandoff?: unknown; repairResume?: RepairResume; operator?: boolean }) {
     return this.store.transaction(() => {
     assertFeatureGate(this.store, key);
     const repair = routing?.repairResume;
@@ -73,7 +73,7 @@ export function requestDelivery(this: Engine, key: string, action: 'start-pilot'
     }
     if (routing?.binding || routing?.automatic) { const decision = intakeDisposition(this.store, key, routing.binding); if (decision.kind !== 'proceed') throw new Error(decision.reason); }
     if (action === 'start-pilot') {
-        const reason = eligibility(this.store.project, t, intakeStatus) || t.blocker;
+        const reason = eligibility(this.store.project, t, intakeStatus, routing?.triage?.assignee, routing?.triage?.statusId) || t.blocker;
         if (reason)
             throw new Error(reason);
         if (t.type === 'Epic')
@@ -84,6 +84,7 @@ export function requestDelivery(this: Engine, key: string, action: 'start-pilot'
     else if (!t.pilot || t.stage === 'complete' || repair && t.stage === 'mailbox')
         throw new Error('Ticket has no resumable delivery');
     const request: DeliveryRequest = { id: randomUUID(), key, action, requestedAt: new Date(Math.max(this.store.clock.now().getTime(), Date.parse(queue.at(-1)?.requestedAt || '') + 1 || 0)).toISOString(), status: 'queued', error: '', intakeStatus };
+    if (routing?.triage) request.triage = { ...routing.triage };
     if (routing?.binding) Object.assign(request, {featureBinding: structuredClone(routing.binding)});
     if (handoff) Object.assign(request, {officeQAHandoff: handoff});
     if (repair) Object.assign(request, {repairResume: structuredClone(repair)});
@@ -110,7 +111,7 @@ export async function drainDelivery(this: Engine, selectedId?: string) {
         if (request.action === 'continue-saved-implementation')
             await continueImplementation(this, request);
         else if (request.action === 'start-pilot')
-            await this.startPilot(request.key, false, request.intakeStatus);
+            await this.startPilot(request.key, false, request.intakeStatus, request.triage);
         else
             await this.resume(request.key, false);
         request.status = this.store.ticket(request.key).activity === 'blocked' ? 'blocked' : 'completed';
@@ -133,7 +134,7 @@ export async function drainDelivery(this: Engine, selectedId?: string) {
     this.store.emit('delivery-request-finished', request.error || `${request.key} delivery request processed; see the ticket for its current stage.`, 'pm', request.key);
 }
 
-export async function startPilot(this: Engine, key: string, background = true, intakeStatus?: string) {
+export async function startPilot(this: Engine, key: string, background = true, intakeStatus?: string, triage?: DeliveryRequest['triage']) {
     assertFeatureGate(this.store, key);
     if (this.store.project.provider === 'github')
         throw new Error('CMS issues are coordinated through project chat and the reviewed maintenance workflow');
@@ -144,7 +145,7 @@ export async function startPilot(this: Engine, key: string, background = true, i
     if (this.store.state.paused)
         throw new Error('Resume the office first');
     const t = this.store.ticket(key);
-    const reason = eligibility(this.store.project, t, intakeStatus) || holdReason(this.store.project, key);
+    const reason = eligibility(this.store.project, t, intakeStatus, triage?.assignee, triage?.statusId) || holdReason(this.store.project, key);
     if (reason)
         throw new Error(reason);
     if (t.type === 'Epic')
@@ -159,11 +160,12 @@ export async function startPilot(this: Engine, key: string, background = true, i
     finally {
         this.busy = false;
     }
-    const liveReason = eligibility(this.store.project, { ...live, key }, intakeStatus);
+    const liveReason = eligibility(this.store.project, { ...live, key }, intakeStatus, triage?.assignee, triage?.statusId);
     if (liveReason || live.blocker || live.existingOwner || live.existingPrId)
         throw new Error(liveReason || live.blocker || `Existing owner/PR ${live.existingOwner || live.existingPrId} requires reconciliation before adoption`);
     assertFeatureGate(this.store, key);
     t.improvementId = this.store.state.knowledge?.improvements?.find(item => item.providerId === key)?.id;
+    if (triage) t.triageAssignee = triage.assignee;
     t.pilot = true;
     t.runId = `${key.toLowerCase()}-${randomUUID()}`;
     t.stage = 'understand';
@@ -265,7 +267,7 @@ export async function resume(this: Engine, key: string, background = true) {
     finally {
         this.busy = false;
     }
-    if (live.assignee !== jiraBinding(this.store.project).account || live.subtask || !live.boardMember || live.blocker || holdReason(this.store.project, key) || live.existingOwner)
+    if (live.assignee !== (t.triageAssignee ?? jiraBinding(this.store.project).account) || live.subtask || !live.boardMember || live.blocker || holdReason(this.store.project, key) || live.existingOwner)
         throw new Error(live.blocker || holdReason(this.store.project, key) || 'Ownership/eligibility requires attention');
     // A draft pull request the ticket opened on a head that moved forward is its own, even while that result waits to be accepted.
     const draft = t.results['draft-pr'];

@@ -1,5 +1,7 @@
 import type { AssignedIssue, TicketJob } from '../../../src/shared';
 import type { IntakeContext } from './admission';
+import { currentBacklogArrival } from '../../triage/github-backlog';
+import { hasTriagePromotion } from './backlog-promotion-ledger';
 import { handsOff } from '../harness/scope';
 import type { OfficeProject } from '../../../src/shared';
 import { projectPolicy } from '../../office/project-policy';
@@ -9,12 +11,14 @@ export function automaticPickupStatus(project: Pick<OfficeProject, 'id' | 'provi
 }
 
 export function firstBacklog(context: IntakeContext, issue: AssignedIssue) {
+    if (context.state.triage) return !!currentBacklogArrival(context.state, issue);
     return context.store.project.provider === 'github' && handsOff(context.store) && issue.pickupStatus === 'Backlog' &&
         !context.state.jobs?.some(job => job.key === issue.key);
 }
 
 /** Ordinary automatic jobs start from the observed pickup lane. */
 export function automaticLane({ store, state, pickup }: IntakeContext, issue: AssignedIssue): boolean {
+    if (store.project.provider === 'github' && state.triage) return hasTriagePromotion(store, issue);
     const lane = issue.pickupStatus ?? issue.status;
     if (!pickup.enabled) return false;
     if (lane !== automaticPickupStatus(store.project, pickup.status)) return false;
@@ -36,5 +40,6 @@ export function implementationLane(store: IntakeContext['store'], job: TicketJob
     const continuing = handsOff(store) && /^in progress$/i.test(status || '') &&
         !!job.boardUpdates?.some(update => update.status === 'verified' && /^in progress$/i.test(update.target));
     const originalLane = handsOff(store) && job.admittedAssignees && ['Backlog', 'Ready'].includes(job.automaticStatus || '');
+    if (store.state.coordination?.triage && job.admittedAssignees && job.automaticStatus === 'Ready') return status === 'Ready' || continuing;
     return rule?.enabled !== false && (originalLane || rule?.status === job.automaticStatus) && (status === job.automaticStatus || continuing);
 }

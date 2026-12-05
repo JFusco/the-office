@@ -14,6 +14,14 @@ permission. Changes to these boundaries belong in the same PR as their code and
 behavioral tests. Do not add a ticket-specific process when a shared mechanism
 can carry the same authorized task.
 
+## Automatic ticket triage
+
+The project listener evaluates each complete provider observation. GitHub triage uses new Backlog placements, adds the selected human alongside existing assignees and moves the issue to Ready. The Office verifies the change and hands the issue to its existing delivery process. Jira triage reads the configured list or board for parent tickets assigned to the selected human in exact To Do. It verifies the match again before queueing a request. Each ticket is assessed independently. Existing priority travels as context where available.
+
+The project settings control new automatic intake. GitHub establishes a baseline when triage starts and uses provider observation to identify later placements. Jira evaluates current matches immediately. Existing attempts keep their original write targets and read-back. A scheduled mailbox refresh observes tickets. Daily checkpoints and other background activity continue under their existing authorization.
+
+For candidate acceptance, run `pnpm exec tsx tests/fixtures/triage.ts --candidate <reviewed-sha>` in a clean candidate checkout. The fixture displays the exact ticket, lane, owners and persistent handoff IDs. It uses isolated stores and synthetic provider responses.
+
 ## Whole Office
 
 Solid arrows move work; dotted arrows supply advice or evidence. The scheduler
