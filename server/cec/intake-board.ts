@@ -5,6 +5,7 @@ import { jiraAccount } from './parking/jira-account';
 import { jiraRest } from './parking/jira-rest';
 import type { Intake, IntakeMatch } from './intake-enumeration';
 
+/** Fixture-only reader. Verify the exact Jira binding, endpoints, pagination and membership against the provider before enabling it. */
 export async function enumerateIntakeBoard(execute: Execute, binding: JiraBinding, match?: IntakeMatch): Promise<Intake[]> {
     const credential = await jiraCredential(execute, binding.credentialAccount);
     if (await jiraAccount(execute, binding, credential) !== binding.account)

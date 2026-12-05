@@ -47,6 +47,12 @@ export function scheduledAuthority(state: Coordination, kind: string, id: string
         if (request?.action === 'start-pilot') return !request.pilotRunId && (!!request.triage || request.operator === true);
         if (request) {
             const current = snapshot.tickets.find(row => row.key === request.key);
+            if (request.action === 'continue-saved-implementation') {
+                const approved = request.implementationContinuation;
+                return !!current && approved?.acknowledgeUncertainHistory === true &&
+                    approved.proof.key === current.key && approved.proof.runId === current.runId &&
+                    !!jiraPilotAdmission(snapshot, current);
+            }
             return !!current?.pilot && !!current.runId && current.runId === request.pilotRunId &&
                 (request.operator === true || !!request.pilotAdmissionId && jiraPilotAdmission(snapshot, current)?.id === request.pilotAdmissionId);
         }

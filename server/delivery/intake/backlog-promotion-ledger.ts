@@ -85,10 +85,17 @@ export function markObservedPromotions(issues: AssignedIssue[], verifiedBeforeRe
         const effects = byKey.get(issue.key);
         const effect = effects?.find(row => matchingPromotion(row, issue)) ?? effects?.at(-1);
         if (!effect) continue;
-        if (matchingPromotion(effect, issue)) issue.observedBacklogPromotion = effect.id;
-        else if (store && promotionWait(store, issue.key, issue))
-            reportPromotionWait(store, effect, 'pickup-promotion-unobserved',
-                `Waiting for matching Ready and human ownership. Observed lane ${issue.pickupStatus || 'unknown'}, revision ${issue.pickupBoard?.revision || 'unknown'}.`);
+        if (matchingPromotion(effect, issue)) {
+            issue.observedBacklogPromotion = effect.id;
+            continue;
+        }
+        if (!store) continue;
+        const before = effect.expectedState as PromotionBefore;
+        const waiting = before.generation === undefined
+            ? promotionWait(store, issue.key, issue)
+            : !store.state.coordination?.jobs?.some(job => job.triageEffect === effect.id);
+        if (waiting) reportPromotionWait(store, effect, 'pickup-promotion-unobserved',
+            `Waiting for matching Ready and human ownership. Observed lane ${issue.pickupStatus || 'unknown'}, revision ${issue.pickupBoard?.revision || 'unknown'}.`);
     }
 }
 

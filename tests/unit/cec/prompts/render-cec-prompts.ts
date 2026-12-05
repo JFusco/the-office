@@ -1,6 +1,7 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { Store } from '../../../../server/store/store';
+import { coordination } from '../../../../server/scheduling/coordination';
 import { projectById } from '../../../../server/office/projects';
 import { DATA } from '../../../../server/office/config';
 import { cecPrompt } from '../../../../server/cec/prompts/cec';
@@ -43,12 +44,13 @@ export function renderCecPrompts(): Record<string, string> {
         out.cecReconcilePrompt = cecReconcilePrompt(store, fixture);
         out.itChatPrompt = itChatPrompt(store, { ...message, to: 'it' }, 'Morgan brief');
         out.ctoChatPrompt = ctoChatPrompt(store, { ...message, to: 'cto' }, { projects: [] }, 'Morgan brief');
+        const prior = store.state.coordination;
+        store.state.coordination = { ...coordination(), triage: { enabled: true, generation: 1, assignee: 'fixture-selected-human' } };
         out.cecChatPrompt = cecChatPrompt(store, 'pm', message, '', fixture, [message]);
         out['cecChatPrompt:brief'] = cecChatPrompt(store, 'developer', message, 'Morgan brief', null, []);
-        const pickup = store.state.coordination;
         store.state.coordination = undefined;
-        out['cecChatPrompt:noPickup'] = cecChatPrompt(store, 'pm', message, '', fixture, [message]);
-        store.state.coordination = pickup;
+        out['cecChatPrompt:noTriage'] = cecChatPrompt(store, 'pm', message, '', fixture, [message]);
+        store.state.coordination = prior;
         out.slackSendPrompt = slackSendPrompt(store, delivery, message);
         out.slackVerifyPrompt = slackVerifyPrompt(store, delivery);
         return Object.fromEntries(Object.entries(out).map(([key, text]) => [key, normalized(text, dataRoot)]));

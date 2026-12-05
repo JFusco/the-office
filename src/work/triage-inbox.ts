@@ -26,7 +26,9 @@ export function triageInbox(snapshot: OfficeSnapshot) {
     if (coordination.triageUnavailable) waiting.set(issue.key, coordination.triageUnavailable);
     else if (!settings.enabled) waiting.set(issue.key, 'Automatic triage is off.');
     else if (snapshot.project?.provider === 'github') {
-      waiting.set(issue.key, issue.pickupStatus === 'Backlog'
+      if (issue.pickupStatus === 'Ready' && issue.observedBacklogPromotion)
+        waiting.set(issue.key, 'Verified in Ready. Waiting for admission checks.');
+      else waiting.set(issue.key, issue.pickupStatus === 'Backlog'
         ? 'Waiting for the Office to verify the Backlog entry.'
         : 'Automatic triage requires a verified Backlog entry.');
     } else if (issue.assignee !== settings.assignee) waiting.set(issue.key, 'Waiting for the selected Jira assignee.');

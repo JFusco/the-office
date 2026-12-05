@@ -131,7 +131,7 @@ export async function readGoneTickets(this: Coordinator, keys: string[]): Promis
     if (this.store.project.provider !== 'azure') return new Set();
     const jira = jiraBinding(this.store.project);
     const base = goneQuery(jira.projectKey, jira.account, keys);
-    const triage = this.store.state.coordination?.triage;
+    const triage = this.store.state?.coordination?.triage;
     const owners = triage ? [...jiraAssignmentOwners(this.store)].map(owner => JSON.stringify(owner)).join(', ') : '';
     const jql = base && owners ? base.replace(`assignee != "${jira.account}"`, `assignee NOT IN (${owners})`) : base;
     const last = goneRead.get(this.store), now = this.store.clock.now().getTime();
@@ -142,7 +142,7 @@ export async function readGoneTickets(this: Coordinator, keys: string[]): Promis
         if (raw.error || raw.ok === false || !Array.isArray(raw.data?.issues) || raw.data.issues.length >= 100 ||
             raw.pageInfo?.hasNextPage === true || raw.data.pageInfo?.hasNextPage === true || raw.data.total > raw.data.issues.length)
             throw new Error('Jira returned no usable answer');
-        if (this.store.state.coordination?.triage !== triage ||
+        if (this.store.state?.coordination?.triage !== triage ||
             triage && [...jiraAssignmentOwners(this.store)].map(owner => JSON.stringify(owner)).join(', ') !== owners) return new Set();
         goneRead.set(this.store, { at: now, said });
         return confirmedGone(raw.data.issues, keys);

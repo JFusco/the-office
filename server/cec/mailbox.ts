@@ -10,7 +10,7 @@ export function requestMail(this: Engine, scheduled = false) {
     if (this.store.state.paused)
         throw new Error('The office is paused');
     const prior = this.store.state.pendingMail;
-    this.store.state.pendingMail = { scheduled: scheduled && (prior?.scheduled ?? true), requestedAt: prior?.requestedAt || new Date().toISOString(), id: prior?.id || randomUUID() };
+    this.store.state.pendingMail = { scheduled: scheduled || !!prior?.scheduled, requestedAt: prior?.requestedAt || new Date().toISOString(), id: prior?.id || randomUUID() };
     // Intake is read-only. A deliberate new check supersedes the old read error,
     // but does not claim a successful mailbox observation until it completes.
     if (this.store.state.intake.status === 'blocked') {

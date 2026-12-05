@@ -46,6 +46,7 @@ test('a direct Ready card waits and only a saved triage job earns an automatic a
     const office = snapshot('github', [
         assignment('GH-101', 'Ready'), assignment('GH-102', 'Ready'),
         assignment('GH-103', 'In progress'), assignment('GH-104', 'Backlog'),
+        { ...assignment('GH-105', 'Ready'), observedBacklogPromotion: 'saved-effect' },
     ]);
     office.coordination!.jobs = [
         { id: 'triage-job', key: 'GH-102', status: 'queued', triageEffect: 'verified-ready-effect' },
@@ -54,6 +55,7 @@ test('a direct Ready card waits and only a saved triage job earns an automatic a
     const rows = triageInbox(office)!;
     expect(rows.waiting.get('GH-101')).toContain('requires a verified Backlog entry');
     expect(rows.waiting.get('GH-104')).toContain('verify the Backlog entry');
+    expect(rows.waiting.get('GH-105')).toBe('Verified in Ready. Waiting for admission checks.');
     expect(rows.delivery.get('GH-102')).toBe('Admitted by automatic triage. Delivery is queued.');
     expect(rows.delivery.get('GH-103')).toBe('Already with the Office.');
     const html = renderToStaticMarkup(createElement(InboxQueue, { snapshot: office, onOpen: () => {} }));

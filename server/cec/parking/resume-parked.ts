@@ -83,7 +83,7 @@ async function settleParking(store: Store, execute: Execute, t: Ticket, issue: L
     };
     const ids = () => parkEffectIds(t.parked!.marker, t.parked!.commentAttempt);
     // A refused transition never reached Jira: release. A refused comment after Blocked landed: keep watching and retry.
-    if (!await settle(() => ids().transition, () => moveToBlocked(store, execute, t), async () => issue.status === jiraBinding(store.project).statuses.blocked && issue.assignee === (t.triageAssignee ?? jiraBinding(store.project).account), detail => releasePark(store, t, detail))) return;
+    if (!await settle(() => ids().transition, () => moveToBlocked(store, execute, t), async () => issue.status === jiraBinding(store.project).statuses.blocked, detail => releasePark(store, t, detail))) return;
     if (!await settle(() => ids().comment, () => commentDecision(store, execute, t), async () => !!await findComment(execute, jiraBinding(store.project), t.key, t.parked!.marker), detail => commentRefused(store, t, detail))) return;
     publishParked(store, t);
 }

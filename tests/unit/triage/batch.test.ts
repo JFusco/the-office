@@ -12,6 +12,7 @@ import { readJiraTriageMatch } from '../../../server/triage/jira-to-do';
 import { reconcileTriageAssignments } from '../../../server/triage/reconcile-assignment';
 import type { EffectIntent, MaintenanceRun } from '../../../src/shared';
 import { moveLane } from '../../../server/delivery/board/move-lane';
+import { promotionEffects } from '../../../server/delivery/intake/backlog-promotion-ledger';
 import { cleanupFakes } from '../delivery/support/fake-github';
 
 afterEach(cleanupFakes);
@@ -99,6 +100,16 @@ test('a selected GitHub owner removed before Ready admission cannot be replaced 
     await x.office.poll();
     expect(x.office.state.jobs).toEqual([]);
     expect(x.f.state.mutations.filter(call => call.target.endsWith('/assignees'))).toHaveLength(1);
+    const [promotion] = promotionEffects(x.office.store, 'verified');
+    expect(promotion).toBeDefined();
+    const waits = () => x.office.store.state.events.filter(event =>
+        event.kind === 'pickup-promotion-unobserved' && event.message.includes(promotion.id));
+    expect(waits()).toHaveLength(1);
+    expect(waits()[0].ticket).toBe('GH-101');
+    x.reopen();
+    await x.office.poll();
+    expect(waits()).toHaveLength(1);
+    expect(x.office.state.jobs).toEqual([]);
 });
 
 test('scheduled Jira mailbox refresh retains a triage request and does not start another ticket', async () => {

@@ -56,7 +56,7 @@ export async function moveToBlocked(store: Store, execute: Execute, t: Ticket): 
         dispatch: async () => transitionWithComment(execute, binding, credential!, t.key, transitionId, comment),
         verify: async () => {
             const current = await readIssue(execute, binding, t.key);
-            return current.status === jiraBinding(store.project).statuses.blocked && current.assignee === (t.triageAssignee ?? binding.account);
+            return current.status === jiraBinding(store.project).statuses.blocked;
         } });
 }
 
