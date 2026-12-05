@@ -3,6 +3,8 @@ title: Ticket identity ratchet
 date: 2026-12-05
 topics: [delivery-and-recovery]
 plans: [2026-12-05-ratchet-test-against-ticket-specific-identities-6124708a4d.md]
+issue: 'https://github.com/jfusco/the-office/issues/1333'
+issues: ['https://github.com/jfusco/the-office/issues/1333']
 ---
 
 The process document already says not to add a ticket-specific process when a shared
