@@ -1,5 +1,7 @@
 # GitHub delivery and recovery
 
+The assignment listener runs provider-specific triage before a new automatic handoff. The run of each provider can be exercised with isolated tickets and the production intake code. [Deterministic batch triage](../journal/2026-12-05-deterministic-batch-triage.md)
+
 Refused QA and undispatched conflict assessment recovery share a fresh Effect check by exact delivery work key. A dispatched rejection holds both routes even after a never-landed read-back. [Recovery Effect settlement](../journal/2026-12-03-recovery-effect-settlement.md)
 
 An adopted Dependabot tracker can enter linked delivery from In progress after a verified GitHub Projects automation move. The original tracker write and native PR link bind the one read-only admission. Incomplete evidence holds that tracker for a later poll. [Dependabot tracker pickup](../journal/2026-12-03-dependabot-tracker-progress.md)
@@ -9,6 +11,8 @@ A Slack history entry can distinguish the delivered message from its GitHub prev
 Brain intake checks a stopped nightly’s reservation against the verified producer of a filed lesson or adopted pull request. [Independent Brain issue handoffs](../journal/2026-12-03-independent-brain-issue-handoffs.md)
 
 Accessibility PM source review has a closed native read-boundary route. The selected fixture verifies the original comparison and local work-state inventory before dispatch, with approval escalation disabled. Production qualification and retained fragments are separate decisions. [Accessibility source-review boundary](../journal/2026-12-03-accessibility-source-review-boundary.md)
+
+Accessibility maintenance records a wait for a matching full scan when a verified index comparison otherwise qualifies for baseline review. The next checkpoint reads fresh history, and any actionable disposition still requires fresh ownership and acceptance checks. [Full-observation waits](../journal/2026-12-04-accessibility-full-observation-waits.md)
 
 An open checkpoint follow-up shows its saved stop and current maintenance linkage in the Outbox. Missing linkage leaves work history unverified, including after a Store restore. [Checkpoint work history](../journal/2026-12-03-checkpoint-work-history.md)
 
@@ -176,3 +180,7 @@ and the Office writes the archive consumed by the PM. The receipt identifies the
 bytes the Office observed itself writing. Other shell-cache activity remains unknown.
 The delivery owner rechecks the saved evidence and current claim before first PM
 dispatch. [Diagnostic receipt and ownership](../journal/2026-12-02-post-merge-workflow-log-receipts.md)
+
+A verified executable refusal can establish that the Office capture stopped before
+launch. The original worker's own tool effects and workflow failure cause remain
+separate questions. [Prelaunch refusal read-back](../journal/2026-12-05-workflow-log-prelaunch-refusal.md)

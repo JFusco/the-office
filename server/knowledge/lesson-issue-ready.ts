@@ -61,6 +61,13 @@ export async function readyLessonIssue(store: Store, execute: typeof command, le
     }
     if (prior?.status === 'rejected' && prior.dispatchedAt !== '')
         throw new Error('The earlier lane move was rejected after dispatch and will not be sent twice');
+    if (store.state.coordination?.triage) {
+        if (prior?.status === 'prepared') store.updateEffect(id, 'prepared', effect => {
+            effect.status = 'rejected';
+            effect.error = 'Triage owns the first move';
+        });
+        return settle(store, lessonId, 'triage owns the first move');
+    }
     if (!store.project.githubProject) return settle(store, lessonId, 'this project has no board');
     if (prior?.status === 'prepared') { await move(store, execute, lessonId, id, prior.payload); return settle(store, lessonId, `${prior.payload.lane} verified by read-back`); }
     if (prior?.status === 'rejected') {

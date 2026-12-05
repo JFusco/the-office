@@ -133,7 +133,7 @@ export async function runDeliveryRecoveries(context: ITContext): Promise<void> {
                 } else if(!retainedCloseouts.has(`closeout:${job.id}`)) await recover(`closeout:${job.id}`, job.detail, async () => { return enqueueRequest(store, 'reconcile-closeout', job.key, stoppedCloseout?.work.id || pendingCleanup); }, `Morgan reconciles ${job.key}'s original closeout effects; unresolved writes remain stopped.`, 'Morgan');
             }
             if (state.draining) continue;
-            if(state.coordination?.enabled&&!state.paused&&!holdReason(store.project, job.key)&&!job.scopeRepairResumes?.length){
+            if(state.coordination?.enabled&&(!state.coordination.triage||state.coordination.backgroundActivatedAt!==null||job.triageEffect)&&!state.paused&&!holdReason(store.project, job.key)&&!job.scopeRepairResumes?.length){
                 const resume=scopeRepairResumeCandidate(store,job);
                 if(resume){
                     const key=`scope-repair-resume:${store.project.id}:${job.id}:${job.candidateRecovery!.head}:${job.scopeRepairReadback?.proofSha256||'no-prior-readback'}`;

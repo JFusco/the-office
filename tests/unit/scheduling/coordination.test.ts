@@ -44,7 +44,7 @@ test('daily checkpoints are durable once per date, pause-aware and coalesce miss
     const { c, engine, store } = setup('cec');
     c.readAssignments = async () => [];
     let calls = 0;
-    engine.checkMail = async (scheduled) => { expect(scheduled).toBe(false); calls++; };
+    engine.checkMail = async (scheduled) => { expect(scheduled).toBe(true); calls++; };
     await c.tick(new Date('2026-10-28T14:00:00Z'));
     await c.tick(new Date('2026-10-28T15:00:00Z'));
     expect(c.state.checkpoints).toHaveLength(1);

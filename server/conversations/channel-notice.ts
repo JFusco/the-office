@@ -29,13 +29,13 @@ export function configureChannelNotices(store: Store, input: unknown) {
 }
 
 /** One post per merge; queued beside the person notices in the same saved change. */
-export function queueChannelNotice(store: Store, input: { key: string; prUrl: string; mergeCommit: string; mergedAt: string; text: string }) {
+export function queueChannelNotice(store: Store, input: { key: string; prUrl: string; mergeCommit: string; mergedAt: string; text: string; deliveryId?: string }) {
     const state = notices(store), channel = state.policy.channel;
     if (!channel?.enabled || !channel.enabledAt || !Number.isFinite(Date.parse(input.mergedAt)) || Date.parse(input.mergedAt) < Date.parse(channel.enabledAt)) return;
     const event = `${store.project.repository}:${input.prUrl}:${input.mergeCommit}:channel:${channel.channelId}`;
     if (state.entries.some(notice => notice.event === event)) return;
     const mentions = channel.mentionIds.map(id => `<@${id}>`).join(' ');
-    state.entries.push({ id: crypto.randomUUID(), event, key: input.key, prUrl: input.prUrl, mergeCommit: input.mergeCommit, channel: true, channelVersion: channel.version,
+    state.entries.push({ id: crypto.randomUUID(), event, key: input.key, ...(input.deliveryId && { deliveryId: input.deliveryId }), prUrl: input.prUrl, mergeCommit: input.mergeCommit, channel: true, channelVersion: channel.version,
         identity: channel.channelId, email: '', resolved: { targetId: channel.channelId, targetName: channel.channelName, workspaceId: channel.workspaceId },
         text: mentions ? `${mentions}\n${input.text}` : input.text, createdAt: store.clock.now().toISOString(), status: 'queued', detail: `Merge post queued for #${channel.channelName}.` });
 }

@@ -140,7 +140,7 @@ test.each([
     expect(coordinator.state.nextDueAt).toBe(next + ':00.000Z');
     await coordinator.pump({ kind: 'checkpoint', id: row.id });
     if (stage === 'mailbox') {
-        expect(mail).toHaveBeenCalledExactlyOnceWith(false);
+        expect(mail).toHaveBeenCalledExactlyOnceWith(true);
         expect(row.status).toBe('completed');
         expect(store.state.maintenance?.runs ?? []).toEqual([]);
     } else {

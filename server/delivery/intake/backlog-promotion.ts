@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { AssignedIssue } from '../../../src/shared';
 import type { Store } from '../../store/store';
+import { currentBacklogArrival } from '../../triage/github-backlog';
 import { pendingIssueAssignment } from '../../github/pending-issue-assignment';
 import { sanitize } from '../../office/security';
 import { executeGitHubWrite, reconcileGitHubWrite } from '../../github/identity/write-boundary';
@@ -40,12 +41,14 @@ export async function reconcileBacklogPromotions(store: Store, execute: Execute)
 /** Prepare only one issue. The next inventory read, independently of this mutation, supplies Ready. */
 export async function promoteBacklog(context: IntakeContext, delivery: GitHubDelivery, issue: AssignedIssue) {
     const { store } = context, { execute } = delivery, key = issue.key, number = Number(key.slice(3));
-    const { id, saved } = promotionIntent(store, key);
+    const arrival = currentBacklogArrival(context.state, issue);
+    const intent = () => promotionIntent(store, key, arrival?.placement, arrival?.generation);
+    const { id, saved } = intent();
     if (saved?.dispatchedAt || pickupBlocker(context, issue, 0, false, true)) return;
     const guard = () => {
         const reason = pickupBlocker(context, issue, 0, false, true);
         if (reason) throw new Error(reason);
-        if (promotionIntent(store, key).id !== id || promotionIntent(store, key).saved?.dispatchedAt)
+        if (intent().id !== id || intent().saved?.dispatchedAt || !isDeepStrictEqual(arrival, currentBacklogArrival(context.state, issue)))
             throw new Error('Another attempt owns the Backlog promotion');
     };
     const read = () => initialBacklogStatus(store, execute, issue);
@@ -61,6 +64,7 @@ export async function promoteBacklog(context: IntakeContext, delivery: GitHubDel
         const field = first.target;
         const binding = (owners: string[]): PromotionBefore => ({
             url: issue.url, issue: first.issueId, owners: [...owners].sort(), option: first.source, events: first.events,
+            ...(arrival && { generation: arrival.generation, assignee: arrival.assignee }),
         });
         if (saved && (!isDeepStrictEqual(saved.payload, field) || !isDeepStrictEqual(saved.expectedState, binding(first.owners))))
             throw new Error('The prepared Backlog promotion no longer matches the issue and card');
@@ -78,12 +82,15 @@ export async function promoteBacklog(context: IntakeContext, delivery: GitHubDel
             isDeepStrictEqual(current.target, field) && isDeepStrictEqual(current.events, first.events);
         const owner = await pickupOwners(context, delivery, qualifiedIssue, 0, false, {
             assertCurrent: () => { guard(); assertNoCompetingMove(); },
+            ...(arrival && { assignee: arrival.assignee, placement: id }),
             preflight: async () => {
                 const current = await read();
-                if (!sameCard(current) || current.owners.length) throw new Error('The issue changed before assignment');
+                if (!sameCard(current) || (!arrival && current.owners.length)) throw new Error('The issue changed before assignment');
             },
         });
         if (!owner?.owners.length || pendingIssueAssignment(store, number)) return;
+        if (first.owners.some(login => !owner.owners.some(current => current.toLowerCase() === login.toLowerCase())))
+            throw new Error('A human owner was withdrawn during assignment');
         const before = binding(owner.owners);
         if (saved && !isDeepStrictEqual(saved.expectedState, before))
             throw new Error('The prepared Backlog promotion no longer matches the issue and card');

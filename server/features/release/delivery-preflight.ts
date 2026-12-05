@@ -1,5 +1,8 @@
 import type { Feature, FeaturePublicationItem } from '../../../src/contracts/features';
 import type { Store } from '../../store/store';
+import { hasTriagePromotion } from '../../delivery/intake/backlog-promotion-ledger';
+import { jiraTriageSource } from '../../triage/settings';
+import { jiraBinding } from '../../office/project-bindings';
 import { holdReason } from '../../office/project-holds';
 import { eligibility } from '../../cec/workflow';
 import { featureGate, currentApproval } from '../enrollment-gate';
@@ -26,13 +29,19 @@ export function deliveryPreflight(store: Store, feature: Feature, item: FeatureP
     if (invalid) return {kind:'conflict',reason:invalid};
     if (dependency) return wait(dependency.reason);
     if (store.project.provider === 'github') {
-        if (!state.coordination?.listener.assigned.some(i => i.key === item.key)) return wait('Waiting for the current open assignment feed');
-        if (state.coordination.adoptions?.some(a => 'GH-' + a.issue === item.key)) return {kind: 'conflict', reason: 'An adopted PR owns this ticket'};
+        const observed = state.coordination?.listener.assigned.find(i => i.key === item.key);
+        if (!observed) return wait('Waiting for the current open assignment feed');
+        if (state.coordination?.triage && !hasTriagePromotion(store, observed)) return wait('Waiting for verified Backlog triage');
+        if (state.coordination?.adoptions?.some(a => 'GH-' + a.issue === item.key)) return {kind: 'conflict', reason: 'An adopted PR owns this ticket'};
     } else {
         const ticket = state.tickets.find(t => t.key === item.key);
         if (!ticket) return wait('Waiting for the source ticket in the mailbox');
         if (ticket.type === 'Epic' || ticket.subtask) return {kind: 'conflict', reason: 'This issue type requires supported decomposition before implementation'};
-        const reason = eligibility(store.project, ticket) || ticket.blocker;
+        const settings = state.coordination?.triage;
+        const { status, reason: unavailable } = jiraTriageSource(jiraBinding(store.project));
+        if ((settings || state.coordination?.triageUnavailable) && unavailable) return wait(unavailable);
+        if (settings && !settings.enabled) return wait('Waiting for Jira triage');
+        const reason = eligibility(store.project, ticket, settings && status?.name, settings?.assignee, settings && status?.id) || ticket.blocker;
         if (reason) return wait(reason);
         if (ticket.stage !== 'mailbox') return wait('Existing delivery requires its resume path');
     }
