@@ -4065,6 +4065,22 @@ side, historical version and affected scope. An unavailable passage leaves the
 baseline and that issue in place. A verified retrieval failure has its own
 non-actionable disposition and independent comparisons can still be assessed.
 
+When a verified index comparison covers the accepted locators, all compared
+passages and required links agree, and verified history has no full observation
+for that source, the private packet records a wait for a matching full scan.
+Both PM readers obtain this wait from the verified file. The PM can complete
+the read-only review with a cited leave-unchanged finding. The handoff checks
+the current issue body before recording the wait in the Maintenance ledger.
+Any actionable finding still requires current ownership, hold and acceptance
+checks. A separate worker refusal still follows the original read-back path.
+
+The next scheduled checkpoint compares fresh scanner history. It can renew the
+wait or clear it when the history contains a matching full observation. Uploading
+an archive alone neither completes an Office review nor resolves an outbox item.
+The existing supersession rule can resolve an earlier outbox item when a later
+review completes, including a review that records a wait. Earlier packets,
+blocked results and ownership observations remain in their original runs.
+
 The PM reads the private comparison and cites its exact evidence ID and affected
 scope for each trusted open scanner issue. The next scheduler claim verifies
 the saved packet before admitting any new write. It checks issue authorship by

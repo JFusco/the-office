@@ -25,7 +25,7 @@ const record = z.object({
     observation: z.object({ mode, row: sourceManifest.shape.documents.element }).optional(),
     accepted: reviewedSource.nullable(), comparison, ineligible: z.string().nullable(),
     baselineIneligible: z.string().nullable(),
-    retrievalFailure: z.boolean(),
+    retrievalFailure: z.boolean(), wait: z.literal('full-observation').optional(),
 });
 const packetSchema = z.object({
     version: z.literal(1), officeRun: z.string(), latest: origin, issues: record.array(),
@@ -35,6 +35,21 @@ export type CheckedSourceIssue = z.infer<typeof record>;
 const packetName = 'source-comparisons.json';
 // The two verified HTML Standard root passages alone exceed 8 MiB. Keep a finite private read/write bound.
 const packetLimit = 32 * 1024 * 1024;
+
+export function baselineLinksMatch(source: string, { links }: SourceComparison): boolean {
+    const requiresLinks = ['patterns/', 'practices/'].some(path => source === 'https://www.w3.org/WAI/ARIA/apg/' + path);
+    if (!links) return !requiresLinks;
+    return !links.associationsChanged && canonical(links.reviewed) === canonical(links.observed)
+        && canonical(links.expected) === canonical(links.observed);
+}
+
+function completeBaselineComparison(source: string, accepted: NonNullable<CheckedSourceIssue['accepted']>, proof: SourceComparison) {
+    const compared = Object.fromEntries(proof.scopes.map(({ fragment, ids }) => [fragment, ids]));
+    return !!proof.reviewed && !!proof.observed && !proof.gaps.length
+        && canonical(compared) === canonical(accepted.locators)
+        && proof.scopes.every(scope => scope.reviewed !== null && scope.observed !== null && !scope.changed)
+        && baselineLinksMatch(source, proof);
+}
 
 function unavailable(source: string, scope: SourceRow['locators'], baseline: string | null, observed: string | null, reason: string): SourceComparison {
     return {
@@ -103,7 +118,7 @@ async function historyEligibility(
         || canonical(candidate.observed) !== canonical(row.observed)
         || !checkedOrigin(row, candidate))
         ? 'The recorded observation does not cover a coherent document-wide representation pair' : null;
-    return { ineligible, baselineIneligible };
+    return { ineligible, baselineIneligible, missingFull: !full.length };
 }
 
 async function originalCoverage(
@@ -179,6 +194,7 @@ async function prepareComparisonPacket(
         let ineligible: string | null = null;
         let baselineIneligible: string | null = null;
         let retrievalFailure = false;
+        let wait: CheckedSourceIssue['wait'];
         let proof = unavailable(source, observed.locators, observed.baseline ?? null, observed.observed ?? null,
             'No verified archive is bound to this historical issue coverage');
         if (observed.binding) {
@@ -254,7 +270,10 @@ async function prepareComparisonPacket(
                     proof = savedComparison;
                 }
                 if (!retrievalFailure && proof.scopes.some(scope => scope.reviewed !== null && scope.observed !== null)) {
-                    ({ ineligible, baselineIneligible } = await historyEligibility(archive, latest, binding, observation));
+                    const history = await historyEligibility(archive, latest, binding, observation);
+                    ({ ineligible, baselineIneligible } = history);
+                    if (history.missingFull && !ineligible && accepted && completeBaselineComparison(source, accepted, proof))
+                        wait = 'full-observation';
                 }
             } catch (error) {
                 ineligible = String(error);
@@ -268,7 +287,7 @@ async function prepareComparisonPacket(
             }
         }
         const evidence = { ...original, ...(preservedOriginal && { originalCoverage: preservedOriginal }),
-            ...(observation && { observation }), accepted, comparison: proof, ineligible, baselineIneligible, retrievalFailure };
+            ...(observation && { observation }), accepted, comparison: proof, ineligible, baselineIneligible, retrievalFailure, ...(wait && { wait }) };
         checked.push({ ...evidence, id: sha(canonical([run.id, latestOrigin, evidence])) });
     }
     const packet: Packet = { version: 1, officeRun: run.id, latest: latestOrigin, issues: checked };
