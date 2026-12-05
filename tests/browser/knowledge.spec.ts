@@ -251,7 +251,7 @@ test('accepting a shared lesson shows progress, a failed attempt, and a verified
   let releaseLast!: () => void;
   const holdingLast = new Promise<void>(resolve => { releaseLast = resolve; });
   let writes = 0;
-  await page.route('**/api/commands', async route => {
+  await page.route('**/api/commands?project=cec', async route => {
     expect(route.request().postDataJSON().action).toBe('accept-office-lesson');
     if (++writes === 1) {
       await holding;

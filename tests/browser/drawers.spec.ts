@@ -95,7 +95,7 @@ test('Settings opened from the mailbox closes help, and waits for preferences li
 });
 test('before preferences load, neither the gear nor the mailbox can open Settings',async({page})=>{
   await page.route('**/api/events*',route=>route.abort());
-  await page.route('**/api/office',route=>route.fulfill({status:503,json:{error:'Fixture: office unavailable'}}));
+  await page.route('**/api/office?project=cec',route=>route.fulfill({status:503,json:{error:'Fixture: office unavailable'}}));
   await page.goto('/');await page.getByRole('button',{name:'Tour the office'}).click();
   await page.getByRole('button',{name:/^Open PM mailbox,/}).click();const mailbox=page.getByRole('complementary',{name:'PM mailbox'});await expect(mailbox).toBeVisible();
   await expect(mailbox.getByRole('button',{name:'Project settings'})).toBeDisabled();await expect(page.getByRole('button',{name:'Office settings'})).toBeDisabled();

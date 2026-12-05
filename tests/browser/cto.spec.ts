@@ -44,7 +44,7 @@ test('CTO reviews are compact, weekday-only, and expand goal details on demand (
 test('existing Goals & Ideas shows CEC goals from Brain and routes edits to CEC (UI fixture)',async({page,request})=>{
  const state=await(await request.get('/api/office?project=brain')).json();const goal={id:crypto.randomUUID(),project:'CEC',projectId:'cec',mapping:'mapped',title:'Designer content gap scan',detail:'Compare new frames with the existing experience.',priority:2,status:'planned',updatedAt:new Date().toISOString(),requestId:'fixture'};state.ctoGoals=[goal];state.goals=[];
  await page.route('**/api/office*',r=>r.fulfill({json:state}));await page.route('**/api/events*',r=>r.fulfill({contentType:'text/event-stream',body:`event: snapshot\ndata: ${JSON.stringify(state)}\n\n`}));let saved:any;
- await page.route('**/api/goals',async r=>{saved=r.request().postDataJSON();await r.fulfill({status:200,json:goal});});
+ await page.route('**/api/goals?project=cec',async r=>{saved=r.request().postDataJSON();await r.fulfill({status:200,json:goal});});
  await page.goto('/');await page.getByLabel('Office project').selectOption('brain');await page.getByRole('button',{name:/^Go to Floor 2, CTO Office/}).click();await page.getByRole('button',{name:/^Open project goals/}).click();
  await expect(page.getByRole('heading',{name:'Goals & ideas',exact:true})).toBeVisible();await page.getByRole('button').filter({hasText:'Designer content gap scan'}).click();
  await expect(page.getByRole('combobox',{name:'Project',exact:true})).toHaveValue('cec');await expect(page.getByRole('combobox',{name:'Project',exact:true})).toBeDisabled();

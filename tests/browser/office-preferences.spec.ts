@@ -96,7 +96,7 @@ test('a restarted service is accepted at a lower revision and a late old-service
   const original = await (await request.get('/api/office')).json();
   original.preferences = { ...original.preferences, revision: 5 };
   let current = original;
-  await page.route('**/api/office', r => r.fulfill({ json: current }));
+  await page.route('**/api/office?project=cec', r => r.fulfill({ json: current }));
   await page.addInitScript(() => {
     class FixtureEvents extends EventTarget { static instances: FixtureEvents[] = []; constructor(_url: string) { super(); FixtureEvents.instances.push(this); } close() { } onopen: any; onerror: any; }
     (window as any).EventSource = FixtureEvents; (window as any).emitSnapshot = (s: any) => FixtureEvents.instances.forEach(e => e.dispatchEvent(new MessageEvent('snapshot', { data: JSON.stringify(s) })));
@@ -122,7 +122,7 @@ test('the shell stays still with no scene until saved preferences arrive, then a
   await setPreferences(request, { reducedMotion: true, quality: 'low' });
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
-  for (const pattern of ['**/api/events*', '**/api/office']) await page.route(pattern, async route => { await held; await route.continue(); });
+  for (const pattern of ['**/api/events*', '**/api/office?project=cec']) await page.route(pattern, async route => { await held; await route.continue(); });
   const posts = preferencePosts(page);
   await page.goto('/');
   await expect(page.locator('html')).toHaveAttribute('data-motion', 'reduced');
@@ -135,11 +135,11 @@ test('the shell stays still with no scene until saved preferences arrive, then a
 
 test('an unreachable Office shows no scene or writable settings until it reconnects', async ({ page }) => {
   await page.route('**/api/events*', route => route.abort());
-  await page.route('**/api/office', route => route.fulfill({ status: 503, json: { error: 'Fixture: office unavailable' } }));
+  await page.route('**/api/office?project=cec', route => route.fulfill({ status: 503, json: { error: 'Fixture: office unavailable' } }));
   await page.goto('/');
   await expect(page.getByText(/Office returned 503/)).toBeVisible();
   await expect(page.locator('canvas')).toHaveCount(0); await expect(gear(page)).toBeDisabled();
-  await page.unroute('**/api/office'); await page.unroute('**/api/events*');
+  await page.unroute('**/api/office?project=cec'); await page.unroute('**/api/events*');
   await expect(page.locator('canvas')).toBeVisible({ timeout: 15000 }); await expect(gear(page)).toBeEnabled();
 });
 
