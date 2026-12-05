@@ -24,6 +24,13 @@ export async function jiraTriageFixture(root: string) {
         priority: { name: 'Medium' },
     }));
     const calls: string[] = [];
+    const readControls: {
+        envelope?: 'singleton' | 'items';
+        exact?: (rows: typeof tickets) => unknown;
+        afterAssignments?: () => void;
+        missingFromList?: string;
+    } = {};
+
     const execute: typeof command = async (program, args, options) => {
         if (!options?.readOnly) throw new Error('Unexpected provider write in Jira triage fixture');
         if (program === 'security') return args.includes('-w') ? 'fixture-token' : '"acct"<blob>="fixture@example.invalid"';
@@ -36,16 +43,24 @@ export async function jiraTriageFixture(root: string) {
         }
         if (program !== 'twg') throw new Error('Unexpected provider action in Jira triage fixture');
         calls.push(args.join(' '));
-        if (args[2] === 'get') return JSON.stringify({ data: tickets.filter(ticket => args.includes(ticket.key)) });
+        if (args[2] === 'get') {
+            const rows = tickets.filter(ticket => args.includes(ticket.key));
+            const result = readControls.exact ? readControls.exact(rows) : rows;
+            return JSON.stringify({ data: readControls.envelope === 'items' ? { items: result } :
+                readControls.envelope === 'singleton' && Array.isArray(result) && result.length === 1 ? result[0] : result });
+        }
         if (args[2] !== 'query') throw new Error('Unexpected Jira read in triage fixture');
         const jql = args[args.indexOf('--jql') + 1];
         const after = Number(/key > "[A-Z]+-(\d+)"/.exec(jql)?.[1] || 0), key = /key = "([^"]+)"/.exec(jql)?.[1];
         const owner = /assignee = "([^"]+)"/.exec(jql)?.[1];
         const listedOwners = /assignee IN \(([^)]+)\)/.exec(jql)?.[1];
         const owners = owner ? [owner] : listedOwners ? JSON.parse('[' + listedOwners + ']') as string[] : [binding.account];
-        return JSON.stringify({ data: { issues: tickets.filter(ticket =>
+        const list = jql.includes('status IN');
+        const rows = structuredClone(tickets.filter(ticket =>
             Number(ticket.key.split('-')[1]) > after && (!key || key === ticket.key) && owners.includes(ticket.assignee.accountId) &&
-            (!jql.includes('status IN') || jql.includes(JSON.stringify(ticket.status.name)))) } });
+            (!list || ticket.key !== readControls.missingFromList && jql.includes(JSON.stringify(ticket.status.name)))));
+        if (jql.includes('resolution = Unresolved')) readControls.afterAssignments?.();
+        return JSON.stringify({ data: { issues: rows } });
     };
     const make = () => {
         const store = new Store(resolve(root, 'office.sqlite'), project, root);
@@ -75,7 +90,7 @@ export async function jiraTriageFixture(root: string) {
         registry.set(project.id, previous);
         throw error;
     }
-    return { get office() { return office; }, tickets, selected, coworker, calls, binding,
+    return { get office() { return office; }, tickets, selected, coworker, calls, binding, readControls,
         reopen() { office.store.close(); office = make(); },
         close() { office.store.close(); registry.set(project.id, previous); },
     };

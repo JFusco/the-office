@@ -4,7 +4,7 @@ import { intakeDisposition } from '../features/handoff/intake-disposition';
 import { deliveryIntakeBlocker } from '../delivery/harness/delivery-eligibility';
 import { dependencyEligibility, validatePrerequisites } from '../delivery/pipeline/dependencies';
 import { enumerateIntakeList, type IntakeMatch } from '../cec/intake-enumeration';
-import { jira } from '../cec/parking/jira-transport';
+import { jira, jiraIssueRows } from '../cec/parking/jira-issue';
 import { applyIntakeObservation } from '../cec/intake-observation';
 import { eligibility } from '../cec/workflow';
 import { enrolled } from '../features/enrollment-gate';
@@ -18,10 +18,11 @@ export async function readJiraTriageMatch(execute: Coordinator['execute'], bindi
     const [live] = await enumerateIntakeList(execute, binding, match) ?? [];
     if (!live || !/^[1-9][0-9]*$/.test(live.issueId ?? '') || match.issueId && live.issueId !== match.issueId) return;
     const exact = await jira(execute, binding, ['get', live.key, '--fields', 'status,assignee,issuetype,summary'], true);
-    const saved = Array.isArray(exact) && exact.length === 1 ? exact[0] : undefined;
-    if (saved?.key === live.key && saved.id === live.issueId && saved.assignee?.accountId === match.assignee &&
-        saved.status?.name === match.status.name && saved.status.id === match.status.id &&
-        saved.issuetype?.subtask === false && saved.issuetype.name === live.type && live.type !== 'Epic') return live;
+    const rows = jiraIssueRows(exact), [saved] = rows;
+    const fields = saved?.fields ?? saved;
+    if (rows.length === 1 && saved?.key === live.key && String(saved.id ?? '') === live.issueId && fields?.assignee?.accountId === match.assignee &&
+        fields.status?.name === match.status.name && fields.status.id === match.status.id &&
+        fields.issuetype?.subtask === false && fields.issuetype.name === live.type && live.type !== 'Epic') return live;
 }
 
 export async function triageJira(coordinator: Coordinator) {
@@ -43,10 +44,14 @@ export async function triageJira(coordinator: Coordinator) {
         if (match?.issueId === episode.issueId && match.assignee === episode.assignee && match.statusId === episode.statusId) continue;
         try {
             const observed = await jira(execute, binding, ['get', key, '--fields', 'status,assignee,issuetype,resolution'], true);
-            const [live] = Array.isArray(observed) && observed.length === 1 ? observed : [];
-            if (live?.key !== key || live.id !== episode.issueId || !live.status?.id || typeof live.issuetype?.subtask !== 'boolean' ||
-                !Object.hasOwn(live, 'assignee')) continue;
-            if (live.assignee?.accountId === episode.assignee && live.status.id === episode.statusId && !live.issuetype.subtask && !live.resolution) continue;
+            const rows = jiraIssueRows(observed), [live] = rows;
+            const fields = live?.fields ?? live;
+            if (rows.length !== 1 || live?.key !== key || String(live.id ?? '') !== episode.issueId || !fields?.status?.id) continue;
+            const assignee = fields.assignee?.accountId;
+            const left = fields.status.id !== episode.statusId || fields.assignee === null ||
+                typeof assignee === 'string' && assignee.trim() !== '' && assignee !== episode.assignee ||
+                fields.issuetype?.subtask === true || fields.issuetype?.name === 'Epic' || !!fields.resolution?.id;
+            if (!left) continue;
             store.transaction(() => {
                 if (current() && state.jiraTriageEpisodes?.[key] === episode) delete state.jiraTriageEpisodes[key];
             });

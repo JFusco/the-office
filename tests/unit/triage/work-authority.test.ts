@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { githubTriageFixture } from '../../fixtures/github-assignment-poll';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -15,7 +15,7 @@ import { officeCapacity } from '../../../server/office/projects';
 import { configureGoalNotices } from '../../../server/leadership/goal-notice-settings';
 import { queueMaintenanceNotice } from '../../../server/maintenance/brain/queue-maintenance-notice';
 import { saveGoal } from '../../../server/leadership/goals';
-import type { MaintenanceRun, MergeNotice } from '../../../src/shared';
+import type { AssignmentReview, MaintenanceRun, MergeNotice } from '../../../src/shared';
 
 afterEach(cleanupFakes);
 
@@ -80,6 +80,21 @@ test('a runtime-only Jira pilot owns its stage, parked resume and its exact Azur
         await engine.drainDelivery(start.id);
         expect(start).toMatchObject({ status: 'completed', pilotRunId: ticket.runId });
         expect(scheduledAuthority(office.state, 'delivery', 'ticket:' + ticket.key, store.state)).toBe(true);
+        const item = scheduledWork({ store, engine, coordinator: office, conversations: new Conversations(store, engine, store.dataRoot) },
+            office.dependencyStores(), store.clock.now(), 'delivery').find(row => row.work.id === 'ticket:' + ticket.key)!;
+        expect(item.claimEligible?.()).toBe(true);
+        const originalRun = ticket.runId, replacementRun = originalRun + '-replacement';
+        const replacement = { ...start, id: 'replacement-start', pilotRunId: replacementRun };
+        store.state.deliveryQueue!.push(replacement);
+        ticket.runId = replacementRun;
+        expect(scheduledAuthority(office.state, 'delivery', 'ticket:' + ticket.key, store.state)).toBe(true);
+        expect(item.claimEligible?.()).toBe(false);
+        const stage = vi.spyOn(engine, 'run');
+        await item.execute();
+        expect(stage).not.toHaveBeenCalled();
+        stage.mockRestore();
+        ticket.runId = originalRun;
+        store.state.deliveryQueue!.pop();
         const unrelated = store.ticket(historical.key);
         Object.assign(unrelated, { pilot: true, runId: 'other-run', stage: 'understand', prId: 22 });
         const stale = { ...start, key: unrelated.key, id: 'stale-request', action: 'resume-ticket' as const, operator: true as const, status: 'queued' as const };
@@ -163,4 +178,49 @@ test.each([false, true])('a hands-off coworker-owned manual Start retains exact 
     if (existing) expect(job.operatorReviewId).toBeUndefined();
     else expect(job.operatorReviewId).toBe(review.id);
     expect(scheduledAuthority(office.state, 'delivery', job.id, office.store.state)).toBe(!existing);
+});
+
+
+test('the operator can read back a held automatic review once without opening delivery', async () => {
+    const x = githubTriageFixture(), { office } = x;
+    await office.poll();
+    const issue = office.state.listener.assigned.find(row => row.key === 'GH-101')!;
+    const historical = { id: 'historical', key: 'GH-102', status: 'queued' } as AssignmentReview;
+    const review = { ...issue, id: 'operator-reviewed', status: 'held', workRequested: 'automatic',
+        queuedAt: '', owner: '', startedAt: '', endedAt: '', detail: 'Fixture intake' } as AssignmentReview;
+    office.state.listener.reviews.push(historical, review);
+    expect(scheduledAuthority(office.state, 'intake', historical.id)).toBe(false);
+    expect(scheduledAuthority(office.state, 'intake', 'missing')).toBe(false);
+    office.recheck(issue.key);
+    await office.poll();
+    expect(review.status).toBe('queued');
+    const inspect = vi.fn(async () => ({ outcome: 'ready', owner: '', ownershipChecked: true,
+        summary: 'Read-back complete.', evidence: [], prerequisites: [] } as never));
+    office.engine.agents.run = inspect;
+    await office.pump({ kind: 'intake', id: review.id });
+    await office.pump();
+    expect(inspect).toHaveBeenCalledTimes(1);
+    expect(office.state.jobs).toEqual([]);
+    expect(review.operatorRecheckAt).toBeUndefined();
+    expect(historical.status).toBe('queued');
+});
+
+test('a returned GitHub card resumes only the exact admitted job on the runtime-only store', async () => {
+    const x = githubTriageFixture(), { office } = x;
+    office.state.pickup = { enabled: true, status: 'Ready' };
+    await office.poll();
+    x.moveBacklog();
+    x.readyDirect();
+    await office.poll();
+    await office.poll();
+    const [admitted] = office.state.jobs!;
+    x.f.delivery.enqueue('GH-102', 0, 'Ready', undefined, ['coworker']);
+    const historical = office.state.jobs!.find(job => job.key === 'GH-102')!;
+    const park = { reason: 'Fixture decision', stage: 'implement', published: true } as NonNullable<typeof admitted.parked>;
+    for (const job of [admitted, historical]) Object.assign(job, { status: 'blocked', parked: { ...park } });
+    await office.poll();
+    expect(admitted).toMatchObject({ status: 'queued', stage: 'implement' });
+    expect(admitted.parked).toBeUndefined();
+    expect(historical).toMatchObject({ status: 'blocked', parked: park });
+    expect(office.store.state.events.filter(event => event.kind === 'delivery-resumed').map(event => event.ticket)).toEqual(['GH-101']);
 });

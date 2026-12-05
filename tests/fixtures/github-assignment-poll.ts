@@ -21,7 +21,7 @@ export function githubTriageFixture(options: { accessibility?: boolean } = {}) {
         }
         if (program === 'gh' && args[1] === 'graphql' && args.some(arg => arg.startsWith('query='))) {
             const items = f.state.cards.map(card => ({
-                id: card.id, isArchived: false,
+                id: card.id, isArchived: card.archived ?? false,
                 fieldValues: { pageInfo: { hasNextPage: false }, nodes: [{
                     id: `value-${card.id}`, updatedAt: card.editedAt ?? CREATED,
                     name: f.state.lanes.find(lane => lane.id === card.status)!.name, optionId: card.status, field: { id: 'status', name: 'Status' },

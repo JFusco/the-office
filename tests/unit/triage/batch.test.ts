@@ -1,3 +1,4 @@
+import { prepareTriageHandoff } from '../../../server/triage/feature-handoff';
 import { afterEach, expect, test, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,7 +13,7 @@ import { readJiraTriageMatch } from '../../../server/triage/jira-to-do';
 import { reconcileTriageAssignments } from '../../../server/triage/reconcile-assignment';
 import type { EffectIntent, MaintenanceRun } from '../../../src/shared';
 import { moveLane } from '../../../server/delivery/board/move-lane';
-import { promotionEffects } from '../../../server/delivery/intake/backlog-promotion-ledger';
+import { markObservedPromotions, promotionEffects } from '../../../server/delivery/intake/backlog-promotion-ledger';
 import { cleanupFakes } from '../delivery/support/fake-github';
 
 afterEach(cleanupFakes);
@@ -112,6 +113,26 @@ test('a selected GitHub owner removed before Ready admission cannot be replaced 
     expect(x.office.state.jobs).toEqual([]);
 });
 
+test('only the newest current Ready Effect can explain a wait or supply admission evidence', async () => {
+    const x = githubTriageFixture(), { store } = x.office;
+    await x.office.poll();
+    x.moveBacklog();
+    await x.office.poll();
+    await x.office.poll();
+    const [original] = promotionEffects(store, 'verified'), [job] = x.office.state.jobs!;
+    const newer = { ...original, id: original.id + ':newer', verifiedAt: '2099-11-01T00:00:00.000Z' };
+    const issue = { ...x.office.state.listener.assigned.find(row => row.key === job.key)! };
+    markObservedPromotions([issue], [newer, original], store);
+    expect(issue.observedBacklogPromotion).toBeUndefined();
+    const notes = () => store.state.events.filter(event => event.kind === 'pickup-promotion-unobserved');
+    expect(notes()).toHaveLength(1);
+    expect(notes()[0].message).toContain(newer.id);
+    job.triageEffect = newer.id;
+    markObservedPromotions([issue], [original, newer], store);
+    expect(notes()).toHaveLength(1);
+    expect(issue.observedBacklogPromotion).toBeUndefined();
+});
+
 test('scheduled Jira mailbox refresh retains a triage request and does not start another ticket', async () => {
     const root = mkdtempSync(join(tmpdir(), 'triage-jira-mail-')), x = await jiraTriageFixture(root);
     try {
@@ -136,9 +157,14 @@ test('the linked PR can be adopted without a pull request card on the project', 
         base: { ref: 'main', sha: 'b'.repeat(40), repo: { full_name: repository } },
         head: { ref: 'fixture-linked-pr', sha: 'a'.repeat(40), repo: { full_name: repository } },
     });
+    x.f.state.nativeLinks[119] = false;
     await x.office.poll();
     x.moveBacklog();
     await x.office.poll();
+    await x.office.poll();
+    expect(x.office.state.jobs).toHaveLength(0);
+    await expect(prepareTriageHandoff(x.office, 'GH-101')).resolves.toBeUndefined();
+    x.f.state.nativeLinks[119] = true;
     await x.office.poll();
     expect(x.office.state.jobs).toHaveLength(1);
     expect(x.office.state.jobs![0]).toMatchObject({ key: 'GH-101', existingPR: true, pr: 119 });
@@ -172,7 +198,7 @@ test.each([0, 1])('GitHub accepts the live Backlog revision with a %s-second tim
     expect(x.f.state.mutations).toHaveLength(2);
 });
 
-test.each(['same-option edit', 'prior membership', 'cutoff tie'])('GitHub refuses a %s without writing', async scenario => {
+test.each(['same-option edit', 'prior membership', 'cutoff tie', 'observed cutoff tie'])('GitHub refuses a %s without writing', async scenario => {
     const x = githubTriageFixture();
     await x.office.poll();
     x.moveBacklog();
@@ -185,12 +211,54 @@ test.each(['same-option edit', 'prior membership', 'cutoff tie'])('GitHub refuse
             { __typename: 'AddedToProjectV2Event', id: 'readded', createdAt: at, project });
         x.f.state.backlogHistory = () => timeline;
     } else {
-        x.office.state.triage!.github = undefined;
+        if (scenario === 'cutoff tie') x.office.state.triage!.github = undefined;
         x.f.state.cards[0].editedAt = '2026-10-31T12:00:01.900Z';
+        timeline.nodes[1].createdAt = '2026-10-31T12:00:01.900Z';
+        x.f.state.backlogHistory = () => timeline;
     }
     await x.office.poll();
     expect(x.f.state.cards[0].status).toBe('backlog');
     expect(x.f.state.mutations).toEqual([]);
+});
+
+test('a same-option edit cannot reuse the lagged entry, but a new departure and return qualify', async () => {
+    const x = githubTriageFixture(), card = x.f.state.cards[0];
+    x.moveBacklog(1);
+    const timeline = x.f.state.backlogHistory(), project = { id: 'project' };
+    card.editedAt = '2026-10-31T12:00:01Z';
+    timeline.nodes[1].createdAt = '2026-10-31T12:00:02Z';
+    x.f.state.backlogHistory = () => timeline;
+    await x.office.poll();
+    card.editedAt = '2026-10-31T12:00:02Z';
+    await x.office.poll();
+    x.reopen();
+    await x.office.poll();
+    expect(x.f.state.mutations).toEqual([]);
+    expect(x.office.state.jobs).toEqual([]);
+    timeline.nodes.push(
+        { __typename: 'ProjectV2ItemStatusChangedEvent', id: 'departed', createdAt: '2026-10-31T12:00:04Z', project, previousStatus: 'Backlog', status: 'In progress' },
+        { __typename: 'ProjectV2ItemStatusChangedEvent', id: 'returned', createdAt: '2026-10-31T12:00:06Z', project, previousStatus: 'In progress', status: 'Backlog' },
+    );
+    card.editedAt = '2026-10-31T12:00:06Z';
+    await x.office.poll();
+    await x.office.poll();
+    expect(x.f.state.mutations).toHaveLength(2);
+    expect(x.office.state.jobs?.map(job => job.key)).toEqual(['GH-101']);
+});
+
+test('a saved Ready observation cannot admit an archived project item', async () => {
+    const x = githubTriageFixture();
+    await x.office.poll();
+    x.moveBacklog();
+    await x.office.poll();
+    x.office.state.listener.assigned = await x.office.readAssignments();
+    expect(x.office.state.listener.assigned[0].observedBacklogPromotion).toBeTruthy();
+    const card = x.f.state.cards[0];
+    card.archived = true;
+    await expect(prepareTriageHandoff(x.office, 'GH-101')).resolves.toBeUndefined();
+    expect(x.office.state.jobs).toEqual([]);
+    card.archived = false;
+    expect(await prepareTriageHandoff(x.office, 'GH-101')).toBeTypeOf('function');
 });
 
 test('a complete GitHub pass admits three Ready receipts and leaves a direct Ready card out', async () => {
@@ -257,6 +325,64 @@ test('Jira keeps a terminal continuous match and readmits after verified departu
         x.close();
         rmSync(root, { recursive: true, force: true });
     }
+});
+
+test.each(['singleton', 'items'] as const)('the Jira %s read proves admissions and departures, while incomplete owners retain the episode', async envelope => {
+    const root = mkdtempSync(join(tmpdir(), 'triage-jira-envelope-')), x = await jiraTriageFixture(root);
+    try {
+        x.readControls.envelope = envelope;
+        const [eligible, open] = x.tickets;
+        x.readControls.exact = rows => rows.length === 1 ? [...rows, ...rows] : rows;
+        await x.office.poll();
+        expect(x.office.store.state.deliveryQueue ?? []).toEqual([]);
+        delete x.readControls.exact;
+        await x.office.poll();
+        const [original] = x.office.store.state.deliveryQueue!;
+        expect(original.key).toBe(eligible.key);
+        original.status = 'completed';
+        x.readControls.missingFromList = eligible.key;
+        x.readControls.exact = rows => rows.map(row => ({ ...row, assignee: {} }));
+        await x.office.poll();
+        expect(x.office.state.jiraTriageEpisodes?.[eligible.key]?.requestId).toBe(original.id);
+        delete x.readControls.missingFromList;
+        delete x.readControls.exact;
+        x.reopen();
+        await x.office.poll();
+        expect(x.office.store.state.deliveryQueue?.map(row => row.id)).toEqual([original.id]);
+        eligible.status = open.status;
+        await x.office.poll();
+        expect(x.office.state.jiraTriageEpisodes?.[eligible.key]).toBeUndefined();
+    } finally { x.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
+test('the exact Jira observation wins over earlier assignment metadata and can start the saved request', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'triage-jira-fresh-read-')), x = await jiraTriageFixture(root);
+    try {
+        const [eligible, open] = x.tickets, todo = eligible.status;
+        eligible.status = open.status;
+        x.readControls.afterAssignments = () => { eligible.status = todo; };
+        await x.office.poll();
+        const { store, engine } = x.office, ticket = store.ticket(eligible.key), [request] = store.state.deliveryQueue!;
+        expect(ticket.status).toBe('To Do');
+        engine.agents.readback = async () => ({ ...ticket, existingOwner: '', existingPrId: 0 }) as Awaited<ReturnType<typeof engine.agents.readback>>;
+        await engine.drainDelivery(request.id);
+        expect(request.status).toBe('completed');
+        expect(ticket.pilot).toBe(true);
+    } finally { x.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
+test('a Jira feature waits for the exact ticket worker to settle', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'triage-feature-owner-')), x = await jiraTriageFixture(root);
+    try {
+        const [eligible] = x.tickets, { store } = x.office;
+        const worker = { ticket: eligible.key, status: 'stopping' } as NonNullable<typeof store.state.workLog>[number];
+        store.state.workLog = [worker];
+        await expect(prepareTriageHandoff(x.office, eligible.key)).resolves.toBeUndefined();
+        expect(store.state.deliveryQueue ?? []).toEqual([]);
+        expect(x.office.state.jiraTriageEpisodes?.[eligible.key]).toBeUndefined();
+        worker.status = 'completed';
+        expect(await prepareTriageHandoff(x.office, eligible.key)).toBeTypeOf('function');
+    } finally { x.close(); rmSync(root, { recursive: true, force: true }); }
 });
 
 test('Jira assessment and evidence capture precede a first exact match', async () => {

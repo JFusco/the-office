@@ -1,4 +1,4 @@
-import { jobMayRun, noticeMayRun, runtimeOnly, scheduledAuthority } from '../triage/work-authority';
+import { jobMayRun, noticeMayRun, operatorIntakeRecheck, runtimeOnly, scheduledAuthority } from '../triage/work-authority';
 import { officeTime } from '../../src/contracts/office-time';
 import { pendingClaimedReviewMove } from '../delivery/recovery/fresh-target/final-move';
 import { freshTargetRunnable } from '../delivery/recovery/fresh-target/stage';
@@ -174,7 +174,12 @@ export async function pump(this: Coordinator, selection?: string | { kind: 'deli
         const review = (!selected || selected.kind === 'intake') && this.state.listener.reviews.find(r => r.status === 'queued' && scheduledAuthority(this.state, 'intake', r.id) && (!selected || r.id === selected.id));
         if (!review)
             return;
+        const rechecking = operatorIntakeRecheck(review);
         if (this.store.transaction(() => holdAssessmentIntake(this.store, review))) return;
+        if (rechecking) {
+            delete review.operatorRecheckAt;
+            delete review.workRequested;
+        }
         review.status = 'working';
         review.startedAt = new Date().toISOString();
         this.store.save();
@@ -205,7 +210,7 @@ export async function pump(this: Coordinator, selection?: string | { kind: 'deli
                 review.detail = 'Existing Office delivery owns this ticket; no second assignment started.';
                 return;
             }
-            if (handsOff(this.store)) {
+            if (handsOff(this.store) && !rechecking) {
                 await admitQueuedReview(this, review, current);
                 return;
             }
@@ -246,7 +251,7 @@ Joe authorized assignment investigation on 2026-10-28. You are Morgan, the sole 
                 if (routed)
                     review.prNumber = pr;
             }
-            if (!routed && result.existingWork?.kind === 'native-run' && result.existingWork.projectId === this.store.project.id && this.store.project.id === 'brain') {
+            if (!rechecking && !routed && result.existingWork?.kind === 'native-run' && result.existingWork.projectId === this.store.project.id && this.store.project.id === 'brain') {
                 enqueueRequest(this.store, 'reconcile-native-refresh', review.key, result.existingWork.id, 'delivery', finalAssignment?.assignees ?? [current.assignee]);
                 routed = true;
             }

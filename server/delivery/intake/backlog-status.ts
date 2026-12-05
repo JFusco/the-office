@@ -109,6 +109,15 @@ export async function initialBacklogStatus(store: Store, execute: Execute, issue
             changedAt < Math.max(proof.added, Date.parse(membership.createdAt), Math.floor(revisionTime / 1000) * 1000) ||
             changedAt > revisionTime + 1000)
             throw new Error('Project history does not prove entry into the observed Backlog placement');
+        const anchor = triage.github?.departureAnchors?.[issue.key];
+        if (anchor) {
+            const earlier = Date.parse(JSON.parse(anchor)[1]);
+            const departure = recent.slice(recent.indexOf(change) + 1, recent.indexOf(membership)).find(event =>
+                event.__typename === 'ProjectV2ItemStatusChangedEvent' && event.previousStatus === 'Backlog' &&
+                typeof event.status === 'string' && !!event.status && event.status !== 'Backlog' &&
+                Date.parse(event.createdAt) > earlier + 1000);
+            if (!departure) throw new Error('Project history does not prove a fresh departure and return to Backlog');
+        }
         return { ...proof, events: [membership.id as string, change.id as string] };
     }
     // Cache only positive evidence of a later move or membership change in a complete history.

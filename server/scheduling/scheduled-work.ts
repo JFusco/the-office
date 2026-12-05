@@ -97,9 +97,9 @@ export function scheduledWork(entry: OfficeEntry, stores: DependencyStores, now 
         stageEnqueuedAt?: string;
         detail?: unknown;
         error?: unknown;
-    }, stage: string, at: string, rank: number, execute: () => Promise<unknown>, condition?: WorkEligibility | null, timing?: ScheduledWork['timing']) => {
+    }, stage: string, at: string, rank: number, execute: () => Promise<unknown>, condition?: WorkEligibility | null, timing?: ScheduledWork['timing'], current?: () => boolean) => {
         const authorityKind = stage === 'maintenance-readback' ? 'recovery' : kind;
-        const authorized = () => scheduledAuthority(c, authorityKind, record.id, store.state);
+        const authorized = () => (!current || current()) && scheduledAuthority(c, authorityKind, record.id, store.state);
         const status = record.status, eligibility = condition || recordEligibility(status, record);
         const own = eligibility.state !== 'terminal' && !authorized()
             ? eligible('waiting', 'This work is waiting for its original authorization', 'Morgan')
@@ -111,7 +111,8 @@ export function scheduledWork(entry: OfficeEntry, stores: DependencyStores, now 
             }, timing, saveTiming: measurement => (record.timing ??= []).push(measurement),
             // A pause holds back only work that could still run or wait; finished work keeps its own terminal reading.
             eligibility: own.state !== 'terminal' && (store.state.paused || store.state.draining) ? eligible('blocked', store.state.draining ? 'Office is draining' : 'Project is paused', 'Morgan', 'paused') : own,
-            claimEligible: authorized, identity: () => JSON.stringify([record.status, stage, 'head' in record ? record.head : null, 'stage' in record ? record.stage : null]), execute });
+            claimEligible: authorized, identity: () => JSON.stringify([record.status, stage, 'head' in record ? record.head : null, 'stage' in record ? record.stage : null]),
+            execute: current ? async () => { if (authorized()) await execute(); } : execute });
     };
     for (const message of store.state.messages.filter(message => ['human', 'cto', 'it', 'pm', 'knowledge'].includes(message.from))) {
         const messageLane = message.to === 'cto' ? 'cto' : message.to === 'it' ? 'it' : message.to === 'knowledge' ? 'knowledge' : 'delivery';
@@ -257,7 +258,12 @@ export function scheduledWork(entry: OfficeEntry, stores: DependencyStores, now 
             condition = eligible('waiting', ticket.blocker || 'Waiting for staging deployment');
         if (ticket.stage === 'ci' && ticket.blocker)
             condition = eligible('waiting', ticket.blocker);
-        add('delivery', { id: `ticket:${ticket.key}`, status: ticket.activity === 'working' ? 'working' : 'queued' }, ticket.stage, ticket.updated, 3, () => engine.run(ticket.key), condition, ticket.timing);
+        const { runId, stage } = ticket;
+        const current = () => store.state.tickets.includes(ticket) && ticket.runId === runId && ticket.stage === stage &&
+            !store.state.deliveryQueue?.some(request => request.key === ticket.key && ['queued', 'working'].includes(request.status) &&
+                scheduledAuthority(c, 'delivery', request.id, store.state));
+        add('delivery', { id: `ticket:${ticket.key}`, status: ticket.activity === 'working' ? 'working' : 'queued' },
+            stage, ticket.updated, 3, () => engine.run(ticket.key), condition, ticket.timing, current);
     }
     const mail = store.state.pendingMail;
     if (mail)

@@ -244,3 +244,17 @@ test('the real scheduler claims one exclusive deterministic check and restores b
         expect(f.project()).toBeUndefined();
     } finally { f.close(); }
 });
+
+
+test('a queued QA ownership shortcut refuses a replacement pilot run before claim or execution', async () => {
+    const f = fixture();
+    try {
+        const run = vi.fn<typeof continueOwnershipRead>();
+        const item = scheduledOwnershipRead(f.store, f.engine, f.request, () => f.view, f.refresh, run)!;
+        expect(item.claimEligible?.()).toBe(true);
+        f.t.runId = 'replacement-pilot';
+        expect(item.claimEligible?.()).toBe(false);
+        await item.execute();
+        expect(run).not.toHaveBeenCalled();
+    } finally { f.close(); }
+});

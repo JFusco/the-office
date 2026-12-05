@@ -162,6 +162,7 @@ export interface AssignmentReview {
     detail: string;
     owner: string;
     workRequested?: 'automatic' | 'manual';
+    operatorRecheckAt?: string;
     prNumber?: number;
     bridgeRetryVersion?: number;
 }
@@ -574,7 +575,8 @@ export interface TriageSettings {
     assignee: string;
     githubCutoff?: { project: string; time: string };
     github?: {
-        observed: Record<string, { item: string; lane: string; placement?: string }>;
+        observed: Record<string, { item: string; lane: string; placement?: string; revision?: string }>;
+        departureAnchors?: Record<string, string>;
         arrivals: Record<string, string>;
         consumed?: Record<string, string[]>;
     };

@@ -1,8 +1,9 @@
+import { deliveryIntakeBlocker } from '../delivery/harness/delivery-eligibility';
 import type { FeatureBinding } from '../../src/contracts/features';
 import { jiraBinding } from '../office/project-bindings';
 import type { Coordinator } from '../scheduling/coordination';
 import { GitHubDelivery } from '../delivery/pipeline/github-delivery';
-import { closingIssues } from '../delivery/intake/closing-issues';
+import { closingCandidates, closingIssues } from '../delivery/intake/closing-issues';
 import { openPulls } from '../delivery/intake/shared-pr-inventory';
 import { intakeControls } from '../delivery/intake/admission-blocker';
 import { anotherTrackerOwnsPR } from '../delivery/intake/dependency-bots/dependabot-tracker-progress';
@@ -22,9 +23,9 @@ export async function prepareTriageHandoff(coordinator: Coordinator, key: string
         const delivery = new GitHubDelivery(store, engine, execute, coordinator.sessionBridge);
         const pulls = await openPulls(delivery);
         const links = await Promise.all(pulls.map(pull => closingIssues(store, execute, pull.number)));
-        const linked = pulls.filter((_, index) => links[index].has(issue.url));
-        if (linked.length > 1) return;
-        const pr = linked[0]?.number ?? 0;
+        const matches = closingCandidates(pulls, links, issue);
+        if (matches.length > 1 || matches[0] && !matches[0].native) return;
+        const pr = matches[0]?.number ?? 0;
         if (pr) {
             const pull = await delivery.api(`pulls/${pr}`);
             if (pull.number !== pr || pull.state !== 'open' || pull.merged_at || !pull.head?.sha ||
@@ -54,11 +55,11 @@ export async function prepareTriageHandoff(coordinator: Coordinator, key: string
     }
     const jira = jiraBinding(store.project);
     const { status } = jiraTriageSource(jira);
-    if (!status) return;
+    if (!status || deliveryIntakeBlocker(store, key)) return;
     const live = await readJiraTriageMatch(execute, jira, { assignee: settings.assignee, status, key });
-    if (!live?.issueId || !current()) return;
+    if (!live?.issueId || !current() || deliveryIntakeBlocker(store, key)) return;
     return (binding: FeatureBinding) => {
-        if (!current() || coordinator.state.jiraTriageEpisodes?.[key])
+        if (!current() || coordinator.state.jiraTriageEpisodes?.[key] || deliveryIntakeBlocker(store, key))
             throw new Error('The Jira triage selection or ownership changed before feature admission');
         const request = engine.requestDelivery(key, 'start-pilot', status.name, { binding, automatic: true,
             triage: { assignee: settings.assignee, generation: settings.generation, statusId: status.id } });

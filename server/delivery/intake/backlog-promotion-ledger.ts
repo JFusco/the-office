@@ -81,21 +81,29 @@ export function markObservedPromotions(issues: AssignedIssue[], verifiedBeforeRe
         if (prior) prior.push(effect);
         else byKey.set(key, [effect]);
     }
+    const state = store?.state.coordination, settings = state?.triage;
     for (const issue of issues) {
-        const effects = byKey.get(issue.key);
-        const effect = effects?.find(row => matchingPromotion(row, issue)) ?? effects?.at(-1);
-        if (!effect) continue;
-        if (matchingPromotion(effect, issue)) {
-            issue.observedBacklogPromotion = effect.id;
+        delete issue.observedBacklogPromotion;
+        const effects = byKey.get(issue.key) ?? [];
+        if (settings) {
+            if (!settings.enabled) continue;
+            const [latest] = effects.filter(effect => {
+                const before = effect.expectedState as PromotionBefore;
+                return before.generation === settings.generation && before.assignee === settings.assignee && before.url === issue.url;
+            }).sort((left, right) => right.verifiedAt.localeCompare(left.verifiedAt) || right.dispatchedAt.localeCompare(left.dispatchedAt));
+            if (!latest || state.jobs?.some(job => job.triageEffect === latest.id)) continue;
+            if (matchingPromotion(latest, issue)) issue.observedBacklogPromotion = latest.id;
+            else if (store) reportPromotionWait(store, latest, 'pickup-promotion-unobserved',
+                `Waiting for matching Ready and human ownership. Observed lane ${issue.pickupStatus || 'unknown'}, revision ${issue.pickupBoard?.revision || 'unknown'}.`);
             continue;
         }
-        if (!store) continue;
-        const before = effect.expectedState as PromotionBefore;
-        const waiting = before.generation === undefined
-            ? promotionWait(store, issue.key, issue)
-            : !store.state.coordination?.jobs?.some(job => job.triageEffect === effect.id);
-        if (waiting) reportPromotionWait(store, effect, 'pickup-promotion-unobserved',
-            `Waiting for matching Ready and human ownership. Observed lane ${issue.pickupStatus || 'unknown'}, revision ${issue.pickupBoard?.revision || 'unknown'}.`);
+        const legacy = effects.filter(effect => (effect.expectedState as PromotionBefore).generation === undefined);
+        const effect = legacy.find(row => matchingPromotion(row, issue)) ?? legacy.at(-1);
+        if (!effect) continue;
+        if (matchingPromotion(effect, issue)) issue.observedBacklogPromotion = effect.id;
+        else if (store && promotionWait(store, issue.key, issue))
+            reportPromotionWait(store, effect, 'pickup-promotion-unobserved',
+                `Waiting for matching Ready and human ownership. Observed lane ${issue.pickupStatus || 'unknown'}, revision ${issue.pickupBoard?.revision || 'unknown'}.`);
     }
 }
 

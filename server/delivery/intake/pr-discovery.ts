@@ -1,6 +1,6 @@
 import { linkedPickup } from './linked-pickup';
 import { anotherTrackerOwnsPR } from './dependency-bots/dependabot-tracker-progress';
-import { closingIssues } from './closing-issues';
+import { closesByDirective, closingIssues } from './closing-issues';
 import { defaultPickupStatus } from './default-pickup';
 import { handsOff } from '../harness/scope';
 import { openPulls, type PullInventory } from './shared-pr-inventory';
@@ -42,9 +42,8 @@ export async function discover(this: GitHubDelivery, assigned: AssignedIssue[], 
         const links = observedLinks?.[index] ?? await closingIssues(store, this.execute, pr.number);
         const observed = { head: p.head?.sha, branch: p.head?.ref, base: p.base?.ref, nativeLinks: links };
         for (const issue of candidates.values()) {
-            const directive = new RegExp(`(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\\s+#${Number(issue.key.slice(3))}(?![0-9])`, 'i');
             const native = links.has(`https://github.com/${this.store.project.repository}/issues/${Number(issue.key.slice(3))}`);
-            if (!native && !directive.test(p.body || ''))
+            if (!native && !closesByDirective(p.body, issue.key))
                 continue;
             if (!await authorize(issue.key, pr.number, native, observed)) continue;
             const job = this.jobs.find(j => j.key === issue.key && j.pr === pr.number && j.existingPR && j.status !== 'cancelled');

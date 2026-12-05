@@ -77,6 +77,7 @@ export function recheck(this: Coordinator, key: string) {
     review.itRecoveryAttempts = 0;
     review.status = 'queued';
     review.queuedAt = new Date().toISOString();
+    if (this.state.triage || this.state.triageUnavailable) review.operatorRecheckAt = review.queuedAt;
     this.store.emit('assignment-recheck', `${key} queued for deliberate PM ownership read-back.`, 'pm', key);
 }
 

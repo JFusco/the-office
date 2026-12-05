@@ -61,3 +61,16 @@ export async function closingIssues(store: Store, execute: Execute, pr: number, 
     } while (after);
     return urls;
 }
+
+/** A textual closing reference can withhold admission while native references catch up. */
+export function closesByDirective(body: unknown, key: string): boolean {
+    const number = Number(key.slice(3));
+    if (!Number.isSafeInteger(number) || number < 1 || typeof body !== 'string') return false;
+    return new RegExp(`(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\\s+#${number}(?![0-9])`, 'i').test(body);
+}
+
+/** Pair each PR with its complete native references before accepting a closing candidate. */
+export function closingCandidates(pulls: readonly { number: number; body?: unknown }[], links: readonly ReadonlySet<string>[], issue: { key: string; url: string }) {
+    return pulls.map((pull, index) => ({ number: pull.number, native: links[index].has(issue.url), body: pull.body }))
+        .filter(pull => pull.native || closesByDirective(pull.body, issue.key));
+}

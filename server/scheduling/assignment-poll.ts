@@ -4,7 +4,7 @@ import { triageGitHub } from '../triage/github-ready';
 import { readBacklogCutoff } from '../triage/github-cutoff';
 import { observeBacklog } from '../triage/github-backlog';
 import { triageJira } from '../triage/jira-to-do';
-import { jiraPilotAdmission, noticeMayRun } from '../triage/work-authority';
+import { jiraPilotAdmission, noticeMayRun, operatorIntakeRecheck } from '../triage/work-authority';
 import { hasBackgroundAuthority } from '../triage/settings';
 import { dashboardBindings, dashboardBlock } from '../delivery/intake/dependency-bots/dashboard-identity';
 import { observeDashboard } from '../delivery/intake/dependency-bots/observe-dashboard';
@@ -192,7 +192,6 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
         }
         const listener = this.state.listener;
         const background = hasBackgroundAuthority(this.state);
-        if (this.state.triage && this.store.project.provider === 'azure') await triageJira(this);
         // Date the completed provider read, before downstream delivery work can make it older.
         const observedAt = this.store.clock.now().toISOString();
         trace?.readComplete();
@@ -258,6 +257,7 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
             if (eligible && (!before || transitioned || latest?.status === 'ready' && !this.engine.busy))
                 this.enqueue(issue, 'automatic');
         }
+        if (this.state.triage && this.store.project.provider === 'azure') await triageJira(this);
         if (this.store.project.provider === 'azure' && (noticeState(this.store).policy.enabled || noticeState(this.store).policy.channel?.enabled)) {
             const notices = noticeState(this.store), watched = this.store.state.azure.prs.filter(p => p.status === 'completed' && p.mergeCommit && p.closedAt && !notices.entries.some(n => n.prUrl === p.url && n.mergeCommit === p.mergeCommit)).flatMap(pr => {
                 const ticket = this.store.state.tickets.find(t => t.prId === pr.id);
@@ -283,6 +283,11 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
             const delivery = new GitHubDelivery(this.store, this.engine, this.execute, this.sessionBridge);
             const inventory = sharedPullInventory(delivery);
             if (this.state.triage) await triageGitHub(this, delivery, triageInventory, inventory, now);
+            const ownedAssignments = (jobs: NonNullable<typeof this.state.jobs>) => assigned.filter(issue => {
+                if (dashboardBlock(this.store.project.repository, issue.key, issue.dashboardDisposition)) return false;
+                const job = jobs.find(row => row.key === issue.key && row.status !== 'cancelled');
+                return !job || !!matchingOwner(job, (issue.assignees ?? [issue.assignee]).map(login => ({ login })));
+            });
             if (background) {
                 // One complete open-PR list serves this pass's readers; a PR-body PATCH makes the next reader read it again.
                 for (const issue of assigned) {
@@ -317,11 +322,7 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
                     observeAssessmentAssignments(this.store, assigned, this.pickup, this.store.clock.now());
                     await unparkReleasedWaits(this.store, this.execute, this.state.jobs!, this.pickup, now);
                     await unparkSignedIn(this.store, this.execute, this.state.jobs!, this.pickup);
-                    const owned = assigned.filter(issue => {
-                        if (dashboardBlock(this.store.project.repository, issue.key, issue.dashboardDisposition)) return false;
-                        const job = this.state.jobs?.find(j => j.key === issue.key && j.status !== 'cancelled');
-                        return !job || !!matchingOwner(job, (issue.assignees ?? [issue.assignee]).map(login => ({ login })));
-                    });
+                    const owned = ownedAssignments(this.state.jobs!);
                     resumeParked(this.store, this.state.jobs!, owned, this.pickup, this.dependencyStores(), now);
                     await resumeRefusalParks(this.store, this.execute, this.state.jobs!, owned, () => this.dependencyStores());
                     requeueParkedCardRefusals(this.store, this.state.jobs!);
@@ -331,6 +332,11 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
                     await retryCandidateCleanup(this.store, this.execute, this.state.jobs!);
                     if (!this.state.triage) await admitVerifiedCards(this, delivery, assigned, now, linked);
                 }
+            }
+            if (!background && this.state.triage && handsOff(this.store) && this.pickup.enabled) {
+                const approved = delivery.observableJobs(), owned = ownedAssignments(approved);
+                resumeParked(this.store, approved, owned, this.pickup, this.dependencyStores(), now);
+                await resumeRefusalParks(this.store, this.execute, approved, owned, () => this.dependencyStores());
             }
             await withGitHubSource('dependency-refresh', () => delivery.refreshDependencies(inventory));
             await withGitHubSource('pr-observation', () => {
@@ -348,7 +354,7 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
             if (background) await withGitHubSource('merge-notices', () => observeGitHubMergeNotices(delivery, inventory, this.mergeNoticeEvidence));
         }
         for (const review of listener.reviews) if (review.status === 'queued') {
-            if (this.state.triage && review.workRequested === 'automatic') {
+            if (this.state.triage && review.workRequested === 'automatic' && !operatorIntakeRecheck(review)) {
                 review.status = 'held';
                 review.detail = 'Automatic intake now waits for the project triage rule.';
             } else if (background) holdAssessmentIntake(this.store, review);

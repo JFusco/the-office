@@ -3,7 +3,7 @@ import type { Store } from '../../store/store';
 import type { Ticket } from '../../../src/shared';
 import { jiraResponse } from '../parking/jira-transport';
 import { readIssue, type Execute } from '../parking/jira-issue';
-import { moveWithComment, type MoveOutcome } from './jira-move';
+import { moveWithComment, reconcileReachedMove, type MoveOutcome } from './jira-move';
 
 const BY = 'Moved by the Office on Joe\'s behalf.';
 /** The comment each move carries; Joe approved these words on 2026-11-19. */
@@ -53,16 +53,24 @@ export async function advanceJiraStatus(store: Store, execute: Execute, t: Ticke
     const settled = (extra: object) => { const { statusNote: _, ...kept } = t.production!; t.production = { ...kept, ...extra }; store.save(); };
     if (p.deployedAt && !p.doneAt) {
         const parent = await readIssue(execute, binding, t.key);
-        if (parent.status === done) return settled({ doneAt: store.clock.now().toISOString() });
+        if (parent.status === done) {
+            await reconcileReachedMove(store, execute, binding, t, t.key, done);
+            return settled({ doneAt: store.clock.now().toISOString() });
+        }
+        const allowed = [readyForStaging, readyForProduction];
         // Only a parent still where the Office left it, and still the Office's: any other status or owner is a person's choice.
-        if (parent.assignee !== owner || ![readyForStaging, readyForProduction].includes(parent.status))
+        if (parent.assignee !== owner || !allowed.includes(parent.status))
             return say(store, t, `${t.key} is in production, but in Jira it is ${parent.status}${parent.assignee !== owner ? ' and assigned to someone else' : ''}. The Office leaves it and its sub-tasks as they are.`);
         if (!p.buildId) throw new Error(`${t.key} is recorded in production without its run`);
-        for (const sub of (await subtasks(execute, store, t.key)).filter(sub => sub.status !== done)) {
-            const stop = stopped(await moveWithComment(store, execute, binding, t, sub.key, done, STATUS_COMMENTS.subtaskDone(t.key)), sub.key, done);
+        for (const sub of await subtasks(execute, store, t.key)) {
+            if (sub.status === done) {
+                await reconcileReachedMove(store, execute, binding, t, sub.key, done);
+                continue;
+            }
+            const stop = stopped(await moveWithComment(store, execute, binding, t, sub.key, done, STATUS_COMMENTS.subtaskDone(t.key), allowed), sub.key, done);
             if (stop) return say(store, t, `${stop} ${t.key} stays open until sub-task ${sub.key} is ${done}.`);
         }
-        const stop = stopped(await moveWithComment(store, execute, binding, t, t.key, done, STATUS_COMMENTS.parentDone(pipeline, p.buildId)), t.key, done);
+        const stop = stopped(await moveWithComment(store, execute, binding, t, t.key, done, STATUS_COMMENTS.parentDone(pipeline, p.buildId), allowed), t.key, done);
         if (stop) return say(store, t, `Every sub-task is ${done}. ${stop}`);
         settled({ doneAt: store.clock.now().toISOString() });
         store.emit('production-done', `${t.key} and its sub-tasks are ${done} in Jira: it is in production.`, 'pm', t.key);
@@ -72,10 +80,13 @@ export async function advanceJiraStatus(store: Store, execute: Execute, t: Ticke
         // A promotion pull request someone abandoned is not one to announce.
         if (store.state.azure.prs.find(pr => pr.id === p.pr)?.status === 'abandoned') return;
         const live = await readIssue(execute, binding, t.key);
-        if (live.status === readyForProduction) return settled({ readyAt: store.clock.now().toISOString() });
+        if (live.status === readyForProduction) {
+            await reconcileReachedMove(store, execute, binding, t, t.key, readyForProduction);
+            return settled({ readyAt: store.clock.now().toISOString() });
+        }
         // Only from Ready for Staging, and only the Office's own ticket: any other status or owner is a person's choice.
         if (live.status !== readyForStaging || live.assignee !== owner) return;
-        const stop = stopped(await moveWithComment(store, execute, binding, t, t.key, readyForProduction, STATUS_COMMENTS.readyForProduction(p.prUrl)), t.key, readyForProduction);
+        const stop = stopped(await moveWithComment(store, execute, binding, t, t.key, readyForProduction, STATUS_COMMENTS.readyForProduction(p.prUrl), [readyForStaging]), t.key, readyForProduction);
         if (stop) return say(store, t, stop);
         settled({ readyAt: store.clock.now().toISOString() });
         store.emit('production-ready', `${t.key} is ${readyForProduction} in Jira: verified on staging, promotion pull request ${p.pr} open.`, 'pm', t.key);

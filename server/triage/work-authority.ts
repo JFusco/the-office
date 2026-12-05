@@ -1,4 +1,4 @@
-import type { Coordination, MergeNotice, TicketJob, OfficeSnapshot, Ticket } from '../../src/shared';
+import type { AssignmentReview, Coordination, MergeNotice, TicketJob, OfficeSnapshot, Ticket } from '../../src/shared';
 import { hasBackgroundAuthority } from './settings';
 
 export const runtimeOnly = (state: Coordination) => state.backgroundActivatedAt === null && !!state.triage;
@@ -28,10 +28,17 @@ export function noticeMayRun(state: Coordination, notice: Pick<MergeNotice, 'kin
     return !!state.jobs?.some(job => job.id === notice.deliveryId && job.key === notice.key && jobMayRun(state, job));
 }
 
+export function operatorIntakeRecheck(review: AssignmentReview) {
+    return !!review.operatorRecheckAt && review.operatorRecheckAt === review.queuedAt;
+}
+
 export function scheduledAuthority(state: Coordination, kind: string, id: string, snapshot?: OfficeSnapshot) {
     if (kind === 'intake') {
         const review = state.listener.reviews.find(row => row.id === id);
-        return !(state.triage || state.triageUnavailable) || review?.workRequested !== 'automatic';
+        if (!review) return false;
+        if (!state.triage && !state.triageUnavailable) return true;
+        return review.workRequested === 'manual' || operatorIntakeRecheck(review) ||
+            !runtimeOnly(state) && review.workRequested !== 'automatic';
     }
     if (!runtimeOnly(state)) return true;
     if (kind === 'notice') {
