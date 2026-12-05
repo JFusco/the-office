@@ -934,6 +934,13 @@ The receipt contains metadata only. An unobserved shell write to a CLI cache sta
 An opaque worker call still needs its independent audit and provider read-back. A
 read-only label on that call cannot clear the job’s no-write check.
 
+For a retained version 1 executable refusal, the read-back can establish that the
+Office capture stopped before either GitHub CLI launch. The private receipt must
+match its saved reference, record initial absence and contain neither executable
+nor writer evidence. The archive must still be absent. Recovery gives this fact
+to the PM separately from the original worker's effects and the workflow failure
+cause. The executable refusal remains a log gap.
+
 After an interruption, the recovery owner can inspect the local evidence. The first PM
 dispatch requires current delivery authority, the same job and attempt, and an unspent
 PM marker. A pause or a competing claim during the read leaves the evidence with its
