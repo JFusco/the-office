@@ -2230,6 +2230,21 @@ flowchart TD
     TIME --> PUB["Configured guarded publication and read-back"]
 ```
 
+When Morgan asks Ellis to check operational evidence, the Office saves Morgan's answer and
+queues one bound handoff when Morgan finishes the request. The IT scheduler claims the
+handoff with its own conversation ID. Ellis's read-only reply returns to the original
+conversation. A failed or interrupted Ellis handoff stays stopped and leaves Morgan's
+answer intact. Avery's structured goal reports keep their existing CTO route.
+
+For a historical Morgan request stopped by the former inline lane refusal, the operator
+can POST `{"action":"recover-it-handoff","messageId":"ORIGINAL_ID"}` to
+`/api/commands?project=PROJECT_ID`. The Office checks the exact delivery claim, ended
+worker and single certain saved answer naming Ellis. A competing claim, a prior reply,
+an unsettled effect, a pause or a drain holds recovery. The command returns the existing
+handoff if it has already been admitted. Once Ellis's bound reply is saved with certain
+receipts, the outbox and queue read the original failure as history. The original
+records stay intact. Morgan's request, maintenance and Slack do not replay.
+
 For Slack read-back, the harness compares the message's own text from its saved channel and timestamp. A connector may return a link preview as a separate field. If detailed history or a thread combines the two, the reader requests concise history in a narrow window around the timestamp and checks the exact entry. For a DM it addresses history with the verified user ID and checks the observed conversation ID. A flattened or changed body that fails comparison keeps the original delivery uncertain. Recovery reads the same delivery without sending again.
 
 

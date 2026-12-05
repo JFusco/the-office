@@ -1,0 +1,222 @@
+import { afterEach, expect, test } from 'vitest';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { resolve } from 'node:path';
+import { Conversations, type ReplySchema } from '../../../server/conversations/conversations';
+import { recoverItHandoff } from '../../../server/conversations/recover-it-handoff';
+import { queueItHandoff } from '../../../server/conversations/queue-it-handoff';
+import { projectOutbox } from '../../../server/conversations/outbox';
+import { reconcileBlockerFollowups } from '../../../server/knowledge/blocker-followups';
+import { officeCapacity, projectById } from '../../../server/office/projects';
+import { coordination } from '../../../server/scheduling/coordination';
+import { Engine } from '../../../server/scheduling/engine';
+import { scheduledWork } from '../../../server/scheduling/scheduled-work';
+import { Scheduler } from '../../../server/scheduling/scheduler';
+import { Store } from '../../../server/store/store';
+import { Agents } from '../../../server/workers/agents';
+import { currentAssignment, withAssignment } from '../../../server/workers/assignment-context';
+import type { command } from '../../../server/workers/process';
+import { itHandoffId, itHandoffRecovered, itHandoffReplyId, itHandoffStanding } from '../../../src/conversations/it-handoff';
+import type { EffectIntent, TeamMessage, WorkTime } from '../../../src/shared';
+import type { z } from 'zod';
+
+const LANE_REFUSAL = 'Error: Worker role does not belong to the claimed execution lane';
+const MORGAN_ANSWER = 'Saved publication receipts. Ask Ellis to check the exact remaining ownership evidence.';
+const cleanup: (() => void)[] = [];
+afterEach(() => cleanup.splice(0).forEach(close => close()));
+
+type Reply = z.infer<typeof ReplySchema>;
+const receipt = { id: 'read', action: 'read-state', target: 'ownership', detail: 'Read the saved ownership state', verified: true, uncertain: false };
+const completeReply = (reply: string): Reply & { goalReport: null } => ({
+    handoffProject: '', pickupChange: null, reply, notifyRoles: [], question: '', goalChanges: [], slackRequests: [], notes: [], receipts: [receipt], goalReport: null,
+});
+
+function fixture(options: { morgan?: Partial<Reply>; ellis?: Partial<Reply> | Error; deliveryFailure?: Error } = {}) {
+    const root = mkdtempSync(resolve(tmpdir(), 'office-it-handoff-'));
+    const store = new Store(':memory:', { ...projectById('brain'), repo: root }, root);
+    cleanup.push(() => { store.close(); rmSync(root, { recursive: true, force: true }); });
+    store.state.coordination = coordination();
+    const engine = new Engine(store), seen: { subject: string; lane: string; claimId: string; prompt: string }[] = [];
+    const execute: typeof command = async (program, _args, call) => {
+        expect(program).toBe('codex');
+        const { lane, claim } = currentAssignment()!;
+        seen.push({ subject: claim.work.id, lane, claimId: claim.id, prompt: call?.input ?? '' });
+        if (lane === 'it' && options.ellis instanceof Error) throw options.ellis;
+        const worker = store.state.workLog!.at(-1)!;
+        if (worker.role !== 'pm' && lane === 'delivery' && options.deliveryFailure) throw options.deliveryFailure;
+        const result = lane === 'it'
+            ? { ...completeReply('Ellis checked the remaining evidence.'), ...options.ellis }
+            : { ...completeReply(MORGAN_ANSWER), notifyRoles: ['it'], ...options.morgan };
+        for (const entry of [{ type: 'thread.started', thread_id: crypto.randomUUID() }, { type: 'turn.started' }, { type: 'item.completed', item: { type: 'agent_message', text: JSON.stringify(result) } }])
+            call?.onLine?.(JSON.stringify(entry));
+        return '';
+    };
+    engine.agents = new Agents(store, execute, engine.capacity);
+    engine.itAgents = new Agents(store, execute);
+    const conversations = new Conversations(store, engine, root);
+    const request = conversations.enqueue({ id: crypto.randomUUID(), body: 'Ask Ellis to verify assignment ownership from saved records.' });
+    const schedulers = { it: new Scheduler(officeCapacity(), store.clock, 'it'), delivery: new Scheduler(engine.capacity, store.clock) };
+    const entry = { store, engine, conversations }, stores = new Map([[store.project.id, store]]);
+    const projection = (lane: 'it' | 'delivery' = 'delivery') => scheduledWork(entry, stores, store.clock.now(), lane).filter(item => item.work.kind === 'conversation');
+    const tick = (lane: 'it' | 'delivery') => schedulers[lane].pump([{ store, items: projection(lane) }]);
+    const child = () => store.state.messages.find(message => message.id === itHandoffId(request.id));
+    return { store, request, child, tick, projection, seen, root, engine, conversations };
+}
+
+test('Morgan saves one answer and the real Ellis worker runs once on its own IT scheduler claim', async () => {
+    const f = fixture({ morgan: { notifyRoles: ['it', 'it'] }, ellis: { notifyRoles: ['pm'] } });
+    await f.tick('delivery');
+    const child = f.child()!;
+    const [answer] = f.store.state.messages.filter(message => message.from === 'pm' && message.requestId === f.request.id);
+    expect(f.request.status).toBe('answered');
+    expect(answer).toMatchObject({ body: MORGAN_ANSWER, recipients: ['it'] });
+    expect(itHandoffStanding(f.store.state, answer)).toBe('queued');
+    expect(child).toMatchObject({ id: itHandoffId(f.request.id), requestId: itHandoffId(f.request.id), status: 'queued' });
+    expect(queueItHandoff(f.store, f.request, answer)).toBe(child);
+    expect(f.projection().some(item => item.work.id === child.id)).toBe(false);
+    await f.conversations.pumpIT(child.id);
+    expect(f.seen).toHaveLength(1);
+    f.store.state.paused = true;
+    await f.tick('it');
+    expect(child.status).toBe('queued');
+    expect(f.seen).toHaveLength(1);
+    f.store.state.paused = false;
+
+    await Promise.all([f.tick('it'), f.tick('it')]);
+    await f.tick('delivery');
+    expect(f.seen.map(work => [work.subject, work.lane])).toEqual([[f.request.id, 'delivery'], [child.id, 'it']]);
+    const { prompt, claimId } = f.seen[1];
+    expect(prompt).toContain(`MORGAN'S HANDOFF: ${JSON.stringify(MORGAN_ANSWER)}`);
+    expect(prompt).toContain(`JOE'S MESSAGE: ${JSON.stringify(f.request.body)}`);
+    expect(prompt).toContain(`"id":"${answer.id}"`);
+    expect(f.store.state.workLog).toMatchObject([
+        { role: 'pm', lane: 'delivery', requestId: f.request.id, claimId: f.seen[0].claimId, status: 'completed' },
+        { role: 'it', lane: 'it', requestId: child.id, claimId, status: 'completed' },
+    ]);
+    expect(child.status).toBe('answered');
+    expect(itHandoffStanding(f.store.state, answer)).toBe('answered');
+    const transcript = JSON.parse(readFileSync(resolve(f.root, 'conversations', `${f.request.id}.json`), 'utf8')) as TeamMessage[];
+    expect(transcript.filter(message => message.from === 'it')).toMatchObject([{ id: itHandoffReplyId(child.id), to: 'pm', status: 'answered' }]);
+});
+
+test('the unchanged worker guard still rejects the old inline shape before an Ellis worker starts', async () => {
+    const f = fixture();
+    const claim = f.store.claimWork({ projectId: f.store.project.id, kind: 'conversation', id: f.request.id }, 'delivery', 'conversation:pm')!;
+    await expect(withAssignment(claim, 'delivery', () => f.engine.agents.followup('it', f.request, MORGAN_ANSWER)))
+        .rejects.toThrow('Worker role does not belong to the claimed execution lane');
+    expect(f.seen).toEqual([]);
+    expect(f.store.state.workLog ?? []).toEqual([]);
+});
+
+test('an Ellis failure is separate from the delivered Morgan answer and stays stopped', async () => {
+    const f = fixture({ ellis: new Error('Provider unavailable') });
+    await f.tick('delivery');
+    const child = f.child()!;
+    await f.tick('it');
+    await f.tick('it');
+    expect(child).toMatchObject({ status: 'failed', error: 'Error: Provider unavailable' });
+    expect(f.request).toMatchObject({ status: 'answered', error: '' });
+    expect(f.seen.map(work => work.lane)).toEqual(['delivery', 'it']);
+    expect(f.store.state.messages.some(message => message.id === itHandoffReplyId(child.id))).toBe(false);
+});
+
+test('a same-lane recipient failure keeps the parent failed and does not admit a deferred Ellis child', async () => {
+    const f = fixture({ morgan: { notifyRoles: ['lead', 'it'] }, deliveryFailure: new Error('Lead unavailable') });
+    await f.tick('delivery');
+    expect(f.request).toMatchObject({ status: 'failed', error: 'Error: Lead unavailable' });
+    expect(f.store.state.messages.find(message => message.from === 'pm')).toMatchObject({ status: 'answered', receipts: [receipt], recipients: ['lead'] });
+    expect(f.child()).toBeUndefined();
+    expect(() => recoverItHandoff(f.store, f.request.id, () => false)).toThrow('original lane refusal');
+});
+
+function historical(options: Parameters<typeof fixture>[0] = {}) {
+    const f = fixture(options), { store, request } = f;
+    request.status = 'failed';
+    request.error = LANE_REFUSAL;
+    const answer: TeamMessage = { ...request, id: crypto.randomUUID(), from: 'pm', status: 'answered', body: MORGAN_ANSWER, error: '', receipts: [receipt], recipients: ['it'] };
+    store.state.messages.push(answer);
+    const claim = store.claimWork({ projectId: store.project.id, kind: 'conversation', id: request.id }, 'delivery', 'conversation:pm')!;
+    store.finishClaim(claim.id, 'completed');
+    const worker = { id: 'original-worker', requestId: request.id, role: 'pm', stage: 'conversation', lane: 'delivery',
+        status: 'completed', processId: 4300, claimId: claim.id, endedAt: store.clock.now().toISOString() } as WorkTime;
+    store.state.workLog = [worker];
+    return { ...f, answer, worker };
+}
+
+test('historical recovery closes the outbox through a bound reply and retains both original records', async () => {
+    const f = historical(), original = structuredClone(f.request), answer = structuredClone(f.answer), id = f.request.id;
+    const open = () => projectOutbox(f.store.state).some(item => item.id === `message:${id}` && item.status === 'open');
+    const standing = () => f.projection().find(item => item.work.id === id)?.eligibility.state;
+    expect([open(), standing()]).toEqual([true, 'blocked']);
+    expect(() => f.conversations.enqueue({ id: crypto.randomUUID(), actionId: `message:${id}`, body: 'Please rerun.' })).toThrow('exact-message Ellis recovery');
+    reconcileBlockerFollowups(f.store);
+    expect(f.store.state.messages.filter(message => message.actionId === `message:${id}`)).toHaveLength(0);
+    const admitted = recoverItHandoff(f.store, id, () => false);
+    expect(admitted).toEqual({ accepted: true, id: itHandoffId(id), status: 'queued' });
+    expect(recoverItHandoff(f.store, id, () => false)).toEqual(admitted);
+    expect([open(), standing()]).toEqual([true, 'blocked']);
+    await f.tick('it');
+    expect(recoverItHandoff(f.store, id, () => false)).toEqual({ ...admitted, status: 'answered' });
+    expect([open(), standing()]).toEqual([false, 'terminal']);
+    expect(f.request).toEqual(original);
+    expect(f.answer).toEqual(answer);
+    expect(f.seen.map(work => work.lane)).toEqual(['it']);
+    expect(f.seen[0].prompt).toContain('Do not launch, continue, replay or modify native maintenance work');
+});
+
+test('failed, interrupted, empty and uncertain Ellis replies leave the historical alert open', async () => {
+    for (const ellis of [new Error('Reader refused'), { receipts: [] }, { receipts: [{ ...receipt, uncertain: true }] }]) {
+        const f = historical({ ellis });
+        recoverItHandoff(f.store, f.request.id, () => false);
+        await f.tick('it');
+        expect(f.child()!.status).toBe(ellis instanceof Error ? 'failed' : 'answered');
+        expect(itHandoffRecovered(f.store.state, f.request)).toBe(false);
+        expect(recoverItHandoff(f.store, f.request.id, () => false).status).toBe(f.child()!.status);
+        await f.tick('it');
+        expect(f.seen).toHaveLength(1);
+    }
+    const f = historical();
+    recoverItHandoff(f.store, f.request.id, () => false);
+    f.child()!.status = 'working';
+    f.store.recover();
+    expect(recoverItHandoff(f.store, f.request.id, () => false).status).toBe('interrupted');
+    await f.tick('it');
+    expect(itHandoffRecovered(f.store.state, f.request)).toBe(false);
+    expect(f.seen).toEqual([]);
+});
+
+const holds: Record<string, (f: ReturnType<typeof historical>) => void> = {
+    'an active claim': ({ store, request }) => { store.claimWork({ projectId: store.project.id, kind: 'conversation', id: request.id }, 'other', 'conversation:pm'); },
+    'a stopping linked readback': ({ store, request, worker }) => {
+        store.state.messages.push({ ...request, id: 'linked', requestId: 'linked', from: 'knowledge', actionId: `message:${request.id}` });
+        store.state.workLog!.push({ ...worker, id: 'linked-worker', requestId: 'linked', status: 'stopping' });
+    },
+    'an Ellis reply': ({ store, answer }) => { store.state.messages.push({ ...answer, id: 'earlier-ellis', from: 'it', recipients: [] }); },
+    'an uncertain receipt': ({ answer }) => { answer.receipts = [{ ...receipt, uncertain: true }]; },
+    'missing receipts': ({ answer }) => { answer.receipts = []; },
+    'an unsettled effect': ({ store, request }) => { store.putEffect({ id: 'effect', work: { projectId: store.project.id, kind: 'conversation', id: request.id }, status: 'uncertain' } as EffectIntent); },
+    'a second worker': ({ store, worker }) => { store.state.workLog!.push({ ...worker, id: 'second-worker' }); },
+    'an original action': ({ request, answer }) => { request.actionId = answer.actionId = 'maintenance:old'; },
+    'an original recheck': ({ request }) => { request.recheck = true; },
+    'a different failure': ({ request }) => { request.error = 'Unrelated failure'; },
+    'mixed recipients': ({ answer }) => { answer.recipients.push('lead'); },
+    'a paused project': ({ store }) => { store.state.paused = true; },
+    'a draining project': ({ store }) => { store.state.draining = true; },
+};
+test.each(Object.entries(holds))('historical recovery refuses %s', (_description, change) => {
+    const f = historical();
+    change(f);
+    expect(() => recoverItHandoff(f.store, f.request.id, () => false)).toThrow();
+    expect(f.child()).toBeUndefined();
+});
+
+test('an unbound queued child cannot run and a live original group holds historical recovery', async () => {
+    const f = historical();
+    expect(() => recoverItHandoff(f.store, f.request.id, () => true)).toThrow('exact completed delivery claim');
+    recoverItHandoff(f.store, f.request.id, () => false);
+    f.child()!.itHandoff!.answerId = 'forged-answer';
+    expect(f.projection('it').find(item => item.work.id === f.child()!.id)?.eligibility.state).toBe('blocked');
+    await f.tick('it');
+    expect(f.seen).toEqual([]);
+    expect(itHandoffRecovered(f.store.state, f.request)).toBe(false);
+});

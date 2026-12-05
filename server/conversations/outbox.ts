@@ -25,8 +25,9 @@ import type { WriterRecoveryView } from '../../src/contracts/writer-restart';
 import { githubProgressAction, resolveGitHubInventoryAction } from './github-progress-action';
 import { capabilityBlockedReviews, latestReviews } from './capability-blocked';
 import { BACKLOG_PROMOTION } from '../delivery/intake/backlog-promotion-ledger';
+import { itHandoffRecovered, legacyItAnswer } from '../../src/conversations/it-handoff';
 export function conversationResolved(state: OfficeSnapshot, message: TeamMessage): boolean {
-    return !!message.resolvedBy || ctoInputRecovered(state, message) || state.messages.some(reply => reply.actionId === `message:${message.id}` && reply.from === 'pm' && reply.status === 'answered' &&
+    return !!message.resolvedBy || ctoInputRecovered(state, message) || itHandoffRecovered(state, message) || state.messages.some(reply => reply.actionId === `message:${message.id}` && reply.from === 'pm' && reply.status === 'answered' &&
         reply.receipts.every(receipt => receipt.verified && !receipt.uncertain) &&
         reply.receipts.some(receipt => receipt.action === 'conversation-readback' && receipt.target === message.id && receipt.verified && !receipt.uncertain));
 }
@@ -175,6 +176,10 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: im
         if (m.question && !state.tickets.some(t => t.key === m.ticket && t.status === 'closed') && !deferredPickup(state, m.ticket, state.project ? defaultPickupStatus(state.project) : undefined) && !state.messages.some(reply => reply.from === 'human' && reply.actionId === `question:${m.id}` && reply.status === 'answered'))
             item(`question:${m.id}`, `${m.from === 'human' ? 'Morgan' : ROLE_NAMES[m.from]} has a question`, m.question, m.from === 'human' ? 'pm' : m.from, m.ticket);
         if (m.from === 'human' && !conversationResolved(state, m) && !reconciledSlackReadback && !vendorHistory?.(m) && ['failed', 'interrupted'].includes(m.status)) {
+            if (legacyItAnswer(state, m)) {
+                item(`message:${m.id}`, 'Read back Ellis’s handoff', 'Morgan’s answer is saved. This handoff uses the exact-message Ellis recovery command.', 'it', m.ticket);
+                continue;
+            }
             const ctoInput = m.to === 'cto' && m.error.includes('"input_error_code":"input_too_large"');
             item(`message:${m.id}`, ctoInput ? 'Avery’s reply needs Office recovery' : 'Follow up on an interrupted conversation', ctoInput ? 'Your message is saved. Avery’s Office context exceeded the input limit; open this item to recover the original request safely.' : vendorReadbackAction(state, m.actionId, m.id) ? 'This request could not confirm the original maintenance or an independent effect.' : m.error || 'The team could not complete this reply.', ctoInput ? 'cto' : 'pm', m.ticket);
         }
