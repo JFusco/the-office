@@ -1,3 +1,4 @@
+import { officeTime } from '../../../../src/contracts/office-time';
 import { afterEach, expect, test } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
 import { freezeReads } from '../../../../server/incidents/repair/freeze-reads';
@@ -165,7 +166,7 @@ test('a retry queued for the original run after the admission moves the checkpoi
     for (let n = 0; n < 120; n++) w.store.emit('refresh', `noise ${n}`);
     expect(w.store.state.events.some(event => event.id === retried.id)).toBe(false);
     expect(judge(w, 7)).toEqual([ONE]);
-    expect(outcomes(w)).toEqual([{ subject: ONE, outcome: 'moved-by-hand', detail: `A retry of the checkpoint's original run was queued at ${retried.at}, after its resume.` }]);
+    expect(outcomes(w)).toEqual([{ subject: ONE, outcome: 'moved-by-hand', detail: `A retry of the checkpoint's original run was queued at ${officeTime(retried.at, 'second')}, after its resume.` }]);
     // A move is said ahead of absence too.
     const v = await checkpointWorld(stores, dbs, ['cp-1']);
     pass(v);
@@ -197,7 +198,7 @@ test('a checkpoint that stops again for this cause has recurred; one that stops 
     w.checkpoints()[0].endedAt = 'new-end';
     w.observed(6);
     expect(judge(w, 7)).toEqual([ONE]);
-    expect(outcomes(w)).toEqual([{ subject: ONE, outcome: 'recurred', detail: `The subject stopped again for this incident's cause, seen at ${later(6).toISOString()}, after its resume.` }]);
+    expect(outcomes(w)).toEqual([{ subject: ONE, outcome: 'recurred', detail: `The subject stopped again for this incident's cause, seen at ${officeTime(later(6), 'second')}, after its resume.` }]);
     // Another cause.
     const v = await checkpointWorld(stores, dbs, ['cp-1']);
     pass(v);
@@ -228,10 +229,10 @@ test('a quiet resume is stalled after 24 hours; work under the checkpoint, its r
         if (postponed) {
             expect(judge(w, 5 + 24 * HOUR + 1), name).toEqual([]);
             expect(judge(w, 5 + 44 * HOUR + 1), name).toEqual([ONE]);
-            expect(outcomes(w)[0], name).toMatchObject({ outcome: 'stalled', detail: expect.stringContaining(later(5 + 20 * HOUR).toISOString()) });
+            expect(outcomes(w)[0], name).toMatchObject({ outcome: 'stalled', detail: expect.stringContaining(officeTime(later(5 + 20 * HOUR), 'second')) });
         } else {
             expect(judge(w, 5 + 24 * HOUR + 1), name).toEqual([ONE]);
-            expect(outcomes(w)[0], name).toMatchObject({ outcome: 'stalled', detail: expect.stringContaining(later(5).toISOString()) });
+            expect(outcomes(w)[0], name).toMatchObject({ outcome: 'stalled', detail: expect.stringContaining(officeTime(later(5), 'second')) });
         }
     }
 });

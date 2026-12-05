@@ -1,3 +1,4 @@
+import { OPERATOR_LOGIN } from '../../github/identity/office-authors';
 import { digest } from '../../store/readback-evidence';
 import { maintenanceDraftProvenance } from '../../maintenance/draft-provenance';
 import { uneditedDescription, type DescriptionHistory } from './description-history';
@@ -48,7 +49,7 @@ function described(store: Store, e: EffectIntent<any>, pr: DescriptionHistory): 
  * write at all, a completed maintenance run's draft worker may prove it created the never-edited description.
  * An unsettled write is an error: it is read back first, never guessed.
  */
-export function ownDescription(store: Store, job: Pick<TicketJob, 'key' | 'branch'>, pr: DescriptionHistory, nativeRoot?: string): OwnDescription {
+export function ownDescription(store: Store, job: Pick<TicketJob, 'key' | 'branch'>, pr: DescriptionHistory, nativeRoot?: string, attestedEffect?: string): OwnDescription {
     const refuse = (reason: string): OwnDescription => ({ owned: false, reason });
     const effects = (store.db.prepare('SELECT body FROM effects').all() as { body: string }[]).map(row => JSON.parse(row.body) as EffectIntent<any>)
         .filter(e => e.operation === 'github-pr-create' ? e.target === `${pr.repository}:${pr.branch}` : ['github-pr-metadata', 'ci-pr-metadata'].includes(e.operation) && e.target === pr.url);
@@ -65,6 +66,15 @@ export function ownDescription(store: Store, job: Pick<TicketJob, 'key' | 'branc
     const writes = (dispatched as Write[]).sort((a, b) => Date.parse(a.effect.dispatchedAt) - Date.parse(b.effect.dispatchedAt));
     const latest = writes.at(-1)!, older = writes.slice(0, -1);
     if (older.some(w => Date.parse(w.effect.dispatchedAt) === Date.parse(latest.effect.dispatchedAt))) return refuse('two Office writes of this description were dispatched at the same time');
+    if (attestedEffect) {
+        const edit = pr.edits.find(item => item.id === pr.revision.lastEditId);
+        if (latest.effect.id !== attestedEffect || latest.effect.operation !== 'github-pr-metadata' ||
+            latest.effect.status !== 'verified' || latest.contentSha256 !== live || latest.effect.writer?.principal !== 'operator' ||
+            latest.effect.writer.login !== OPERATOR_LOGIN || edit?.editor?.login !== OPERATOR_LOGIN ||
+            !(Math.floor(Date.parse(edit.editedAt) / 1000) >= Math.floor(Date.parse(latest.effect.dispatchedAt) / 1000)))
+            return refuse('the approved Effect is not the latest verified Office publication of the live description');
+        return { owned: true, attribution: { head: latest.head, source: { kind: 'effect', effectId: latest.effect.id, operation: latest.effect.operation }, contentSha256: live } };
+    }
     if (!latest.created || latest.contentSha256 !== live)
         return refuse(older.some(w => w.contentSha256 === live) && latest.contentSha256 !== live ? 'the live description matches only an older Office write' :
             latest.created ? 'the live description is not what the latest Office write published' : 'the latest Office write of this description has no provable content');

@@ -1,3 +1,4 @@
+import { officeTime } from '../contracts/office-time';
 import { withoutIdentifiers } from '../office/without-identifiers';
 import type { OfficeSnapshot } from '../shared';
 import { Button, Section, SectionTitle, mutedCopy } from '../ui';
@@ -18,7 +19,7 @@ export function ITDeskBlockers({ snapshot, onOpen }: { snapshot: OfficeSnapshot;
             const title = (alert && alert.title) || followUp.title || source?.ticket;
             return <article key={followUp.id} className="mt-3 grid gap-2 text-13 wrap-anywhere">
                 {title && <strong>{withoutIdentifiers(title)}</strong>}
-                {run && <p className={mutedCopy}>{run.stage} · {new Date(run.requestedAt).toLocaleDateString()}</p>}
+                {run && <p className={mutedCopy}>{run.stage} · {officeTime(run.requestedAt)}</p>}
                 <p>{withoutIdentifiers((alert && alert.detail) || followUp.detail)}</p>
                 <p>Follow-up owner: {followUp.owner}</p>
                 {alert && <Button onClick={() => onOpen(alert.id)}>Open outbox item</Button>}

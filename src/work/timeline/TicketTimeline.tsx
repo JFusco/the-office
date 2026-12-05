@@ -1,3 +1,4 @@
+import { officeTime } from '../../contracts/office-time';
 import { useState } from 'react';
 import { motion } from 'motion/react';
 import { Mail } from 'lucide-react';
@@ -11,7 +12,7 @@ import { transitionKey, useTransitions } from './use-transitions';
 
 const marks = {start: '●', passed: '✓', repair: '↩', blocked: '!', skipped: '–'};
 const marker = 'relative z-1 grid size-6 shrink-0 place-items-center rounded-full border border-step-line bg-step text-12';
-const clock = (at: string) => new Date(at).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+const clock = (at: string) => officeTime(at);
 
 function CurrentMark({animate, complete, repair}: {animate: boolean; complete: boolean; repair: boolean}) {
     if (complete) return <span aria-hidden="true" className={cx(marker, 'border-step-passed-line bg-step-passed text-step-passed-ink')}>
@@ -51,7 +52,7 @@ export function TicketTimeline({snapshot, ticket, job, reduced}: {snapshot: Offi
             {recent.map(entry => <li key={entry.id} data-stage-state={entry.mark} className="relative flex items-start gap-3 pb-4">
                 <span aria-hidden="true" className="absolute inset-y-0 left-3 w-px bg-step-rule"/>
                 <span aria-hidden="true" className={cx(marker, entry.mark === 'passed' && 'bg-step-passed text-step-passed-ink')}>{marks[entry.mark]}</span>
-                <div className="min-w-0"><span>{entry.label}</span>{entry.at && <time dateTime={entry.at} title={new Date(entry.at).toLocaleString()} className="ml-2 text-10 text-muted">{clock(entry.at)}</time>}
+                <div className="min-w-0"><span>{entry.label}</span>{entry.at && <time dateTime={entry.at} title={officeTime(entry.at)} className="ml-2 text-10 text-muted">{clock(entry.at)}</time>}
                 {entry.detail && <p className="mt-1 text-11 leading-body text-muted">{entry.detail}</p>}</div>
             </li>)}
             <li aria-current="step" data-transition={animate ? signature : undefined} className="relative flex items-center gap-3 font-semibold">

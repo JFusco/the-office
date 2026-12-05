@@ -1,3 +1,4 @@
+import { officeTime } from '../../../../src/contracts/office-time';
 import {mkdirSync,writeFileSync,readFileSync,existsSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {recordSourceConfigBudget} from '../../../knowledge/record-trigger';
@@ -159,7 +160,7 @@ async function applySourceConfiguration(delivery:GitHubDelivery,job:TicketJob,gu
   else if(config.attempts<config.maxAttempts){delete config.proposal;delete config.proposalSha256;delete config.proposalProof;delete config.reviewProof;delete config.reviewedSha256;c.phase='repair';job.stage='scope-repair';}
   else{job.status='blocked';recordSourceConfigBudget(store,job);}
   if(accepted||reviewing&&config.attempts<config.maxAttempts)job.status='queued';
-  job.detail=accepted?(reviewing?`Exact source-input repair reviewed; activation waits for native retry time ${config.retryAt}. OPEN source findings still require actual capture.`:'Offline proposal retained; Sam independently reviews its exact scope and coverage before any source activation.'):response.summary;
+  job.detail=accepted?(reviewing?`Exact source-input repair reviewed; activation waits for native retry time ${officeTime(config.retryAt, 'second')}. OPEN source findings still require actual capture.`:'Offline proposal retained; Sam independently reviews its exact scope and coverage before any source activation.'):response.summary;
   store.emit('source-configuration',job.detail,role,job.key);
  });
 }
@@ -272,7 +273,7 @@ export async function reconcileSourceConfiguration(delivery:GitHubDelivery,key:s
   const retry={status:'blocked',detail:String(error.value.error),retry:config.readRetry};planReadRetry(retry,store.clock.now());config.readRetry=retry.retry;
   const exhausted=reservation.phase==='repair'&&config.attempts>=config.maxAttempts||config.readRetry?.exhausted||!config.readRetry?.nextAt;
   if(reservation.phase==='repair'&&config.attempts>=config.maxAttempts)recordSourceConfigBudget(store,job);
-  job.status=exhausted?'blocked':'queued';job.detail=exhausted?'Original offline transport is proven no-write, but its bounded retry/proposal budget is exhausted. Original failures and source findings remain.':`Original offline transport verified no-write; bounded reader retry waits until ${config.readRetry!.nextAt}. Consumed source attempt and native capture backoff remain unchanged.`;
+  job.status=exhausted?'blocked':'queued';job.detail=exhausted?'Original offline transport is proven no-write, but its bounded retry/proposal budget is exhausted. Original failures and source findings remain.':`Original offline transport verified no-write; bounded reader retry waits until ${officeTime(config.readRetry!.nextAt, 'second')}. Consumed source attempt and native capture backoff remain unchanged.`;
   store.emit('source-config-transport-readback',job.detail,'pm',key);
  });
 }

@@ -1,3 +1,5 @@
+import { readAttestedLeadResult } from '../publication/attested-lead-result';
+import { currentAttestedRecheck } from '../publication/attested-metadata-state';
 import { repeatRefusal, refusalOrigin, retainBlockedRefusal } from './blocked-implement-refusal';
 import type { DependencyStores } from './dependencies';
 import { acceptRecoveredBaseUpdate, verifyRecoveredBaseUpdate } from '../recovery/board-preflight-result';
@@ -155,6 +157,15 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
         this.store.emit('delivery-repair-revised', job.detail, 'developer', job.key);
         return;
     }
+    const selectedLead = readAttestedLeadResult(this, job, result, beforeWorkers);
+    if (selectedLead) {
+        const { hold, ...proof } = selectedLead;
+        nativeProof = { ...nativeProof, ...proof };
+        if (hold) {
+            job.steps.push({ ...nativeProof, stage: 'lead-pr', result });
+            throw new Error(hold);
+        }
+    }
     if (result.outcome === 'reroute') {
         if (continuation || job.scopeRepairResumes?.length) throw new Error('Continuation cannot reroute its mandatory independent gates');
         if (!result.approach || result.receipts.length || result.paidRuns !== 0 || !['review', 'validate', 'lead-pr', 'implement'].includes(job.stage))
@@ -296,6 +307,9 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
     if (job.stage === 'lead-pr') {
         const metadata = await evaluatePRMetadata(this, job, result, inputSha256, reviewStart);
         if (metadata.route === 'takeover') { learn(); return; }
+        const attested = currentAttestedRecheck(job);
+        if (attested && !attested.consumedBy)
+            throw new Error(metadata.route === 'ineligible' ? metadata.reason : 'The operator-selected body has not been admitted');
         if (metadataAppliesToHead(this.store, job)) {
             await acceptMetadataReview(this, job, result, beforeWorkers);
             if (['blocked', 'failed'].includes(result.outcome) && result.resolution?.kind === 'source-repair') {

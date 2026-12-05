@@ -1,6 +1,10 @@
-import { expect,test } from 'vitest';
+import { GitHubIssuePublisher } from '../../../server/github/issue-publication';
+import { fakeGitHub, cleanupFakes } from '../delivery/support/fake-github';
+import type { FeatureManifestItem, FeatureOperation } from '../../../src/contracts/features';
+import { afterEach,expect,test } from 'vitest';
 import { GitHubFeaturePublisher } from '../../../server/features/github-publication';
 import { fixture } from './test-store';
+afterEach(cleanupFakes);
 test('GitHub read-back rejects ambiguous provenance and verifies final content independently of initial assignment',async()=>{
  const f=fixture();try{
   const body='office-feature-'+f.feature.id+'-item-one';
@@ -61,4 +65,24 @@ test('changed issue content blocks an update before dispatch',async()=>{
  const content={title:'Original',body:'Original',labels:[],assignees:[]};
  await expect(p.preflight({} as any,{kind:'update',payload:content,expected:content} as any,'GH-10')).rejects.toThrow('changed');
  }finally{f.close();}
+});
+
+test('triage publication protects existing and concurrently chosen Status values', async () => {
+ const f = fakeGitHub();
+ f.store.state.coordination!.triage = { enabled:true, generation:1, assignee:'JFusco' };
+ const publisher = new GitHubIssuePublisher(f.store, { id:'fixture', marker:()=> 'fixture' }, f.execute);
+ const op: FeatureOperation = { id:'backlog', kind:'board', expected:{},
+  payload:{ action:'status', projectId:'project', fieldId:'status', optionId:'backlog', name:'Backlog' } };
+ const item: FeatureManifestItem = { id:'item', action:'update', key:'GH-5', title:'Fixture', predecessor:'', criteria:[], operations:[op] };
+ f.state.cards[0].status='progress';
+ await expect(publisher.preflight(item, op, item.key)).rejects.toThrow('newly created issue');
+ item.action='create';
+ f.state.cards[0].status='backlog';
+ await publisher.dispatch(item, op, item.key, 'fixture');
+ f.state.cards[0].status='';
+ await publisher.preflight(item, op, item.key);
+ f.state.cards[0].status='progress';
+ await expect(publisher.dispatch(item, op, item.key, 'fixture')).rejects.toThrow('different lane');
+ expect(f.state.cards[0].status).toBe('progress');
+ expect(f.state.mutations.filter(row => row.method !== 'GET')).toEqual([]);
 });

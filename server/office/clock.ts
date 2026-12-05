@@ -1,9 +1,10 @@
+import { OFFICE_TIME_ZONE } from '../../src/contracts/office-time';
 export interface Clock {
     now(): Date;
     monotonic(): number;
 }
 export const systemClock: Clock = { now: () => new Date(), monotonic: () => performance.now() };
-export const EASTERN = 'America/New_York';
+export const EASTERN = OFFICE_TIME_ZONE;
 // Intl formatters retain only fixed locale/options; each call still converts its actual instant.
 const easternDayFormatter = new Intl.DateTimeFormat('en-CA', { timeZone: EASTERN, year: 'numeric', month: '2-digit', day: '2-digit' });
 const easternPartsFormatter = new Intl.DateTimeFormat('en-US', { timeZone: EASTERN, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });

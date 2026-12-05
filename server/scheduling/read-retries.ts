@@ -1,3 +1,4 @@
+import { officeTime } from '../../src/contracts/office-time';
 import { defaultPickupStatus } from '../delivery/intake/default-pickup';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -87,7 +88,7 @@ export function reconcileReadRetries(store: Store, now = new Date()) {
             continue;
         if (planReadRetry(r, now)) {
             changed = true;
-            store.emit('read-retry', `${r.key}: ${r.retry?.exhausted ? 'read retries exhausted; team follow-up required' : r.status === 'queued' ? 'safe read retry queued' : `read retry scheduled for ${r.retry?.nextAt}`}.`, 'pm', r.key);
+            store.emit('read-retry', `${r.key}: ${r.retry?.exhausted ? 'read retries exhausted; team follow-up required' : r.status === 'queued' ? 'safe read retry queued' : `read retry scheduled for ${officeTime(r.retry?.nextAt, 'second')}`}.`, 'pm', r.key);
         }
     }
     // Delivery jobs alone get the delivery policy: the counted 5xx tail, the uncounted quota wait and draft retries

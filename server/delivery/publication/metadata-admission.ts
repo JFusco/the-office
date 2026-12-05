@@ -12,6 +12,12 @@ import { matchesBoundDescription } from './description-continuity';
 import { ownDescription } from './own-description';
 import { staleMetadataCompanions, staleOwnDescription } from './stale-own-description';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
+import { assertAttestedSelection, currentAttestedRecheck } from './attested-metadata-state';
+import { isAttestedMetadataFinding, retainsMetadataAdvisories } from './attested-metadata-advisories';
+import { verifyAttestedReviewCard, isReleasedAttestedBlock } from '../stopped-card/attested-card-readback';
+import { attestedDescriptionProof } from './attested-description-proof';
+import { matchesAttestedRevision } from './attested-description-history';
+import type { EffectIntent } from '../../../src/shared';
 
 export const METADATA_FINDING = 'pr-metadata';
 export const METADATA_FINDING_GUIDANCE = 'For a blocking defect confined to the live PR title/body, use the reserved finding ID pr-metadata. When metadata is the only blocker, return blocked with resolution=null. Carry nonblocking review notes with advisory=true even when update-base moved the head. Keep pr-metadata, QA findings and findings pending repair advisory=false. The harness owns its bounded metadata handoff when the repository content lint rejects the live content, or when it proves the live description is its own, written for an earlier head of this pull request and unedited since; otherwise a person edits the pull request. Do not classify it by prose or send a source worker to edit GitHub metadata. Keep any genuine permission, service, scope, release, human hold or uncertain-effect classification.';
@@ -71,9 +77,17 @@ export async function evaluatePRMetadata(delivery: GitHubDelivery, job: TicketJo
     const open = result.findings.filter(f => f.status === 'open'), finding = open.find(f => f.id === METADATA_FINDING);
     if (!finding) return ineligible('no open pr-metadata finding');
     if (new Set(result.findings.map(f => f.id)).size !== result.findings.length) return ineligible('duplicate finding ids');
+    const selected = currentAttestedRecheck(job);
+    if (selected && !selected.consumedBy) {
+        assertAttestedSelection(store, job);
+        if (step <= selected.stop.step || selected.stop.inputSha256 !== inputSha256 ||
+            !isAttestedMetadataFinding(job, result) || !retainsMetadataAdvisories(result.findings, selected.advisoryIds))
+            return ineligible('the preliminary review does not support the selected metadata repair and carried advisories');
+        await verifyAttestedReviewCard(delivery, job);
+    }
     const settled = () => {
         const effects = (store.db.prepare('SELECT body FROM effects WHERE work_key=?').all(workKey({ projectId: store.project.id, kind: 'delivery', id: job.id })) as { body: string }[]).map(row => JSON.parse(row.body));
-        if (effects.some(e => e.status !== 'verified' && !(e.status === 'rejected' && !e.dispatchedAt))) throw new Error('Original effects need readback before metadata admission');
+        if (effects.some((e: EffectIntent) => e.status !== 'verified' && !(e.status === 'rejected' && !e.dispatchedAt) && !isReleasedAttestedBlock(job, e))) throw new Error('Original effects need readback before metadata admission');
     };
     settled();
     const priorRefusal = metadataAdmissionRefusal(store, job);
@@ -85,6 +99,7 @@ export async function evaluatePRMetadata(delivery: GitHubDelivery, job: TicketJo
     const pr = await delivery.verifyPR(job, true);
     if (inputSha256 !== deliveryInputSha256(store, job.key)) return ineligible('human inputs changed since the review');
     const record = bindMetadata(delivery, job, pr, [METADATA_FINDING], 'lead-pr');
+    const pendingSelection = selected && !selected.consumedBy ? selected : undefined;
     let rejected = false;
     if (onlyMetadataAdvisories(job, others)) {
         const cwd = await metadataWorkspace(delivery, job, true, record);
@@ -95,10 +110,11 @@ export async function evaluatePRMetadata(delivery: GitHubDelivery, job: TicketJo
         }
     }
     // The authorship check and human handoff both need the full list of companions.
-    const stale = rejected ? undefined : await staleOwnDescription(delivery, job, others, record, reviewed);
+    const attested = pendingSelection ? await attestedDescriptionProof(delivery, job, record, pendingSelection, reviewed) : undefined;
+    const stale = rejected || attested ? undefined : await staleOwnDescription(delivery, job, others, record, reviewed);
     assertMetadataBinding(delivery, job, record, 'admission');
     const current = await delivery.verifyPR(job, true);
-    const last = stale?.stale ? await readDescriptionHistory(store, delivery.execute, job.pr) : undefined;
+    const last = stale?.stale || attested ? await readDescriptionHistory(store, delivery.execute, job.pr) : undefined;
     assertMetadataBinding(delivery, job, record, 'admission');
     settled();
     if (!sameReview()) return ineligible('the saved review changed while the pull request was read');
@@ -112,11 +128,24 @@ export async function evaluatePRMetadata(delivery: GitHubDelivery, job: TicketJo
         assertMetadataBinding(delivery, job, bound, 'admission');
         if (!sameReview() || metadataState() !== priorState)
             return ineligible('the saved review or prior metadata repair changed before admission');
-        if (rejected ? !onlyMetadataAdvisories(job, others) : !staleMetadataCompanions(store, job, others, bound.binding.staleDescription?.head))
+        if (pendingSelection) {
+            if (assertAttestedSelection(store, job, bound) !== pendingSelection || pendingSelection.consumedBy ||
+                !retainsMetadataAdvisories(result.findings, pendingSelection.advisoryIds))
+                return ineligible('the exact operator selection changed before admission');
+            pendingSelection.consumedBy = bound.id;
+        } else if (rejected ? !onlyMetadataAdvisories(job, others) : !staleMetadataCompanions(store, job, others, bound.binding.staleDescription?.head))
             return ineligible('a companion finding became protected before metadata admission');
         queueMetadataAssessment(job, bound, detail);
         return { route: 'takeover' };
     });
+    if (attested && pendingSelection) {
+        if (closed || moved || !last || !matchesBoundDescription(last, record.binding) || !matchesAttestedRevision(last, pendingSelection))
+            return ineligible('the pull request changed after the exact description revision was approved');
+        await verifyAttestedReviewCard(delivery, job);
+        const bound = bindMetadata(delivery, job, pr, [METADATA_FINDING], 'lead-pr', attested, undefined,
+            { id: pendingSelection.id, advisoryIds: pendingSelection.advisoryIds });
+        return takeover(bound, 'The operator-approved description revision was verified. One read-only metadata assessment is queued.');
+    }
     if (!rejected) {
         if (closed) return ineligible('the pull request is no longer the open pull request the review read');
         if (moved) return ineligible('the pull request changed while its content was read');

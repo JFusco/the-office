@@ -24,6 +24,6 @@ export function deliveryTeamQueue(
             eligibility,
             sessionOwnership: sessions && (() => sessions.forProject(store, job.key, job.id).ownership.status),
         });
-        return { project, projectName, job, ...(currentCacheDisposition(store, job) && { cacheInvestigationEnded: true as const }), ...(writerRecovery && { writerRecovery }) };
+        return { project, projectName, repository: store.project.repository, job, ...(currentCacheDisposition(store, job) && { cacheInvestigationEnded: true as const }), ...(writerRecovery && { writerRecovery }) };
     });
 }

@@ -1,3 +1,4 @@
+import { jiraPilotAdmission, runtimeOnly } from '../../triage/work-authority';
 import { Effects } from '../../store/effects';
 import { holdReason } from '../../office/project-holds';
 import { jiraBinding } from '../../office/project-bindings';
@@ -16,20 +17,23 @@ const lastRead = new WeakMap<Store, number>();
  * Per-ticket read failures never stop the others; they are reported together.
  */
 export async function reconcileAndResumeParked(store: Store, execute: Execute, requestResume: (key: string) => void): Promise<string[]> {
-    const parked = store.state.tickets.filter(t => t.parked);
+    const coordination = store.state.coordination;
+    const parked = store.state.tickets.filter(t => t.parked &&
+        (!coordination || !runtimeOnly(coordination) || jiraPilotAdmission(store.state, t)));
     const now = store.clock.now().getTime();
     if (!parked.length || now - (lastRead.get(store) ?? -Infinity) < INTERVAL_MS) return [];
     lastRead.set(store, now);
     const binding = jiraBinding(store.project);
     const resumed: string[] = [], failed: string[] = [];
     for (const t of parked) {
+        const runId = t.runId, marker = t.parked;
         let issue: LiveIssue;
         try { issue = await readIssue(execute, binding, t.key); }
         catch (error) { failed.push(`${t.key}: ${String(error)}`); continue; }
-        if (!t.parked) continue;
+        if (!t.parked || t.parked !== marker || t.runId !== runId || !store.state.tickets.includes(t)) continue;
         if (!t.parked!.published) await settleParking(store, execute, t, issue);
         else if (t.parked!.resumeRequestedAt) followResume(store, t, issue);
-        else if (issue.status === t.parked!.fromStatus && issue.assignee === binding.account && !holdReason(store.project, t.key)) {
+        else if (issue.status === t.parked!.fromStatus && issue.assignee === (t.triageAssignee ?? binding.account) && !holdReason(store.project, t.key)) {
             try { requestResume(t.key); }
             catch (error) { note(store, t, `Decision needed: ${t.parked!.reason} Resume could not be queued: ${String(error)}`); continue; }
             t.parked!.resumeRequestedAt = new Date(now).toISOString();
@@ -39,7 +43,7 @@ export async function reconcileAndResumeParked(store: Store, execute: Execute, r
             store.save();
             resumed.push(t.key);
         }
-        else if (issue.assignee !== binding.account) note(store, t, `Decision needed: ${t.parked!.reason} Jira reassigned it; the Office will not resume it.`);
+        else if (issue.assignee !== (t.triageAssignee ?? binding.account)) note(store, t, `Decision needed: ${t.parked!.reason} Jira reassigned it; the Office will not resume it.`);
         else if (issue.status !== jiraBinding(store.project).statuses.blocked) note(store, t, `Decision needed: ${t.parked!.reason} Jira is now ${issue.status}; move it to ${t.parked!.fromStatus} to resume.`);
     }
     if (failed.length) throw new Error(failed.join('; '));
@@ -48,7 +52,7 @@ export async function reconcileAndResumeParked(store: Store, execute: Execute, r
 
 /** A resume request that ended without clearing the park can be retried by moving the ticket to Blocked and back. */
 function followResume(store: Store, t: Ticket, issue: LiveIssue) {
-    const request = [...store.state.deliveryQueue || []].reverse().find(r => r.key === t.key && r.action === 'resume-ticket');
+    const request = [...store.state.deliveryQueue || []].reverse().find(r => r.key === t.key && r.action === 'resume-ticket' && (!r.pilotRunId || r.pilotRunId === t.runId));
     if (request && ['queued', 'working'].includes(request.status)) return;
     if (issue.status === jiraBinding(store.project).statuses.blocked) {
         delete t.parked!.resumeRequestedAt;

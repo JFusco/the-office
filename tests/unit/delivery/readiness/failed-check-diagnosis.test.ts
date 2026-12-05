@@ -27,7 +27,7 @@ test('selects exact Quality, preserves raw commitlint runs and reads package evi
     const out = await diagnoseFailedCheck(f.delivery, f.job, failure);
     expect(out.detail).toContain('Current-head checks failed: quality, commitlint.');
     expect(out.detail).toContain('ui-design-brain@1.18.10');
-    expect(out.detail).toContain('2026-12-04T20:45:31.000Z');
+    expect(out.detail).toContain('Dec 4, 2026 at 3:45:31 PM EST');
     expect(out.diagnosis?.packageAge).toEqual({ packageVersion: 'ui-design-brain@1.18.10', publishedAt: '2026-12-03T20:45:31.000Z',
         cutoffAt: '2026-12-02T20:49:55.922Z', eligibleAt: '2026-12-04T20:45:31.000Z' });
     expect(f.calls.filter(path => f.supplemental.includes(path))).toEqual(f.supplemental);

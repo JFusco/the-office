@@ -72,7 +72,7 @@ export function fakeGitHub(issueNumber = 5, options: { onDisk?: boolean; reposit
         comments: [] as any[],
         runs: [] as any[],
         lanes: [{ id: 'ready', name: 'Ready' }, { id: 'progress', name: 'In progress' }, { id: 'review', name: 'In review' }, { id: 'done', name: 'Done' }, { id: 'block', name: 'Block' }, { id: 'backlog', name: 'Backlog' }],
-        cards: [{ id: 'issue-card', kind: 'Issue', number: issueNumber, status: 'ready' }] as { id: string; kind: string; number: number; status: string; editedAt?: string }[],
+        cards: [{ id: 'issue-card', kind: 'Issue', number: issueNumber, status: 'ready' }] as { id: string; kind: string; number: number; status: string; editedAt?: string; archived?: boolean }[],
         calls: [] as string[],
         fail: (_program: string, _args: string[]) => false as boolean | string,
         notAncestor: false,
@@ -306,6 +306,8 @@ export function fakeGitHub(issueNumber = 5, options: { onDisk?: boolean; reposit
         return { id: card.id, fieldValues: { nodes: [{ field: { id: 'status' }, optionId: card.status,
             ...(query.includes('updatedAt optionId') ? { id: `value-${card.id}`, updatedAt: card.editedAt || CREATED } : {}) }],
             pageInfo: { hasNextPage: false } },
+            ...(query.includes('OfficeTriageReady') && { isArchived: card.archived ?? false, project: { id: 'project', url: project.githubProject.url },
+                content: { url: issueFor(card.number)?.html_url } }),
             ...(query.includes('assignees(first:100)') && { project: { id: 'project' },
                 content: { __typename: card.kind, number: card.number, url: state.issue.html_url,
                     state: state.issue.state.toUpperCase(), assignees: { nodes: state.issue.assignees, pageInfo: { hasNextPage: false } } } }) };
