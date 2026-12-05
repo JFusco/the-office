@@ -1,4 +1,5 @@
 import { prepareTriageHandoff } from '../../../server/triage/feature-handoff';
+import { backlogIdentity } from '../../../server/triage/github-backlog';
 import { afterEach, expect, test, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -156,10 +157,11 @@ test('scheduled Jira mailbox refresh retains a triage request and does not start
     }
 });
 
-test('the linked PR can be adopted without a pull request card on the project', async () => {
+test.each(['Closes #101', 'Fixes: #101', 'Closes same-repository'] as const)
+('the linked PR can be adopted without a pull request card after native confirmation of %s', async directive => {
     const x = githubTriageFixture(), repository = x.office.store.project.repository;
     x.f.state.prs.push({
-        number: 119, state: 'open', title: 'Fix fixture ticket', body: 'Closes #101',
+        number: 119, state: 'open', title: 'Fix fixture ticket', body: directive === 'Closes same-repository' ? `Closes ${repository}#101` : directive,
         html_url: `https://github.com/${repository}/pull/119`, draft: false,
         base: { ref: 'main', sha: 'b'.repeat(40), repo: { full_name: repository } },
         head: { ref: 'fixture-linked-pr', sha: 'a'.repeat(40), repo: { full_name: repository } },
@@ -228,7 +230,25 @@ test.each(['same-option edit', 'prior membership', 'cutoff tie', 'observed cutof
     expect(x.f.state.mutations).toEqual([]);
 });
 
-test('a same-option edit cannot reuse the lagged entry, but a new departure and return qualify', async () => {
+test('a previously saved cutoff-second arrival cannot authorize either triage write after reopen', async () => {
+    const x = githubTriageFixture();
+    await x.office.poll();
+    x.moveBacklog();
+    const timeline = x.f.state.backlogHistory();
+    const tied = '2026-10-31T12:00:01.900Z';
+    x.f.state.cards[0].editedAt = tied;
+    timeline.nodes[1].createdAt = tied;
+    x.f.state.backlogHistory = () => timeline;
+    const [issue] = await x.office.readAssignments();
+    x.office.state.triage!.github!.arrivals[issue.key] = backlogIdentity(issue)!;
+    x.office.store.save();
+    x.reopen();
+    await x.office.poll();
+    expect(x.f.state.mutations).toEqual([]);
+    expect(x.office.state.jobs).toEqual([]);
+});
+
+test.each(['archive', 'legacy arrival'])('a same-option edit with %s cannot reuse the lagged entry, but a new departure and return qualify', async scenario => {
     const x = githubTriageFixture(), card = x.f.state.cards[0];
     x.moveBacklog(1);
     const timeline = x.f.state.backlogHistory(), project = { id: 'project' };
@@ -238,7 +258,17 @@ test('a same-option edit cannot reuse the lagged entry, but a new departure and 
     await x.office.poll();
     card.editedAt = '2026-10-31T12:00:02Z';
     await x.office.poll();
+    if (scenario === 'archive') {
+        card.archived = true;
+        await x.office.poll();
+    } else {
+        const github = x.office.state.triage!.github!;
+        expect(github.arrivals['GH-101']).toBeTruthy();
+        delete github.departureAnchors!['GH-101'];
+        x.office.store.save();
+    }
     x.reopen();
+    card.archived = false;
     await x.office.poll();
     expect(x.f.state.mutations).toEqual([]);
     expect(x.office.state.jobs).toEqual([]);
@@ -348,9 +378,11 @@ test.each(['singleton', 'items'] as const)('the Jira %s read proves admissions a
         expect(original.key).toBe(eligible.key);
         original.status = 'completed';
         x.readControls.missingFromList = eligible.key;
-        x.readControls.exact = rows => rows.map(row => ({ ...row, assignee: {} }));
-        await x.office.poll();
-        expect(x.office.state.jiraTriageEpisodes?.[eligible.key]?.requestId).toBe(original.id);
+        for (const id of [{}, Number(eligible.status.id)]) {
+            x.readControls.exact = rows => rows.map(row => ({ ...row, assignee: {}, status: { ...row.status, id }, resolution: { id: {} } }));
+            await x.office.poll();
+            expect(x.office.state.jiraTriageEpisodes?.[eligible.key]?.requestId).toBe(original.id);
+        }
         delete x.readControls.missingFromList;
         delete x.readControls.exact;
         x.reopen();
@@ -368,9 +400,10 @@ test('the exact Jira observation wins over earlier assignment metadata and can s
         const [eligible, open] = x.tickets, todo = eligible.status;
         eligible.status = open.status;
         x.readControls.afterAssignments = () => { eligible.status = todo; };
+        x.readControls.exact = rows => rows.map(row => ({ ...row, summary: 'Edited after the intake list was read' }));
         await x.office.poll();
         const { store, engine } = x.office, ticket = store.ticket(eligible.key), [request] = store.state.deliveryQueue!;
-        expect(ticket.status).toBe('To Do');
+        expect(ticket).toMatchObject({ status: 'To Do', summary: 'Edited after the intake list was read' });
         engine.agents.readback = async () => ({ ...ticket, existingOwner: '', existingPrId: 0 }) as Awaited<ReturnType<typeof engine.agents.readback>>;
         await engine.drainDelivery(request.id);
         expect(request.status).toBe('completed');

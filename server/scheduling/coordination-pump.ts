@@ -176,10 +176,6 @@ export async function pump(this: Coordinator, selection?: string | { kind: 'deli
             return;
         const rechecking = operatorIntakeRecheck(review);
         if (this.store.transaction(() => holdAssessmentIntake(this.store, review))) return;
-        if (rechecking) {
-            delete review.operatorRecheckAt;
-            delete review.workRequested;
-        }
         review.status = 'working';
         review.startedAt = new Date().toISOString();
         this.store.save();
@@ -188,6 +184,7 @@ export async function pump(this: Coordinator, selection?: string | { kind: 'deli
             const assignments = await this.readAssignments(), current = assignments.find(i => i.key === review.key);
             const githubIntake = this.store.project.provider === 'github';
             if (!current || githubIntake && (current.observationOnly || !current.assignee)) {
+                delete review.operatorRecheckAt;
                 review.status = 'cancelled';
                 review.detail = 'The issue is closed or no longer assigned for intake.';
                 return;
@@ -197,6 +194,11 @@ export async function pump(this: Coordinator, selection?: string | { kind: 'deli
                 review.workRequested = undefined;
             }
             if (this.store.transaction(() => holdAssessmentIntake(this.store, review))) return;
+            if (rechecking) {
+                delete review.operatorRecheckAt;
+                delete review.workRequested;
+                this.store.save();
+            }
             const held = dashboardBlock(this.store.project.repository, review.key, current.dashboardDisposition) || holdReason(this.store.project, review.key);
             if (held) {
                 review.status = 'held';

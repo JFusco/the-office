@@ -43,7 +43,7 @@ export async function discover(this: GitHubDelivery, assigned: AssignedIssue[], 
         const observed = { head: p.head?.sha, branch: p.head?.ref, base: p.base?.ref, nativeLinks: links };
         for (const issue of candidates.values()) {
             const native = links.has(`https://github.com/${this.store.project.repository}/issues/${Number(issue.key.slice(3))}`);
-            if (!native && !closesByDirective(p.body, issue.key))
+            if (!native && !closesByDirective(p.body, issue))
                 continue;
             if (!await authorize(issue.key, pr.number, native, observed)) continue;
             const job = this.jobs.find(j => j.key === issue.key && j.pr === pr.number && j.existingPR && j.status !== 'cancelled');

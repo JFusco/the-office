@@ -29,7 +29,7 @@ export function noticeMayRun(state: Coordination, notice: Pick<MergeNotice, 'kin
 }
 
 export function operatorIntakeRecheck(review: AssignmentReview) {
-    return !!review.operatorRecheckAt && review.operatorRecheckAt === review.queuedAt;
+    return !!review.operatorRecheckAt;
 }
 
 export function scheduledAuthority(state: Coordination, kind: string, id: string, snapshot?: OfficeSnapshot) {

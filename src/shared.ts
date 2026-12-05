@@ -576,7 +576,8 @@ export interface TriageSettings {
     githubCutoff?: { project: string; time: string };
     github?: {
         observed: Record<string, { item: string; lane: string; placement?: string; revision?: string }>;
-        departureAnchors?: Record<string, string>;
+        /** Null records a verified inventory change with no preceding Backlog revision. */
+        departureAnchors?: Record<string, string | null>;
         arrivals: Record<string, string>;
         consumed?: Record<string, string[]>;
     };

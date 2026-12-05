@@ -12,17 +12,23 @@ import { jiraBinding } from '../office/project-bindings';
 import type { Coordinator } from '../scheduling/coordination';
 import type { Ticket } from '../../src/shared';
 
+function jiraId(value: unknown) {
+    const id = typeof value === 'number' && Number.isSafeInteger(value) ? String(value) : value;
+    return typeof id === 'string' && /^[1-9][0-9]*$/.test(id) ? id : undefined;
+}
+
 export async function readJiraTriageMatch(execute: Coordinator['execute'], binding: ReturnType<typeof jiraBinding>, match: IntakeMatch & { key: string }) {
     const { status } = jiraTriageSource(binding);
     if (!status || status.id !== match.status.id || status.name !== match.status.name) return;
     const [live] = await enumerateIntakeList(execute, binding, match) ?? [];
-    if (!live || !/^[1-9][0-9]*$/.test(live.issueId ?? '') || match.issueId && live.issueId !== match.issueId) return;
+    if (!live || !jiraId(live.issueId) || match.issueId && live.issueId !== match.issueId) return;
     const exact = await jira(execute, binding, ['get', live.key, '--fields', 'status,assignee,issuetype,summary'], true);
     const rows = jiraIssueRows(exact), [saved] = rows;
     const fields = saved?.fields ?? saved;
-    if (rows.length === 1 && saved?.key === live.key && String(saved.id ?? '') === live.issueId && fields?.assignee?.accountId === match.assignee &&
-        fields.status?.name === match.status.name && fields.status.id === match.status.id &&
-        fields.issuetype?.subtask === false && fields.issuetype.name === live.type && live.type !== 'Epic') return live;
+    if (rows.length === 1 && saved?.key === live.key && jiraId(saved.id) === live.issueId && fields?.assignee?.accountId === match.assignee &&
+        fields.status?.name === match.status.name && jiraId(fields.status.id) === match.status.id &&
+        fields.issuetype?.subtask === false && fields.issuetype.name === live.type && live.type !== 'Epic')
+        return typeof fields.summary === 'string' && fields.summary.trim() ? { ...live, summary: fields.summary } : live;
 }
 
 export async function triageJira(coordinator: Coordinator) {
@@ -46,11 +52,11 @@ export async function triageJira(coordinator: Coordinator) {
             const observed = await jira(execute, binding, ['get', key, '--fields', 'status,assignee,issuetype,resolution'], true);
             const rows = jiraIssueRows(observed), [live] = rows;
             const fields = live?.fields ?? live;
-            if (rows.length !== 1 || live?.key !== key || String(live.id ?? '') !== episode.issueId || !fields?.status?.id) continue;
-            const assignee = fields.assignee?.accountId;
-            const left = fields.status.id !== episode.statusId || fields.assignee === null ||
+            if (rows.length !== 1 || live?.key !== key || jiraId(live.id) !== episode.issueId) continue;
+            const observedStatusId = jiraId(fields?.status?.id), assignee = fields?.assignee?.accountId;
+            const left = !!observedStatusId && observedStatusId !== episode.statusId || fields?.assignee === null ||
                 typeof assignee === 'string' && assignee.trim() !== '' && assignee !== episode.assignee ||
-                fields.issuetype?.subtask === true || fields.issuetype?.name === 'Epic' || !!fields.resolution?.id;
+                fields?.issuetype?.subtask === true || fields?.issuetype?.name === 'Epic' || !!jiraId(fields?.resolution?.id);
             if (!left) continue;
             store.transaction(() => {
                 if (current() && state.jiraTriageEpisodes?.[key] === episode) delete state.jiraTriageEpisodes[key];

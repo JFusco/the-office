@@ -6,10 +6,10 @@ import { cecStore, ticket, decision } from '../parking/fixtures';
 
 const IDS: Record<string, string> = { '221': 'Ready for Production', '231': 'Done' };
 /** A small Jira: statuses, sub-tasks, which moves are offered, and every move made with its comment. */
-function jiraFor(issues: Record<string, string>, options: { parentDoneNeedsSubtasks?: boolean; loseResponse?: boolean; requiredField?: boolean; withhold?: string[]; assignee?: string; badSubtask?: boolean; noCredential?: boolean; reassignAfterParentRead?: number; reassignAfterMoves?: number } = {}) {
+function jiraFor(issues: Record<string, string>, options: { parentDoneNeedsSubtasks?: boolean; loseResponse?: boolean; requiredField?: boolean; withhold?: string[]; assignee?: string; badSubtask?: boolean; noCredential?: boolean; reassignAfterParentRead?: number; reassignAfterMoves?: number; hiddenCommentReads?: number } = {}) {
     const state = { status: { ...issues }, moves: [] as { key: string; to: string; comment: string }[] };
     const comments = new Map<string, { id: string; body: unknown; author: { accountId: string }; created: string }>();
-    let parentReads = 0;
+    let parentReads = 0, commentReads = 0;
     const subs = () => Object.keys(state.status).filter(key => key !== 'CEC-154');
     const offered = (key: string, to: string) => !(options.withhold || []).includes(`${key}:${to}`) &&
         !(options.parentDoneNeedsSubtasks && key === 'CEC-154' && to === 'Done' && subs().some(sub => state.status[sub] !== 'Done'));
@@ -35,8 +35,11 @@ function jiraFor(issues: Record<string, string>, options: { parentDoneNeedsSubta
                 state.moves.length >= (options.reassignAfterMoves ?? Infinity));
             return JSON.stringify({ data: { key, status: { name: state.status[key] }, assignee: { accountId: reassigned ? 'new-owner' : options.assignee || CEC.account }, updated: '' } });
         }
-        if (command === 'comment') return JSON.stringify({ data: { comments: comments.has(args[args.indexOf('--issue-id') + 1])
-            ? [comments.get(args[args.indexOf('--issue-id') + 1])] : [] }, pageInfo: { hasNextPage: false } });
+        if (command === 'comment') {
+            const record = comments.get(args[args.indexOf('--issue-id') + 1]);
+            const visible = ++commentReads > (options.hiddenCommentReads ?? 0);
+            return JSON.stringify({ data: { comments: visible && record ? [record] : [] }, pageInfo: { hasNextPage: false } });
+        }
         if (command === 'transition') return JSON.stringify({ data: { transitions: Object.entries(IDS).filter(([, to]) => offered(args[args.indexOf('--id') + 1], to)).map(([id, toName]) => ({ id, toName, fields: options.requiredField ? [{ fieldId: 'resolution', required: true }] : [{ fieldId: 'comment', required: true }] })) } });
         if (command === 'query') return JSON.stringify({ data: { issues: subs().map(sub => options.badSubtask ? { key: sub } : { key: sub, status: { name: state.status[sub] } }) }, pageInfo: { hasNextPage: false } });
         throw new Error(`Unexpected Jira call ${args.join(' ')}`);
@@ -141,6 +144,32 @@ test('a move whose answer was lost is never sent again and settles when Jira sho
     expect(t.production?.doneAt).toBeTruthy();
     expect(store.getEffect('production-status:CEC-154:Done')).toMatchObject({ status: 'verified',
         receipt: { status: 'Done', commentId: 'fixture-comment-1' } });
+});
+
+test('Done is recorded while a delayed comment keeps the original production Effect in read-back', async () => {
+    const { store, t } = followed({ ...PR, buildId: 903, deployedAt: 'x' });
+    const jira = jiraFor({ 'CEC-154': 'Ready for Production' }, { loseResponse: true, hiddenCommentReads: 1 });
+    const id = 'production-status:CEC-154:Done';
+    await expect(advanceJiraStatus(store, jira.execute, t, 'prod-deploy')).rejects.toThrow();
+    await advanceJiraStatus(store, jira.execute, t, 'prod-deploy');
+    expect(t.production?.doneAt).toBeTruthy();
+    expect(store.getEffect(id)?.status).toBe('uncertain');
+    expect(awaitingJiraStatus(store)).toEqual([t]);
+    await advanceJiraStatus(store, jira.execute, t, 'prod-deploy');
+    expect(store.getEffect(id)?.status).toBe('verified');
+    expect(awaitingJiraStatus(store)).toEqual([]);
+    expect(jira.state.moves).toHaveLength(1);
+});
+
+test('a saved subtask transition still settles if its parent was reassigned', async () => {
+    const { store, t } = followed({ ...PR, buildId: 903, deployedAt: 'x' });
+    const jira = jiraFor({ 'CEC-154': 'Ready for Production', 'CEC-155': 'To Do', 'CEC-156': 'To Do' },
+        { loseResponse: true, reassignAfterMoves: 1 });
+    await expect(advanceJiraStatus(store, jira.execute, t, 'prod-deploy')).rejects.toThrow();
+    await advanceJiraStatus(store, jira.execute, t, 'prod-deploy');
+    expect(store.getEffect('production-status:CEC-155:Done')?.status).toBe('verified');
+    expect(jira.state.moves.map(move => move.key)).toEqual(['CEC-155']);
+    expect(t.production?.doneAt).toBeUndefined();
 });
 
 test('a move sent and not applied is left to a person, and a screen that needs another field is refused', async () => {

@@ -12,6 +12,9 @@ import { Conversations } from '../../../server/conversations/conversations';
 import { scheduledWork } from '../../../server/scheduling/scheduled-work';
 import { Scheduler } from '../../../server/scheduling/scheduler';
 import { officeCapacity } from '../../../server/office/projects';
+import { FEATURE_PLANNING } from '../../../server/office/config';
+import { closeAssessment, latestAssessment } from '../../../server/features/handoff/disposition-store';
+import { resumeAssessmentIntake } from '../../../server/features/handoff/intake-routing';
 import { configureGoalNotices } from '../../../server/leadership/goal-notice-settings';
 import { queueMaintenanceNotice } from '../../../server/maintenance/brain/queue-maintenance-notice';
 import { saveGoal } from '../../../server/leadership/goals';
@@ -185,7 +188,9 @@ test('the operator can read back a held automatic review once without opening de
     const x = githubTriageFixture(), { office } = x;
     await office.poll();
     const issue = office.state.listener.assigned.find(row => row.key === 'GH-101')!;
-    const historical = { id: 'historical', key: 'GH-102', status: 'queued' } as AssignmentReview;
+    const control = office.state.listener.assigned.find(row => row.key === 'GH-102')!;
+    const historical = { ...control, id: 'historical', status: 'queued',
+        queuedAt: '', owner: '', startedAt: '', endedAt: '', detail: 'Historical assignment' } as AssignmentReview;
     const review = { ...issue, id: 'operator-reviewed', status: 'held', workRequested: 'automatic',
         queuedAt: '', owner: '', startedAt: '', endedAt: '', detail: 'Fixture intake' } as AssignmentReview;
     office.state.listener.reviews.push(historical, review);
@@ -203,6 +208,66 @@ test('the operator can read back a held automatic review once without opening de
     expect(office.state.jobs).toEqual([]);
     expect(review.operatorRecheckAt).toBeUndefined();
     expect(historical.status).toBe('queued');
+    office.recheck(historical.key);
+    expect(scheduledAuthority(office.state, 'intake', historical.id)).toBe(true);
+    await office.pump({ kind: 'intake', id: historical.id });
+    await office.pump({ kind: 'intake', id: historical.id });
+    expect(inspect).toHaveBeenCalledTimes(2);
+    expect(historical.status).toBe('ready');
+    expect(office.state.jobs).toEqual([]);
+});
+
+test('manual Start supersedes a queued operator read-back for the same review', async () => {
+    const x = githubTriageFixture(), { office } = x;
+    await office.poll();
+    const issue = office.state.listener.assigned.find(row => row.key === 'GH-101')!;
+    const review = { ...issue, id: 'operator-reviewed', status: 'held', workRequested: 'automatic',
+        queuedAt: '', owner: '', startedAt: '', endedAt: '', detail: 'Fixture intake' } as AssignmentReview;
+    office.state.listener.reviews.push(review);
+    office.recheck(issue.key);
+    expect(review.operatorRecheckAt).toBe(review.queuedAt);
+    office.requestWork(issue.key);
+    expect(review.operatorRecheckAt).toBeUndefined();
+    await office.pump({ kind: 'intake', id: review.id });
+    expect(office.state.jobs).toHaveLength(1);
+    expect(office.state.jobs![0].admission?.kind).toBe('manual');
+});
+
+test('an assessment hold preserves the operator read-back through requeue without admitting delivery', async () => {
+    const { office } = githubTriageFixture(), { store } = office;
+    const original = FEATURE_PLANNING[store.project.id];
+    try {
+        await office.poll();
+        FEATURE_PLANNING[store.project.id] = { assessment: { enabled: true } };
+        const issue = office.state.listener.assigned.find(row => row.key === 'GH-101')!;
+        const review = { ...issue, id: 'operator-assessment', status: 'held', workRequested: 'automatic',
+            queuedAt: '', owner: '', startedAt: '', endedAt: '', detail: 'Automatic assignment' } as AssignmentReview;
+        office.state.listener.reviews.push(review);
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date('2000-01-01T00:00:00Z'));
+        try { office.recheck(issue.key); } finally { vi.useRealTimers(); }
+        const requestedAt = review.operatorRecheckAt;
+        const inspect = vi.fn(async () => ({ outcome: 'ready', owner: '', ownershipChecked: true,
+            summary: 'Read-back complete.', evidence: [], prerequisites: [] } as never));
+        office.engine.agents.run = inspect;
+        await office.pump({ kind: 'intake', id: review.id });
+        expect(review.status).toBe('held');
+        expect(review.operatorRecheckAt).toBe(requestedAt);
+        expect(inspect).not.toHaveBeenCalled();
+        const episode = latestAssessment(store, issue.key)!;
+        closeAssessment(store, episode, 'ordinary-by-release');
+        resumeAssessmentIntake(store);
+        expect(review.status).toBe('queued');
+        expect(review.queuedAt).not.toBe(requestedAt);
+        await office.pump({ kind: 'intake', id: review.id });
+        await office.pump({ kind: 'intake', id: review.id });
+        expect(inspect).toHaveBeenCalledTimes(1);
+        expect(review.operatorRecheckAt).toBeUndefined();
+        expect(office.state.jobs).toEqual([]);
+    } finally {
+        if (original) FEATURE_PLANNING[store.project.id] = original;
+        else delete FEATURE_PLANNING[store.project.id];
+    }
 });
 
 test('a returned GitHub card resumes only the exact admitted job on the runtime-only store', async () => {
