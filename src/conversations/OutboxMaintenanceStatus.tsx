@@ -7,6 +7,7 @@ export function OutboxMaintenanceStatus({ snapshot, actionId }: { snapshot: Offi
     if (!actionId.startsWith('maintenance:')) return null;
     const run = snapshot.maintenance?.runs.find(item => item.id === actionId.slice('maintenance:'.length));
     if (!run) return null;
+    if (run.status === 'completed' && run.nativeCompletion) return <div data-outbox-maintenance-status><p className="text-13 font-semibold">Native maintenance completed</p><p className={mutedCopy}>Publication, capture dispositions and cleanup were verified. Historical Office evidence remains incomplete; the original failure, retirement and retry history are preserved.</p></div>;
     if (run.retirement) return <div data-outbox-maintenance-status><p className="text-13 font-semibold">Retired as incomplete history</p><p className={mutedCopy}>{run.retirement.reason} Original status: {run.status}. This run was not completed or retried.</p></div>;
     if (snapshot.outbox.some(action => action.id === actionId && action.maintenanceReadback === 'original-vendor')) return <div data-outbox-maintenance-status>
         <p className="text-13 font-semibold">{run.vendorReadback ? 'Earlier changes verified' : 'Verify the original maintenance run'}</p>

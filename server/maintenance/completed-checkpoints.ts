@@ -1,3 +1,4 @@
+import { retiredBrainCompletion } from './brain/retired-completion';
 import { brainCheckpointCompletion } from './brain/checkpoint-completion';
 import { workKey } from '../../src/shared';
 import type { Store } from '../store/store';
@@ -46,18 +47,28 @@ export async function reconcileCompletedCheckpoints(store: Store, read?: (path: 
         const checked = nativeChecks.get(store) ?? nativeChecks.set(store, new Map()).get(store)!;
         if (!finished && now - (checked.get(checkpoint.id) ?? -Infinity) < NATIVE_CHECK_INTERVAL_MS) continue;
         if (!finished) checked.set(checkpoint.id, now);
-        const native = finished ? undefined : await brainCheckpointCompletion(store, checkpoint, run, read, execute);
+        const binding = () => JSON.stringify({ run, checkpoint, workers: store.state.workLog?.filter(work => work.requestId === run.id && work.stage === 'brain-maintenance') });
+        const before = binding();
+        const priorRun = { status: run.status, stage: run.stage, endedAt: run.endedAt, error: run.error };
+        const retired = !finished && run.retirement ? await retiredBrainCompletion(store, checkpoint, run, read, execute) : undefined;
+        const native = retired || (finished ? undefined : await brainCheckpointCompletion(store, checkpoint, run, read, execute));
         // The repository was read in between; the checkpoint must still be the settled one that was checked.
-        if (!finished && (!native || settledRun(store, checkpoint) !== run || store.state.paused || store.state.draining)) continue;
+        if (!finished && (!native || settledRun(store, checkpoint) !== run || store.state.paused || store.state.draining ||
+            before !== binding())) continue;
         const at = store.clock.now().toISOString(), prior = structuredClone(checkpoint);
-        const detail = `Maintenance for ${checkpoint.date} verified complete. The stale checkpoint was reconciled automatically; original failure retained.`;
+        const detail = retired ? `Native Brain maintenance for ${checkpoint.date} verified complete, including capture dispositions and publishing cleanup. Historical Office evidence gaps remain; original failure, retirement, receipts and retry history are retained.` : `Maintenance for ${checkpoint.date} verified complete. The stale checkpoint was reconciled automatically; original failure retained.`;
         store.transaction(() => {
             run.steps.push({ role: 'pm', stage: 'checkpoint-completion-readback', at, result: {
                 outcome: 'passed', summary: detail, ledger: '', blocker: '', candidates: [],
                 receipts: [{ id: `checkpoint:${checkpoint.id}:${run.id}`, action: 'checkpoint-completion-readback',
                     target: native?.native.id || run.id, verified: true, uncertain: false,
-                    detail: JSON.stringify({ originalRunId: run.id, prior, native, completionStage: run.stage, verifiedAt: at }) }],
+                    detail: JSON.stringify({ originalRunId: run.id, prior, priorRun, native, completionStage: run.stage, verifiedAt: at }) }],
             } });
+            if (retired) {
+                run.nativeCompletion = { verifiedAt: at, completedAt: retired.native.completedAt, historicalEvidence: 'incomplete' };
+                run.status = 'completed'; run.stage = 'brain-completed';
+                store.state.maintenance!.lastDaily = [store.state.maintenance!.lastDaily, checkpoint.date].sort().at(-1)!;
+            }
             checkpoint.status = 'completed'; checkpoint.endedAt = at; checkpoint.detail = detail;
             store.emit('checkpoint-completion-reconciled', detail, 'pm');
         });

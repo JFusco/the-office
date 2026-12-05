@@ -746,6 +746,8 @@ export interface MaintenanceRun {
     supersedes?: string[];
     originalIssue?: string;
     nativeRunId?: string;
+    /** Native completion does not reconcile missing historical Office execution evidence. */
+    nativeCompletion?: { verifiedAt: string; completedAt: string; historicalEvidence: 'incomplete' };
     checkpointId?: string;
     candidateIndex?: number;
     candidateStage?: string;

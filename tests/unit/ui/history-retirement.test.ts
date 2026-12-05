@@ -36,3 +36,11 @@ test("retirement history credits Joe only for his own records and names the Over
     expect(only).toContain('1 historical warnings retired by the Overseer');
     expect(only).not.toContain('acknowledged by Joe');
 });
+
+test('verified native completion retains the historical warning without saying the run never completed', () => {
+    const snapshot = { maintenance: { runs: [{ id: 'original', status: 'completed', retirement: {kind: 'incomplete-history'}, nativeCompletion: {historicalEvidence: 'incomplete'} }] } } as unknown as OfficeSnapshot;
+    const html = renderToStaticMarkup(createElement(OutboxMaintenanceStatus, { snapshot, actionId: 'maintenance:original' }));
+    expect(html).toContain('Native maintenance completed');
+    expect(html).toContain('Historical Office evidence remains incomplete');
+    expect(html).not.toContain('not completed or retried');
+});
