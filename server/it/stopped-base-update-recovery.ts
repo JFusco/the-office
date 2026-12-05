@@ -32,7 +32,7 @@ export async function recoverStoppedBaseUpdates(context: ITContext) {
         // Request-aware eligibility permits original readback, never a source replay.
         const request = { id: 'eligibility-only', action: 'reconcile-base-update', key: job.key, head: candidate.head };
         const pending = state.coordination?.requests?.find(r => r.action === request.action && r.key === request.key && r.head === request.head && ['queued','working'].includes(r.status));
-        if (state.paused || state.draining || !state.coordination?.enabled || pending) {
+        if (state.paused || state.draining || !state.coordination?.enabled || state.coordination.triage && state.coordination.backgroundActivatedAt === null && !job.triageEffect || pending) {
             followUps.push({ id: candidate.id, owner: 'IT', detail: pending ? 'The original readback request is queued or working; it is not repeated.' : 'Original stopped-base readback waits for project controls; its budget and unknown effects remain retained.' });
             continue;
         }

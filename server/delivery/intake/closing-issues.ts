@@ -61,3 +61,18 @@ export async function closingIssues(store: Store, execute: Execute, pr: number, 
     } while (after);
     return urls;
 }
+
+/** A textual closing reference can withhold admission while native references catch up. */
+export function closesByDirective(body: unknown, issue: { key: string; url: string }): boolean {
+    const number = Number(issue.key.slice(3)), repository = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/issues\//.exec(issue.url)?.[1];
+    if (!Number.isSafeInteger(number) || number < 1 || !repository || typeof body !== 'string') return false;
+    const clauses = body.matchAll(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+(?:([\w.-]+\/[\w.-]+))?#([1-9]\d*)\b/gi);
+    return [...clauses].some(([, qualified, issueNumber]) =>
+        Number(issueNumber) === number && (!qualified || qualified.toLowerCase() === repository.toLowerCase()));
+}
+
+/** Pair each PR with its complete native references before accepting a closing candidate. */
+export function closingCandidates(pulls: readonly { number: number; body?: unknown }[], links: readonly ReadonlySet<string>[], issue: { key: string; url: string }) {
+    return pulls.map((pull, index) => ({ number: pull.number, native: links[index].has(issue.url), body: pull.body }))
+        .filter(pull => pull.native || closesByDirective(pull.body, issue));
+}

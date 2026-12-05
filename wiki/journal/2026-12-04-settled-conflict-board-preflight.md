@@ -1,6 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-12-04-recover-a-conflict-repair-after-a-settled-card-move-34f2054f5f.md]
+issue: 'https://github.com/jfusco/the-office/issues/1275'
+issues: ['https://github.com/jfusco/the-office/issues/1275']
 ---
 
 # Base-update retry after a settled card move

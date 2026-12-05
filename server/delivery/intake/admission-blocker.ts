@@ -20,6 +20,8 @@ export function admissionBlocker(context: IntakeContext, input: IntakeRequest, n
         !state.jobs?.some(job => job.key === input.key && job.status !== 'cancelled') &&
         needsPromotionSuccessor(latestAssessment(store, input.key), issue.observedBacklogPromotion))
         return { status: 'held', detail: 'Waiting for fresh assessment after the Ready observation', owner: '' };
+    if (automatic && state.triage && !input.featureBinding && enrolled(store, input.key))
+        return { status: 'held', detail: 'The approved feature owns this ticket’s handoff', owner: '' };
     const disposition = intakeDisposition(store, input.key, input.featureBinding);
     if (disposition.kind !== 'proceed') return { status: 'held', detail: disposition.reason, owner: '', assessmentHold: disposition };
     return intakeControls(context, input, now, linkedPR);
@@ -28,7 +30,7 @@ export function admissionBlocker(context: IntakeContext, input: IntakeRequest, n
 /** Shared ticket guards, also used before Backlog is eligible for assessment. */
 export function intakeControls(context: IntakeContext, input: IntakeRequest, now: Date, linkedPR?: number, promoting = false): Admission | undefined {
     const { store, state } = context;
-    if (promoting && (enrolled(store, input.key) || store.state.deliveryQueue?.some(row => row.key === input.key &&
+    if (promoting && ((!state.triage && enrolled(store, input.key)) || store.state.deliveryQueue?.some(row => row.key === input.key &&
         ['queued', 'working', 'interrupted'].includes(row.status))))
         return { status: 'owned', detail: 'Existing Office work owns this ticket.', owner: '' };
     const gate = featureGate(store, input.key);
@@ -40,7 +42,7 @@ export function intakeControls(context: IntakeContext, input: IntakeRequest, now
     if (job && !(linkedPR && job.pr === linkedPR && job.existingPR && ['queued','watching'].includes(job.status)))
         return { status: 'owned', detail: `Office delivery ${job.id} owns ${input.key} at ${job.stage}${job.pr ? ` (PR #${job.pr})` : ''}.`, owner: job.id };
     const adoption = state.adoptions?.find(a => a.issue && `GH-${a.issue}` === input.key);
-    if (adoption && !(linkedPR && adoption.pr === linkedPR && adoption.status === 'adopted'))
+    if (adoption && !(promoting && state.triage && adoption.status === 'adopted') && !(linkedPR && adoption.pr === linkedPR && adoption.status === 'adopted'))
         return { status: 'held', detail: `${input.key} tracks ${adoption.bot || 'Dependabot'} PR #${adoption.pr}; it is delivered through that PR, never as new development.`, owner: '' };
     const pilot = store.state.tickets.find(ticket => ticket.key === input.key && ticket.pilot);
     if (pilot)

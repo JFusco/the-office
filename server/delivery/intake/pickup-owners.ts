@@ -1,3 +1,5 @@
+import { readTriageReady } from '../../triage/ready-readback';
+import { hasTriagePromotion } from './backlog-promotion-ledger';
 import { dashboardBlock } from './dependency-bots/dashboard-identity';
 import type { AssignedIssue, Prerequisite, TicketJob } from '../../../src/shared';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
@@ -18,13 +20,14 @@ export function pickupBlocker(context: IntakeContext, issue: AssignedIssue, pr =
     const dashboard = dashboardBlock(store.project.repository, issue.key, issue.dashboardDisposition);
     if (dashboard) return dashboard;
     if (issue.observationOnly) return 'Reserved for an existing delivery';
-    if (!pickup.enabled || !state.enabled || store.state.paused || store.state.draining) return 'Automatic pickup is inactive';
+    if (!(state.triage?.enabled ?? pickup.enabled) || !state.enabled || store.state.paused || store.state.draining) return 'Automatic pickup is inactive';
     const latest = state.listener.reviews.slice().reverse().find(row => row.key === issue.key);
     const job = state.jobs?.find(item => item.key === issue.key && item.status !== 'cancelled');
     const linked = !!pr && job?.pr === pr && job.existingPR && handsOff(store);
     const specialist = !!pr && state.adoptions?.some(a => a.status === 'adopted' && a.pr === pr && `GH-${a.issue}` === issue.key);
     if (relinkedProgress && state.jobs?.some(row => row.key === issue.key || row.pr === pr)) return 'Prior delivery owns the relinked tracker';
     const initial = firstBacklog(context, issue);
+    if (state.triage && !promoting && !job && !hasTriagePromotion(store, issue)) return 'Issue has no current triage handoff';
     if (promoting ? !initial || !store.project.githubProject : !automaticLane(context, issue) && !(pr && initial) &&
         !(linked && ['Backlog','Ready','In progress','In review'].includes(issue.pickupStatus || '')) &&
         !(specialist && (issue.pickupStatus === 'In review' || relinkedProgress && !job && issue.pickupStatus === 'In progress'))) return 'Issue is outside its pickup lane';
@@ -41,7 +44,7 @@ export function pickupBlocker(context: IntakeContext, issue: AssignedIssue, pr =
 }
 
 export async function pickupOwners(context: IntakeContext, delivery: GitHubDelivery, issue: AssignedIssue, pr = 0, relinkedProgress = false,
-    promotion?: { preflight: () => Promise<void>; assertCurrent: () => void }): Promise<PickupOwners | undefined> {
+    promotion?: { preflight: () => Promise<void>; assertCurrent: () => void; assignee?: string; placement?: string }): Promise<PickupOwners | undefined> {
     if (pickupBlocker(context, issue, pr, relinkedProgress, !!promotion)) return;
     const { store, state } = context, number = Number(issue.key.slice(3));
     const guard = () => {
@@ -49,6 +52,18 @@ export async function pickupOwners(context: IntakeContext, delivery: GitHubDeliv
         if (reason) throw new Error(reason);
         promotion?.assertCurrent();
     };
+    if (promotion?.placement && promotion.assignee) {
+        const owners = await assignUnownedIssue(store, delivery.execute, number, guard, undefined,
+            promotion.assignee, undefined, promotion.preflight, promotion.placement);
+        return { owners, prerequisites: [], lane: issue.pickupStatus || '' };
+    }
+    if (state.triage && (!pr || !state.jobs?.some(job => job.key === issue.key && job.status !== 'cancelled'))) {
+        const owners = await readTriageReady(delivery, issue);
+        if (!owners) return;
+        guard();
+        const review = state.listener.reviews.slice().reverse().find(row => row.key === issue.key);
+        return { owners, prerequisites: review?.prerequisites || [], lane: 'Ready' };
+    }
     const id = assignmentIntent(store, number);
     if (pendingIssueAssignment(store, number, id)) return;
     let owners = issue.assignees ?? (issue.assignee ? [issue.assignee] : []);

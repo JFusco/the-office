@@ -1,12 +1,15 @@
 import {digest} from '../../../server/features/documents';
 import {handoffBinding} from '../../../server/features/release/handoff-readback';
-import {expect,test,vi} from 'vitest';
+import {githubTriageFixture} from '../../fixtures/github-assignment-poll';
+import {cleanupFakes} from '../delivery/support/fake-github';
+import {afterEach,expect,test,vi} from 'vitest';
 import {gateFeatureWork} from '../../../server/features/scheduling-gates';
 import {fixture} from './test-store';
 import {scheduledFeatures} from '../../../server/features/scheduled-features';
 import {dispatchNightly,drainDelivery,requestDelivery,startPilot} from '../../../server/cec/pilot-delivery';
 import {CEC} from '../../../server/office/config';
 import {commandFeature,featureById} from '../../../server/features/commands';
+afterEach(cleanupFakes);
 test('a claim rechecks enrollment after its queue projection',()=>{
  const f=fixture();try{
  f.store.state.coordination!.listener.reviews.push({id:'review',key:'GH-1'} as any);
@@ -131,4 +134,45 @@ test('ordinary CEC readback failure still blocks a non-feature ticket',async()=>
   expect(ticket).toMatchObject({blocker:'Error: Readback unavailable',pilot:false,stage:'mailbox',activity:'blocked'});
   expect(request).toMatchObject({status:'blocked',error:'Error: Readback unavailable'});expect(readback).toHaveBeenCalledOnce();
  }finally{f.close();}
+});
+
+test.each([false, true])('approved feature triage admits the exact cardless PR and waits on ambiguity (%s)', async ambiguous => {
+ const x = githubTriageFixture(), {store, engine} = x.office, repository = store.project.repository;
+ const template = fixture('cms-field-vocabulary');
+ try {
+  deliveryFeature(template, ['GH-101']);
+  store.state.features = [template.feature];
+  const pull = (number: number) => ({
+   number, state: 'open', title: 'Feature PR', body: 'Closes #101',
+   html_url: `https://github.com/${repository}/pull/${number}`,
+   base: { ref: 'main', sha: 'b'.repeat(40), repo: { full_name: repository } },
+   head: { ref: 'fixture-' + number, sha: 'a'.repeat(40), repo: { full_name: repository } },
+  });
+  x.f.state.prs.push(pull(119));
+  if (ambiguous) x.f.state.prs.push(pull(120));
+  await x.office.poll();
+  x.moveBacklog();
+  await x.office.poll();
+  await x.office.poll();
+  expect(x.office.state.jobs).toEqual([]);
+  const entry = {store, engine, coordinator: x.office} as Parameters<typeof scheduledFeatures>[0];
+  const task = scheduledFeatures(entry)[0];
+  expect(task.stage).toBe('feature-delivery-admission');
+  await task.execute();
+  const [item] = template.feature.publication;
+  if (ambiguous) {
+   expect(x.office.state.jobs).toEqual([]);
+   expect(item.queued).toBe(false);
+   expect(scheduledFeatures(entry)[0].eligibility.state).toBe('waiting');
+  } else {
+   expect(x.office.state.jobs).toHaveLength(1);
+   const [job] = x.office.state.jobs!;
+   expect(job).toMatchObject({ key: 'GH-101', pr: 119, existingPR: true });
+   expect(item.handoff?.id).toBe(job.id);
+   expect(item.queued).toBe(true);
+   expect(x.f.state.cards.every(card => card.kind === 'Issue')).toBe(true);
+   await x.office.poll();
+   expect(x.office.state.jobs).toHaveLength(1);
+  }
+ } finally { template.close(); }
 });

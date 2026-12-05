@@ -57,6 +57,8 @@ export function migrateSnapshot(state: OfficeSnapshot, project: OfficeProject, n
     const coordination = state.coordination;
     if (!coordination)
         return;
+    if (coordination.backgroundActivatedAt === undefined)
+        coordination.backgroundActivatedAt = coordination.enabled ? coordination.activatedAt : null;
     coordination.continuations ??= [];
     coordination.requests ??= [];
     if (project.id === 'cms-field-vocabulary')

@@ -2,7 +2,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { fileLessonIssue } from '../../../server/knowledge/file-lesson-issue';
 import { readyPendingLessonIssues } from '../../../server/knowledge/lesson-issue-ready';
 import { queueLessonIssueCheck } from '../../../server/knowledge/lesson-exits';
-import { Coordinator } from '../../../server/scheduling/coordination';
+import { coordination, Coordinator } from '../../../server/scheduling/coordination';
 import { Engine } from '../../../server/scheduling/engine';
 import { executeRequest } from '../../../server/scheduling/requests';
 import * as processTools from '../../../server/workers/process';
@@ -102,6 +102,17 @@ test('a promoted lesson issue is assigned to Joe and its automation-added card i
     expect(effect(store)?.status).toBe('verified');
     await readyPendingLessonIssues(store, gh.execute, noWait);
     expect(gh.moves).toHaveLength(1);
+});
+
+test('a filed lesson on a triage board leaves its automation card in Backlog', async () => {
+    const { store } = setup(), instruction = promoted(store), gh = fakeGitHub({ present: true });
+    (store.state.coordination ??= coordination()).triage = { enabled: true, generation: 1, assignee: 'JFusco' };
+    await fileLessonIssue(store, gh.execute, 'L-ready', noWait);
+    expect(instruction()).toMatchObject({ status: 'filed', issueUrl: URL });
+    expect(instruction().lanePending).toBeUndefined();
+    expect(gh.card()?.option).toBe('opt-backlog');
+    expect(gh.moves).toEqual([]);
+    expect(effect(store)).toBeUndefined();
 });
 
 test('an issue GitHub does not read back as assigned to Joe is never filed, recreated or moved', async () => {

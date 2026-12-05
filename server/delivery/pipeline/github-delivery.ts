@@ -96,6 +96,7 @@ import { discover, refreshDependencies, routeExisting } from '../intake/pr-disco
 import { reconcileWrongLink, reconcilePreparation, reconcileReview, reconcileBaseUpdate } from '../recovery/stage-reconciliation';
 import { approveMerge } from '../readiness/approve-merge';
 import { observe } from './observe-prs';
+import { jobMayRun, runtimeOnly } from '../../triage/work-authority';
 import { queueConflictRepair, queueCIRepair, recoverMergeCI, queueSourceRepair } from '../repairs/queue-repairs';
 import { trackAdoptedReview } from '../readiness/track-adopted-review';
 import { continuationGuard } from '../recovery/implementation/continuation-guard';
@@ -135,6 +136,10 @@ export class GitHubDelivery {
     constructor(public store: Store, public engine: Engine, public execute: typeof command = command,
         public sessionBridge?: Pick<import('../../workers/session-bridge').SessionBridge, 'refresh' | 'forProject'>) { }
     get jobs() { return this.store.state.coordination!.jobs ??= []; }
+    observableJobs() {
+        const state = this.store.state.coordination!;
+        return runtimeOnly(state) ? this.jobs.filter(job => jobMayRun(state, job)) : this.jobs;
+    }
     enqueue(key: string, pr = 0, automaticStatus?: string, admission?: { kind: import('../../../src/contracts/work').DeliveryAdmission['kind']; reference: string }, assignees?: string[]) {
         assertFeatureGate(this.store, key);
         if (this.jobs.some(j => j.key === key && j.status !== 'cancelled'))
@@ -157,10 +162,10 @@ export class GitHubDelivery {
     /** True only on positive evidence that the job's PR is already merged; any read failure is not evidence. */
     async mergedOutside(job: TicketJob): Promise<boolean> { try { return !!(await this.verifyPR(job, true)).merged_at; } catch { return false; } }
     async preparationChecksPending(job: TicketJob, result: StageResult): Promise<boolean>  { return preparationChecksPending.call(this, job, result); }
-    async discover(assigned: AssignedIssue[], inventory?: import('../intake/shared-pr-inventory').PullInventory, permit?: import('../intake/pr-discovery').LinkedPickup) { return discover.call(this, assigned, inventory, permit); }
+    async discover(assigned: AssignedIssue[], inventory?: import('../intake/shared-pr-inventory').PullInventory, permit?: import('../intake/pr-discovery').LinkedPickup, observedLinks?: ReadonlySet<string>[]) { return discover.call(this, assigned, inventory, permit, observedLinks); }
     async merge(job: TicketJob) { return readiness.merge.call(this, job); }
     async refreshDependencies(inventory?: import('../intake/shared-pr-inventory').PullInventory) { return refreshDependencies.call(this, inventory); }
-    async routeExisting(key: string, pr: number, owners?: string[], allow?: () => boolean) { return routeExisting.call(this, key, pr, owners, allow); }
+    async routeExisting(key: string, pr: number, owners?: string[], allow?: () => boolean, reviewId?: string) { return routeExisting.call(this, key, pr, owners, allow, reviewId); }
     async reconcileWrongLink(key: string) { return reconcileWrongLink.call(this, key); }
     async reconcilePreparation(key: string) { return reconcilePreparation.call(this, key); }
     async reconcileReview(key: string,originalWorkId='') { return reconcileReview.call(this, key, originalWorkId); }
