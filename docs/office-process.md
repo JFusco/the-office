@@ -14,6 +14,14 @@ permission. Changes to these boundaries belong in the same PR as their code and
 behavioral tests. Do not add a ticket-specific process when a shared mechanism
 can carry the same authorized task.
 
+## Automatic ticket triage
+
+The project listener evaluates each complete provider observation. GitHub triage uses new Backlog placements, adds the selected human alongside existing assignees and moves the issue to Ready. The Office verifies the change and hands the issue to its existing delivery process. Jira triage reads the configured list for parent tickets assigned to the selected human in exact To Do. A project without one bound To Do status or verified intake membership shows why automatic triage is unavailable. Automatic board readers wait for proof of the exact configured board binding. It verifies the match again before queueing a request. Each ticket is assessed independently. Existing priority travels as context where available.
+
+The project settings control new automatic intake. GitHub establishes a baseline when triage starts and uses provider observation to identify later placements. Jira evaluates current matches immediately. Existing attempts keep their original write targets and read-back. A scheduled mailbox refresh observes tickets. Daily checkpoints and other background activity continue under their existing authorization.
+
+For candidate acceptance, run `pnpm exec tsx tests/fixtures/triage.ts --candidate <reviewed-sha>` in a clean candidate checkout. The fixture displays the exact ticket, lane, owners and persistent handoff IDs. It uses isolated stores and synthetic provider responses.
+
 ## Whole Office
 
 Solid arrows move work; dotted arrows supply advice or evidence. The scheduler
@@ -139,12 +147,11 @@ loses its response, the next eligible poll verifies the original dispatch and
 original pickup lane before handing off the issue. Neither writer runs again. Brain's separately authorized
 native nightly retains its own repository-specific issue policy.
 
-Other GitHub projects use their selected human and pickup lane. Disabled pickup
-reports assignments and starts no new work. Settings reads the repository's
-assignable users when Default assignee opens and again on save. The initial
-human is `JFusco`. The credential bound to the Effect identifies its writer.
-Merge notifications use the issue's current assignees. Jira keeps its configured
-account and manual intake.
+Automatic triage Settings reads the project's assignable users when the form opens and
+again on an enabled save. The initial GitHub human is `JFusco`. Disabling triage preserves the
+saved owner and stops new triage admissions. The credential bound to the Effect identifies its
+writer. Merge notifications use the issue's current assignees. Jira retains its configured
+writer and manual intake.
 
 An issue is not admitted merely because it appears in a chat or search result.
 Existing PRs are reconciled before any development is created. Exact bot identity
@@ -229,10 +236,9 @@ issue's verified Done-card closeout deliver the PR.
 On a hands-off GitHub project the harness also reads the repository's open Dependabot alerts each
 poll (`server/delivery/intake/dependabot/track-alerts.ts`). An alert open for more than a day with
 no open Dependabot pull request naming its package gets one issue, created through Effects and
-carrying a hidden marker for the alert number. When pickup is enabled its card is placed in the
-pickup lane if it is absent or still in Backlog, so admission treats it like any other ticket. A
-lesson issue Joe files from the Lessons panel is moved the same way: his File issue action is the
-permission to move its card from Backlog to the pickup lane ([knowledge loop](knowledge-loop.md)). An issue already
+carrying a hidden marker for the alert number. Under triage its initial placement is Backlog. With a legacy pickup rule, it uses that rule's
+lane. A lesson issue Joe files from the Lessons panel settles its initial placement in Backlog on
+triage projects. Triage verifies and owns the first move to Ready ([knowledge loop](knowledge-loop.md)). An issue already
 carrying the marker, open or closed, is never duplicated or reopened. When the alert is no longer
 open and no delivery is in flight for the issue, the harness reads that alert's own state, says it on
 the issue and closes it: completed when fixed, not planned when dismissed. A write it could not
@@ -331,7 +337,9 @@ model runs for the mailbox check. TWG marks a further page with a cursor and the
 nothing, so the list is read in key order, each page asking for keys after the last one, until a
 page comes back empty; a read that does not advance, repeats a key, or returns a ticket outside the
 list is refused whole. The tickets are delivered in the list's own pickup order, highest priority
-first (`server/cec/intake-enumeration.ts`). A board is still enumerated by Morgan.
+first (`server/cec/intake-enumeration.ts`). Explicit manual board mail still uses Morgan's
+historical reader. Scheduled mail and checkpoints wait if the configured source has no
+authorized automatic membership proof.
 
 An assignment review that stopped is closed as history, with no model run, once a complete
 assignment read shows its ticket is no longer assigned or no longer open. A review of a ticket that
@@ -607,6 +615,8 @@ only on a parent that is still the Office's and still in Ready for Staging or Re
 a status or owner a person set in between leaves the ticket and its sub-tasks alone. A sub-task
 list that cannot be read whole closes nothing. A move that was sent and did not read back is never
 sent again, one a person undid is not made again, and one stopped before sending is tried three times.
+After the 30-day window, the Office can still verify a previously sent move from the current status
+and the original Office comment.
 
 A Jira/Azure draft pull request is expected on the accepted candidate. When the developer brings the
 branch up to date with the target first, so the pull request opens on a head that contains the
@@ -925,6 +935,13 @@ failed or partial output, or conflicting file observations leave a gap.
 The receipt contains metadata only. An unobserved shell write to a CLI cache stays unknown.
 An opaque worker call still needs its independent audit and provider read-back. A
 read-only label on that call cannot clear the job’s no-write check.
+
+For a retained version 1 executable refusal, the read-back can establish that the
+Office capture stopped before either GitHub CLI launch. The private receipt must
+match its saved reference, record initial absence and contain neither executable
+nor writer evidence. The archive must still be absent. Recovery gives this fact
+to the PM separately from the original worker's effects and the workflow failure
+cause. The executable refusal remains a log gap.
 
 After an interruption, the recovery owner can inspect the local evidence. The first PM
 dispatch requires current delivery authority, the same job and attempt, and an unspent
@@ -1645,9 +1662,13 @@ original shape.
 
 The stale own-description route (`server/delivery/publication/stale-own-description.ts`) reads all
 open companions. Each must be an advisory the passed review or validation of the current head left
-open (`metadataCarriedAdvisoryIds` in `server/delivery/findings/review-advisories.ts`). The harness
-also proves the live description is its own, written for an earlier head of this pull request and
-unedited since.
+open (`metadataCarriedAdvisoryIds` in `server/delivery/findings/review-advisories.ts`). An accepted
+conflict integration can carry an advisory from the earlier independent review. The Office requires
+the same explicit open advisory in that review, the accepted update and the current blocked Lead
+result. The original developer claim and PM decision, exact-head checks and verified publication bind
+the update. Protected QA findings, pending repairs and explicit blockers remain protected. The
+harness also proves the live description is its own, written for an earlier head of this pull request
+and unedited since.
 
 - The pull request's description history is read whole (`description-history.ts`); a partial or
   malformed answer is a read error, never a negative answer.
@@ -1690,13 +1711,36 @@ dispatched is only read back. A fresh Lead readiness review of the same head mus
 A refused or unprovable attribution is the ordinary human edit below; changes during the reads make the
 decision ineligible.
 
-When a new head needs another metadata repair for the same job and pull request, the earlier handoff must
-have finished its independent review and have a verified publication Effect. The handoff and its evidence
-stay in the job history, while the same save binds a fresh attempt to the new head. Each exact head can
-consume the handoff only once in a job, even if it returns as the current head later. An unsettled original
-Effect must be read back first. Admission verifies the retained history and rechecks the saved review, park,
-and previously bound attempts before it replaces the active binding. Both metadata admission routes still
-require their own current-head evidence, and the CI repair path keeps its existing ownership check.
+A later metadata finding can bind a new repair after the prior publication and independent review
+are verified. The whole earlier record stays in history. Each exact job head can consume the handoff
+once, including if that head returns later. The CI metadata route keeps its existing ownership checks.
+
+A conflict integration can publish a descendant of a verified metadata write while the previous
+Lead readiness review is still pending. For this ordering, an operator can send `review-pr` with the
+explicit project, ticket and exact head plus `metadataAttestation`. The command is the authority.
+It records the prior publication and stopped-card Effect IDs, current PR and edit revision, both
+approval references and their audit digest. A historical description under the shared login needs
+the operator's confirmation of that exact revision and agreement to leave the description untouched
+through verification. The approval is for one body update. A changed selection or authorization
+cannot start a second attempt. The earlier repair remains in its recorded review phase.
+
+The ordinary stopped-card claim first observes the original, receiptless Block attempt. To release
+an attempt that never landed, it requires the original source Status revision, a complete issue
+project timeline through dispatch and a second matching provider read. A receiptless Block value or
+later Status edit is held. The original Effect settlement and card release are saved together. The
+next Lead verifies that same card revision without moving it. The selected review must independently
+confirm the metadata finding and retain every bound source advisory. The harness holds a preliminary
+pass or different disposition for reconciliation. After admission, both linter outcomes use the
+same exact revision and write-order checks.
+
+The guarded body-only write reads the live revision just before dispatch. GitHub does not condition
+the PATCH on the revision, so the operator coordinates the write and the Office verifies afterward
+that all prior edits remain and exactly one new edit matches the selected body. Extra or ambiguous
+edits hold readiness on the original Effect. A lost response is read back on that Effect without
+another PATCH. Fresh Lead readiness must verify the reserved metadata finding, preserve the carried
+advisories and recheck the saved description and card revisions before the ordinary merge gates.
+Closeout can credit the cards already in Done. A card needing a fresh write stays pending while the
+harness accounts for merge and candidate cleanup.
 
 When neither route applies, the harness parks the job instead (`server/delivery/parking/park-unadmitted-metadata.ts`): one decision
 comment names the pull request, the field, the edit the finding asks for and every other open finding,
@@ -1744,6 +1788,24 @@ is returned to a lane a review starts from, when a fresh review still applies. A
 needs every recorded card and the enabled pickup lane named in its original instruction. Jobs the harness
 does not deliver, source resolutions, incomplete prior metadata bindings, and replayed conflict assessments
 keep the reconciliation stop.
+A bound metadata park can be reconsidered when the saved conflict integration carried only the
+eligible advisories beside `pr-metadata`. The claimed readiness pass verifies the original review,
+exact live description, current inputs, issue ownership, board route and Office authorship. An
+unpublished park that has sent its decision comment reads the original comment back through the
+ordinary park path. For a published park, an explicit operator `review-pr` command must supply the
+exact head. The claimed pass also verifies the original comment and checks the supported issue
+revision and timeline for intervening scope or discussion changes. The original comment stays in
+the issue history. Other published parks still use their normal pickup route.
+
+The Office returns only the cards the exact park placed in Block. Each return requires the verified
+Block Effect, current Status revision, and attributable board history. It uses one return Effect per
+card. A lost response is read back under the same Effect using a verified mutation receipt or
+attributable transition evidence. The active park remains while a return cannot be verified.
+The Office archives the park and queues the ordinary read-only metadata assessment in one save after
+the required returns verify. Repository lint, guarded body-only publication and a fresh independent
+Lead readiness review still govern the same PR. A failed assessment stops in preparation with its
+own detail and the card returns retained.
+
 Before rolling back past the stale own-description route, drain or hold its bound repairs so an older
 release cannot publish without the proof; dispatched writes are reconciled by read-back.
 
@@ -2030,6 +2092,7 @@ Morgan or Joe:
   The run's receipts are judged by the rule it was accepted under: every receipt verified, except that a
   completed Brain run may carry a write the worker reported as refused before it took effect. A write
   of unknown outcome always leaves the checkpoint for read-back.
+- Brain maintenance keeps client-specific decisions and outcomes in private evidence, including anonymized reports. This overrides the older historical-report instruction in the retained handover. The author publishes only independently useful guidance with its conditions, evidence and limits. The independent reviewer checks the note, metadata, examples and links for engagement details.
 - A blocked Brain nightly checkpoint whose own run did finish is closed by the harness, not by the
   worker's notes: Brain's gate file must show that date published by the run's own session, the
   accepted read-back must cover every call and receipt, and git itself must show each published pull
@@ -2184,7 +2247,29 @@ flowchart TD
     TIME --> PUB["Configured guarded publication and read-back"]
 ```
 
-For Slack read-back, the harness compares the message's own text from its saved channel and timestamp. A connector may return a link preview as a separate field. If a thread combines the two, the reader checks the history entry for the same message. A flattened or changed body that fails comparison keeps the original delivery uncertain. Recovery reads the same delivery without sending again.
+When Morgan asks Ellis to check operational evidence, the Office saves Morgan's answer and
+queues one bound handoff when Morgan finishes the request. The IT scheduler claims the
+handoff with its own conversation ID. Ellis's read-only reply returns to the original
+conversation. A failed or interrupted Ellis handoff stays stopped and leaves Morgan's
+answer intact. The original thread shows Ellis's disposition and the incident ledger
+records the stop. Joe can ask Ellis a fresh direct question if more evidence is needed.
+That new question has its own disposition. The earlier stop remains visible in the
+incident ledger and scheduler.
+Avery's structured goal reports keep their existing CTO route.
+
+For a historical Morgan request stopped by the former inline lane refusal, the operator
+can POST `{"action":"recover-it-handoff","messageId":"ORIGINAL_ID"}` to
+`/api/commands?project=PROJECT_ID`. The Office checks the exact delivery claim, ended
+worker and single certain saved answer naming Ellis. A competing claim, a prior reply,
+an unsettled effect, a pause or a drain holds recovery. A prior verified settlement
+holds admission and leaves the missing Ellis reply visible. An ended read-back
+without evidence of resolution can be followed by
+the eligible Ellis handoff. The command returns the existing handoff after admission.
+Once Ellis's bound reply carries a certain receipt for the exact original question,
+the outbox and queue read the original failure as history. The original records
+stay intact. Morgan's request, maintenance and Slack do not replay.
+
+For Slack read-back, the harness compares the message's own text from its saved channel and timestamp. A connector may return a link preview as a separate field. If detailed history or a thread combines the two, the reader requests concise history in a narrow window around the timestamp and checks the exact entry. For a DM it addresses history with the verified user ID and checks the observed conversation ID. A flattened or changed body that fails comparison keeps the original delivery uncertain. Recovery reads the same delivery without sending again.
 
 
 Harper supplies advisory guidance across roles; exposure is not proof of use or
@@ -4019,6 +4104,22 @@ side, historical version and affected scope. An unavailable passage leaves the
 baseline and that issue in place. A verified retrieval failure has its own
 non-actionable disposition and independent comparisons can still be assessed.
 
+When a verified index comparison covers the accepted locators, all compared
+passages and required links agree, and verified history has no full observation
+for that source, the private packet records a wait for a matching full scan.
+Both PM readers obtain this wait from the verified file. The PM can complete
+the read-only review with a cited leave-unchanged finding. The handoff checks
+the current issue body before recording the wait in the Maintenance ledger.
+Any actionable finding still requires current ownership, hold and acceptance
+checks. A separate worker refusal still follows the original read-back path.
+
+The next scheduled checkpoint compares fresh scanner history. It can renew the
+wait or clear it when the history contains a matching full observation. Uploading
+an archive alone neither completes an Office review nor resolves an outbox item.
+The existing supersession rule can resolve an earlier outbox item when a later
+review completes, including a review that records a wait. Earlier packets,
+blocked results and ownership observations remain in their original runs.
+
 The PM reads the private comparison and cites its exact evidence ID and affected
 scope for each trusted open scanner issue. The next scheduler claim verifies
 the saved packet before admitting any new write. It checks issue authorship by
@@ -4052,11 +4153,12 @@ issue only when GitHub reports its exact closing reference. A same-repository
 stacked pull request can also qualify by its closing directive.
 
 For eligible contract changes and verified no-impact decisions that require a
-baseline edit, the Office applies assignment and Ready-card changes through
-Effects. Before each write it checks the current pickup setting and assignee.
-It reads back the issue, assignee and lane on the configured board. Normal Ready
-intake owns delivery, including independent review, current-head checks, harness
-merge and board closeout.
+baseline edit, the Office verifies Backlog placement and records the source
+release in the maintenance run. Automatic triage checks that release before
+adding the selected assignee and moving the issue to Ready. Historical pickup
+projects use their saved assignment and Ready-card Effects and read back the
+issue, assignee and lane. The existing delivery process owns independent review,
+current-head checks, merge and board closeout.
 
 ### Informational dependency dashboards
 

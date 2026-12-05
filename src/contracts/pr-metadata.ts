@@ -11,6 +11,10 @@ export interface PRMetadataRepair {
         before: { title: string; body: string }; beforeSha256: string;
         /** Only on a stale own-description takeover; absent on every other binding, so their digests are unchanged. */
         staleDescription?: StaleDescriptionProof;
+        /** Explicit authorization for the exact legacy shared-login description revision. */
+        attestation?: { id: string; advisoryIds: string[] };
+        /** The published park and original issue revision rechecked before metadata publication. */
+        publishedPark?: { step: number; at: string; issueUpdatedAt: string };
     };
     original?: Omit<PRMetadataRecoveryIntent, 'jobId' | 'head'> & { requestId: string; historySha256: string; returnedEffects?: string[] };
     assessmentStartedAt?: string;
@@ -40,6 +44,41 @@ export interface StaleDescriptionProof {
     /** The edit history read at admission; publication stops when it has changed. */
     revision: DescriptionRevision;
 }
+export interface AttestedMetadataSelection {
+    jobId: string;
+    pr: number;
+    head: string;
+    priorEffect: string;
+    blockEffect: string;
+    titleBodySha256: string;
+    revisionSha256: string;
+    editId: string;
+    editedAt: string;
+    authorization: { attestationRef: string; coordinationRef: string; sha256: string };
+}
+
+export interface AttestedMetadataRecheck {
+    id: string;
+    at: string;
+    actor: 'operator';
+    selection: AttestedMetadataSelection;
+    repository: string;
+    branch: string;
+    base: string;
+    priorHead: string;
+    priorRepair: string;
+    priorSha256: string;
+    stop: { step: number; resultSha256: string; inputSha256: string; episodeId: string; episodeStop: string };
+    advisoryIds: string[];
+    releasedCard?: {
+        project: string; item: string; field: string; option: string; revision: string;
+        dispatch: string; settledAt: string;
+    };
+    consumedBy?: string;
+    postWriteRevision?: DescriptionRevision;
+    firstPostWriteHistory?: { revision: DescriptionRevision; edits: PatchEdit[]; contentSha256: string; matched: boolean };
+}
+
 export interface PRMetadataRecoveryIntent {
     jobId: string; head: string; workerId: string; parkAt: string; parkSha256: string;
     proposal: { path: string; sha256: string; bytes: number };

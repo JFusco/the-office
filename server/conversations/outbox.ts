@@ -25,7 +25,13 @@ import type { WriterRecoveryView } from '../../src/contracts/writer-restart';
 import { githubProgressAction, resolveGitHubInventoryAction } from './github-progress-action';
 import { capabilityBlockedReviews, latestReviews } from './capability-blocked';
 import { BACKLOG_PROMOTION } from '../delivery/intake/backlog-promotion-ledger';
+import { itHandoffRecovered, itHandoffStanding, legacyItAnswer } from '../../src/conversations/it-handoff';
 export function conversationResolved(state: OfficeSnapshot, message: TeamMessage): boolean {
+    return legacyItAnswer(state, message) ? itHandoffRecovered(state, message) : priorConversationResolution(state, message);
+}
+
+/** Existing operator and read-back settlements still hold competing recovery admission. */
+export function priorConversationResolution(state: OfficeSnapshot, message: TeamMessage): boolean {
     return !!message.resolvedBy || ctoInputRecovered(state, message) || state.messages.some(reply => reply.actionId === `message:${message.id}` && reply.from === 'pm' && reply.status === 'answered' &&
         reply.receipts.every(receipt => receipt.verified && !receipt.uncertain) &&
         reply.receipts.some(receipt => receipt.action === 'conversation-readback' && receipt.target === message.id && receipt.verified && !receipt.uncertain));
@@ -175,6 +181,17 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: im
         if (m.question && !state.tickets.some(t => t.key === m.ticket && t.status === 'closed') && !deferredPickup(state, m.ticket, state.project ? defaultPickupStatus(state.project) : undefined) && !state.messages.some(reply => reply.from === 'human' && reply.actionId === `question:${m.id}` && reply.status === 'answered'))
             item(`question:${m.id}`, `${m.from === 'human' ? 'Morgan' : ROLE_NAMES[m.from]} has a question`, m.question, m.from === 'human' ? 'pm' : m.from, m.ticket);
         if (m.from === 'human' && !conversationResolved(state, m) && !reconciledSlackReadback && !vendorHistory?.(m) && ['failed', 'interrupted'].includes(m.status)) {
+            const morganAnswer = legacyItAnswer(state, m);
+            if (morganAnswer) {
+                const handoff = itHandoffStanding(state, morganAnswer);
+                const detail = handoff?.status === 'failed' || handoff?.status === 'interrupted' ? `Ellis’s handoff ${handoff.status}. Morgan’s answer is saved. Review the stopped handoff in the original conversation.`
+                    : handoff?.status === 'answered' ? 'Ellis answered without a verified disposition of the original question. His reply and Morgan’s answer are in the original conversation.'
+                    : handoff?.status === 'queued' || handoff?.status === 'working' ? `Ellis’s handoff is ${handoff.status}. Morgan’s answer is saved.`
+                    : priorConversationResolution(state, m) ? 'A verified conversation read-back is saved. Ellis’s handoff remains unconfirmed.'
+                    : 'Morgan’s answer is saved. This handoff uses the exact-message Ellis recovery command.';
+                item(`message:${m.id}`, 'Read back Ellis’s handoff', detail, 'it', m.ticket, '', undefined, 'Review the original conversation.');
+                continue;
+            }
             const ctoInput = m.to === 'cto' && m.error.includes('"input_error_code":"input_too_large"');
             item(`message:${m.id}`, ctoInput ? 'Avery’s reply needs Office recovery' : 'Follow up on an interrupted conversation', ctoInput ? 'Your message is saved. Avery’s Office context exceeded the input limit; open this item to recover the original request safely.' : vendorReadbackAction(state, m.actionId, m.id) ? 'This request could not confirm the original maintenance or an independent effect.' : m.error || 'The team could not complete this reply.', ctoInput ? 'cto' : 'pm', m.ticket);
         }

@@ -1,3 +1,4 @@
+import { officeTime } from '../../src/contracts/office-time';
 import { completeNativeCheckpoint } from './brain/brain-checkpoint';
 import { validateNativeContinuation } from './continuations';
 import { maintenanceSuperseded } from './superseded';
@@ -54,7 +55,7 @@ export async function resumeRepairedMaintenance(this: Coordinator, now = new Dat
 export function queueCheckpointRetry(this: Coordinator, checkpoint: import('../../src/shared').DailyCheckpoint, original: import('../../src/shared').MaintenanceRun, gate: { retryAfter?: string | null }, now = new Date()) {
     checkpoint.retryAt = new Date(Math.max(now.getTime(), Date.parse(gate.retryAfter || '') || 0)).toISOString();
     checkpoint.status = 'queued';
-    checkpoint.detail = `Original maintenance ${original.id} reconciled. Brain checkpoint will retry after ${checkpoint.retryAt}; the nightly gate remains authoritative.`;
+    checkpoint.detail = `Original maintenance ${original.id} reconciled. Brain checkpoint will retry after ${officeTime(checkpoint.retryAt, 'second')}; the nightly gate remains authoritative.`;
     if (checkpoint.repairResume) {
         checkpoint.repairResume.needsFollowup = false;
         checkpoint.repairResume.nextCheckAt = '';

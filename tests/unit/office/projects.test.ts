@@ -16,13 +16,13 @@ import { command } from '../../../server/workers/process';
 import type { MaintenanceResult } from '../../../src/shared';
 const roots: string[] = [], stores: Store[] = [];
 afterEach(() => { stores.splice(0).forEach(s => s.close()); roots.splice(0).forEach(r => rmSync(r, { recursive: true, force: true })); });
-function setup(id = 'cms-field-vocabulary', path = ':memory:') {
+function setup(id = 'cms-field-vocabulary', path = ':memory:', policy = 'SYNTHETIC TEST POLICY. No live actions.') {
     const root = mkdtempSync(resolve(tmpdir(), 'office-project-test-'));
     roots.push(root);
     const store = new Store(path, projectById(id), root);
     stores.push(store);
     mkdirSync(resolve(root, 'handover'));
-    writeFileSync(resolve(root, 'handover/policies.json'), JSON.stringify([{ id: 'unit-fixture', prompt: 'SYNTHETIC TEST POLICY. No live actions.', memory: 'No prior evidence.' }]));
+    writeFileSync(resolve(root, 'handover/policies.json'), JSON.stringify([{ id: 'unit-fixture', prompt: policy, memory: 'No prior evidence.' }]));
     return store;
 }
 const result: MaintenanceResult = { outcome: 'passed', summary: 'Unit fixture, not live proof', ledger: 'Synthetic ledger', receipts: [], candidates: [], blocker: '' };
@@ -204,13 +204,17 @@ test('CMS issue delivery stages cannot accidentally call the CEC Azure workflow'
     await expect(engine.resume('GH-91')).rejects.toThrow('CEC delivery stages');
 });
 test('Brain uses its own dispatch and policy, preserves daily gate refusals and blocks false completion', async () => {
-    const store = setup('brain'), engine = new Engine(store);
+    const legacy = 'Keep historical outcomes as unverified reports.';
+    const store = setup('brain', ':memory:', legacy), engine = new Engine(store);
     expect(engine.maintenance).toBeInstanceOf(BrainMaintenance);
     expect(store.project.repository).toBe('JFusco/brain');
     expect(store.state.intake.schedule).toContain('5:00 PM');
     const maintenance = engine.maintenance as BrainMaintenance;
-    let calls = 0;
-    engine.agents.run = async (_role, task) => { calls++; expect(task).toContain('ACTUAL current agent/thread ID'); expect(task).toContain('fresh independent content review'); return { outcome: 'completed', runId: 'fabricated', reason: '', summary: 'Synthetic only', ledger: '', receipts: [] } as any; };
+    const assignments: string[] = [];
+    engine.agents.run = async (_role, task) => {
+        assignments.push(task);
+        return { outcome: 'completed', runId: 'fabricated', reason: '', summary: 'Synthetic only', ledger: '', receipts: [] } as any;
+    };
     maintenance.readStatus = async () => ({ active: null, completed: null, attempts: 0, slotDate: '2026-10-29', retryAfter: null });
     const run = maintenance.request(true);
     expect(maintenance.request(true).id).toBe(run.id);
@@ -219,7 +223,15 @@ test('Brain uses its own dispatch and policy, preserves daily gate refusals and 
     expect(run.error).toContain('independently confirmed');
     expect(store.state.maintenance?.lastDaily).toBe('');
     await drainMaintenance(maintenance);
-    expect(calls).toBe(1);
+    expect(assignments).toHaveLength(1);
+    const [task] = assignments;
+    expect(task).toContain('ACTUAL current agent/thread ID');
+    expect(task).toContain('fresh independent content review');
+    expect(task).toContain(legacy);
+    const override = task.slice(task.indexOf(legacy) + legacy.length);
+    expect(override).toContain('supersedes the retained instruction');
+    expect(override).toContain('Keep client-specific decisions and outcomes in private evidence, even when anonymized or labeled unverified');
+    expect(override).toContain('independent content reviewer must request changes');
     expect(() => maintenance.request()).toThrow('reconciliation');
 });
 test('Brain gate backoff is a recorded skip rather than a claimed publication', async () => {

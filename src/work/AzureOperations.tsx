@@ -1,3 +1,4 @@
+import { officeTime } from '../contracts/office-time';
 import { pipelineHeadline, pipelineRows } from './pipeline-view';
 import { PanelHeader } from '../ui/PanelHeader';
 import { ExternalLink, GitPullRequest, AlertCircle } from '../ui/icons';
@@ -44,7 +45,7 @@ export function AzureOperations({ snapshot, act, busy }: InspectorProps) {
       </Button>
       <Tag tone={snapshot.azure.error ? 'blocked' : 'waiting'}>
         {snapshot.azure.observedAt
-          ? `Observed ${new Date(snapshot.azure.observedAt).toLocaleTimeString()}`
+          ? `Observed ${officeTime(snapshot.azure.observedAt, 'second')}`
           : 'Waiting for the first observation'}
       </Tag>
       {snapshot.azure.observedAt && Date.now() - Date.parse(snapshot.azure.observedAt) > 150000 ? (

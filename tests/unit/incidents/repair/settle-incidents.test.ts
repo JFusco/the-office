@@ -1,3 +1,4 @@
+import { officeTime } from '../../../../src/contracts/office-time';
 import { afterEach, expect, test, vi } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
 import { compareMemory } from '../../../../server/incidents/deployed-fixes';
@@ -140,7 +141,7 @@ test('a resume that recurred makes the incident recurred at once; its waits end 
     expect(Object.keys(w.waits())).toEqual(['delivery/2']);
     expect(settle(w, 8)).toEqual({ verified: [], recurred: [w.id] });
     expect(moves(w)).toEqual([{ id: eventId(w.id, 'incident-recurred', 'cli-bind-1'), incident: w.id, at: later(8).toISOString(), kind: 'incident-recurred', body: { fix: 'cli-bind-1', commit: FIX, from: 'deployed', to: 'recurred', revision: before.revision + 1,
-        detail: `The cause stopped work again after the fix was found in the running release at ${later(4).toISOString()}.`, subjects: [ONE] } }]);
+        detail: `The cause stopped work again after the fix was found in the running release at ${officeTime(later(4), 'second')}.`, subjects: [ONE] } }]);
     // The failed fix, its bindings and its outcomes are kept.
     expect(w.ledger.get(w.id)).toEqual({ ...before, state: 'recurred', revision: before.revision + 1 });
     expect(settle(w, 9)).toEqual({ verified: [], recurred: [] });
@@ -167,7 +168,7 @@ test('a verified incident whose cause stops work again becomes recurred, once, a
     stopAgain(w, 1, 't2');
     w.observed(8);
     expect(settle(w, 9)).toEqual({ verified: [], recurred: [w.id] });
-    expect(moves(w).at(-1)).toMatchObject({ id: eventId(w.id, 'incident-recurred', verified.event), kind: 'incident-recurred', body: { from: 'verified', to: 'recurred', subjects: [TWO], detail: `After the incident was verified at ${later(7).toISOString()}, the ledger observed another stop for the same cause.` } });
+    expect(moves(w).at(-1)).toMatchObject({ id: eventId(w.id, 'incident-recurred', verified.event), kind: 'incident-recurred', body: { from: 'verified', to: 'recurred', subjects: [TWO], detail: `After the incident was verified at ${officeTime(later(7), 'second')}, the ledger observed another stop for the same cause.` } });
     expect(w.ledger.get(w.id)).toMatchObject({ state: 'recurred', verified });
     expect(settle(w, 10)).toEqual({ verified: [], recurred: [] });
     expect(moves(w).map(event => event.kind)).toEqual(['incident-verified', 'incident-recurred']);

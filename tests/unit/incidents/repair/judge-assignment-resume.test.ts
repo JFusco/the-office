@@ -1,3 +1,4 @@
+import { officeTime } from '../../../../src/contracts/office-time';
 import { afterEach, expect, test } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
 import { judgeResumes } from '../../../../server/incidents/repair/judge-resumes';
@@ -128,14 +129,14 @@ test('a person\'s recheck or deferral of the ticket after the resume is moved-by
     recheck.call({ store: w.store, state: w.store.state.coordination } as never, 'GH-1');
     const rechecked = w.store.state.events.find(event => event.kind === 'assignment-recheck')!;
     expect(judge(w, 6)).toEqual([ONE]);
-    expect(outcomes(w)).toEqual([{ subject: ONE, outcome: 'moved-by-hand', detail: `An operator's command (assignment-recheck) for the review's ticket was recorded at ${rechecked.at}, after its resume.` }]);
+    expect(outcomes(w)).toEqual([{ subject: ONE, outcome: 'moved-by-hand', detail: `An operator's command (assignment-recheck) for the review's ticket was recorded at ${officeTime(rechecked.at, 'second')}, after its resume.` }]);
     // A deferral sets the review held, which would settle it: the person decided, not the repair.
     const d = await resumed(SETTLED);
     await deferNonReady.call({ store: d.store, state: d.store.state.coordination, pickup: { status: 'Ready' }, readAssignments: async () => [{ key: 'GH-1', status: 'Backlog' }] } as never, 'GH-1');
     expect(d.review('review-1').status).toBe('held');
     const deferred = d.store.state.events.find(event => event.kind === 'pickup-deferred')!;
     expect(judge(d, 6)).toEqual([ONE]);
-    expect(outcomes(d)).toEqual([{ subject: ONE, outcome: 'moved-by-hand', detail: `An operator's command (pickup-deferred) for the review's ticket was recorded at ${deferred.at}, after its resume.` }]);
+    expect(outcomes(d)).toEqual([{ subject: ONE, outcome: 'moved-by-hand', detail: `An operator's command (pickup-deferred) for the review's ticket was recorded at ${officeTime(deferred.at, 'second')}, after its resume.` }]);
     // Read by the receipt's ticket: found once the review is gone too.
     const g = await resumed();
     g.store.emit('assignment-recheck', 'GH-1 queued for deliberate PM ownership read-back.', 'pm', 'GH-1');
@@ -170,7 +171,7 @@ test('a review that stops again for this cause has recurred; one that stops for 
     Object.assign(w.review('review-1'), { status: 'blocked', endedAt: later(6).toISOString() });
     w.observed(6);
     expect(judge(w, 7)).toEqual([ONE]);
-    expect(outcomes(w)).toEqual([{ subject: ONE, outcome: 'recurred', detail: `The subject stopped again for this incident's cause, seen at ${later(6).toISOString()}, after its resume.` }]);
+    expect(outcomes(w)).toEqual([{ subject: ONE, outcome: 'recurred', detail: `The subject stopped again for this incident's cause, seen at ${officeTime(later(6), 'second')}, after its resume.` }]);
     expect(settle(w, 8)).toEqual({ verified: [], recurred: [w.id] });
     // Another cause.
     const v = await resumed();
@@ -191,10 +192,10 @@ test('a quiet resume is stalled after 24 hours; a run filed under the review pos
         if (postponed) {
             expect(judge(w, 5 + 24 * HOUR + 1), id).toEqual([]);
             expect(judge(w, 5 + 44 * HOUR + 1), id).toEqual([ONE]);
-            expect(outcomes(w)[0], id).toMatchObject({ outcome: 'stalled', detail: expect.stringContaining(later(5 + 20 * HOUR).toISOString()) });
+            expect(outcomes(w)[0], id).toMatchObject({ outcome: 'stalled', detail: expect.stringContaining(officeTime(later(5 + 20 * HOUR), 'second')) });
         } else {
             expect(judge(w, 5 + 24 * HOUR + 1), id).toEqual([ONE]);
-            expect(outcomes(w)[0], id).toMatchObject({ outcome: 'stalled', detail: expect.stringContaining(later(5).toISOString()) });
+            expect(outcomes(w)[0], id).toMatchObject({ outcome: 'stalled', detail: expect.stringContaining(officeTime(later(5), 'second')) });
         }
     }
 });

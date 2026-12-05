@@ -1,6 +1,9 @@
 import { harnessDelivers } from '../harness/scope';
 import { decisionMarker } from './decision-marker';
 import { advanceMetadataPark } from './advance-metadata-park';
+import { ParkSuperseded } from './metadata-park-freshness';
+import { metadataReturnEffectIds } from './metadata-recheck-cards';
+import { recoverMetadataPark } from './recover-metadata-park';
 import { advanceHistoricalPark } from './historical-metadata-park';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
 import type { Store } from '../../store/store';
@@ -25,10 +28,25 @@ export function activeMetadataPark(store: Store, job: TicketJob): boolean {
  * park took the pass.
  */
 export async function finishMetadataPark(delivery: GitHubDelivery, job: TicketJob): Promise<boolean> {
-    if (!activeMetadataPark(delivery.store, job)) return false;
-    startMetadataParkReadBack(delivery.store, job.parked!);
-    try { await (job.parked!.metadata ? advanceMetadataPark(delivery, job) : advanceHistoricalPark(delivery, job)); }
-    finally { job.status = 'blocked'; delivery.store.save(); }
+    const park = job.parked;
+    if (!park || !(park.published && park.metadata?.recheck) && !activeMetadataPark(delivery.store, job)) return false;
+    startMetadataParkReadBack(delivery.store, park);
+    try {
+        try {
+            if (await recoverMetadataPark(delivery, job)) return true;
+        } catch (error) {
+            if (!(error instanceof ParkSuperseded) || job.parked !== park || park.published || !park.metadata ||
+                [...metadataReturnEffectIds(delivery.store, job, park)].some(id => !!delivery.store.getEffect(id)?.dispatchedAt)) throw error;
+            // The ordinary path accounts for the original writes before releasing a superseded park.
+        }
+        if (park.published) throw new Error('The published metadata park still requires its original decision');
+        await (park.metadata ? advanceMetadataPark(delivery, job) : advanceHistoricalPark(delivery, job));
+    }
+    finally {
+        if (job.stage === 'lead-pr' && job.status === 'working') job.status = 'blocked';
+        if (job.parked === park && park?.metadata) delete park.metadata.recheck;
+        delivery.store.save();
+    }
     return true;
 }
 

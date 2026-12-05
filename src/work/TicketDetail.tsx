@@ -1,6 +1,6 @@
+import { officeTime } from '../contracts/office-time';
 import { QAResultsCard } from './QAResultsCard';
-import { failedCheckLink } from './failed-check-link';
-import { withoutPackageAgeDetail } from '../contracts/failed-check-diagnosis';
+import { failedCheckLink, failedCheckDetail } from './failed-check-link';
 import { withoutIdentifiers } from '../office/without-identifiers';
 import { prerequisiteKeys } from './pm-queue';
 import { DependencyNotice } from './DependencyNotice';
@@ -69,7 +69,7 @@ function EvidenceCard({ e }: { e: Evidence }) {
         </a>
       ) : null}
       <small className="block text-11 leading-relaxed text-evidence-detail">
-        {e.observedAt ? new Date(e.observedAt).toLocaleString() : 'Time unavailable'}
+        {e.observedAt ? officeTime(e.observedAt, 'second') : 'Time unavailable'}
       </small>
     </Card>
   );
@@ -129,6 +129,7 @@ export function TicketDetail({
   onOpen: (key: string) => void;
 }) {
   const failedJobUrl = failedCheckLink(job, snapshot.project?.repository);
+  const priority = <Tag className="self-start">Priority · {t.priority || 'Unknown'}</Tag>;
   const queued = snapshot.deliveryQueue?.find((r) => r.key === t.key && ['queued', 'working'].includes(r.status));
   const review = snapshot.coordination?.listener.reviews
     .slice()
@@ -163,7 +164,10 @@ export function TicketDetail({
   if (snapshot.project?.provider === 'github')
     return (
       <>
-        <Tag className="self-start">{t.status}</Tag>
+        <div className="flex flex-wrap gap-2">
+          <Tag>{t.status}</Tag>
+          {priority}
+        </div>
         {snapshot.github?.board ? (
           <p className={mutedCopy}>
             Project lane:{' '}
@@ -186,7 +190,7 @@ export function TicketDetail({
             <SectionTitle className="mb-4">Office delivery · {job.status}</SectionTitle>
             
             <WorkSummary
-              detail={withoutIdentifiers(failedJobUrl ? job.detail : withoutPackageAgeDetail(job.detail, job.failedCheckDiagnosis?.packageAge))}
+              detail={withoutIdentifiers(failedCheckDetail(job, snapshot.project?.repository))}
               flush
             />
             {job.prUrl || failedJobUrl ? (
@@ -212,6 +216,7 @@ export function TicketDetail({
         <Tag>{t.type}</Tag>
         <Tag tone={t.activity}>Jira status · {t.status}</Tag>
         <Tag>{STAGE_LABELS[t.stage]}</Tag>
+        {priority}
       </div>
       {t.blocker ? (
         <Notice className="mt-5">

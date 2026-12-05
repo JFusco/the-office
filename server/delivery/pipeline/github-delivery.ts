@@ -1,3 +1,4 @@
+import { AttestedCloseoutWait } from '../closeout/attested-closeout-cards';
 import { publishedWriterInvocation, captureFailedCandidate } from '../recovery/published-target/capture-failed-candidate';
 import { PublishedTargetMoved } from '../recovery/published-target/refs';
 import { ReleaseMarkerRefusal } from '../publication/release-marker-stop';
@@ -95,6 +96,7 @@ import { discover, refreshDependencies, routeExisting } from '../intake/pr-disco
 import { reconcileWrongLink, reconcilePreparation, reconcileReview, reconcileBaseUpdate } from '../recovery/stage-reconciliation';
 import { approveMerge } from '../readiness/approve-merge';
 import { observe } from './observe-prs';
+import { jobMayRun, runtimeOnly } from '../../triage/work-authority';
 import { queueConflictRepair, queueCIRepair, recoverMergeCI, queueSourceRepair } from '../repairs/queue-repairs';
 import { trackAdoptedReview } from '../readiness/track-adopted-review';
 import { continuationGuard } from '../recovery/implementation/continuation-guard';
@@ -106,6 +108,8 @@ import { deliveryTask } from './delivery-task';
 import { acceptStageResult } from './accept-stage-result';
 import { runCIRepair } from '../repairs/run-ci-repair';
 import { assertMetadataBinding, metadataAppliesToHead } from '../publication/metadata-context';
+import { assertAttestedSelection, currentAttestedRecheck } from '../publication/attested-metadata-state';
+import { verifyAttestedReviewCard } from '../stopped-card/attested-card-readback';
 export { hasUncertainEffects };
 export function pendingPreparationCheck(f: StageResult['findings'][number], checksPending = false) {
     if (['source-acceptance', 'review', 'supporting-references'].includes(f.id))
@@ -132,6 +136,10 @@ export class GitHubDelivery {
     constructor(public store: Store, public engine: Engine, public execute: typeof command = command,
         public sessionBridge?: Pick<import('../../workers/session-bridge').SessionBridge, 'refresh' | 'forProject'>) { }
     get jobs() { return this.store.state.coordination!.jobs ??= []; }
+    observableJobs() {
+        const state = this.store.state.coordination!;
+        return runtimeOnly(state) ? this.jobs.filter(job => jobMayRun(state, job)) : this.jobs;
+    }
     enqueue(key: string, pr = 0, automaticStatus?: string, admission?: { kind: import('../../../src/contracts/work').DeliveryAdmission['kind']; reference: string }, assignees?: string[]) {
         assertFeatureGate(this.store, key);
         if (this.jobs.some(j => j.key === key && j.status !== 'cancelled'))
@@ -154,10 +162,10 @@ export class GitHubDelivery {
     /** True only on positive evidence that the job's PR is already merged; any read failure is not evidence. */
     async mergedOutside(job: TicketJob): Promise<boolean> { try { return !!(await this.verifyPR(job, true)).merged_at; } catch { return false; } }
     async preparationChecksPending(job: TicketJob, result: StageResult): Promise<boolean>  { return preparationChecksPending.call(this, job, result); }
-    async discover(assigned: AssignedIssue[], inventory?: import('../intake/shared-pr-inventory').PullInventory, permit?: import('../intake/pr-discovery').LinkedPickup) { return discover.call(this, assigned, inventory, permit); }
+    async discover(assigned: AssignedIssue[], inventory?: import('../intake/shared-pr-inventory').PullInventory, permit?: import('../intake/pr-discovery').LinkedPickup, observedLinks?: ReadonlySet<string>[]) { return discover.call(this, assigned, inventory, permit, observedLinks); }
     async merge(job: TicketJob) { return readiness.merge.call(this, job); }
     async refreshDependencies(inventory?: import('../intake/shared-pr-inventory').PullInventory) { return refreshDependencies.call(this, inventory); }
-    async routeExisting(key: string, pr: number, owners?: string[], allow?: () => boolean) { return routeExisting.call(this, key, pr, owners, allow); }
+    async routeExisting(key: string, pr: number, owners?: string[], allow?: () => boolean, reviewId?: string) { return routeExisting.call(this, key, pr, owners, allow, reviewId); }
     async reconcileWrongLink(key: string) { return reconcileWrongLink.call(this, key); }
     async reconcilePreparation(key: string) { return reconcilePreparation.call(this, key); }
     async reconcileReview(key: string,originalWorkId='') { return reconcileReview.call(this, key, originalWorkId); }
@@ -279,13 +287,20 @@ export class GitHubDelivery {
             }
             if (job.stage === 'lead-pr') {
                 if (await finishMetadataPark(this, job)) return;
-                if (await runCIRepair(this, job, issue, root)) return;
+                if (job.parked?.published) throw new Error('The published park still requires its original decision or an exact metadata recheck');
+                const attested = currentAttestedRecheck(job);
+                if (attested) {
+                    assertAttestedSelection(this.store, job, attested.consumedBy ? job.prMetadataRepair : undefined);
+                    await verifyAttestedReviewCard(this, job);
+                } else if (await runCIRepair(this, job, issue, root)) return;
                 const reviewed = await this.verifyPR(job);
                 // A draft a maintenance run already reviewed and verified is marked ready by the harness, not waited on.
-                if (returnDraftToPromotion(this.store, job, reviewed)) {
+                if (!attested && returnDraftToPromotion(this.store, job, reviewed)) {
                     this.store.emit('pr-promotion-queued', `${job.key}: ${job.detail}`, 'pm', job.key);
                     return;
                 }
+                if (attested && (reviewed.mergeable === false || reviewed.head.sha !== job.head))
+                    throw new Error('The exact operator-selected head changed or now conflicts with its target');
                 const wait = await readReviewWait(this, job, reviewed);
                 if (wait) {
                     endDeliveryQuota(job);
@@ -295,9 +310,9 @@ export class GitHubDelivery {
                     this.store.emit('pr-review-waiting', `${job.key}: ${wait.detail}`, 'lead', job.key);
                     return;
                 }
-                if (await redispatchSavedAssessment(this, job, root)) return;
+                if (!attested && await redispatchSavedAssessment(this, job, root)) return;
                 const saved = job.steps.filter(s => s.stage === 'lead-pr').at(-1)?.result;
-                if ((job.reviewInputSha256 === deliveryInputSha256(this.store, job.key) || !job.reviewInputSha256 && !deliveryHumanInputs(this.store, job.key).length) && job.reviewContext?.issueUpdatedAt && job.reviewContext.prUpdatedAt && job.reviewContext.baseSha && job.reviewContext.issueUpdatedAt === issue.updated_at && job.reviewContext.step === job.steps.length - 1 && saved?.outcome === 'passed' && saved.prId === job.pr && !job.steps.some(s => hasUncertainEffects(s.stage, s.result)) && saved.evidence.length && !findingsBlock(this.store, saved.findings, f => f.status === 'open') && !hasUncertainEffects('lead-pr', saved)) {
+                if (!attested && (job.reviewInputSha256 === deliveryInputSha256(this.store, job.key) || !job.reviewInputSha256 && !deliveryHumanInputs(this.store, job.key).length) && job.reviewContext?.issueUpdatedAt && job.reviewContext.prUpdatedAt && job.reviewContext.baseSha && job.reviewContext.issueUpdatedAt === issue.updated_at && job.reviewContext.step === job.steps.length - 1 && saved?.outcome === 'passed' && saved.prId === job.pr && !job.steps.some(s => hasUncertainEffects(s.stage, s.result)) && saved.evidence.length && !findingsBlock(this.store, saved.findings, f => f.status === 'open') && !hasUncertainEffects('lead-pr', saved)) {
                     const current = await this.verifyPR(job);
                     if (current.state === 'open' && current.base.ref === project.target && job.reviewContext.target === current.base.ref && job.reviewContext.baseSha === current.base.sha && job.reviewContext.prUpdatedAt === current.updated_at && job.reviewContext.head === current.head.sha && saved.commit === current.head.sha) {
                         await this.finishLeadReview(job, saved, current);
@@ -313,10 +328,12 @@ export class GitHubDelivery {
             if(job.implementationContinuation?.sourceConfig&&!job.implementationContinuation.sourceConfig.reviewedSha256&&['repair','technical-review'].includes(job.implementationContinuation.phase)){await runSourceConfiguration(this,job);return;}
             const technicalPhase = !!job.implementationContinuation && job.implementationContinuation.phase !== 'acceptance';
             const recoveredFindingIds = job.savedPrerequisiteHandoff?.findingIds || (job.implementationRecovery?.kind === 'candidate' ? job.candidateRecovery?.findingIds : job.discoveryRecovery?.findingIds);
-            if (!refreshing && ['review', 'lead-pr'].includes(job.stage) && !technicalPhase)
+            if (!refreshing && ['review', 'lead-pr'].includes(job.stage) && !technicalPhase && !(job.stage === 'lead-pr' && currentAttestedRecheck(job)))
                 await new ProjectProgress(this.store, this.execute).reviewStarted(job);
             const continuation = job.implementationContinuation && (!job.pr || technicalPhase) && ['review', 'scope-repair', 'validate'].includes(job.stage) ? await this.continuationGuard(job) : undefined;
             const reviewStart = job.stage === 'lead-pr' ? await this.verifyPR(job) : undefined;
+            if (reviewStart && currentAttestedRecheck(job) && (reviewStart.mergeable === false || reviewStart.head.sha !== job.head))
+                throw new Error('The exact operator-selected head changed or now conflicts with its target');
             if (reviewStart) trackAdoptedReview(this.store, this.jobs, job, reviewStart);
             let policyInstruction = '';
             if (reviewStart) {
@@ -473,7 +490,19 @@ export class GitHubDelivery {
                 this.store.emit('github-delivery-blocked', shortSummary(job.detail), 'pm', job.key);
                 return;
             }
+            const claimedPark = job.parked;
             job = this.jobs.find(current => current.id === job.id) || job;
+            const claim = currentReviewAssignment()?.claim;
+            if (job.status === 'working' && job.stage === 'lead-pr' && job.parked === claimedPark && claimedPark?.metadata?.recheck &&
+                claim?.work.id === job.id && this.store.activeClaims().some(active => active.id === claim.id && active.status === 'running'))
+                delete claimedPark.metadata.recheck;
+            if (error instanceof AttestedCloseoutWait && job.stage === 'closeout' && !this.store.state.paused) {
+                job.status = 'watching';
+                job.detail = error.message;
+                delete job.stop;
+                this.store.save();
+                return;
+            }
             if (error instanceof FreshMergeReview && job.stage === 'lead-pr' && job.status === 'queued') return;
             const waiting = checksReadAgain(error) && job.stage === 'merge' && !job.mergeAttempt && !this.store.state.paused;
             job.status = this.store.state.paused ? 'interrupted' : waiting ? 'watching' : 'blocked';

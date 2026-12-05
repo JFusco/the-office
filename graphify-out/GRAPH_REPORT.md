@@ -1,283 +1,270 @@
-# Graph Report - the-office  (2026-12-04)
+# Graph Report - the-office  (2026-12-05)
 
 ## Corpus Check
-- 1894 files · ~896,929 words
+- 1929 files · ~918,238 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 3 file(s) not represented in the graph (top: (none) 2, .entitlements 1)
 
 ## Summary
-- 11361 nodes · 50056 edges · 250 communities (238 shown, 12 thin omitted)
-- Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 1449 edges (avg confidence: 0.85)
+- 11528 nodes · 51581 edges · 237 communities (226 shown, 11 thin omitted)
+- Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 1482 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `2cfb4485`
+- Built from commit: `067cb910`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
-- digest
-- artifact
-- knowledge.ts
-- api-routes.ts
-- pass.ts
+- ref_node_path
+- holdReason
 - run-directories.ts
-- activeEffectId
-- cx
-- run-model.ts
-- triage.ts
-- decide-review.ts
-- index.tsx
-- call-scope.ts
-- triage.ts
-- pilot-delivery.ts
-- index.ts
-- bot-redo/request.ts
-- process-group.mjs
-- Button
-- metadata-context.ts
-- MapView.tsx
-- shared.ts
-- run-accounting.ts
-- assertDeliveryMayMutate
-- authorize.ts
-- incidents.ts
-- delivery-authority.ts
-- launcher-run.ts
-- outbox.ts
-- reader-layout.ts
-- weekly-rollup.ts
-- record-runner-failure.ts
-- ref_node_crypto
-- offices.ts
-- App.tsx
-- isSha
-- LessonReviewState.tsx
-- scheduled-features.ts
-- OfficeScene.tsx
-- work.ts
-- publish-pr.ts
-- RecoveryReadEvidence
-- conversations/conversations.ts
-- overseer/commands.ts
-- SlackMessages
-- sanitize
-- covered-alert/observe.ts
-- OfficeScene.tsx
-- judge-resumes.ts
-- quota-writer-attribution.ts
-- timed-statements.ts
-- jiraBinding
-- agents.ts
-- OfficeProject
-- marker-correction.ts
-- enrollment-gate.ts
-- maintenance/maintenance.ts
-- trial-comment.ts
-- assignment-poll.ts
-- state-parts.ts
-- delivery-retry.ts
-- recovery-read-scope.ts
-- cec.ts
-- deploy-command.ts
-- assignments.ts
-- budget-ledger.ts
-- Engine
-- blocker-followups.ts
-- EffectIntent
-- copy.ts
-- Offices
-- local-history.ts
-- daily-cto.ts
-- superseded-wiki-pr.ts
-- builder_init.py
-- Store
-- StageResult
-- office-client.ts
-- QuestionStepper.tsx
-- restart-writer.ts
-- scheduled-work.ts
-- deploy-plan.ts
-- engine.ts
-- incidents/routes.ts
-- TelemetryPanel.tsx
-- recovery/stopped-base-update.ts
-- jira-time.ts
-- it-report.ts
-- deploy.ts
-- PeoplePanel.tsx
-- pre-tool-vendor-readback.ts
-- .getEffect
-- MaintenanceRun
-- reader_init.py
-- run-retrospective.ts
-- ref_node_child_process
-- audit.ts
-- projects.ts
-- runner-root.ts
-- stopped-record.ts
-- brain-maintenance.ts
-- readBoundedNoFollowSync
-- build-image.ts
-- contracts/stale-state.ts
-- tracking-issue.ts
-- original-git.ts
-- credential-spans.ts
-- cec/issue-publication.ts
-- github-delivery.ts
-- preferences-store.ts
-- ref_zod
-- install-overseer.mjs
-- OfficeSnapshot
-- packet-image.ts
-- session-context-file.ts
-- routing.cjs
-- coordination-pump.ts
-- live-reach.ts
-- archive-plan.cjs
-- cms-handoff/capture.ts
-- service-health.ts
-- lesson-selection.ts
-- snapshot-stores.ts
-- AssignmentKnowledge.tsx
-- session-bridge.ts
-- session-bridge.ts
-- qa/assignment.ts
-- reader-result.ts
-- audit-plan-candidates.cjs
-- on-merge-sync.cjs
-- observe-github-merges.ts
-- GitHubDelivery
-- security.ts
-- harness-baseline.ts
-- session-context-file.ts
-- write-boundary.ts
-- LaunchDescription.swift
-- telemetry.ts
-- json
-- controller-runtime.ts
-- SourceScanArchive
-- plans.cjs
-- cost-ledger.ts
-- MachineRun
-- refresh-issue-state.cjs
-- source-review-evidence.ts
-- reader_result.py
-- poll-timings.ts
+- board-preflight.ts
 - readiness/failed-check-diagnosis.ts
-- launcher-state.mjs
-- investigations/ledger.ts
-- scheduler.ts
-- features/publication.ts
+- InspectorContent.tsx
+- pass.ts
+- cx
+- digest
+- deliveryInputSha256
+- superseded-wiki-pr.ts
+- backlog-promotion.ts
+- constellation-runtime.ts
+- triage.ts
+- index.tsx
+- triage.ts
+- sandbox-qualification.ts
+- assertDeliveryMayMutate
+- brain/reader.ts
+- automation-merge.ts
+- ref_node_crypto
+- bot-redo/request.ts
+- verifyRepairCandidate
+- assertDeliveryMayMutate
+- park-writes.ts
+- run-model.ts
+- cec.ts
+- index.ts
 - features.ts
-- build-guest-launcher.mjs
+- activeEffectId
+- subjectKey
+- agents.ts
+- ref_node_crypto
+- assignments.ts
+- daily-cto.ts
+- notifications.ts
+- pilot-delivery.ts
+- credential-spans.ts
+- OfficeScene.tsx
 - qualification-evidence.ts
-- poll-timings.ts
-- stage-result-schema.ts
-- HistoryRefusal
-- cases.ts
-- record-push.ts
-- http/commands.ts
-- launch.mjs
-- provider-files.ts
-- historical-checks.ts
-- remove-candidate.ts
-- recorded-gh-command.ts
+- .emit
+- stopped-record.ts
+- jira-attempts.ts
+- github/issue-publication.ts
+- overseer-launch.mjs
+- publish-pr.ts
+- worker-runtime.ts
+- .emit
+- project-graphql.ts
+- projects.ts
+- original-git.ts
+- run-retrospective.ts
+- closeout-recovery.ts
+- OfficeSnapshot
+- budget-ledger.ts
+- github.ts
+- deploy-command.ts
+- it-specialist.ts
+- security.ts
+- sign-in-unpark.ts
+- deploy.ts
+- recovery-read-scope.ts
+- OfficeScene.tsx
+- pre-tool-vendor-readback.ts
+- delivery-retry.ts
+- budget-ledger.ts
+- entry.ts
+- sanitizeObject
+- telemetry.ts
+- source-review-evidence.ts
+- blocker-followups.ts
+- scheduled-captures.ts
+- service-plist.ts
+- vendor-readback-action.ts
+- admit-repair-waits.ts
+- audit.ts
+- covered-alert/observe.ts
+- outbox.ts
+- builder_init.py
+- scheduled-work.ts
+- conversations/conversations.ts
+- Role
+- cec/issue-publication.ts
+- builder-recipe.ts
+- TelemetryPanel.tsx
+- GitHubDelivery
+- jira-time.ts
+- reader_init.py
+- .getEffect
+- reader-layout.ts
+- ref_node_crypto
+- call-scope.ts
+- cms-handoff/ledger.ts
+- service-health.ts
+- launch
+- ref_node_child_process
+- bot-redo/ledger.ts
+- readable-jira-comment.ts
+- backup-stores.ts
+- useOfficePreferences.ts
+- SourceScanArchive
+- currentAssignment
+- build-image.ts
+- api-routes.ts
+- contracts/stale-state.ts
+- state-parts.ts
 - replay.ts
-- session-scope.ts
+- maintenance/maintenance.ts
+- lesson-selection.ts
+- cases.ts
+- ref_node_child_process
+- FeatureError
+- investigations/run.ts
+- Store
+- session-context-file.ts
+- coordination.ts
+- writer-admission.ts
+- offices.ts
+- archive-plan.cjs
+- on-merge-sync.cjs
+- quota/assignment.ts
+- archive-plan.cjs
+- release-manifest.ts
+- workflow-log/capture.ts
+- session-bridge.ts
+- ref_node_url
+- session-bridge.ts
+- dispatch
+- audit-plan-candidates.cjs
+- slack-mapping.ts
+- shared.ts
+- fact-bounds.ts
+- cost-ledger.ts
+- MapView.tsx
+- provider-proof.ts
+- audit-plan-candidates.cjs
+- LaunchDescription.swift
+- apk-package.ts
+- time-scope.ts
+- hashlib
+- controller-runtime.ts
+- offices.ts
+- task-briefing.ts
+- MachineRun
+- source-scan-archive.ts
+- copy.ts
+- sanitize
+- poll-timings.ts
+- QuestionStepper.tsx
+- LaunchDescription.swift
+- common.cjs
+- timed-statements.ts
+- intent.ts
+- quota-writer-attribution.ts
+- build-guest-launcher.mjs
+- harness-baseline.ts
+- viewer.js
+- provider-files.ts
+- reader-profiles.ts
+- session-context-file.ts
+- reader_result.py
+- MachineRun
+- launch.mjs
+- build-guest-launcher.mjs
+- guest-identity.ts
+- qa/assignment.ts
+- unsent-time.ts
+- wiki-inventory-claim.ts
+- transport.ts
 - pre-tool-command-inventory.py
 - ExitCode
-- github.ts
+- pre-tool-command-inventory.py
 - Refused
 - reconcile-merges.cjs
-- investigations/run.ts
-- launcher-state.ts
-- private-inventory.ts
-- source-review-boundary.ts
-- destination.ts
-- history-budget.ts
-- transport.ts
-- it-specialist.ts
-- ref_node_url
-- investigations/evidence.ts
-- vendor-readback-action.ts
-- unsent-draft/resume.ts
-- fact-bounds.ts
-- reader-profiles.ts
-- incident-command.ts
-- fault
-- hasUncertainEffects
+- ref_zod
 - follow-production.ts
-- published-target.ts
-- reconcile-merges.cjs
-- original-evidence.ts
+- DeploymentFence
+- DailyCTO.tsx
+- Refused
+- failed-check-execution.ts
+- guest-receipt.ts
+- wiki-graph.cjs
+- requirement-results.ts
 - dependabot-tracker-timeline.ts
-- observe-metadata-patch.ts
-- spawn-command.ts
-- MachineConfiguration.swift
-- coordination.ts
-- push-credentials.ts
-- Ticket
+- kernel-image.ts
+- http/commands.ts
+- release-marker-policy.ts
+- write-boundary.ts
+- source-review-boundary.ts
+- fault
+- command-registry.ts
+- check.cjs
+- reconcile-merges.cjs
+- packet-image.ts
+- cpio-newc.ts
+- LessonReviewState.tsx
 - inventoryFault
-- QuotaObservation
-- ITDeskBlockers.tsx
+- server/cli.ts
+- excerpts.ts
+- pr-conversation-comment.ts
 - resume-control.ts
-- landed-fix.ts
-- codex-rollout.ts
-- HistoryBudget
-- provider-limit-resolution.ts
+- reuse-quality.mjs
+- JiraWorklogTransport
 - telemetry/report.ts
-- pnpm-age-violation.ts
-- salvage-worktree.ts
+- Foundation
+- deploy-journal.ts
+- push-credentials.ts
+- image-scan.ts
+- cpio_newc
+- SessionBridge
+- json-layers.ts
+- DocumentText
+- commandRoute
 - routing.js
 - image-scan.ts
-- slack-supersession.ts
-- qa-case-attestation.ts
-- wait-idle.ts
-- serve-graph.cjs
-- qa.ts
-- qa-plan-continuation.ts
-- check-job-agreement.ts
-- source-scan-archive.ts
+- App.tsx
 - validate_pr_body.cjs
-- qa-plan-retry.ts
-- excerpts.ts
-- save-report.ts
 - claude-session-inventory.ts
-- record-active.ts
+- qa-plan-continuation.ts
+- validate_wiki_pr_body.cjs
+- bare-value.ts
+- accept-stage-result.ts
+- session-snapshot-cleanup.ts
+- claude-session-inventory.ts
+- routing.js
 - session-coverage.ts
 - extract-worker.mjs
-- process.ts
-- reuse-quality.mjs
-- validate_wiki_pr_body.cjs
-- evidenceText
-- return-to-pickup.ts
-- session-snapshot-cleanup.ts
-- DeviceSlice
-- routing.js
-- sign-in-unpark.ts
-- slack-supersession.ts
 - acl_record
-- qa-case-attestation.ts
+- validate_wiki_pr_body.cjs
 - production.ts
 - qa.ts
 - qa-plan-continuation.ts
-- restoreInPlace
-- dates.cjs
-- deployment-fence.ts
-- packed-consumer-pnpm.ts
+- pre-push-boundary.ts
+- restart-writer.ts
+- RecordReader
+- fresh-target/verify.ts
+- assignment-poll.ts
 
 ## God Nodes (most connected - your core abstractions)
-1. `Store` - 699 edges
-2. `TicketJob` - 449 edges
-3. `digest()` - 387 edges
-4. `GitHubDelivery` - 232 edges
-5. `currentAssignment()` - 206 edges
-6. `holdReason()` - 190 edges
-7. `command()` - 187 edges
+1. `Store` - 717 edges
+2. `TicketJob` - 467 edges
+3. `digest()` - 399 edges
+4. `GitHubDelivery` - 245 edges
+5. `currentAssignment()` - 210 edges
+6. `holdReason()` - 192 edges
+7. `command()` - 188 edges
 8. `artifact()` - 150 edges
 9. `workKey()` - 145 edges
-10. `StageResult` - 142 edges
+10. `StageResult` - 145 edges
 
 ## Surprising Connections (you probably didn't know these)
 - `publish()` --indirect_call--> `title()`  [INFERRED]
@@ -313,979 +300,931 @@
 - 2-file cycle: `src/contracts/work.ts -> src/shared.ts -> src/contracts/work.ts`
 - 2-file cycle: `server/workers/process.ts -> server/workers/spawn-command.ts -> server/workers/process.ts`
 
-## Communities (250 total, 12 thin omitted)
+## Communities (237 total, 11 thin omitted)
 
-### Community 0 - "digest"
-Cohesion: 0.04
-Nodes (97): decideImplementation(), ImplementationDecision, OwnershipRead, interruptedImplementation(), followResume(), note(), reconcileAndResumeParked(), Document (+89 more)
-
-### Community 1 - "artifact"
+### Community 0 - "ref_node_path"
 Cohesion: 0.03
-Nodes (223): deliveryIntakeBlocker(), pinCourierIdentityRefusal(), pinCourierVerifiedCommit(), observePrerequisites(), closeoutReceipt(), assertCoreCloseoutCoverage(), Assessment, closeoutClaim() (+215 more)
+Nodes (160): GitRead, nativeGitRead(), patchArgs, sourceCopyMatches(), interruptedImplementation(), verifyContinuationPreservation(), Document, document() (+152 more)
 
-### Community 2 - "knowledge.ts"
+### Community 1 - "holdReason"
+Cohesion: 0.03
+Nodes (195): ownershipReadHistory(), PrerequisitesSchema, CloseoutSupervisionProofRef, partialLocalCleanupCandidate(), dashboardSubject(), retirementAction, inspectDashboard(), enqueueDashboardRetirement() (+187 more)
+
+### Community 2 - "run-directories.ts"
 Cohesion: 0.06
-Nodes (60): Accepted, RETROSPECTIVE_HISTORY, Shared, curateLesson(), Curation, CurationAction, mergeEvidence(), clip() (+52 more)
+Nodes (79): bootPart(), commandLineParameters(), consoleFault(), DEADLINE_SECONDS, fault(), hostFile(), LAUNCH_DESCRIPTION_MAX_BYTES, LAUNCH_DESCRIPTION_VERSION (+71 more)
 
-### Community 3 - "api-routes.ts"
-Cohesion: 0.13
-Nodes (21): implementationPreview(), implementationContinuationRoute(), servedOutbox(), assertQuestionVisibility(), isNotice(), goalHistory(), apiRoute(), codeGraphBlob() (+13 more)
-
-### Community 4 - "pass.ts"
-Cohesion: 0.09
-Nodes (43): FailureEvent, failureLine(), RunnerLimits, appendFailureLine(), JournalRefused, JournalView, readFailures(), syncPath() (+35 more)
-
-### Community 5 - "run-directories.ts"
+### Community 3 - "board-preflight.ts"
 Cohesion: 0.08
-Nodes (52): consoleFault(), DEADLINE_SECONDS, fault(), hostFile(), LAUNCH_DESCRIPTION_MAX_BYTES, LAUNCH_DESCRIPTION_VERSION, LaunchDescription, launchDescription() (+44 more)
+Nodes (68): hasOrdinaryLaneWrite(), ordinaryLaneWrite(), reconcileOrdinaryLaneWrite(), laneEffectKey(), CARD_STATUS_QUERY, registeredStatusEffect(), hasStatusWriteReceipt(), verifyStatusWrite() (+60 more)
 
-### Community 6 - "activeEffectId"
+### Community 4 - "readiness/failed-check-diagnosis.ts"
+Cohesion: 0.10
+Nodes (38): observeFailedMergeChecks(), commitStatusFailed(), completedCheckFailed(), safeName(), selectedFailureSummary(), Selection, describe(), diagnoseFailedCheck() (+30 more)
+
+### Community 5 - "InspectorContent.tsx"
 Cohesion: 0.05
-Nodes (122): refreshBacklogPromotionOutbox(), resumeBasePreflightBoard(), recheckBasePreflight(), ordinaryLaneWrite(), reconcileOrdinaryLaneWrite(), initialBacklog(), laneEffectKey(), LaneOperation (+114 more)
+Nodes (130): clockOptions, day, Instant, milliseconds, minutes, officeTime(), seconds, TicketProgress (+122 more)
+
+### Community 6 - "pass.ts"
+Cohesion: 0.04
+Nodes (131): FailureEvent, failureLine(), LINE_LIMIT, header(), readStanding(), BILLING_MODE, guardPresent(), overseerCommand() (+123 more)
 
 ### Community 7 - "cx"
 Cohesion: 0.08
-Nodes (98): OfficeProposal, RetrospectiveRecord, WeeklyRollup, Outbox(), FeatureList(), blockedSummary(), ServiceHealthPanel(), followUp() (+90 more)
+Nodes (49): ObservedIncident, ObservedSubject, incidentId(), details(), planSync(), Provenance, retainedSubjectKeys(), setProvenance() (+41 more)
 
-### Community 8 - "run-model.ts"
+### Community 8 - "digest"
+Cohesion: 0.08
+Nodes (53): pinCourierIdentityRefusal(), pinCourierVerifiedCommit(), closeoutRequestResolved(), adoptCandidate(), reported, Scope, advisoryPM(), assertCandidateChildContextCurrent() (+45 more)
+
+### Community 9 - "deliveryInputSha256"
+Cohesion: 0.07
+Nodes (85): assertRecoveredImplementationApproach(), reviewInstructions(), deliveryTask(), DeliveryTaskInput, DISCOVERY_GUIDANCE, quotaWriterReview(), verifyQuotaWriterReview(), compactSteps() (+77 more)
+
+### Community 10 - "superseded-wiki-pr.ts"
+Cohesion: 0.11
+Nodes (52): AttestedCloseoutWait, harnessCloseout(), PASSING, verifyMergeActions(), abandon(), assertOpenSnapshot(), awaitingContainment(), closeIssue() (+44 more)
+
+### Community 11 - "backlog-promotion.ts"
 Cohesion: 0.05
-Nodes (81): claudeGeneration(), ClaudeSignIn, normalizeClaudeToken(), readClaudeSignIn(), claimText(), codexCanDispatch(), CodexEnvelope, codexGeneration() (+73 more)
+Nodes (97): MergeNotifications, deliveryIntakeBlocker(), handsOff(), Admission, admit(), admitReadyCards(), admissionBlocker(), intakeControls() (+89 more)
 
-### Community 9 - "triage.ts"
-Cohesion: 0.04
-Nodes (115): LedgerOptions, timeoutsValid(), approvedOuterBackend(), OUTER_BACKEND_APPROVAL, OUTER_BACKENDS, OuterBackend, GroupState, RotationEvidence (+107 more)
-
-### Community 10 - "decide-review.ts"
-Cohesion: 0.06
-Nodes (88): admitTechnicalReviewPark(), publishTechnicalReviewPark(), StaleTechnicalReviewPark, assertRecoveredImplementationApproach(), reviewInstructions(), deliveryTask(), DeliveryTaskInput, DISCOVERY_GUIDANCE (+80 more)
-
-### Community 11 - "index.tsx"
-Cohesion: 0.04
-Nodes (69): checkpointWorkHistory(), runStatusLabels, Conversation(), ConversationDraft, SendMessage, LessonDecisionAction, lessonDecisionState(), readLessonDecision() (+61 more)
-
-### Community 12 - "call-scope.ts"
-Cohesion: 0.04
-Nodes (77): boardReadFailure(), add(), addSource(), busiest(), CallLedger, Entry, sourceRows(), Sources (+69 more)
+### Community 12 - "constellation-runtime.ts"
+Cohesion: 0.07
+Nodes (40): CameraPose, flightPose(), cameraTarget(), fitOverview(), focusDistance, overviewDistance, Point, ConstellationView (+32 more)
 
 ### Community 13 - "triage.ts"
 Cohesion: 0.03
-Nodes (109): resolveRange(), SettlementReading, Agreement, agreement(), anchor(), compare(), disposition(), factsKey() (+101 more)
+Nodes (179): BasePreflightBoardRetry, writerRestartInstruction(), metadataCarriedAdvisoryIds(), ownedBefore(), QA_STAGES, reviewAdvisoryIds(), Reviewed, withoutReviewAdvisories() (+171 more)
 
-### Community 14 - "pilot-delivery.ts"
+### Community 14 - "index.tsx"
 Cohesion: 0.05
-Nodes (91): attemptKnowledge(), candidateBranchMoved(), applyChangeScope(), endChangeScope(), levels(), MAX_CHECKS, owedUnderScope(), scopeBase() (+83 more)
+Nodes (97): ImplementationContinuation, ImplementationContinuationInput, ImplementationContinuationRequest, SavedImplementationProof, ctoInputFailure(), OutboxCTOInput(), recover(), OutboxSavedImplementation() (+89 more)
 
-### Community 15 - "index.ts"
-Cohesion: 0.06
-Nodes (35): close(), config, itSpecialist, loadedRevision, offices, releaseLock, respond(), server (+27 more)
+### Community 15 - "triage.ts"
+Cohesion: 0.04
+Nodes (101): resolveRange(), Agreement, agreement(), anchor(), compare(), disposition(), factsKey(), file() (+93 more)
 
-### Community 16 - "bot-redo/request.ts"
+### Community 16 - "sandbox-qualification.ts"
+Cohesion: 0.04
+Nodes (86): approvedOuterBackend(), OUTER_BACKEND_APPROVAL, OUTER_BACKENDS, OuterBackend, within(), ALLOW_PROBES, BatteryExpected, Binding (+78 more)
+
+### Community 17 - "assertDeliveryMayMutate"
 Cohesion: 0.08
-Nodes (73): accountedWrite(), publishedHead(), sha(), MISSING_NATIVE_LINK, observeAutomationConflict(), VERB, assertAutomationEffects(), automationMergePolicy() (+65 more)
+Nodes (42): assertDeliveryMayMutate(), assertMayMutate(), legacyRecovery(), admittedOwners(), CardResumeRoute, cardResumeRoute(), effectiveParkPickup(), decisionMarker() (+34 more)
 
-### Community 17 - "process-group.mjs"
-Cohesion: 0.26
-Nodes (22): dispatch(), reportedOutcome(), stopOrWait(), bounded(), MAX_PID, validPgid(), attemptRecord(), completeRecord() (+14 more)
+### Community 18 - "brain/reader.ts"
+Cohesion: 0.13
+Nodes (10): BrainGraph, BrainNote, BrainReader, CommittedBrain, GraphNode, GraphPage, hash, Note (+2 more)
 
-### Community 18 - "Button"
+### Community 19 - "automation-merge.ts"
+Cohesion: 0.13
+Nodes (28): MISSING_NATIVE_LINK, approveMerge(), AdoptionBinding, assertAutomationAuthority(), observeAutomationConflict(), VERB, assertAutomationEffects(), automationMergePolicy() (+20 more)
+
+### Community 20 - "ref_node_crypto"
+Cohesion: 0.11
+Nodes (66): canonical(), AWS_KEY_ID, JSON_WEB_TOKEN, PROVIDER_TOKEN, redactEvidence(), assessResumes(), Standing, checkpointEligibility() (+58 more)
+
+### Community 21 - "bot-redo/request.ts"
+Cohesion: 0.16
+Nodes (30): matchesRedo(), retirePreparation(), awaitOutcome(), BOT_LOGIN, closedWithRedo(), executorActive(), observeRedos(), OVERDUE (+22 more)
+
+### Community 22 - "verifyRepairCandidate"
 Cohesion: 0.06
-Nodes (84): FeatureRound, ctoInputFailure(), OutboxCTOInput(), recover(), OutboxSavedImplementation(), apply(), review(), OutboxSavedPlan() (+76 more)
-
-### Community 19 - "metadata-context.ts"
-Cohesion: 0.08
-Nodes (47): parkUnadmittedMetadata(), Binding, historyBeforeWrite(), matchesBoundDescription(), DescriptionEdit, DescriptionHistory, DescriptionHistoryUnavailable, descriptionRevision() (+39 more)
-
-### Community 20 - "MapView.tsx"
-Cohesion: 0.05
-Nodes (75): KnowledgeActivity, KnowledgeActivityPage, KnowledgeEdge, KnowledgeMap, KnowledgeNode, Activity(), ActivityTimeline(), BrainWorkspace() (+67 more)
-
-### Community 21 - "shared.ts"
-Cohesion: 0.03
-Nodes (163): MISSING_SAVED_PLAN, ctoInputIdentityMatches(), ctoInputRecovered(), readWriterReceipts(), read(), actionInventory(), assessmentDomain, assessOriginal() (+155 more)
-
-### Community 22 - "run-accounting.ts"
-Cohesion: 0.14
-Nodes (22): BoundedRead, EvidenceOutcome, backfillClaudeCost(), CompletionReader, HELPER_STDOUT_MAX_BYTES, helperAccounting(), recordQuotaWriterSettings(), claudeAccounting() (+14 more)
+Nodes (71): readQuotaCandidate(), candidateIdentity(), candidateSlug(), createCandidate(), Execute, readCandidate(), repositoryOf(), Execute (+63 more)
 
 ### Community 23 - "assertDeliveryMayMutate"
-Cohesion: 0.10
-Nodes (59): AdmissionOwners, admittedOwners(), matchingOwner(), advanceMetadataPark(), Parked, releaseWords(), sentAnything(), CardResumeRoute (+51 more)
-
-### Community 24 - "authorize.ts"
-Cohesion: 0.08
-Nodes (50): approveFeature(), mutation(), assertFeatureDependencyOrder(), featureDependencyEdges(), key(), planPrompt(), artifactPath(), digest() (+42 more)
-
-### Community 25 - "incidents.ts"
 Cohesion: 0.06
-Nodes (71): attributedRecords(), foldsItsRun(), groupCandidates(), ObservedIncident, ObservedSubject, dismissalLapse(), incidentId(), brokenReply() (+63 more)
+Nodes (68): assertNoCheckoutFilters(), records(), unreadable(), candidateStatusAvailable(), candidateStatusGit, candidateStatusProfile, candidateStatusSandbox, protectedCheckoutStatus() (+60 more)
 
-### Community 26 - "delivery-authority.ts"
-Cohesion: 0.10
-Nodes (35): pendingQuotaWriter(), wikiInventoryClaim(), adoptedQuotaWriter(), assessDeliveryAuthority(), assessDeliveryEligibility(), DeliveryAuthorityInput, incompleteDeliveryWriters(), gateRegisteredDelivery() (+27 more)
-
-### Community 27 - "launcher-run.ts"
-Cohesion: 0.04
-Nodes (69): attempt(), beginTerm(), AttemptContext, createMarker(), GuestLaunchInput, ignoreLateError(), LAUNCH_LIMITS, LAUNCH_MARKER (+61 more)
-
-### Community 28 - "outbox.ts"
+### Community 24 - "park-writes.ts"
 Cohesion: 0.08
-Nodes (42): capabilityBlockedReviews(), latestReviews(), currentOutbox(), githubProgressAction(), resolveGitHubInventoryAction(), metadataParkAction(), ADOPTION_STALLED_MS, BacklogPromotionAction (+34 more)
+Nodes (75): advanceMetadataPark(), Parked, releaseWords(), sentAnything(), REVIEWABLE, activeMetadataPark(), finishMetadataPark(), startMetadataParkReadBack() (+67 more)
 
-### Community 29 - "reader-layout.ts"
-Cohesion: 0.09
-Nodes (46): ApkPackage, BUILDER_APPLETS, BUILDER_LIBRARIES, builderInitrd(), BuilderSources, checkedMode(), checkedPath(), CPIO_LIMITS (+38 more)
+### Community 25 - "run-model.ts"
+Cohesion: 0.05
+Nodes (90): LedgerOptions, AttributedFailure, NotDispatched, claimText(), codexCanDispatch(), CodexEnvelope, codexGeneration(), CodexIdentity (+82 more)
 
-### Community 30 - "weekly-rollup.ts"
-Cohesion: 0.13
-Nodes (23): deliveryMetrics(), median(), expireLearningPackets(), packetReferences(), learningMetrics(), BRAIN_SCOPE, RollupResult, RollupResultSchema (+15 more)
+### Community 26 - "cec.ts"
+Cohesion: 0.06
+Nodes (53): intakeMembership(), movedHeadNote(), cecPrompt(), cecReadbackPrompt(), cecReconcilePrompt(), cecTransitionPrompt(), plainResume(), resolvedDecisionNote() (+45 more)
 
-### Community 31 - "record-runner-failure.ts"
-Cohesion: 0.13
-Nodes (20): incidentNotices(), NOTICE_KINDS, readNotices(), STATUS, classify(), isRestoration(), KEY, newer() (+12 more)
+### Community 27 - "index.ts"
+Cohesion: 0.03
+Nodes (106): CitationSchema, ClaimedRange, ResolvedRange, SourceVersions, sourceVersions(), DismissalFacts, DismissalRequest, clip() (+98 more)
+
+### Community 28 - "features.ts"
+Cohesion: 0.05
+Nodes (86): approveFeature(), commandFeature(), featureById(), mutation(), assertFeatureDependencyOrder(), featureDependencyEdges(), key(), discoveryPrompt() (+78 more)
+
+### Community 29 - "activeEffectId"
+Cohesion: 0.08
+Nodes (51): pendingCoveredBinding(), protectedAlertOriginal(), recognized, activeEffectId(), HarnessEffect, harnessEffect(), NEEDS_EFFECT_ID, runGuard() (+43 more)
+
+### Community 30 - "subjectKey"
+Cohesion: 0.07
+Nodes (62): attributedRecords(), foldsItsRun(), groupCandidates(), citationFault(), dismiss(), DISMISSAL_CITATIONS, DISMISSAL_REASON, dismissalRequest() (+54 more)
+
+### Community 31 - "agents.ts"
+Cohesion: 0.04
+Nodes (58): implementationWorkerContext(), stageInstructions, RefusedQAResult, savedStageCompletion(), assertContinuableWorktree(), CONTINUABLE, continuationPrompt(), MAX_CONTINUATIONS (+50 more)
 
 ### Community 32 - "ref_node_crypto"
-Cohesion: 0.08
-Nodes (83): restartStoppedWriters(), unchangedSinceAccepted(), notOwned(), coveredAuthority(), compatible(), dependencyEligibility(), issueKey(), PrerequisiteSchema (+75 more)
+Cohesion: 0.04
+Nodes (70): serializeLaunchDescription(), attempt(), beginTerm(), AttemptContext, createMarker(), GuestLaunchInput, ignoreLateError(), LAUNCH_LIMITS (+62 more)
 
-### Community 33 - "offices.ts"
+### Community 33 - "assignments.ts"
 Cohesion: 0.10
-Nodes (45): commandFeature(), reviewQuestions(), featureItemComplete(), reconcileFeatureCompletion(), discoveryPrompt(), FeatureCommandSchema, DELAYS, MAX_EXECUTIONS (+37 more)
+Nodes (29): knowledgeActivity(), knowledgeActivityPage(), assignmentKnowledge(), committedNotePage(), KnowledgeContext, knowledgeSnapshot(), officeKnowledgeSnapshot(), AssignmentLookups (+21 more)
 
-### Community 34 - "App.tsx"
+### Community 34 - "daily-cto.ts"
 Cohesion: 0.05
-Nodes (61): createConversationDrafts(), BrainDrawer(), App(), CONNECTION, CONNECTION_DOT, dockItemVariants, dockVariants, ElevatorPhase (+53 more)
+Nodes (55): timestamp, expireLessons(), expiring(), graduateLessons(), graduating(), queueLessonIssueCheck(), retire(), currentCitations() (+47 more)
 
-### Community 35 - "isSha"
-Cohesion: 0.11
-Nodes (38): Classification, checkAdoption(), admitMarkedPush(), Candidate, MarkerObservation, publicationRefs(), remoteRefs(), hasCommit() (+30 more)
+### Community 35 - "notifications.ts"
+Cohesion: 0.08
+Nodes (35): channelNoticeAuthorized(), ChannelSettings, configureChannelNotices(), notices(), queueChannelNotice(), clamp(), LIMITS, MergedPR (+27 more)
 
-### Community 36 - "LessonReviewState.tsx"
-Cohesion: 0.33
-Nodes (9): Context, keyOf(), LessonReviewAction, LessonReviewProvider(), finish(), start(), LessonReviewState, sendingKey() (+1 more)
+### Community 36 - "pilot-delivery.ts"
+Cohesion: 0.07
+Nodes (64): attemptKnowledge(), candidateBranchMoved(), applyChangeScope(), endChangeScope(), levels(), MAX_CHECKS, owedUnderScope(), scopeBase() (+56 more)
 
-### Community 37 - "scheduled-features.ts"
-Cohesion: 0.43
-Nodes (13): dispatchNightly(), eligibility(), currentApproval(), featureGate(), predecessorComplete(), automaticIntakeWait(), DeliveryPreflight, deliveryPreflight() (+5 more)
+### Community 37 - "credential-spans.ts"
+Cohesion: 0.07
+Nodes (42): AFTER_LABEL, BARE_CREDENTIAL, BARE_LABEL, BARE_UNIT, BARE_VALUE, CAMEL_START, CONTROL_ESCAPE, CREDENTIAL_NAME (+34 more)
 
 ### Community 38 - "OfficeScene.tsx"
-Cohesion: 0.07
-Nodes (80): acquireLauncherLock(), alone(), ancestry(), assertDirectoryOrAbsent(), attemptRecord(), bounded(), boundedString(), checkOwnedFile() (+72 more)
+Cohesion: 0.04
+Nodes (75): inHistoryOf(), CompareMemory, compareMemory(), COMPARES_PER_PASS, comparison(), DeployedFixes, DeployedFixesInput, recordDeployedFixes() (+67 more)
 
-### Community 39 - "work.ts"
-Cohesion: 0.07
-Nodes (43): boundaryCrossed(), Crossing, Progress, CheckpointProgress, checkpointProgress(), names(), nativeProof(), Step (+35 more)
-
-### Community 40 - "publish-pr.ts"
-Cohesion: 0.11
-Nodes (50): deliveryHumanHeld(), harnessChecks(), publicationClosingQuery, publishedClosingIssues(), hasForwardReceipt(), createdContentSha256(), assertFreshReviewReadAllowed(), draftProvenanceRead() (+42 more)
-
-### Community 42 - "conversations/conversations.ts"
-Cohesion: 0.08
-Nodes (29): assertConversationReadback(), ConversationResultSchema, Conversations, GoalChangeSchema, MessageInput, ReplySchema, pumpCTO(), queueCTOHandoff() (+21 more)
-
-### Community 43 - "overseer/commands.ts"
-Cohesion: 0.09
-Nodes (39): reconcile(), guardPresent(), overseerCommand(), reconcileArgs(), runnerStatus(), DEFAULT_OFFICE_URL, officeUrl(), Condition (+31 more)
-
-### Community 44 - "SlackMessages"
-Cohesion: 0.19
-Nodes (8): channelNoticeAuthorized(), SlackMessages, SlackRequestSchema, goalNoticeAuthorized(), sendGoalNotice(), maintenanceNoticeAuthorized(), sendMaintenanceNotice(), MergeNotice
-
-### Community 45 - "sanitize"
-Cohesion: 0.08
-Nodes (31): Digest, Evidence, FailureReceipt, haltCondition(), HaltReport, LINE_LIMIT, RUNNER_PROJECT, sanitize() (+23 more)
-
-### Community 46 - "covered-alert/observe.ts"
+### Community 39 - "qualification-evidence.ts"
 Cohesion: 0.12
-Nodes (37): landedFix(), AlertContext, observeCoveredAlert(), observeOriginal(), assertOriginalClaims(), ClaimStore, originalClaimEvidence(), originalClaimIds() (+29 more)
+Nodes (31): REQUIREMENTS, GuestIdentity, GuestProviderIdentity, compareGuestIdentity(), compareGuestProvider(), GuestInnerReceipt, GuestOuterReceipt, battery (+23 more)
 
-### Community 47 - "OfficeScene.tsx"
-Cohesion: 0.07
-Nodes (63): displayAgentTask(), githubStageLabels, withoutElapsed(), CameraBookmark, restoreBookmark(), LiveAgentTask(), Props, RunningTask() (+55 more)
+### Community 40 - ".emit"
+Cohesion: 0.08
+Nodes (66): enumerateIntakeBoard(), enumerateIntakeList(), inPickupOrder(), Intake, IntakeMatch, text(), resolveBlockedTransition(), document() (+58 more)
 
-### Community 48 - "judge-resumes.ts"
+### Community 41 - "stopped-record.ts"
 Cohesion: 0.05
-Nodes (82): CitationSchema, ClaimedRange, ResolvedRange, sourceVersions(), inHistoryOf(), CompareMemory, compareMemory(), COMPARES_PER_PASS (+74 more)
+Nodes (75): capabilityBlockedReviews(), latestReviews(), notOwned(), coveredAuthority(), compatible(), dependencyEligibility(), issueKey(), PrerequisiteSchema (+67 more)
 
-### Community 49 - "quota-writer-attribution.ts"
+### Community 42 - "jira-attempts.ts"
+Cohesion: 0.11
+Nodes (24): attempted(), attemptState(), bound(), covers(), JiraAttempt, jiraAttempts(), JiraAttemptState, open() (+16 more)
+
+### Community 43 - "github/issue-publication.ts"
+Cohesion: 0.05
+Nodes (71): FeaturePublisher, PublicationReceipt, publishFeature(), Assign, Board, GitHubIssuePublisher, number(), same() (+63 more)
+
+### Community 44 - "overseer-launch.mjs"
 Cohesion: 0.14
-Nodes (20): done(), readBoundedNoFollow(), codexHome(), createdAt(), dayDirs(), readCodexRollout(), ROLLOUT_MAX_BYTES, rolloutHeader() (+12 more)
+Nodes (33): alone(), boundedString(), defaultSystem(), emptyState(), exactKeys(), FAILURE_KINDS, helperMain(), HERE (+25 more)
 
-### Community 50 - "timed-statements.ts"
-Cohesion: 0.18
-Nodes (14): StoreTiming, StoreTimings, storeTimings(), NAMED, rowsText(), rowText(), SQL_TOKEN, statementName() (+6 more)
+### Community 45 - "publish-pr.ts"
+Cohesion: 0.11
+Nodes (47): deliveryHumanHeld(), hasForwardReceipt(), createdContentSha256(), assertFreshReviewReadAllowed(), draftProvenanceRead(), harnessDraft(), reconcileFreshReviewMove(), assertExistingPublication() (+39 more)
 
-### Community 51 - "jiraBinding"
-Cohesion: 0.09
-Nodes (60): enumerateIntakeList(), inPickupOrder(), Intake, text(), resolveBlockedTransition(), document(), transitionWithComment(), jiraAccount() (+52 more)
-
-### Community 52 - "agents.ts"
-Cohesion: 0.03
-Nodes (88): intakeMembership(), cecIntakePrompt(), cecReadbackPrompt(), cecReconcilePrompt(), cecTransitionPrompt(), plainResume(), readbackDispatchGuidance(), savedStageCompletion() (+80 more)
-
-### Community 53 - "OfficeProject"
-Cohesion: 0.05
-Nodes (67): az(), AzureMonitor, buildUrl(), correlatedBuild(), prUrl(), readInPairs(), ProviderPR, readAzurePRs() (+59 more)
-
-### Community 54 - "marker-correction.ts"
-Cohesion: 0.05
-Nodes (96): classifyMarkedCommits(), CommitObject, commitOid(), MAX_SUFFIX, parseCommit(), readCommit(), readSuffix(), withFinalLF() (+88 more)
-
-### Community 55 - "enrollment-gate.ts"
-Cohesion: 0.10
-Nodes (68): requestDelivery(), automaticPickupStatus(), promotionWait(), createFeature(), approvedDelivery(), bindDelivery(), featureDeliveryContext(), featureEffectGate() (+60 more)
-
-### Community 56 - "maintenance/maintenance.ts"
-Cohesion: 0.07
-Nodes (30): qualify(), maintenancePolicies(), sourceReview(), sourceReviewFindings, CmsFollowUpContext, cmsFollowUpInstructions(), CMS_SOURCE_COVERAGE_INSTRUCTIONS, cmsSourceCoverageSchema (+22 more)
-
-### Community 57 - "trial-comment.ts"
-Cohesion: 0.08
-Nodes (58): commentId(), CommentIntent, CommentReceipt, conversation(), exact(), findProofComment(), matchesProofComment(), postProofComment() (+50 more)
-
-### Community 58 - "assignment-poll.ts"
+### Community 46 - "worker-runtime.ts"
 Cohesion: 0.06
-Nodes (80): MISSING_INTAKE, reconcileMailbox(), unusedMailbox(), Admission, admit(), admitReadyCards(), admissionBlocker(), intakeControls() (+72 more)
+Nodes (39): pendingQuotaWriter(), candidateWorkspaceEnvironment(), assignmentSubject(), assertBriefingScope(), CODEX_DEFAULT_EFFORT, CODEX_DEFAULT_MODEL, CODEX_EFFORTS, CODEX_ROLES (+31 more)
 
-### Community 59 - "state-parts.ts"
-Cohesion: 0.19
-Nodes (9): LARGE_KEY_CHARS, plain(), RedactedEntries, RedactedEntry, redactEntries(), PartRow, partSize(), StateParts (+1 more)
+### Community 47 - ".emit"
+Cohesion: 0.11
+Nodes (23): reviewQuestions(), featureItemComplete(), reconcileFeatureCompletion(), helperTelemetry(), reserveReplacement(), wakeFeature(), recoverFeatures(), helperInstallation() (+15 more)
 
-### Community 60 - "delivery-retry.ts"
+### Community 48 - "project-graphql.ts"
+Cohesion: 0.04
+Nodes (138): resumeBasePreflightBoard(), recheckBasePreflight(), LaneOperation, laneWrite(), moveCardOnce(), Lane, laneName(), MOVABLE (+130 more)
+
+### Community 49 - "projects.ts"
+Cohesion: 0.05
+Nodes (80): escaped(), IntakeBinding, intakeEnumeration(), intakeJql(), intakeLocation(), projectListScope(), cecIntakePrompt(), AUTO_ADOPT_BOTS (+72 more)
+
+### Community 50 - "original-git.ts"
+Cohesion: 0.04
+Nodes (141): Classification, ClassifyInput, classifyMarkedCommits(), CommitObject, commitOid(), MAX_SUFFIX, parseCommit(), readCommit() (+133 more)
+
+### Community 51 - "run-retrospective.ts"
+Cohesion: 0.04
+Nodes (101): Accepted, acceptRetrospective(), RETROSPECTIVE_HISTORY, Shared, BLOCKING, BlockingTrigger, blockingTrigger(), isBlocking() (+93 more)
+
+### Community 52 - "closeout-recovery.ts"
 Cohesion: 0.08
-Nodes (63): ATTEMPT_DELAYS_MS, basePreflightBlock(), basePreflightIdentity(), basePreflightProofIdentity(), ordinaryBaseUpdate(), basePreflightLane(), settledBasePreflightWrite(), basePreflightReads() (+55 more)
+Nodes (51): closeoutReceipt(), workerFileDigest(), assertCoreCloseoutCoverage(), Assessment, closeoutClaim(), CloseoutOwnership, CoreAssessment, CoreAssessmentV2 (+43 more)
+
+### Community 53 - "OfficeSnapshot"
+Cohesion: 0.06
+Nodes (48): knowledgeOutbox(), checkpointWorkHistory(), runStatusLabels, Conversation(), ConversationDraft, handoffStatusLabel, LessonDecisionAction, lessonDecisionState() (+40 more)
+
+### Community 54 - "budget-ledger.ts"
+Cohesion: 0.06
+Nodes (61): abandonExpired(), Admission, admit(), admitDeployment(), balance(), bindEvidence(), count(), errcode() (+53 more)
+
+### Community 55 - "github.ts"
+Cohesion: 0.06
+Nodes (64): disqualifiedPlacements, initialBacklogStatus(), withGitHubOperation(), boardStatusIdentity(), Field, issueBoardValue(), Option, Project (+56 more)
+
+### Community 56 - "deploy-command.ts"
+Cohesion: 0.11
+Nodes (43): CONTROLLER_ENTRY, ControllerPin, Pin, pinnedController(), readControllerPin(), writeControllerPin(), controllerStartFailure(), deployCommand() (+35 more)
+
+### Community 57 - "it-specialist.ts"
+Cohesion: 0.13
+Nodes (22): replacedReadback(), savedAdmissionUnresolved(), completedConflictDraftUnresolved(), publishedDraftConflictUnresolved(), repeatConflictRepairUnresolved(), heldFor(), ITContext, recoveryHeld() (+14 more)
+
+### Community 58 - "security.ts"
+Cohesion: 0.13
+Nodes (17): redactCredentials(), redactUnquoted(), AFTER_JSON_ESCAPE, BEARER_CREDENTIAL, escapedAt(), HEADER_CREDENTIAL, HEADER_OPERAND, HEADER_PREFIX (+9 more)
+
+### Community 59 - "sign-in-unpark.ts"
+Cohesion: 0.17
+Nodes (20): currentEnvironmentWait(), environmentWait(), hasPendingDelivery(), resumeAfterSignIn(), signInWait(), MAX_SIGN_IN_UNPARKS, waitingStep(), BrowserPage (+12 more)
+
+### Community 60 - "deploy.ts"
+Cohesion: 0.13
+Nodes (39): fenceTokenDigest(), abandon(), advance(), DeployContext, DeployTimings, DEPLOY_STEPS, DeployFacts, RollbackFacts (+31 more)
 
 ### Community 61 - "recovery-read-scope.ts"
-Cohesion: 0.10
-Nodes (48): quotaEffects(), readQuotaEffects(), quotaLinkedPR(), sameQuotaOriginal(), QuotaRestartAuthorization, quotaRestartGuard(), openPullInventory(), gitHubSourcePinned() (+40 more)
+Cohesion: 0.09
+Nodes (37): artifactMetadata, ArtifactMetadata, assertMetadata(), cmsCaptureArtifactName(), cmsCaptureEntry, metadataListing, readCmsArchive(), sealedLimit (+29 more)
 
-### Community 62 - "cec.ts"
-Cohesion: 0.10
-Nodes (31): implementationWorkerContext(), movedHeadNote(), cecPrompt(), resolvedDecisionNote(), stageInstructions, stageInstructionsFor(), REVIEW_FINDINGS_RULE, waitText() (+23 more)
+### Community 62 - "OfficeScene.tsx"
+Cohesion: 0.08
+Nodes (61): displayAgentTask(), withoutElapsed(), CameraBookmark, restoreBookmark(), LiveAgentTask(), Props, RunningTask(), text() (+53 more)
 
-### Community 63 - "deploy-command.ts"
+### Community 63 - "pre-tool-vendor-readback.ts"
+Cohesion: 0.08
+Nodes (46): ProducedIssue, hasUnsettledReadbackReceipt(), isHarperReadbackProofHold(), localReadActions, historicalApprovals, HistoricalCommandPair, HistoricalParserScope, historicalWriter (+38 more)
+
+### Community 64 - "delivery-retry.ts"
 Cohesion: 0.07
-Nodes (61): CONTROLLER_ENTRY, ControllerPin, Pin, pinnedController(), readControllerPin(), writeControllerPin(), controllerStartFailure(), controllerOf() (+53 more)
-
-### Community 64 - "assignments.ts"
-Cohesion: 0.07
-Nodes (40): knowledgeActivity(), knowledgeActivityPage(), assignmentKnowledge(), committedNotePage(), BrainGraph, BrainNote, BrainReader, CommittedBrain (+32 more)
+Nodes (74): basePreflightBlock(), basePreflightIdentity(), basePreflightProofIdentity(), ordinaryBaseUpdate(), basePreflightLane(), settledBasePreflightWrite(), basePreflightClaim(), liveBasePreflightClaim() (+66 more)
 
 ### Community 65 - "budget-ledger.ts"
-Cohesion: 0.06
-Nodes (59): abandonExpired(), Admission, admit(), admitDeployment(), balance(), bindEvidence(), count(), errcode() (+51 more)
-
-### Community 66 - "Engine"
-Cohesion: 0.05
-Nodes (20): GitHubMonitor, boardStatusIdentity(), Field, issueBoardValue(), Option, Project, backgroundHold(), CORE_RESERVE (+12 more)
-
-### Community 67 - "blocker-followups.ts"
 Cohesion: 0.08
-Nodes (62): conversationReadbackReady(), followupOf(), pendingReadback(), queueConversationReadback(), readbackEnding(), uncertainConversations(), conversationResolved(), vendorReadbackConversationHistory() (+54 more)
+Nodes (64): commentId(), CommentIntent, CommentReceipt, conversation(), exact(), findProofComment(), matchesProofComment(), postProofComment() (+56 more)
 
-### Community 68 - "EffectIntent"
+### Community 66 - "entry.ts"
 Cohesion: 0.08
-Nodes (42): PublicationReceipt, changeDigest(), Assign, Board, GitHubIssuePublisher, number(), same(), normalized() (+34 more)
+Nodes (30): EntryRead, EntrySchema, ID_MAX, parseEntry(), PATH_MAX, PATHS_MAX, PLAYBOOK_KINDS, PLAYBOOK_STAGES (+22 more)
 
-### Community 69 - "copy.ts"
-Cohesion: 0.14
-Nodes (21): GitRead, nativeGitRead(), patchArgs, savedImplementation(), sha(), sourceCopyMatches(), sourceFiles(), ContinuationIO (+13 more)
+### Community 67 - "sanitizeObject"
+Cohesion: 0.07
+Nodes (47): buildUrl(), prUrl(), readInPairs(), ProviderPR, readAzurePRs(), fullActivePRs(), observation(), PRRead (+39 more)
 
-### Community 70 - "Offices"
+### Community 68 - "telemetry.ts"
 Cohesion: 0.11
-Nodes (4): QuestionNotifications, InFlightOperations, deliveryTeamQueue(), Offices
+Nodes (25): CodexRollout, CacheWriteDuration, CODEX_ROWS, codexPriceRef(), ModelRow, OPENAI_LONG_CONTEXT_INPUT_TOKENS, OPENAI_PRICING_AS_OF, OPENAI_PRICING_URL (+17 more)
 
-### Community 71 - "local-history.ts"
-Cohesion: 0.16
-Nodes (20): assertNoCheckoutFilters(), records(), unreadable(), protectedCheckoutStatus(), assertReadAcquisition(), historyEnvironment(), scratchHistory(), fetch() (+12 more)
+### Community 69 - "source-review-evidence.ts"
+Cohesion: 0.09
+Nodes (52): assertActionableFinding(), readRetainedSource(), IssueEvidence, matchesScannerObservation(), readBinding(), scannerIssueEvidence(), SourceIssue, captureRecipient() (+44 more)
 
-### Community 72 - "daily-cto.ts"
-Cohesion: 0.04
-Nodes (61): timestamp, expireLessons(), expiring(), graduateLessons(), graduating(), queueLessonIssueCheck(), retire(), currentCitations() (+53 more)
+### Community 70 - "blocker-followups.ts"
+Cohesion: 0.09
+Nodes (57): conversationReadbackReady(), followupOf(), pendingReadback(), queueConversationReadback(), readbackEnding(), uncertainConversations(), readBackConversations(), followupRecord() (+49 more)
 
-### Community 73 - "superseded-wiki-pr.ts"
-Cohesion: 0.05
-Nodes (95): BLOCK, harnessBlockMove(), harnessParkedCard(), noted(), abandon(), assertOpenSnapshot(), awaitingContainment(), closeIssue() (+87 more)
+### Community 71 - "scheduled-captures.ts"
+Cohesion: 0.09
+Nodes (72): requestDelivery(), automaticPickupStatus(), createFeature(), approvedDelivery(), bindDelivery(), featureEffectGate(), assertEnrollable(), assertFeatureGate() (+64 more)
 
-### Community 74 - "builder_init.py"
+### Community 72 - "service-plist.ts"
+Cohesion: 0.23
+Nodes (15): ActiveRelease, readActiveRelease(), recordActive(), Execute, releaseCommand(), releaseCommitOf(), releasePaths(), Execute (+7 more)
+
+### Community 73 - "vendor-readback-action.ts"
+Cohesion: 0.11
+Nodes (35): expectedWait(), digest(), fingerprint(), normalizeCause(), foldMirroredTicketWorkers(), rollupRecord(), stoppedWork(), FAILURE_WINDOW_MS (+27 more)
+
+### Community 74 - "admit-repair-waits.ts"
+Cohesion: 0.13
+Nodes (23): admitRepairWaits(), Covered, COVERING, expiryEvent(), expiryId(), lastProgress(), progressOf(), RepairWaitEntry (+15 more)
+
+### Community 75 - "audit.ts"
+Cohesion: 0.08
+Nodes (44): attemptObservation(), attemptReads(), auditStoppedWorkflow(), input, number, Packet, resolveRetainedJobs(), RunRead (+36 more)
+
+### Community 76 - "covered-alert/observe.ts"
+Cohesion: 0.09
+Nodes (45): assertOwnership(), coveredEffects(), matchesCoveredCloseIntent(), trackingIdentity(), coveredIssueReadback(), closure(), comment(), AlertContext (+37 more)
+
+### Community 77 - "outbox.ts"
+Cohesion: 0.09
+Nodes (36): ctoInputIdentityMatches(), ctoInputRecovered(), currentOutbox(), refreshBacklogPromotionOutbox(), githubProgressAction(), resolveGitHubInventoryAction(), metadataParkAction(), ADOPTION_STALLED_MS (+28 more)
+
+### Community 78 - "builder_init.py"
 Cohesion: 0.08
 Nodes (25): build_initrd(), build_kernel(), build_squashfs(), concatenated_reader(), _covers(), derive_material(), file_sha256(), main() (+17 more)
 
-### Community 75 - "Store"
-Cohesion: 0.06
-Nodes (65): hasOrdinaryLaneWrite(), OwnerCloseoutBoard, coveredEffects(), matchesCoveredCloseIntent(), originalWriterPull(), pendingCoveredBinding(), protectedAlertOriginal(), recognized (+57 more)
-
-### Community 76 - "StageResult"
-Cohesion: 0.08
-Nodes (41): initialManualStart(), recordCandidateCleanup(), candidateIdentity(), candidateSlug(), createCandidate(), Execute, readCandidate(), repositoryOf() (+33 more)
-
-### Community 77 - "office-client.ts"
+### Community 79 - "scheduled-work.ts"
 Cohesion: 0.09
-Nodes (29): FailureAnswer, HaltAnswer, RUNNER_DEFAULTS, officeDataRoot, realMachine(), bodyWithin(), bounded(), Envelope (+21 more)
+Nodes (43): freshOwnershipRead(), dueSlackReread(), rereadUncertainSlack(), runningRevision(), vendorReadbackConversationHistory(), gateRegisteredDelivery(), deliverySlot(), withAmendmentOwnership() (+35 more)
 
-### Community 78 - "QuestionStepper.tsx"
-Cohesion: 0.06
-Nodes (40): FeatureQuestionProjection, OutboxQuestionRound(), send(), draftKey(), readDraft(), saveDraft(), nextQuestion(), orderedQuestions() (+32 more)
-
-### Community 79 - "restart-writer.ts"
-Cohesion: 0.14
-Nodes (25): nextAttemptAt(), outputs, quotaObserver(), quotaOriginal(), originalQuotaReceipts(), requireAssignedCandidate(), writer(), quotaReplayBlocker() (+17 more)
-
-### Community 80 - "scheduled-work.ts"
+### Community 80 - "conversations/conversations.ts"
 Cohesion: 0.07
-Nodes (48): freshOwnershipRead(), dueSlackReread(), rereadUncertainSlack(), runningRevision(), deliverySlot(), closeoutRequestResolved(), verifiedCloseoutCleanupRequest(), CurrentOwnership (+40 more)
+Nodes (45): assertConversationReadback(), ConversationResultSchema, Conversations, GoalChangeSchema, MessageInput, ReplySchema, pumpCTO(), queueCTOHandoff() (+37 more)
 
-### Community 81 - "deploy-plan.ts"
-Cohesion: 0.11
-Nodes (40): runningRevision(), runningRevision(), runtimeRevision(), BUILD_ENV, buildRelease(), BuildReleaseOptions, Execute, pinnedVersions() (+32 more)
+### Community 81 - "Role"
+Cohesion: 0.09
+Nodes (44): WorkSlot, label(), personaContext(), Department, DEPARTMENTS, EMPLOYEE_IDS, EmployeeId, ManagerId (+36 more)
 
-### Community 82 - "engine.ts"
-Cohesion: 0.26
-Nodes (10): checkMail(), drainMail(), requestMail(), enableNightly(), ingest(), noQuotaHold, drainMaintenance(), reconcileMaintenance() (+2 more)
+### Community 82 - "cec/issue-publication.ts"
+Cohesion: 0.13
+Nodes (26): Connection, twgConnection(), twgProfile(), assetDownloader(), attachmentKind(), evidenceDirectory(), storeEvidence(), blankEvidence() (+18 more)
 
-### Community 83 - "incidents/routes.ts"
-Cohesion: 0.06
-Nodes (55): citationFault(), SourceVersions, dismiss(), DISMISSAL_CITATIONS, DISMISSAL_REASON, DismissalFacts, DismissalRequest, dismissalRequest() (+47 more)
+### Community 83 - "builder-recipe.ts"
+Cohesion: 0.09
+Nodes (34): RFC-9580, admitInputs(), AdmittedInput, InputAdmissionError, readAdmitted(), AlpineExpectation, AlpineSet, alpineSet() (+26 more)
 
 ### Community 84 - "TelemetryPanel.tsx"
-Cohesion: 0.10
-Nodes (40): TelemetryReport, AzureBuild, ROLE_NAMES, BreakdownTable(), CostBar(), coverage(), pricedLabel(), tokens() (+32 more)
+Cohesion: 0.11
+Nodes (38): TelemetryReport, AzureBuild, BreakdownTable(), CostBar(), coverage(), pricedLabel(), tokens(), usd() (+30 more)
 
-### Community 85 - "recovery/stopped-base-update.ts"
-Cohesion: 0.13
-Nodes (30): writerRestartPending(), assertStoppedBaseAudit(), AuditRow, AWS_KEY_ID, CoverageRow, Hash, JSON_WEB_TOKEN, Kind (+22 more)
+### Community 85 - "GitHubDelivery"
+Cohesion: 0.05
+Nodes (69): findingsBlock(), resumeProviderReviews(), GitHubDelivery, mergedByOwner(), observe(), harnessMergeAttempted(), closeableIssue(), effectsSettled() (+61 more)
 
 ### Community 86 - "jira-time.ts"
 Cohesion: 0.08
-Nodes (46): attempted(), attemptState(), bound(), covers(), JiraAttempt, jiraAttempts(), JiraAttemptState, open() (+38 more)
+Nodes (43): openPullInventory(), CallCounts, gitHubSourcePinned(), PollOutcome, ReadVerdict, Record, RecoveryReadEvidence, RecoveryReadGap (+35 more)
 
-### Community 87 - "it-report.ts"
-Cohesion: 0.27
-Nodes (10): followUpPicture(), publishITReport(), archiveOldReports(), RETAINED_REPORTS, archiveByMonth(), archiveHistory(), archiveMonth(), archiveOldTaskDetail() (+2 more)
-
-### Community 88 - "deploy.ts"
-Cohesion: 0.14
-Nodes (35): ControllerEffects, DEPLOY_PROJECT, abandon(), advance(), DeployContext, DeployTimings, DEPLOY_STEPS, DeployFacts (+27 more)
-
-### Community 89 - "PeoplePanel.tsx"
-Cohesion: 0.11
-Nodes (41): label(), personaContext(), Department, DEPARTMENTS, EMPLOYEE_IDS, EmployeeId, ManagerId, OWNER (+33 more)
-
-### Community 90 - "pre-tool-vendor-readback.ts"
-Cohesion: 0.10
-Nodes (39): historicalApprovals, HistoricalCommandPair, HistoricalParserScope, historicalWriter, inspectHistoricalCommands(), knownRecordCounts, literalOptions(), pairError() (+31 more)
-
-### Community 91 - ".getEffect"
-Cohesion: 0.05
-Nodes (68): disqualifiedPlacements, initialBacklogStatus(), GitHubOperations, executeGitHubWrite(), reconcileGitHubWrite(), writerRefused(), writerSuccessor(), admitImprovement() (+60 more)
-
-### Community 92 - "MaintenanceRun"
-Cohesion: 0.11
-Nodes (25): BrainStatusSchema, identity, brainCheckpointCompletion(), coverageSchema, verified, PublishedPR, publishedWorkCleanedUp(), nativeChecks (+17 more)
-
-### Community 93 - "reader_init.py"
+### Community 87 - "reader_init.py"
 Cohesion: 0.06
 Nodes (22): main(), _octal(), packet_header(), packet_members(), prepare(), provider_from_cmdline(), publish(), read_device() (+14 more)
 
-### Community 94 - "run-retrospective.ts"
+### Community 88 - ".getEffect"
+Cohesion: 0.07
+Nodes (33): initialBacklog(), initialManualStart(), ProjectProgress, NOT_LANDED_SETTLE_MS, settleNotLanded(), needsReconciliation(), retireBacklogged(), STOPPED (+25 more)
+
+### Community 89 - "reader-layout.ts"
+Cohesion: 0.12
+Nodes (35): ApkPackage, BUILDER_APPLETS, BUILDER_LIBRARIES, builderInitrd(), BuilderSources, CpioArchive, CpioEntry, ancestors() (+27 more)
+
+### Community 90 - "ref_node_crypto"
+Cohesion: 0.10
+Nodes (44): dispatchNightly(), drainDelivery(), startPilot(), eligibility(), packedConsumerPnpmRepair(), sha256(), currentApproval(), featureGate() (+36 more)
+
+### Community 91 - "call-scope.ts"
 Cohesion: 0.05
-Nodes (91): bindLegacyRetries(), LEGACY_LIMIT, acceptRetrospective(), BLOCKING, BlockingTrigger, blockingTrigger(), isBlocking(), BrainOverlap (+83 more)
+Nodes (62): boardReadFailure(), add(), addSource(), busiest(), CallLedger, Entry, sourceRows(), Sources (+54 more)
+
+### Community 92 - "cms-handoff/ledger.ts"
+Cohesion: 0.16
+Nodes (20): captureEvidence, cmsHandoffHistory(), CmsHandoffObservation, cmsHandoffSubject(), cmsIssueBinding(), decode(), instant, observation (+12 more)
+
+### Community 93 - "service-health.ts"
+Cohesion: 0.12
+Nodes (22): ClaudeLoginRefusal, claudeLoginRefusal(), claudeRefusalWords(), RECORDED_REFUSALS, refusedClaudeRow(), credentialFailure, providers, ProviderStatusChecks (+14 more)
+
+### Community 94 - "launch"
+Cohesion: 0.15
+Nodes (26): acquireLauncherLock(), ancestry(), assertDirectoryOrAbsent(), checkOwnedFile(), checkRunnerRoot(), digestOf(), ensurePrivateDirectory(), entryOf() (+18 more)
 
 ### Community 95 - "ref_node_child_process"
-Cohesion: 0.10
-Nodes (25): detailHtml(), { readFileSync, writeFileSync }, replaceOnce(), writeDetailHtml(), createDetailIndex(), changedPaths(), { execFileSync }, files (+17 more)
-
-### Community 96 - "audit.ts"
-Cohesion: 0.09
-Nodes (43): attemptObservation(), attemptReads(), auditStoppedWorkflow(), input, number, Packet, resolveRetainedJobs(), runRead() (+35 more)
-
-### Community 97 - "projects.ts"
-Cohesion: 0.04
-Nodes (82): [id, job, ...extra], project, escaped(), IntakeBinding, intakeEnumeration(), intakeJql(), intakeLocation(), projectListScope() (+74 more)
-
-### Community 98 - "runner-root.ts"
-Cohesion: 0.16
-Nodes (26): resolveCliRoot(), LOOPBACK, privateDirectories(), RunnerPaths, runnerPaths(), PIN_ENTRY, pinCommand(), readRunnerPin() (+18 more)
-
-### Community 99 - "stopped-record.ts"
 Cohesion: 0.07
-Nodes (65): WriterEvidence, boundedEvidence(), expectedWait(), StopFacts, digest(), fingerprint(), FailedMailCheck, lastFailedMailCheck() (+57 more)
+Nodes (52): bindLegacyRetries(), LEGACY_LIMIT, deliveryMetrics(), median(), baselineLearning(), configureKnowledge(), maintenanceSubject(), MaintenanceSubjectFacts (+44 more)
 
-### Community 100 - "brain-maintenance.ts"
-Cohesion: 0.12
-Nodes (21): completeNativeCheckpoint(), BRAIN_DEPENDENCY_MERGES, BrainMaintenance, BrainResult, brainResultStop(), GateMark, gateMark(), MAX_START_RETRIES (+13 more)
+### Community 96 - "bot-redo/ledger.ts"
+Cohesion: 0.19
+Nodes (17): accountedWrite(), OwnerCloseoutBoard, publishedHead(), sha(), rebaseComment(), RedoPayload, checkboxArgs(), checkedBox() (+9 more)
 
-### Community 101 - "readBoundedNoFollowSync"
-Cohesion: 0.11
-Nodes (34): jiraRecord(), assetDownloader(), attachmentKind(), evidenceDirectory(), readEvidence(), storeEvidence(), blankEvidence(), CoverageState (+26 more)
-
-### Community 102 - "build-image.ts"
-Cohesion: 0.05
-Nodes (72): RFC-9580, admitInputs(), AdmittedInput, InputAdmissionError, readAdmitted(), AlpineExpectation, AlpineSet, alpineSet() (+64 more)
-
-### Community 103 - "contracts/stale-state.ts"
-Cohesion: 0.05
-Nodes (57): ConversationRetry, matchingRetry(), reconcileConversation(), finishSupersededReadback(), projectSlackDeliveries(), settleRequestedSlackReplacement(), Input, resolveBoundInvestigations() (+49 more)
-
-### Community 104 - "tracking-issue.ts"
-Cohesion: 0.08
-Nodes (50): coveredIssueReadback(), closure(), comment(), coveredSubjects(), AlertIssue, alertIssueBody(), alertIssueTitle(), alertMarker() (+42 more)
-
-### Community 105 - "original-git.ts"
-Cohesion: 0.05
-Nodes (71): NOT_AT_TARGET, latestWriterRun(), readBackSavedDraftUpdates(), CARD_READ_ARGS, readSavedCard(), savedBoardUpdate(), validCardRead(), ClassifyInput (+63 more)
-
-### Community 106 - "credential-spans.ts"
-Cohesion: 0.06
-Nodes (65): BareValue, bareValue(), deeperValueEnd(), ENDS, isSeparator(), plainEscape(), queryValue(), separatorEscapeAt() (+57 more)
-
-### Community 107 - "cec/issue-publication.ts"
-Cohesion: 0.16
-Nodes (9): Assignment, contentSchema(), JiraIssuePublisher, jiraText(), Transition, descriptionPreimage(), plain(), publicationDescription() (+1 more)
-
-### Community 108 - "github-delivery.ts"
-Cohesion: 0.03
-Nodes (155): containedFile(), BasePreflightBoardRetry, basePreflightClaim(), liveBasePreflightClaim(), exhaustBasePreflight(), currentBoundWorker(), readBoundRecovery(), readBoundResult() (+147 more)
-
-### Community 109 - "preferences-store.ts"
-Cohesion: 0.22
-Nodes (8): preferencesRoute(), PreferencesRouteContext, fields, PreferencesPatch, PreferencesStore, soundFields, StoredBody, OFFICE_PREFERENCE_DEFAULTS
-
-### Community 110 - "ref_zod"
-Cohesion: 0.11
-Nodes (32): captureEvidence, cmsHandoffHistory(), CmsHandoffObservation, cmsHandoffSubject(), cmsIssueBinding(), decode(), instant, observation (+24 more)
-
-### Community 111 - "install-overseer.mjs"
-Cohesion: 0.14
-Nodes (33): CHECKOUT, DEFAULT_DEADLINE_MS, existingPlist(), installOverseer(), LABEL, LAUNCHER_SOURCE, renderPlist(), SCRIPT (+25 more)
-
-### Community 112 - "OfficeSnapshot"
+### Community 97 - "readable-jira-comment.ts"
 Cohesion: 0.07
-Nodes (56): isFollowed(), jiraQueueProgress(), nextStage(), deliveryRoles, JiraQueueProgress, TicketProgress, WriterRecoveryView, WriterRepairRelease (+48 more)
+Nodes (48): carriedNotRepeated(), changeScopeNote(), Scoped, CommentPage, commentReadback(), devUpdate(), HEADLINE, JiraOperations (+40 more)
 
-### Community 113 - "packet-image.ts"
-Cohesion: 0.28
-Nodes (11): ascii(), memberHeader(), octal(), PACKET_ENTRY_NAMES, PacketEntryName, packetImage(), PacketImageError, packetImageSize() (+3 more)
-
-### Community 114 - "session-context-file.ts"
-Cohesion: 0.11
-Nodes (20): claudeSessionContext(), readTranscript, codexSessionContext(), readRollout, packContextFailure(), PackedContextFailure, unpackContextFailure(), ContextThread (+12 more)
-
-### Community 115 - "routing.cjs"
-Cohesion: 0.16
-Nodes (24): adjacency(), edgeCost(), edgeKey(), edgeType(), EVIDENCE_TYPE_PRIORITY, formatBytes(), formatGithubRef(), formatRoute() (+16 more)
-
-### Community 116 - "coordination-pump.ts"
-Cohesion: 0.16
-Nodes (32): MergeNotifications, admissionMarker(), ClaimStore, conflictingAlertAdmissionClaim(), hasDispatchEvidence(), stampAlertAdmissionOnlyClaim(), verifiedAlertAdmissionOnlyClaim(), prepareWriterAdmission() (+24 more)
-
-### Community 117 - "live-reach.ts"
-Cohesion: 0.60
-Nodes (5): GIT_NETWORK, LIVE_PROVIDERS, liveReach(), networkUrl(), remoteUrls()
-
-### Community 118 - "archive-plan.cjs"
-Cohesion: 0.14
-Nodes (25): fs, main(), parse(), path, archive(), cell(), ensureIndex(), fromArgs() (+17 more)
-
-### Community 119 - "cms-handoff/capture.ts"
-Cohesion: 0.09
-Nodes (36): artifactMetadata, ArtifactMetadata, assertMetadata(), cmsCaptureArtifactName(), cmsCaptureEntry, metadataListing, readCmsArchive(), sealedLimit (+28 more)
-
-### Community 120 - "service-health.ts"
-Cohesion: 0.11
-Nodes (25): ClaudeLoginRefusal, claudeLoginRefusal(), claudeRefusalWords(), RECORDED_REFUSALS, refusedClaudeRow(), listenerHealth(), providers, ProviderStatusChecks (+17 more)
-
-### Community 121 - "lesson-selection.ts"
-Cohesion: 0.04
-Nodes (53): LessonBrainAudit, LessonBrainOverlap, INSTALLED, installedLesson(), Bucket, LESSON_LIMIT, LessonSelection, MAINTENANCE (+45 more)
-
-### Community 122 - "snapshot-stores.ts"
+### Community 98 - "backup-stores.ts"
 Cohesion: 0.10
 Nodes (36): absentAdmission(), AdmissionComparison, AdmissionSnapshot, compareAdmissions(), snapshotAdmissions(), BackupEntry, BackupInput, BackupInventory (+28 more)
 
-### Community 123 - "AssignmentKnowledge.tsx"
-Cohesion: 0.18
-Nodes (16): ChatMarkdown(), AssignmentKnowledge(), Lookup(), documentText(), DocumentPreview(), empty, EvidencePacket(), KnowledgeDocument() (+8 more)
+### Community 99 - "useOfficePreferences.ts"
+Cohesion: 0.07
+Nodes (23): PreferencesRouteContext, fields, PreferencesPatch, PreferencesStore, soundFields, StoredBody, acceptPreferences(), PreferenceCandidate (+15 more)
+
+### Community 100 - "SourceScanArchive"
+Cohesion: 0.17
+Nodes (7): CaptureRecipient, ArchiveBinding, ScanOrigin, assertCurrentSourceAcceptance(), prepareSourceEvidence(), ExpiredSourceArchive, SourceScanArchive
+
+### Community 101 - "currentAssignment"
+Cohesion: 0.08
+Nodes (50): readBoundResult(), inspect(), read(), accounting, DeliverySubject, nonDelivery, originalReads, resolveDeliveryWork() (+42 more)
+
+### Community 102 - "build-image.ts"
+Cohesion: 0.08
+Nodes (35): FLAGS, REPOSITORY, BUILDER_COMMAND_LINE, BUILDER_DEADLINE_SECONDS, BUILDER_FAILURE_MARKER, BUILDER_RESOURCES, builderFailure(), BuildOptions (+27 more)
+
+### Community 103 - "api-routes.ts"
+Cohesion: 0.13
+Nodes (23): implementationPreview(), implementationContinuationRoute(), servedOutbox(), featureRoute(), isNotice(), readNotices(), goalHistory(), saveGoal() (+15 more)
+
+### Community 104 - "contracts/stale-state.ts"
+Cohesion: 0.06
+Nodes (37): historyMapping, Kind, STOPPED, Mapping, MappingContext, SettlementReceipt, readHistoryScope(), checkHistoryRetirement() (+29 more)
+
+### Community 105 - "state-parts.ts"
+Cohesion: 0.14
+Nodes (13): LARGE_KEY_CHARS, plain(), RedactedEntries, RedactedEntry, redactEntries(), joinParts(), PartRow, SavedSelection (+5 more)
+
+### Community 106 - "replay.ts"
+Cohesion: 0.15
+Nodes (19): blobJson(), cmsScannerBlob, directory(), documentNodes(), entry(), extractionShape, gitTree, hasExpectedHeading() (+11 more)
+
+### Community 107 - "maintenance/maintenance.ts"
+Cohesion: 0.04
+Nodes (68): maintenancePolicies(), CheckpointEligibility, sourceReview(), completeNativeCheckpoint(), BRAIN_DEPENDENCY_MERGES, BrainMaintenance, BrainResult, brainResultStop() (+60 more)
+
+### Community 108 - "lesson-selection.ts"
+Cohesion: 0.13
+Nodes (21): guidanceExcerpt(), lessonForProject(), INSTALLED, installedLesson(), Bucket, LESSON_LIMIT, lessonPurpose(), LessonSelection (+13 more)
+
+### Community 109 - "cases.ts"
+Cohesion: 0.19
+Nodes (22): accepted(), BATTERY_CASES, BATTERY_QUESTION, CASE_KEYS, caseByKey(), claim(), control(), DECOY_QUESTION (+14 more)
+
+### Community 110 - "ref_node_child_process"
+Cohesion: 0.10
+Nodes (25): detailHtml(), { readFileSync, writeFileSync }, replaceOnce(), writeDetailHtml(), createDetailIndex(), changedPaths(), { execFileSync }, files (+17 more)
+
+### Community 111 - "FeatureError"
+Cohesion: 0.21
+Nodes (4): contentSchema(), JiraIssuePublisher, Transition, publicationDescription()
+
+### Community 112 - "investigations/run.ts"
+Cohesion: 0.07
+Nodes (50): diagnosticSnapshot(), acceptedCompletionResolution(), INVESTIGATION_ATTEMPTS, INVESTIGATION_TIMEOUT, investigationCandidates(), investigationId(), investigationEvidence(), investigationEvidenceDigests() (+42 more)
+
+### Community 113 - "Store"
+Cohesion: 0.04
+Nodes (50): AzureMonitor, Assignment, jiraText(), checkMail(), drainMail(), requestMail(), descriptionPreimage(), plain() (+42 more)
+
+### Community 114 - "session-context-file.ts"
+Cohesion: 0.11
+Nodes (37): unresolvedAttempts(), bindingOf(), connectWith(), data(), envelope(), finishVerifiedEffects(), JiraWorklogs, locks (+29 more)
+
+### Community 115 - "coordination.ts"
+Cohesion: 0.05
+Nodes (37): applyIntakeObservation(), jiraIssueRows(), MISSING_INTAKE, reconcileNoticeConfirmations(), CEC_PICKUP_CHAT, PickupSchema, savePickup(), TRIAGE_CHAT (+29 more)
+
+### Community 116 - "writer-admission.ts"
+Cohesion: 0.11
+Nodes (37): ATTEMPT_DELAYS_MS, implementationLane(), admissionMarker(), ClaimStore, conflictingAlertAdmissionClaim(), hasDispatchEvidence(), stampAlertAdmissionOnlyClaim(), verifiedAlertAdmissionOnlyClaim() (+29 more)
+
+### Community 117 - "offices.ts"
+Cohesion: 0.12
+Nodes (12): Clock, fifo(), ScheduledWork, Scheduler, selectWork(), admitsWork(), canDispatch(), deliveryOccupied() (+4 more)
+
+### Community 118 - "archive-plan.cjs"
+Cohesion: 0.10
+Nodes (29): BinaryFileIdentity, ObserveBinaryWrite, observeBinaryWrite(), WriteObservation, childEnvironment(), exitFailure(), inactivityWatch(), At (+21 more)
+
+### Community 119 - "on-merge-sync.cjs"
+Cohesion: 0.13
+Nodes (33): advanceFence(), closingIssues(), githubRefs(), key(), normalizeGithubQuery(), normalizeRepository(), parseGithubQuery(), ref() (+25 more)
+
+### Community 120 - "quota/assignment.ts"
+Cohesion: 0.09
+Nodes (24): validModelSetting(), Subscription, Options, PickupSelectionWait, QuotaAssignment, recheckAccount(), requireCurrentQuota(), retainQuotaRefusal() (+16 more)
+
+### Community 121 - "archive-plan.cjs"
+Cohesion: 0.12
+Nodes (33): fs, main(), parse(), path, archive(), cell(), ensureIndex(), fromArgs() (+25 more)
+
+### Community 122 - "release-manifest.ts"
+Cohesion: 0.16
+Nodes (17): runningRevision(), runningRevision(), runtimeRevision(), BUILD_ENV, buildRelease(), BuildReleaseOptions, Execute, pinnedVersions() (+9 more)
+
+### Community 123 - "workflow-log/capture.ts"
+Cohesion: 0.11
+Nodes (29): supportedGh, captureWorkflowLog(), writerGap(), checkPrivateLogFile(), FileIdentity, logDestination(), directories(), sameFile() (+21 more)
 
 ### Community 124 - "session-bridge.ts"
-Cohesion: 0.12
-Nodes (24): service, codexDaemonProcesses(), accountCodexProcesses(), CodexProcessInventory, codexProcessInventory(), DesktopSessions, unaccountedProcesses(), codexThreadMetadata() (+16 more)
+Cohesion: 0.19
+Nodes (22): command, endCacheInvestigation(), check(), previous(), currentCacheDisposition(), approvedDecision(), cache, CacheDecision (+14 more)
 
-### Community 125 - "session-bridge.ts"
-Cohesion: 0.18
-Nodes (24): assertOwnership(), command, endCacheInvestigation(), check(), previous(), currentCacheDisposition(), approvedDecision(), cache (+16 more)
+### Community 125 - "ref_node_url"
+Cohesion: 0.10
+Nodes (17): BANNER, builtin(), bundleLauncher(), LAUNCHER_BUNDLE, LAUNCHER_ENTRY, launcherChunk(), REPOSITORY, SCRIPT (+9 more)
 
-### Community 126 - "qa/assignment.ts"
-Cohesion: 0.14
-Nodes (19): stagePrompt(), StagePromptInput, METADATA_FINDING_GUIDANCE, delegatedAcceptanceNote(), mergeAuthorityNote(), originalCase(), conflictApprovalGuidance(), officeQADirectory() (+11 more)
-
-### Community 127 - "reader-result.ts"
+### Community 126 - "session-bridge.ts"
 Cohesion: 0.13
-Nodes (20): sessionId, AttributedFailure, InvocationResult, NotDispatched, claudeOutcome(), codexOutcome(), containsCredential(), events() (+12 more)
+Nodes (22): service, codexDaemonProcesses(), accountCodexProcesses(), CodexProcessInventory, codexProcessInventory(), unaccountedProcesses(), codexThreadMetadata(), METADATA_CHUNK (+14 more)
+
+### Community 127 - "dispatch"
+Cohesion: 0.19
+Nodes (21): attemptRecord(), bounded(), classify(), completeRecord(), dispatch(), groupInventory(), helperCommandFits(), identify() (+13 more)
 
 ### Community 128 - "audit-plan-candidates.cjs"
-Cohesion: 0.14
-Nodes (31): audit(), branchIssueNumbers(), classify(), distinctiveTitleWords(), { execFileSync }, extractPaths(), findPrForMergeSubject(), fmtCommit() (+23 more)
-
-### Community 129 - "on-merge-sync.cjs"
-Cohesion: 0.14
-Nodes (31): fs, main(), path, { spawnSync }, ensureInside(), hasSymlinkComponent(), slugify(), fieldSpan() (+23 more)
-
-### Community 130 - "observe-github-merges.ts"
 Cohesion: 0.13
 Nodes (22): clearCooldown(), coolDown(), coolingDown(), MERGE_NOTICE_RECHECK_MS, waitKey(), waits, Candidate, Detail (+14 more)
 
-### Community 131 - "GitHubDelivery"
-Cohesion: 0.03
-Nodes (99): namedRepairIds(), assertParkDecision(), idle(), intentState(), METADATA_PARKS_PER_OBSERVATION, observeMetadataParks(), sentState(), resumeProviderReviews() (+91 more)
-
-### Community 132 - "security.ts"
-Cohesion: 0.11
-Nodes (23): URL_USERINFO, credentialSpans(), ordered(), AWS_KEY_ID, JSON_WEB_TOKEN, PROVIDER_TOKEN, redactCredentials(), redactUnquoted() (+15 more)
-
-### Community 133 - "harness-baseline.ts"
+### Community 129 - "slack-mapping.ts"
 Cohesion: 0.10
-Nodes (7): contains_projection(), probe(), Responses, apg_page_url(), describe(), index_links(), sha()
+Nodes (30): ConversationRetry, matchingRetry(), reconcileConversation(), projectSlackDeliveries(), settleRequestedSlackReplacement(), Input, resolveBoundInvestigations(), supersedeSlackDelivery() (+22 more)
 
-### Community 134 - "session-context-file.ts"
-Cohesion: 0.14
-Nodes (24): remoteSlug(), substantive(), walk(), association(), auditedDigests(), candidate(), cleanCursor(), collapseByTitle() (+16 more)
-
-### Community 135 - "write-boundary.ts"
-Cohesion: 0.04
-Nodes (94): ActiveEntry, effectId(), entry(), fail(), GitHubAppConfig, KeychainKeySource, KnownProject, only() (+86 more)
-
-### Community 136 - "LaunchDescription.swift"
-Cohesion: 0.19
-Nodes (18): boolean(), BootFile, commandLineParameters(), consoleFault(), decodeLaunchDescription(), digest(), filePath(), integer() (+10 more)
-
-### Community 137 - "telemetry.ts"
-Cohesion: 0.10
-Nodes (27): CodexRollout, CacheWriteDuration, CODEX_ROWS, codexPriceRef(), ModelRow, OPENAI_LONG_CONTEXT_INPUT_TOKENS, OPENAI_PRICING_AS_OF, OPENAI_PRICING_URL (+19 more)
-
-### Community 138 - "json"
-Cohesion: 0.18
-Nodes (20): FAILURE_ID, failure(), halt(), parse(), readFailure(), REPORT_LIMIT, runnerRoute(), writeFailure() (+12 more)
-
-### Community 139 - "controller-runtime.ts"
-Cohesion: 0.09
-Nodes (19): [cmd,...rawArgs], AppTrialCommandIO, projectData(), StoreDatabase, controllerEffects(), alive(), ControllerMachine, option() (+11 more)
-
-### Community 140 - "SourceScanArchive"
-Cohesion: 0.20
-Nodes (5): CaptureRecipient, ArchiveBinding, ScanOrigin, ExpiredSourceArchive, SourceScanArchive
-
-### Community 141 - "plans.cjs"
-Cohesion: 0.16
-Nodes (22): BaselineReport, baselineReport(), BaselineSource, baselineText(), millions(), row(), share(), add() (+14 more)
-
-### Community 142 - "cost-ledger.ts"
+### Community 130 - "shared.ts"
 Cohesion: 0.05
-Nodes (82): CURRENT_SCOPE_POLICY, isLegacyTicketWork(), isModelWork(), isTicketModelWork(), ScopePolicy, scopeSelector(), costLedger(), summary() (+74 more)
+Nodes (62): jiraQueueProgress(), nextStage(), OwnerStepItem, ownerStepItems(), signIn(), assignmentDiagnostics(), diagnosticContext(), followUpPicture() (+54 more)
 
-### Community 143 - "MachineRun"
-Cohesion: 0.17
-Nodes (22): connections(), fs, main(), path, crypto, { execFileSync }, fs, path (+14 more)
-
-### Community 144 - "refresh-issue-state.cjs"
-Cohesion: 0.19
-Nodes (25): addMetaLink(), addMetaRow(), addRelationship(), applyView(), buildIndexes(), buildLegend(), buildModel(), buildRenderer() (+17 more)
-
-### Community 145 - "source-review-evidence.ts"
-Cohesion: 0.09
-Nodes (52): readRetainedSource(), IssueEvidence, issueLines(), matchesScannerObservation(), readBinding(), scannerIssueEvidence(), SourceIssue, checkedScope (+44 more)
-
-### Community 146 - "reader_result.py"
-Cohesion: 0.12
-Nodes (11): capture(), collect(), claude_verdict(), codex_verdict(), envelope(), frame(), _no_constant(), read_bounded() (+3 more)
-
-### Community 147 - "poll-timings.ts"
-Cohesion: 0.15
-Nodes (4): MachineRun, PendingCause, deadline, signal
-
-### Community 148 - "readiness/failed-check-diagnosis.ts"
-Cohesion: 0.19
-Nodes (19): describe(), diagnoseFailedCheck(), read(), Result, sameExecution(), bindFailedCheck(), positive(), qualityRunId() (+11 more)
-
-### Community 149 - "launcher-state.mjs"
-Cohesion: 0.23
-Nodes (23): RFC-9562, boundedString(), exactKeys(), isCount(), isDigest(), isIso(), isRfcUuid(), isSha() (+15 more)
-
-### Community 150 - "investigations/ledger.ts"
-Cohesion: 0.23
-Nodes (14): acceptedCompletionResolution(), investigationCandidates(), investigationId(), finishedSubjectResolution(), investigationFollowUps(), implementationReplacementResolution(), interruptedQARerunResolution(), investigationResolution() (+6 more)
-
-### Community 151 - "scheduler.ts"
-Cohesion: 0.20
-Nodes (12): fifo(), ScheduledWork, Scheduler, selectWork(), admitsWork(), canDispatch(), deliveryOccupied(), foreignWork() (+4 more)
-
-### Community 152 - "features/publication.ts"
-Cohesion: 0.18
-Nodes (10): featureById(), Link, linkFeature(), FeaturePublisher, publishFeature(), reconcilePublication(), uncertainPublications(), reserveIdentity() (+2 more)
-
-### Community 153 - "features.ts"
-Cohesion: 0.12
-Nodes (22): normalizeRound(), FeatureApproval, FeatureAuthority, FeatureBaseline, FeatureDocument, FeatureEvidenceRef, FeatureHandoff, FeatureHarnessAction (+14 more)
-
-### Community 154 - "build-guest-launcher.mjs"
-Cohesion: 0.17
-Nodes (23): buildLauncher(), codesignEntitlementsArgs(), codesignSignArgs(), codesignVerifyArgs(), DEPLOYMENT_TARGET, ENTITLEMENTS, LAUNCHER_DIR, parseEntitlements() (+15 more)
-
-### Community 155 - "qualification-evidence.ts"
-Cohesion: 0.06
-Nodes (73): Provider, RequirementResult, Area, PriorEvidence, Requirement, requirementFaults(), requirementKey(), REQUIREMENTS (+65 more)
-
-### Community 156 - "poll-timings.ts"
-Cohesion: 0.14
-Nodes (12): PollCadence, PollCadenceHistory, duration(), effectiveSource(), latest(), maxGap(), maximum(), Outcome (+4 more)
-
-### Community 157 - "stage-result-schema.ts"
-Cohesion: 0.07
-Nodes (35): latestQA(), notPassedInLatestQA(), QACoverage, qaCoverage(), same(), Tested, declaredReviewInputSchema, safeWebUrl() (+27 more)
-
-### Community 158 - "HistoryRefusal"
-Cohesion: 0.24
-Nodes (17): HistoryRefusal, assertHistoryIdentity(), compareFixedAlert(), compareHistoryTarget(), historyOid(), historyProject(), pinHistory(), readFixedAlert() (+9 more)
-
-### Community 159 - "cases.ts"
-Cohesion: 0.12
-Nodes (35): accepted(), BATTERY_CASES, BATTERY_QUESTION, BatteryCase, CASE_KEYS, caseByKey(), claim(), control() (+27 more)
-
-### Community 160 - "record-push.ts"
-Cohesion: 0.19
-Nodes (16): forwardUpdate(), pushArguments(), Event, exactCommand(), Invocation, localHookCommand(), one(), prePushRejection() (+8 more)
-
-### Community 161 - "http/commands.ts"
-Cohesion: 0.07
-Nodes (44): ChannelSettings, configureChannelNotices(), notices(), queueChannelNotice(), clamp(), LIMITS, MergedPR, plainSlackText() (+36 more)
-
-### Community 162 - "launch.mjs"
-Cohesion: 0.22
-Nodes (15): LOOPBACK, officeOrigin(), isObject(), message(), alone(), helperMain(), send(), tail() (+7 more)
-
-### Community 163 - "provider-files.ts"
-Cohesion: 0.08
-Nodes (45): RFC-1952, APK_INDEX_LIMITS, ApkIndex, ApkIndexError, ApkIndexRecord, fault(), parseRecords(), verifyApkIndex() (+37 more)
-
-### Community 164 - "historical-checks.ts"
-Cohesion: 0.10
-Nodes (27): bindingShape, EvidenceLevel, invocation, Native, nativeOutput(), polledStdout(), pollInput, pollNames (+19 more)
-
-### Community 165 - "remove-candidate.ts"
-Cohesion: 0.19
-Nodes (13): interruptedRemoval(), maintenanceCandidate(), moveAside(), moveBack(), purgeRemoved(), purging, removedRoot(), CandidateRemoval (+5 more)
-
-### Community 166 - "recorded-gh-command.ts"
-Cohesion: 0.19
-Nodes (20): assignments(), changeDirectory(), closing(), CREATE, createGuard(), flags(), named(), read() (+12 more)
-
-### Community 167 - "replay.ts"
-Cohesion: 0.14
-Nodes (20): blobJson(), cmsComparisonUrl, cmsScannerBlob, directory(), documentNodes(), entry(), extractionShape, gitTree (+12 more)
-
-### Community 168 - "session-scope.ts"
-Cohesion: 0.20
-Nodes (16): Bound, claudeScopeParser(), claudeSessionScope(), CODEX_ROLLOUTS, contextReaders(), retainSessionMessage(), SessionConversation, escaped() (+8 more)
-
-### Community 169 - "pre-tool-command-inventory.py"
-Cohesion: 0.22
-Nodes (10): direct_commands(), inspect(), literal_shape(), parse_heredoc(), Refusal, require(), returned_comments(), Scope (+2 more)
-
-### Community 170 - "ExitCode"
-Cohesion: 0.12
-Nodes (14): emit(), ExitCode, deadlineStop, frameworkFailure, invalidInput, inventoryMismatch, machineError, measurementMismatch (+6 more)
-
-### Community 171 - "github.ts"
-Cohesion: 0.08
-Nodes (51): withGitHubOperation(), githubPRDescription(), ChildRequest, headCheckRuns(), failPRInventory(), PRInventoryError, closingDirectives(), includeBody() (+43 more)
-
-### Community 172 - "Refused"
-Cohesion: 0.16
-Nodes (4): DataPack, newc_index(), TreeSources, Refused
-
-### Community 173 - "reconcile-merges.cjs"
-Cohesion: 0.22
-Nodes (13): ContextFoldPrefix, contextFoldPrefix(), SessionContextCheckpoint, captureSessionContextClone(), ContextReadPhase, SessionContextDeadline, sessionContextFile(), ContextReadChanged (+5 more)
-
-### Community 174 - "investigations/run.ts"
-Cohesion: 0.22
-Nodes (13): INVESTIGATION_ATTEMPTS, INVESTIGATION_TIMEOUT, OFFICE_FIX_PROMPT, OfficeFixResult, validateOfficeFix(), investigationReady(), InvestigationOptions, InvestigationReport (+5 more)
-
-### Community 175 - "launcher-state.ts"
-Cohesion: 0.14
-Nodes (16): base, count, Current, guardStanding(), iso, LAUNCH_KINDS, LauncherState, LaunchRecord (+8 more)
-
-### Community 176 - "private-inventory.ts"
-Cohesion: 0.23
-Nodes (12): project, [projectId, jobId, ...extra], assessmentSubject(), originalWriter(), privateInventory(), readSavedState(), joinParts(), readSaved() (+4 more)
-
-### Community 177 - "source-review-boundary.ts"
-Cohesion: 0.19
-Nodes (18): sourceGap, coverage, sourceMarker, priorComparisons(), savedSourceEvidence(), assertSourceReviewCommand(), contains(), identity (+10 more)
-
-### Community 178 - "destination.ts"
-Cohesion: 0.15
-Nodes (16): checkPrivateLogFile(), FileIdentity, logDestination(), directories(), sameFile(), UnsafeLogDirectory, aclRecordHasGrant(), executableAclsExcludeGrants() (+8 more)
-
-### Community 179 - "history-budget.ts"
-Cohesion: 0.15
-Nodes (13): candidateStatusAvailable(), candidateStatusGit, candidateStatusProfile, candidateStatusSandbox, statusForms, assertCompleteStatusTrace(), passive, TraceEvent (+5 more)
-
-### Community 180 - "transport.ts"
-Cohesion: 0.11
-Nodes (23): auditGhOptions, ghConfigIsCurrent(), logArchiveLimit, ProviderRead, ReadGap, supportedGh, captureWorkflowLog(), writerGap() (+15 more)
-
-### Community 181 - "it-specialist.ts"
-Cohesion: 0.13
-Nodes (24): replacedReadback(), savedAdmissionUnresolved(), completedConflictDraftUnresolved(), publishedDraftConflictUnresolved(), repeatConflictRepairUnresolved(), heldFor(), ITContext, recoveryHeld() (+16 more)
-
-### Community 182 - "ref_node_url"
-Cohesion: 0.11
-Nodes (16): BANNER, builtin(), bundleLauncher(), LAUNCHER_BUNDLE, LAUNCHER_ENTRY, launcherChunk(), REPOSITORY, SCRIPT (+8 more)
-
-### Community 183 - "investigations/evidence.ts"
-Cohesion: 0.27
-Nodes (10): investigationEvidence(), investigationEvidenceDigests(), InvestigationEvidenceRow, INVOCATION_SOURCE_REFS, invocationSource(), sections, OFFICE_SOURCE_PATHS, officeSource() (+2 more)
-
-### Community 184 - "vendor-readback-action.ts"
-Cohesion: 0.22
-Nodes (13): ActionState, ORDINARY_VENDOR_WORKER_UNAVAILABLE, vendorReadbackRoute(), isCmsVendorStop(), refusals, strictVendorRejectionHint(), VENDOR_READBACK_DONE, VENDOR_READBACK_PENDING (+5 more)
-
-### Community 185 - "unsent-draft/resume.ts"
-Cohesion: 0.08
-Nodes (75): assertExistingPublication(), ExistingPublicationConflict, pullRequestObservation(), localGitRunner(), originalGit(), observeOriginalWriter(), packet, sha (+67 more)
-
-### Community 186 - "fact-bounds.ts"
+### Community 131 - "fact-bounds.ts"
 Cohesion: 0.26
 Nodes (15): collectCTOFacts(), boundedIntake(), boundedJobs(), boundedMaintenance(), boundedTime(), clip(), FINISHED_JOB, goalReferences() (+7 more)
 
-### Community 187 - "reader-profiles.ts"
-Cohesion: 0.09
-Nodes (30): FLAGS, REPOSITORY, PublishedLauncher, publishedLauncher(), RepositoryFiles, CODEX_EXECUTABLES, CLAUDE_PROGRAM, CODEX_PROGRAM (+22 more)
+### Community 132 - "cost-ledger.ts"
+Cohesion: 0.14
+Nodes (30): captureCost(), costLedger(), summary(), COST_FIELD, COST_OPERATION, costPublishingEnabled(), costPublishingInProgress(), effectId() (+22 more)
 
-### Community 188 - "incident-command.ts"
-Cohesion: 0.38
-Nodes (6): FLAGS, incidentCommand(), IncidentCommandIO, option(), USAGE, whole()
+### Community 133 - "MapView.tsx"
+Cohesion: 0.06
+Nodes (59): KnowledgeActivity, KnowledgeEdge, KnowledgeMap, KnowledgeNode, ChatMarkdown(), Activity(), ActivityTimeline(), AssignmentKnowledge() (+51 more)
+
+### Community 134 - "provider-proof.ts"
+Cohesion: 0.07
+Nodes (48): deliveryAdmission(), advanceAssessment(), advanceProof(), pass(), advanceSubject(), hash, history(), packet (+40 more)
+
+### Community 135 - "audit-plan-candidates.cjs"
+Cohesion: 0.14
+Nodes (31): audit(), branchIssueNumbers(), classify(), distinctiveTitleWords(), { execFileSync }, extractPaths(), findPrForMergeSubject(), fmtCommit() (+23 more)
+
+### Community 136 - "LaunchDescription.swift"
+Cohesion: 0.13
+Nodes (26): az(), correlatedBuild(), Azure, azurePipelines(), outcome(), Read, RUNS_PER_PIPELINE, Api (+18 more)
+
+### Community 137 - "apk-package.ts"
+Cohesion: 0.11
+Nodes (30): RFC-1952, APK_INDEX_LIMITS, ApkIndex, ApkIndexError, ApkIndexRecord, fault(), parseRecords(), verifyApkIndex() (+22 more)
+
+### Community 138 - "time-scope.ts"
+Cohesion: 0.15
+Nodes (27): CURRENT_SCOPE_POLICY, isLegacyTicketWork(), isModelWork(), isTicketModelWork(), ScopePolicy, scopeSelector(), awaitingEvidence(), CaptureContext (+19 more)
+
+### Community 139 - "hashlib"
+Cohesion: 0.10
+Nodes (7): contains_projection(), probe(), Responses, apg_page_url(), describe(), index_links(), sha()
+
+### Community 140 - "controller-runtime.ts"
+Cohesion: 0.11
+Nodes (19): StoreDatabase, ControllerEffects, controllerEffects(), DEPLOY_PROJECT, alive(), ControllerMachine, option(), realMachine() (+11 more)
+
+### Community 141 - "offices.ts"
+Cohesion: 0.04
+Nodes (41): project, [projectId, jobId, ...extra], [id, job, ...extra], project, QuestionNotifications, leadershipContext(), knowledgeEntries(), knowledgeOfficeState() (+33 more)
+
+### Community 142 - "task-briefing.ts"
+Cohesion: 0.23
+Nodes (15): recordAcceptedKnowledge(), sameSubject(), knowledgeCitation(), lessonCitation(), WorkerKnowledgeResult, boundEvidence(), EvidenceSelection, taskBriefing() (+7 more)
+
+### Community 143 - "MachineRun"
+Cohesion: 0.11
+Nodes (19): claudeSessionContext(), readTranscript, codexSessionContext(), readRollout, packContextFailure(), PackedContextFailure, unpackContextFailure(), ContextThread (+11 more)
+
+### Community 144 - "source-scan-archive.ts"
+Cohesion: 0.14
+Nodes (17): cmsCaptureRecipient(), maximumSealedCapture, openCaptureEnvelope(), openSourceCapture(), payload, readPrivateKey(), recipientFingerprint(), sealed (+9 more)
+
+### Community 145 - "copy.ts"
+Cohesion: 0.19
+Nodes (13): savedImplementation(), sha(), sourceFiles(), ContinuationIO, continueImplementation(), nativeIO, absent(), candidateParent() (+5 more)
+
+### Community 146 - "sanitize"
+Cohesion: 0.05
+Nodes (49): FailureAnswer, FailureReceipt, HaltAnswer, haltCondition(), sanitize(), forwardFailures(), forwardIntent(), ForwardSummary (+41 more)
+
+### Community 147 - "poll-timings.ts"
+Cohesion: 0.14
+Nodes (27): main(), parseArgs(), usage(), adjacency(), edgeCost(), edgeKey(), edgeType(), EVIDENCE_TYPE_PRIORITY (+19 more)
+
+### Community 148 - "QuestionStepper.tsx"
+Cohesion: 0.18
+Nodes (19): FeatureQuestionProjection, OutboxQuestionRound(), send(), draftKey(), readDraft(), saveDraft(), nextQuestion(), orderedQuestions() (+11 more)
+
+### Community 149 - "LaunchDescription.swift"
+Cohesion: 0.19
+Nodes (18): boolean(), BootFile, commandLineParameters(), consoleFault(), decodeLaunchDescription(), digest(), filePath(), integer() (+10 more)
+
+### Community 150 - "common.cjs"
+Cohesion: 0.11
+Nodes (24): fs, main(), parse(), path, atomicWrite(), crypto, { execFileSync }, fs (+16 more)
+
+### Community 151 - "timed-statements.ts"
+Cohesion: 0.23
+Nodes (12): StoreTimings, NAMED, rowsText(), rowText(), SQL_TOKEN, statementName(), text(), timed() (+4 more)
+
+### Community 152 - "intent.ts"
+Cohesion: 0.15
+Nodes (21): decideImplementation(), ImplementationDecision, OwnershipRead, continueOwnershipRead(), expiredOwnershipRead(), handoffOwnership(), ReadbackOwnerDecision, ownershipReadGate() (+13 more)
+
+### Community 153 - "quota-writer-attribution.ts"
+Cohesion: 0.11
+Nodes (31): done(), readBoundedNoFollow(), attributedThread(), add(), CodexRequest, CodexTokens, FIELDS, codexHome() (+23 more)
+
+### Community 154 - "build-guest-launcher.mjs"
+Cohesion: 0.14
+Nodes (12): PollCadence, PollCadenceHistory, duration(), effectiveSource(), latest(), maxGap(), maximum(), Outcome (+4 more)
+
+### Community 155 - "harness-baseline.ts"
+Cohesion: 0.16
+Nodes (22): BaselineReport, baselineReport(), BaselineSource, baselineText(), millions(), row(), share(), add() (+14 more)
+
+### Community 156 - "viewer.js"
+Cohesion: 0.19
+Nodes (25): addMetaLink(), addMetaRow(), addRelationship(), applyView(), buildIndexes(), buildLegend(), buildModel(), buildRenderer() (+17 more)
+
+### Community 157 - "provider-files.ts"
+Cohesion: 0.16
+Nodes (20): buildGuestImage(), publishBuildArtifacts(), ArchiveExecutable, archiveExecutable(), CODEX_ARCHIVE_LIMITS, CODEX_EXECUTABLES, sha256(), Admitted (+12 more)
+
+### Community 158 - "reader-profiles.ts"
+Cohesion: 0.11
+Nodes (28): CLAUDE_PROGRAM, CODEX_PROGRAM, ReaderChoice, ReaderRecipes, readerRecipes(), recipe(), CODEX_LAST_MESSAGE_ARGUMENT, CODEX_SCHEMA_ARGUMENT (+20 more)
+
+### Community 159 - "session-context-file.ts"
+Cohesion: 0.22
+Nodes (13): ContextFoldPrefix, contextFoldPrefix(), SessionContextCheckpoint, captureSessionContextClone(), ContextReadPhase, SessionContextDeadline, sessionContextFile(), ContextReadChanged (+5 more)
+
+### Community 160 - "reader_result.py"
+Cohesion: 0.12
+Nodes (11): capture(), collect(), claude_verdict(), codex_verdict(), envelope(), frame(), _no_constant(), read_bounded() (+3 more)
+
+### Community 161 - "MachineRun"
+Cohesion: 0.15
+Nodes (4): MachineRun, PendingCause, deadline, signal
+
+### Community 162 - "launch.mjs"
+Cohesion: 0.07
+Nodes (93): RFC-9562, CHECKOUT, DEFAULT_DEADLINE_MS, existingPlist(), installOverseer(), LABEL, LAUNCHER_SOURCE, renderPlist() (+85 more)
+
+### Community 163 - "build-guest-launcher.mjs"
+Cohesion: 0.17
+Nodes (23): buildLauncher(), codesignEntitlementsArgs(), codesignSignArgs(), codesignVerifyArgs(), DEPLOYMENT_TARGET, ENTITLEMENTS, LAUNCHER_DIR, parseEntitlements() (+15 more)
+
+### Community 164 - "guest-identity.ts"
+Cohesion: 0.19
+Nodes (23): canonicalDevices(), DEVICES, fieldAt(), GuestDevice, GuestIdentityError, readArray(), readRecord(), Role (+15 more)
+
+### Community 165 - "qa/assignment.ts"
+Cohesion: 0.12
+Nodes (26): latestQA(), notPassedInLatestQA(), QACoverage, qaCoverage(), same(), Tested, safeWebUrl(), officeQAGuidance() (+18 more)
+
+### Community 166 - "unsent-time.ts"
+Cohesion: 0.20
+Nodes (15): JiraWorklogAttempt, publishableEntry(), settlementPending(), superseded(), ticketUnresolved(), ScopeRow, dueUnsent(), releaseUnsent() (+7 more)
+
+### Community 167 - "wiki-inventory-claim.ts"
+Cohesion: 0.37
+Nodes (12): wikiInventoryClaim(), WikiInventoryClaimDisplaced, inventoryEffectSnapshot(), recoverableInventoryClaim(), subject(), redoFor(), observeInventoryWait(), requeue() (+4 more)
+
+### Community 168 - "transport.ts"
+Cohesion: 0.28
+Nodes (7): auditGhOptions, ghConfigIsCurrent(), config(), ghLaunchProfile(), verify(), image(), ProfileGap
+
+### Community 169 - "pre-tool-command-inventory.py"
+Cohesion: 0.19
+Nodes (20): assignments(), changeDirectory(), closing(), CREATE, createGuard(), flags(), named(), read() (+12 more)
+
+### Community 170 - "ExitCode"
+Cohesion: 0.19
+Nodes (17): Bound, claudeScopeParser(), claudeSessionScope(), CODEX_ROLLOUTS, contextReaders(), retainSessionMessage(), SessionConversation, escaped() (+9 more)
+
+### Community 171 - "pre-tool-command-inventory.py"
+Cohesion: 0.22
+Nodes (10): direct_commands(), inspect(), literal_shape(), parse_heredoc(), Refusal, require(), returned_comments(), Scope (+2 more)
+
+### Community 172 - "Refused"
+Cohesion: 0.12
+Nodes (14): emit(), ExitCode, deadlineStop, frameworkFailure, invalidInput, inventoryMismatch, machineError, measurementMismatch (+6 more)
+
+### Community 173 - "reconcile-merges.cjs"
+Cohesion: 0.19
+Nodes (19): remoteSlug(), walk(), association(), auditedDigests(), candidate(), collapseByTitle(), discover(), fromMarkdown() (+11 more)
+
+### Community 174 - "ref_zod"
+Cohesion: 0.17
+Nodes (9): DeploymentFenceState, Commit, DeployStatus, Digest, Health, IdleObservation, IdleResult, waitIdle() (+1 more)
+
+### Community 175 - "follow-production.ts"
+Cohesion: 0.18
+Nodes (19): awaitingJiraStatus(), awaitingProduction(), FOLLOW_DAYS, followed(), isFollowed(), withinFollowWindow(), Azure, AzureRead (+11 more)
+
+### Community 176 - "DeploymentFence"
+Cohesion: 0.30
+Nodes (5): assertToken(), Body, DeploymentFence, DeploymentFenceGateContext, DeploymentFenceRouteContext
+
+### Community 177 - "DailyCTO.tsx"
+Cohesion: 0.22
+Nodes (13): GoalProgress, officeDate(), CTOReview(), goalState, DailyCTO(), reviewStatus, goalKey(), GoalList() (+5 more)
+
+### Community 178 - "Refused"
+Cohesion: 0.16
+Nodes (4): DataPack, newc_index(), TreeSources, Refused
+
+### Community 179 - "failed-check-execution.ts"
+Cohesion: 0.33
+Nodes (11): actionsRunId(), CheckJobAgreement, checkJobAgreement(), isKnownCheckStatus(), positive(), STATE, UNFINISHED, bindFailedCheck() (+3 more)
+
+### Community 180 - "guest-receipt.ts"
+Cohesion: 0.18
+Nodes (11): ClaudeGuestProvider, CodexGuestProvider, compare(), GUEST_ORDER, IdentityMatch, InnerFacts, MATCH, mismatch() (+3 more)
+
+### Community 181 - "wiki-graph.cjs"
+Cohesion: 0.25
+Nodes (17): connections(), fs, main(), path, ensureInside(), hasSymlinkComponent(), slash(), splitFrontmatter() (+9 more)
+
+### Community 182 - "requirement-results.ts"
+Cohesion: 0.14
+Nodes (21): BatteryCase, Json, Match, Provider, recordSetFaults(), RequirementResult, requirementResults(), rowResults() (+13 more)
+
+### Community 183 - "dependabot-tracker-timeline.ts"
+Cohesion: 0.29
+Nodes (9): dependabotTrackerEffects(), TRACKER_WRITE_WINDOW_MS, TrackerEffects, verifiedEffect(), completeNodes(), dependabotTrackerTimeline(), writerMatches(), projectAutomationActor() (+1 more)
+
+### Community 184 - "kernel-image.ts"
+Cohesion: 0.31
+Nodes (7): ACCEPTED_CODEC, codecName(), fault(), KERNEL_LIMITS, KernelImage, kernelImage(), KernelImageError
+
+### Community 185 - "http/commands.ts"
+Cohesion: 0.09
+Nodes (75): unsettledFor(), adoptedQuotaWriter(), assessDeliveryAuthority(), assessDeliveryEligibility(), DeliveryAuthorityInput, incompleteDeliveryWriters(), localGitRunner(), observeOriginalWriter() (+67 more)
+
+### Community 186 - "release-marker-policy.ts"
+Cohesion: 0.23
+Nodes (11): active(), ACTIVE_ANALYZER, ACTIVE_FILTER, count(), readReleasePolicy(), ReleasePolicy, SELECTS_ANALYZER, RELEASE_MARKER (+3 more)
+
+### Community 187 - "write-boundary.ts"
+Cohesion: 0.03
+Nodes (130): mergeEffects(), officeMerge(), effectId, officeMergeProvenance(), Assignment, assignUnownedIssue(), retainsOwners(), ActiveEntry (+122 more)
+
+### Community 188 - "source-review-boundary.ts"
+Cohesion: 0.19
+Nodes (18): sourceGap, coverage, sourceMarker, priorComparisons(), savedSourceEvidence(), assertSourceReviewCommand(), contains(), identity (+10 more)
 
 ### Community 189 - "fault"
 Cohesion: 0.25
 Nodes (8): CryptoKit, fault(), checkAllocation(), HeldFile, measureFiles(), openHeld(), physicalPath(), sha256()
 
-### Community 190 - "hasUncertainEffects"
-Cohesion: 0.05
-Nodes (77): applyIntakeObservation(), qaPlanEvidenceGap(), readQuotaCandidate(), removeAdoptedClone(), hasUncertainEffects(), assertUnpublishedEffects(), Candidate, readUnpublishedCheckout() (+69 more)
+### Community 190 - "command-registry.ts"
+Cohesion: 0.29
+Nodes (4): CommandRegistry, CommandScope, inside(), RegisteredCommand
 
-### Community 191 - "follow-production.ts"
-Cohesion: 0.21
-Nodes (16): awaitingJiraStatus(), awaitingProduction(), FOLLOW_DAYS, followed(), Azure, AzureRead, containedIn(), followProduction() (+8 more)
+### Community 191 - "check.cjs"
+Cohesion: 0.25
+Nodes (13): fs, main(), path, { spawnSync }, fieldSpan(), frontmatterProblems(), keyPattern(), list() (+5 more)
 
-### Community 192 - "published-target.ts"
-Cohesion: 0.30
-Nodes (10): FreshTargetEpisode, FreshTargetStep, PublishedTargetEpisode, PublishedTargetInput, RefreshArtifact, StaleDraftRefresh, StoppedCard, PublishedDraftInput (+2 more)
-
-### Community 193 - "reconcile-merges.cjs"
+### Community 192 - "reconcile-merges.cjs"
 Cohesion: 0.22
 Nodes (14): collectPulls(), copyWikiForDryRun(), { execFileSync }, flattenPages(), fs, githubRequest(), isWikiBotPull(), main() (+6 more)
 
-### Community 194 - "original-evidence.ts"
-Cohesion: 0.23
-Nodes (12): RunRead, decode(), Native, NativeRead, nativeReads(), earliestWorkers(), missing(), OriginalGap (+4 more)
+### Community 193 - "packet-image.ts"
+Cohesion: 0.18
+Nodes (16): readerPacketEntries(), ascii(), memberHeader(), octal(), PACKET_ENTRY_NAMES, PACKET_LIMITS, PacketEntry, PacketEntryName (+8 more)
 
-### Community 195 - "dependabot-tracker-timeline.ts"
-Cohesion: 0.26
-Nodes (10): dependabotTrackerEffects(), TRACKER_WRITE_WINDOW_MS, TrackerEffects, verifiedEffect(), completeNodes(), dependabotTrackerTimeline(), writerMatches(), LinkEffect (+2 more)
+### Community 194 - "cpio-newc.ts"
+Cohesion: 0.28
+Nodes (11): checkedMode(), checkedPath(), CPIO_LIMITS, cpioNewc(), fault(), header(), hex8(), pad4() (+3 more)
 
-### Community 196 - "observe-metadata-patch.ts"
-Cohesion: 0.29
-Nodes (11): comparePatchHistory(), matchesPatchTarget(), errorDetail(), matchingField(), observedResponse(), observeMetadataPatch(), ReadSource, refField() (+3 more)
+### Community 195 - "LessonReviewState.tsx"
+Cohesion: 0.33
+Nodes (9): Context, keyOf(), LessonReviewAction, LessonReviewProvider(), finish(), start(), LessonReviewState, sendingKey() (+1 more)
 
-### Community 197 - "spawn-command.ts"
-Cohesion: 0.13
-Nodes (23): BinaryFileIdentity, ObserveBinaryWrite, observeBinaryWrite(), WriteObservation, childEnvironment(), inactivityWatch(), At, Errno (+15 more)
-
-### Community 198 - "MachineConfiguration.swift"
-Cohesion: 0.20
-Nodes (19): advanceFence(), closingIssues(), githubRefs(), key(), normalizeGithubQuery(), normalizeRepository(), parseGithubQuery(), ref() (+11 more)
-
-### Community 199 - "coordination.ts"
-Cohesion: 0.05
-Nodes (26): reconcileNoticeConfirmations(), dependencyCompletionKey(), dashboardSubject(), retirementAction, inspectDashboard(), enqueueDashboardRetirement(), Intent, original() (+18 more)
-
-### Community 200 - "push-credentials.ts"
-Cohesion: 0.32
-Nodes (10): Execute, assertBoundPushDestination(), digest(), Execute, file(), PUSH_HOOKS, pushHookChain(), inspect() (+2 more)
-
-### Community 201 - "Ticket"
-Cohesion: 0.06
-Nodes (47): carriedNotRepeated(), changeScopeNote(), Scoped, CommentPage, commentReadback(), devUpdate(), HEADLINE, JiraOperations (+39 more)
-
-### Community 202 - "inventoryFault"
+### Community 196 - "inventoryFault"
 Cohesion: 0.28
 Nodes (5): className(), emptyDeviceLists(), inventoryDocument(), InventoryFault, inventoryFault()
 
-### Community 204 - "ITDeskBlockers.tsx"
-Cohesion: 0.21
-Nodes (15): assignmentDiagnostics(), diagnosticContext(), diagnosticSnapshot(), itAgent(), itDiagnostics(), itFollowUpView(), sessionVisibilityCopy(), ITDeskBlockers() (+7 more)
+### Community 198 - "excerpts.ts"
+Cohesion: 0.43
+Nodes (6): logArchiveLimit, descriptorEnd(), validExtraFields(), workflowZipEntries(), zipInventory(), workflowLogExcerpts()
 
-### Community 205 - "resume-control.ts"
+### Community 199 - "pr-conversation-comment.ts"
+Cohesion: 0.31
+Nodes (9): REBASE, rebaseArgs(), Execute, postPrComment(), prCommentArgs(), PrCommentReceipt, prCommentUrl(), readPrComment() (+1 more)
+
+### Community 200 - "resume-control.ts"
 Cohesion: 0.31
 Nodes (7): absent(), NEVER_ENABLED, ResumeControl, stated(), Stored, unreadable(), ResumeSwitch
 
-### Community 206 - "landed-fix.ts"
-Cohesion: 0.40
-Nodes (7): CoveringPull, MergeAfterAlertFix, verifyLanding(), fixingDelta(), NoSurvivingFix, resolvedVersions(), vulnerableVersion()
-
-### Community 207 - "codex-rollout.ts"
-Cohesion: 0.29
-Nodes (9): attributedThread(), add(), CodexRequest, CodexTokens, FIELDS, parseCodexRollout(), same(), tokens() (+1 more)
-
-### Community 209 - "provider-limit-resolution.ts"
-Cohesion: 0.33
-Nodes (7): investigatesLimitRefusal(), PROVIDER_RECOVERED, providerLimitResolution(), refusedAtLimit(), exitFailure(), MONTHS, providerLimit()
-
-### Community 210 - "telemetry/report.ts"
-Cohesion: 0.27
-Nodes (13): telemetryRoute(), Acc, bump(), EASTERN, easternDay(), modelShares(), pricedAmount(), ranked() (+5 more)
-
-### Community 211 - "pnpm-age-violation.ts"
-Cohesion: 0.22
-Nodes (16): completedPredecessors(), decodeYaml(), nativePredecessors(), overrides(), pnpmDefaultEligibility(), pnpmPreInstallFingerprint(), record(), safePredecessors() (+8 more)
-
-### Community 212 - "salvage-worktree.ts"
-Cohesion: 0.48
-Nodes (6): Execute, keptWork(), Read, refObject(), SalvageRetry, salvageWorktree()
-
-### Community 213 - "routing.js"
-Cohesion: 0.20
-Nodes (7): Foundation, consumeHandoff(), readDescription(), Verb, check, run, Virtualization
-
-### Community 214 - "image-scan.ts"
-Cohesion: 0.22
-Nodes (10): CREDENTIAL_STORES, credentialPresent(), GENERIC_HOST_PATHS, offsets(), Origin, scanImage(), ScanItem, ScanMarkers (+2 more)
-
-### Community 215 - "slack-supersession.ts"
-Cohesion: 0.31
-Nodes (6): cpio_newc(), push(), _mode(), _path(), CpioError, _member()
-
-### Community 217 - "wait-idle.ts"
-Cohesion: 0.40
-Nodes (5): Health, IdleObservation, IdleResult, waitIdle(), WaitIdleInput
-
-### Community 218 - "serve-graph.cjs"
-Cohesion: 0.24
-Nodes (9): createServer(), fs, http, listen(), attempt(), main(), path, resolveRequest() (+1 more)
-
-### Community 219 - "qa.ts"
-Cohesion: 0.31
-Nodes (3): _gunzip(), kernel_image(), KernelImageError
-
-### Community 220 - "qa-plan-continuation.ts"
-Cohesion: 0.31
-Nodes (4): makeConfiguration(), memoryBytes(), StorageRole, storageRoles()
-
-### Community 221 - "check-job-agreement.ts"
-Cohesion: 0.52
-Nodes (6): CheckJobAgreement, checkJobAgreement(), isKnownCheckStatus(), positive(), STATE, UNFINISHED
-
-### Community 222 - "source-scan-archive.ts"
-Cohesion: 0.14
-Nodes (17): captureRecipient(), cmsCaptureRecipient(), maximumSealedCapture, openCaptureEnvelope(), openSourceCapture(), payload, readPrivateKey(), recipientFingerprint() (+9 more)
-
-### Community 223 - "validate_pr_body.cjs"
-Cohesion: 0.39
-Nodes (8): fs, main(), readableText(), REQUIRED_CHECKS, REQUIRED_SECTIONS, sections(), validatePullRequestBody(), withoutComments()
-
-### Community 224 - "qa-plan-retry.ts"
-Cohesion: 0.67
-Nodes (3): QAPlanRetry, QAPlanRetryProof, QAPlanRetryRequest
-
-### Community 225 - "excerpts.ts"
-Cohesion: 0.52
-Nodes (5): descriptorEnd(), validExtraFields(), workflowZipEntries(), zipInventory(), workflowLogExcerpts()
-
-### Community 226 - "save-report.ts"
-Cohesion: 0.60
-Nodes (5): contained(), officeReport(), parsed(), saveQAReport(), settled()
-
-### Community 227 - "claude-session-inventory.ts"
-Cohesion: 0.47
-Nodes (8): activity(), claudeSessions(), Inventory, legacyClient(), nativeId(), NativeRow, sessionId(), unavailable()
-
-### Community 228 - "record-active.ts"
-Cohesion: 0.87
-Nodes (4): ActiveRelease, readActiveRelease(), recordActive(), releasePaths()
-
-### Community 229 - "session-coverage.ts"
-Cohesion: 0.43
-Nodes (6): completeSessionCoverage(), desktopCoverageGap(), knownActivity(), Report, unexplained(), sessionInventoryFailureDetail()
-
-### Community 230 - "extract-worker.mjs"
-Cohesion: 0.31
-Nodes (4): bounded(), extract(), fail(), [path,kind]
-
-### Community 231 - "process.ts"
-Cohesion: 0.10
-Nodes (18): GitHubFeaturePublisher, JiraFeaturePublisher, helperInstallation(), observeHelperGroups(), stopHelperGroups(), FeatureReviewRunner, dispatchExposure(), prepareExposure() (+10 more)
-
-### Community 232 - "reuse-quality.mjs"
+### Community 201 - "reuse-quality.mjs"
 Cohesion: 0.48
 Nodes (6): command(), equivalentInputs(), findPassingRun(), generators, hasTree(), testedRevision()
 
-### Community 233 - "validate_wiki_pr_body.cjs"
+### Community 203 - "telemetry/report.ts"
+Cohesion: 0.24
+Nodes (14): TelemetryRow, TelemetrySync, Acc, bump(), EASTERN, easternDay(), modelShares(), pricedAmount() (+6 more)
+
+### Community 204 - "Foundation"
+Cohesion: 0.20
+Nodes (7): Foundation, consumeHandoff(), readDescription(), Verb, check, run, Virtualization
+
+### Community 205 - "deploy-journal.ts"
+Cohesion: 0.14
+Nodes (24): controllerOf(), exclusively(), unfinishedDeployments(), append(), assertNext(), deployJournalPath(), DeployJournalView, DeployStepState (+16 more)
+
+### Community 206 - "push-credentials.ts"
+Cohesion: 0.31
+Nodes (11): assertPushCredential(), Execute, assertBoundPushDestination(), digest(), Execute, file(), PUSH_HOOKS, pushHookChain() (+3 more)
+
+### Community 207 - "image-scan.ts"
+Cohesion: 0.22
+Nodes (10): CREDENTIAL_STORES, credentialPresent(), GENERIC_HOST_PATHS, offsets(), Origin, scanImage(), ScanItem, ScanMarkers (+2 more)
+
+### Community 208 - "cpio_newc"
+Cohesion: 0.31
+Nodes (6): cpio_newc(), push(), _mode(), _path(), CpioError, _member()
+
+### Community 209 - "SessionBridge"
+Cohesion: 0.36
+Nodes (7): DesktopSessions, completeSessionCoverage(), desktopCoverageGap(), knownActivity(), Report, unexplained(), sessionInventoryFailureDetail()
+
+### Community 210 - "json-layers.ts"
+Cohesion: 0.26
+Nodes (9): decode(), decodedIndex(), evenRunBefore(), JsonLayers, LayerString, opensValue(), SIMPLE, strings() (+1 more)
+
+### Community 212 - "commandRoute"
+Cohesion: 0.09
+Nodes (25): normalizeStatement(), declineLessonIssue(), reactivateLesson(), retireLesson(), decideOfficeProposal(), mirrorOfficeKnowledge(), OfficeKnowledgeStore, proposeOfficeLessons() (+17 more)
+
+### Community 213 - "routing.js"
+Cohesion: 0.31
+Nodes (3): _gunzip(), kernel_image(), KernelImageError
+
+### Community 214 - "image-scan.ts"
+Cohesion: 0.31
+Nodes (4): makeConfiguration(), memoryBytes(), StorageRole, storageRoles()
+
+### Community 216 - "App.tsx"
+Cohesion: 0.05
+Nodes (73): OfficeProposal, RetrospectiveRecord, WeeklyRollup, createConversationDrafts(), BrainDrawer(), LessonsView, lessonsView(), newest() (+65 more)
+
+### Community 217 - "validate_pr_body.cjs"
+Cohesion: 0.39
+Nodes (8): fs, main(), readableText(), REQUIRED_CHECKS, REQUIRED_SECTIONS, sections(), validatePullRequestBody(), withoutComments()
+
+### Community 218 - "claude-session-inventory.ts"
+Cohesion: 0.47
+Nodes (8): activity(), claudeSessions(), Inventory, legacyClient(), nativeId(), NativeRow, sessionId(), unavailable()
+
+### Community 220 - "qa-plan-continuation.ts"
+Cohesion: 0.31
+Nodes (4): bounded(), extract(), fail(), [path,kind]
+
+### Community 221 - "validate_wiki_pr_body.cjs"
 Cohesion: 0.33
 Nodes (5): { execFileSync }, hasCanonicalWikiBody(), maintenanceBodies, matchesMaintenanceBody(), { readFileSync }
 
-### Community 234 - "evidenceText"
-Cohesion: 0.80
-Nodes (4): evidenceText(), field(), jsonString(), opening()
+### Community 222 - "bare-value.ts"
+Cohesion: 0.21
+Nodes (17): BareValue, bareValue(), deeperValueEnd(), ENDS, isSeparator(), plainEscape(), queryValue(), separatorEscapeAt() (+9 more)
 
-### Community 235 - "return-to-pickup.ts"
-Cohesion: 0.20
-Nodes (16): assertReturnEffect(), attemptedReturn(), readAttemptedReturn(), reconcileReturnComment(), reconcileReturnLane(), returnLaneTarget(), checking, MAX_RELEASE_UNPARKS (+8 more)
+### Community 224 - "accept-stage-result.ts"
+Cohesion: 0.08
+Nodes (59): containedFile(), currentBoundWorker(), readBoundRecovery(), acceptStageResult(), acceptConflictRepair(), APPROACH_GUIDANCE, ApproachSchema, nextJobStage() (+51 more)
 
-### Community 238 - "session-snapshot-cleanup.ts"
+### Community 226 - "session-snapshot-cleanup.ts"
 Cohesion: 0.40
 Nodes (5): SNAPSHOT_PREFIX, removeStaleSessionSnapshots(), SNAPSHOT_SWEEP_MS, STALE_SNAPSHOT_MS, sweepStaleSessionSnapshots()
 
-### Community 241 - "sign-in-unpark.ts"
-Cohesion: 0.18
-Nodes (17): currentEnvironmentWait(), environmentWait(), MAX_SIGN_IN_UNPARKS, waitingStep(), BrowserPage, browserPages(), ReadPages, SignInState (+9 more)
+### Community 229 - "session-coverage.ts"
+Cohesion: 0.67
+Nodes (3): QAPlanRetry, QAPlanRetryProof, QAPlanRetryRequest
 
-### Community 242 - "slack-supersession.ts"
+### Community 230 - "extract-worker.mjs"
 Cohesion: 0.50
 Nodes (3): SlackReplacementRequest, SlackSupersession, SlackSupersessionView
 
-### Community 250 - "restoreInPlace"
-Cohesion: 0.60
-Nodes (5): identity(), Json, plain(), restorable(), restoreInPlace()
+### Community 238 - "pre-push-boundary.ts"
+Cohesion: 0.29
+Nodes (10): Event, exactCommand(), Invocation, localHookCommand(), one(), prePushRejection(), PushIdentity, retirementBoundary() (+2 more)
 
-### Community 252 - "dates.cjs"
-Cohesion: 0.31
-Nodes (12): today(), dateFromPlanBasename(), dateFromSessionPath(), evidenceDates(), fileMtimeDate(), fs, gitCommitDate(), inferPlanDate() (+4 more)
+### Community 239 - "restart-writer.ts"
+Cohesion: 0.10
+Nodes (43): nextAttemptAt(), quotaEffects(), readQuotaEffects(), quotaLinkedPR(), quotaObserver(), quotaOriginal(), sameQuotaOriginal(), writer() (+35 more)
 
-### Community 254 - "deployment-fence.ts"
-Cohesion: 0.32
-Nodes (5): assertToken(), Body, DeploymentFence, DeploymentFenceState, fenceTokenDigest()
+### Community 247 - "fresh-target/verify.ts"
+Cohesion: 0.10
+Nodes (42): requireDeliveryAuthority(), publicationRuntimeHash(), original, admitFreshTarget(), packet, sha, Assessment, cms (+34 more)
+
+### Community 250 - "assignment-poll.ts"
+Cohesion: 0.06
+Nodes (58): reconcileMailbox(), unusedMailbox(), noticeState(), queueMergeNotice(), BLOCK, harnessBlockMove(), harnessParkedCard(), noted() (+50 more)
 
 ## Knowledge Gaps
 - **17 isolated node(s):** `RFC-9562`, `RFC-1952`, `RFC-9580`, `success`, `usage` (+12 more)
-  These have ≤1 connection - possible missing edges. (Counts symbols only; 1986 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **12 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+  These have ≤1 connection - possible missing edges. (Counts symbols only; 2008 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **11 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `Store` connect `Store` to `digest`, `artifact`, `knowledge.ts`, `api-routes.ts`, `activeEffectId`, `decide-review.ts`, `pilot-delivery.ts`, `bot-redo/request.ts`, `metadata-context.ts`, `shared.ts`, `run-accounting.ts`, `assertDeliveryMayMutate`, `authorize.ts`, `incidents.ts`, `delivery-authority.ts`, `outbox.ts`, `weekly-rollup.ts`, `ref_node_crypto`, `offices.ts`, `isSha`, `scheduled-features.ts`, `publish-pr.ts`, `conversations/conversations.ts`, `SlackMessages`, `covered-alert/observe.ts`, `judge-resumes.ts`, `jiraBinding`, `agents.ts`, `OfficeProject`, `marker-correction.ts`, `enrollment-gate.ts`, `maintenance/maintenance.ts`, `trial-comment.ts`, `assignment-poll.ts`, `state-parts.ts`, `delivery-retry.ts`, `cec.ts`, `assignments.ts`, `Engine`, `blocker-followups.ts`, `EffectIntent`, `copy.ts`, `Offices`, `daily-cto.ts`, `superseded-wiki-pr.ts`, `StageResult`, `restart-writer.ts`, `scheduled-work.ts`, `engine.ts`, `recovery/stopped-base-update.ts`, `jira-time.ts`, `deploy.ts`, `pre-tool-vendor-readback.ts`, `.getEffect`, `MaintenanceRun`, `run-retrospective.ts`, `stopped-record.ts`, `brain-maintenance.ts`, `readBoundedNoFollowSync`, `contracts/stale-state.ts`, `tracking-issue.ts`, `original-git.ts`, `cec/issue-publication.ts`, `github-delivery.ts`, `ref_zod`, `OfficeSnapshot`, `coordination-pump.ts`, `cms-handoff/capture.ts`, `lesson-selection.ts`, `session-bridge.ts`, `session-bridge.ts`, `qa/assignment.ts`, `observe-github-merges.ts`, `GitHubDelivery`, `write-boundary.ts`, `controller-runtime.ts`, `cost-ledger.ts`, `source-review-evidence.ts`, `readiness/failed-check-diagnosis.ts`, `investigations/ledger.ts`, `scheduler.ts`, `features/publication.ts`, `poll-timings.ts`, `HistoryRefusal`, `record-push.ts`, `http/commands.ts`, `historical-checks.ts`, `remove-candidate.ts`, `github.ts`, `investigations/run.ts`, `private-inventory.ts`, `source-review-boundary.ts`, `it-specialist.ts`, `investigations/evidence.ts`, `unsent-draft/resume.ts`, `hasUncertainEffects`, `follow-production.ts`, `original-evidence.ts`, `dependabot-tracker-timeline.ts`, `observe-metadata-patch.ts`, `coordination.ts`, `push-credentials.ts`, `Ticket`, `QuotaObservation`, `ITDeskBlockers.tsx`, `provider-limit-resolution.ts`, `telemetry/report.ts`, `process.ts`, `return-to-pickup.ts`, `sign-in-unpark.ts`?**
-  _High betweenness centrality (0.070) - this node is a cross-community bridge._
+- **Why does `Store` connect `Store` to `ref_node_path`, `holdReason`, `board-preflight.ts`, `InspectorContent.tsx`, `digest`, `deliveryInputSha256`, `superseded-wiki-pr.ts`, `backlog-promotion.ts`, `triage.ts`, `assertDeliveryMayMutate`, `automation-merge.ts`, `ref_node_crypto`, `bot-redo/request.ts`, `verifyRepairCandidate`, `assertDeliveryMayMutate`, `park-writes.ts`, `cec.ts`, `features.ts`, `activeEffectId`, `subjectKey`, `agents.ts`, `assignments.ts`, `daily-cto.ts`, `notifications.ts`, `pilot-delivery.ts`, `OfficeScene.tsx`, `.emit`, `stopped-record.ts`, `jira-attempts.ts`, `github/issue-publication.ts`, `publish-pr.ts`, `worker-runtime.ts`, `.emit`, `project-graphql.ts`, `projects.ts`, `original-git.ts`, `run-retrospective.ts`, `closeout-recovery.ts`, `github.ts`, `it-specialist.ts`, `sign-in-unpark.ts`, `recovery-read-scope.ts`, `pre-tool-vendor-readback.ts`, `delivery-retry.ts`, `budget-ledger.ts`, `entry.ts`, `sanitizeObject`, `source-review-evidence.ts`, `blocker-followups.ts`, `scheduled-captures.ts`, `vendor-readback-action.ts`, `admit-repair-waits.ts`, `covered-alert/observe.ts`, `outbox.ts`, `scheduled-work.ts`, `conversations/conversations.ts`, `cec/issue-publication.ts`, `GitHubDelivery`, `.getEffect`, `ref_node_crypto`, `cms-handoff/ledger.ts`, `ref_node_child_process`, `bot-redo/ledger.ts`, `readable-jira-comment.ts`, `currentAssignment`, `api-routes.ts`, `contracts/stale-state.ts`, `state-parts.ts`, `maintenance/maintenance.ts`, `lesson-selection.ts`, `investigations/run.ts`, `session-context-file.ts`, `coordination.ts`, `writer-admission.ts`, `offices.ts`, `quota/assignment.ts`, `workflow-log/capture.ts`, `session-bridge.ts`, `session-bridge.ts`, `audit-plan-candidates.cjs`, `slack-mapping.ts`, `shared.ts`, `cost-ledger.ts`, `provider-proof.ts`, `LaunchDescription.swift`, `time-scope.ts`, `controller-runtime.ts`, `offices.ts`, `task-briefing.ts`, `copy.ts`, `intent.ts`, `unsent-time.ts`, `wiki-inventory-claim.ts`, `follow-production.ts`, `dependabot-tracker-timeline.ts`, `http/commands.ts`, `write-boundary.ts`, `source-review-boundary.ts`, `pr-conversation-comment.ts`, `push-credentials.ts`, `commandRoute`, `accept-stage-result.ts`, `restart-writer.ts`, `fresh-target/verify.ts`, `assignment-poll.ts`?**
+  _High betweenness centrality (0.077) - this node is a cross-community bridge._
 - **What connects `RFC-9562`, `RFC-1952`, `RFC-9580` to the rest of the system?**
   _17 weakly-connected nodes found - possible missing edges._
-- **Should `digest` be split into smaller, more focused modules?**
-  _Cohesion score 0.03897756187832524 - nodes in this community are weakly interconnected._
-- **Why does `TicketJob` connect `shared.ts` to `digest`, `artifact`, `observe-github-merges.ts`, `GitHubDelivery`, `activeEffectId`, `cx`, `decide-review.ts`, `call-scope.ts`, `bot-redo/request.ts`, `metadata-context.ts`, `readiness/failed-check-diagnosis.ts`, `assertDeliveryMayMutate`, `scheduler.ts`, `delivery-authority.ts`, `outbox.ts`, `ref_node_crypto`, `record-push.ts`, `App.tsx`, `isSha`, `historical-checks.ts`, `remove-candidate.ts`, `publish-pr.ts`, `covered-alert/observe.ts`, `it-specialist.ts`, `marker-correction.ts`, `enrollment-gate.ts`, `trial-comment.ts`, `assignment-poll.ts`, `unsent-draft/resume.ts`, `delivery-retry.ts`, `recovery-read-scope.ts`, `hasUncertainEffects`, `fact-bounds.ts`, `original-evidence.ts`, `superseded-wiki-pr.ts`, `Store`, `StageResult`, `landed-fix.ts`, `restart-writer.ts`, `scheduled-work.ts`, `recovery/stopped-base-update.ts`, `MaintenanceRun`, `run-retrospective.ts`, `stopped-record.ts`, `tracking-issue.ts`, `original-git.ts`, `return-to-pickup.ts`, `github-delivery.ts`, `OfficeSnapshot`, `sign-in-unpark.ts`, `coordination-pump.ts`, `session-bridge.ts`, `qa/assignment.ts`?**
+- **Should `ref_node_path` be split into smaller, more focused modules?**
+  _Cohesion score 0.026310463468933416 - nodes in this community are weakly interconnected._
+- **Why does `Coordinator` connect `coordination.ts` to `holdReason`, `scheduled-captures.ts`, `.emit`, `maintenance/maintenance.ts`, `backlog-promotion.ts`, `offices.ts`, `scheduled-work.ts`, `project-graphql.ts`, `Store`, `assignment-poll.ts`?**
   _High betweenness centrality (0.021) - this node is a cross-community bridge._
-- **Should `artifact` be split into smaller, more focused modules?**
-  _Cohesion score 0.028033987366538095 - nodes in this community are weakly interconnected._
-- **Why does `command()` connect `process.ts` to `digest`, `artifact`, `api-routes.ts`, `GitHubDelivery`, `activeEffectId`, `write-boundary.ts`, `triage.ts`, `controller-runtime.ts`, `SourceScanArchive`, `call-scope.ts`, `pilot-delivery.ts`, `index.ts`, `bot-redo/request.ts`, `source-review-evidence.ts`, `cost-ledger.ts`, `shared.ts`, `authorize.ts`, `poll-timings.ts`, `ref_node_crypto`, `http/commands.ts`, `record-push.ts`, `remove-candidate.ts`, `publish-pr.ts`, `github.ts`, `judge-resumes.ts`, `jiraBinding`, `agents.ts`, `OfficeProject`, `marker-correction.ts`, `maintenance/maintenance.ts`, `unsent-draft/resume.ts`, `hasUncertainEffects`, `cec.ts`, `assignments.ts`, `deploy-command.ts`, `Engine`, `EffectIntent`, `copy.ts`, `coordination.ts`, `daily-cto.ts`, `Ticket`, `superseded-wiki-pr.ts`, `Store`, `StageResult`, `deploy-plan.ts`, `engine.ts`, `incidents/routes.ts`, `salvage-worktree.ts`, `jira-time.ts`, `deploy.ts`, `pre-tool-vendor-readback.ts`, `.getEffect`, `MaintenanceRun`, `source-scan-archive.ts`, `projects.ts`, `brain-maintenance.ts`, `readBoundedNoFollowSync`, `tracking-issue.ts`, `original-git.ts`, `cec/issue-publication.ts`, `github-delivery.ts`, `ref_zod`, `cms-handoff/capture.ts`, `service-health.ts`, `session-bridge.ts`?**
+- **Should `holdReason` be split into smaller, more focused modules?**
+  _Cohesion score 0.028620653282233396 - nodes in this community are weakly interconnected._
+- **Why does `TicketJob` connect `triage.ts` to `audit-plan-candidates.cjs`, `ref_node_path`, `holdReason`, `board-preflight.ts`, `readiness/failed-check-diagnosis.ts`, `InspectorContent.tsx`, `provider-proof.ts`, `fact-bounds.ts`, `digest`, `deliveryInputSha256`, `superseded-wiki-pr.ts`, `backlog-promotion.ts`, `offices.ts`, `index.tsx`, `shared.ts`, `assertDeliveryMayMutate`, `automation-merge.ts`, `ref_node_crypto`, `bot-redo/request.ts`, `verifyRepairCandidate`, `assertDeliveryMayMutate`, `park-writes.ts`, `activeEffectId`, `notifications.ts`, `wiki-inventory-claim.ts`, `stopped-record.ts`, `publish-pr.ts`, `worker-runtime.ts`, `project-graphql.ts`, `original-git.ts`, `closeout-recovery.ts`, `http/commands.ts`, `it-specialist.ts`, `sign-in-unpark.ts`, `write-boundary.ts`, `delivery-retry.ts`, `budget-ledger.ts`, `scheduled-captures.ts`, `covered-alert/observe.ts`, `outbox.ts`, `scheduled-work.ts`, `Role`, `GitHubDelivery`, `jira-time.ts`, `.getEffect`, `call-scope.ts`, `ref_node_child_process`, `bot-redo/ledger.ts`, `accept-stage-result.ts`, `currentAssignment`, `maintenance/maintenance.ts`, `restart-writer.ts`, `Store`, `coordination.ts`, `writer-admission.ts`, `fresh-target/verify.ts`, `quota/assignment.ts`, `assignment-poll.ts`, `workflow-log/capture.ts`, `session-bridge.ts`?**
   _High betweenness centrality (0.016) - this node is a cross-community bridge._
-- **Should `knowledge.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.05673274094326726 - nodes in this community are weakly interconnected._
+- **Should `run-directories.ts` be split into smaller, more focused modules?**
+  _Cohesion score 0.056948798328108674 - nodes in this community are weakly interconnected._

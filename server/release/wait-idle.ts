@@ -1,3 +1,4 @@
+import { officeTime } from '../../src/contracts/office-time';
 import { z } from 'zod';
 
 const Health = z.object({
@@ -62,7 +63,7 @@ export async function waitIdle(input: WaitIdleInput): Promise<IdleResult> {
         if (health.serviceInstanceId !== input.serviceInstanceId) return { status: 'instance-changed', reason: `the service instance is ${health.serviceInstanceId}, not ${input.serviceInstanceId}` };
         if (health.fence.status !== 'held' || health.fence.tokenDigest !== input.tokenDigest) return { status: 'fence-not-held', reason: `the fence is ${health.fence.status === 'held' ? `held by ${health.fence.deployment}` : health.fence.status}` };
         const observation = { at: observedAt.toISOString(), serviceInstanceId: health.serviceInstanceId };
-        if (health.busy) { first = null; busyReason = `the service was busy at ${observation.at}`; }
+        if (health.busy) { first = null; busyReason = `the service was busy at ${officeTime(observation.at, 'second')}`; }
         else if (first) return { status: 'idle', observations: [first, observation] };
         else first = observation;
         if (timeLeft(now()) <= input.intervalMs) return timeout();

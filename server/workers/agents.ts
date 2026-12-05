@@ -83,7 +83,7 @@ export class Agents extends WorkerRuntime {
         const promptStore=knowledgePromptStore(this.store);
         const guidance = `\n${GOAL_REPORT_GUIDANCE}`;
         if (role === 'it')
-            return this.run('it', itChatPrompt(promptStore, message, brief) + guidance, ConversationResultSchema, { readOnly: true, ticket: message.ticket, stage: 'conversation', requestId: message.requestId, enqueuedAt: brief ? undefined : message.createdAt, timeout: 15 * 60 * 1000 });
+            return this.run('it', itChatPrompt(promptStore, message, brief) + guidance, ConversationResultSchema, { readOnly: true, ticket: message.ticket, stage: 'conversation', requestId: message.requestId, enqueuedAt: !brief || message.itHandoff ? message.createdAt : undefined, timeout: 15 * 60 * 1000 });
         if (role === 'knowledge')
             return this.run('knowledge', knowledgeChatPrompt(promptStore, message, brief), ConversationResultSchema, { cwd: harperFolder(this.store, 'chat'), readOnly: true, effortKind: 'administrative', ticket: message.ticket, stage: 'conversation', requestId: message.requestId, enqueuedAt: brief ? undefined : message.createdAt, timeout: 15 * 60 * 1000 });
         if (role === 'cto')

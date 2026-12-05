@@ -1,3 +1,4 @@
+import {officeTime} from '../../src/contracts/office-time';
 import {expect,test} from './fixture-test';
 import {evidence,fixtureMode} from './support';
 
@@ -20,7 +21,7 @@ test('IT separates current session access from retained shutdown investigations 
  await current.getByText('View investigation records',{exact:true}).click();
  await expect(current.getByText('GH-145 · shutdown investigation',{exact:true})).toBeVisible();
  await expect(current.getByText(/Investigation updated:/)).toHaveCount(3);
- const updated=await page.evaluate(v=>new Date(v).toLocaleString(),cases[0].updatedAt);
+ const updated=officeTime(cases[0].updatedAt);
  await expect(current.getByText(`Investigation updated: ${updated}.`,{exact:false})).toBeVisible();
  await expect(current.getByText(/3 of 3 diagnosis attempts used/)).toHaveCount(3);
  await current.getByText('Original diagnostic',{exact:true}).first().click();

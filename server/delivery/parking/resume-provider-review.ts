@@ -1,3 +1,4 @@
+import { officeTime } from '../../../src/contracts/office-time';
 import { matchingOwner } from '../intake/admitted-assignees';
 import { deliveryInputSha256, deliveryResearchContext, deliveryResearchSha256 } from '../../github/github-context';
 import { holdReason } from '../../office/project-holds';
@@ -108,7 +109,7 @@ async function resume(delivery: GitHubDelivery, job: TicketJob): Promise<void> {
     }
     const at = store.clock.now().toISOString();
     for (const card of cards) (job.boardUpdates ??= []).push({ stage: 'lead-pr', head, project: field.projectId, item: card.id, field: field.fieldId,
-        option: review.id, target: review.name, at, status: 'verified', detail: `Original Office provider-wait park at ${parked.at} returned for fresh read-only reassessment.` });
+        option: review.id, target: review.name, at, status: 'verified', detail: `Original Office provider-wait park at ${officeTime(parked.at, 'second')} returned for fresh read-only reassessment.` });
     delete job.parked;
     job.status = 'queued';
     job.detail = 'New completed delivery research returned the original Office provider-wait park to read-only PR reassessment; no merge readiness or source acceptance was granted.';

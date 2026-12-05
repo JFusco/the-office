@@ -1,3 +1,4 @@
+import { officeTime } from '../../contracts/office-time';
 import type { OfficeSnapshot, TicketJob } from '../../shared';
 import type { TicketProgress } from '../../contracts/ticket-progress';
 import { ROLE_NAMES } from '../../shared';
@@ -62,7 +63,7 @@ export function ticketProgress(snapshot: OfficeSnapshot, project: string, key: s
                 owner: ROLE_NAMES.pm, next: job.mergeCommit ? 'Verify closeout after Actions finish' : checks ? 'Recheck PR readiness after the checks finish' : wait.next,
                 state: !job.mergeCommit && !checks && wait.blocked ? 'blocked' : 'waiting', visit};
         }
-        if (job.retry?.nextAt) return {phase: 'Read retry scheduled', owner: ROLE_NAMES.pm, next: 'Retry the read at ' + job.retry.nextAt, state: 'waiting', visit};
+        if (job.retry?.nextAt) return {phase: 'Read retry scheduled', owner: ROLE_NAMES.pm, next: 'Retry the read at ' + officeTime(job.retry.nextAt, 'second'), state: 'waiting', visit};
         if (job.status === 'blocked' || job.status === 'interrupted')
             return {phase: deliveryLabel(job), owner: ROLE_NAMES.pm, next: shortSummary(job.detail), state: 'blocked', visit};
         const repair = deliveryRepairProjection(job);

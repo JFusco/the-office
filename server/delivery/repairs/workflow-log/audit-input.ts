@@ -10,8 +10,9 @@ export function auditLogInput(store: Store, job: TicketJob, writer: WorkTime) {
     if (!assignment || !reference || assignment.version !== 1 || reference.version !== 1 ||
         assignment.at !== job.ciRecoveryAttemptAt || assignment.claim !== writer.claimId || assignment.inputSha256 !== digest(reference))
         throw new Error('Original workflow-log assignment identity changed');
-    const { reason, drift } = inspectWorkflowLog(store, job);
+    const { reason, drift, captureLaunch } = inspectWorkflowLog(store, job);
     const excerptEvidenceMissing = assignment.disposition === 'excerpts' && reason !== 'observed';
     return { assignment: structuredClone(assignment), reference: structuredClone(reference), observed: reason,
-        ...(drift ? { drift } : {}), ...(excerptEvidenceMissing ? { excerptEvidenceMissing } : {}) };
+        ...(drift ? { drift } : {}), ...(excerptEvidenceMissing ? { excerptEvidenceMissing } : {}),
+        ...(captureLaunch && assignment.disposition === 'gap' && assignment.reason === reason ? { captureLaunch } : {}) };
 }

@@ -1,3 +1,4 @@
+import { PMQueue } from '../../../../src/work/PMQueue';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -30,6 +31,22 @@ test('the ordinary poll blocks GH-91, renders the exact job and separate PR link
     expect(f.job.ciRepairs).toBeUndefined();
     expect(run).not.toHaveBeenCalled();
     expect(f.state.mutations).toEqual([]);
+});
+
+test('the queue and ticket show the publication and deadline from a historical diagnosis', async () => {
+    const f = failedCheckFixture();
+    await f.delivery.observe();
+    const prefix = 'Current-head checks failed: ' + 'long check name, '.repeat(20);
+    f.job.detail = prefix + ' Quality dependency installation failed because pnpm’s minimum release age rule rejected ui-design-brain@1.18.10, published at 2026-12-03T20:45:31.000Z. The package first meets the observed age rule at 2026-12-04T20:45:31.000Z.';
+    const project = f.store.project;
+    const snapshot = { ...f.store.state, project, teamQueue: [{ project: project.id, projectName: project.name, repository: project.repository, job: f.job }] };
+    const queue = () => renderToStaticMarkup(createElement(PMQueue, { snapshot, onOpen: vi.fn() }));
+    for (const markup of [queue(), render(f)]) {
+        expect(markup).toContain('Dec 4, 2026 at 3:45:31 PM EST');
+        expect(markup).toContain('Dec 3, 2026 at 3:45:31 PM EST');
+    }
+    f.job.failedCheckDiagnosis!.visible = false;
+    expect(queue()).not.toContain('ui-design-brain@1.18.10');
 });
 
 test('an adopted Dependabot PR without a bot field blocks on its failed current-head checks', async () => {
@@ -91,9 +108,9 @@ test.each(['job fetch', 'contents fetch', 'bad JSON', 'bad YAML', 'skipped Corep
         if (['contents fetch', 'bad JSON', 'bad YAML', 'skipped Corepack', 'changed checkout', 'unknown setup step',
             'workspace cache restore', 'install shell', 'workflow default shell', 'job default shell'].includes(kind)) {
             expect(f.job.detail).toContain('ui-design-brain@1.18.10');
-            expect(f.job.detail).toContain('2026-12-03T20:45:31.000Z');
-            expect(f.job.detail).toContain('2026-12-02T20:49:55.922Z');
-            expect(f.job.detail).not.toContain('2026-12-04T20:45:31.000Z');
+            expect(f.job.detail).toContain('Dec 3, 2026 at 3:45:31 PM EST');
+            expect(f.job.detail).toContain('Dec 2, 2026 at 3:49:55.922 PM EST');
+            expect(f.job.detail).not.toContain('Dec 4, 2026 at 3:45:31 PM EST');
             expect(f.job.failedCheckDiagnosis?.packageAge).toEqual({ packageVersion: 'ui-design-brain@1.18.10',
                 publishedAt: '2026-12-03T20:45:31.000Z', cutoffAt: '2026-12-02T20:49:55.922Z' });
             expect(markup).toContain('Failed Quality job');
@@ -134,9 +151,9 @@ test.each(['changed Corepack conclusion', 'missing historical proof'])('%s remov
     const markup = render(f);
     expect(markup).toContain(`href="${f.quality.check.details_url}"`);
     expect(markup).toContain('ui-design-brain@1.18.10');
-    expect(markup).toContain('2026-12-03T20:45:31.000Z');
-    expect(markup).toContain('2026-12-02T20:49:55.922Z');
-    expect(markup).not.toContain('2026-12-04T20:45:31.000Z');
+    expect(markup).toContain('Dec 3, 2026 at 3:45:31 PM EST');
+    expect(markup).toContain('Dec 2, 2026 at 3:49:55.922 PM EST');
+    expect(markup).not.toContain('Dec 4, 2026 at 3:45:31 PM EST');
 });
 
 test('a contents quota hold leaves the diagnosis unwritten and the ordinary poll continues', async () => {

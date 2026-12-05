@@ -67,3 +67,5 @@ scheduled assignment polls. It records first looks, adoption and salvage
 rereads, and PR-create Effect observations. [Stopped-writer read attribution](../journal/2026-12-03-stopped-writer-read-attribution.md)
 
 [Ellis’s desk](../journal/2026-12-03-ellis-desk-blockers.md) shows the follow-ups behind the blocked badge and opens a linked maintenance alert directly.
+
+The [Office timestamp convention](../journal/2026-12-04-office-local-times.md) uses New York time with the zone at the actual instant. Calendar dates keep their original day. Structured records and provider receipts keep the exact source timestamps.

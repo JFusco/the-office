@@ -1,3 +1,4 @@
+import { officeTime } from '../../../src/contracts/office-time';
 import type { ResumeOutcomeKind, SubjectFix } from '../../../src/contracts/incidents';
 import type { HarnessRequest } from '../../../src/contracts/work';
 import { boundaryCrossed, type Crossing, type Progress } from './boundary-crossed';
@@ -86,16 +87,16 @@ const after = (at: string, than: string) => Date.parse(at) > Date.parse(than);
 export function resumeOutcome({ binding, admittedAt, deployedAt, replacementMarkAfterAdmission, previous, reopened, request, job, record, review, noun = 'job', moved, elsewhere, stalled }: OutcomeEvidence): OutcomeReading | null {
     const say = (outcome: ResumeOutcomeKind, detail: string): OutcomeReading => ({ outcome, detail });
     if (previous === 'recurred') return null;
-    if (reopened && !stopDatedBefore(reopened.stoppedAt, deployedAt)) return say('recurred', `The subject stopped again for this incident's cause, seen at ${reopened.at}, after its resume.`);
+    if (reopened && !stopDatedBefore(reopened.stoppedAt, deployedAt)) return say('recurred', `The subject stopped again for this incident's cause, seen at ${officeTime(reopened.at, 'second')}, after its resume.`);
     if (previous && previous !== 'chained' && previous !== 'stalled') return null;
     if (replacementMarkAfterAdmission) return say('untested', 'The release that held the fix stopped serving after the resume was admitted; what happened since says nothing of the fix.');
     if (!request?.repairResume) return say('gone', 'The project no longer holds the request this resume queued.');
     const stood = request.repairResume.stood;
     if (!stood) return say('untested', `The resume was admitted before outcomes were judged: how the ${noun} stood then was not recorded.`);
-    if (moved) return say('moved-by-hand', noun === 'checkpoint' ? `A retry of the checkpoint's original run was queued at ${moved.at}, after its resume.`
+    if (moved) return say('moved-by-hand', noun === 'checkpoint' ? `A retry of the checkpoint's original run was queued at ${officeTime(moved.at, 'second')}, after its resume.`
         // A review's commands name its ticket, which a later review shares: the command is the ticket's.
-        : noun === 'review' ? `An operator's command (${moved.kind}) for the review's ticket was recorded at ${moved.at}, after its resume.`
-        : `An operator's command (${moved.kind}) moved the ${noun} at ${moved.at}, after its resume.`);
+        : noun === 'review' ? `An operator's command (${moved.kind}) for the review's ticket was recorded at ${officeTime(moved.at, 'second')}, after its resume.`
+        : `An operator's command (${moved.kind}) moved the ${noun} at ${officeTime(moved.at, 'second')}, after its resume.`);
     if (binding.disposition === 'undeclared-boundary') return say('untested', `The fix declared no boundary to observe: ${binding.reason}`);
     const crossing = record ? record.crossing : review ? review.crossing : boundaryCrossed(binding.boundary, job, stood, noun === 'ticket' ? 'ticket' : 'job');
     if ('unjudged' in crossing) return say('untested', crossing.unjudged);
@@ -103,7 +104,7 @@ export function resumeOutcome({ binding, admittedAt, deployedAt, replacementMark
     if (review ? !review.status || review.status === 'cancelled' : record ? !record.exists : !job || job.status === 'cancelled')
         return say('gone', (review ? review.status : job) ? `The ${noun} was cancelled before the boundary was crossed.` : `The project no longer holds the ${noun}.`);
     if (previous === 'stalled') return null;
-    if (stalled) return say('stalled', `Nothing has moved for this resume since ${stalled}: 24 hours without progress, and no wait that explains it.`);
+    if (stalled) return say('stalled', `Nothing has moved for this resume since ${officeTime(stalled, 'second')}: 24 hours without progress, and no wait that explains it.`);
     if (previous === 'chained') return null;
     const link = elsewhere.find(other => after(other.openedAt, admittedAt));
     return link ? say('chained', `${link.subject} stopped for another cause after the resume (${link.incident}).`) : null;

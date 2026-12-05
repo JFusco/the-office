@@ -15,7 +15,7 @@ test('weekly status labels partial coverage and never displays unavailable zeros
         const unavailable = render('2026-10-23', '2026-10-30');
         expect(unavailable).toContain('Learning coverage unavailable'); expect(unavailable).not.toContain('Recorded assignments:');
         const partial = render('2026-10-30', '2026-11-06');
-        expect(partial).toContain('Partial learning coverage'); expect(partial).toContain(k.learningStartedAt); expect(partial).toContain('Recorded assignments:');
+        expect(partial).toContain('Partial learning coverage'); expect(partial).toContain('Nov 3, 2026 at 7:00:00 AM EST'); expect(partial).toContain('Recorded assignments:');
         expect(render('2026-11-06', '2026-11-13')).not.toContain('Partial learning coverage');
     } finally { f.close(); }
 });

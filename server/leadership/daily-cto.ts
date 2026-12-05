@@ -1,3 +1,4 @@
+import { officeDate, officeTime } from '../../src/contracts/office-time';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -168,7 +169,7 @@ export class DailyCTO {
         const store = this.entries()[0].store, id = `daily-cto:${report.id}`;
         if (store.state.messages.some(message => message.id === id))
             return;
-        store.state.messages.push({ id, requestId: id, from: 'cto', to: 'cto', ticket: '', actionId: '', body: `Daily CTO review · ${report.date}\nCollected ${report.collectedAt}\n${report.detail}\n${report.applied.length} goal updates applied; ${report.conflicts.length} conflicts require fresh assessment.`, status: 'answered', createdAt: this.control.clock.now().toISOString(), sessionId: '', recheck: false, error: '', recipients: [], receipts: [] });
-        store.emit('daily-cto-completed', `All-project CTO review for ${report.date}: ${report.status}.`, 'cto');
+        store.state.messages.push({ id, requestId: id, from: 'cto', to: 'cto', ticket: '', actionId: '', body: `Daily CTO review · ${officeDate(report.date)}\nCollected ${officeTime(report.collectedAt, 'second')}\n${report.detail}\n${report.applied.length} goal updates applied; ${report.conflicts.length} conflicts require fresh assessment.`, status: 'answered', createdAt: this.control.clock.now().toISOString(), sessionId: '', recheck: false, error: '', recipients: [], receipts: [] });
+        store.emit('daily-cto-completed', `All-project CTO review for ${officeDate(report.date)}: ${report.status}.`, 'cto');
     }
 }

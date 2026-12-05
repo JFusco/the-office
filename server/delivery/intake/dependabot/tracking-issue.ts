@@ -2,6 +2,7 @@ import { dashboardDisposition } from '../dependency-bots/dashboard-identity';
 import { assignUnownedIssue, assignmentIntent } from '../../../github/assign-unowned-issue';
 import { separateCreate } from '../../../github/identity/issue-create-assignment';
 import { HISTORICAL_ASSIGNEE, humanDefaultAssignee } from '../../../github/identity/human-default-assignee';
+import { reconcileGitHubWrite } from '../../../github/identity/write-boundary';
 import { activeEffectId, harnessEffect } from '../../harness/effect';
 import { readBackOrThrow } from '../../harness/read-retry';
 import { resolveLane } from '../../board/move-lane';
@@ -143,8 +144,14 @@ export async function ensureTrackingIssue(store: Store, execute: Execute, record
 export async function ensureReviewCards(store: Store, execute: Execute, record: { id: string }, issue: TrackingIssue, pr: number, pickupLane: string, guard: () => void | Promise<void>): Promise<void> {
     if (!store.project.githubProject)
         return;
-    const field = await statusField(store, execute), option = resolveLane(field, 'In review');
-    const find = async (kind: 'Issue' | 'PullRequest', number: number) => (await projectCards(store, execute, field.projectId, [{ kind, number }]))[0] || null;
+    const field = await statusField(store, execute), triage = store.state.coordination?.triage;
+    const option = triage ? field.options.find(value => value.name === 'Backlog') : resolveLane(field, 'In review');
+    if (!option) throw new Error('The configured board has no Backlog status');
+    const find = async (kind: 'Issue' | 'PullRequest', number: number) => {
+        const cards = await projectCards(store, execute, field.projectId, [{ kind, number }]);
+        if (cards.length > 1) throw new Error(`More than one project card matches ${kind} #${number}`);
+        return cards[0] ?? null;
+    };
     const issueCard = async () => find('Issue', issue.number);
     const issueItem = await issueCard() ?? await harnessEffect(store, record, {
         key: `card:${issue.number}`, operation: 'github-project-add', target: `${field.projectId}:issue-${issue.number}`, payload: { issue: issue.number }, guard,
@@ -157,17 +164,36 @@ export async function ensureReviewCards(store: Store, execute: Execute, record: 
     const prItem = await find('PullRequest', pr);
     const cards = [{ item: issueItem, label: `tracking issue #${issue.number}`, tracking: true }, ...(prItem ? [{ item: prItem, label: `PR #${pr}`, tracking: false }] : [])];
     for (const { item, label, tracking } of cards) {
+        const key = `card-status:${item.id}`, id = activeEffectId(store, `harness:${record.id}:${key}`);
+        const prior = store.getEffect<{ lane: string }>(id);
+        if (prior && ['dispatching', 'uncertain'].includes(prior.status)) {
+            const original = field.options.filter(value => value.name === prior.payload.lane);
+            if (prior.target !== item.id || original.length !== 1 || !await reconcileGitHubWrite(store, id, async () => ({
+                verified: await cardStatus(store, execute, item.id, field.fieldId) === original[0].id,
+                receipt: { lane: prior.payload.lane },
+            }))) throw new Error(`The original Status effect for ${label} is still unverified`);
+            continue;
+        }
+        if (triage && !tracking) continue;
         const current = await cardStatus(store, execute, item.id, field.fieldId);
-        if (current === option.id)
+        if (prior?.status === 'verified' || current === option.id)
             continue;
         // An owned tracking issue may already be In progress; its implementation is the existing PR.
         // Preserve Block/Done and unexpected PR lanes rather than overriding a human decision.
         const name = field.options.find(o => o.id === current)?.name.trim().toLowerCase() || '';
+        if (triage && current) continue;
         if (name && !['backlog', pickupLane.trim().toLowerCase(), ...(tracking ? ['in progress'] : [])].includes(name))
             throw new Error(`The ${label} card is in "${name}"; the harness will not move it`);
         const inReview = async () => await cardStatus(store, execute, item.id, field.fieldId) === option.id ? { lane: option.name } : null;
+        const preflight = async () => {
+            await guard();
+            if (!triage) return;
+            const exact = await find('Issue', issue.number);
+            if (exact?.id !== item.id || await cardStatus(store, execute, item.id, field.fieldId))
+                throw new Error('The tracker card or its Status changed before dispatch');
+        };
         await harnessEffect(store, record, {
-            key: `card-status:${item.id}`, operation: 'github-project-status', target: item.id, payload: { lane: option.name }, guard,
+            key, operation: 'github-project-status', target: item.id, payload: { lane: option.name }, guard: preflight, credentialCheck: preflight,
             dispatch: async () => { await setCardStatus(store, execute, field.projectId, item.id, field.fieldId, option.id); return readBackOrThrow(inReview, `In review lane for the ${label}`); },
             readBack: inReview,
         });

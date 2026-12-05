@@ -1,3 +1,4 @@
+import { officeTime } from '../../src/contracts/office-time';
 import { sanitize } from '../office/security';
 import type { RunnerLimits } from './config';
 import type { FailureEvent } from './failure-journal';
@@ -29,7 +30,7 @@ export function afterHealthFailure(outage: Outage | null, reading: { pass: strin
         next: { ...next, journaled: true },
         event: {
             version: 1, id: `overseer:service-down:${next.episode}`, kind: 'service-down', at, episode: next.episode,
-            detail: bounded(`The Office has not answered /api/health since ${next.since} (${next.failures} passes): ${reason}`),
+            detail: bounded(`The Office has not answered /api/health since ${officeTime(next.since, 'second')} (${next.failures} passes): ${reason}`),
             evidence: { since: next.since, failures: next.failures, cachedHealthAt: cached?.at ?? null, serviceInstanceId: cached?.serviceInstanceId ?? null, loadedHash: cached?.loadedHash ?? null },
         },
     };
@@ -42,12 +43,12 @@ export function afterHealthFailure(outage: Outage | null, reading: { pass: strin
 export function afterHealthSuccess(outage: Outage | null, reading: { now: Date; health: HealthSample }): { event: FailureEvent | null; note: string | null } {
     if (!outage) return { event: null, note: null };
     const at = reading.now.toISOString();
-    if (!outage.journaled) return { event: null, note: `The Office answered again after ${outage.failures} failed pass(es) since ${outage.since}; too short to count as an outage` };
+    if (!outage.journaled) return { event: null, note: `The Office answered again after ${outage.failures} failed pass(es) since ${officeTime(outage.since, 'second')}; too short to count as an outage` };
     return {
-        note: `The Office answered again after an outage since ${outage.since}`,
+        note: `The Office answered again after an outage since ${officeTime(outage.since, 'second')}`,
         event: {
             version: 1, id: `overseer:service-restored:${outage.episode}`, kind: 'service-restored', at, episode: outage.episode,
-            detail: bounded(`The Office answered /api/health again after ${outage.failures} failed passes since ${outage.since}`),
+            detail: bounded(`The Office answered /api/health again after ${outage.failures} failed passes since ${officeTime(outage.since, 'second')}`),
             evidence: { since: outage.since, failures: outage.failures, serviceInstanceId: reading.health.serviceInstanceId, loadedHash: reading.health.loadedHash },
         },
     };

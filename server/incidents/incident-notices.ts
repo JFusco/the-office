@@ -1,3 +1,4 @@
+import { officeTime } from '../../src/contracts/office-time';
 import { subjectKey, type Incident } from '../../src/contracts/incidents';
 import { boundedEvidence } from './bounded-evidence';
 import type { HumanAction } from '../../src/shared';
@@ -23,7 +24,7 @@ export function incidentNotices(incident: Incident | null, halt: HaltReport | nu
     const subject = incident?.subjects.find(candidate => subjectKey(candidate) === subjectKey(RUNNER_SUBJECT) && candidate.status === 'open');
     if (incident && subject) notices.push({
         id: `overseer-incident:${incident.id}`, title: 'The Overseer runner saw the Office down', role: 'it', ticket: '', url: '', status: 'open',
-        detail: `The runner could not read the Office's health from ${subject.stop?.at ?? subject.openedAt}: ${subject.evidence}`,
+        detail: `The runner could not read the Office's health from ${officeTime(subject.stop?.at ?? subject.openedAt, 'second')}: ${subject.evidence}`,
         createdAt: subject.openedAt, updatedAt: incident.lastObservedAt,
         ownerSteps: {
             why: `The Overseer runner journaled an outage of the Office (episode ${subject.episode}) and has not yet reported it restored.`,
@@ -35,7 +36,7 @@ export function incidentNotices(incident: Incident | null, halt: HaltReport | nu
         const control = `control/${halt.control}`, reason = boundedEvidence(halt.reason);
         notices.push({
             id: 'overseer-stopped', title: 'The Overseer runner is stopped', role: 'it', ticket: '', url: '', status: 'open',
-            detail: `${reason}${halt.since ? ` (since ${halt.since})` : ''}`,
+            detail: `${reason}${halt.since ? ` (since ${officeTime(halt.since, 'second')})` : ''}`,
             createdAt: halt.since ?? halt.reportedAt, updatedAt: halt.reportedAt,
             ownerSteps: {
                 why: reason,
