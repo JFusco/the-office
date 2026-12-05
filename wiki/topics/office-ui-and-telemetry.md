@@ -30,7 +30,7 @@ stays attached to the right ticket when the user switches projects.
 
 The PM queue lists projects alphabetically with current ticket counts. Open a
 project to see its active, queued, waiting, and stopped groups. The toolbar
-badge counts work across projects. [PM queue grouping](../journal/2026-12-03-project-pm-queue.md)
+badge counts work across projects. [PM queue grouping](../journal/2026-12-03-project-pm-queue.md) and [browser coverage](../journal/2026-12-05-browser-queue-and-coverage-tests.md).
 
 Build the history from recorded events and outcomes. Preserve earlier visits to
 QA and repair, show skipped stages explicitly, and keep the existing merge
