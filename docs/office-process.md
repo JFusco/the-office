@@ -2075,6 +2075,7 @@ Morgan or Joe:
   The run's receipts are judged by the rule it was accepted under: every receipt verified, except that a
   completed Brain run may carry a write the worker reported as refused before it took effect. A write
   of unknown outcome always leaves the checkpoint for read-back.
+- Brain maintenance keeps client-specific decisions and outcomes in private evidence, including anonymized reports. This overrides the older historical-report instruction in the retained handover. The author publishes only independently useful guidance with its conditions, evidence and limits. The independent reviewer checks the note, metadata, examples and links for engagement details.
 - A blocked Brain nightly checkpoint whose own run did finish is closed by the harness, not by the
   worker's notes: Brain's gate file must show that date published by the run's own session, the
   accepted read-back must cover every call and receipt, and git itself must show each published pull
