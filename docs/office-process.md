@@ -2098,7 +2098,22 @@ Morgan or Joe:
   accepted read-back must cover every call and receipt, and git itself must show each published pull
   request merged into the target branch with no remote branch, local branch or worktree left at its
   head (`server/maintenance/brain/published-cleanup.ts`). The worker's follow-up notes have no
-  fixed format and are never parsed.
+  fixed format and are never parsed by that legacy path.
+- An explicitly retired `incomplete-history` Brain attempt can separately record verified native
+  completion after its original worker ended (`server/maintenance/brain/retired-completion.ts`).
+  The exact date, run and original worker author must match; the native publication ID must match
+  its completed follow-up. The native report at `nightly/reports/<run>.json` must match the gate's
+  digest. This bounded path requires the completed follow-up shape (steps, captures and cleanup),
+  reads capture disposition metadata without opening bodies, verifies each capture's publication
+  hashes against the completed PRs, and checks the exact merged PR heads, merged file bytes and
+  branch/worktree cleanup. Missing or incompatible evidence leaves the attempt unchanged.
+  Active native work, Office workers, claims, recovery or unsettled Effects still block it. Reads
+  are revalidated before the local transaction. The run and checkpoint become completed once,
+  with a separate `nativeCompletion` marker and an explicit historical-evidence warning in Team
+  updates. Original steps, uncertain historical receipts, errors, end time, retirement and retry
+  history remain intact. This does not certify complete original execution coverage, settle any
+  Effect, dispatch a worker or claim a new nightly. `lastDaily` advances only to the completed
+  native slot; the next scheduled date and native retry budgets are unchanged.
 - A blocked Brain run that provably never started is tried again by the harness, not read back by a
   model: its worker returned no receipt, the nightly gate reads exactly as it did before dispatch for
   the same slot with nothing active, and the primary checkout is at the same commit with the same
