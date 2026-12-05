@@ -198,10 +198,10 @@ test('GitHub observation paginates issues and retains last good evidence if a la
     expect(store.state.github?.observedAt).toBe(observedAt);
     expect(store.state.github?.issues[0].number).toBe(91);
 });
-test('CMS issue delivery stages cannot accidentally call the CEC Azure workflow', async () => {
+test('GitHub issues cannot enter the Jira delivery workflow', async () => {
     const engine = new Engine(setup());
     await expect(engine.startPilot('GH-91')).rejects.toThrow('CMS issues');
-    await expect(engine.resume('GH-91')).rejects.toThrow('CEC delivery stages');
+    await expect(engine.resume('GH-91')).rejects.toThrow('Use project chat to reconcile GitHub issues');
 });
 test('Brain uses its own dispatch and policy, preserves daily gate refusals and blocks false completion', async () => {
     const legacy = 'Keep historical outcomes as unverified reports.';

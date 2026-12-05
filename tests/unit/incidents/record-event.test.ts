@@ -185,7 +185,7 @@ test('a route that could never resume its subject is refused when the fix is bou
     for (const disposition of ['route', 'undeclared-boundary'] as const) {
         expect(bind({ ...sound, action: 'reconcile-everything' }, disposition)).toThrow(/^The route bound to brain\/delivery\/job-1 can never resume it: reconcile-everything is not a resume route/);
         expect(bind({ ...sound, payload: { ticket: 'GH-12' } }, disposition)).toThrow('The route bound to brain/delivery/job-1 can never resume it: the payload of reconcile-review is { key, head? }');
-        expect(bind({ ...sound, action: 'resume-ticket' }, disposition)).toThrow('The route bound to brain/delivery/job-1 can never resume it: resume-ticket resumes a CEC pilot ticket, which brain/delivery/job-1 is not');
+        expect(bind({ ...sound, action: 'resume-ticket' }, disposition)).toThrow('The route bound to brain/delivery/job-1 can never resume it: resume-ticket resumes a Jira pilot ticket, which brain/delivery/job-1 is not');
         // Saved as sent, so a key that would only match once trimmed is refused; so is one that is too long until trimmed.
         expect(bind({ ...sound, payload: { key: ' GH-12 ' } }, disposition)).toThrow('the payload of reconcile-review is { key, head? }');
         expect(bind({ ...sound, payload: { key: `${'k'.repeat(200)} ` } }, disposition)).toThrow('the payload of reconcile-review is { key, head? }');

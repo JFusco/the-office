@@ -83,7 +83,7 @@ test('a route applies to one kind of subject only', () => {
     expect(routeFault(route('reconcile-native-checkpoint', { key: 'cp-1' }, 'checkpoint'), checkpoint)).toBeNull();
     // A CEC ticket is not a delivery job, and a job is not a ticket.
     expect(routeFault(route('reconcile-review', { key: 'CEC-154' }, 'qa'), ticket)).toBe('reconcile-review resumes a GitHub delivery job, which cec/delivery/ticket:CEC-154 is not');
-    expect(routeFault(route('resume-ticket', { key: 'GH-12' }), JOB)).toBe('resume-ticket resumes a CEC pilot ticket, which cms-field-vocabulary/delivery/job-1 is not');
+    expect(routeFault(route('resume-ticket', { key: 'GH-12' }), JOB)).toBe('resume-ticket resumes a Jira pilot ticket, which cms-field-vocabulary/delivery/job-1 is not');
     expect(routeFault(route('review-assignment', { key: 'GH-12' }), JOB)).toMatch(/resumes an assignment review, which/);
     expect(routeFault(route('reconcile-maintenance', { key: 'cp-1' }, 'checkpoint'), checkpoint)).toMatch(/resumes a maintenance run, which/);
     expect(routeFault(route('retry-checkpoint', { key: 'run-1' }, 'brain-maintenance'), run)).toMatch(/resumes a checkpoint, which brain\/maintenance\/run-1 is not/);
@@ -98,11 +98,11 @@ test('the project\'s provider tells a GitHub job from a CEC queue request, which
     for (const action of ['review-pr', 'review-candidate', 'requeue-implement', 'reconcile-review', 'reconcile-implementation', 'reconcile-validation', 'reconcile-preparation', 'reconcile-base-update', 'reconcile-scope-repair', 'reconcile-closeout'])
         expect(routeFault(route(action, { key: 'CEC-154' }, 'resume-ticket'), request), action).toBe(`${action} resumes a GitHub delivery job, which cec/delivery/dq-2 is not`);
     // Nor is the request the ticket: only `ticket:KEY` is.
-    expect(routeFault(route('resume-ticket', { key: 'CEC-154' }, 'resume-ticket'), request)).toBe('resume-ticket resumes a CEC pilot ticket, which cec/delivery/dq-2 is not');
+    expect(routeFault(route('resume-ticket', { key: 'CEC-154' }, 'resume-ticket'), request)).toBe('resume-ticket resumes a Jira pilot ticket, which cec/delivery/dq-2 is not');
     // The same ID in a GitHub project is a job.
     expect(routeFault(route('review-pr', { key: 'GH-12' }, 'resume-ticket'), { ...request, subject: 'brain/delivery/dq-2', provider: 'github' })).toBeNull();
     // A ticket-shaped ID outside a CEC project is not a pilot ticket, nor is it ever a job; a cause that names no ticket provider has neither.
-    expect(routeFault(route('resume-ticket', { key: 'GH-12' }, 'qa'), { subject: 'brain/delivery/ticket:GH-12', stage: 'qa', provider: 'github' })).toMatch(/resumes a CEC pilot ticket, which/);
+    expect(routeFault(route('resume-ticket', { key: 'GH-12' }, 'qa'), { subject: 'brain/delivery/ticket:GH-12', stage: 'qa', provider: 'github' })).toMatch(/resumes a Jira pilot ticket, which/);
     expect(routeFault(route('review-pr', { key: 'GH-12' }, 'qa'), { subject: 'brain/delivery/ticket:GH-12', stage: 'qa', provider: 'github' })).toBe('review-pr resumes a GitHub delivery job, which brain/delivery/ticket:GH-12 is not');
     for (const provider of ['claude', 'slack', '', 'GitHub'])
         expect(routeFault(route('review-pr', { key: 'GH-12' }), { ...JOB, provider }), provider).toMatch(/resumes a GitHub delivery job, which/);
