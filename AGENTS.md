@@ -18,6 +18,11 @@
 - **Name files for what they do.** `publish-pr.ts`, `move-lane.ts`, `admission.ts`,
   not `utils.ts` or `helpers.ts`. Never create layer folders such as `utils/`,
   `services/`, `helpers/` or `types/`.
+- **Name no single ticket in code.** Do not write one ticket, job or project into
+  `server/` when a shared mechanism can carry the task.
+  `tests/unit/tooling/ticket-identity-ratchet.test.ts` pins the current counts, the
+  `TicketJob` fields and the resume routes. Lower a pin when its count falls; raise
+  one only with the reason in the pull request.
 
 Server domains (entry points `server/index.ts`, `server/dev.ts`, `server/cli.ts`, `server/overseer.ts` stay at the root):
 

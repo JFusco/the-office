@@ -1,5 +1,7 @@
 # GitHub delivery and recovery
 
+Server code may not gain a new literal that names one ticket, job or project, a new `TicketJob` field or a new resume route without a deliberate change to the pinned counts. [Ticket identity ratchet](../journal/2026-12-05-ticket-identity-ratchet.md)
+
 A retired Brain attempt may record later native completion independently of incomplete Office
 execution history. Exact native publication, capture dispositions and cleanup are verified;
 original uncertainty remains visible. [Later Brain completion](../journal/2026-12-05-later-brain-completion.md)
