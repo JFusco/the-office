@@ -2,6 +2,8 @@
 title: Later native Brain completion
 date: 2026-12-05
 topics: [delivery-and-recovery]
+issue: 'https://github.com/jfusco/the-office/issues/1323'
+issues: ['https://github.com/jfusco/the-office/issues/1323']
 ---
 
 An original Brain author can finish the native maintenance run after the Office
