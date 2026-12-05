@@ -189,7 +189,7 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: im
                     : handoff?.status === 'queued' || handoff?.status === 'working' ? `Ellis’s handoff is ${handoff.status}. Morgan’s answer is saved.`
                     : priorConversationResolution(state, m) ? 'A verified conversation read-back is saved. Ellis’s handoff remains unconfirmed.'
                     : 'Morgan’s answer is saved. This handoff uses the exact-message Ellis recovery command.';
-                item(`message:${m.id}`, 'Read back Ellis’s handoff', detail, 'it', m.ticket);
+                item(`message:${m.id}`, 'Read back Ellis’s handoff', detail, 'it', m.ticket, '', undefined, 'Review the original conversation.');
                 continue;
             }
             const ctoInput = m.to === 'cto' && m.error.includes('"input_error_code":"input_too_large"');

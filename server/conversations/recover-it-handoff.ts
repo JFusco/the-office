@@ -1,4 +1,4 @@
-import { itHandoffId, legacyItAnswer } from '../../src/conversations/it-handoff';
+import { isEllisReplyInThread, itHandoffId, legacyItAnswer } from '../../src/conversations/it-handoff';
 import type { WorkClaim } from '../../src/shared';
 import { executing } from '../knowledge/handoff-admission';
 import { touchesUnsettled } from '../operations/stale-records';
@@ -32,14 +32,17 @@ export function recoverItHandoff(store: Store, messageId: unknown, groupAlive = 
 
         const claims = store.activeClaims(), workLog = store.state.workLog ?? [];
         const linked = store.state.messages.filter(message => message.actionId === `message:${original.id}`);
+        const requests = new Set([original.id, childId, ...linked.flatMap(message => [message.id, message.requestId])]);
+        const effectSources = [...requests, ...workLog.filter(work => requests.has(work.requestId)).map(work => work.id)];
         if (priorConversationResolution(store.state, original)) throw new Error('A prior verified read-back or settlement holds this Ellis recovery');
         if (pendingReadback(store, original) ||
             linked.some(message => executing(message, { projectId: store.project.id, claims, workLog })) ||
             claims.some(active => active.work.kind === 'conversation' && [original.id, childId].includes(active.work.id)) ||
             store.state.workLog?.some(work => work.requestId === childId) ||
-            store.state.messages.some(message => message.requestId === childId || message.requestId === original.id && message.from === 'it') ||
-            store.state.slackDeliveries?.some(delivery => delivery.requestId === original.id) ||
-            touchesUnsettled(unsettledEffects(store), [original.id, childId, worker.id].map(id => ({ projectId: store.project.id, kind: 'conversation', id }))))
+            store.state.messages.some(message => message.requestId === childId || isEllisReplyInThread(original.id, message)) ||
+            store.state.slackDeliveries?.some(delivery => delivery.requestId === original.id ||
+                requests.has(delivery.requestId) && ['sending', 'verifying', 'uncertain'].includes(delivery.status)) ||
+            touchesUnsettled(unsettledEffects(store), effectSources.map(id => ({ projectId: store.project.id, kind: 'conversation', id }))))
             throw new Error('Existing work, a reply or an unsettled effect holds this recovery');
 
         const child = queueItHandoff(store, original, answer);

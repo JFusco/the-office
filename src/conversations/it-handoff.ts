@@ -8,11 +8,12 @@ export const itHandoffId = (originalId: string) => `it-handoff:${originalId}`;
 export const itHandoffReplyId = (childId: string) => `${childId}:reply`;
 export const certainReceipts = (message: TeamMessage) => message.receipts.every(receipt => receipt.verified && !receipt.uncertain);
 
+export function isEllisReplyInThread(originalId: string, reply: TeamMessage): boolean {
+    return reply.requestId === originalId && reply.from === 'it' && reply.to === 'pm';
+}
+
 export function isItHandoffReply(child: TeamMessage, reply: TeamMessage): boolean {
-    const binding = child.itHandoff, other = reply.itHandoff;
-    return reply.id === itHandoffReplyId(child.id) || !!binding && !!other &&
-        reply.from === 'it' && reply.to === 'pm' && reply.requestId === binding.originalId &&
-        other.projectId === binding.projectId && other.originalId === binding.originalId && other.answerId === binding.answerId;
+    return reply.id === itHandoffReplyId(child.id) || !!child.itHandoff && isEllisReplyInThread(child.itHandoff.originalId, reply);
 }
 
 function morganAnswer(original: TeamMessage, answer: TeamMessage): boolean {
@@ -59,6 +60,8 @@ export function itHandoffRecovered(state: ConversationState, original: TeamMessa
     const [child] = matches;
     if (child.status !== 'answered' || child.error || !itHandoffSource(state, child)) return false;
     const answers = state.messages.filter(message => isItHandoffReply(child, message));
+    const binding = child.itHandoff!, received = answers[0]?.itHandoff;
+    if (received?.projectId !== binding.projectId || received.originalId !== binding.originalId || received.answerId !== binding.answerId) return false;
     return answers.length === 1 && answers[0].id === itHandoffReplyId(child.id) && answers[0].requestId === original.id && answers[0].from === 'it' && answers[0].to === 'pm' &&
         answers[0].ticket === original.ticket && answers[0].actionId === original.actionId && answers[0].status === 'answered' &&
         !answers[0].error && !!answers[0].body.trim() && certainReceipts(answers[0]) &&

@@ -2,6 +2,8 @@ import { afterEach, expect, test } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { Conversations, type ReplySchema } from '../../../server/conversations/conversations';
 import { recoverItHandoff } from '../../../server/conversations/recover-it-handoff';
 import { queueItHandoff } from '../../../server/conversations/queue-it-handoff';
@@ -17,6 +19,8 @@ import { Agents } from '../../../server/workers/agents';
 import { currentAssignment, withAssignment } from '../../../server/workers/assignment-context';
 import type { command } from '../../../server/workers/process';
 import { itHandoffId, itHandoffRecovered, itHandoffReplyId, itHandoffStanding } from '../../../src/conversations/it-handoff';
+import { Conversation } from '../../../src/conversations/Conversation';
+import { Outbox } from '../../../src/conversations/Outbox';
 import type { EffectIntent, TeamMessage, WorkTime } from '../../../src/shared';
 import type { z } from 'zod';
 
@@ -233,12 +237,68 @@ test.each([true, false])('an existing Ellis reply prevents a queued or stale cla
     const f = historical();
     recoverItHandoff(f.store, f.request.id, () => false);
     const child = f.child()!, stale = f.projection('it');
-    f.store.state.messages.push({ ...f.answer, itHandoff: child.itHandoff, id: canonical ? itHandoffReplyId(child.id) : 'alternate-ellis-reply', from: 'it', recipients: [] });
+    f.store.state.messages.push({ ...f.answer, id: canonical ? itHandoffReplyId(child.id) : 'alternate-ellis-reply', from: 'it', recipients: [] });
     expect(f.projection('it').find(item => item.work.id === child.id)?.eligibility.state).toBe('blocked');
     await new Scheduler(officeCapacity(), f.store.clock, 'it').pump([{ store: f.store, items: stale }]);
     await f.conversations.pumpIT(child.id);
     expect(f.seen).toEqual([]);
     expect(child.status).toBe('queued');
+});
+
+test('a direct Ellis reply for a different request does not collide with historical recovery', async () => {
+    const f = historical();
+    recoverItHandoff(f.store, f.request.id, () => false);
+    f.store.state.messages.push({ ...f.answer, id: 'direct-reply', requestId: 'separate-it-chat', from: 'it', recipients: [] });
+    await f.tick('it');
+    expect(f.seen.map(work => work.lane)).toEqual(['it']);
+    expect(itHandoffRecovered(f.store.state, f.request)).toBe(true);
+});
+
+test('a canonical Ellis reply also needs the exact saved answer binding to settle', async () => {
+    const f = historical();
+    recoverItHandoff(f.store, f.request.id, () => false);
+    await f.tick('it');
+    const reply = f.store.state.messages.find(message => message.id === itHandoffReplyId(f.child()!.id))!;
+    const binding = reply.itHandoff!;
+    for (const replacement of [undefined, { ...binding, answerId: 'different-answer' }]) {
+        reply.itHandoff = replacement;
+        expect(itHandoffRecovered(f.store.state, f.request)).toBe(false);
+        expect(f.projection().find(item => item.work.id === f.request.id)?.eligibility.state).toBe('blocked');
+        expect(projectOutbox(f.store.state).find(item => item.id === `message:${f.request.id}`)?.status).toBe('open');
+    }
+    reply.itHandoff = binding;
+    expect(itHandoffRecovered(f.store.state, f.request)).toBe(true);
+});
+
+test.each([true, false])('an unsettled linked read-back effect holds the Ellis admission (worker binding: %s)', viaWorker => {
+    const f = historical(), id = f.request.id, requestId = 'earlier-readback';
+    f.store.state.messages.push({ ...f.answer, id: 'earlier-readback-answer', actionId: `message:${id}`, requestId, recipients: [] });
+    const work = { ...f.worker, id: 'earlier-worker', requestId };
+    f.store.state.workLog!.push(work);
+    const effect = { id: 'linked-effect', work: { projectId: f.store.project.id, kind: 'conversation', id: viaWorker ? 'linked-provider-work' : requestId },
+        ...(viaWorker ? { attemptId: work.id } : {}), status: 'uncertain' } as EffectIntent;
+    f.store.putEffect(effect);
+    const recover = () => recoverItHandoff(f.store, id, () => false);
+    expect(recover).toThrow('unsettled effect');
+    expect(f.child()).toBeUndefined();
+    f.store.putEffect({ ...effect, status: 'verified' });
+    expect(recover()).toMatchObject({ id: itHandoffId(id), status: 'queued' });
+});
+
+test('the historical outbox opens the original read-only and separates earlier retry evidence', () => {
+    const f = historical(), actionId = `message:${f.request.id}`;
+    f.request.resolvedBy = { messageId: 'a-prior-retry', project: 'brain', verifiedAt: f.store.clock.now().toISOString() };
+    f.store.state.outbox = projectOutbox(f.store.state);
+    const sendMessage = async () => { throw new Error('Unexpected submit'); };
+    const html = renderToStaticMarkup(createElement(Outbox, { snapshot: f.store.state, initialId: actionId, sendMessage }));
+    expect(html).toContain(f.request.body);
+    expect(html).toContain(MORGAN_ANSWER);
+    expect(html).toContain('Ellis’s handoff is unconfirmed');
+    expect(html).toContain('Earlier verified retry in brain');
+    expect(html).not.toContain('Resolved · completed retry verified');
+    expect(html).not.toContain('<textarea');
+    const direct = renderToStaticMarkup(createElement(Conversation, { snapshot: f.store.state, role: 'it', sendMessage }));
+    expect(direct).toContain('<textarea');
 });
 
 test.each([true, false])('an ended readback holds admission only if it resolved the original (resolved: %s)', resolved => {
