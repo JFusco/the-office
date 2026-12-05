@@ -3,6 +3,8 @@ title: Blocked verdict at implement
 date: 2026-12-05
 topics: [delivery-and-recovery]
 plans: [2026-12-05-keep-a-developer-s-blocked-verdict-at-implement-c98e01aed4.md]
+issue: 'https://github.com/jfusco/the-office/issues/1336'
+issues: ['https://github.com/jfusco/the-office/issues/1336']
 ---
 
 A developer that returned `blocked` at implement lost its reason. Acceptance recorded the
