@@ -178,3 +178,7 @@ and the Office writes the archive consumed by the PM. The receipt identifies the
 bytes the Office observed itself writing. Other shell-cache activity remains unknown.
 The delivery owner rechecks the saved evidence and current claim before first PM
 dispatch. [Diagnostic receipt and ownership](../journal/2026-12-02-post-merge-workflow-log-receipts.md)
+
+A verified executable refusal can establish that the Office capture stopped before
+launch. The original worker's own tool effects and workflow failure cause remain
+separate questions. [Prelaunch refusal read-back](../journal/2026-12-05-workflow-log-prelaunch-refusal.md)

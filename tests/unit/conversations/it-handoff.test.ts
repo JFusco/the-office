@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
@@ -315,6 +315,30 @@ test('an unresolved Slack warning retains its PM read-back action on the same hi
         const input = { id: crypto.randomUUID(), actionId, body: 'Read back the existing delivery.' };
         expect(f.conversations.enqueue(input)).toMatchObject({ to: 'pm', actionId, status: 'queued' });
         expect(() => f.conversations.enqueue({ ...input, id: crypto.randomUUID(), role: 'it' })).toThrow('exact-message Ellis recovery');
+    } finally { slack.close(); }
+});
+
+test('two admitted Slack read-backs confirm once without reopening Morgan’s saved request', async () => {
+    const f = historical(), slack = supersessionFixture(), id = f.request.id, actionId = `message:${id}`;
+    try {
+        const delivery = { ...slack.delivery, requestId: id };
+        f.store.state.slackDeliveries = [delivery];
+        const { channelId, messageTs, permalink } = slack.replacement;
+        const verify = vi.spyOn(f.engine.agents, 'verifySlack').mockResolvedValue({
+            found: true, channelId, messageTs, permalink, targetId: delivery.targetId, workspaceId: delivery.workspaceId,
+            text: delivery.text, preview: '', detail: 'Verified exact delivery',
+        });
+        const input = { actionId, body: 'Read back the existing delivery.' };
+        const first = f.conversations.enqueue({ ...input, id: crypto.randomUUID() });
+        const second = f.conversations.enqueue({ ...input, id: crypto.randomUUID() });
+        await f.tick('delivery');
+        await f.tick('delivery');
+        expect([first.status, second.status]).toEqual(['answered', 'answered']);
+        expect(verify).toHaveBeenCalledExactlyOnceWith(delivery);
+        expect(f.store.state.slackDeliveries).toEqual([expect.objectContaining({ id: delivery.id, status: 'confirmed' })]);
+        expect(f.seen).toEqual([]);
+        expect(f.child()).toBeUndefined();
+        expect(itHandoffRecovered(f.store.state, f.request)).toBe(false);
     } finally { slack.close(); }
 });
 

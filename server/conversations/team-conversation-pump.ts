@@ -15,6 +15,7 @@ import { ROLE_NAMES, type TeamMessage } from '../../src/shared';
 import { SlackMessages } from './slack';
 import { acceptedGoalReport, permitsGoalEvidenceReturn, queueCompletedGoalEvidenceReport } from '../leadership/goal-reporting';
 import { queueItHandoff } from './queue-it-handoff';
+import { finishLegacyItReadback } from './finish-legacy-it-readback';
 import type { Conversations } from './conversations';
 
 export async function pump(this: Conversations, id?: string) {
@@ -48,6 +49,7 @@ export async function pump(this: Conversations, id?: string) {
             this.store.emit('message-answered', 'Morgan confirmed the original Slack delivery.', 'pm');
             return;
         }
+        if (finishLegacyItReadback(this.store, message, originalId, reply => this.record(reply))) return;
         const vendor = vendorReadbackAction(this.store.state, message.actionId, message.id);
         if (vendor) {
             if (message.to === 'pm' && message.from === 'human' && message.recheck && !vendor.vendorReadback &&

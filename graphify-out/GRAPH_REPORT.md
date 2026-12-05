@@ -1,17 +1,17 @@
 # Graph Report - the-office  (2026-12-05)
 
 ## Corpus Check
-- 1911 files · ~907,088 words
+- 1911 files · ~907,203 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 3 file(s) not represented in the graph (top: (none) 2, .entitlements 1)
 
 ## Summary
-- 11445 nodes · 50919 edges · 251 communities (238 shown, 13 thin omitted)
+- 11445 nodes · 50920 edges · 251 communities (238 shown, 13 thin omitted)
 - Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 1458 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `47fad28d`
+- Built from commit: `17203ebc`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -1281,7 +1281,7 @@ _Questions this graph is uniquely positioned to answer:_
 - **What connects `RFC-9562`, `RFC-1952`, `RFC-9580` to the rest of the system?**
   _17 weakly-connected nodes found - possible missing edges._
 - **Should `shared.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.025668679896462467 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.025690250215703193 - nodes in this community are weakly interconnected._
 - **Why does `Engine` connect `LaunchDescription.swift` to `github-delivery.ts`, `backlog-promotion.ts`, `offices.ts`, `currentAssignment`, `ref_node_crypto`, `GitHubDelivery`, `continue-unsealed-qa.ts`, `build-guest-launcher.mjs`, `agents.ts`, `.emit`, `Ticket`, `closeout-recovery.ts`, `command`, `OfficeProject`, `coordination.ts`, `scheduled-captures.ts`, `coordination-tick.ts`, `scheduled-work.ts`, `sanitize`, `.getEffect`, `service-health.ts`, `maintenance/maintenance.ts`?**
   _High betweenness centrality (0.019) - this node is a cross-community bridge._
 - **Should `holdReason` be split into smaller, more focused modules?**
