@@ -1,3 +1,4 @@
+import { officeTime } from '../contracts/office-time';
 import { LoadingMark } from '../ui/LoadingState';
 import { PanelHeader } from '../ui/PanelHeader';
 import { Button, Notice, Section, SectionTitle, interactive, mutedCopy, noticeIcon } from '../ui';
@@ -48,7 +49,7 @@ export function Mailbox({snapshot,act,busy,preferences,onSelect}: Pick<Inspector
           {snapshot.intake.schedule}
           <small className="mt-1 block text-8 leading-relaxed text-schedule-detail">
             {snapshot.intake.lastChecked
-              ? `Last checked ${new Date(snapshot.intake.lastChecked).toLocaleString()}`
+              ? `Last checked ${officeTime(snapshot.intake.lastChecked)}`
               : 'Mailbox has not been checked yet'}
           </small>
         </span>

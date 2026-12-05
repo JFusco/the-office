@@ -151,6 +151,24 @@ test('a reassignment after Blocked landed keeps watching without commenting on s
     expect(jira.writes()).toBe(1);
 });
 
+test('a triage park settles after reassignment from the original transition and marker', async () => {
+    const { store, clock } = cecStore(), t = ticket('In Progress');
+    t.assignee = t.triageAssignee = 'fixture-selected-human';
+    const jira = fakeJira({ 'CEC-900': { status: 'In Progress', assignee: t.assignee } });
+    store.state.tickets = [t];
+    jira.faults.loseTransitionResponse = true;
+    await parkDecision(store, jira.execute, t, 'implement', 'attempt-1', decision('scope'));
+    jira.faults.loseTransitionResponse = false;
+    jira.state[t.key].assignee = 'new-owner';
+    clock.advance(60000);
+    const resumed = await reconcileAndResumeParked(store, jira.execute, () => { throw new Error('Do not resume'); });
+    expect(resumed).toEqual([]);
+    expect(store.getEffect('park-transition:Office decision attempt-1')?.status).toBe('verified');
+    expect(t.parked?.published).toBe(true);
+    expect(jira.state[t.key].comments).toHaveLength(1);
+    expect(jira.writes()).toBe(1);
+});
+
 test('a resume that did not complete re-arms when the ticket goes to Blocked and back', async () => {
     const { store, t, jira, resumed, poll } = await parked('Code Review');
     store.state.deliveryQueue = [];

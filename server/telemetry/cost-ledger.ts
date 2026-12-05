@@ -1,3 +1,4 @@
+import { officeTime } from '../../src/contracts/office-time';
 import type { CostEntry } from '../../src/contracts/telemetry';
 import { EffectUncertainError } from '../store/effects';
 import { executeGitHubWrite, selectGitHubWriter } from '../github/identity/write-boundary';
@@ -73,7 +74,7 @@ export async function publishCost(store: Store, execute: typeof command = comman
                 // Never dispatched (preflight, discovery or a rejected effect): a new attempt may follow, with backoff.
                 entry.attempt++;
                 entry.retryAt = new Date(now.getTime() + Math.min(60, 5 * 2 ** Math.min(entry.attempt - 1, 4)) * 60_000).toISOString();
-                entry.detail = `Not published (retrying at ${entry.retryAt}): ${String((error as Error)?.message ?? error)}`;
+                entry.detail = `Not published (retrying at ${officeTime(entry.retryAt, 'second')}): ${String((error as Error)?.message ?? error)}`;
             }
             store.emit(uncertain ? 'cost-uncertain' : 'cost-blocked', `${entry.key}: ${entry.detail}`, 'pm', entry.key);
         });

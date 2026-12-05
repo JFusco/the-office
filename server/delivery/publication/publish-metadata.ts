@@ -11,6 +11,11 @@ import { checkPatchReadGuard, observeMetadataPatch, type PatchReadSink } from '.
 import { metadataClaim } from './metadata-claim';
 import { historyBeforeWrite, matchesBoundDescription } from './description-continuity';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
+import { assertAttestedSelection } from './attested-metadata-state';
+import { matchesAttestedRevision, matchesAttestedWrite } from './attested-description-history';
+import { readDescriptionHistory } from './description-history';
+import { ownDescription } from './own-description';
+import { isReleasedAttestedBlock, verifyAttestedReviewCard } from '../stopped-card/attested-card-readback';
 
 /**
  * One metadata PATCH on an unchanged head. Uncertain dispatches are read back without resending.
@@ -21,6 +26,7 @@ export async function publishMetadata(delivery: GitHubDelivery, job: TicketJob):
     assertMetadataBinding(delivery, job);
     const { store, execute } = delivery, r = job.prMetadataRepair!, b = r.binding;
     if (!['publish', 'review', 'done'].includes(r.phase)) throw new Error('Validated saved metadata assessment is required before publication');
+    const attested = b.attestation ? assertAttestedSelection(store, job, r) : undefined;
     const recordId = r.id, assessment = structuredClone(savedMetadataAssessment(delivery, job)), selected = structuredClone(assessment.selected!);
     const cwd = await metadataWorkspace(delivery, job);
     await lintPRContent(execute, cwd, { ...selected, source: 'developer' }, Number(job.key.slice(3)));
@@ -35,11 +41,11 @@ export async function publishMetadata(delivery: GitHubDelivery, job: TicketJob):
         prior.work.kind !== 'delivery' || prior.work.id !== job.id || prior.attemptId !== job.id || !isDeepStrictEqual(prior.payload, payload)))
         throw new Error('Saved metadata intent differs from the bound proposal; preserve it for readback');
     const effects = (store.db.prepare('SELECT body FROM effects WHERE work_key=?').all(workKey({ projectId: store.project.id, kind: 'delivery', id: job.id })) as { body: string }[]).map(row => JSON.parse(row.body));
-    if (effects.some(e => e.id !== id && e.status !== 'verified' && !(e.status === 'rejected' && !e.dispatchedAt)))
+    if (effects.some(e => e.id !== id && e.status !== 'verified' && !(e.status === 'rejected' && !e.dispatchedAt) && !(attested && isReleasedAttestedBlock(job, e))))
         throw new Error('An earlier original delivery write still needs independent readback');
     const guard = async () => {
         const source = b.staleDescription?.source;
-        if (source?.kind === 'effect' && source.operation !== 'github-pr-create')
+        if (source?.kind === 'effect' && source.operation !== 'github-pr-create' && !attested)
             throw new Error('A fresh stale-description refresh requires creation evidence');
         metadataClaim(delivery, job, claim);
         assertMetadataBinding(delivery, job);
@@ -48,7 +54,13 @@ export async function publishMetadata(delivery: GitHubDelivery, job: TicketJob):
         const p = await metadataProvider(delivery, job);
         if (digest({ title: p.title, body: p.body }) !== b.beforeSha256) throw new Error('Human or provider metadata changed before publication');
         await metadataOwnership(delivery, job);
-        await historyBeforeWrite(store, execute, b);
+        if (attested) {
+            await verifyAttestedReviewCard(delivery, job);
+            const history = await readDescriptionHistory(store, execute, b.pr);
+            if (!matchesBoundDescription(history, b) || !matchesAttestedRevision(history, attested) ||
+                !ownDescription(store, job, history, undefined, attested.selection.priorEffect).owned)
+                throw new Error('The latest Office publication or the operator-approved description revision changed before dispatch');
+        } else await historyBeforeWrite(store, execute, b);
         metadataClaim(delivery, job, claim); assertMetadataBinding(delivery, job);
     };
     const checkReadIdentity = () => {
@@ -82,6 +94,24 @@ export async function publishMetadata(delivery: GitHubDelivery, job: TicketJob):
             sink?.refused('native closing issue link or head differs');
             return null;
         }
+        if (attested) {
+            const effect = store.getEffect(id);
+            if (!effect?.dispatchedAt || !effect.writer?.login) throw new Error('The attested body update lacks its own writer and dispatch');
+            const history = await readDescriptionHistory(store, execute, b.pr, true);
+            checkPatchReadGuard(sink, checkReadIdentity);
+            const matched = matchesAttestedWrite(history, b, selected, effect.writer.login, effect.dispatchedAt);
+            const observation = { revision: history.revision, edits: history.edits, contentSha256: digest({ title: history.title, body: history.body }), matched };
+            store.transaction(() => {
+                checkReadIdentity();
+                attested.firstPostWriteHistory ??= observation;
+                if (matched && attested.firstPostWriteHistory.matched && isDeepStrictEqual(attested.firstPostWriteHistory.revision, history.revision))
+                    attested.postWriteRevision ??= history.revision;
+            });
+            if (!matched || !attested.postWriteRevision || !isDeepStrictEqual(attested.postWriteRevision, history.revision)) {
+                sink?.refused('the live body history does not show the exact attested revision plus one verified edit');
+                return null;
+            }
+        }
         return { head: b.head, title: selected.title, body: selected.body, issueUrl };
     };
     // An already valid captured body needs no provider mutation or synthetic dispatch receipt.
@@ -103,6 +133,7 @@ export async function publishMetadata(delivery: GitHubDelivery, job: TicketJob):
         });
     }
     await metadataWorkspace(delivery, job); await metadataOwnership(delivery, job, false);
+    if (attested) await verifyAttestedReviewCard(delivery, job);
     metadataClaim(delivery, job, claim);
     if (!await readBack()) throw new Error('Metadata changed before fresh review could be queued');
     r.phase = 'review'; r.publishedAfterStep ??= job.steps.length;

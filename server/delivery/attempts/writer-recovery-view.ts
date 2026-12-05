@@ -1,3 +1,4 @@
+import { officeTime } from '../../../src/contracts/office-time';
 import type { WorkEligibility } from '../../../src/contracts/work';
 import type { WriterRecoveryView } from '../../../src/contracts/writer-restart';
 import type { TicketJob } from '../../../src/shared';
@@ -28,7 +29,7 @@ export function writerRecoveryView(store: Store, job: TicketJob, now: Date, evid
             phase: 'Queued · waiting for an eligible writer',
             detail: eligibility.reason,
             owner: 'Alex', queuedWait: true,
-            next: `Office rechecks the writer route at ${eligibility.nextCheckAt}. Morgan tracks the wait. The operator owns changes to route authority.`,
+            next: `Office rechecks the writer route at ${officeTime(eligibility.nextCheckAt, 'second')}. Morgan tracks the wait. The operator owns changes to route authority.`,
         };
     }
 
@@ -64,11 +65,11 @@ export function writerRecoveryView(store: Store, job: TicketJob, now: Date, evid
     const releaseBackoff = !open && !!grant && checking && now < releaseDue;
     const phase = released || releaseBackoff ? 'Stopped · repair restart granted' : expired ? 'Stopped · ordinary restart window expired'
         : open ? 'Stopped · ordinary restart window open' : 'Stopped · ordinary restart allowance spent';
-    const window = `The ordinary restart window ${expired ? 'expired' : 'ends'} at ${deadline.toISOString()}. Restarts recorded for this stage and accepted head: ${attempts}. Ordinary limit: ${limit}.`;
+    const window = `The ordinary restart window ${expired ? 'expired' : 'ends'} at ${officeTime(deadline, 'second')}. Restarts recorded for this stage and accepted head: ${attempts}. Ordinary limit: ${limit}.`;
     const funding = grant ? 'A verified repair release granted one restart for this exact run, stage and head.' : 'There is no verified, unspent repair release for this run.';
     const next = released ? 'Office runs the ownership, candidate and publication checks for the repair restart.'
-        : releaseBackoff ? `Office rechecks the repair restart from ${releaseDue.toISOString()}.`
-        : open && checking ? (now < due ? `Office rechecks the stopped writer from ${due.toISOString()} while the ordinary window is open.`
+        : releaseBackoff ? `Office rechecks the repair restart from ${officeTime(releaseDue, 'second')}.`
+        : open && checking ? (now < due ? `Office rechecks the stopped writer from ${officeTime(due, 'second')} while the ordinary window is open.`
             : 'Office rechecks ownership and the retained candidate within the ordinary window.')
         : `Morgan reads back the original job’s ownership, candidate and Effects. ${open ? 'The operator owns decisions about unresolved authority or writer routing.'
             : 'The operator decides any separate recovery. A route change alone cannot reopen the ordinary allowance.'}`;

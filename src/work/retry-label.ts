@@ -1,3 +1,4 @@
+import { officeTime } from '../contracts/office-time';
 import type { DeliveryRetryBinding, ReadRetry } from '../shared';
 
 /** The longest one GitHub quota episode at a stage and head is waited out before it is a person's. */
@@ -32,6 +33,6 @@ export function retryQueued(retry: ReadRetry | undefined): string {
     const work = retryWork(retry?.binding?.mode);
     if (!retry) return `safe ${work} queued; completion awaits the team.`;
     if (retry.failure?.category === 'provider-limit' && retry.quota?.since)
-        return `safe ${work} queued after the GitHub quota wait, with no attempt counted (a person takes over at ${new Date(Date.parse(retry.quota.since) + QUOTA_EPISODE_MS).toISOString()}); completion awaits the team.`;
+        return `safe ${work} queued after the GitHub quota wait, with no attempt counted (a person takes over at ${officeTime(Date.parse(retry.quota.since) + QUOTA_EPISODE_MS, 'second')}); completion awaits the team.`;
     return `safe ${work} ${retry.attempts}/${retry.limit ?? 3} queued; completion awaits the team.`;
 }

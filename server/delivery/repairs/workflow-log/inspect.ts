@@ -1,3 +1,4 @@
+import { lstatSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { readBoundedBytesNoFollowSync } from '../../../store/owned-artifact';
 import type { BinaryFileIdentity } from '../../../workers/binary-write-observation';
@@ -17,7 +18,7 @@ function readPrivateFile(path: string, limit: number) {
     return read;
 }
 
-export function inspectWorkflowLog(store: Store, job: TicketJob): { reason: string; bytes?: Buffer; drift?: string } {
+export function inspectWorkflowLog(store: Store, job: TicketJob): { reason: string; bytes?: Buffer; drift?: string; captureLaunch?: 'not-started' } {
     const ref = job.ciDiagnosticInput;
     if (!ref) return { reason: 'no-receipt' };
     const owner = ref.state === 'selection-gap' ? ref : ref.owner;
@@ -37,6 +38,13 @@ export function inspectWorkflowLog(store: Store, job: TicketJob): { reason: stri
         paths.check();
         const w = r.writer;
         if (r.disposition === 'unknown') {
+            // Version 1 records the executable before calling the runner for either launch.
+            if (r.reason === 'executable-uncertain' && r.before === 'absent' && !r.executable && !w) {
+                const archive = lstatSync(paths.archive, { throwIfNoEntry: false });
+                paths.check();
+                return archive ? { reason: r.reason, drift: 'archive-present-after-refusal' } :
+                    { reason: r.reason, captureLaunch: 'not-started' };
+            }
             const baseline = w?.named;
             if (!baseline) return { reason: r.reason };
             try {

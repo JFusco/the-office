@@ -1,3 +1,4 @@
+import { officeTime } from '../contracts/office-time';
 import { DrawerNavigation, DrawerTopic } from '../office/drawer/DrawerTopic';
 import {LoadingMark,LoadingState} from '../ui/LoadingState';
 import { PanelHeader } from '../ui/PanelHeader';
@@ -79,7 +80,7 @@ export function TelemetryPanel({ projects, defaultProject = '' }: { projects: { 
         <DrawerTopic title="Daily usage"><BreakdownTable caption="By day started (Eastern)" rows={[...report.byDay].reverse()} limit={14} /></DrawerTopic>
       </>}
       <DrawerTopic title="Sync status"><SyncStatus sync={report.sync} observedAt={report.scope.observedAt} onChanged={() => setRefresh(n => n + 1)} /></DrawerTopic>
-      <p className={cx(mutedCopy, 'mt-4')}>Observed {new Date(report.scope.observedAt).toLocaleString()}. Model time is summed per run; accounted hours merge overlapping work and are usually lower.</p>
+      <p className={cx(mutedCopy, 'mt-4')}>Observed {officeTime(report.scope.observedAt, 'second')}. Model time is summed per run; accounted hours merge overlapping work and are usually lower.</p>
     </div> : null}
   </>;
 }

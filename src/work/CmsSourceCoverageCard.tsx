@@ -1,3 +1,4 @@
+import { officeTime } from '../contracts/office-time';
 import type { CmsSourceCoverageView } from '../contracts/cms-source-coverage';
 import { Card, Tag, TextLink, summary } from '../ui';
 
@@ -13,7 +14,7 @@ export function CmsSourceCoverageCard({ report }: { report?: CmsSourceCoverageVi
             <summary className={summary}>Contributing weekly reviews ({report.contributions.length})</summary>
             <ul className="flex flex-col gap-2">
                 {report.contributions.map(({ runId, observedAt }) => <li key={runId} className="break-all">
-                    <time dateTime={observedAt}>{new Date(observedAt).toLocaleString()}</time>
+                    <time dateTime={observedAt}>{officeTime(observedAt, 'second')}</time>
                     <span className="block">{runId}</span>
                 </li>)}
             </ul>

@@ -1,3 +1,4 @@
+import { officeTime } from '../../../../../src/contracts/office-time';
 import { afterEach, expect, test } from 'vitest';
 import { enqueueCaseReadback } from '../../../../../server/delivery/recovery/qa-case/selection';
 import { readerStage } from '../../../../../server/delivery/recovery/qa-case/reader';
@@ -40,7 +41,7 @@ test('a restarted pre-worker lane refusal reuses the request, claim history, cas
     expect(f.job.steps.at(-1)?.result).toEqual(original.at(-1)?.result); expect(f.job.repairCycle).toEqual(attempts);
     expect(f.store.state.coordination!.requests!.filter(r=>r.head==='original')).toHaveLength(1);
     expect(claims().slice(0,1)).toEqual(oldClaim);
-    expect(f.store.state.events.find(e=>e.kind==='qa-case-lane-retry')?.message).toContain(first.stop!.at);
+    expect(f.store.state.events.find(e=>e.kind==='qa-case-lane-retry')?.message).toContain(officeTime(first.stop!.at, 'second'));
     f.reopen(); expect((await f.run()).id).toBe(first.id); expect(f.state.calls).toBe(1);
 });
 

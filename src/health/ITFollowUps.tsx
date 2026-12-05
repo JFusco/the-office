@@ -1,10 +1,11 @@
+import { officeTime } from '../contracts/office-time';
 import { withoutIdentifiers } from '../office/without-identifiers';
 import type { ITFollowUp, ITState } from '../shared';
 import { mutedCopy, summary } from '../ui';
 import { itFollowUpView, sessionVisibilityCopy } from './it-follow-up-view';
 
 const card = 'mt-2.5 rounded-7 bg-health-next p-2.5 text-11 leading-body text-health-next-ink';
-const date = (value: string) => Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString() : 'Not recorded';
+const date = (value: string) => Number.isFinite(Date.parse(value)) ? officeTime(value) : 'Not recorded';
 
 export function ITFollowUps({ it, followUps }: { it: ITState; followUps: ITFollowUp[] }) {
     const view = itFollowUpView(it, followUps);

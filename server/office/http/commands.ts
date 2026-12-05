@@ -33,12 +33,13 @@ import { decideOfficeProposal, mirrorOfficeKnowledge, retireOfficeLesson } from 
 import { configureChannelNotices } from '../../conversations/channel-notice';
 import { requeueWaitedImplement } from '../../delivery/recovery/implementation/requeue-waited-implement';
 import { recoverCTOInput } from '../../conversations/recover-cto-input';
+import { recoverItHandoff } from '../../conversations/recover-it-handoff';
 import { DATA, ROOT } from '../config';
 import { releaseIdentity } from '../release-identity';
 import { resumeUnsentDraft } from '../../delivery/recovery/unsent-draft/resume';
 import { assertHarnessMayMerge } from '../../delivery/readiness/merge-ceiling';
 import { appTrialComment } from '../../github/identity/app-trial/trial-comment';
-import { saveHumanAssignee } from '../../github/identity/assignable-users';
+import { configureTriage } from '../../triage/configure';
 import { quotaCheck } from '../../github/quota-hold';
 import { command } from '../../workers/process';
 import { publicMaintenanceRun } from '../../maintenance/public-maintenance';
@@ -58,7 +59,7 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
         if (body.length > 4096)
             return json({ error: 'Command is too large' }, 413);
         const parsed = JSON.parse(body);
-        const { action, key, scheduled, authorization, pickup, assignee, notifications, time, merges, replacementProject, replacementId, messageId, checkpointId, head, timeClassification, timeScope, discovery, closeoutSupervisionProof, qaCaseSelection, lessonId, knowledge, channel, slackSupersession, lessonPromotion, prMetadataRecovery, dashboardRetirement, historyRetirement, implementationContinuation, qaHandoff, appTrial, unsentDraft, staleDraft, publishedDraft, publishedTarget, retainedCandidate, workflowAudit, supersededBase } = parsed;
+        const { action, key, scheduled, notifications, time, merges, replacementProject, replacementId, messageId, checkpointId, head, timeClassification, timeScope, discovery, closeoutSupervisionProof, qaCaseSelection, lessonId, knowledge, channel, slackSupersession, lessonPromotion, prMetadataRecovery, dashboardRetirement, historyRetirement, implementationContinuation, qaHandoff, appTrial, unsentDraft, staleDraft, publishedDraft, publishedTarget, retainedCandidate, workflowAudit, supersededBase } = parsed;
         if (key && (typeof key !== 'string' || !validTicket(store.project, key)))
             return json({ error: 'Issue key does not belong to this project' }, 400);
         switch (action) {
@@ -102,6 +103,9 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
             case 'app-trial-comment': return json(await appTrialComment(store, command, appTrial), 200);
             case 'continue-saved-implementation': return json(await decideImplementation(store, key, implementationContinuation, engine.implementationOwnership), 202);
             case 'recover-cto-input': return json(recoverCTOInput(store, messageId, DATA), 202);
+            case 'recover-it-handoff':
+                if (url.searchParams.get('project') !== store.project.id || offices.fenced()) return json({ error: 'An exact project and an open deployment fence are required' }, 409);
+                return json(recoverItHandoff(store, messageId), 202);
             case 'inspect-provider-dashboard': {
                 if (!coordinator) throw new Error('Project coordinator unavailable');
                 const result = await inspectDashboard(new GitHubDelivery(store, engine, coordinator.execute), coordinator, key, head);
@@ -200,11 +204,12 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
                 mirrorOfficeKnowledge(offices.control, offices.stores().values());
                 store.emit('office-knowledge-changed', action === 'accept-office-lesson' ? 'Office-wide lesson accepted; every project now sees it.' : action === 'decline-office-lesson' ? 'Office-wide lesson proposal declined.' : 'Office-wide lesson retired.', 'knowledge');
                 break;
+            case 'configure-triage':
+                if (!coordinator) throw new Error('Project coordination is unavailable');
+                return json(await configureTriage(coordinator, parsed.triage, quotaCheck(store.project, engine.quota)));
             case 'configure-human-assignee':
-                return json(await saveHumanAssignee(store, coordinator?.execute ?? command, assignee, quotaCheck(store.project, engine.quota)));
             case 'configure-pickup':
-                coordinator!.configurePickup(pickup);
-                break;
+                return json({ error: 'Use the Automatic triage settings' }, 400);
             case 'start-assigned':
                 coordinator!.requestWork(key);
                 break;
@@ -265,9 +270,14 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
             case 'requeue-implement':
                 requeueWaitedImplement(store, key);
                 break;
-            case 'review-pr':
-                coordinator!.recheckPR(key, head);
+            case 'review-pr': {
+                const attestation = parsed.metadataAttestation;
+                if (attestation !== undefined && (url.searchParams.getAll('project').length !== 1 || url.searchParams.get('project') !== store.project.id || !coordinator))
+                    throw new Error('An explicit configured project is required for an operator metadata attestation');
+                const approved = coordinator!.recheckPR(key, head, attestation);
+                if (approved) return json({ accepted: true, id: approved.id, outcome: approved.consumedBy ? 'consumed' : 'queued' }, 202);
                 break;
+            }
             case 'review-assignment':
                 coordinator!.recheck(key);
                 break;
@@ -297,8 +307,7 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
             case 'resume-ticket': return json({ accepted: true, request: engine.requestDelivery(key, 'resume-ticket', undefined, {qaHandoff, operator: true}) }, 202);
             case 'refresh-azure': return json({ accepted: true, id: enqueueRequest(store, 'refresh').id }, 202);
             case 'activate-nightly':
-                engine.enableNightly(authorization);
-                break;
+                return json({ error: 'Scheduled ticket starts have retired. Use Automatic triage.' }, 400);
             default: return json({ error: 'Unknown office command' }, 400);
         }
         store.emit('command-recorded', `${action} recorded by the harness.`);

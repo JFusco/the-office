@@ -54,7 +54,7 @@ export function recover(this: Store, fenced = false): void  {
                 // paused) the checkpoint is left for it.
                 const finished = run?.status === 'completed' && !!run.endedAt && run.checkpointId === c.id ? checkpointOutcome(run) : undefined;
                 if (finished) {
-                    if (!coordination?.enabled || this.state.paused) continue;
+                    if (!coordination?.enabled || coordination.triage && coordination.backgroundActivatedAt === null || this.state.paused) continue;
                     c.status = finished.status;
                     c.endedAt = run!.endedAt;
                     c.detail = finished.detail;

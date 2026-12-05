@@ -1,8 +1,7 @@
-import { isDeepStrictEqual } from 'node:util';
-import { continuationWorkerProof } from '../recovery/implementation/continuation-evidence';
 import { publishedStep } from './published-step';
+import { acceptedConflictUpdate } from './accepted-conflict-update';
 import type { Store } from '../../store/store';
-import type { Finding, StageResult, TicketJob, WorkClaim } from '../../../src/shared';
+import type { Finding, TicketJob } from '../../../src/shared';
 import { hasUncertainEffects } from '../pipeline/uncertain-effects';
 import { onlyMetadataAdvisories } from './metadata-advisories';
 
@@ -10,26 +9,6 @@ const uniquelyAdvisory = (findings: Finding[], id: string) => {
     const matches = findings.filter(finding => finding.id === id);
     return matches.length === 1 && matches[0].advisory === true && matches[0].status === 'open';
 };
-
-/** The PM decision must belong to the worker and completed claim that produced the accepted update. */
-function acceptedUpdate(store: Store, job: TicketJob, index: number, decisionAt: string): boolean {
-    const { result, workerId } = job.steps[index], at = Date.parse(decisionAt);
-    const workers = (store.state.workLog ?? []).filter(worker => worker.requestId === job.id && worker.ticket === job.key &&
-        worker.role === 'developer' && worker.stage === 'github-update-base' && worker.status === 'completed' &&
-        (!workerId || worker.id === workerId) && !!worker.endedAt && Date.parse(worker.endedAt) <= at);
-    return workers.filter(worker => {
-        try {
-            const row = store.db.prepare('SELECT body FROM work_claims WHERE id=?').get(worker.claimId!) as { body: string } | undefined;
-            const claim = row && JSON.parse(row.body) as WorkClaim;
-            if (!claim || claim.work.projectId !== store.project.id || claim.work.kind !== 'delivery' || claim.work.id !== job.id ||
-                claim.stage !== 'update-base' || claim.lane !== 'delivery' || claim.status !== 'completed' ||
-                Date.parse(claim.claimedAt) > Date.parse(worker.startedAt) || !(at <= Date.parse(claim.endedAt ?? ''))) return false;
-            const native = continuationWorkerProof(store, job, worker, false, job.worktree).result as StageResult;
-            return (['outcome', 'commit', 'worktree', 'branch', 'prId', 'findings', 'evidence', 'receipts'] as const)
-                .every(key => isDeepStrictEqual(native[key], result[key]));
-        } catch { return false; }
-    }).length === 1;
-}
 
 /** Advisory continuity for metadata only, through the ordinary accepted conflict update and its publication. */
 export function conflictMetadataAdvisories(store: Store, job: TicketJob, companions: Finding[], authoredHead?: string): Set<string> {
@@ -56,7 +35,7 @@ export function conflictMetadataAdvisories(store: Store, job: TicketJob, compani
     const before = steps.slice(reviewIndex + 1, index);
     if (!before.some(step => publishedStep(job, step, review.commit)) ||
         before.some(step => ['implement', 'scope-repair', 'update-base'].includes(step.stage)) ||
-        !acceptedUpdate(store, job, index, decision.at)) return empty;
+        !acceptedConflictUpdate(store, job, index, decision.at)) return empty;
     const published = steps.slice(index + 1).findIndex(step => publishedStep(job, step, job.head));
     if (published < 0 || !steps.slice(index + 2 + published).some(step => step.stage === 'prepare-pr' &&
         step.result.outcome === 'passed' && step.result.commit === job.head && step.result.prId === job.pr && !hasUncertainEffects(step.stage, step.result))) return empty;

@@ -36,7 +36,7 @@ export async function postReadableComment(store: Store, execute: typeof command,
         preflight: async () => {
             const record = jiraRecord(await call('get', [ticket.key], true), ticket.key);
             const current = record.fields || record;
-            if (record.key !== ticket.key || current.assignee?.accountId !== jira.account || current.subtask || intent.changed(current))
+            if (record.key !== ticket.key || current.assignee?.accountId !== (ticket.triageAssignee ?? jira.account) || current.subtask || intent.changed(current))
                 throw new Error(intent.refusal);
         },
         dispatch: async (value) => { const data = await call('comment create', ['--issue-id', ticket.key, '--body', value.text, '--body-format', payload.format === 'markdown' ? 'markdown' : 'plain'], false); const record = data.comment || data; return Array.isArray(record) && record.length === 1 ? record[0] : record; },

@@ -1,3 +1,4 @@
+import { officeTime } from '../contracts/office-time';
 import {isLessonDecision} from './lesson-digest';
 import {checkpointWorkHistory} from './checkpoint-work-history';
 import {deferredPickup} from '../work/pickup-state';
@@ -35,7 +36,7 @@ export function recommendedReply(snapshot:OfficeSnapshot,ticket:string,actionId:
   if(item?.maintenanceReadback==='original-vendor')return item?.status==='open'&&role==='pm'?'Verify the original vendor review and the earlier GitHub changes.':'';
   if(run?.readbackRetry?.exhausted)return '';
   const stopped=blocker(run?.error);
-  return `Read back the ${snapshot.project?.name||'project'} maintenance run${run?.requestedAt?` from ${run.requestedAt.slice(0,10)}`:''}${stopped?`, which stopped with “${stopped}”`:''}. Check what it actually did against the provider’s own records without repeating any write, then tell me what is verified, what is still unfinished and who does it.`;
+  return `Read back the ${snapshot.project?.name||'project'} maintenance run${run?.requestedAt?` from ${officeTime(run.requestedAt)}`:''}${stopped?`, which stopped with “${stopped}”`:''}. Check what it actually did against the provider’s own records without repeating any write, then tell me what is verified, what is still unfinished and who does it.`;
  }
  if(actionId.startsWith('message:')){
   const delivery=snapshot.slackDeliveries?.find(candidate=>candidate.requestId===actionId.slice(8)&&candidate.status==='uncertain');

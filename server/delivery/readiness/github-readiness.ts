@@ -1,3 +1,4 @@
+import { currentAttestedRecheck } from '../publication/attested-metadata-state';
 import { closingIssues, publishedClosingIssues } from '../intake/closing-issues';
 import { assertStoppedBaseMergeReady } from '../recovery/stopped-base-validation';
 import { automationMergePolicy } from './automation-merge';
@@ -91,7 +92,7 @@ export async function merge(this: GitHubDelivery, job: TicketJob) {
         if (await requestBotRedo(this, job, p, bot)) return;
         assertAutomationEffects(this.store, job);
     }
-    if (!greenOnly) await requireMetadataReview(this, job);
+    if (!greenOnly || currentAttestedRecheck(job)) await requireMetadataReview(this, job);
     if (!greenOnly && await refreshMergeReview(this, job, p, true)) return;
     const lead = job.steps.filter(s => s.stage === 'lead-pr').at(-1)?.result;
     // A Lead review of an older head never counts; the team's exact-head review does for hands-off jobs.
@@ -144,7 +145,7 @@ export async function merge(this: GitHubDelivery, job: TicketJob) {
             if (holdReason(this.store.project, job.key))
                 throw new Error(`${job.key} is held: ${holdReason(this.store.project, job.key)}`);
             const current = await this.verifyPR(job, true);
-            if (!greenOnly) await requireMetadataReview(this, job);
+            if (!greenOnly || currentAttestedRecheck(job)) await requireMetadataReview(this, job);
             if (current.head.sha !== payload.sha || current.state !== 'open' || current.draft || greenOnly && current.mergeable !== true)
                 throw new Error('Merge candidate changed immediately before dispatch');
             await currentMergeChecks(this,job,current);
@@ -178,6 +179,8 @@ export async function finishLeadReview(this: GitHubDelivery, job: TicketJob, res
     if (hasUncertainEffects('lead-pr', result))
         throw new Error('Uncertain review effects require reconciliation');
     const root = resolve(this.store.dataRoot, 'ticket-work', job.id), p = current || await this.verifyPR(job);
+    if (currentAttestedRecheck(job) && (p.head.sha !== job.head || p.mergeable === false))
+        throw new Error('The exact attested readiness head or mergeability changed before review finished');
     assertStoppedBaseMergeReady(this.store, job, p.head.sha);
     job.head = p.head.sha;
     if (result.commit === p.head.sha && result.evidence.length) {

@@ -1,3 +1,4 @@
+import { officeTime } from '../contracts/office-time';
 const HEADER = /^([a-z][a-z-]*) · [a-z]+ · (\d{4}-\d\d-\d\dT[\d:.]+Z) · sha256 [0-9a-f]+\s+(?=[{"])/;
 
 /** A JSON string read from text that may be cut off mid-way, starting just after its opening quote. */
@@ -22,7 +23,7 @@ function opening(prose: string): string {
  * header line and a raw result excerpt for Harper; that becomes a short heading and the opening of what the
  * result says. Anything else, or a result with nothing readable in it, is shown as it is.
  */
-export function evidenceText(detail: string, timeZone?: string): { heading: string; text: string } {
+export function evidenceText(detail: string): { heading: string; text: string } {
     const header = detail.match(HEADER), at = header ? new Date(header[2]) : null;
     if (!header || !at || Number.isNaN(at.getTime())) return { heading: '', text: detail };
     const body = detail.slice(header[0].length);
@@ -33,6 +34,6 @@ export function evidenceText(detail: string, timeZone?: string): { heading: stri
     if (!text) return { heading: '', text: detail };
     const outcome = body.startsWith('{') ? body.match(/"outcome":"([a-z]+)"/)?.[1] || '' : '';
     const stage = header[1].replace(/-/g, ' ').replace(/^./, letter => letter.toUpperCase());
-    const when = new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone }).format(at);
+    const when = officeTime(at, 'second');
     return { heading: [stage, outcome, when].filter(Boolean).join(' · '), text };
 }

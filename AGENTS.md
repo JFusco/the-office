@@ -28,6 +28,7 @@ server/
     http/          API routes, office commands, static UI, responses
   store/           persistence: store, schema, migrations, effects, admission journal, evidence
                    artifacts, recovery
+  triage/          provider-specific automatic intake, project settings and the admission authority
   scheduling/      dispatch: scheduler, scheduled work, coordinator (poll, tick, pump), requests
   workers/         model workers: runtime, process, Claude/Codex adapters, profiles, lanes
   delivery/        GitHub ticket delivery

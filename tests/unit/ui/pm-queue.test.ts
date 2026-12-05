@@ -79,7 +79,7 @@ test('a structured upstream wait stays in PM and team updates with a dated block
     const before = structuredClone(s.coordination.jobs);
     const row = pmQueueItems(s)[0];
     expect(row).toMatchObject({ key: 'GH-112', phase: 'Blocked on board · upstream wait', group: 'stopped' });
-    expect(row.detail).toContain('Saved blocker (2026-10-31');
+    expect(row.detail).toContain('Saved blocker (Oct 31, 2026 at 12:17:18 PM EDT');
     expect(row.detail).toContain('Next owner: Morgan');
     expect(row.detail).toContain('no approval or reply is requested');
     expect(projectOutbox(s).filter(a => a.status === 'open')).toEqual([]);

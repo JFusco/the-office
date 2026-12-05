@@ -5,6 +5,7 @@ import { scannerAuthored, issueLines } from '../../maintenance/scanner-issue-evi
 import { sourceMarker } from '../../maintenance/source-observation';
 import { issueAssignees } from '../../github/identity/issue-assignees';
 import { restLogin } from '../../github/pr-observation-shape';
+import { projectOwnerQuery } from '../../triage/github-cutoff';
 import { boardStatusIdentity } from '../../github/issue-board-value';
 import { projectGraphql, type Execute } from '../board/project-graphql';
 import type { PromotionTarget } from './backlog-promotion-ledger';
@@ -41,20 +42,27 @@ export async function initialBacklogStatus(store: Store, execute: Execute, issue
     if (!Number.isSafeInteger(number) || number < 1 || issue.url !== url) throw new Error('The issue identity is incomplete');
     const placement = JSON.stringify([url, observed.project, observed.item, observed.field, observed.revision]);
     const disqualified = disqualifiedPlacements.get(store) ?? new Map<string, string>();
-    if (disqualified.get(issue.key) === placement) throw new Error(initialHistoryRequired);
+    const triage = store.state.coordination?.triage;
+    if (!triage && disqualified.get(issue.key) === placement) throw new Error(initialHistoryRequired);
     const events = [], seen = new Set<string>(), cursors = new Set<string>();
     let after = '', previousTime = -Infinity, proof;
     do {
-        const data = await projectGraphql(store, execute, query, { owner, name, issue: number, login: board.owner,
+        const data = await projectGraphql(store, execute, query.replace('user(login:$login)', projectOwnerQuery(board.url, '$login')), { owner, name, issue: number, login: board.owner,
             board: board.number, ...(after ? { after } : {}) });
         const project = data?.user?.projectV2, remote = data?.repository?.issue;
         if (data?.user?.login !== board.owner || project?.id !== observed.project || project.number !== board.number || project.url !== board.url ||
             data?.repository?.nameWithOwner !== repository || !remote?.id || remote.number !== number || remote.url !== url || remote.state !== 'OPEN')
             throw new Error('The open issue or configured board changed');
-        if (remote.closedByPullRequestsReferences?.totalCount !== 0) throw new Error('A closing pull request exists or its coverage is incomplete');
+        if (!triage && remote.closedByPullRequestsReferences?.totalCount !== 0) throw new Error('A closing pull request exists or its coverage is incomplete');
         const scanner = { ...remote, node_id: remote.id, user: { login: remote.author ? restLogin(remote.author, 'Issue') : undefined, id: remote.author?.databaseId } };
-        if (accessibilitySources(store.project) && scannerAuthored(scanner) && issueLines(scanner).some(line => sourceMarker.test(line)))
-            throw new Error('The Accessibility scanner owns the source handoff');
+        const markers = issueLines(scanner).filter(line => sourceMarker.test(line));
+        if (accessibilitySources(store.project) && scannerAuthored(scanner) && markers.length) {
+            const released = triage && markers.length === 1 && store.state.maintenance?.runs.some(run => {
+                const receipt = run.sourceTriageReleases?.[issue.key];
+                return !run.retirement && !!receipt && receipt.node === remote.id && receipt.marker === markers[0] && receipt.card === observed.item;
+            });
+            if (!released) throw new Error('The Accessibility scanner owns the source handoff');
+        }
         const identity = Array.isArray(project.fields?.nodes) ? boardStatusIdentity(project) : undefined;
         const from = identity?.options.find(option => option.name === 'Backlog'), ready = identity?.options.find(option => option.name === 'Ready');
         const items = remote.projectItems, owners = remote.assignees;
@@ -89,6 +97,29 @@ export async function initialBacklogStatus(store: Store, execute: Execute, issue
         if (timeline.pageInfo.hasNextPage && (typeof after !== 'string' || !after || cursors.has(after))) throw new Error('Project history pagination did not advance');
         cursors.add(after);
     } while (after);
+    if (triage) {
+        const revisionTime = Date.parse(JSON.parse(observed.revision)[1]);
+        const recent = [...events].reverse();
+        const membership = recent.find(event => event.__typename === 'AddedToProjectV2Event' || event.__typename === 'RemovedFromProjectV2Event');
+        const change = recent.find(event => event.__typename === 'ProjectV2ItemStatusChangedEvent');
+        const changedAt = Date.parse(change?.createdAt);
+        // GitHub can append the transition one second after writing the field value.
+        if (!proof || membership?.__typename !== 'AddedToProjectV2Event' || !change || change.status !== 'Backlog' ||
+            recent.indexOf(change) >= recent.indexOf(membership) || change.previousStatus === 'Backlog' ||
+            changedAt < Math.max(proof.added, Date.parse(membership.createdAt), Math.floor(revisionTime / 1000) * 1000) ||
+            changedAt > revisionTime + 1000)
+            throw new Error('Project history does not prove entry into the observed Backlog placement');
+        const anchor = triage.github?.departureAnchors?.[issue.key];
+        if (anchor) {
+            const earlier = Date.parse(JSON.parse(anchor)[1]);
+            const departure = recent.slice(recent.indexOf(change) + 1, recent.indexOf(membership)).find(event =>
+                event.__typename === 'ProjectV2ItemStatusChangedEvent' && event.previousStatus === 'Backlog' &&
+                typeof event.status === 'string' && !!event.status && event.status !== 'Backlog' &&
+                Date.parse(event.createdAt) > earlier + 1000);
+            if (!departure) throw new Error('Project history does not prove a fresh departure and return to Backlog');
+        }
+        return { ...proof, events: [membership.id as string, change.id as string] };
+    }
     // Cache only positive evidence of a later move or membership change in a complete history.
     const additions = events.filter(event => event.__typename === 'AddedToProjectV2Event');
     const changes = events.filter(event => event.__typename === 'ProjectV2ItemStatusChangedEvent');
