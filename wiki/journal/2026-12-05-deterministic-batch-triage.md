@@ -1,6 +1,7 @@
 ---
 topics: [delivery-and-recovery, office-ui-and-telemetry]
-issue: 'https://github.com/JFusco/the-office/issues/1309'
+issue: 'https://github.com/jfusco/the-office/issues/1309'
+issues: ['https://github.com/jfusco/the-office/issues/1309']
 ---
 
 # Process eligible tickets in the assignment listener
