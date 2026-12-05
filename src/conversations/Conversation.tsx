@@ -53,7 +53,7 @@ export function Conversation({snapshot,names=ROLE_NAMES,sendMessage,initialTicke
   const pool=role==='cto'?(snapshot.ctoMessages?.length?snapshot.ctoMessages:snapshot.messages):snapshot.messages;
   const ctoRequests=new Set(pool.filter(m=>m.to==='cto'||m.from==='cto'||m.recipients.includes('cto')).map(m=>m.requestId));
   const directRequests=new Set(pool.filter(m=>m.from==='human'&&m.to===role).map(m=>m.requestId));
-  const originalHandoff=actionId.startsWith('message:')?pool.find(m=>m.id===actionId.slice(8)&&legacyItAnswer(snapshot,m)):undefined;
+  const originalHandoff=role==='it'&&actionId.startsWith('message:')?pool.find(m=>m.id===actionId.slice(8)&&legacyItAnswer(snapshot,m)):undefined;
   const messages=originalHandoff?pool.filter(m=>m.requestId===originalHandoff.id):pool.filter(m=>(role==='cto'?ctoRequests.has(m.requestId):directRequests.has(m.requestId))&&(role==='cto'||(actionId?m.actionId===actionId:ticket?m.ticket===ticket:!m.ticket)));
   const handoffStates=new Map(messages.map(m=>[m.id,itHandoffStanding(snapshot,m)]));
   const displayName=(id:Role)=>snapshot.agents.find(agent=>agent.id===id)?.name||names[id];

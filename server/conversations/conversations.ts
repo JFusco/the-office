@@ -53,7 +53,9 @@ export class Conversations {
         }
         if (data.actionId) {
             const original = data.actionId.startsWith('message:') && this.store.state.messages.find(m => m.id === data.actionId.slice(8));
-            if (original && legacyItAnswer(this.store.state, original))
+            const slackReadback = original && data.role === 'pm' && this.store.state.slackDeliveries?.some(delivery =>
+                delivery.requestId === original.id && delivery.status === 'uncertain' && !supersedingDelivery(this.store.state, delivery));
+            if (original && legacyItAnswer(this.store.state, original) && !slackReadback)
                 throw new Error('Morgan’s answer is saved. Use the exact-message Ellis recovery command for this handoff.');
             // A delivery action is validated against the outbox as served: the one Joe sees is the one accepted.
             const vendor = vendorReadbackAction(this.store.state, data.actionId);

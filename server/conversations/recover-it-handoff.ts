@@ -8,6 +8,7 @@ import { processGroupAlive } from '../workers/process';
 import { conversationReadbackReady, pendingReadback } from './conversation-recovery';
 import { priorConversationResolution } from './outbox';
 import { existingItHandoff, queueItHandoff } from './queue-it-handoff';
+import { supersedingDelivery } from './slack/supersession-proof';
 
 /** Operator admission for the old pre-worker lane refusal. Dispatch stays with the IT scheduler. */
 export function recoverItHandoff(store: Store, messageId: unknown, groupAlive = processGroupAlive) {
@@ -41,7 +42,8 @@ export function recoverItHandoff(store: Store, messageId: unknown, groupAlive = 
             store.state.workLog?.some(work => work.requestId === childId) ||
             store.state.messages.some(message => message.requestId === childId || isEllisReplyInThread(original.id, message)) ||
             store.state.slackDeliveries?.some(delivery => delivery.requestId === original.id ||
-                requests.has(delivery.requestId) && ['sending', 'verifying', 'uncertain'].includes(delivery.status)) ||
+                requests.has(delivery.requestId) && (delivery.status === 'sending' || delivery.status === 'verifying' ||
+                    delivery.status === 'uncertain' && !supersedingDelivery(store.state, delivery))) ||
             touchesUnsettled(unsettledEffects(store), effectSources.map(id => ({ projectId: store.project.id, kind: 'conversation', id }))))
             throw new Error('Existing work, a reply or an unsettled effect holds this recovery');
 

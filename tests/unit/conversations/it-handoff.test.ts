@@ -8,6 +8,7 @@ import { Conversations, type ReplySchema } from '../../../server/conversations/c
 import { recoverItHandoff } from '../../../server/conversations/recover-it-handoff';
 import { queueItHandoff } from '../../../server/conversations/queue-it-handoff';
 import { projectOutbox } from '../../../server/conversations/outbox';
+import { supersedeSlackDelivery } from '../../../server/conversations/slack/supersede-delivery';
 import { reconcileBlockerFollowups } from '../../../server/knowledge/blocker-followups';
 import { officeCapacity, projectById } from '../../../server/office/projects';
 import { coordination } from '../../../server/scheduling/coordination';
@@ -23,6 +24,7 @@ import { Conversation } from '../../../src/conversations/Conversation';
 import { Outbox } from '../../../src/conversations/Outbox';
 import type { EffectIntent, TeamMessage, WorkTime } from '../../../src/shared';
 import type { z } from 'zod';
+import { supersessionFixture } from './slack/fixture';
 
 const LANE_REFUSAL = 'Error: Worker role does not belong to the claimed execution lane';
 const MORGAN_ANSWER = 'Saved publication receipts. Ask Ellis to check the exact remaining ownership evidence.';
@@ -299,6 +301,39 @@ test('the historical outbox opens the original read-only and separates earlier r
     expect(html).not.toContain('<textarea');
     const direct = renderToStaticMarkup(createElement(Conversation, { snapshot: f.store.state, role: 'it', sendMessage }));
     expect(direct).toContain('<textarea');
+});
+
+test('an unresolved Slack warning retains its PM read-back action on the same historical message', () => {
+    const f = historical(), slack = supersessionFixture(), actionId = `message:${f.request.id}`;
+    try {
+        f.store.state.slackDeliveries = [{ ...slack.delivery, requestId: f.request.id }];
+        f.store.state.outbox = projectOutbox(f.store.state);
+        expect(f.store.state.outbox.find(item => item.id === actionId)?.role).toBe('pm');
+        const html = renderToStaticMarkup(createElement(Outbox, { snapshot: f.store.state, initialId: actionId, sendMessage: async () => {} }));
+        expect(html).toContain('Read back a Slack delivery');
+        expect(html).toContain('<textarea');
+        const input = { id: crypto.randomUUID(), actionId, body: 'Read back the existing delivery.' };
+        expect(f.conversations.enqueue(input)).toMatchObject({ to: 'pm', actionId, status: 'queued' });
+        expect(() => f.conversations.enqueue({ ...input, id: crypto.randomUUID(), role: 'it' })).toThrow('exact-message Ellis recovery');
+    } finally { slack.close(); }
+});
+
+test('linked Slack uncertainty holds recovery until a verified replacement stands', () => {
+    const f = historical(), slack = supersessionFixture(), id = f.request.id, requestId = 'earlier-linked-reader';
+    try {
+        const replacement = { ...slack.replacement };
+        f.store.state.messages.push({ ...f.answer, id: 'earlier-linked-answer', actionId: `message:${id}`, requestId, recipients: [] },
+            { ...slack.human, ticket: '', body: `The replacement explicitly refers to ${slack.delivery.id}` });
+        f.store.state.slackDeliveries = [{ ...slack.delivery, requestId }, replacement];
+        const recover = () => recoverItHandoff(f.store, id, () => false);
+        expect(recover).toThrow('unsettled effect');
+        supersedeSlackDelivery(f.store, slack.input);
+        const savedText = replacement.text;
+        replacement.text = 'The verified text changed';
+        expect(recover).toThrow('unsettled effect');
+        replacement.text = savedText;
+        expect(recover()).toMatchObject({ id: itHandoffId(id), status: 'queued' });
+    } finally { slack.close(); }
 });
 
 test.each([true, false])('an ended readback holds admission only if it resolved the original (resolved: %s)', resolved => {
