@@ -137,7 +137,7 @@ test('an unreachable Office shows no scene or writable settings until it reconne
   await page.route('**/api/events*', route => route.abort());
   await page.route('**/api/office?project=cec', route => route.fulfill({ status: 503, json: { error: 'Fixture: office unavailable' } }));
   await page.goto('/');
-  await expect(page.getByText(/Office returned 503/)).toBeVisible();
+  await expect(page.getByRole('main', {name: 'Living 3D office'}).getByRole('alert')).toHaveText(/Office returned 503/);
   await expect(page.locator('canvas')).toHaveCount(0); await expect(gear(page)).toBeDisabled();
   await page.unroute('**/api/office?project=cec'); await page.unroute('**/api/events*');
   await expect(page.locator('canvas')).toBeVisible({ timeout: 15000 }); await expect(gear(page)).toBeEnabled();
@@ -230,7 +230,7 @@ test('Automatic triage saves the selected project and canonical assignee', async
   await page.getByRole('button',{name:'Save triage settings'}).click();
   const response=await jiraSaved;
   expect(response.ok()).toBe(true);
-  expect(new URL(response.url()).search).toBe('');
+  expect(new URL(response.url()).searchParams.get('project')).toBe('cec');
   await expect(page.getByText('Triage settings saved.')).toBeVisible();
   expect((await (await request.get('/api/office')).json()).coordination.triage.assignee).toBe('fixture-coworker');
   await page.route('**/api/assignable-users*', route=>route.fulfill({status:503,json:{error:'Lookup unavailable'}}));
@@ -250,7 +250,7 @@ test('Automatic triage saves the selected project and canonical assignee', async
     body:{action:'configure-triage',triage:{enabled:true,assignee:'OtherUser'}},
   }));
   expect(writes).toContainEqual(expect.objectContaining({
-    path:'/api/commands',
+    path:'/api/commands?project=cec',
     body:{action:'configure-triage',triage:{enabled:true,assignee:'fixture-coworker'}},
   }));
 });

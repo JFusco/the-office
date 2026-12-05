@@ -21,7 +21,8 @@ export function useOffice() {
         localStorage.setItem('office.project', id);
         setConnected(false);
         setError('');
-        setSwitching(true);
+        // Disable the previous project’s controls only when a snapshot is on screen.
+        setSwitching(receivedAt.current > 0);
         setProject(id);
     }, []);
     useEffect(() => {
