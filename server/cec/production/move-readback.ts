@@ -20,6 +20,7 @@ export function pendingProductionMoves(store: Store, ticket: Ticket): Production
 
 /** A reached status and a matching Office comment can settle the original transition after reassignment. */
 export async function reconcileProductionMoves(store: Store, execute: Execute, binding: JiraBinding, ticket: Ticket) {
+    let failure: { error: unknown } | undefined;
     for (const sent of pendingProductionMoves(store, ticket)) {
         try {
             const { to, comment } = sent.payload;
@@ -30,6 +31,9 @@ export async function reconcileProductionMoves(store: Store, execute: Execute, b
                     Date.parse(row.created) >= Date.parse(sent.dispatchedAt) && storedWords(row.body) === storedWords(comment));
                 return { verified: matches.length === 1, receipt: { status: to, commentId: String(matches[0]?.id ?? '') }, requireUnchangedIntent: true };
             });
-        } catch { /* The original Effect remains available for the next read. */ }
+        } catch (error) {
+            failure ??= { error };
+        }
     }
+    return failure;
 }

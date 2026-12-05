@@ -174,7 +174,6 @@ export async function pump(this: Coordinator, selection?: string | { kind: 'deli
         const review = (!selected || selected.kind === 'intake') && this.state.listener.reviews.find(r => r.status === 'queued' && scheduledAuthority(this.state, 'intake', r.id) && (!selected || r.id === selected.id));
         if (!review)
             return;
-        const rechecking = operatorIntakeRecheck(review);
         if (this.store.transaction(() => holdAssessmentIntake(this.store, review))) return;
         review.status = 'working';
         review.startedAt = new Date().toISOString();
@@ -194,6 +193,7 @@ export async function pump(this: Coordinator, selection?: string | { kind: 'deli
                 review.workRequested = undefined;
             }
             if (this.store.transaction(() => holdAssessmentIntake(this.store, review))) return;
+            const rechecking = operatorIntakeRecheck(review);
             if (rechecking) {
                 delete review.operatorRecheckAt;
                 delete review.workRequested;

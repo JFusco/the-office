@@ -40,6 +40,7 @@ export function observeBacklog(store: Store, state: Coordination, board: GitHubB
         const known = previous?.arrivals[issue.key] === placement;
         const afterCutoff = afterProviderCutoff(settings, card.revision);
         const sameBacklog = before?.item === card.item && before.lane === 'Backlog';
+        // Pending placements need recorded provenance across polls and restarts.
         const anchor = known ? previous?.departureAnchors?.[issue.key] :
             !sameBacklog ? null : before.placement !== placement ? before.revision : undefined;
         const owned = state.jobs?.some(job => job.key === issue.key && job.status !== 'cancelled');

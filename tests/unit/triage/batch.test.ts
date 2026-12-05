@@ -539,7 +539,14 @@ test('a scanner placement needs the exact maintenance release before first triag
     x.moveBacklog();
     await x.office.poll();
     expect(x.f.state.mutations).toEqual([]);
-    run.sourceTriageReleases = { 'GH-101': { card: 'issue-card', node, marker } };
+    expect(x.office.state.triage?.github?.departureAnchors?.['GH-101']).toBeNull();
+    const bridge = x.office.sessionBridge;
+    x.reopen();
+    x.office.sessionBridge = bridge;
+    await x.office.poll();
+    expect(x.f.state.mutations).toEqual([]);
+    const saved = x.office.store.state.maintenance!.runs.find(row => row.id === run.id)!;
+    saved.sourceTriageReleases = { 'GH-101': { card: 'issue-card', node, marker } };
     x.office.store.save();
     await x.office.poll();
     await x.office.poll();

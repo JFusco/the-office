@@ -27,6 +27,6 @@ export const awaitingProduction = (store: Store): Ticket[] => followed(store).fi
 /** Those whose Jira status may still need to follow: every followed ticket that has a production record. */
 export function awaitingJiraStatus(store: Store): Ticket[] {
     const now = store.clock.now();
-    return store.state.tickets.filter(ticket => ticket.production && withinFollowWindow(ticket, now) &&
-        (!ticket.production.doneAt || pendingProductionMoves(store, ticket).length > 0));
+    return store.state.tickets.filter(ticket => ticket.production &&
+        (isFollowed(ticket, now) || pendingProductionMoves(store, ticket).length > 0));
 }

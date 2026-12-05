@@ -615,6 +615,8 @@ only on a parent that is still the Office's and still in Ready for Staging or Re
 a status or owner a person set in between leaves the ticket and its sub-tasks alone. A sub-task
 list that cannot be read whole closes nothing. A move that was sent and did not read back is never
 sent again, one a person undid is not made again, and one stopped before sending is tried three times.
+After the 30-day window, the Office can still verify a previously sent move from the current status
+and the original Office comment.
 
 A Jira/Azure draft pull request is expected on the accepted candidate. When the developer brings the
 branch up to date with the target first, so the pull request opens on a head that contains the

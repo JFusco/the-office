@@ -217,7 +217,7 @@ test('the operator can read back a held automatic review once without opening de
     expect(office.state.jobs).toEqual([]);
 });
 
-test('manual Start supersedes a queued operator read-back for the same review', async () => {
+test.each(['queued', 'in flight'])('manual Start supersedes an operator read-back that is %s', async when => {
     const x = githubTriageFixture(), { office } = x;
     await office.poll();
     const issue = office.state.listener.assigned.find(row => row.key === 'GH-101')!;
@@ -226,9 +226,31 @@ test('manual Start supersedes a queued operator read-back for the same review', 
     office.state.listener.reviews.push(review);
     office.recheck(issue.key);
     expect(review.operatorRecheckAt).toBe(review.queuedAt);
-    office.requestWork(issue.key);
+    const selected = { kind: 'intake', id: review.id } as const;
+    if (when === 'queued') {
+        office.requestWork(issue.key);
+        await office.pump(selected);
+    } else {
+        const assignments = office.readAssignments.bind(office);
+        let markReadStarted!: () => void, releaseRead!: () => void;
+        const readStarted = new Promise<void>(resolve => { markReadStarted = resolve; });
+        const heldRead = new Promise<void>(resolve => { releaseRead = resolve; });
+        vi.spyOn(office, 'readAssignments').mockImplementationOnce(async () => {
+            markReadStarted();
+            await heldRead;
+            return assignments();
+        });
+        const running = office.pump(selected);
+        try {
+            await readStarted;
+            expect(review.status).toBe('working');
+            expect(office.requestWork(issue.key)).toBe(review);
+        } finally {
+            releaseRead();
+            await running;
+        }
+    }
     expect(review.operatorRecheckAt).toBeUndefined();
-    await office.pump({ kind: 'intake', id: review.id });
     expect(office.state.jobs).toHaveLength(1);
     expect(office.state.jobs![0].admission?.kind).toBe('manual');
 });

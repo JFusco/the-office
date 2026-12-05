@@ -5,6 +5,7 @@ import { jiraResponse } from '../parking/jira-transport';
 import { readIssue, type Execute } from '../parking/jira-issue';
 import { moveWithComment, type MoveOutcome } from './jira-move';
 import { reconcileProductionMoves } from './move-readback';
+import { isFollowed } from './awaiting-production';
 
 const BY = 'Moved by the Office on Joe\'s behalf.';
 /** The comment each move carries; Joe approved these words on 2026-11-19. */
@@ -48,9 +49,16 @@ async function subtasks(execute: Execute, store: Store, key: string): Promise<{ 
  * parent. A status a person set in between is left alone. A project without these statuses is skipped.
  */
 export async function advanceJiraStatus(store: Store, execute: Execute, t: Ticket, pipeline: string): Promise<void> {
-    const binding = jiraBinding(store.project), { readyForStaging, readyForProduction, done } = binding.statuses, p = t.production;
+    const binding = jiraBinding(store.project);
+    if (!t.production) return;
+    const readBackFailure = await reconcileProductionMoves(store, execute, binding, t);
+    if (isFollowed(t, store.clock.now())) await followJiraStatus(store, execute, t, pipeline, binding);
+    if (readBackFailure) throw readBackFailure.error;
+}
+
+async function followJiraStatus(store: Store, execute: Execute, t: Ticket, pipeline: string, binding: ReturnType<typeof jiraBinding>) {
+    const { readyForStaging, readyForProduction, done } = binding.statuses, p = t.production;
     if (!readyForProduction || !done || !p) return;
-    await reconcileProductionMoves(store, execute, binding, t);
     const owner = t.triageAssignee ?? binding.account;
     const settled = (extra: object) => { const { statusNote: _, ...kept } = t.production!; t.production = { ...kept, ...extra }; store.save(); };
     if (p.deployedAt && !p.doneAt) {

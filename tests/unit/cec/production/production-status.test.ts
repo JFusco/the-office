@@ -1,12 +1,14 @@
 import { expect, test } from 'vitest';
 import { CEC } from '../../../../server/office/config';
 import { advanceJiraStatus, STATUS_COMMENTS } from '../../../../server/cec/production/production-status';
-import { awaitingJiraStatus } from '../../../../server/cec/production/awaiting-production';
+import { awaitingJiraStatus, FOLLOW_DAYS } from '../../../../server/cec/production/awaiting-production';
+import { followProduction } from '../../../../server/cec/production/follow-production';
+import { azureBinding } from '../../../../server/office/project-bindings';
 import { cecStore, ticket, decision } from '../parking/fixtures';
 
 const IDS: Record<string, string> = { '221': 'Ready for Production', '231': 'Done' };
 /** A small Jira: statuses, sub-tasks, which moves are offered, and every move made with its comment. */
-function jiraFor(issues: Record<string, string>, options: { parentDoneNeedsSubtasks?: boolean; loseResponse?: boolean; requiredField?: boolean; withhold?: string[]; assignee?: string; badSubtask?: boolean; noCredential?: boolean; reassignAfterParentRead?: number; reassignAfterMoves?: number; hiddenCommentReads?: number } = {}) {
+function jiraFor(issues: Record<string, string>, options: { parentDoneNeedsSubtasks?: boolean; loseResponse?: boolean; requiredField?: boolean; withhold?: string[]; assignee?: string; badSubtask?: boolean; noCredential?: boolean; reassignAfterParentRead?: number; reassignAfterMoves?: number; hiddenCommentReads?: number; failedCommentReads?: number } = {}) {
     const state = { status: { ...issues }, moves: [] as { key: string; to: string; comment: string }[] };
     const comments = new Map<string, { id: string; body: unknown; author: { accountId: string }; created: string }>();
     let parentReads = 0, commentReads = 0;
@@ -37,7 +39,9 @@ function jiraFor(issues: Record<string, string>, options: { parentDoneNeedsSubta
         }
         if (command === 'comment') {
             const record = comments.get(args[args.indexOf('--issue-id') + 1]);
-            const visible = ++commentReads > (options.hiddenCommentReads ?? 0);
+            commentReads++;
+            if (commentReads <= (options.failedCommentReads ?? 0)) throw new Error('fixture comment read unavailable');
+            const visible = commentReads > (options.hiddenCommentReads ?? 0);
             return JSON.stringify({ data: { comments: visible && record ? [record] : [] }, pageInfo: { hasNextPage: false } });
         }
         if (command === 'transition') return JSON.stringify({ data: { transitions: Object.entries(IDS).filter(([, to]) => offered(args[args.indexOf('--id') + 1], to)).map(([id, toName]) => ({ id, toName, fields: options.requiredField ? [{ fieldId: 'resolution', required: true }] : [{ fieldId: 'comment', required: true }] })) } });
@@ -47,11 +51,11 @@ function jiraFor(issues: Record<string, string>, options: { parentDoneNeedsSubta
     return { state, execute };
 }
 function followed(production: object) {
-    const { store } = cecStore(), t = ticket('Ready for Staging');
+    const { store, clock } = cecStore(), t = ticket('Ready for Staging');
     Object.assign(t, { key: 'CEC-154', stage: 'complete', activity: 'idle', pilot: true, production });
     t.results['staging-qa'] = decision('', { outcome: 'passed', commit: t.commit });
     store.state.tickets.push(t);
-    return { store, t };
+    return { store, t, clock };
 }
 const PR = { pr: 41600, prUrl: 'https://dev.azure.com/org/p/_git/r/pullrequest/41600', prSource: 'opened' as const };
 
@@ -157,6 +161,31 @@ test('Done is recorded while a delayed comment keeps the original production Eff
     expect(awaitingJiraStatus(store)).toEqual([t]);
     await advanceJiraStatus(store, jira.execute, t, 'prod-deploy');
     expect(store.getEffect(id)?.status).toBe('verified');
+    expect(awaitingJiraStatus(store)).toEqual([]);
+    expect(jira.state.moves).toHaveLength(1);
+});
+
+test('production reconciles an existing Effect after the follow window and reports a failed comment read once', async () => {
+    const { store, t, clock } = followed({ ...PR, buildId: 903, deployedAt: 'x' });
+    t.production!.since = new Date(clock.now().getTime() - FOLLOW_DAYS * 86400000 + 2000).toISOString();
+    const jira = jiraFor({ 'CEC-154': 'Ready for Production' }, { loseResponse: true, failedCommentReads: 2 });
+    const id = 'production-status:CEC-154:Done';
+    const unexpectedAzureCall = async () => { throw new Error('Production was already recorded'); };
+    const poll = () => followProduction(store, azureBinding(store.project),
+        { read: unexpectedAzureCall, write: unexpectedAzureCall }, jira.execute);
+    await expect(advanceJiraStatus(store, jira.execute, t, 'prod-deploy')).rejects.toThrow();
+    await poll();
+    const doneAt = t.production?.doneAt;
+    expect(doneAt).toBeTruthy();
+    expect(store.getEffect(id)?.status).toBe('uncertain');
+    clock.advance(3000);
+    await poll();
+    expect(store.state.events.filter(event => event.kind === 'production-follow-failed')
+        .map(event => event.message)).toEqual([expect.stringContaining('fixture comment read unavailable')]);
+    expect(awaitingJiraStatus(store)).toEqual([t]);
+    await poll();
+    expect(store.getEffect(id)?.status).toBe('verified');
+    expect(t.production?.doneAt).toBe(doneAt);
     expect(awaitingJiraStatus(store)).toEqual([]);
     expect(jira.state.moves).toHaveLength(1);
 });
