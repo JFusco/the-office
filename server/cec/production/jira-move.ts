@@ -37,7 +37,8 @@ export async function offeredTransition(execute: Execute, binding: JiraBinding, 
  * first, a single dispatch, read back. An issue already there is left alone. A move that was sent
  * and did not read back is never sent again.
  */
-export async function moveWithComment(store: Store, execute: Execute, binding: JiraBinding, ticket: Ticket, key: string, to: string, comment: string): Promise<MoveOutcome> {
+export async function moveWithComment(store: Store, execute: Execute, binding: JiraBinding, ticket: Ticket, key: string, to: string, comment: string, allowedParentStatuses: readonly string[]): Promise<MoveOutcome> {
+    const owner = ticket.triageAssignee ?? binding.account, runId = ticket.runId;
     const live = await readIssue(execute, binding, key);
     if (live.status === to) return 'already';
     const id = activeEffectId(store, `production-status:${key}:${to}`), sent = store.getEffect(id);
@@ -48,14 +49,19 @@ export async function moveWithComment(store: Store, execute: Execute, binding: J
     if (!await offeredTransition(execute, binding, key, to)) return 'unavailable';
     let transitionId = '', credential: JiraCredential | undefined;
     await new Effects(store).execute({
-        id, work: { projectId: store.project.id, kind: 'delivery', id: ticket.key }, attemptId: id, operation: 'jira-transition', target: key, authorization: ticket.runId,
+        id, work: { projectId: store.project.id, kind: 'delivery', id: ticket.key }, attemptId: id, operation: 'jira-transition', target: key, authorization: runId,
         payload: { to, comment }, expectedState: { to },
         preflight: async () => {
-            if ((await readIssue(execute, binding, key)).status !== live.status) throw new Error(`${key} changed status before the move to ${to}`);
             transitionId = await offeredTransition(execute, binding, key, to);
             if (!transitionId) throw new Error(`Jira no longer offers ${to} for ${key}`);
             credential = await jiraCredential(execute, binding.credentialAccount);
             if (await jiraAccount(execute, binding, credential) !== binding.account) throw new Error('The Jira API token does not belong to the Office account');
+            const target = await readIssue(execute, binding, key);
+            const parent = key === ticket.key ? target : await readIssue(execute, binding, ticket.key);
+            if (target.status !== live.status) throw new Error(`${key} changed status before the move to ${to}`);
+            if (!store.state.tickets.includes(ticket) || ticket.runId !== runId || (ticket.triageAssignee ?? binding.account) !== owner ||
+                parent.assignee !== owner || !allowedParentStatuses.includes(parent.status))
+                throw new Error(`${ticket.key} changed owner or status before production closeout`);
         },
         dispatch: async payload => transitionWithComment(execute, binding, credential!, key, transitionId, payload.comment),
         verify: async () => (await readIssue(execute, binding, key)).status === to,

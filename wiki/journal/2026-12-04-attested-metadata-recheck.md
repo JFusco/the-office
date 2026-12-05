@@ -1,7 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-12-04-recover-metadata-after-a-conflict-advances-a-verified-write-79d8e45765.md]
-issue: 'https://github.com/JFusco/the-office/issues/1287'
+issue: 'https://github.com/jfusco/the-office/issues/1287'
+issues: ['https://github.com/jfusco/the-office/issues/1287']
 ---
 
 # Recheck a published description after a second conflict update

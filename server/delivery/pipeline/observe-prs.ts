@@ -1,3 +1,4 @@
+import { runtimeOnly } from '../../triage/work-authority';
 import { observeInventoryWait } from '../repairs/bot-redo/observe-inventory-wait';
 import { observeHumanMoves } from '../stopped-card/observe-human-move';
 import { observeAutomationMerge } from '../readiness/automation-merge';
@@ -25,16 +26,18 @@ import type { GitHubDelivery } from './github-delivery';
 import type { DependencyStores } from './dependencies';
 
 export async function observe(this: GitHubDelivery, dependencyStores?: () => DependencyStores) {
-    await retireInactiveDeliveries(this);
-    await retireExternalDeliveries(this);
-    await settleOwnerMergedStopped(this, dependencyStores);
-    await resumeProviderReviews(this);
-    await observeMetadataParks(this);
-    await retireStartedImplementations(this, dependencyStores);
-    await restartStoppedWriters(this);
-    await refreshStoppedConflicts(this);
+    if (!runtimeOnly(this.store.state.coordination!)) {
+        await retireInactiveDeliveries(this);
+        await retireExternalDeliveries(this);
+        await settleOwnerMergedStopped(this, dependencyStores);
+        await resumeProviderReviews(this);
+        await observeMetadataParks(this);
+        await retireStartedImplementations(this, dependencyStores);
+        await restartStoppedWriters(this);
+        await refreshStoppedConflicts(this);
+    }
     let supplementalHold: QuotaHold | undefined;
-    for (const job of this.jobs.filter(j => j.status === 'watching' || j.stage === 'merge' && ['blocked', 'interrupted'].includes(j.status))) {
+    for (const job of this.observableJobs().filter(j => j.status === 'watching' || j.stage === 'merge' && ['blocked', 'interrupted'].includes(j.status))) {
         const initialWait = observeInventoryWait(this, job);
         let waiting = initialWait;
         const { detail: priorDetail, failedCheckDiagnosis: priorDiagnosis } = job;
@@ -46,7 +49,7 @@ export async function observe(this: GitHubDelivery, dependencyStores?: () => Dep
                 job.status = 'watching';
                 job.mergeCommit = p.merge_commit_sha;
                 const linkedIssue = await this.api(`issues/${Number(job.key.slice(3))}`);
-                queueMergeNotice(this.store, { key: job.key, prUrl: job.prUrl || p.html_url, mergeCommit: p.merge_commit_sha, mergedAt: p.merged_at, summary: 'GitHub Actions are monitored separately by the Office.', pr: { title: p.title, body: p.body }, assignees: (linkedIssue.assignees || []).map((u: any) => ({ id: u.login })), reporter: linkedIssue.user ? { id: linkedIssue.user.login } : undefined });
+                queueMergeNotice(this.store, { key: job.key, deliveryId: job.id, prUrl: job.prUrl || p.html_url, mergeCommit: p.merge_commit_sha, mergedAt: p.merged_at, summary: 'GitHub Actions are monitored separately by the Office.', pr: { title: p.title, body: p.body }, assignees: (linkedIssue.assignees || []).map((u: any) => ({ id: u.login })), reporter: linkedIssue.user ? { id: linkedIssue.user.login } : undefined });
                 const runs = await this.api(`actions/runs?head_sha=${encodeURIComponent(p.merge_commit_sha)}&per_page=100`);
                 const actual = runs.workflow_runs?.filter((r: any) => r.head_sha === p.merge_commit_sha && r.event === 'push' && r.head_branch === this.store.project.target);
                 if (!actual?.length) {

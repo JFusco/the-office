@@ -8,7 +8,7 @@ import { enrolled } from '../enrollment-gate';
 import { assessmentEnabled, assessmentEpisodes, latestAssessment, openAssessment, saveAssessment, closeAssessment, needsPromotionSuccessor } from './disposition-store';
 import { requestCapture, captureRequest } from './capture-store';
 import { automaticPickupStatus } from '../../delivery/intake/automatic-lane';
-import { promotionWait } from '../../delivery/intake/backlog-promotion-ledger';
+import { hasTriagePromotion, promotionWait } from '../../delivery/intake/backlog-promotion-ledger';
 /** Assignment metadata schedules evidence reads before ordinary intake can obtain ownership. */
 export function observeAssessmentAssignments(store:Store,assigned:AssignedIssue[],pickup:PickupPolicy,now=store.clock.now()) {
  if(!assessmentEnabled(store))return;
@@ -17,7 +17,8 @@ export function observeAssessmentAssignments(store:Store,assigned:AssignedIssue[
   for(const episode of assessmentEpisodes(store))if(!present.has(episode.key)&&!episode.departedAt){episode.departedAt=now.toISOString();if(!episode.closedAt)closeAssessment(store,episode,'departed',now);else saveAssessment(store,episode);}
   for(const issue of assigned){
    if(dashboardBlock(store.project.repository,issue.key,issue.dashboardDisposition))continue;
-   const eligible=pickup.enabled&&(issue.pickupStatus??issue.status)===automaticPickupStatus(store.project,pickup.status)&&!promotionWait(store,issue.key,issue);
+   const eligible=store.project.provider==='github'&&store.state.coordination?.triage ? hasTriagePromotion(store,issue) : pickup.enabled&&(issue.pickupStatus??issue.status)===automaticPickupStatus(store.project,pickup.status)&&!promotionWait(store,issue.key,issue);
+   if(store.project.provider==='github'&&store.state.coordination?.triage&&!eligible)continue;
    let episode=latestAssessment(store,issue.key);
    const owned=store.state.coordination?.jobs?.some(j=>j.key===issue.key&&j.status!=='cancelled')||store.state.tickets.some(t=>t.key===issue.key&&t.pilot);
    const newPromotion=eligible&&issue.observedBacklogPromotion&&episode?.backlogPromotionId!==issue.observedBacklogPromotion;

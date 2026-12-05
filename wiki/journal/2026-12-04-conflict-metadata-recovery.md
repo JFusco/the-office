@@ -1,8 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-12-04-office-1276-37851e592e.md, 2026-12-04-office-1276-recover-a-proven-stale-pr-description-d3912d0d15.md]
-issue: 'https://github.com/JFusco/the-office/issues/1276'
-issues: ['https://github.com/JFusco/the-office/issues/1276']
+issue: 'https://github.com/jfusco/the-office/issues/1276'
+issues: ['https://github.com/jfusco/the-office/issues/1276']
 ---
 
 # Recover stale PR descriptions after conflict integration

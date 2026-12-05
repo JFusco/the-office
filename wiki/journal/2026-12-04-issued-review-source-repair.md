@@ -1,6 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-12-04-office-1270-admit-repair-evidence-from-the-issued-technical-review-01cb613863.md]
+issue: 'https://github.com/jfusco/the-office/issues/1270'
+issues: ['https://github.com/jfusco/the-office/issues/1270']
 ---
 
 # Issued review evidence for source repair

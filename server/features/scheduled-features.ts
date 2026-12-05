@@ -1,3 +1,4 @@
+import { prepareTriageHandoff } from '../triage/feature-handoff';
 import { uncertainPublications } from './release/reconcile-publication';
 import { pendingRounds } from './questions/pending-round';
 import { deliveryPreflight, type DeliveryPreflight } from './release/delivery-preflight';
@@ -14,7 +15,18 @@ import { automaticFeature, automaticEnabled } from './progression/policy';
 import { FEATURE_PLANNING } from '../office/config';
 import { recoveryHeld } from './progression/wake';
 import { automaticIntakeWait } from './handoff/intake-eligibility';
+const admissionWaits = new WeakMap<OfficeEntry['store'], Map<string, string>>();
+
+function admissionEvidence(store: OfficeEntry['store'], key: string, approvalId: string, revision: number) {
+    const state = store.state.coordination;
+    return JSON.stringify([revision, approvalId, state?.triage?.enabled, state?.triage?.generation, state?.triage?.assignee,
+        state?.listener.lastCheckedAt, state?.listener.assigned.find(issue => issue.key === key),
+        store.state.tickets.find(ticket => ticket.key === key)]);
+}
+
 export function scheduledFeatures({ store, engine, coordinator }: OfficeEntry): ScheduledWork[] {
+    const waits = admissionWaits.get(store) ?? new Map<string, string>();
+    admissionWaits.set(store, waits);
     return (store.state.features || []).flatMap(feature => {
         if (feature.phase === 'complete') return [];
         const policyWait = automaticFeature(feature) && !automaticEnabled(feature, FEATURE_PLANNING);
@@ -28,7 +40,12 @@ export function scheduledFeatures({ store, engine, coordinator }: OfficeEntry): 
         for (const item of approval ? feature.publication.filter(p => !p.queued && p.verified && approval.manifest.items.some(i => i.id === p.id)) : []) {
             const decision = deliveryPreflight(store, feature, item, coordinator?.dependencyStores?.());
             preflight ??= decision;
-            if (decision.kind !== 'wait') { preflight = decision; admissible = item; break; }
+            const waitKey = `${feature.id}:${item.id}`;
+            if (decision.kind === 'ready' && waits.get(waitKey) === admissionEvidence(store, item.key, approval!.id, revision)) {
+                preflight = { kind: 'wait', reason: 'Waiting for a fresh provider observation for this handoff' };
+                continue;
+            }
+            if (decision.kind === 'ready' || decision.kind === 'accepted' || decision.kind === 'conflict' && !store.state.coordination?.triage) { preflight = decision; admissible = item; break; }
         }
         const pending = admissible;
         const stage = reconcile ? 'feature-publication-readback' : pending ? 'feature-delivery-admission' : 'feature-' + feature.phase;
@@ -44,6 +61,21 @@ export function scheduledFeatures({ store, engine, coordinator }: OfficeEntry): 
             execute: async () => {
                 if (reconcile) return engine.features.reconcile(feature.id);
                 if (!pending) return engine.features.step(feature.id);
+                const current = featureById(store, feature.id);
+                const selected = current.publication.find(item => item.id === pending.id);
+                if (!selected || selected.queued || current.revision !== revision || currentApproval(current)?.id !== approval?.id) return;
+                const saved = readHandoff(store, current, selected);
+                const triage = store.state.coordination?.triage;
+                const proof = admissionEvidence(store, pending.key, approval!.id, revision);
+                const admitted = !saved && triage && coordinator ? await prepareTriageHandoff(coordinator, pending.key).catch(() => undefined) : undefined;
+                if (!saved && triage && !admitted) {
+                    const latest = featureById(store, feature.id);
+                    const item = latest.publication.find(row => row.id === pending.id);
+                    if (item && !item.queued && !readHandoff(store, latest, item) && latest.revision === revision &&
+                        currentApproval(latest)?.id === approval!.id && admissionEvidence(store, item.key, approval!.id, revision) === proof)
+                        waits.set(`${feature.id}:${item.id}`, proof);
+                    return;
+                }
                 try {
                     store.transaction(() => {
                         const current = featureById(store, feature.id), item = current.publication.find(p => p.id === pending.id)!;
@@ -54,12 +86,16 @@ export function scheduledFeatures({ store, engine, coordinator }: OfficeEntry): 
                         if (decision.kind === 'wait') return;
                         if (decision.kind === 'conflict') throw new FeatureError('ownership', decision.reason);
                         if (!readHandoff(store, current, item)) {
+                            if (admissionEvidence(store, item.key, approval!.id, revision) !== proof) return;
                             const binding = handoffBinding(current, item);
-                            const record = store.project.provider === 'github' ? coordinator!.requestWork(item.key, binding) : engine.requestDelivery(item.key, 'start-pilot', undefined, {binding});
-                            item.handoff = {featureId: current.id, itemId: item.id, approvalId: binding.approvalId, kind: store.project.provider === 'github' ? 'review' : 'request', id: record.id};
+                            const record = admitted ? admitted(binding) : store.project.provider === 'github'
+                                ? { kind: 'review' as const, id: coordinator!.requestWork(item.key, binding).id }
+                                : { kind: 'request' as const, id: engine.requestDelivery(item.key, 'start-pilot', undefined, { binding }).id };
+                            item.handoff = { featureId: current.id, itemId: item.id, approvalId: binding.approvalId, ...record };
                         }
                         if (!readHandoff(store, current, item)) throw new Error('The exact authorized handoff did not read back');
                         item.queued = true;
+                        waits.delete(`${current.id}:${item.id}`);
                     });
                 } catch (error) {
                     store.transaction(() => {

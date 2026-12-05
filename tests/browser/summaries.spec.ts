@@ -42,11 +42,11 @@ test('agent last report separates its status pill from the summary (UI fixture)'
  expect(summary!.y-(pill!.y+pill!.height)).toBeGreaterThanOrEqual(12);
  await page.screenshot({path:evidence('office-agent-report-spacing.png')});
 });
-test('pickup checkbox is a compact inline control (UI fixture)',async({page,request})=>{
+test('automatic triage checkbox is a compact inline control (UI fixture)',async({page,request})=>{
  const state=await(await request.get('/api/office?project=brain')).json();
  await page.route('**/api/office*',r=>r.fulfill({json:state}));await page.route('**/api/events*',r=>r.fulfill({contentType:'text/event-stream',body:`event: snapshot\ndata: ${JSON.stringify(state)}\n\n`}));
- await page.goto('/');await page.getByLabel('Office project').selectOption('brain');await page.getByRole('button',{name:'Office settings'}).click();await page.getByRole('button',{name:/^.*Project settings/}).click();await page.getByRole('button',{name:/^Pickup/}).click();
- const checkbox=page.getByLabel('Automatically queue work assigned to me');await expect(checkbox).toBeVisible();
+ await page.goto('/');await page.getByLabel('Office project').selectOption('brain');await page.getByRole('button',{name:'Office settings'}).click();await page.getByRole('button',{name:/^.*Project settings/}).click();await page.getByRole('button',{name:'Automatic triage',exact:true}).click();
+ const checkbox=page.getByRole('checkbox',{name:'Automatic triage',exact:true});await expect(checkbox).toBeVisible();
  const layout=await checkbox.evaluate(el=>({width:el.getBoundingClientRect().width,direction:getComputedStyle(el.parentElement!).flexDirection,display:getComputedStyle(el.parentElement!).display}));
  expect(layout).toEqual({width:16,direction:'row',display:'flex'});
 });
@@ -55,11 +55,11 @@ test('GitHub drawer spaces notices, timestamps and checkbox text consistently (U
  const state=await(await request.get('/api/office?project=brain')).json();state.projects=state.projects.map((p:any)=>({...p,working:p.id==='cec'?1:0}));
  await page.route('**/api/office*',r=>r.fulfill({json:state}));await page.route('**/api/events*',r=>r.fulfill({contentType:'text/event-stream',body:`event: snapshot\ndata: ${JSON.stringify(state)}\n\n`}));
  await page.goto('/');await page.getByLabel('Office project').selectOption('brain');await page.getByRole('button',{name:'GitHub operations',exact:true}).click();
- const notice=page.locator('[data-github-panel]').getByText(/Another project has a worker assignment/);await expect(notice).toBeVisible();const n=await notice.boundingBox(),stamp=await page.locator('[data-github-panel] > p').last().boundingBox();expect(stamp!.y-(n!.y+n!.height)).toBeGreaterThanOrEqual(14);
+ const notice=page.locator('[data-github-panel]').getByText(/Another project has a worker assignment/);await expect(notice).toBeVisible();const n=await notice.boundingBox(),stamp=await page.locator('[data-github-panel]').getByText(/^Last observed/).boundingBox();expect(stamp!.y-(n!.y+n!.height)).toBeGreaterThanOrEqual(14);
  await page.screenshot({path:evidence('office-github-panel-spacing.png')});
  // Checkbox rows now live in Settings; the spacing rule still applies there.
- await page.keyboard.press('Escape');await page.getByRole('button',{name:'Office settings'}).click();await page.getByRole('button',{name:/^.*Project settings/}).click();await page.getByRole('button',{name:/^Pickup/}).click();
- const row=page.getByLabel('Automatically queue work assigned to me');await row.scrollIntoViewIfNeeded();const input=await row.boundingBox(),label=await row.locator('..').locator('span').boundingBox();expect(label!.x-(input!.x+input!.width)).toBe(await page.evaluate(()=>parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--spacing-control-gap'))));expect(Math.abs(input!.y-label!.y)).toBeLessThanOrEqual(3);
+ await page.keyboard.press('Escape');await page.getByRole('button',{name:'Office settings'}).click();await page.getByRole('button',{name:/^.*Project settings/}).click();await page.getByRole('button',{name:'Automatic triage',exact:true}).click();
+ const row=page.getByRole('checkbox',{name:'Automatic triage',exact:true});await row.scrollIntoViewIfNeeded();const input=await row.boundingBox(),label=await row.locator('..').locator('span').boundingBox();expect(label!.x-(input!.x+input!.width)).toBe(await page.evaluate(()=>parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--spacing-control-gap'))));expect(Math.abs(input!.y-label!.y)).toBeLessThanOrEqual(3);
 });
 test('inbox opens with the exact queued tickets above checkpoint status, with no long-link overflow (UI fixture)',async({page,request})=>{
  const state=await(await request.get('/api/office?project=brain')).json();state.coordination.listener.reviews=[{id:'first',key:'GH-70',summary:'Add Shopify documentation coverage',status:'queued',queuedAt:'2026-10-28T12:00Z',workRequested:'manual'},{id:'second',key:'GH-71',summary:'Add Umbraco documentation coverage',status:'queued',queuedAt:'2026-10-28T13:00Z'}];
@@ -77,9 +77,9 @@ test('settings show styled save success and failure beside the submitted form (U
  const state=await(await request.get('/api/office?project=brain')).json();
  await page.route('**/api/office*',r=>r.fulfill({json:state}));await page.route('**/api/events*',r=>r.fulfill({contentType:'text/event-stream',body:`event: snapshot\ndata: ${JSON.stringify(state)}\n\n`}));
  let fail=false;await page.route('**/api/commands*',r=>r.fulfill({status:fail?500:200,json:fail?{error:'Settings store is unavailable'}:{accepted:true}}));
- await page.goto('/');await page.getByLabel('Office project').selectOption('brain');await page.getByRole('button',{name:'Office settings'}).click();await page.getByRole('button',{name:/^.*Project settings/}).click();await page.getByRole('button',{name:/^Pickup/}).click();
- await page.getByRole('button',{name:'Save pickup rule',exact:true}).click();const feedback=page.locator('[data-save-feedback]');await expect(feedback).toHaveAttribute('data-save-feedback','success');await expect(feedback).toContainText('Pickup rule saved.');
- fail=true;await page.getByRole('button',{name:'Save pickup rule',exact:true}).click();await expect(feedback).toHaveAttribute('data-save-feedback','error');await expect(feedback).toHaveAttribute('role','alert');await expect(feedback).toContainText('Settings store is unavailable');
+ await page.goto('/');await page.getByLabel('Office project').selectOption('brain');await page.getByRole('button',{name:'Office settings'}).click();await page.getByRole('button',{name:/^.*Project settings/}).click();await page.getByRole('button',{name:'Automatic triage',exact:true}).click();
+ await page.getByRole('button',{name:'Save triage settings',exact:true}).click();const feedback=page.locator('[data-save-feedback]');await expect(feedback).toHaveAttribute('data-save-feedback','success');await expect(feedback).toContainText('Triage settings saved.');
+ fail=true;await page.getByRole('button',{name:'Save triage settings',exact:true}).click();await expect(feedback).toHaveAttribute('data-save-feedback','error');await expect(feedback).toHaveAttribute('role','alert');await expect(feedback).toContainText('Settings store is unavailable');
  await page.screenshot({path:evidence('office-save-feedback.png')});
 });
 
@@ -112,11 +112,11 @@ test('PM queue and badge share current work and exclude old intake decisions (UI
  await page.screenshot({path:evidence('office-pm-queue-current-only.png')});
 });
 
-test('Ready work held on a prerequisite appears in both Inbox and PM queue (UI fixture)',async({page,request})=>{
+test('A triage candidate held on a prerequisite appears in both Inbox and PM queue (UI fixture)',async({page,request})=>{
  const state=await(await request.get('/api/office?project=brain')).json();const review={id:'dependent',prerequisites:[{target:{projectId:'brain',kind:'issue',id:'255'},condition:'issue-closed',evidence:'Synthetic dependency record',observedAt:new Date().toISOString()}],key:'GH-254',summary:'Refresh approved references',url:'https://github.com/JFusco/brain/issues/254',status:'held',workRequested:'automatic',detail:'Keep this held until GH-255 passes review and delivery.',queuedAt:'2026-10-28T12:00Z'};
  state.coordination.jobs=[];state.coordination.listener.reviews=[review];state.coordination.listener.assigned=[{key:'GH-254',summary:review.summary,pickupStatus:'Ready',status:'open'}];state.pmQueue=[{project:'brain',projectName:'Brain',review}];state.teamQueue=[];
  await page.route('**/api/office*',r=>r.fulfill({json:state}));await page.route('**/api/events*',r=>r.fulfill({contentType:'text/event-stream',body:`event: snapshot\ndata: ${JSON.stringify(state)}\n\n`}));await page.goto('/');await page.getByLabel('Office project').selectOption('brain');await page.getByRole('button',{name:/^Open PM mailbox,/}).click();
- await page.getByRole('button',{name:/^Ready for pickup/}).click();const ready=page.getByRole('region',{name:'Ready assignments waiting'});await expect(ready).toContainText('GH-254');await expect(ready).toContainText('Waiting for GH-255');
+ await page.getByRole('button',{name:/^Waiting for triage/}).click();const ready=page.getByRole('region',{name:'Waiting for triage'});await expect(ready).toContainText('GH-254');await expect(ready).toContainText('Waiting for GH-255');
  await page.getByRole('button',{name:'Close details',exact:true}).click();await page.getByRole('button',{name:/^PM queue \d+: 0 active or queued, 1 waiting on prerequisites, 0 stopped$/}).click();await page.getByRole('button',{name:'Brain 1',exact:true}).click();await page.getByRole('button',{name:/^Waiting on prerequisites/}).click();const waiting=page.getByRole('region',{name:'Waiting on prerequisites'});await expect(waiting).toContainText('GH-254');await expect(waiting).toContainText('Blocked by GH-255');await page.screenshot({path:evidence('office-ready-prerequisite.png')});
 });
 

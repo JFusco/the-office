@@ -17,7 +17,7 @@ else{
 const {PORT}=await import('./office/config');
 const projectIndex=rawArgs.indexOf('--project');const project=projectIndex>=0?rawArgs[projectIndex+1]:'cec';if(!project)throw new Error('--project requires a project ID');const args=rawArgs.filter((_,i)=>i!==projectIndex&&i!==projectIndex+1||projectIndex<0);const key=args.find(arg=>!arg.startsWith('--'));
 const scoped=(path:string)=>`${path}${path.includes('?')?'&':'?'}project=${encodeURIComponent(project)}`;
-const commands:Record<string,string>={intake:'check-mail',pause:'pause',resume:'resume',pilot:'start-pilot',continue:'resume-ticket',azure:'refresh-azure',activate:'activate-nightly',maintenance:'maintenance',checkpoints:'activate-checkpoints',review:'review-assignment'};
+const commands:Record<string,string>={intake:'check-mail',pause:'pause',resume:'resume',pilot:'start-pilot',continue:'resume-ticket',azure:'refresh-azure',maintenance:'maintenance',checkpoints:'activate-checkpoints',review:'review-assignment'};
 const base=`http://127.0.0.1:${PORT}`;
 try{
   if(cmd==='projects'){console.log(JSON.stringify(await(await fetch(`${base}/api/projects`)).json(),null,2));}

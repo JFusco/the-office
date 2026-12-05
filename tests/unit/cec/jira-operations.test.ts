@@ -97,27 +97,35 @@ test('prospective publication recaptures intervals crossing activation and exclu
     expect(calls).toBe(0);
     expect(earlier.state.coordination!.time!.entries[0].status).toBe('excluded');
 });
-test('the QA comment is posted as markdown and read back by its words from Jira\'s stored document', async () => {
-    const store = setup(), ticket: any = { key: 'CEC-999', commit: 'a'.repeat(40), runId: 'run' }, result: any = { outcome: 'blocked', summary: 'Evidence missing', blocker: 'Screenshot is absent', commit: ticket.commit, evidence: [], findings: [], receipts: [] };
-    let saved: any;
+test.each([undefined, 'fixture-joe'])('QA uses the admitted assignment %s and reads back the credential author', async triageAssignee => {
+    const store = setup(), ticket: any = { key: 'CEC-999', commit: 'a'.repeat(40), runId: 'run', triageAssignee }, result: any = { outcome: 'blocked', summary: 'Evidence missing', blocker: 'Screenshot is absent', commit: ticket.commit, evidence: [], findings: [], receipts: [] };
+    let saved: any, owner = triageAssignee ?? CEC.account, author = CEC.account;
     const execute: any = async (_program: string, args: string[]) => {
         let data: any;
         if (args.includes('get'))
-            data = { key: ticket.key, assignee: { accountId: CEC.account } };
+            data = { key: ticket.key, assignee: { accountId: owner } };
         else if (args.includes('create')) {
             const text = args[args.indexOf('--body') + 1];
             expect(text).toBe(text.trimEnd());
             expect(args[args.indexOf('--body-format') + 1]).toBe('markdown');
             expect(text).toBe("**QA: blocked**\n\nEvidence missing\n\n**What's needed:** Screenshot is absent\n\nBuild aaaaaaa · Office ref canonica (qa)");
-            saved = { id: '20', author: { accountId: CEC.account }, body: jiraDocument(text) };
+            saved = { id: '20', author: { accountId: author }, body: jiraDocument(text) };
             data = saved;
         }
         else
             data = { nodes: [saved], pageInfo: { hasNextPage: false } };
         return JSON.stringify({ data });
     };
-    await new JiraOperations(store, execute).qaComment(ticket, 'qa', 'canonical', result);
+    const jira = new JiraOperations(store, execute);
+    await jira.qaComment(ticket, 'qa', 'canonical', result);
     expect(result.receipts[0].verified).toBe(true);
+    if (triageAssignee) {
+        author = triageAssignee;
+        await expect(jira.qaComment(ticket, 'qa', 'canonical-wrong-author', result)).rejects.toThrow();
+        owner = 'third-account';
+        await expect(jira.qaComment(ticket, 'qa', 'canonical-reassigned', result)).rejects.toThrow(/assignment/i);
+        expect(store.getEffect('qa-comment:canonical-reassigned')?.dispatchedAt).toBe('');
+    }
 });
 test('TWG v2 worklog pages (bare data array, top-level pageInfo with nextCursor) are read in full before one write', async () => {
     const store = setup();
