@@ -99,7 +99,7 @@ test('cache drift during a full audit never saves affirmative proof or settles t
     expect(f.job.ciRecoveryNoWriteProof).toBeUndefined(); expect(f.job.ciRecoveryAttemptAt).toBe('2026-11-09T08:00:00Z'); expect(f.calls).toHaveLength(0);
 });
 
-test.each(['opaque worker shell','prospective refusal','missing archive','changed archive','zero calls','unpaired output'])('reconciles %s under the original assignment and full native audit', async mode => {
+test.each(['opaque worker shell','prospective refusal','prelaunch executable refusal','missing archive','changed archive','zero calls','unpaired output'])('reconciles %s under the original assignment and full native audit', async mode => {
     const f = setup(), owner = {project:f.store.project.id,repository:f.store.project.repository,job:f.job.id,merge:newHead,
         run:123,attempt:1,invocation:crypto.randomUUID()};
     const paths = logDestination(f.root,owner,true);
@@ -107,15 +107,17 @@ test.each(['opaque worker shell','prospective refusal','missing archive','change
     let writer: WriteObservation | undefined;
     const observed = observeBinaryWrite(fd,paths.archive,1024,{invocation:owner.invocation,checkDestination:paths.check,completed:r=>{writer=r;}});
     writeSync(fd,archive); observed.wrote(archive); observed.compare(); closeSync(fd); observed.finish(456,true,true,false);
-    const positive = mode !== 'prospective refusal';
+    const prelaunch = mode === 'prelaunch executable refusal';
+    const positive = mode !== 'prospective refusal' && !prelaunch;
+    const refusal = prelaunch ? 'executable-uncertain' : 'configuration-unavailable';
     const missing = mode === 'missing archive' || mode === 'changed archive';
     const receipt = {version:1, owner, profile:'github.com-raw-attempt-logs-v1',destination:'attempt-logs.zip',
         implicitGhCache:'unobserved',soleWriter:'undetermined',before:'absent',...(positive ? {writer,executable:{name:'gh',sha256:'e'.repeat(64),version:'2.100.0'}} : {}),
-        disposition:positive ? 'office-write' as const : 'unknown' as const,reason:positive ? 'observed' : 'configuration-unavailable'};
+        disposition:positive ? 'office-write' as const : 'unknown' as const,reason:positive ? 'observed' : refusal};
     writeFileSync(paths.receipt,JSON.stringify(receipt),{mode:0o600}); if(!positive) rmSync(paths.archive);
     f.job.ciDiagnosticInput={version:1,state:'complete',owner,receiptSha256:digest(receipt),disposition:receipt.disposition};
     f.job.ciDiagnosticAssignment={version:1,at:f.job.ciRecoveryAttemptAt!,inputSha256:digest(f.job.ciDiagnosticInput),claim:f.original.claimId,
-        disposition:positive?'excerpts':'gap',reason:positive?'failure-excerpts':'configuration-unavailable'};
+        disposition:positive?'excerpts':'gap',reason:positive?'failure-excerpts':refusal};
     const empty = mode === 'zero calls', contradictory = mode === 'unpaired output';
     if (empty || contradictory) {
         const rows = readFileSync(f.nativePath,'utf8').split('\n');
@@ -140,20 +142,22 @@ test.each(['opaque worker shell','prospective refusal','missing archive','change
     const stages: (string | undefined)[] = [];
     f.engine.agents.run = async (role, prompt, schema, options) => {
         stages.push(options?.stage);
-        if ((missing || empty) && options?.stage === 'ci-recovery') {
+        if ((missing || empty || prelaunch) && options?.stage === 'ci-recovery') {
             expect(options.readOnly).toBe(true);
             expect(prompt).toContain('READ-BACK ONLY');
             if (missing) expect(prompt).toContain('The retained workflow-log excerpts are unavailable (missing-archive-evidence).');
+            if (prelaunch) expect(prompt).toContain('Office capture refused its executable before either GitHub CLI launch');
             expect(prompt).toContain('Do not fetch workflow logs again');
             return { outcome: 'needs-human', issue: 0, summary: 'fixture provider read-back', receipts: [] } as any;
         }
-        const reason = missing ? 'missing-archive-evidence' : positive ? 'observed' : 'configuration-unavailable';
+        const reason = missing ? 'missing-archive-evidence' : positive ? 'observed' : refusal;
         expect(prompt).toContain(`"observed":"${reason}"`);
+        if (prelaunch) expect(prompt).toContain('"captureLaunch":"not-started"');
         if (missing) expect(prompt).toContain('"excerptEvidenceMissing":true');
         expect(prompt).toContain('cannot classify any original worker call');
         return reader(role,prompt,schema,options);
     };
-    if (missing || empty || contradictory) {
+    if (missing || empty || contradictory || prelaunch) {
         const offline = completion.offlineNativeEvidence;
         vi.spyOn(completion, 'offlineNativeEvidence').mockImplementation((store, work, cwd, _roots, outputs, allowEmpty) => offline(store, work, cwd, f.roots, outputs, allowEmpty));
         f.delivery.verifyPR = async () => ({ ...f.pr, merged_at: '2026-11-09T01:00:00Z', merge_commit_sha: newHead });

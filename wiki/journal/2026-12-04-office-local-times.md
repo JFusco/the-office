@@ -1,6 +1,8 @@
 ---
 topics: [office-ui-and-telemetry]
 plans: [2026-12-04-show-local-dates-and-times-throughout-the-office-4a41bf12d5.md]
+issue: 'https://github.com/jfusco/the-office/issues/1291'
+issues: ['https://github.com/jfusco/the-office/issues/1291']
 ---
 # Office timestamps in human-readable output
 

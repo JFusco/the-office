@@ -13,7 +13,7 @@ export async function admitVerifiedCards(context: IntakeContext, delivery: GitHu
     const ordered = issues.filter(i => (automaticLane(context, i) || firstBacklog(context, i)) && !linked.has(i.key))
         .sort((a,b) => Number(a.pickupStatus !== 'Ready') - Number(b.pickupStatus !== 'Ready') || Number(a.key.slice(3)) - Number(b.key.slice(3)));
     for (const issue of ordered) {
-        if (!context.pickup.enabled || !context.state.enabled || context.store.state.paused || context.store.state.draining) return;
+        if (!(context.state.triage?.enabled ?? context.pickup.enabled) || !context.state.enabled || context.store.state.paused || context.store.state.draining) return;
         const backlog = firstBacklog(context, issue);
         if (pickupBlocker(context, issue, 0, false, backlog)) continue;
         try {

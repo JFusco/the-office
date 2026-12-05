@@ -1,4 +1,4 @@
-import { assignableUsers } from '../../github/identity/assignable-users';
+import { triageAssignableUsers } from '../../triage/assignable-users';
 import { quotaCheck } from '../../github/quota-hold';
 import { command } from '../../workers/process';
 import { codeGraphBlob, projectCodeGraph } from './project-code-graph';
@@ -47,7 +47,7 @@ export async function apiRoute(req: Request, url: URL, context: ServiceContext &
     }
     if (url.pathname === '/api/assignable-users') {
         if (req.method !== 'GET') return json({ error: 'GET required' }, 405);
-        return json(await assignableUsers(store, coordinator?.execute ?? command, quotaCheck(store.project, engine.quota)));
+        return json(await triageAssignableUsers(store, coordinator?.execute ?? command, quotaCheck(store.project, engine.quota)));
     }
     if (url.pathname === '/api/projects')
         return json({ projects: await Promise.all(offices.summaries().map(async summary => ({

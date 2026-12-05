@@ -95,6 +95,8 @@ const goals=(now:number):ProjectGoal[]=>[{id:'goal-1',project:'CEC',title:'Fixtu
 
 export function createFixtureState(now=Date.now()):FixtureState{
   const snapshots={cec:cec(now),brain:github(now,'brain'),'cms-field-vocabulary':github(now,'cms-field-vocabulary')};
+  for(const [key,snapshot] of Object.entries(snapshots)) if(snapshot.coordination)
+    snapshot.coordination.triage={enabled:true,generation:1,assignee:key==='cec'?'fixture-joe':'FixtureUser'};
   for(const s of Object.values(snapshots)){s.ctoGoals=goals(now);s.leadershipReports=[{id:'report-1',requestId:'fixture',summary:'Fixture delivery report: one ticket in QA.',ticket:'CEC-102',createdAt:iso(now,200)}];}
   return {projects:[{id:'cec',name:'CEC'},{id:'brain',name:'Brain'},{id:'cms-field-vocabulary',name:'CMS field vocabulary'}],snapshots,preferences:{...OFFICE_PREFERENCE_DEFAULTS},
     config:{projects:[{id:'cec',name:'CEC',provider:'azure',repository:'fixture-cec',target:'staging',boardName:'CEC Jira board',boardUrl:'https://fixture.example/jira/board'},{id:'brain',name:'Brain',provider:'github',repository:'JFusco/brain',target:'main',boardName:'Brain GitHub board',boardUrl:'https://github.com/users/fixture/projects/8'},{id:'cms-field-vocabulary',name:'CMS field vocabulary',provider:'github',repository:'JFusco/cms-field-vocabulary',target:'main',boardName:null,boardUrl:null}],

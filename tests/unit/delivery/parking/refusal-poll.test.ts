@@ -10,7 +10,8 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { claimedDelivery } from '../../../fixtures/delivery-claim';
 import { currentAssignment } from '../../../../server/workers/assignment-context';
 import { CommandFailure } from '../../../../server/workers/process';
-import { cleanupFakes } from '../support/fake-github';
+import { ensureReviewCards } from '../../../../server/delivery/intake/dependabot/tracking-issue';
+import { cleanupFakes, fakeGitHub } from '../support/fake-github';
 import { refusalFixture } from '../support/refusal-fixture';
 import { scheduleStoppedCards } from '../../../../server/delivery/stopped-card/schedule';
 import { repeatRefusal } from '../../../../server/delivery/pipeline/blocked-implement-refusal';
@@ -652,3 +653,31 @@ test.each(['quota clears', 'owner withdraws', 'revision changes', 'recorded Code
             vi.restoreAllMocks(); vi.unstubAllEnvs(); x.upstream.close();
         }
     });
+
+test('triage tracker keeps a human lane chosen during Status preflight', async () => {
+    const f = fakeGitHub();
+    f.store.state.coordination!.triage = { enabled:true, generation:1, assignee:'JFusco' };
+    f.state.cards[0].status = '';
+    let guards = 0;
+    const issue = { number:5, nodeId:'issue-node', url:f.issueUrl };
+    await expect(ensureReviewCards(f.store, f.execute, { id:'tracker' }, issue, 9, 'Ready', () => {
+        if (++guards === 2) f.state.cards[0].status = 'progress';
+    })).rejects.toThrow(/Status changed/);
+    expect(f.state.cards[0].status).toBe('progress');
+    expect(f.state.mutations).toEqual([]);
+});
+
+test('triage tracker reads back the original In review Effect after reopen', async () => {
+    const f = fakeGitHub(5, {onDisk:true}), issue = { number:5, nodeId:'issue-node', url:f.issueUrl };
+    const record = {id:'tracker'}, id = 'harness:tracker:card-status:issue-card';
+    f.state.loseResponse = (_program, args) => args[1] === 'graphql';
+    await expect(ensureReviewCards(f.store, f.execute, record, issue, 9, 'Ready', () => {})).rejects.toThrow();
+    expect(f.store.getEffect(id)).toMatchObject({status:'uncertain',payload:{lane:'In review'}});
+    expect(f.state.cards[0].status).toBe('review');
+    f.state.loseResponse = () => false;
+    const { store } = f.reopen();
+    store.state.coordination!.triage = { enabled:true, generation:1, assignee:'JFusco' };
+    await ensureReviewCards(store, f.execute, record, issue, 9, 'Ready', () => {});
+    expect(store.getEffect(id)).toMatchObject({status:'verified',payload:{lane:'In review'},receipt:{lane:'In review'}});
+    expect(f.state.mutations).toHaveLength(1);
+});

@@ -26,7 +26,7 @@ export async function readBackRepairAssignments(store: Store, engine: Engine, ex
         const url = `https://github.com/${store.project.repository}/issues/${number}`, key = `GH-${number}`;
         const current = () => {
             const pickup = store.state.coordination?.pickup ?? { enabled:true, status:'Ready' };
-            return !store.state.paused && !store.state.draining && store.state.coordination?.enabled && pickup.enabled && pickup.status === binding.lane &&
+            return !store.state.paused && !store.state.draining && store.state.coordination?.enabled && pickup.enabled &&
                 run.status === 'reconciled' && !run.retirement && run.blockerFollowup === followup && followup.assignment === binding &&
                 followup.issue === number && followup.verifiedIssue === number && followup.human === human &&
                 ['blocked', 'interrupted'].includes(followup.status) && !candidateOwner(store.state, holdsFor(store.project), number) &&

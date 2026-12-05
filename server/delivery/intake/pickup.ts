@@ -12,3 +12,5 @@ const pickupChat = (ownership: string) => `LOCAL PICKUP SETTINGS: Only Morgan ma
 
 export const PICKUP_CHAT = pickupChat('Hands-off GitHub projects can pick up eligible Backlog and Ready issues and assign the project human when needed. Other projects require their configured assignee and pickup status.');
 export const CEC_PICKUP_CHAT = pickupChat('Assignment to Joe remains mandatory.');
+
+export const TRIAGE_CHAT = "AUTOMATIC TRIAGE SETTINGS. When Joe's current message explicitly requests a change, Morgan may return pickupChange={enabled:false} or pickupChange={enabled:true,assignee:the exact project account}. Use the current selection when Joe requests only enablement. When the account is unclear, ask Joe to select it in Settings. The provider rule is fixed. Everyone else returns pickupChange=null.";

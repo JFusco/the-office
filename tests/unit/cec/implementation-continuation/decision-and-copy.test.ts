@@ -9,6 +9,8 @@ import { decideImplementation } from '../../../../server/cec/implementation-cont
 import { continueImplementation } from '../../../../server/cec/implementation-continuation/continue';
 import { copySavedImplementation } from '../../../../server/cec/implementation-continuation/copy';
 import { withAssignment } from '../../../../server/workers/assignment-context';
+import { coordination } from '../../../../server/scheduling/coordination';
+import { scheduledAuthority } from '../../../../server/triage/work-authority';
 import { implementationWorkerContext } from '../../../../server/cec/implementation-continuation/worker-context';
 import { verifyContinuationPreservation } from '../../../../server/cec/implementation-continuation/preservation';
 const clear = async () => ({ complete: true, fresh: true, ownership: { status: 'clear' } });
@@ -46,9 +48,34 @@ test('one decision stays bound to its original request even after a blocked outc
         expect(value.request?.id).toBe(request.id); expect(value.request?.status).toBe('blocked'); expect(f.store.state.deliveryQueue).toHaveLength(1);
     } finally { f.close(); }
 });
-test('scheduler consumes once before readback, copies exact source separately, retains history/counters and requires new checks', async () => {
+test.each(['legacy', 'triage'] as const)('scheduler consumes one %s continuation, copies exact source and requires new checks', async mode => {
     const f = fixture(); try {
+        if (mode === 'triage') {
+            const assignee = 'fixture-selected-human';
+            f.t.assignee = assignee;
+            f.t.triageAssignee = assignee;
+            f.store.state.coordination = { ...coordination(), enabled: true, backgroundActivatedAt: null,
+                triage: { enabled: true, generation: 1, assignee } };
+            f.store.state.deliveryQueue = [{
+                id: 'pilot-admission', key: f.t.key, pilotRunId: f.t.runId, action: 'start-pilot',
+                status: 'completed', requestedAt: f.work.startedAt, error: '',
+                triage: { generation: 1, assignee, statusId: '10000' },
+            }];
+        }
         const { request, saved } = await approved(f), before = JSON.stringify(f.result), privateBytes = readFileSync(resolve(f.worktree, '.env.local'));
+        if (f.store.state.coordination) {
+            const runnable = () => scheduledAuthority(f.store.state.coordination!, 'delivery', request.id, f.store.state);
+            const admit = f.store.state.deliveryQueue![0];
+            expect(runnable()).toBe(true);
+            admit.status = 'blocked';
+            expect(runnable()).toBe(false);
+            admit.status = 'completed';
+            const proof = request.implementationContinuation!.proof;
+            proof.runId = 'other-run';
+            expect(runnable()).toBe(false);
+            proof.runId = f.t.runId;
+            expect(runnable()).toBe(true);
+        }
         request.status = 'working';
         const claim = f.store.claimWork({ projectId: 'cec', kind: 'delivery', id: request.id }, 'scheduler', request.action)!;
         const execute = executor(f);

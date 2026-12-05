@@ -1,6 +1,6 @@
 import { linkedPickup } from './linked-pickup';
 import { anotherTrackerOwnsPR } from './dependency-bots/dependabot-tracker-progress';
-import { closingIssues } from './closing-issues';
+import { closesByDirective, closingIssues } from './closing-issues';
 import { defaultPickupStatus } from './default-pickup';
 import { handsOff } from '../harness/scope';
 import { openPulls, type PullInventory } from './shared-pr-inventory';
@@ -17,14 +17,14 @@ export interface LinkedPullObservation {
 
 export type LinkedPickup = (key: string, pr: number, native: boolean, observed?: LinkedPullObservation) => Promise<boolean>;
 
-export async function discover(this: GitHubDelivery, assigned: AssignedIssue[], shared?: PullInventory, permit?: LinkedPickup) {
+export async function discover(this: GitHubDelivery, assigned: AssignedIssue[], shared?: PullInventory, permit?: LinkedPickup, observedLinks?: ReadonlySet<string>[]) {
     // Provider observation supplies the PR inventory; no model or source work is
     // needed to route already published work to a read-only Lead assessment.
     const store = this.store, state = store.state.coordination;
     if (!state) return;
     const authorize = permit ?? linkedPickup({ store, state, pickup: state.pickup ?? { enabled: true, status: defaultPickupStatus(store.project) },
         dependencyStores: () => new Map([[store.project.id, store]]) }, this, assigned, new Set());
-    const inventory = handsOff(this.store) ? await openPulls(this, shared) : await Promise.all((this.store.state.github?.prs.filter(p => p.state === 'open') || []).map(pr => this.api(`pulls/${pr.number}`)));
+    const inventory = state.triage || handsOff(this.store) ? await openPulls(this, shared) : await Promise.all((this.store.state.github?.prs.filter(p => p.state === 'open') || []).map(pr => this.api(`pulls/${pr.number}`)));
     const candidates = new Map(assigned.map(i => [i.key, { key: i.key, url: i.url }]));
     for (const i of this.store.state.github?.issues || [])
         if (i.state === 'open' && this.store.state.github?.board?.items.some(card => card.repository === this.store.project.repository && card.number === i.number))
@@ -35,16 +35,15 @@ export async function discover(this: GitHubDelivery, assigned: AssignedIssue[], 
                 { key: `GH-${record.issue}`, url: `https://github.com/${this.store.project.repository}/issues/${record.issue}` });
         }
     }
-    for (const p of inventory) {
+    for (const [index, p] of inventory.entries()) {
         if (p.state !== 'open' || p.merged_at)
             continue;
         const pr = { number: p.number };
-        const links = await closingIssues(store, this.execute, pr.number);
+        const links = observedLinks?.[index] ?? await closingIssues(store, this.execute, pr.number);
         const observed = { head: p.head?.sha, branch: p.head?.ref, base: p.base?.ref, nativeLinks: links };
         for (const issue of candidates.values()) {
-            const directive = new RegExp(`(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\\s+#${Number(issue.key.slice(3))}(?![0-9])`, 'i');
             const native = links.has(`https://github.com/${this.store.project.repository}/issues/${Number(issue.key.slice(3))}`);
-            if (!native && !directive.test(p.body || ''))
+            if (!native && !closesByDirective(p.body, issue))
                 continue;
             if (!await authorize(issue.key, pr.number, native, observed)) continue;
             const job = this.jobs.find(j => j.key === issue.key && j.pr === pr.number && j.existingPR && j.status !== 'cancelled');
@@ -81,7 +80,7 @@ const hasRoutingRefs = (pull: any) => typeof pull?.head?.ref === 'string' && !!p
  * open-PR inventory when one is given; a live PR it lacks (every live PR, from the pump) is read once by number.
  */
 export async function refreshDependencies(this: GitHubDelivery, inventory?: PullInventory) {
-    const tracked = this.jobs.filter(j => j.pr && live(j)).map(job => ({ job, id: job.id, key: job.key, pr: job.pr }));
+    const tracked = this.observableJobs().filter(j => j.pr && live(j)).map(job => ({ job, id: job.id, key: job.key, pr: job.pr }));
     if (!tracked.length)
         return;
     const current = ({ job, id, key, pr }: typeof tracked[number]) =>
@@ -115,13 +114,21 @@ export async function refreshDependencies(this: GitHubDelivery, inventory?: Pull
     }
 }
 
-export async function routeExisting(this: GitHubDelivery, key: string, pr: number, owners?: string[], allow?: () => boolean) {
+export async function routeExisting(this: GitHubDelivery, key: string, pr: number, owners?: string[], allow?: () => boolean, reviewId?: string) {
     const p = await this.api(`pulls/${pr}`);
     if (!p.head?.sha || p.base?.repo?.full_name !== this.store.project.repository || p.state !== 'open' || p.merged_at || p.number !== pr || p.html_url !== `https://github.com/${this.store.project.repository}/pull/${pr}`)
         return false;
     if (!(await closingIssues(this.store, this.execute, pr)).has(`https://github.com/${this.store.project.repository}/issues/${Number(key.slice(3))}`)) return false;
     if (allow && !allow()) return false;
     if (anotherTrackerOwnsPR(this.store.state.coordination, key, pr)) return false;
-    this.enqueue(key, pr, undefined, { kind: 'linked-pr', reference: `https://github.com/${this.store.project.repository}/pull/${pr}` }, owners);
-    return true;
+    const review = reviewId && this.store.state.coordination?.listener.reviews.find(row => row.id === reviewId &&
+        row.key === key && row.workRequested === 'manual');
+    return this.store.transaction(() => {
+        const existing = this.jobs.find(job => job.key === key && job.status !== 'cancelled');
+        if (existing) return existing.pr === pr && existing.existingPR === true;
+        this.enqueue(key, pr, undefined, { kind: 'linked-pr', reference: p.html_url }, owners);
+        const job = this.jobs.find(row => row.key === key && row.pr === pr && row.status !== 'cancelled');
+        if (job && review) job.operatorReviewId = review.id;
+        return !!job;
+    });
 }

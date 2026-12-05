@@ -1,3 +1,4 @@
+import { jobMayRun, noticeMayRun, operatorIntakeRecheck, runtimeOnly, scheduledAuthority } from '../triage/work-authority';
 import { officeTime } from '../../src/contracts/office-time';
 import { pendingClaimedReviewMove } from '../delivery/recovery/fresh-target/final-move';
 import { freshTargetRunnable } from '../delivery/recovery/fresh-target/stage';
@@ -33,6 +34,8 @@ import { enterBoundRetry } from '../delivery/attempts/retry-entry';
 
 export async function pump(this: Coordinator, selection?: string | { kind: 'delivery' | 'intake' | 'notice' | 'checkpoint' | 'followup' | 'recovery'; id: string }) {
     const selected = typeof selection === 'string' ? { kind: 'delivery', id: selection } : selection;
+    if (selected && !scheduledAuthority(this.state, selected.kind, selected.id, this.store.state)) return;
+    const background = !runtimeOnly(this.state);
     const focusedJobId = selected?.kind === 'delivery' ? selected.id : undefined;
     // Under concurrent delivery the scheduler already reserved this project's stage and role;
     // any other caller still waits for every project, exactly as with the single lane.
@@ -44,7 +47,7 @@ export async function pump(this: Coordinator, selection?: string | { kind: 'deli
     try {
         const delivery = new GitHubDelivery(this.store, this.engine, this.execute, this.sessionBridge);
         const candidates = () => !selected || selected.kind === 'delivery' ? this.state.jobs!.filter(job =>
-            (!focusedJobId || job.id === focusedJobId) && (job.status === 'queued' || focusedJobId === job.id && (resumingDraft(job) || freshTargetRunnable(job)))) : [];
+            jobMayRun(this.state, job) && (!focusedJobId || job.id === focusedJobId) && (job.status === 'queued' || focusedJobId === job.id && (resumingDraft(job) || freshTargetRunnable(job)))) : [];
         // A waiting historical job may lose its tracking row during dependency refresh.
         for (const job of candidates()) {
             if (job.status === 'queued') captureWriterBinding(this.store, job);
@@ -59,7 +62,7 @@ export async function pump(this: Coordinator, selection?: string | { kind: 'deli
         }
         const tracked = first && trackedFirstWriter(this.store, first) ? first : undefined;
         const writer = tracked && prepareWriterAdmission(delivery, tracked, this.dependencyStores);
-        if (this.state.jobs!.some(j => j.status === 'queued') &&
+        if ((!selected || focusedJobId) && (background || first) && this.state.jobs!.some(j => j.status === 'queued' && jobMayRun(this.state, j)) &&
             !(first && first.id === focusedJobId && pendingClaimedReviewMove(this.store, first)))
             await withGitHubSource('dependency-refresh', () => delivery.refreshDependencies());
         if (this.store.state.paused)
@@ -71,19 +74,21 @@ export async function pump(this: Coordinator, selection?: string | { kind: 'deli
             await withGitHubSource(deliverySource(job.stage), () => captureGitHubFailures(step));
             return;
         }
-        if ((!selected || selected.kind === 'notice') && this.state.notices?.entries.some(n => n.status === 'queued' && (!selected || n.id === selected.id))) {
-            await withGitHubSource('merge-notices', () => new MergeNotifications(this.store, this.engine, this.execute).pump(selected?.id));
+        const notice = (!selected || selected.kind === 'notice') && this.state.notices?.entries.find(n =>
+            n.status === 'queued' && (!selected || n.id === selected.id) && noticeMayRun(this.state, n, this.store.state));
+        if (notice) {
+            await withGitHubSource('merge-notices', () => new MergeNotifications(this.store, this.engine, this.execute).pump(notice.id));
             return;
         }
         if (focusedJobId)
             return;
-        const sourceFollowup = new BrainFollowup(this.store, this.engine, this.execute), sourceRun = (!selected || selected.kind === 'followup') ? sourceFollowup.pending() : undefined;
-        if (sourceRun) {
+        const sourceFollowup = new BrainFollowup(this.store, this.engine, this.execute), sourceRun = background && (!selected || selected.kind === 'followup') ? sourceFollowup.pending() : undefined;
+        if (sourceRun && (!selected || selected.id === sourceRun.id)) {
             await sourceFollowup.pump(sourceRun);
             return;
         }
-        const recovery = (!selected || selected.kind === 'recovery') ? this.maintenanceRecovery() : undefined;
-        if (recovery) {
+        const recovery = background && (!selected || selected.kind === 'recovery') ? this.maintenanceRecovery() : undefined;
+        if (recovery && (!selected || selected.id === recovery.id)) {
             const retry = recovery.readbackRetry!;
             // A run that never started has nothing to read back: it is tried again, a bounded number of times.
             const stalled = this.store.project.id === 'brain' ? this.state.checkpoints.find(c => c.runId === recovery.id && ['blocked', 'interrupted'].includes(c.status) && (c.startRetries || 0) < MAX_START_RETRIES) : undefined;
@@ -126,7 +131,7 @@ export async function pump(this: Coordinator, selection?: string | { kind: 'deli
             this.store.save();
             return;
         }
-        const checkpoint = (!selected || selected.kind === 'checkpoint') && this.state.checkpoints.find(c => c.status === 'queued' && (!selected || c.id === selected.id) && (!c.retryAt || Date.parse(c.retryAt) <= Date.now()));
+        const checkpoint = background && (!selected || selected.kind === 'checkpoint') && this.state.checkpoints.find(c => c.status === 'queued' && (!selected || c.id === selected.id) && (!c.retryAt || Date.parse(c.retryAt) <= Date.now()));
         if (checkpoint) {
             checkpoint.status = 'working';
             checkpoint.startedAt = new Date().toISOString();
@@ -134,7 +139,7 @@ export async function pump(this: Coordinator, selection?: string | { kind: 'deli
             try {
                 if (this.store.project.provider === 'azure') {
                     // Daily catch-up is intake; it does not grant implementation authority.
-                    await this.engine.checkMail(false);
+                    await this.engine.checkMail(true);
                     if (this.store.state.intake.error)
                         throw new Error(this.store.state.intake.error);
                     checkpoint.detail = 'PM mailbox checkpoint completed; ticket delivery still uses its ownership and verification gates.';
@@ -166,7 +171,7 @@ export async function pump(this: Coordinator, selection?: string | { kind: 'deli
             this.store.emit('checkpoint-finished', checkpoint.detail, 'pm');
             return;
         }
-        const review = (!selected || selected.kind === 'intake') && this.state.listener.reviews.find(r => r.status === 'queued' && (!selected || r.id === selected.id));
+        const review = (!selected || selected.kind === 'intake') && this.state.listener.reviews.find(r => r.status === 'queued' && scheduledAuthority(this.state, 'intake', r.id) && (!selected || r.id === selected.id));
         if (!review)
             return;
         if (this.store.transaction(() => holdAssessmentIntake(this.store, review))) return;
@@ -178,6 +183,7 @@ export async function pump(this: Coordinator, selection?: string | { kind: 'deli
             const assignments = await this.readAssignments(), current = assignments.find(i => i.key === review.key);
             const githubIntake = this.store.project.provider === 'github';
             if (!current || githubIntake && (current.observationOnly || !current.assignee)) {
+                delete review.operatorRecheckAt;
                 review.status = 'cancelled';
                 review.detail = 'The issue is closed or no longer assigned for intake.';
                 return;
@@ -187,6 +193,12 @@ export async function pump(this: Coordinator, selection?: string | { kind: 'deli
                 review.workRequested = undefined;
             }
             if (this.store.transaction(() => holdAssessmentIntake(this.store, review))) return;
+            const rechecking = operatorIntakeRecheck(review);
+            if (rechecking) {
+                delete review.operatorRecheckAt;
+                delete review.workRequested;
+                this.store.save();
+            }
             const held = dashboardBlock(this.store.project.repository, review.key, current.dashboardDisposition) || holdReason(this.store.project, review.key);
             if (held) {
                 review.status = 'held';
@@ -200,7 +212,7 @@ export async function pump(this: Coordinator, selection?: string | { kind: 'deli
                 review.detail = 'Existing Office delivery owns this ticket; no second assignment started.';
                 return;
             }
-            if (handsOff(this.store)) {
+            if (handsOff(this.store) && !rechecking) {
                 await admitQueuedReview(this, review, current);
                 return;
             }
@@ -236,12 +248,12 @@ Joe authorized assignment investigation on 2026-10-28. You are Morgan, the sole 
                     const blocker = reviewAdmission(this, review, finalAssignment!, pr);
                     if (blocker) { Object.assign(review, blocker); blocked = true; }
                     return !blocker;
-                });
+                }, review.id);
                 if (blocked) return;
                 if (routed)
                     review.prNumber = pr;
             }
-            if (!routed && result.existingWork?.kind === 'native-run' && result.existingWork.projectId === this.store.project.id && this.store.project.id === 'brain') {
+            if (!rechecking && !routed && result.existingWork?.kind === 'native-run' && result.existingWork.projectId === this.store.project.id && this.store.project.id === 'brain') {
                 enqueueRequest(this.store, 'reconcile-native-refresh', review.key, result.existingWork.id, 'delivery', finalAssignment?.assignees ?? [current.assignee]);
                 routed = true;
             }
@@ -252,7 +264,7 @@ Joe authorized assignment investigation on 2026-10-28. You are Morgan, the sole 
                     if (block) { Object.assign(review, block); return; }
                     this.store.transaction(() => {
                         new GitHubDelivery(this.store, this.engine, this.execute).enqueue(review.key, 0, review.workRequested === 'automatic' ? this.pickup.status : undefined,
-                            undefined, finalAssignment!.assignees ?? [finalAssignment!.assignee]);
+                            review.workRequested === 'manual' ? { kind: 'manual', reference: review.id } : undefined, finalAssignment!.assignees ?? [finalAssignment!.assignee]);
                         closeIntakeEpisode(this.store, review.key);
                     });
                 } else {
@@ -261,7 +273,7 @@ Joe authorized assignment investigation on 2026-10-28. You are Morgan, the sole 
                         throw new Error(live.blocker || `Existing owner/PR: ${live.existingOwner || live.existingPrId}`);
                     if (this.store.transaction(() => holdAssessmentIntake(this.store, review))) return;
                     Object.assign(own!, live);
-                    this.engine.requestDelivery(review.key, 'start-pilot', review.workRequested === 'manual' ? live.status : this.pickup.status, { binding: review.featureBinding, automatic: true });
+                    this.engine.requestDelivery(review.key, 'start-pilot', review.workRequested === 'manual' ? live.status : this.pickup.status, { binding: review.featureBinding, automatic: true, operator: review.workRequested === 'manual' });
                 }
             }
             review.detail = `${result.summary}\n${result.evidence.join('\n')}`;

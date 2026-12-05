@@ -12,18 +12,18 @@ import { safeWebUrl } from '../office/security';
 import { plannedNext, unresolvedVerification } from '../delivery/pipeline/approach';
 import { STAGES, type OfficeProject, type OfficeSnapshot, type Stage, type StageResult, type Ticket } from '../../src/shared';
 import { qaPlanEvidenceGap } from './qa/run-directory';
-export function eligibility(project: OfficeProject, t: Pick<Ticket, 'key' | 'assignee' | 'subtask' | 'boardMember' | 'status' | 'statusId'>, allowedStatus?: string): string {
+export function eligibility(project: OfficeProject, t: Pick<Ticket, 'key' | 'assignee' | 'subtask' | 'boardMember' | 'status' | 'statusId'>, allowedStatus?: string, admittedAssignee?: string, admittedStatusId?: string): string {
     if (!validTicket(project, t.key))
         return `Outside ${jiraBinding(project).projectKey}`;
     const jira = jiraBinding(project);
-    if (t.assignee !== jira.account)
+    if (t.assignee !== (admittedAssignee ?? jira.account))
         return 'Assigned to someone else';
     if (t.subtask)
         return 'Subtasks are excluded';
     if (!t.boardMember)
         return jira.intakeListUrl ? `Not in the configured ${jira.projectKey} project list` : `Not in ${jira.projectKey} board ${jira.board}`;
     if (allowedStatus) {
-        if (t.status !== allowedStatus || !t.statusId)
+        if (t.status !== allowedStatus || !t.statusId || admittedStatusId && t.statusId !== admittedStatusId)
             return 'Ticket left the authorized intake status';
         return holdReason(project, t.key) || '';
     }
@@ -52,6 +52,9 @@ export function ingest(project: OfficeProject, state: OfficeSnapshot, incoming: 
         state.tickets.push({ ...raw, stage: 'mailbox', activity: epic ? 'blocked' : 'waiting', blocker: epic ? 'Epic requires decomposition into development tickets.' : '', runId: '', attempt: 0, commit: '', branch: '', worktree: '', previewUrl: '', prId: 0, results: {}, findings: [], evidence: [], pilot: false, observedAt: now });
     }
     // Never delete active work simply because its PM-managed status left the intake query.
+    for (const request of state.deliveryQueue ?? []) {
+        if (request.triage && ['queued', 'working'].includes(request.status)) keys.add(request.key);
+    }
     const retired = reconcileMailbox(state, keys);
     for (const t of state.tickets)
         if (t.stage === 'mailbox' && !keys.has(t.key) && !retired.has(t.key)) {
