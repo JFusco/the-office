@@ -21,17 +21,27 @@ export function basePreflightFixture() {
     f.state.cards[0].status = 'progress';
     f.state.cards.push({ kind: 'PullRequest', number: pr, id: 'pr-card', status: 'progress' });
     f.state.remote[original.branch] = HEAD;
+    type CardCall = { item?: string; mutation: boolean; line: string };
     const controls = {
-        before: (_call: { item?: string; mutation: boolean; line: string }) => {},
+        before: (_call: CardCall) => {},
+        after: (_call: CardCall) => {},
+        response: (_call: CardCall, value: string) => value,
         failCard: true,
+        failCardOnce: false,
         workerError: 'Synthetic ordinary worker dispatch',
     };
     const execute: Execute = async (program, args, options) => {
         const input = options?.input && JSON.parse(options.input);
         const item = input?.variables?.item, mutation = input?.query?.startsWith('mutation') === true;
-        controls.before({ item, mutation, line: [program, ...args].join(' ') });
-        if (controls.failCard && item === 'pr-card' && !mutation) throw new Error(HTTP499);
-        return f.execute(program, args, options);
+        const call = { item, mutation, line: [program, ...args].join(' ') };
+        controls.before(call);
+        if (controls.failCard && item === 'pr-card' && !mutation) {
+            if (controls.failCardOnce) controls.failCard = false;
+            throw new Error(HTTP499);
+        }
+        const response = await f.execute(program, args, options);
+        controls.after(call);
+        return controls.response(call, response);
     };
     function office(store: Store, engine: Engine) {
         store.state.paused = false;
@@ -46,7 +56,7 @@ export function basePreflightFixture() {
         };
         const tick = (now: Date = new Date()) => reconcileReadRetries(store, now);
         const queue = () => { tick(); expect(job.retry?.nextAt, job.detail).toBeTruthy(); tick(new Date(job.retry!.nextAt)); expect(job.status, job.detail).toBe('queued'); };
-        return { store, job, worker, pump, tick, queue };
+        return { store, engine, coordinator, job, worker, pump, tick, queue };
     }
     const reopen = () => { const { store, engine } = f.reopen(); return office(store, engine); };
     return { f, controls, reopen, ...office(f.store, f.engine) };

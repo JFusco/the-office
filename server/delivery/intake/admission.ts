@@ -25,6 +25,8 @@ export function admit(context: IntakeContext, delivery: GitHubDelivery, input: I
             { kind: input.workRequested === 'automatic' ? 'pickup' : 'manual', reference: `${input.workRequested}:${input.key}:${now.toISOString()}` },
             input.issue?.assignees ?? (input.issue?.assignee ? [input.issue.assignee] : undefined));
         const queued = state.jobs!.find(candidate => candidate.key === input.key && candidate.status !== 'cancelled')!;
+        if (input.workRequested === 'automatic' && input.issue?.observedBacklogPromotion) queued.triageEffect = input.issue.observedBacklogPromotion;
+        if (input.issue?.priority) queued.priority = input.issue.priority;
         if (input.prerequisites.length) queued.prerequisites = structuredClone(input.prerequisites);
         closeIntakeEpisode(store, input.key);
     });
@@ -36,7 +38,7 @@ export const WAIT_STATUSES = new Set(['queued', 'working', 'blocked', 'interrupt
 /** Poll-time admission for cards in the pickup lane. Appends at most one row per real change. */
 export function admitReadyCards(context: IntakeContext, delivery: GitHubDelivery, assigned: AssignedIssue[], now: Date): void {
     const { store, state, pickup } = context;
-    if (!pickup.enabled) return;
+    if (!(state.triage?.enabled ?? pickup.enabled)) return;
     for (const issue of assigned.filter(issue => automaticLane(context, issue))) {
         const latest = state.listener.reviews.slice().reverse().find(review => review.key === issue.key);
         if (latest && WAIT_STATUSES.has(latest.status)) continue;

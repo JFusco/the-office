@@ -1,3 +1,4 @@
+import { officeTime } from '../contracts/office-time';
 import { CMS_COVERAGE_SOURCE, type CmsSourceHandoffView } from '../contracts/cms-source-coverage';
 import { Card, TextLink, summary } from '../ui';
 
@@ -9,13 +10,13 @@ export function CmsSourceHandoffCard({ handoff }: { handoff?: CmsSourceHandoffVi
         <TextLink href={handoff.issue.url} target="_blank" rel="noreferrer">Source repair issue #{handoff.issue.number}</TextLink>
         <p className="leading-body">
             GitHub listed {handoff.assignee} as the assignee on{' '}
-            <time dateTime={handoff.verifiedAt}>{new Date(handoff.verifiedAt).toLocaleString()}</time>.
+            <time dateTime={handoff.verifiedAt}>{officeTime(handoff.verifiedAt, 'second')}</time>.
         </p>
         <details>
             <summary className={summary}>Verified observations ({handoff.observedAt.length})</summary>
             <ul>
                 {handoff.observedAt.map((at, index) => <li key={`${at}:${index}`}>
-                    <time dateTime={at}>{new Date(at).toLocaleString()}</time>
+                    <time dateTime={at}>{officeTime(at)}</time>
                 </li>)}
             </ul>
         </details>

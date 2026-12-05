@@ -1,3 +1,4 @@
+import { officeTime } from '../contracts/office-time';
 import { DrawerTopic } from '../office/drawer/DrawerTopic';
 import { subjectLabel, withoutIdentifiers } from '../office/without-identifiers';
 import { LessonCard, LessonShape } from './LessonCard';
@@ -12,7 +13,7 @@ import { SaveFeedback } from '../office/SaveFeedback';
 import { useProjectSetting } from '../office/settings/useProjectSetting';
 import { lessonsView, ROLLUP_ROWS, TRIGGER_LABEL } from './lessons-view';
 
-const when = (at: string) => at ? new Date(at).toLocaleString() : '';
+const when = (at: string) => at ? officeTime(at) : '';
 const row = 'border-b border-row-rule py-2 text-11 leading-relaxed';
 
 /** Harper's lessons for the selected project. Lessons are advisory history; retiring removes one from future prompts. */

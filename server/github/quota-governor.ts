@@ -1,3 +1,4 @@
+import { officeTime } from '../../src/contracts/office-time';
 import type { OfficeProject } from '../../src/shared';
 import type { RateLimitSamples, Resource, ResourceReading } from './rate-limit-samples';
 
@@ -24,7 +25,7 @@ export const noQuotaHold: QuotaGate = { hold: () => undefined };
 export const backgroundHold = (project: Pick<OfficeProject, 'provider'>, gate?: QuotaGate, resources?: readonly Resource[], principal?: string): QuotaHold | undefined =>
     project.provider === 'github' ? gate?.hold(resources, principal) : undefined;
 /** The status line a deferral shows. A deferral is never an error. */
-export const quotaLow = (hold: QuotaHold) => `GitHub quota low. Observation resumes at ${hold.until}.`;
+export const quotaLow = (hold: QuotaHold) => `GitHub quota low. Observation resumes at ${officeTime(hold.until, 'second')}.`;
 
 /**
  * One account budget for every project of an Office instance. Background work is held while any live reset window of

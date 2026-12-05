@@ -1,3 +1,4 @@
+import { verifyPublishedMetadataComment } from '../parking/published-metadata-comment';
 import { matchingOwner } from '../intake/admitted-assignees';
 import { assertMetadataBinding } from './metadata-context';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
@@ -7,7 +8,7 @@ import { digest } from '../../store/readback-evidence';
 import { checkPatchReadGuard, type PatchReadSink } from './observe-metadata-patch';
 
 /** Current human/provider context is preserved separately from the PR body being repaired. */
-export async function metadataScope(delivery: GitHubDelivery, job: TicketJob) {
+export async function readMetadataScope(delivery: GitHubDelivery, job: TicketJob) {
     const repository = delivery.store.project.repository, number = Number(job.key.slice(3));
     const issue = await delivery.api(`issues/${number}`), pr = await delivery.api(`pulls/${job.pr}`);
     const comments = async (id: number) => {
@@ -15,8 +16,12 @@ export async function metadataScope(delivery: GitHubDelivery, job: TicketJob) {
         if (!Array.isArray(pages) || !pages.length || pages.length > 100 || pages.some(p => !Array.isArray(p) || p.length > 100)) throw new Error('Complete bounded metadata comment scope is required');
         return pages.flat();
     };
-    const context = { issue: { number: issue.number, title: issue.title, body: issue.body || '', labels: issue.labels || [], assignees: issue.assignees || [] },
+    return { issue: { number: issue.number, title: issue.title, body: issue.body || '', labels: issue.labels || [], assignees: issue.assignees || [] },
         prLabels: pr.labels || [], issueComments: await comments(number), prComments: await comments(job.pr) };
+}
+
+export async function metadataScope(delivery: GitHubDelivery, job: TicketJob) {
+    const context = await readMetadataScope(delivery, job);
     assertMetadataBinding(delivery, job);
     return context;
 }
@@ -39,6 +44,14 @@ export async function metadataOwnership(delivery: GitHubDelivery, job: TicketJob
     requireDeliveryAuthority(delivery.store, job);
     if (checkScope && job.prMetadataRepair!.scopeSha256 && digest(await metadataScope(delivery, job)) !== job.prMetadataRepair!.scopeSha256)
         throw new Error('Current metadata scope, labels or comments changed; fresh human/provider review is required');
+    const published = job.prMetadataRepair!.binding.publishedPark;
+    if (checkScope && published) {
+        const parks = job.releasedParks?.filter(park => park.published && park.at === published.at && park.metadata?.step === published.step);
+        const park = parks?.[0];
+        if (parks?.length !== 1 || !park || park.metadata!.resultSha256 !== digest(job.steps[published.step]?.result))
+            throw new Error('Original published metadata park and review are unavailable');
+        await verifyPublishedMetadataComment(delivery, { ...job, parked: park }, published.issueUpdatedAt);
+    }
     assertMetadataBinding(delivery, job);
     requireDeliveryAuthority(delivery.store, job);
 }

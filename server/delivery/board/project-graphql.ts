@@ -1,3 +1,4 @@
+import { projectOwnerQuery } from '../../triage/github-cutoff';
 import { command } from '../../workers/process';
 import type { Store } from '../../store/store';
 
@@ -14,7 +15,7 @@ export interface StatusField { projectId: string; fieldId: string; options: { id
 
 export async function statusField(store: Store, execute: Execute): Promise<StatusField> {
     const config = store.project.githubProject!;
-    const data = await projectGraphql(store, execute, `query($owner:String!,$number:Int!){user(login:$owner){projectV2(number:$number){id fields(first:100){nodes{... on ProjectV2SingleSelectField{id name options{id name}}} pageInfo{hasNextPage}}}}}`, { owner: config.owner, number: config.number });
+    const data = await projectGraphql(store, execute, `query($owner:String!,$number:Int!){${projectOwnerQuery(config.url, '$owner')}{projectV2(number:$number){id fields(first:100){nodes{... on ProjectV2SingleSelectField{id name options{id name}}} pageInfo{hasNextPage}}}}}`, { owner: config.owner, number: config.number });
     const project = data?.user?.projectV2, page = project?.fields;
     const fields = Array.isArray(page?.nodes) ? page.nodes.filter((f: any) => f?.name === 'Status') : [];
     if (!project?.id || page?.pageInfo?.hasNextPage !== false || fields.length !== 1)

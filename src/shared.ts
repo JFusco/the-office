@@ -46,6 +46,7 @@ export interface OfficeProject {
         owner: string;
         number: number;
         url: string;
+        priorityFieldId?: string;
     };
     /** Automation sources whose open PRs the Office adopts without a person moving each card. Omitted on a hands-off GitHub project: all of them; `[]`: none. */
     autoAdopt?: ('dependabot' | 'pin-courier' | 'wiki-sync')[];
@@ -58,6 +59,7 @@ export interface PickupBoardValue {
     revision: string;
 }
 export interface AssignedIssue {
+    priority?: string;
     pickupBoard?: PickupBoardValue;
     observedBacklogPromotion?: string;
     linkedPickup?: boolean;
@@ -107,6 +109,13 @@ export interface BasePreflightRead {
     identity: string;
     kind: 'issue' | 'pr' | 'board';
     item?: string;
+    /** The issue-card write settled before the distinct PR-card read failed. */
+    settledBoard?: Pick<BoardUpdate, 'project' | 'item' | 'field' | 'option'> & {
+        operation: string;
+        effect: string;
+        updateAt: string;
+        revision: string;
+    };
 }
 /** What one planned delivery retry is bound to: the job, its stop, its work and why it was admitted. */
 export interface DeliveryRetryBinding {
@@ -153,6 +162,7 @@ export interface AssignmentReview {
     detail: string;
     owner: string;
     workRequested?: 'automatic' | 'manual';
+    operatorRecheckAt?: string;
     prNumber?: number;
     bridgeRetryVersion?: number;
 }
@@ -235,6 +245,9 @@ export interface DependabotWriterBinding {
 }
 
 export interface TicketJob {
+    operatorReviewId?: string;
+    triageEffect?: string;
+    priority?: string;
     /** Exact tracking identity saved before the first alert read. */
     dependabotWriterBinding?: DependabotWriterBinding;
     /** GitHub's fixed observation on the original job; closeout obtains independent proof. */
@@ -266,6 +279,7 @@ export interface TicketJob {
     failedCheckDiagnosis?: import('./contracts/failed-check-diagnosis').FailedCheckDiagnosis;
     prMetadataRepair?: import('./contracts/pr-metadata').PRMetadataRepair;
     prMetadataRepairHistory?: import('./contracts/pr-metadata').PRMetadataRepair[];
+    attestedMetadataRecheck?: import('./contracts/pr-metadata').AttestedMetadataRecheck;
     stoppedBaseUpdate?: import('./contracts/stopped-base-update').StoppedBaseUpdate;
     adoptedRepairCheckout?: import('./contracts/ci-repair').RepairCheckout;
     initialDraftConflict?: Readonly<{ originalWorkId: string; head: string; pr: number; proofPath: string; proofSha256: string }>;
@@ -457,6 +471,7 @@ export interface NoticePolicy {
     };
 }
 interface NoticeEntry {
+    deliveryId?: string;
     id: string;
     event: string;
     key: string;
@@ -554,7 +569,25 @@ export interface SupersededWikiClose {
 }
 /** A Dependabot alert the harness turned into an issue because no pull request came for it. */
 export interface DependabotAlertIssue { covered?: import('./contracts/covered-alert').CoveredAlert; id: string; alert: number; package: string; issue: number; status: 'tracking' | 'tracked' | 'resolved' | 'blocked'; detail: string; at: string }
+export interface TriageSettings {
+    enabled: boolean;
+    generation: number;
+    assignee: string;
+    githubCutoff?: { project: string; time: string };
+    github?: {
+        observed: Record<string, { item: string; lane: string; placement?: string; revision?: string }>;
+        /** Null records a verified inventory change with no preceding Backlog revision. */
+        departureAnchors?: Record<string, string | null>;
+        arrivals: Record<string, string>;
+        consumed?: Record<string, string[]>;
+    };
+}
+
 export interface Coordination {
+    triage?: TriageSettings;
+    triageUnavailable?: string;
+    jiraTriageEpisodes?: Record<string, { issueId: string; assignee: string; statusId: string; requestId: string }>;
+    backgroundActivatedAt?: string | null;
     humanDefaultAssignee?: string;
     /** Stopped work a harness repair in progress covers, by work kind and ID (see RepairWait). Absent when there is none. */
     repairWaits?: Record<string, import('./contracts/work').RepairWait>;
@@ -590,6 +623,7 @@ export interface Coordination {
     };
 }
 export interface GitHubBoard {
+    projectId?: string;
     title: string;
     url: string;
     description: string;
@@ -606,6 +640,7 @@ export interface GitHubBoard {
         state: string;
         status: string;
         pickupBoard?: PickupBoardValue;
+        priority?: string;
     }[];
 }
 export interface GitHubIssue {
@@ -694,6 +729,7 @@ export interface MaintenanceResult {
     }[];
 }
 export interface MaintenanceRun {
+    sourceTriageReleases?: Record<string, { node: string; marker: string; card: string }>;
     cmsSourceCoverageMode?: import('./contracts/cms-source-coverage').CmsSourceCoverageMode;
     vendorReadback?: import('./contracts/vendor-review-readback').VendorReadbackDisposition;
     vendorReadbackRefusal?: import('./contracts/vendor-review-readback').VendorReadbackRefusal;
@@ -836,6 +872,8 @@ export interface Receipt {
     detail: string;
 }
 export interface Ticket {
+    triageAssignee?: string;
+    priority?: string;
     /** The ticket after staging acceptance: promotion pull request and production deploy. */
     production?: import('./contracts/production').ProductionFollow;
     /** Last recorded stop; meaningful only while the ticket is blocked. */
@@ -1091,6 +1129,8 @@ export interface TeamMessageResolution {
 }
 export interface TeamMessage {
     timing?: QueueTiming[];
+    /** Ellis's queued read of Morgan's exact saved answer. */
+    itHandoff?: { projectId: string; originalId: string; answerId: string };
     inputRecovery?: { originalMessageId: string; workerId: string; originalSha256: string; artifacts: { path: string; sha256: string }[] };
     slackReplacement?: import('./contracts/slack-supersession').SlackReplacementRequest;
     goalEvidenceReturn?: { requestId: string; answerId: string };
@@ -1150,6 +1190,9 @@ export function slackMessageUrl(url: string, channelId: string, messageTs: strin
     }
 }
 export interface DeliveryRequest {
+    pilotRunId?: string;
+    pilotAdmissionId?: string;
+    triage?: { generation: number; assignee: string; statusId: string };
     qaReadContinuation?: import('./contracts/qa-ownership-read').QAOwnershipReadContinuation;
     qaReadContinuationRepair?: import('./contracts/qa-ownership-read').QAOwnershipReadContinuation;
     officeQAHandoff?: import('./contracts/office-qa-handoff').OfficeQAHandoffRequest;
@@ -1260,6 +1303,7 @@ export interface OfficeSnapshot {
     jiraQueueProgress?: import('./contracts/ticket-progress').JiraQueueProgress[];
     teamQueue?: {
         project: string;
+        repository?: string;
         projectName: string;
         job: TicketJob;
         cacheInvestigationEnded?: true;

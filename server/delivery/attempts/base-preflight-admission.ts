@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+import { settledBasePreflightWrite } from './base-preflight-board';
 import type { BasePreflightRead, TicketJob } from '../../../src/shared';
 import type { Store } from '../../store/store';
 import { digest } from '../../store/readback-evidence';
@@ -15,10 +17,15 @@ export function basePreflightIdentity(store: Store, job: TicketJob): string {
         job.admission, job.admittedAssignees, job.repairReason]);
 }
 
+/** The preceding release rejects this proof as a different candidate identity. */
+export function basePreflightProofIdentity(identity: string, settled: NonNullable<BasePreflightRead['settledBoard']>, item: string) {
+    return digest(['settled-board', identity, settled, item]);
+}
+
 export function ordinaryBaseUpdate(store: Store, job: TicketJob): boolean {
     return job.stage === 'update-base' && job.pr > 0 && /^[a-f0-9]{40}$/.test(job.head) && !!job.branch && !!job.worktree
         && !!job.admittedAssignees?.length && !!job.admission && harnessDelivers(store, job)
-        && !job.repairCycle && !job.stoppedBaseUpdate && !job.staleDraftRefresh && !job.unsentDraftRecovery
+        && !job.repairCycle && (!job.baseBoardPreflight || !!job.baseBoardPreflight.acceptedHead) && !job.stoppedBaseUpdate && !job.staleDraftRefresh && !job.unsentDraftRecovery
         && !job.publishedTargets?.length && !job.prMetadataRepair && !job.parked && !job.mergeAttempt && !job.mergeIntentId
         && (!job.stoppedCard || job.stoppedCard.phase === 'released');
 }
@@ -26,8 +33,13 @@ export function ordinaryBaseUpdate(store: Store, job: TicketJob): boolean {
 /** Used again after async reads and at each handoff to ordinary work. The original claim can never contain a worker. */
 export function basePreflightBlock(store: Store, job: TicketJob, proof: BasePreflightRead,
     ledger = () => unsettledEffects(store)): string | undefined {
-    if (!ordinaryBaseUpdate(store, job) || proof.identity !== basePreflightIdentity(store, job))
+    const identity = basePreflightIdentity(store, job), settled = proof.settledBoard;
+    if (!ordinaryBaseUpdate(store, job) || proof.identity !== (settled && proof.item
+        ? basePreflightProofIdentity(identity, settled, proof.item) : identity))
         return 'The published base-update candidate, ownership or recovery route changed';
+    if (settled && (proof.kind !== 'board' || !proof.item || proof.item === settled.item ||
+        !isDeepStrictEqual(settled, settledBasePreflightWrite(store, job, proof.claim, settled.item))))
+        return 'The original settled issue card write changed or is unavailable';
     try { retiredStageClaim(store, job, 'update-base', proof.claim); }
     catch { return 'The original base-update delivery claim has not retired'; }
     if (store.state.workLog?.some(w => w.claimId === proof.claim || w.requestId === job.id && ['running', 'stopping'].includes(w.status)))

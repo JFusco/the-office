@@ -109,10 +109,11 @@ export async function recoverMergeCI(this: GitHubDelivery, job: TicketJob) {
         logInstruction = 'Read current AGENTS and issue acceptance. ' + assign();
     } else if (job.ciDiagnosticAssignment) {
         logInstruction = 'Read the original assignment and its retained workflow-log input only. Do not fetch workflow logs again.';
-        if (job.ciDiagnosticAssignment.disposition === 'excerpts') {
-            const { reason } = inspectWorkflowLog(this.store, job);
-            if (reason !== 'observed') logInstruction += ` The retained workflow-log excerpts are unavailable (${reason}).`;
-        }
+        const { reason, captureLaunch } = inspectWorkflowLog(this.store, job);
+        if (job.ciDiagnosticAssignment.disposition === 'excerpts' && reason !== 'observed')
+            logInstruction += ` The retained workflow-log excerpts are unavailable (${reason}).`;
+        if (job.ciDiagnosticAssignment.disposition === 'gap' && job.ciDiagnosticAssignment.reason === reason && captureLaunch === 'not-started')
+            logInstruction += ' The verified Office receipt shows the Office capture refused its executable before either GitHub CLI launch. Assess the original PM effects and workflow cancellation separately.';
     } else {
         if (!priorAttempt) job.ciRecoveryAssignee = humanDefaultAssignee(this.store);
         job.ciRecoveryAttemptAt ||= new Date().toISOString();

@@ -1,3 +1,4 @@
+import { officeTime } from '../../../../src/contracts/office-time';
 import { expect, test } from 'vitest';
 import { incidentVerdict } from '../../../../server/incidents/repair/verify-incident';
 import type { Incident, IncidentFix, IncidentSubjectRecord, ResumeAssessment, ResumeOutcomeKind, ResumeStanding, SubjectFix } from '../../../../src/contracts/incidents';
@@ -54,7 +55,7 @@ test('deployed: with every subject accounted for and no resume advanced, nothing
 });
 
 test('deployed: a resume that recurred, or any subject the ledger saw open after the deployment mark, makes it recurred, ahead of everything else', () => {
-    const recurred = (subjects: string[]) => ({ state: 'recurred', detail: `The cause stopped work again after the fix was found in the running release at ${MARK}.`, subjects });
+    const recurred = (subjects: string[]) => ({ state: 'recurred', detail: `The cause stopped work again after the fix was found in the running release at ${officeTime(MARK, 'second')}.`, subjects });
     expect(incidentVerdict(incident({ fixes: [fix([[ONE, 'recurred']])] }), ADMITTED, [])).toEqual(recurred([ONE]));
     // The first decides: the other subject is not waited for, and an advance elsewhere does not outweigh it.
     expect(incidentVerdict(incident({ fixes: [fix([[ONE, 'advanced'], [TWO, 'recurred']])] }), ADMITTED, [])).toEqual(recurred([TWO]));
@@ -86,7 +87,7 @@ test('deployed: nothing opened since the mark is no recurrence, and neither is a
 test('verified: any subject the ledger saw open after the verification makes it recurred; nothing else follows', () => {
     const verified = (over: Partial<Incident> = {}) => incident({ state: 'verified', verified: { event: 'inc-1:incident-verified:x', fix: 'cli-bind-1', at: VERIFIED }, fixes: [fix([[ONE, 'advanced'], [TWO, 'advanced']])], ...over });
     expect(incidentVerdict(verified(), null, [])).toBeNull();
-    expect(incidentVerdict(verified(), null, opened(TWO))).toEqual({ state: 'recurred', detail: `After the incident was verified at ${VERIFIED}, the ledger observed another stop for the same cause.`, subjects: [TWO] });
+    expect(incidentVerdict(verified(), null, opened(TWO))).toEqual({ state: 'recurred', detail: `After the incident was verified at ${officeTime(VERIFIED, 'second')}, the ledger observed another stop for the same cause.`, subjects: [TWO] });
     expect(incidentVerdict(verified({ subjects: [subject('1'), subject('2'), subject('3')] }), ADMITTED, opened(THREE))).toMatchObject({ state: 'recurred', subjects: [THREE] });
     const stopped = (at: string) => incidentVerdict(verified({ subjects: [subject('1'), subject('2', { stop: { kind: 'unclassified', at } })] }), null, opened(TWO));
     for (const at of [BEFORE, MARK]) expect(stopped(at), at).toBeNull();

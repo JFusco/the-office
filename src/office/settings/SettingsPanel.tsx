@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { SoundSettings } from './SoundSettings';
 import { settingsSwitch } from '../sound/interactions';
 import { DrawerTopic } from '../drawer/DrawerTopic';
@@ -11,18 +10,15 @@ import { GoalNoticeForm } from './GoalNoticeForm';
 import { MergeCloseoutForm } from './MergeCloseoutForm';
 import { OfficeConfigSection } from './OfficeConfigSection';
 import { OfficePreferencesForm } from './OfficePreferencesForm';
-import { HumanAssigneeForm } from './HumanAssigneeForm';
-import { PickupForm } from './PickupForm';
+import { TriageForm } from './TriageForm';
 import { SlackNoticesForm } from './SlackNoticesForm';
 import { SlackChannelForm } from './SlackChannelForm';
 import { TimeForm } from './TimeForm';
 import type { OfficePreferencesController } from './useOfficePreferences';
 
 function ProjectForms({ snapshot, refresh }: { snapshot: OfficeSnapshot; refresh?: () => Promise<void> }) {
-  const [assigneeVisit, setAssigneeVisit] = useState(0);
   return <div>
-    {snapshot.project?.provider === 'github' && <DrawerTopic title="Default assignee" onOpen={() => setAssigneeVisit(visit => visit + 1)}>{assigneeVisit > 0 && <HumanAssigneeForm key={assigneeVisit} snapshot={snapshot} refresh={refresh} />}</DrawerTopic>}
-    <DrawerTopic title="Pickup"><PickupForm snapshot={snapshot} refresh={refresh} /></DrawerTopic>
+    <DrawerTopic title="Automatic triage"><TriageForm snapshot={snapshot} refresh={refresh} /></DrawerTopic>
     {snapshot.project?.provider === 'github' ? <DrawerTopic title="Delivery"><MergeCloseoutForm snapshot={snapshot} refresh={refresh} /></DrawerTopic> : null}
     <DrawerTopic title="Notifications"><div className="grid gap-section-gap"><SlackNoticesForm snapshot={snapshot} refresh={refresh} />
     <SlackChannelForm snapshot={snapshot} refresh={refresh} />

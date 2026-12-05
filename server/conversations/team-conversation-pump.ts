@@ -1,3 +1,6 @@
+import { configureTriage } from '../triage/configure';
+import { quotaCheck } from '../github/quota-hold';
+import { officeTime } from '../../src/contracts/office-time';
 import { finishVendorReadbackAlias } from '../maintenance/pre-tool-vendor-readback';
 import { vendorReadbackAction } from '../maintenance/vendor-readback-action';
 import { defaultPickupStatus } from '../delivery/intake/default-pickup';
@@ -6,17 +9,18 @@ import { finishSupersededReadback } from './slack/finish-superseded-readback';
 import { assertConversationReadback } from './conversation-recovery';
 import { enqueueRequest } from '../scheduling/requests';
 import { deferredPickup } from '../../src/work/pickup-state';
-import { savePickup } from '../delivery/intake/pickup';
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { sanitize } from '../office/security';
 import { ROLE_NAMES, type TeamMessage } from '../../src/shared';
 import { SlackMessages } from './slack';
 import { acceptedGoalReport, permitsGoalEvidenceReturn, queueCompletedGoalEvidenceReport } from '../leadership/goal-reporting';
+import { queueItHandoff } from './queue-it-handoff';
+import { finishLegacyItReadback } from './finish-legacy-it-readback';
 import type { Conversations } from './conversations';
 
 export async function pump(this: Conversations, id?: string) {
-    if (!id && this.store.state.messages.some(m => this.queuedITMessage(m)))
+    if (!id && this.store.state.messages.some(m => !m.itHandoff && this.queuedITMessage(m)))
         return this.pumpIT();
     if (!id && !this.runningCTO && !this.engine.ctoAgents.active.size && this.store.state.messages.some(m => ['human', 'pm'].includes(m.from) && m.to === 'cto' && m.status === 'queued'))
         return this.pumpCTO();
@@ -46,6 +50,7 @@ export async function pump(this: Conversations, id?: string) {
             this.store.emit('message-answered', 'Morgan confirmed the original Slack delivery.', 'pm');
             return;
         }
+        if (finishLegacyItReadback(this.store, message, originalId, reply => this.record(reply))) return;
         const vendor = vendorReadbackAction(this.store.state, message.actionId, message.id);
         if (vendor) {
             if (message.to === 'pm' && message.from === 'human' && message.recheck && !vendor.vendorReadback &&
@@ -87,6 +92,8 @@ export async function pump(this: Conversations, id?: string) {
         const goalReturn = message.to === 'pm' && !!goalReport && permitsGoalEvidenceReturn(this.store, message);
         if (evidenceReply && (reply.goalChanges.length || reply.pickupChange || reply.slackRequests.length || reply.notifyRoles.some(role => role !== 'cto') || !goalReport || goalReport.goalIds.length !== message.goalEvidenceRequest!.goalIds.length || goalReport.goalIds.some(id => !message.goalEvidenceRequest!.goalIds.includes(id)))) throw new Error('Goal evidence follow-up requires an owning-project report and cannot change goals, delivery or providers');
         const answer: TeamMessage = { ...message, id: crypto.randomUUID(), from: message.to, to: message.to, body: reply.reply, status: 'answered', createdAt: new Date().toISOString(), recipients: goalReturn ? ['cto'] : message.from === 'human' ? [...new Set(reply.notifyRoles)].filter(r => r !== message.to) : [], receipts: reply.receipts, recheck: false, error: '', question: reply.question };
+        const notifyEllis = message.to === 'pm' && answer.recipients.includes('it');
+        if (notifyEllis) answer.recipients = answer.recipients.filter(role => role !== 'it');
         if (message.to === 'pm' && !goalReport) answer.recipients = answer.recipients.filter(role => role !== 'cto');
         if (goalReport) answer.goalReport = goalReport;
         this.record(answer);
@@ -99,7 +106,11 @@ export async function pump(this: Conversations, id?: string) {
         if (reply.pickupChange) {
             if (message.to !== 'pm')
                 throw new Error('Pickup configuration belongs to Morgan');
-            savePickup(this.store, reply.pickupChange);
+            const state = this.store.state.coordination;
+            if (message.from !== 'human' || 'status' in reply.pickupChange) throw new Error('Automatic triage uses the fixed provider rule');
+            if (!state?.triage) throw new Error('Automatic triage is unavailable for this project');
+            await configureTriage({ store: this.store, state, execute: this.engine.execute }, reply.pickupChange,
+                quotaCheck(this.store.project, this.engine.quota));
         }
         if (reply.slackRequests.length) {
             if (message.to !== 'pm' || reply.question)
@@ -111,7 +122,7 @@ export async function pump(this: Conversations, id?: string) {
             for (const note of reply.notes)
                 this.store.state.projectNotes.push({ id: crypto.randomUUID(), ticket: message.ticket, ...note, requestId: message.id, createdAt: new Date().toISOString() });
             const path = resolve(this.artifactsRoot, 'project-notes.md');
-            writeFileSync(path, '# Office project notes\n\n' + this.store.state.projectNotes.map(n => `## ${n.summary}\n\n${n.detail}\n\n${n.ticket || 'Office'} · ${n.createdAt} · Request ${n.requestId}\n`).join('\n'), { mode: 0o600 });
+            writeFileSync(path, '# Office project notes\n\n' + this.store.state.projectNotes.map(n => `## ${n.summary}\n\n${n.detail}\n\n${n.ticket || 'Office'} · ${officeTime(n.createdAt, 'second')} · Request ${n.requestId}\n`).join('\n'), { mode: 0o600 });
             answer.receipts.push({ id: crypto.randomUUID(), action: 'project-note', target: path, verified: true, uncertain: false, detail: `Saved ${reply.notes.length} project note${reply.notes.length === 1 ? '' : 's'}` });
             this.store.emit('project-notes-updated', 'Morgan updated the project notes.', 'pm', message.ticket);
         }
@@ -136,10 +147,17 @@ export async function pump(this: Conversations, id?: string) {
                 this.saveGoals(response.goalChanges, role, message.id);
                 this.record({ ...answer, id: crypto.randomUUID(), from: role, to: 'pm', body: response.reply, recipients: [], receipts: response.receipts, question: response.question, sessionId: this.store.state.agents.find(a => a.id === role)?.sessionId || '', createdAt: new Date().toISOString() });
             }
-        message.status = 'answered';
-        if (goalReturn && answer.recipients.includes('cto')) queueCompletedGoalEvidenceReport(this.store, message.id);
+        this.store.transaction(() => {
+            message.status = 'answered';
+            if (goalReturn && answer.recipients.includes('cto')) queueCompletedGoalEvidenceReport(this.store, message.id);
+            if (notifyEllis) {
+                answer.recipients.push('it');
+                queueItHandoff(this.store, message, answer);
+            }
+            const followup = notifyEllis ? ' and queued an operational follow-up for Ellis' : answer.recipients.length ? ' and informed the team' : '';
+            this.store.emit('message-answered', `${ROLE_NAMES[message.to]} handled your message${followup}.`, message.to, message.ticket);
+        });
         shouldRecheck = message.recheck && message.to !== 'it';
-        this.store.emit('message-answered', `${ROLE_NAMES[message.to]} handled your message${answer.recipients.length ? ' and informed the team' : ''}.`, message.to, message.ticket);
     }
     catch (e) {
         message.status = 'failed';

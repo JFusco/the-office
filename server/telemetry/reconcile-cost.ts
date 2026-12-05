@@ -1,3 +1,4 @@
+import { officeTime } from '../../src/contracts/office-time';
 import type { Store } from '../store/store';
 import { command } from '../workers/process';
 import { githubGraphql, readNumber } from '../time/board-number-field';
@@ -26,7 +27,7 @@ export async function reconcileCost(store: Store, key: string, decision: CostDec
         if (!['posting', 'uncertain'].includes(entry.status)) return;
         store.transaction(() => {
             if (baseline && entry.intendedUsd !== null) baseline.abandonedUsd = entry.intendedUsd;
-            Object.assign(entry, { status: 'pending', revision: entry.revision + 1, attempt: entry.attempt + 1, effectId: null, coverageDigest: '', readbackAt: undefined, detail: `Unsettled attempt abandoned by Joe at ${at}; a fresh verified write follows.`, updatedAt: at });
+            Object.assign(entry, { status: 'pending', revision: entry.revision + 1, attempt: entry.attempt + 1, effectId: null, coverageDigest: '', readbackAt: undefined, detail: `Unsettled attempt abandoned by Joe at ${officeTime(at, 'second')}; a fresh verified write follows.`, updatedAt: at });
             store.emit('cost-abandoned', `${key}: unsettled cost attempt abandoned by Joe; a fresh verified write follows.`, 'pm', key);
         });
         return;

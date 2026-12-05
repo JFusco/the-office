@@ -1,3 +1,4 @@
+import { officeTime } from '../contracts/office-time';
 import type { DailyCTOReport, ProjectGoal } from '../shared';
 import { ReviewText } from './ReviewText';
 
@@ -27,6 +28,6 @@ export function CTOReview({ report, currentGoals = [] }: { report: DailyCTORepor
     })}</div> : null}
     {report.briefing || original.length > 1500 ? <details className="text-13"><summary className="cursor-pointer">Original detailed assessment</summary><div className="mt-3"><ReviewText text={original} /></div></details> : null}
     {report.result?.unmapped.length ? <details className="text-13"><summary className="cursor-pointer">Goals needing project mapping ({report.result.unmapped.length})</summary><ul className="mt-3 list-disc pl-5">{report.result.unmapped.map((item, i) => <li key={i}>{item}</li>)}</ul></details> : null}
-    <p className="text-12 opacity-70">Historical review based on information collected {new Date(report.collectedAt).toLocaleString()}.</p>
+    <p className="text-12 opacity-70">Historical review based on information collected {officeTime(report.collectedAt)}.</p>
   </div>;
 }

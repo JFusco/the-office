@@ -1,14 +1,18 @@
 # GitHub delivery and recovery
 
+The assignment listener runs provider-specific triage before a new automatic handoff. The run of each provider can be exercised with isolated tickets and the production intake code. [Deterministic batch triage](../journal/2026-12-05-deterministic-batch-triage.md)
+
 Refused QA and undispatched conflict assessment recovery share a fresh Effect check by exact delivery work key. A dispatched rejection holds both routes even after a never-landed read-back. [Recovery Effect settlement](../journal/2026-12-03-recovery-effect-settlement.md)
 
 An adopted Dependabot tracker can enter linked delivery from In progress after a verified GitHub Projects automation move. The original tracker write and native PR link bind the one read-only admission. Incomplete evidence holds that tracker for a later poll. [Dependabot tracker pickup](../journal/2026-12-03-dependabot-tracker-progress.md)
 
-A Slack history entry can distinguish the delivered message from its GitHub preview. The same comparison governs the first verification and recovery. [Slack preview read-back](../journal/2026-12-03-slack-preview-readback.md)
+A Slack history entry can distinguish the delivered message from its GitHub preview. When detailed output combines the two, the verifier requests concise history for the exact timestamp. [Concise Slack history](../journal/2026-12-04-concise-slack-history.md) The same comparison governs the first verification and recovery. [Slack preview read-back](../journal/2026-12-03-slack-preview-readback.md)
 
 Brain intake checks a stopped nightly’s reservation against the verified producer of a filed lesson or adopted pull request. [Independent Brain issue handoffs](../journal/2026-12-03-independent-brain-issue-handoffs.md)
 
 Accessibility PM source review has a closed native read-boundary route. The selected fixture verifies the original comparison and local work-state inventory before dispatch, with approval escalation disabled. Production qualification and retained fragments are separate decisions. [Accessibility source-review boundary](../journal/2026-12-03-accessibility-source-review-boundary.md)
+
+Accessibility maintenance records a wait for a matching full scan when a verified index comparison otherwise qualifies for baseline review. The next checkpoint reads fresh history, and any actionable disposition still requires fresh ownership and acceptance checks. [Full-observation waits](../journal/2026-12-04-accessibility-full-observation-waits.md)
 
 An open checkpoint follow-up shows its saved stop and current maintenance linkage in the Outbox. Missing linkage leaves work history unverified, including after a Store restore. [Checkpoint work history](../journal/2026-12-03-checkpoint-work-history.md)
 
@@ -50,7 +54,7 @@ Dependency-bot PRs (Dependabot, pin-courier, wiki-sync) are [adopted automatical
 
 A delivery job stopped by a transient GitHub failure is [retried by the harness](../journal/2026-11-27-transient-github-retries.md), including a read-back-first retry of a hands-off draft; an uncertain write is only ever read back, never resent.
 
-An owned, published base update has one counted preflight read retry before writer dispatch. The original claim must identify the failed read and still be free of a worker or preceding board mutation. [Base-update preflight](../journal/2026-12-01-update-base-preflight.md)
+An owned, published base update has one counted preflight read retry before writer dispatch. The original claim identifies the failed read and must be free of a worker. A later PR card read can qualify when the preceding issue-card Effect and its Status revision have verified. [Base-update preflight recovery](../journal/2026-12-04-settled-conflict-board-preflight.md)
 
 An uncertain board move in a later conflict update is read back against the original attempt and can continue on the same job and PR. The reentry claim checks its retained field revision, current target and writer ownership. [Later conflict board read-back](../journal/2026-12-01-later-conflict-board-readback.md)
 
@@ -117,6 +121,10 @@ A typed nonblocking review note can accompany the reserved metadata finding afte
 On that path a repository body or title lint rejection admits the repair. The stale-description
 decision still requires the Office's saved history. [Advisory metadata findings](../journal/2026-12-01-advisory-metadata-findings.md)
 
+An accepted conflict integration can carry an explicit advisory from the original technical review to the metadata gate. A published park can be rechecked by an operator on the exact head. Original review, comment and board evidence govern which cards the Office returns before it queues the ordinary metadata assessment. [Conflict metadata recovery](../journal/2026-12-04-conflict-metadata-recovery.md)
+
+A later checked and published conflict head can supersede a verified description while its previous readiness review is pending. An exact operator attestation binds one new review, the original stopped-card settlement and the body revision. Fresh review and provider checks govern merge. [Attested metadata recheck](../journal/2026-12-04-attested-metadata-recheck.md)
+
 The three-refresh limit for a reviewed PR charges every base update except a proven unpublished source repair on that candidate. The original job supplies the named request, writer dispositions, next review and first publication receipt. [Counting conflict refreshes after source repair](../journal/2026-12-01-published-conflict-refresh-budget.md)
 
 A stopped original implementation can retire after native proof of owner delivery and individual proof that every writer refused before tools. The checkout, original stop and worker history are retained. See [the owner completion change](../journal/2026-12-01-owner-completion.md). Older assignments can establish the original candidate from the worker’s native prompt and the refusal from its terminal receipt and transcript. [Historical writer refusals](../journal/2026-12-02-historical-owner-refusals.md)
@@ -172,3 +180,7 @@ and the Office writes the archive consumed by the PM. The receipt identifies the
 bytes the Office observed itself writing. Other shell-cache activity remains unknown.
 The delivery owner rechecks the saved evidence and current claim before first PM
 dispatch. [Diagnostic receipt and ownership](../journal/2026-12-02-post-merge-workflow-log-receipts.md)
+
+A verified executable refusal can establish that the Office capture stopped before
+launch. The original worker's own tool effects and workflow failure cause remain
+separate questions. [Prelaunch refusal read-back](../journal/2026-12-05-workflow-log-prelaunch-refusal.md)

@@ -2,6 +2,7 @@ import type { BasePreflightRead, TicketJob } from '../../../src/shared';
 import { statusField, projectCards, cardStatus } from '../board/project-graphql';
 import { openJobOwner } from '../intake/open-job-owner';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
+import { resumeBasePreflightBoard } from './base-preflight-board';
 import { verifyRepairCandidate } from '../repairs/delivery-repairs';
 
 /** Re-read the failed preflight and the candidate it protects before entering an ordinary writable stage. */
@@ -18,6 +19,7 @@ export async function recheckBasePreflight(delivery: GitHubDelivery, job: Ticket
         || pr.state !== 'open' || pr.merged_at || pr.head?.repo?.full_name !== repository || pr.head.ref !== candidate.branch || pr.head.sha !== candidate.head)
         throw new Error('Published base-update PR identity changed');
     if (proof.kind !== 'board') return;
+    if (proof.settledBoard) return resumeBasePreflightBoard(delivery, job, proof);
     const field = await statusField(store, execute);
     const cards = await projectCards(store, execute, field.projectId, [
         { kind: 'Issue', number: Number(candidate.key.slice(3)) }, { kind: 'PullRequest', number: candidate.pr }]);

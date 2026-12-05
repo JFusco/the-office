@@ -1,3 +1,4 @@
+import { scheduledAuthority } from '../triage/work-authority';
 import { freshTargetRunnable } from '../delivery/recovery/fresh-target/stage';
 import { alertWriterWait } from '../delivery/intake/dependabot/writer-wait';
 import { vendorReadbackConversationHistory } from '../conversations/vendor-readback-history';
@@ -41,6 +42,8 @@ import type { Engine } from './engine';
 import type { Conversations } from '../conversations/conversations';
 import type { Coordinator } from './coordination';
 import { conversationResolved } from '../conversations/outbox';
+import { itHandoffRecovered } from '../../src/conversations/it-handoff';
+import { queuedITMessage } from '../conversations/it-conversations';
 import { deferredPickup } from '../../src/work/pickup-state';
 import { ROLE_NAMES, workKey, type WorkKind, type WorkEligibility } from '../../src/shared';
 import { dependencyEligibility, validatePrerequisites, type DependencyStores } from '../delivery/pipeline/dependencies';
@@ -96,8 +99,13 @@ export function scheduledWork(entry: OfficeEntry, stores: DependencyStores, now 
         stageEnqueuedAt?: string;
         detail?: unknown;
         error?: unknown;
-    }, stage: string, at: string, rank: number, execute: () => Promise<unknown>, condition?: WorkEligibility | null, timing?: ScheduledWork['timing']) => {
-        const status = record.status, own = condition || recordEligibility(status, record);
+    }, stage: string, at: string, rank: number, execute: () => Promise<unknown>, condition?: WorkEligibility | null, timing?: ScheduledWork['timing'], current?: () => boolean) => {
+        const authorityKind = stage === 'maintenance-readback' ? 'recovery' : kind;
+        const authorized = () => (!current || current()) && scheduledAuthority(c, authorityKind, record.id, store.state);
+        const status = record.status, eligibility = condition || recordEligibility(status, record);
+        const own = eligibility.state !== 'terminal' && !authorized()
+            ? eligible('waiting', 'This work is waiting for its original authorization', 'Morgan')
+            : eligibility;
         items.push({ store, work: { projectId: store.project.id, kind, id: record.id }, stage, rank, enqueuedAt: record.stageEnqueuedAt || at, afterStage: () => {
                 const pilotReview = kind === 'delivery' && stage === 'review' && 'technicalReviewWriter' in record && record.technicalReviewWriter;
                 if (record.status === 'queued' && !pilotReview)
@@ -105,7 +113,8 @@ export function scheduledWork(entry: OfficeEntry, stores: DependencyStores, now 
             }, timing, saveTiming: measurement => (record.timing ??= []).push(measurement),
             // A pause holds back only work that could still run or wait; finished work keeps its own terminal reading.
             eligibility: own.state !== 'terminal' && (store.state.paused || store.state.draining) ? eligible('blocked', store.state.draining ? 'Office is draining' : 'Project is paused', 'Morgan', 'paused') : own,
-            identity: () => JSON.stringify([record.status, stage, 'head' in record ? record.head : null, 'stage' in record ? record.stage : null]), execute });
+            claimEligible: authorized, identity: () => JSON.stringify([record.status, stage, 'head' in record ? record.head : null, 'stage' in record ? record.stage : null]),
+            execute: current ? async () => { if (authorized()) await execute(); } : execute });
     };
     for (const message of store.state.messages.filter(message => ['human', 'cto', 'it', 'pm', 'knowledge'].includes(message.from))) {
         const messageLane = message.to === 'cto' ? 'cto' : message.to === 'it' ? 'it' : message.to === 'knowledge' ? 'knowledge' : 'delivery';
@@ -115,14 +124,20 @@ export function scheduledWork(entry: OfficeEntry, stores: DependencyStores, now 
         // A settled duplicate never ran: a write of its ticket's delivery is not its own.
         const unstarted = supersededHandoff(message);
         const vendor = vendorReadbackAction(store.state, message.actionId, message.id);
+        const queuedIT = messageLane === 'it' && message.status === 'queued' && !vendor;
         const historyForVendor = vendor && ['failed', 'interrupted'].includes(message.status) &&
             vendorReadbackConversationHistory(store.state, message, unsettled ??= unsettledEffects(store));
         add('conversation', message, `conversation:${message.to}`, message.createdAt, 3, () => vendor && ['cto', 'it', 'knowledge'].includes(message.to)
             ? Promise.resolve(finishVendorReadbackAlias(store, message, vendor)) : message.to === 'cto' ? conversations.pumpCTO(message.id) : message.to === 'it' ? conversations.pumpIT(message.id) : message.to === 'knowledge' ? conversations.pumpKnowledge(message.id) : conversations.pump(message.id),
-            historyForVendor ? eligible('terminal', 'The maintenance read-back remains under its original Morgan action') : ['failed', 'interrupted'].includes(message.status) && original && conversationResolved(store.state, original) ? eligible('terminal', 'Original conversation has a verified read-back; failure history retained')
+            queuedIT && !queuedITMessage(store.state, message) ? eligible('blocked', 'Ellis’s conversation has no matching request or handoff', 'Ellis') :
+            historyForVendor ? eligible('terminal', 'The maintenance read-back remains under its original Morgan action') : ['failed', 'interrupted'].includes(message.status) && original && conversationResolved(store.state, original) ? eligible('terminal', itHandoffRecovered(store.state, original) ? 'Ellis’s handoff was answered; original failure kept as history' : 'Original conversation has a verified read-back; failure history retained')
                 // The same rule the outbox applies: a failed Slack read-back is history once its delivery is confirmed.
                 : ['failed', 'interrupted'].includes(message.status) && settledSlackReadback(store.state, message) ? eligible('terminal', 'The Slack delivery this was about is confirmed; the failed request is kept as history') : history(retiredFollowup(message, store.state.messages) || closedTicketReport(message, store.state.tickets) || supersededEvidenceRequest(message, store.state.messages), ['conversation', message.id],
                 ...(message.ticket && !unstarted ? (c.jobs || []).filter(job => job.key === message.ticket).map(job => ['delivery', job.id] as [WorkRef['kind'], string]) : [])));
+        if (queuedIT) items.at(-1)!.claimEligible = () => {
+            const queued = store.state.messages.find(row => row.id === message.id);
+            return !!queued && queuedITMessage(store.state, queued);
+        };
     }
     if (lane === 'it') items.push(...scheduledInvestigations(store, (prompt, schema, options) => engine.itAgents.run('it', prompt, schema, options), now));
     if (lane === 'knowledge') {
@@ -190,7 +205,7 @@ export function scheduledWork(entry: OfficeEntry, stores: DependencyStores, now 
         }, () => coordinator!.pump({ kind: 'delivery', id: job.id }), currentOwnership), ['completed', 'cancelled'].includes(job.status) ? null : dependency || quotaWait || timeWait || alertWriterWait(store, job, now) || (waitingForCard(job) ? eligible('waiting', 'Reconciling the stopped issue card', 'Morgan') : (resumingDraft(job) || freshTargetRunnable(job)) ? eligible('runnable', 'Recheck the operator-authorized draft') : null), job.timing);
         items.at(-1)!.slot = deliverySlot(job);
         // A queued automatic retry is claimed only while its decision still holds; the planner withdraws it otherwise.
-        items.at(-1)!.claimEligible = () => !alertWriterWait(store, job, store.clock.now()) && !engine?.agents?.quota?.wait(store,job,store.clock.now()) && !waitingForCard(job) && (!queuedRetry(job) || deliveryRetryDecision(store, job, store.clock.now()).state === 'pending');
+        items.at(-1)!.claimEligible = () => scheduledAuthority(c, 'delivery', job.id) && !alertWriterWait(store, job, store.clock.now()) && !engine?.agents?.quota?.wait(store,job,store.clock.now()) && !waitingForCard(job) && (!queuedRetry(job) || deliveryRetryDecision(store, job, store.clock.now()).state === 'pending');
     }
     for (const review of [...new Map(c.listener.reviews.map(review => [review.key, review])).values()].filter(review => !(c.jobs || []).some(job => job.key === review.key && job.status !== 'cancelled')))
         add('intake', review, 'assignment-review', review.queuedAt, 3, () => coordinator!.pump({ kind: 'intake', id: review.id }), review.prerequisiteError ? eligible('blocked', review.prerequisiteError, 'Morgan', 'dependency') : ['owned', 'held'].includes(review.status) && deferredPickup(store.state, review.key, defaultPickupStatus(store.project)) ? eligible('waiting', 'Backlog assignment is deferred until its pickup lane or an explicit Start') : null, review.timing);
@@ -240,18 +255,23 @@ export function scheduledWork(entry: OfficeEntry, stores: DependencyStores, now 
     for (const request of store.state.deliveryQueue || []) {
         const read = scheduledOwnershipRead(store, engine, request, () => coordinator?.sessionBridge?.forProject(store, request.key, request.id),
             after => freshOwnershipRead(coordinator?.sessionBridge, store, request.key, request.id, after));
-        if (read) items.push(read);
+        if (read && scheduledAuthority(c, 'delivery', request.id, store.state)) items.push(read);
         else add('delivery', request, request.action, request.requestedAt, 3, () => engine.drainDelivery(request.id), 
             // Jira and Azure writes are keyed to the ticket, not to the request that made them.
             history(supersededDeliveryRequest(request, store.state.deliveryQueue!), ['delivery', request.id], ['delivery', request.key], ['delivery', `ticket:${request.key}`]));
     }
-    for (const ticket of store.state.tickets.filter(ticket => ticket.pilot && !['complete', 'mailbox'].includes(ticket.stage) && !store.state.deliveryQueue?.some(request => request.key === ticket.key && ['queued', 'working'].includes(request.status)))) {
+    for (const ticket of store.state.tickets.filter(ticket => ticket.pilot && !['complete', 'mailbox'].includes(ticket.stage) && !store.state.deliveryQueue?.some(request => request.key === ticket.key && ['queued', 'working'].includes(request.status) && scheduledAuthority(c, 'delivery', request.id, store.state)))) {
         let condition: WorkEligibility | null = ticket.activity === 'blocked' ? eligible('blocked', ticket.blocker, 'Morgan', stopCause(ticket)) : null;
         if (ticket.stage === 'ready-for-staging' && ticket.results['ready-for-staging']?.outcome === 'passed')
             condition = eligible('waiting', ticket.blocker || 'Waiting for staging deployment');
         if (ticket.stage === 'ci' && ticket.blocker)
             condition = eligible('waiting', ticket.blocker);
-        add('delivery', { id: `ticket:${ticket.key}`, status: ticket.activity === 'working' ? 'working' : 'queued' }, ticket.stage, ticket.updated, 3, () => engine.run(ticket.key), condition, ticket.timing);
+        const { runId, stage } = ticket;
+        const current = () => store.state.tickets.includes(ticket) && ticket.runId === runId && ticket.stage === stage &&
+            !store.state.deliveryQueue?.some(request => request.key === ticket.key && ['queued', 'working'].includes(request.status) &&
+                scheduledAuthority(c, 'delivery', request.id, store.state));
+        add('delivery', { id: `ticket:${ticket.key}`, status: ticket.activity === 'working' ? 'working' : 'queued' },
+            stage, ticket.updated, 3, () => engine.run(ticket.key), condition, ticket.timing, current);
     }
     const mail = store.state.pendingMail;
     if (mail)

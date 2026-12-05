@@ -113,7 +113,7 @@ test('a planned delivery retry shows its counted attempt and limit, or a GitHub 
  expect(quota.next).toContain('GitHub quota wait');
  expect(quota.next).toContain('no attempt counted');
  expect(quota.next).not.toMatch(/attempt \d+\/\d+/);
- expect(quota.next).toContain(new Date('2026-11-27T18:00:00.000Z').toLocaleTimeString());
+ expect(quota.next).toContain('Nov 27, 2026 at 1:00:00 PM EST');
  const intake=snapshot([]);intake.coordination.listener.reviews=[{key:'GH-9',summary:'x',status:'blocked',detail:'gh: HTTP 503',retry:{attempts:1,nextAt,history:[],exhausted:false},queuedAt:'',startedAt:'',endedAt:''}];
  expect(ticketUpdates(intake)[0].next).toContain('(attempt 2/3)');
 });

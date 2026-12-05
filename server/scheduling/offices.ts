@@ -152,7 +152,8 @@ export class Offices {
             const timings = project.provider === 'github' ? this.githubCalls.registerPollTimings(project.id, () => store.clock.now().getTime()) : undefined;
             const notices = project.provider === 'github' ? this.githubCalls.registerMergeNoticeEvidence(project.id, () => store.clock.now().getTime()) : undefined;
             const recoveryReads = project.id === attributionProject ? this.githubCalls.recoveryReads : undefined;
-            this.entries.set(project.id, { store, engine, conversations, coordinator: new Coordinator(store, engine, execute, timings, notices, recoveryReads) });
+            const coordinator = new Coordinator(store, engine, execute, timings, notices, recoveryReads);
+            this.entries.set(project.id, { store, engine, conversations, coordinator });
         }
         for (const entry of this.entries.values()) {
             this.bindWriterOutbox(entry);
@@ -199,10 +200,15 @@ export class Offices {
         });
     }
     snapshot(id = PROJECTS[0].id) { const scoped=knowledgeOfficeState(id,this.get(id).store.state),progressions=new Map([...this.entries.values()].map(entry => [entry, this.projection(entry)])),notices=this.notices(),teamQueue=[...progressions].flatMap(([entry, progression]) => deliveryTeamQueue(entry.store, progression, this.sessions));return { ...scoped, maintenance: publicMaintenance(this.get(id).store.project, scoped, cmsHandoffView(this.get(id).store)), featureQuestions: this.questions(), featurePlanning: { assessment: featurePolicy(id, FEATURE_PLANNING).assessment.enabled, progression: featurePolicy(id, FEATURE_PLANNING).progression, policyDigest: featurePolicy(id, FEATURE_PLANNING).digest }, slackDeliveries: projectSlackDeliveries(this.get(id).store.state), preferences: this.preferences.read(), it: diagnosticSnapshot(this.get(id).store), serviceInstanceId: this.serviceInstanceId, snapshotSequence: ++this.snapshotSequence, outbox: servedOutbox(writerOutbox(this.get(id).store, scoped, teamQueue), notices), dailyCTO: this.control.summaries(), officeKnowledge: officeKnowledgeSnapshot(id,this.control.knowledge?.()), progression: [...progressions.values()].flat().map(({ work, stage, rank, enqueuedAt, eligibility }) => ({ work, stage, rank, enqueuedAt, eligibility })), sessionVisibility: this.sessions.forProject(this.get(id).store), serverTime: new Date().toISOString(), projects: this.summaries(progressions, notices), ctoGoals: [...this.entries.values()].flatMap(({ store }) => store.state.goals || []), ctoMessages: [...this.entries.values()].flatMap(({ store }) => { const ids = new Set(store.state.messages.filter(m => m.to === 'cto' || m.from === 'cto' || m.recipients.includes('cto')).map(m => m.requestId)); return store.state.messages.filter(m => ids.has(m.requestId)).map(m => ({ ...m, contextProject: store.project.name })); }).sort((a, b) => a.createdAt.localeCompare(b.createdAt)), jiraQueueProgress: [...this.entries.values()].flatMap(({store}) => jiraQueueProgress(store.project, store.state, store.clock.now())), teamQueue, pmQueue: [...new Map([...this.entries.values()].flatMap(({ store }) => (store.state.coordination?.listener.reviews || []).map(review => ({ project: store.project.id, projectName: store.project.name, review }))).map(row => [`${row.project}:${row.review.key}`, row])).values()].sort((a, b) => a.review.queuedAt.localeCompare(b.review.queuedAt)) }; }
+    private triageInitialized = false;
     async tick(now = new Date()) {
         if (this.step('tick: fence', () => this.fenced())) return;
         // Registered before the first await: a fence taken meanwhile sees this tick as still busy.
         const run = async () => {
+            if (!this.triageInitialized) {
+                for (const { coordinator } of this.entries.values()) coordinator?.initializeTriage();
+                this.triageInitialized = true;
+            }
             this.step('tick: daily CTO collect', () => this.dailyCTO.collect(now));
             await this.step('tick: session refresh (start)', () => this.sessions.refresh());
             await Promise.allSettled([...this.entries.values()].map(({ coordinator }) =>

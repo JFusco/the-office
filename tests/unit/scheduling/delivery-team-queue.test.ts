@@ -1,3 +1,4 @@
+import { officeTime } from '../../../src/contracts/office-time';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, expect, test, vi } from 'vitest';
 import { Conversations } from '../../../server/conversations/conversations';
@@ -78,10 +79,10 @@ test('the served wait comes from the exact scheduled decision without creating a
         const checkAt = '2026-12-02T03:00:30.000Z';
         expect(snapshot.progression.find(item => item.work.id === job.id && item.work.projectId === f.store.project.id)?.eligibility.nextCheckAt).toBe(checkAt);
         expect(row).toMatchObject({ group: 'waiting', phase: 'Queued · waiting for an eligible writer' });
-        expect(ticketProgress(snapshot, row.project, row.key, row)).toMatchObject({ owner: 'Alex', next: expect.stringContaining(checkAt) });
+        expect(ticketProgress(snapshot, row.project, row.key, row)).toMatchObject({ owner: 'Alex', next: expect.stringContaining(officeTime(checkAt, 'second')) });
         expect(pmQueueItems(snapshot).find(item => item.project === other.store.project.id)?.writerRecovery).toBeUndefined();
         const item = actionFor(snapshot.outbox, job);
-        expect(item).toMatchObject({ status: 'watching', nextAction: expect.stringContaining(checkAt) });
+        expect(item).toMatchObject({ status: 'watching', nextAction: expect.stringContaining(officeTime(checkAt, 'second')) });
         expect(actionFor(currentOutbox(f.store), job)).toBeUndefined();
         expect(item).toEqual(actionFor(await messages(office, f.store), job));
         expect(actionFor(await messages(office, other.store), job)).toBeUndefined();
@@ -289,7 +290,7 @@ test('a reloaded quota stop shows the configured fallback and gives Morgan the e
     for (const view of [row()?.writerRecovery, { detail: item.detail, next: item.nextAction }]) {
         expect(view?.detail).toContain('Configured quota fallback: codex gpt-6-astra (high).');
         expect(view?.detail).toContain('The active account and route authorization still need read-back.');
-        expect(view?.detail).toContain('The ordinary restart window expired at ' + deadline.toISOString());
+        expect(view?.detail).toContain('The ordinary restart window expired at ' + officeTime(deadline, 'second'));
         expect(view?.detail).toContain('Original writer refused');
         expect(view?.detail).toContain('Issue ownership evidence is incomplete');
         expect(view?.next).toContain('Morgan reads back');

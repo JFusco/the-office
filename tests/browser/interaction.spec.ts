@@ -6,10 +6,18 @@ const look=(l:Locator)=>l.evaluate(el=>{const s=getComputedStyle(el);return {pro
 // Every enabled control in view: links, buttons, form fields, summaries and scene labels.
 const CONTROLS='a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),summary';
 
-test('every visible enabled control has a scoped 150ms hover/focus transition',async({page,request})=>{
+test('visible controls use scoped 150ms transitions and drawer rows respond instantly',async({page,request})=>{
   await full(page,request);await ready(page);
   const check=async(label:string)=>{
-    const bad=await page.evaluate(selector=>[...document.querySelectorAll<HTMLElement>(selector)].filter(el=>el.checkVisibility({visibilityProperty:true})).map(el=>{const s=getComputedStyle(el);return {name:el.getAttribute('aria-label')||el.textContent?.trim().slice(0,40)||el.tagName,property:s.transitionProperty,duration:s.transitionDuration};}).filter(t=>t.property==='all'||t.property==='none'||!t.duration.split(',').some(d=>d.trim()==='0.15s')),CONTROLS);
+    const bad=await page.evaluate(selector => [...document.querySelectorAll<HTMLElement>(selector)]
+      .filter(el => el.checkVisibility({visibilityProperty:true}))
+      .map(el => {
+        const style = getComputedStyle(el);
+        return { name: el.getAttribute('aria-label') || el.textContent?.trim().slice(0, 40) || el.tagName,
+          property: style.transitionProperty, duration: style.transitionDuration, instant: el.hasAttribute('data-drawer-row') };
+      })
+      .filter(control => control.instant ? control.duration !== '0s' : ['all', 'none'].includes(control.property) ||
+        !control.duration.split(',').some(duration => duration.trim() === '0.15s')), CONTROLS);
     expect(bad,label).toEqual([]);
   };
   await check('overview');
@@ -33,7 +41,7 @@ test('representative controls visibly change on hover and show a keyboard focus 
   await hovers(targets);
   // Project form controls now live in the Settings drawer.
   await page.getByRole('button',{name:'Office settings'}).click();const settings=page.getByRole('complementary',{name:'Settings'});await expect(settings).toBeVisible();
-  await page.getByRole('button',{name:/^.*Project settings/}).click();await page.getByRole('button',{name:/^Pickup/}).click();await hovers([['secondary button',settings.getByRole('button',{name:'Save pickup rule'})],['text field',settings.getByRole('combobox',{name:'Pickup status'})]]);
+  await page.getByRole('button',{name:/^.*Project settings/}).click();await page.getByRole('button',{name:'Automatic triage',exact:true}).click();await hovers([['secondary button',settings.getByRole('button',{name:'Save triage settings'})],['assignee select',settings.getByRole('combobox',{name:'Assignee'})]]);
   await page.keyboard.press('Escape');await page.mouse.move(0,0);
   await page.getByRole('button',{name:'Office help'}).focus();await page.keyboard.press('Shift+Tab');await page.keyboard.press('Tab');
   const ring=await page.evaluate(()=>{const s=getComputedStyle(document.activeElement!);return {style:s.outlineStyle,width:s.outlineWidth,visible:document.activeElement!.matches(':focus-visible')};});

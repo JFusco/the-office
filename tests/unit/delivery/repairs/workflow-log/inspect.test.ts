@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { lstatSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect,test } from 'vitest';
 import { Store } from '../../../../../server/store/store';
@@ -113,6 +113,32 @@ test.each(['missing','changed','swapped','refusal'])('inspects %s archive/receip
     const count = f.gets.length;
     expect(inspectWorkflowLog(f.store,f.job).reason).toBe(scenario === 'refusal' ? 'command-failed' : scenario === 'swapped' ? 'receipt-mismatch' : 'missing-archive-evidence');
     expect(f.gets).toHaveLength(count);
+});
+
+test.each(['none', 'changed receipt', 'archive', 'archive symlink'])('reads back a prelaunch refusal with %s', async change => {
+    const f = logFixture();
+    f.events.writableAncestor = true;
+    f.delivery.execute = async () => { throw new Error('The executable must never launch'); };
+    const ref = await captureWorkflowLog(f.delivery, f.owner);
+    expect(ref).toMatchObject({ state: 'complete', disposition: 'unknown' });
+    f.job.ciDiagnosticInput = ref;
+    const paths = logDestination(f.root, f.owner);
+    if (change === 'changed receipt') writeFileSync(paths.receipt, readFileSync(paths.receipt, 'utf8') + '\n');
+    if (change === 'archive') writeFileSync(paths.archive, 'unexpected', { mode: 0o600 });
+    if (change === 'archive symlink') symlinkSync(join(f.root, 'absent'), paths.archive);
+    const expected = change === 'none' ? { reason: 'executable-uncertain', captureLaunch: 'not-started' } :
+        change === 'changed receipt' ? { reason: 'missing-receipt-evidence' } :
+        { reason: 'executable-uncertain', drift: 'archive-present-after-refusal' };
+    expect(inspectWorkflowLog(f.store, f.job)).toEqual(expected);
+    expect(f.gets).toEqual([]);
+});
+
+test('an executable profile that changes after the version launch retains its refusal without a prelaunch fact', async () => {
+    const f = logFixture();
+    f.events.afterVersion = () => { f.events.writableAncestor = true; };
+    f.job.ciDiagnosticInput = await captureWorkflowLog(f.delivery, f.owner);
+    expect(f.receipt(f.owner).executable).toBeDefined();
+    expect(inspectWorkflowLog(f.store, f.job)).toEqual({ reason: 'executable-uncertain' });
 });
 
 test.skipIf(process.platform !== 'darwin').each(['archive', 'receipt'] as const)('rejects a retained %s with an ACL grant despite private mode bits', async artifact => {

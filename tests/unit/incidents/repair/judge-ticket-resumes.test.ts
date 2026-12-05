@@ -1,3 +1,4 @@
+import { officeTime } from '../../../../src/contracts/office-time';
 import { afterEach, expect, test, vi } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
 import { requestDelivery } from '../../../../server/cec/pilot-delivery';
@@ -104,7 +105,7 @@ test('an operator\'s request for the ticket after its resume makes the outcome m
     move(w, 'CEC-1', 'publish'); move(w, 'CEC-2', 'publish');
     expect(judge(w)).toEqual([ONE, TWO]);
     expect(outcomes(w)).toEqual([
-        [ONE, 'moved-by-hand', `An operator's command (resume-ticket) moved the ticket at ${mine.requestedAt}, after its resume.`],
+        [ONE, 'moved-by-hand', `An operator's command (resume-ticket) moved the ticket at ${officeTime(mine.requestedAt, 'second')}, after its resume.`],
         [TWO, 'advanced', 'The ticket left qa for publish after its resume.'],
     ]);
 });
@@ -117,7 +118,7 @@ test('a corrected QA plan or a saved-implementation continuation Joe approved af
     ran(w, 1); ran(w, 2);
     w.store.state.deliveryQueue!.push(approved('CEC-1', { action: 'continue-saved-implementation', implementationContinuation: {} as never }));
     expect(judge(w)).toEqual([ONE]);
-    expect(outcomes(w)).toEqual([[ONE, 'moved-by-hand', `An operator's command (continue-saved-implementation) moved the ticket at ${later(1).toISOString()}, after its resume.`]]);
+    expect(outcomes(w)).toEqual([[ONE, 'moved-by-hand', `An operator's command (continue-saved-implementation) moved the ticket at ${officeTime(later(1), 'second')}, after its resume.`]]);
 });
 
 test('a ticket or a request the project no longer holds is gone', async () => {
@@ -136,7 +137,7 @@ test('a resume the ticket\'s own handler refused, with nothing run since, is sta
     ran(w, 0, 'blocked');
     expect(judge(w, 5 + DAY - 1)).toEqual([]);
     expect(judge(w, 5 + DAY)).toEqual([ONE]);
-    expect(outcomes(w)).toEqual([[ONE, 'stalled', `Nothing has moved for this resume since ${later(5).toISOString()}: 24 hours without progress, and no wait that explains it.`]]);
+    expect(outcomes(w)).toEqual([[ONE, 'stalled', `Nothing has moved for this resume since ${officeTime(later(5), 'second')}: 24 hours without progress, and no wait that explains it.`]]);
     // Stalled is not final: the ticket runs after all and gets past the stage.
     move(w, 'CEC-1', 'repair');
     expect(judge(w, 6 + DAY)).toEqual([ONE]);
@@ -156,7 +157,7 @@ test('delivery work for the ticket starts the 24 hours again; a conversation abo
     expect(judge(again, 5 + DAY)).toEqual([]);
     expect(judge(again, 600 + DAY - 1)).toEqual([]);
     expect(judge(again, 600 + DAY)).toEqual([ONE]);
-    expect(outcomes(again)).toEqual([[ONE, 'stalled', `Nothing has moved for this resume since ${later(600).toISOString()}: 24 hours without progress, and no wait that explains it.`]]);
+    expect(outcomes(again)).toEqual([[ONE, 'stalled', `Nothing has moved for this resume since ${officeTime(later(600), 'second')}: 24 hours without progress, and no wait that explains it.`]]);
 });
 
 test('a ticket that stops for another cause after its resume is chained to that incident', async () => {
@@ -268,7 +269,7 @@ test('a final ticket outcome uses ledger evidence for recurrence without reading
     attempts.mockClear();
     expect(judge(w, 11)).toEqual([ONE]);
     expect(attempts).not.toHaveBeenCalled();
-    expect(outcomes(w)).toEqual([[ONE, 'recurred', `The subject stopped again for this incident's cause, seen at ${later(10).toISOString()}, after its resume.`]]);
+    expect(outcomes(w)).toEqual([[ONE, 'recurred', `The subject stopped again for this incident's cause, seen at ${officeTime(later(10), 'second')}, after its resume.`]]);
 });
 
 test.each(['attemptsBegunBy', 'ticketProgress'] as const)('a fence taken during %s stops the pass after the query returns', async query => {
