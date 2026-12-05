@@ -31,7 +31,7 @@ export function intakeEnumeration(binding: IntakeBinding): string {
         ? `The intake source is the explicitly configured ${binding.projectKey} project list ${list.url}. Query (${list.jql}) with full pagination, intersected with the eligibility query below. Set boardMember=true only for verified list members. Do not read the retired board or enumerate its backlog.`
         : 'Get the CURRENT board configuration/filter, enumerate board AND backlog with full pagination, intersect with the eligibility query below. Do not infer board membership from project alone.';
 }
-export async function intakeJql(binding: IntakeBinding, readBoardFilter: () => Promise<string>): Promise<string> {
+export async function intakeJql(binding: IntakeBinding, readBoardFilter: () => Promise<string>, assignee = binding.account): Promise<string> {
     const list = projectListScope(binding);
-    return list ? list.jql : 'filter = ' + await readBoardFilter();
+    return list ? `project = ${binding.projectKey} AND assignee = ${JSON.stringify(assignee)}` : 'filter = ' + await readBoardFilter();
 }

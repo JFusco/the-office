@@ -75,6 +75,26 @@ test('after the production deploy every sub-task goes to Done, then the parent, 
     expect(store.state.events.filter(e => e.kind === 'production-done')).toHaveLength(1);
 });
 
+test('production status already reached settles after reassignment without authorizing new moves', async () => {
+    const cases = [
+        { live: 'Ready for Production', saved: PR, receipt: 'readyAt' },
+        { live: 'Done', saved: { ...PR, buildId: 903, deployedAt: 'x' }, receipt: 'doneAt' },
+        { live: 'Ready for Staging', saved: PR, receipt: undefined },
+    ] as const;
+    for (const { live, saved, receipt } of cases) {
+        const { store, t } = followed(saved);
+        t.triageAssignee = 'triage-owner';
+        const jira = jiraFor({ 'CEC-154': live, 'CEC-155': 'To Do' }, { assignee: 'new-owner' });
+        await advanceJiraStatus(store, jira.execute, t, 'prod-deploy');
+        await advanceJiraStatus(store, jira.execute, t, 'prod-deploy');
+        expect(jira.state.moves).toEqual([]);
+        expect(t.production?.statusNote).toBeUndefined();
+        expect(store.state.events.some(event => event.kind === 'production-status-waiting')).toBe(false);
+        if (receipt) expect(t.production?.[receipt]).toBeTruthy();
+        else expect(t.production?.readyAt).toBeUndefined();
+    }
+});
+
 test('a move Jira does not offer stops there and is said once; the parent is never closed before its sub-tasks', async () => {
     const { store, t } = followed({ ...PR, buildId: 903, deployedAt: 'x' });
     const jira = jiraFor({ 'CEC-154': 'Ready for Production', 'CEC-155': 'To Do' }, { withhold: ['CEC-155:Done'] });

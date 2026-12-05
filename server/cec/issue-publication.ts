@@ -35,7 +35,7 @@ export class JiraIssuePublisher implements FeaturePublisher {
         if (!id || !/^\d+$/.test(String(id))) throw new Error('Board filter metadata is unavailable; approval requires verified membership rules');
         return String(id);
     }
-    private membershipJql() { return intakeJql(jiraBinding(this.store.project), () => this.boardFilter()); }
+    private membershipJql(assignee = this.selectedAssignee) { return intakeJql(jiraBinding(this.store.project), () => this.boardFilter(), assignee); }
     private async query(jql: string) {
         const data = await this.call(['workitem', 'query', '--jql', jql, '--first', '100', '--fields', 'summary,description,labels,assignee,status']);
         if (!Array.isArray(data.issues)) throw new Error('Jira query coverage is unavailable');
@@ -116,8 +116,12 @@ export class JiraIssuePublisher implements FeaturePublisher {
             if (matches) receipt.requirementPostimage = {target: jiraBinding(this.store.project).site + '/browse/' + receipt.key, content: {summary: fields.summary, description: fields.description ?? null, labels: [...(fields.labels || [])].sort()}};
             return matches;
         }
-        if (operation.kind === 'assign') return fields.assignee?.accountId === Assignment.parse(operation.payload).assignee &&
-            (await this.query('(' + await this.membershipJql() + ') AND key = "' + this.keyOf(receipt.key) + '"')).length === 1;
+        if (operation.kind === 'assign') {
+            const { assignee } = Assignment.parse(operation.payload);
+            if (fields.assignee?.accountId !== assignee) return false;
+            const matches = await this.query('(' + await this.membershipJql(assignee) + ') AND key = "' + this.keyOf(receipt.key) + '"');
+            return matches.length === 1 && matches[0].key === receipt.key;
+        }
         return fields.status?.name === Transition.parse(operation.payload).status;
     }
     async verifyFinal(item: FeatureManifestItem, receipt: PublicationReceipt) {

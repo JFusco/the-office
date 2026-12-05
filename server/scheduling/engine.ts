@@ -61,7 +61,7 @@ export class Engine {
     async checkMail(scheduled = false) { return checkMail.call(this, scheduled); }
     requestDelivery(key: string, action: 'start-pilot' | 'resume-ticket', intakeStatus?: string, routing?: { binding?: import('../../src/contracts/features').FeatureBinding; automatic?: boolean; triage?: import('../../src/shared').DeliveryRequest['triage']; qaHandoff?: unknown; repairResume?: import('../../src/contracts/work').RepairResume; operator?: boolean }) { return requestDelivery.call(this, key, action, intakeStatus, routing); }
     async drainDelivery(selectedId?: string) { return drainDelivery.call(this, selectedId); }
-    async startPilot(key: string, background = true, intakeStatus?: string, triage?: import('../../src/shared').DeliveryRequest['triage']) { return startPilot.call(this, key, background, intakeStatus, triage); }
+    async startPilot(key: string, background = true, intakeStatus?: string, triage?: import('../../src/shared').DeliveryRequest['triage'], admission?: import('../../src/shared').DeliveryRequest) { return startPilot.call(this, key, background, intakeStatus, triage, admission); }
     enableNightly(authorization?: string) { return enableNightly.call(this, authorization); }
     async dispatchNightly() { return dispatchNightly.call(this); }
     async resume(key: string, background = true) { return resume.call(this, key, background); }

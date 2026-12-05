@@ -41,7 +41,7 @@ export async function enumerateIntakeBoard(execute: Execute, binding: JiraBindin
                 keys.add(issue.key);
                 const row = { key: issue.key, issueId: issue.id, summary: fields.summary, status: status.name, statusId: status.id,
                     type: type.name, subtask: false, assignee, boardMember: true, updated: fields.updated ?? '',
-                    priority: fields.priority?.name, url: `${binding.site}/browse/${issue.key}` };
+                    ...(Object.hasOwn(fields, 'priority') && { priority: fields.priority?.name }), url: `${binding.site}/browse/${issue.key}` };
                 const prior = matches.get(issue.key);
                 if (prior && JSON.stringify(row) !== JSON.stringify(prior)) throw new Error('Jira board and backlog disagree about an issue');
                 matches.set(issue.key, row);

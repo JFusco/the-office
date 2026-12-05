@@ -38,7 +38,7 @@ export async function enumerateIntakeList(execute: Execute, binding: JiraBinding
         if (!issues.length) {
             // The page before said more followed: an empty answer now is a key Jira no longer resolves here, not the end.
             if (more) throw new Error('Jira intake list ended after a page that said more followed');
-            return tickets.length > 1 ? inPickupOrder(tickets, (await read(`${scope} ORDER BY priority DESC, created ASC`, 'summary'))?.data?.issues) : tickets;
+            return !match && tickets.length > 1 ? inPickupOrder(tickets, (await read(`${scope} ORDER BY priority DESC, created ASC`, 'summary'))?.data?.issues) : tickets;
         }
         more = response.pageInfo?.hasNextPage === true;
         for (const issue of issues) {
@@ -50,7 +50,7 @@ export async function enumerateIntakeList(execute: Execute, binding: JiraBinding
             if (match && (match.key && issue.key !== match.key || status.name !== match.status.name ||
                 status.id !== match.status.id || type.subtask)) throw new Error('Jira returned a ticket outside the exact triage match');
             last = number;
-            tickets.push({ key: issue.key, ...(match && { issueId: text(issue.id), priority: text(issue.priority?.name) || undefined }), summary: issue.summary, type: type.name, status: status.name, statusId: status.id, assignee, subtask: type.subtask,
+            tickets.push({ key: issue.key, ...(match && { issueId: text(issue.id), ...(Object.hasOwn(issue, 'priority') && { priority: text(issue.priority?.name) || undefined }) }), summary: issue.summary, type: type.name, status: status.name, statusId: status.id, assignee, subtask: type.subtask,
                 boardMember: true, url: `${binding.site}/browse/${issue.key}`, updated: text(issue.updated) });
         }
     }

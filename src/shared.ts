@@ -244,6 +244,7 @@ export interface DependabotWriterBinding {
 }
 
 export interface TicketJob {
+    operatorReviewId?: string;
     triageEffect?: string;
     priority?: string;
     /** Exact tracking identity saved before the first alert read. */
@@ -575,11 +576,14 @@ export interface TriageSettings {
     github?: {
         observed: Record<string, { item: string; lane: string; placement?: string }>;
         arrivals: Record<string, string>;
+        consumed?: Record<string, string[]>;
     };
 }
 
 export interface Coordination {
     triage?: TriageSettings;
+    triageUnavailable?: string;
+    jiraTriageEpisodes?: Record<string, { issueId: string; assignee: string; statusId: string; requestId: string }>;
     backgroundActivatedAt?: string | null;
     humanDefaultAssignee?: string;
     /** Stopped work a harness repair in progress covers, by work kind and ID (see RepairWait). Absent when there is none. */
@@ -616,6 +620,7 @@ export interface Coordination {
     };
 }
 export interface GitHubBoard {
+    projectId?: string;
     title: string;
     url: string;
     description: string;
@@ -721,6 +726,7 @@ export interface MaintenanceResult {
     }[];
 }
 export interface MaintenanceRun {
+    sourceTriageReleases?: Record<string, { node: string; marker: string; card: string }>;
     cmsSourceCoverageMode?: import('./contracts/cms-source-coverage').CmsSourceCoverageMode;
     vendorReadback?: import('./contracts/vendor-review-readback').VendorReadbackDisposition;
     vendorReadbackRefusal?: import('./contracts/vendor-review-readback').VendorReadbackRefusal;
@@ -1179,6 +1185,8 @@ export function slackMessageUrl(url: string, channelId: string, messageTs: strin
     }
 }
 export interface DeliveryRequest {
+    pilotRunId?: string;
+    pilotAdmissionId?: string;
     triage?: { generation: number; assignee: string; statusId: string };
     qaReadContinuation?: import('./contracts/qa-ownership-read').QAOwnershipReadContinuation;
     qaReadContinuationRepair?: import('./contracts/qa-ownership-read').QAOwnershipReadContinuation;

@@ -9,6 +9,7 @@ type User = { value: string; label: string };
 export function TriageForm({ snapshot, refresh }: ProjectFormProps) {
   const projectId = snapshot.project?.id || '';
   const settings = snapshot.coordination?.triage;
+  const unavailable = snapshot.coordination?.triageUnavailable;
   const [enabled, setEnabled] = useState(settings?.enabled ?? false);
   const [assignee, setAssignee] = useState(settings?.assignee ?? '');
   const [users, setUsers] = useState<User[]>([]);
@@ -17,7 +18,7 @@ export function TriageForm({ snapshot, refresh }: ProjectFormProps) {
     projectId, refresh, demo: snapshot.mode === 'demo', success: 'Triage settings saved.',
   });
   useEffect(() => {
-    if (!settings) return;
+    if (!settings || unavailable) return;
     const controller = new AbortController();
     async function load() {
       const response = await fetch(officeUrl('/api/assignable-users', projectId), { signal: controller.signal });
@@ -29,7 +30,8 @@ export function TriageForm({ snapshot, refresh }: ProjectFormProps) {
     }
     void load().catch(cause => { if (!controller.signal.aborted) setReadError(String(cause)); });
     return () => controller.abort();
-  }, [projectId, Boolean(settings)]);
+  }, [projectId, Boolean(settings), unavailable]);
+  if (unavailable) return <p className={mutedCopy}>{unavailable}</p>;
   if (!settings) return <p className={mutedCopy}>Automatic triage needs a configured GitHub board or Jira intake binding.</p>;
   const available = users.some(user => user.value === assignee);
   return <form className="grid gap-3" onSubmit={event => {

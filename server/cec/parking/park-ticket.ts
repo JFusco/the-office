@@ -41,7 +41,7 @@ export async function moveToBlocked(store: Store, execute: Execute, t: Ticket): 
     const { marker, fromStatus } = t.parked!, binding = jiraBinding(store.project);
     const comment = decisionComment(store, t);
     let transitionId = '', credential: JiraCredential | undefined;
-    await new Effects(store).execute({ id: parkEffectIds(marker).transition, ...effectFields(store, t), operation: 'jira-transition', payload: { to: jiraBinding(store.project).statuses.blocked, comment }, expectedState: { assignee: binding.account, from: fromStatus },
+    await new Effects(store).execute({ id: parkEffectIds(marker).transition, ...effectFields(store, t), operation: 'jira-transition', payload: { to: jiraBinding(store.project).statuses.blocked, comment }, expectedState: { assignee: t.triageAssignee ?? binding.account, from: fromStatus },
         preflight: async () => {
             const current = await readIssue(execute, binding, t.key);
             if (current.assignee !== (t.triageAssignee ?? binding.account) || current.status !== fromStatus)
@@ -75,7 +75,7 @@ export async function commentDecision(store: Store, execute: Execute, t: Ticket)
     const { marker, commentAttempt } = t.parked!, binding = jiraBinding(store.project);
     if (await findComment(execute, binding, t.key, marker)) return;
     const text = decisionComment(store, t);
-    await new Effects(store).execute({ id: parkEffectIds(marker, commentAttempt).comment, ...effectFields(store, t), operation: 'jira-comment', payload: { marker }, expectedState: { assignee: binding.account, status: jiraBinding(store.project).statuses.blocked },
+    await new Effects(store).execute({ id: parkEffectIds(marker, commentAttempt).comment, ...effectFields(store, t), operation: 'jira-comment', payload: { marker }, expectedState: { assignee: t.triageAssignee ?? binding.account, status: jiraBinding(store.project).statuses.blocked },
         preflight: async () => {
             const current = await readIssue(execute, binding, t.key);
             if (current.assignee !== (t.triageAssignee ?? binding.account) || current.status !== jiraBinding(store.project).statuses.blocked)

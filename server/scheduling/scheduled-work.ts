@@ -251,7 +251,7 @@ export function scheduledWork(entry: OfficeEntry, stores: DependencyStores, now 
             // Jira and Azure writes are keyed to the ticket, not to the request that made them.
             history(supersededDeliveryRequest(request, store.state.deliveryQueue!), ['delivery', request.id], ['delivery', request.key], ['delivery', `ticket:${request.key}`]));
     }
-    for (const ticket of store.state.tickets.filter(ticket => ticket.pilot && !['complete', 'mailbox'].includes(ticket.stage) && !store.state.deliveryQueue?.some(request => request.key === ticket.key && ['queued', 'working'].includes(request.status)))) {
+    for (const ticket of store.state.tickets.filter(ticket => ticket.pilot && !['complete', 'mailbox'].includes(ticket.stage) && !store.state.deliveryQueue?.some(request => request.key === ticket.key && ['queued', 'working'].includes(request.status) && scheduledAuthority(c, 'delivery', request.id, store.state)))) {
         let condition: WorkEligibility | null = ticket.activity === 'blocked' ? eligible('blocked', ticket.blocker, 'Morgan', stopCause(ticket)) : null;
         if (ticket.stage === 'ready-for-staging' && ticket.results['ready-for-staging']?.outcome === 'passed')
             condition = eligible('waiting', ticket.blocker || 'Waiting for staging deployment');

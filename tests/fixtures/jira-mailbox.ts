@@ -5,9 +5,11 @@ import { Store } from '../../server/store/store';
 import { Engine } from '../../server/scheduling/engine';
 import { Coordinator } from '../../server/scheduling/coordination';
 import { JiraOperations } from '../../server/cec/jira-operations';
+import { apiRoute } from '../../server/office/http/api-routes';
+import { commandRoute } from '../../server/office/http/commands';
 import type { command } from '../../server/workers/process';
 
-export function jiraTriageFixture(root: string) {
+export async function jiraTriageFixture(root: string) {
     mkdirSync(root, { recursive: true });
     const project = projectById('cec'), registry = PROJECT_BINDINGS as Map<string, NonNullable<ReturnType<typeof PROJECT_BINDINGS.get>>>;
     const previous = registry.get(project.id)!, binding = previous.jira;
@@ -23,15 +25,26 @@ export function jiraTriageFixture(root: string) {
     }));
     const calls: string[] = [];
     const execute: typeof command = async (program, args, options) => {
-        if (program !== 'twg' || !options?.readOnly) throw new Error('Unexpected provider action in Jira triage fixture');
+        if (!options?.readOnly) throw new Error('Unexpected provider write in Jira triage fixture');
+        if (program === 'security') return args.includes('-w') ? 'fixture-token' : '"acct"<blob>="fixture@example.invalid"';
+        if (program === 'curl') {
+            const url = new URL(/^url = "([^"]+)"/.exec(options.input ?? '')![1]);
+            if (url.pathname.endsWith('/myself')) return JSON.stringify({ accountId: binding.account });
+            if (url.pathname.endsWith('/user/assignable/search') && url.searchParams.get('project') === binding.projectKey)
+                return JSON.stringify([selected, coworker].filter(id => !url.searchParams.has('accountId') || url.searchParams.get('accountId') === id)
+                    .map(accountId => ({ accountId, accountType: 'atlassian', active: true, displayName: accountId })));
+        }
+        if (program !== 'twg') throw new Error('Unexpected provider action in Jira triage fixture');
         calls.push(args.join(' '));
         if (args[2] === 'get') return JSON.stringify({ data: tickets.filter(ticket => args.includes(ticket.key)) });
         if (args[2] !== 'query') throw new Error('Unexpected Jira read in triage fixture');
         const jql = args[args.indexOf('--jql') + 1];
         const after = Number(/key > "[A-Z]+-(\d+)"/.exec(jql)?.[1] || 0), key = /key = "([^"]+)"/.exec(jql)?.[1];
-        const owner = /assignee = "([^"]+)"/.exec(jql)?.[1] || (jql.includes('assignee IN') ? selected : binding.account);
+        const owner = /assignee = "([^"]+)"/.exec(jql)?.[1];
+        const listedOwners = /assignee IN \(([^)]+)\)/.exec(jql)?.[1];
+        const owners = owner ? [owner] : listedOwners ? JSON.parse('[' + listedOwners + ']') as string[] : [binding.account];
         return JSON.stringify({ data: { issues: tickets.filter(ticket =>
-            Number(ticket.key.split('-')[1]) > after && (!key || key === ticket.key) && ticket.assignee.accountId === owner &&
+            Number(ticket.key.split('-')[1]) > after && (!key || key === ticket.key) && owners.includes(ticket.assignee.accountId) &&
             (!jql.includes('status IN') || jql.includes(JSON.stringify(ticket.status.name)))) } });
     };
     const make = () => {
@@ -41,11 +54,27 @@ export function jiraTriageFixture(root: string) {
         engine.agents.intake = async () => { throw new Error('A Jira model enumeration is outside triage'); };
         const office = new Coordinator(store, engine, execute);
         office.initializeTriage();
-        office.state.triage!.assignee = selected;
-        store.save();
         return office;
     };
     let office = make();
+    const getUsers = new URL('http://office.fixture/api/assignable-users');
+    const save = new URL('http://office.fixture/api/commands');
+    const context = { project, store: office.store, engine: office.engine, coordinator: office,
+        offices: { stores: () => new Map([[project.id, office.store]]) } } as unknown as Parameters<typeof apiRoute>[2];
+    try {
+        const users = await apiRoute(new Request(getUsers), getUsers, context);
+        if (!users?.ok || !(await users.json()).users.some((user: { value: string }) => user.value === selected))
+            throw new Error('Fixture human is missing from Settings');
+        const saved = await commandRoute(new Request(save, { method: 'POST', body: JSON.stringify({
+            action: 'configure-triage', triage: { enabled: true, assignee: selected },
+        }) }), save, context);
+        if (!saved?.ok || (await saved.json()).assignee !== selected)
+            throw new Error('Fixture human could not be saved through Settings');
+    } catch (error) {
+        office.store.close();
+        registry.set(project.id, previous);
+        throw error;
+    }
     return { get office() { return office; }, tickets, selected, coworker, calls, binding,
         reopen() { office.store.close(); office = make(); },
         close() { office.store.close(); registry.set(project.id, previous); },

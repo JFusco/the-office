@@ -165,7 +165,7 @@ export class GitHubDelivery {
     async discover(assigned: AssignedIssue[], inventory?: import('../intake/shared-pr-inventory').PullInventory, permit?: import('../intake/pr-discovery').LinkedPickup, observedLinks?: ReadonlySet<string>[]) { return discover.call(this, assigned, inventory, permit, observedLinks); }
     async merge(job: TicketJob) { return readiness.merge.call(this, job); }
     async refreshDependencies(inventory?: import('../intake/shared-pr-inventory').PullInventory) { return refreshDependencies.call(this, inventory); }
-    async routeExisting(key: string, pr: number, owners?: string[], allow?: () => boolean) { return routeExisting.call(this, key, pr, owners, allow); }
+    async routeExisting(key: string, pr: number, owners?: string[], allow?: () => boolean, reviewId?: string) { return routeExisting.call(this, key, pr, owners, allow, reviewId); }
     async reconcileWrongLink(key: string) { return reconcileWrongLink.call(this, key); }
     async reconcilePreparation(key: string) { return reconcilePreparation.call(this, key); }
     async reconcileReview(key: string,originalWorkId='') { return reconcileReview.call(this, key, originalWorkId); }

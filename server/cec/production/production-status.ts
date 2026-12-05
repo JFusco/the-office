@@ -49,13 +49,14 @@ async function subtasks(execute: Execute, store: Store, key: string): Promise<{ 
 export async function advanceJiraStatus(store: Store, execute: Execute, t: Ticket, pipeline: string): Promise<void> {
     const binding = jiraBinding(store.project), { readyForStaging, readyForProduction, done } = binding.statuses, p = t.production;
     if (!readyForProduction || !done || !p) return;
+    const owner = t.triageAssignee ?? binding.account;
     const settled = (extra: object) => { const { statusNote: _, ...kept } = t.production!; t.production = { ...kept, ...extra }; store.save(); };
     if (p.deployedAt && !p.doneAt) {
         const parent = await readIssue(execute, binding, t.key);
         if (parent.status === done) return settled({ doneAt: store.clock.now().toISOString() });
         // Only a parent still where the Office left it, and still the Office's: any other status or owner is a person's choice.
-        if (parent.assignee !== binding.account || ![readyForStaging, readyForProduction].includes(parent.status))
-            return say(store, t, `${t.key} is in production, but in Jira it is ${parent.status}${parent.assignee !== binding.account ? ' and assigned to someone else' : ''}. The Office leaves it and its sub-tasks as they are.`);
+        if (parent.assignee !== owner || ![readyForStaging, readyForProduction].includes(parent.status))
+            return say(store, t, `${t.key} is in production, but in Jira it is ${parent.status}${parent.assignee !== owner ? ' and assigned to someone else' : ''}. The Office leaves it and its sub-tasks as they are.`);
         if (!p.buildId) throw new Error(`${t.key} is recorded in production without its run`);
         for (const sub of (await subtasks(execute, store, t.key)).filter(sub => sub.status !== done)) {
             const stop = stopped(await moveWithComment(store, execute, binding, t, sub.key, done, STATUS_COMMENTS.subtaskDone(t.key)), sub.key, done);
@@ -73,7 +74,7 @@ export async function advanceJiraStatus(store: Store, execute: Execute, t: Ticke
         const live = await readIssue(execute, binding, t.key);
         if (live.status === readyForProduction) return settled({ readyAt: store.clock.now().toISOString() });
         // Only from Ready for Staging, and only the Office's own ticket: any other status or owner is a person's choice.
-        if (live.status !== readyForStaging || live.assignee !== binding.account) return;
+        if (live.status !== readyForStaging || live.assignee !== owner) return;
         const stop = stopped(await moveWithComment(store, execute, binding, t, t.key, readyForProduction, STATUS_COMMENTS.readyForProduction(p.prUrl)), t.key, readyForProduction);
         if (stop) return say(store, t, stop);
         settled({ readyAt: store.clock.now().toISOString() });

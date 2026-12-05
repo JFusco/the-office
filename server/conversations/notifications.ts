@@ -1,3 +1,4 @@
+import { noticeMayRun } from '../triage/work-authority';
 import { command } from '../workers/process';
 import { lookupSentNothing } from './recipient-lookup-evidence';
 import { z } from 'zod';
@@ -30,6 +31,7 @@ export function queueMergeNotice(store: Store, input: {
         email?: string;
     };
 }) {
+    if (!noticeMayRun(store.state.coordination!, input, store.state)) return;
     const { policy, entries } = noticeState(store);
     queueChannelNotice(store, { ...input, text: mergeText(store, input) });
     if (!policy.enabled || !policy.enabledAt || !Number.isFinite(Date.parse(input.mergedAt)) || Date.parse(input.mergedAt) < Date.parse(policy.enabledAt))
@@ -70,7 +72,7 @@ export class MergeNotifications {
     constructor(private store: Store, private engine: Engine, private execute: typeof command = command) { }
     /** Channel posts have a configured, pre-verified target: no recipient lookup, same durable send and read-back. */
     private async postToChannel(notice: MergeNotice) {
-        if (!channelNoticeAuthorized(this.store, notice)) {
+        if (!channelNoticeAuthorized(this.store, notice) || !noticeMayRun(this.store.state.coordination!, notice, this.store.state)) {
             notice.status = 'cancelled'; notice.detail = 'Channel notifications disabled or changed before delivery.'; this.store.save(); return;
         }
         notice.status = 'working'; this.store.save();
@@ -84,7 +86,7 @@ export class MergeNotifications {
     }
     async pump(id?: string) {
         const { policy, entries } = noticeState(this.store), notice = entries.find(n => n.status === 'queued' && (!id || n.id === id));
-        if (!notice)
+        if (!notice || !noticeMayRun(this.store.state.coordination!, notice, this.store.state))
             return;
         if (notice.kind === 'goal') return sendGoalNotice(this.store, this.engine.agents, notice);
         if (notice.kind === 'maintenance') return sendMaintenanceNotice(this.store, this.engine.agents, notice);
@@ -122,7 +124,7 @@ export class MergeNotifications {
             }
             notice.resolved = { targetId: target.targetId, targetName: target.targetName, workspaceId: target.workspaceId };
             this.store.save();
-            if (!noticeState(this.store).policy.enabled || personPolicy() !== policyVersion) {
+            if (!noticeState(this.store).policy.enabled || personPolicy() !== policyVersion || !noticeMayRun(this.store.state.coordination!, notice, this.store.state)) {
                 notice.status = 'cancelled';
                 notice.detail = 'Notification settings changed during identity resolution.';
                 return;

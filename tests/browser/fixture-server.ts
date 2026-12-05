@@ -30,6 +30,10 @@ const mergePreferences=(patch:Record<string,unknown>)=>{const keys=Object.keys(p
 const push=(project:string)=>{for(const res of streams.get(project)||[])res.write(`event: snapshot\ndata: ${JSON.stringify(snapshot(project))}\n\n`);};
 async function body(req:import('node:http').IncomingMessage){let text='';for await(const chunk of req)text+=chunk;try{return text?JSON.parse(text):{};}catch{return text;}}
 
+const triageUsers = (provider?: string) => provider === 'azure'
+  ? [{value:'fixture-joe',label:'Fixture Joe'},{value:'fixture-coworker',label:'Fixture Coworker'}]
+  : [{value:'FixtureUser',label:'Fixture User'},{value:'OtherUser',label:'Other User'}];
+
 createServer(async(req,res)=>{
   const url=new URL(req.url||'/',`http://127.0.0.1:${port}`),project=url.searchParams.get('project')||'cec';
   if(url.pathname==='/__fixture/reset'){state=createFixtureState();brain.close();brain=brainFixture();writes.length=0;return json(res,{reset:true});}
@@ -66,9 +70,11 @@ createServer(async(req,res)=>{
         const c=s.coordination!;
         if(data.action==='configure-triage'){
           const parsed=TriageChange.safeParse(data.triage), current=c.triage;
-          if(!parsed.success||!current||!url.searchParams.get('project'))return json(res,{error:'Invalid triage settings'},400);
-          const assignee=parsed.data.enabled?parsed.data.assignee:current.assignee;
-          if(!['FixtureUser','OtherUser','fixture-joe','fixture-coworker'].includes(assignee))return json(res,{error:'Unknown assignee'},400);
+          if(!parsed.success||!current)return json(res,{error:'Invalid triage settings'},400);
+          const change=parsed.data;
+          const assignee=change.enabled?triageUsers(s.project?.provider).find(user=>s.project?.provider==='azure'
+            ? user.value===change.assignee : user.value.toLowerCase()===change.assignee.toLowerCase())?.value:current.assignee;
+          if(!assignee)return json(res,{error:'Unknown assignee'},400);
           if(current.enabled!==parsed.data.enabled||current.assignee!==assignee)c.triage={enabled:parsed.data.enabled,assignee,generation:current.generation+1};
           push(project);
           return json(res,c.triage);
@@ -105,6 +111,10 @@ createServer(async(req,res)=>{
     }
     if(url.pathname.startsWith('/api/features'))return json(res,featureFixture(state.snapshots[project],url.pathname));
     if(url.pathname==='/api/health')return json(res,{ok:true,mode:'fixture'});
+    if(url.pathname==='/api/assignable-users'){
+      const s=state.snapshots[project];
+      return s?json(res,{users:triageUsers(s.project?.provider),selected:s.coordination?.triage?.assignee}):json(res,{error:'Unknown project'},409);
+    }
     if(url.pathname==='/api/projects')return json(res,{projects:state.projects});
     if(url.pathname==='/api/service-health')return json(res,state.health);
     if(url.pathname==='/api/office'){const s=snapshot(project);return s?json(res,s):json(res,{error:'Unknown project'},409);}

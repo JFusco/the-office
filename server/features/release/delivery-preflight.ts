@@ -1,6 +1,7 @@
 import type { Feature, FeaturePublicationItem } from '../../../src/contracts/features';
 import type { Store } from '../../store/store';
 import { hasTriagePromotion } from '../../delivery/intake/backlog-promotion-ledger';
+import { jiraTriageSource } from '../../triage/settings';
 import { jiraBinding } from '../../office/project-bindings';
 import { holdReason } from '../../office/project-holds';
 import { eligibility } from '../../cec/workflow';
@@ -37,9 +38,10 @@ export function deliveryPreflight(store: Store, feature: Feature, item: FeatureP
         if (!ticket) return wait('Waiting for the source ticket in the mailbox');
         if (ticket.type === 'Epic' || ticket.subtask) return {kind: 'conflict', reason: 'This issue type requires supported decomposition before implementation'};
         const settings = state.coordination?.triage;
-        const status = settings && jiraBinding(store.project).statuses.intake.find(row => row.name === 'To Do');
-        if (settings && (!settings.enabled || !status)) return wait('Waiting for Jira triage');
-        const reason = eligibility(store.project, ticket, status?.name, settings?.assignee, status?.id) || ticket.blocker;
+        const { status, reason: unavailable } = jiraTriageSource(jiraBinding(store.project));
+        if ((settings || state.coordination?.triageUnavailable) && unavailable) return wait(unavailable);
+        if (settings && !settings.enabled) return wait('Waiting for Jira triage');
+        const reason = eligibility(store.project, ticket, settings && status?.name, settings?.assignee, settings && status?.id) || ticket.blocker;
         if (reason) return wait(reason);
         if (ticket.stage !== 'mailbox') return wait('Existing delivery requires its resume path');
     }

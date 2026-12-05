@@ -115,13 +115,21 @@ export async function refreshDependencies(this: GitHubDelivery, inventory?: Pull
     }
 }
 
-export async function routeExisting(this: GitHubDelivery, key: string, pr: number, owners?: string[], allow?: () => boolean) {
+export async function routeExisting(this: GitHubDelivery, key: string, pr: number, owners?: string[], allow?: () => boolean, reviewId?: string) {
     const p = await this.api(`pulls/${pr}`);
     if (!p.head?.sha || p.base?.repo?.full_name !== this.store.project.repository || p.state !== 'open' || p.merged_at || p.number !== pr || p.html_url !== `https://github.com/${this.store.project.repository}/pull/${pr}`)
         return false;
     if (!(await closingIssues(this.store, this.execute, pr)).has(`https://github.com/${this.store.project.repository}/issues/${Number(key.slice(3))}`)) return false;
     if (allow && !allow()) return false;
     if (anotherTrackerOwnsPR(this.store.state.coordination, key, pr)) return false;
-    this.enqueue(key, pr, undefined, { kind: 'linked-pr', reference: `https://github.com/${this.store.project.repository}/pull/${pr}` }, owners);
-    return true;
+    const review = reviewId && this.store.state.coordination?.listener.reviews.find(row => row.id === reviewId &&
+        row.key === key && row.workRequested === 'manual');
+    return this.store.transaction(() => {
+        const existing = this.jobs.find(job => job.key === key && job.status !== 'cancelled');
+        if (existing) return existing.pr === pr && existing.existingPR === true;
+        this.enqueue(key, pr, undefined, { kind: 'linked-pr', reference: p.html_url }, owners);
+        const job = this.jobs.find(row => row.key === key && row.pr === pr && row.status !== 'cancelled');
+        if (job && review) job.operatorReviewId = review.id;
+        return !!job;
+    });
 }

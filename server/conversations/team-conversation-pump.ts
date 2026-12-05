@@ -9,7 +9,6 @@ import { finishSupersededReadback } from './slack/finish-superseded-readback';
 import { assertConversationReadback } from './conversation-recovery';
 import { enqueueRequest } from '../scheduling/requests';
 import { deferredPickup } from '../../src/work/pickup-state';
-import { savePickup } from '../delivery/intake/pickup';
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { sanitize } from '../office/security';
@@ -103,12 +102,10 @@ export async function pump(this: Conversations, id?: string) {
             if (message.to !== 'pm')
                 throw new Error('Pickup configuration belongs to Morgan');
             const state = this.store.state.coordination;
-            if (state?.triage) {
-                if (message.from !== 'human' || 'status' in reply.pickupChange) throw new Error('Automatic triage uses the fixed provider rule');
-                await configureTriage({ store: this.store, state, execute: this.engine.execute }, reply.pickupChange,
-                    quotaCheck(this.store.project, this.engine.quota));
-            } else if ('status' in reply.pickupChange) savePickup(this.store, reply.pickupChange);
-            else throw new Error('Automatic triage is unavailable for this project');
+            if (message.from !== 'human' || 'status' in reply.pickupChange) throw new Error('Automatic triage uses the fixed provider rule');
+            if (!state?.triage) throw new Error('Automatic triage is unavailable for this project');
+            await configureTriage({ store: this.store, state, execute: this.engine.execute }, reply.pickupChange,
+                quotaCheck(this.store.project, this.engine.quota));
         }
         if (reply.slackRequests.length) {
             if (message.to !== 'pm' || reply.question)

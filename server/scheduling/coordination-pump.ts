@@ -34,7 +34,7 @@ import { enterBoundRetry } from '../delivery/attempts/retry-entry';
 
 export async function pump(this: Coordinator, selection?: string | { kind: 'delivery' | 'intake' | 'notice' | 'checkpoint' | 'followup' | 'recovery'; id: string }) {
     const selected = typeof selection === 'string' ? { kind: 'delivery', id: selection } : selection;
-    if (selected && !scheduledAuthority(this.state, selected.kind, selected.id)) return;
+    if (selected && !scheduledAuthority(this.state, selected.kind, selected.id, this.store.state)) return;
     const background = !runtimeOnly(this.state);
     const focusedJobId = selected?.kind === 'delivery' ? selected.id : undefined;
     // Under concurrent delivery the scheduler already reserved this project's stage and role;
@@ -75,7 +75,7 @@ export async function pump(this: Coordinator, selection?: string | { kind: 'deli
             return;
         }
         const notice = (!selected || selected.kind === 'notice') && this.state.notices?.entries.find(n =>
-            n.status === 'queued' && (!selected || n.id === selected.id) && noticeMayRun(this.state, n));
+            n.status === 'queued' && (!selected || n.id === selected.id) && noticeMayRun(this.state, n, this.store.state));
         if (notice) {
             await withGitHubSource('merge-notices', () => new MergeNotifications(this.store, this.engine, this.execute).pump(notice.id));
             return;
@@ -139,7 +139,7 @@ export async function pump(this: Coordinator, selection?: string | { kind: 'deli
             try {
                 if (this.store.project.provider === 'azure') {
                     // Daily catch-up is intake; it does not grant implementation authority.
-                    await this.engine.checkMail(false);
+                    await this.engine.checkMail(true);
                     if (this.store.state.intake.error)
                         throw new Error(this.store.state.intake.error);
                     checkpoint.detail = 'PM mailbox checkpoint completed; ticket delivery still uses its ownership and verification gates.';
@@ -241,7 +241,7 @@ Joe authorized assignment investigation on 2026-10-28. You are Morgan, the sole 
                     const blocker = reviewAdmission(this, review, finalAssignment!, pr);
                     if (blocker) { Object.assign(review, blocker); blocked = true; }
                     return !blocker;
-                });
+                }, review.id);
                 if (blocked) return;
                 if (routed)
                     review.prNumber = pr;
@@ -266,7 +266,7 @@ Joe authorized assignment investigation on 2026-10-28. You are Morgan, the sole 
                         throw new Error(live.blocker || `Existing owner/PR: ${live.existingOwner || live.existingPrId}`);
                     if (this.store.transaction(() => holdAssessmentIntake(this.store, review))) return;
                     Object.assign(own!, live);
-                    this.engine.requestDelivery(review.key, 'start-pilot', review.workRequested === 'manual' ? live.status : this.pickup.status, { binding: review.featureBinding, automatic: true });
+                    this.engine.requestDelivery(review.key, 'start-pilot', review.workRequested === 'manual' ? live.status : this.pickup.status, { binding: review.featureBinding, automatic: true, operator: review.workRequested === 'manual' });
                 }
             }
             review.detail = `${result.summary}\n${result.evidence.join('\n')}`;

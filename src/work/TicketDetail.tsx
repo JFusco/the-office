@@ -129,6 +129,7 @@ export function TicketDetail({
   onOpen: (key: string) => void;
 }) {
   const failedJobUrl = failedCheckLink(job, snapshot.project?.repository);
+  const priority = <Tag className="self-start">Priority · {t.priority || 'Unknown'}</Tag>;
   const queued = snapshot.deliveryQueue?.find((r) => r.key === t.key && ['queued', 'working'].includes(r.status));
   const review = snapshot.coordination?.listener.reviews
     .slice()
@@ -163,7 +164,10 @@ export function TicketDetail({
   if (snapshot.project?.provider === 'github')
     return (
       <>
-        <Tag className="self-start">{t.status}</Tag>
+        <div className="flex flex-wrap gap-2">
+          <Tag>{t.status}</Tag>
+          {priority}
+        </div>
         {snapshot.github?.board ? (
           <p className={mutedCopy}>
             Project lane:{' '}
@@ -212,6 +216,7 @@ export function TicketDetail({
         <Tag>{t.type}</Tag>
         <Tag tone={t.activity}>Jira status · {t.status}</Tag>
         <Tag>{STAGE_LABELS[t.stage]}</Tag>
+        {priority}
       </div>
       {t.blocker ? (
         <Notice className="mt-5">

@@ -89,6 +89,8 @@ export async function promoteBacklog(context: IntakeContext, delivery: GitHubDel
             },
         });
         if (!owner?.owners.length || pendingIssueAssignment(store, number)) return;
+        if (first.owners.some(login => !owner.owners.some(current => current.toLowerCase() === login.toLowerCase())))
+            throw new Error('A human owner was withdrawn during assignment');
         const before = binding(owner.owners);
         if (saved && !isDeepStrictEqual(saved.expectedState, before))
             throw new Error('The prepared Backlog promotion no longer matches the issue and card');

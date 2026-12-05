@@ -55,8 +55,14 @@ export async function initialBacklogStatus(store: Store, execute: Execute, issue
             throw new Error('The open issue or configured board changed');
         if (!triage && remote.closedByPullRequestsReferences?.totalCount !== 0) throw new Error('A closing pull request exists or its coverage is incomplete');
         const scanner = { ...remote, node_id: remote.id, user: { login: remote.author ? restLogin(remote.author, 'Issue') : undefined, id: remote.author?.databaseId } };
-        if (accessibilitySources(store.project) && scannerAuthored(scanner) && issueLines(scanner).some(line => sourceMarker.test(line)))
-            throw new Error('The Accessibility scanner owns the source handoff');
+        const markers = issueLines(scanner).filter(line => sourceMarker.test(line));
+        if (accessibilitySources(store.project) && scannerAuthored(scanner) && markers.length) {
+            const released = triage && markers.length === 1 && store.state.maintenance?.runs.some(run => {
+                const receipt = run.sourceTriageReleases?.[issue.key];
+                return !run.retirement && !!receipt && receipt.node === remote.id && receipt.marker === markers[0] && receipt.card === observed.item;
+            });
+            if (!released) throw new Error('The Accessibility scanner owns the source handoff');
+        }
         const identity = Array.isArray(project.fields?.nodes) ? boardStatusIdentity(project) : undefined;
         const from = identity?.options.find(option => option.name === 'Backlog'), ready = identity?.options.find(option => option.name === 'Ready');
         const items = remote.projectItems, owners = remote.assignees;
@@ -96,9 +102,12 @@ export async function initialBacklogStatus(store: Store, execute: Execute, issue
         const recent = [...events].reverse();
         const membership = recent.find(event => event.__typename === 'AddedToProjectV2Event' || event.__typename === 'RemovedFromProjectV2Event');
         const change = recent.find(event => event.__typename === 'ProjectV2ItemStatusChangedEvent');
+        const changedAt = Date.parse(change?.createdAt);
+        // GitHub can append the transition one second after writing the field value.
         if (!proof || membership?.__typename !== 'AddedToProjectV2Event' || !change || change.status !== 'Backlog' ||
-            change.previousStatus === 'Backlog' || Date.parse(change.createdAt) < Math.max(proof.added, Date.parse(membership.createdAt)) ||
-            Math.floor(Date.parse(change.createdAt) / 1000) !== Math.floor(revisionTime / 1000))
+            recent.indexOf(change) >= recent.indexOf(membership) || change.previousStatus === 'Backlog' ||
+            changedAt < Math.max(proof.added, Date.parse(membership.createdAt), Math.floor(revisionTime / 1000) * 1000) ||
+            changedAt > revisionTime + 1000)
             throw new Error('Project history does not prove entry into the observed Backlog placement');
         return { ...proof, events: [membership.id as string, change.id as string] };
     }

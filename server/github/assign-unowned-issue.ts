@@ -7,6 +7,9 @@ import { humanDefaultAssignee } from './identity/human-default-assignee';
 import { pendingIssueAssignment, previouslyAssigned } from './pending-issue-assignment';
 import { issueAssignees } from './identity/issue-assignees';
 
+const retainsOwners = (live: string[], before: string[]) =>
+    before.every(login => live.some(owner => owner.toLowerCase() === login.toLowerCase()));
+
 interface Assignment { assignees: string[] }
 export const assignmentIntent = (store: Store, number: number) => activeEffectId(store, `assign-unowned:${store.project.repository}:${number}`);
 
@@ -60,7 +63,9 @@ export async function assignUnownedIssue(store: Store, execute: Execute, number:
         payload: { assignees: [human] }, expectedState: { assignees: current.owners },
         preflight: async () => {
             await beforeWrite?.();
-            if ((placement ? hasHuman((await read()).owners) : !(await read()).empty) || (authorizedHuman ?? humanDefaultAssignee(store)) !== human) throw new Error('Issue assignment changed before dispatch');
+            const live = await read();
+            if ((placement ? hasHuman(live.owners) || !retainsOwners(live.owners, current.owners) : !live.empty) ||
+                (authorizedHuman ?? humanDefaultAssignee(store)) !== human) throw new Error('Issue assignment changed before dispatch');
             await finalPreflight?.();
             assertCurrent();
         },
@@ -80,6 +85,6 @@ export async function assignUnownedIssue(store: Store, execute: Execute, number:
     }, { credentialCheck: finalPreflight });
     const { owners } = await read();
     guard();
-    if (!hasHuman(owners)) throw new Error('Issue assignment changed before admission');
+    if (!hasHuman(owners) || placement && !retainsOwners(owners, current.owners)) throw new Error('Issue assignment changed before admission');
     return owners;
 }

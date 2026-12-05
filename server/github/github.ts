@@ -46,7 +46,7 @@ export class GitHubMonitor {
         if(p.fields.pageInfo.hasNextPage)throw new Error('Project field pagination is incomplete');
         const status=p.fields.nodes.find((f:any)=>f?.name==='Status');
         if(!status?.options?.length)throw new Error('Project Status lanes are unavailable');
-        board??={title:p.title,url:p.url,description:p.shortDescription||'',readme:p.readme||'',observedAt:new Date().toISOString(),error:'',lanes:status.options.map((o:any)=>o.name),items:[]};
+        board??={projectId:p.id,title:p.title,url:p.url,description:p.shortDescription||'',readme:p.readme||'',observedAt:new Date().toISOString(),error:'',lanes:status.options.map((o:any)=>o.name),items:[]};
         const identity=p.url===config.url ? boardStatusIdentity(p) : undefined;
         const key=JSON.stringify(identity);
         if(after===null)firstIdentity=key;
@@ -59,12 +59,14 @@ export class GitHubMonitor {
           board.items.push({...(pickupBoard && {pickupBoard}),...(priority && {priority}),id:item.id,number:issue.number,title:issue.title,url:issue.url,repository:issue.repository.nameWithOwner,state:issue.state,status:item.fieldValues.nodes.find((v:any)=>v.field?.name==='Status')?.name||'No status'});
         }
         const next=p.items.pageInfo;
-        if(next.hasNextPage&&(!next.endCursor||cursors.has(next.endCursor)))throw new Error('Project item pagination did not advance');
+        if(this.store.state.coordination?.triage?.enabled && typeof next?.hasNextPage !== 'boolean')
+          throw new Error('Project item pagination lacks an explicit terminal result');
+        if(next.hasNextPage&&(typeof next.endCursor !== 'string'||!next.endCursor.trim()||cursors.has(next.endCursor)))throw new Error('Project item pagination did not advance');
         if(next.hasNextPage)cursors.add(next.endCursor);
         after=next.hasNextPage?next.endCursor:null;
       }while(after);
       if(this.store.state.coordination?.triage?.enabled &&
-        (!consistent || !firstIdentity || board?.url !== config.url || new Set(board?.items.map(item => item.id)).size !== board?.items.length))
+        (!consistent || !firstIdentity || this.store.state.coordination.triage.githubCutoff && board?.projectId !== this.store.state.coordination.triage.githubCutoff.project || board?.url !== config.url || new Set(board?.items.map(item => item.id)).size !== board?.items.length))
         throw new Error('Project board identity or membership was incomplete');
       if(!consistent)for(const item of board!.items)delete item.pickupBoard;
       return board;

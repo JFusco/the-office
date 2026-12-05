@@ -32,6 +32,7 @@ import { parkingUnconfirmed } from './parking/park-ticket';
 import { reconcileRejectedParking } from './parking/rejected-transition';
 import { reconcileRefusedCommentedPark } from './parking/refused-commented-park';
 import { continueAccessOnlyPlan } from './qa/continue-access-only-plan';
+import { jiraPilotAdmission, scheduledAuthority } from '../triage/work-authority';
 import { recordAdmission } from '../store/admission-journal';
 
 /**
@@ -65,6 +66,9 @@ export function requestDelivery(this: Engine, key: string, action: 'start-pilot'
     }
     const existing = queue.find(r => r.key === key && ['queued', 'working'].includes(r.status));
     if (existing) {
+        if (action === 'resume-ticket' && jiraPilotAdmission(this.store.state, t) &&
+            (existing.action !== 'resume-ticket' || existing.pilotRunId !== t.runId))
+            throw new Error('A different pilot owns the waiting delivery request');
         if (repair) throw new Error('Another delivery request owns this ticket');
         if (handoff) throw new Error('Another request owns the QA handoff');
         if (routing?.binding && JSON.stringify(existing.featureBinding) !== JSON.stringify(routing.binding)) throw new Error('Another delivery request owns this ticket');
@@ -90,6 +94,11 @@ export function requestDelivery(this: Engine, key: string, action: 'start-pilot'
     if (repair) Object.assign(request, {repairResume: structuredClone(repair)});
     // Only the request this command creates is the operator's; one it found already queued or working stays whose it was.
     if (routing?.operator) Object.assign(request, {operator: true});
+    if (action === 'resume-ticket' && t.runId) {
+        request.pilotRunId = t.runId;
+        const original = jiraPilotAdmission(this.store.state, t);
+        if (original) request.pilotAdmissionId = original.id;
+    }
     queue.push(request);
     recordAdmission(this.store.db, 'delivery', request.id, request.requestedAt);
     if (!routing?.binding && !repair) closeIntakeEpisode(this.store, key, !routing?.automatic);
@@ -101,7 +110,8 @@ export function requestDelivery(this: Engine, key: string, action: 'start-pilot'
 export async function drainDelivery(this: Engine, selectedId?: string) {
     if (this.busy || this.agents.active.size || this.store.state.paused)
         return;
-    const request = this.store.state.deliveryQueue?.find(r => r.status === 'queued' && (!selectedId || r.id === selectedId));
+    const request = this.store.state.deliveryQueue?.find(r => r.status === 'queued' && (!selectedId || r.id === selectedId) &&
+        (!this.store.state.coordination || scheduledAuthority(this.store.state.coordination, 'delivery', r.id, this.store.state)));
     if (!request)
         return;
     request.status = 'working';
@@ -111,7 +121,7 @@ export async function drainDelivery(this: Engine, selectedId?: string) {
         if (request.action === 'continue-saved-implementation')
             await continueImplementation(this, request);
         else if (request.action === 'start-pilot')
-            await this.startPilot(request.key, false, request.intakeStatus, request.triage);
+            await this.startPilot(request.key, false, request.intakeStatus, request.triage, request);
         else
             await this.resume(request.key, false);
         request.status = this.store.ticket(request.key).activity === 'blocked' ? 'blocked' : 'completed';
@@ -134,7 +144,7 @@ export async function drainDelivery(this: Engine, selectedId?: string) {
     this.store.emit('delivery-request-finished', request.error || `${request.key} delivery request processed; see the ticket for its current stage.`, 'pm', request.key);
 }
 
-export async function startPilot(this: Engine, key: string, background = true, intakeStatus?: string, triage?: DeliveryRequest['triage']) {
+export async function startPilot(this: Engine, key: string, background = true, intakeStatus?: string, triage?: DeliveryRequest['triage'], admission?: DeliveryRequest) {
     assertFeatureGate(this.store, key);
     if (this.store.project.provider === 'github')
         throw new Error('CMS issues are coordinated through project chat and the reviewed maintenance workflow');
@@ -163,15 +173,24 @@ export async function startPilot(this: Engine, key: string, background = true, i
     const liveReason = eligibility(this.store.project, { ...live, key }, intakeStatus, triage?.assignee, triage?.statusId);
     if (liveReason || live.blocker || live.existingOwner || live.existingPrId)
         throw new Error(liveReason || live.blocker || `Existing owner/PR ${live.existingOwner || live.existingPrId} requires reconciliation before adoption`);
-    assertFeatureGate(this.store, key);
-    t.improvementId = this.store.state.knowledge?.improvements?.find(item => item.providerId === key)?.id;
-    if (triage) t.triageAssignee = triage.assignee;
-    t.pilot = true;
-    t.runId = `${key.toLowerCase()}-${randomUUID()}`;
-    t.stage = 'understand';
-    t.activity = 'waiting';
-    this.store.state.pilotKey = key;
-    this.store.emit('pilot-started', `Selected ${key} for the end-to-end pilot`, 'pm', key); // The scheduler claims the first delivery stage on its next turn.
+    this.store.transaction(() => {
+        assertFeatureGate(this.store, key);
+        if (this.store.state.paused || this.store.ticket(key) !== t || t.stage !== 'mailbox' || t.pilot ||
+            admission && (admission.status !== 'working' || !this.store.state.deliveryQueue?.includes(admission)))
+            throw new Error('The Jira pilot admission changed during read-back');
+        t.improvementId = this.store.state.knowledge?.improvements?.find(item => item.providerId === key)?.id;
+        if (triage) t.triageAssignee = triage.assignee;
+        t.pilot = true;
+        t.runId = `${key.toLowerCase()}-${randomUUID()}`;
+        if (admission) {
+            admission.pilotRunId = t.runId;
+            admission.status = 'completed';
+        }
+        t.stage = 'understand';
+        t.activity = 'waiting';
+        this.store.state.pilotKey = key;
+        this.store.emit('pilot-started', `Selected ${key} for the end-to-end pilot`, 'pm', key);
+    });
 }
 
 export function enableNightly(this: Engine, authorization?: string) {

@@ -1,9 +1,10 @@
-import { readJiraAssignments } from '../triage/jira-assignments';
+import { jiraAssignmentOwners, readJiraAssignments } from '../triage/jira-assignments';
 import { reconcileTriageAssignments } from '../triage/reconcile-assignment';
 import { triageGitHub } from '../triage/github-ready';
 import { readBacklogCutoff } from '../triage/github-cutoff';
 import { observeBacklog } from '../triage/github-backlog';
 import { triageJira } from '../triage/jira-to-do';
+import { jiraPilotAdmission, noticeMayRun } from '../triage/work-authority';
 import { hasBackgroundAuthority } from '../triage/settings';
 import { dashboardBindings, dashboardBlock } from '../delivery/intake/dependency-bots/dashboard-identity';
 import { observeDashboard } from '../delivery/intake/dependency-bots/observe-dashboard';
@@ -54,15 +55,15 @@ import { observePollSource, type PollTrace } from './poll-timings';
 import { pollWhileHeld } from './held-poll';
 
 /** The background poll supplies `check` for the assignment read, each board page and the completed read. */
-export async function readAssignments(this: Coordinator, check?: QuotaCheck, trace?: PollTrace): Promise<AssignedIssue[]>  {
+export async function readAssignments(this: Coordinator, check?: QuotaCheck, trace?: PollTrace, pollInventory = false): Promise<AssignedIssue[]>  {
+    const settings = this.store.state.coordination?.triage;
     if (this.store.project.provider === 'github') {
         check?.();
         const verifiedPromotions = promotionEffects(this.store, 'verified');
         const preparedPromotions = promotionEffects(this.store, 'prepared');
-        const settings = this.state.triage;
-        const triaging = Boolean(trace || this.polling) && settings?.enabled;
-        const automatic = (triaging || !settings && handsOff(this.store) && this.pickup.enabled) && this.state.enabled && !this.store.state.paused && !this.store.state.draining;
-        const assignee = automatic ? undefined : humanDefaultAssignee(this.store);
+        const triaging = pollInventory && settings?.enabled;
+        const automatic = (triaging || handsOff(this.store) && (!!settings || this.pickup.enabled)) && this.state.enabled && !this.store.state.paused && !this.store.state.draining;
+        const assignee = automatic ? undefined : settings?.assignee ?? humanDefaultAssignee(this.store);
         const active = this.state.jobs?.filter(job => !['completed','cancelled'].includes(job.status)) || [];
         const readPages = (login?: string) => observePollSource(trace, 'issues', async dispatched => {
             check?.();
@@ -80,8 +81,6 @@ export async function readAssignments(this: Coordinator, check?: QuotaCheck, tra
         if (!board || board.error)
             throw new Error(board?.error || 'Project board is unavailable');
         check?.();
-        if (this.store.state.github)
-            this.store.state.github.board = board;
         const repository = this.store.project.repository;
         const binding = dashboardBindings.find(row => row.repository === repository);
         let repositoryNode: string | undefined;
@@ -107,11 +106,12 @@ export async function readAssignments(this: Coordinator, check?: QuotaCheck, tra
         }
         check?.();
         if (triaging && settings === this.state.triage) observeBacklog(this.store, this.state, board, rows, settings.generation);
+        if (this.store.state.github) this.store.state.github.board = board;
         rejectStalePromotions(this.store, rows, preparedPromotions);
         markObservedPromotions(rows, verifiedPromotions, this.store);
         return rows;
     }
-    if (this.state.triage) return readJiraAssignments(this);
+    if (settings) return readJiraAssignments(this);
     const jira = jiraBinding(this.store.project);
     const raw = JSON.parse(await this.execute('twg', ['jira', 'workitem', 'query', '--jql', `project = ${jira.projectKey} AND assignee = "${jira.account}" AND resolution = Unresolved ORDER BY key ASC`, '--fields', 'summary,status,assignee,updated,issuetype', '--first', '100', ...twgConnection(jira), '-o', 'json', '--output-summary', 'none'], { timeout: 60000, readOnly: true }));
     if (raw.error || raw.ok === false || !Array.isArray(raw.data?.issues) || raw.data.issues.length >= 100)
@@ -129,13 +129,21 @@ const goneRead = new WeakMap<object, { at: number; said: string }>();
  */
 export async function readGoneTickets(this: Coordinator, keys: string[]): Promise<Set<string>> {
     if (this.store.project.provider !== 'azure') return new Set();
-    const jira = jiraBinding(this.store.project), jql = goneQuery(jira.projectKey, jira.account, keys);
+    const jira = jiraBinding(this.store.project);
+    const base = goneQuery(jira.projectKey, jira.account, keys);
+    const triage = this.store.state.coordination?.triage;
+    const owners = triage ? [...jiraAssignmentOwners(this.store)].map(owner => JSON.stringify(owner)).join(', ') : '';
+    const jql = base && owners ? base.replace(`assignee != "${jira.account}"`, `assignee NOT IN (${owners})`) : base;
     const last = goneRead.get(this.store), now = this.store.clock.now().getTime();
     if (!jql || last && now - last.at < GONE_READ_MS) return new Set();
     let said = '';
     try {
         const raw = JSON.parse(await this.execute('twg', ['jira', 'workitem', 'query', '--jql', jql, '--fields', 'summary,status,assignee', '--first', '100', ...twgConnection(jira), '-o', 'json', '--output-summary', 'none'], { timeout: 60000, readOnly: true }));
-        if (raw.error || raw.ok === false || !Array.isArray(raw.data?.issues) || raw.data.issues.length >= 100) throw new Error('Jira returned no usable answer');
+        if (raw.error || raw.ok === false || !Array.isArray(raw.data?.issues) || raw.data.issues.length >= 100 ||
+            raw.pageInfo?.hasNextPage === true || raw.data.pageInfo?.hasNextPage === true || raw.data.total > raw.data.issues.length)
+            throw new Error('Jira returned no usable answer');
+        if (this.store.state.coordination?.triage !== triage ||
+            triage && [...jiraAssignmentOwners(this.store)].map(owner => JSON.stringify(owner)).join(', ') !== owners) return new Set();
         goneRead.set(this.store, { at: now, said });
         return confirmedGone(raw.data.issues, keys);
     }
@@ -173,7 +181,7 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
         }
         delete this.state.listener.deferredUntil;
         let assigned: AssignedIssue[];
-        try { assigned = await this.readAssignments(quotaCheck(this.store.project, this.engine.quota), trace); }
+        try { assigned = await this.readAssignments(quotaCheck(this.store.project, this.engine.quota), trace, true); }
         catch (error) {
             // A hold reached during the reads defers the poll just as a hold at entry does.
             const hold = heldBy(error);
@@ -200,7 +208,7 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
             });
         }
         const previous = new Map(listener.assigned.map(i => [i.key, i]));
-        if (background && !handsOff(this.store)) observeAssessmentAssignments(this.store, assigned, this.pickup, this.store.clock.now());
+        if (background && !handsOff(this.store) && !(this.state.triage && this.store.project.provider === 'azure')) observeAssessmentAssignments(this.store, assigned, this.pickup, this.store.clock.now());
         // The read is complete, so a stopped review can be settled against it; nothing else ever looks at one again.
         // An empty read settles a review only when Jira itself says that review's ticket is resolved or reassigned.
         const held = (key: string) => !!holdReason(this.store.project, key);
@@ -216,11 +224,13 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
             const transitioned = eligible && (!before || (before.pickupStatus ?? before.status) !== this.pickup.status);
             const ticket = this.store.state.tickets.find(t => t.key === issue.key);
             if (ticket)
-                Object.assign(ticket, { summary: issue.summary, assignee: issue.assignee, updated: issue.updated, ...(this.store.project.provider === 'azure' ? { status: issue.status, statusId: issue.statusId } : {}) });
+                Object.assign(ticket, { summary: issue.summary, assignee: issue.assignee, updated: issue.updated,
+                    ...(this.store.project.provider === 'azure' ? { status: issue.status, statusId: issue.statusId } : {}),
+                    ...(Object.hasOwn(issue, 'priority') && { priority: issue.priority }) });
             else
                 this.store.state.tickets.push({ ...issue, boardMember: false, stage: 'mailbox', activity: 'waiting', blocker: '', runId: '', attempt: 0, commit: '', branch: '', worktree: '', previewUrl: '', prId: 0, results: {}, findings: [], evidence: [], pilot: false, observedAt: now.toISOString() });
             // Hands-off projects admit work deterministically after PR discovery below.
-            if (this.state.triage || handsOff(this.store))
+            if (this.state.triage || this.state.triageUnavailable || handsOff(this.store))
                 continue;
             if (latest?.status === 'blocked' && latest.workRequested === 'automatic' && !eligible && !this.state.jobs?.some(j => j.key === issue.key && j.status !== 'cancelled')) {
                 latest.status = 'held';
@@ -248,18 +258,24 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
             if (eligible && (!before || transitioned || latest?.status === 'ready' && !this.engine.busy))
                 this.enqueue(issue, 'automatic');
         }
-        if (background && this.store.project.provider === 'azure' && (noticeState(this.store).policy.enabled || noticeState(this.store).policy.channel?.enabled)) {
-            const notices = noticeState(this.store), watched = this.store.state.azure.prs.filter(p => p.status === 'completed' && p.mergeCommit && p.closedAt && !notices.entries.some(n => n.prUrl === p.url && n.mergeCommit === p.mergeCommit)).map(pr => ({ pr, ticket: this.store.state.tickets.find(t => t.prId === pr.id) })).filter(x => x.ticket);
+        if (this.store.project.provider === 'azure' && (noticeState(this.store).policy.enabled || noticeState(this.store).policy.channel?.enabled)) {
+            const notices = noticeState(this.store), watched = this.store.state.azure.prs.filter(p => p.status === 'completed' && p.mergeCommit && p.closedAt && !notices.entries.some(n => n.prUrl === p.url && n.mergeCommit === p.mergeCommit)).flatMap(pr => {
+                const ticket = this.store.state.tickets.find(t => t.prId === pr.id);
+                if (!ticket) return [];
+                const deliveryId = jiraPilotAdmission(this.store.state, ticket)?.id;
+                return noticeMayRun(this.state, { key: ticket.key, prUrl: pr.url, mergeCommit: pr.mergeCommit, deliveryId }, this.store.state)
+                    ? [{ pr, ticket, deliveryId }] : [];
+            });
             if (watched.length) {
                 const keys = [...new Set(watched.map(x => x.ticket!.key))];
                 const raw = JSON.parse(await this.execute('twg', ['jira', 'workitem', 'get', ...keys, '--fields', 'assignee,reporter', ...twgConnection(jiraBinding(this.store.project)), '-o', 'json', '--output-summary', 'none'], { timeout: 60000, readOnly: true }));
                 if (raw.error || !Array.isArray(raw.data) || raw.data.length !== keys.length)
                     throw new Error('Jira notice identity read is incomplete');
-                for (const { pr, ticket } of watched) {
+                for (const { pr, ticket, deliveryId } of watched) {
                     const issue = raw.data.find((i: any) => i.key === ticket!.key);
                     if (!issue)
                         throw new Error('Jira notice issue identity is missing');
-                    queueMergeNotice(this.store, { key: ticket!.key, prUrl: pr.url, mergeCommit: pr.mergeCommit, mergedAt: pr.closedAt!, summary: 'Azure build and deployment results are monitored separately in the Office.', pr: { title: pr.title, body: pr.description }, assignees: issue.assignee?.accountId ? [{ id: issue.assignee.accountId, email: issue.assignee.emailAddress }] : [], reporter: issue.reporter?.accountId ? { id: issue.reporter.accountId, email: issue.reporter.emailAddress } : undefined });
+                    queueMergeNotice(this.store, { key: ticket.key, deliveryId, prUrl: pr.url, mergeCommit: pr.mergeCommit, mergedAt: pr.closedAt!, summary: 'Azure build and deployment results are monitored separately in the Office.', pr: { title: pr.title, body: pr.description }, assignees: issue.assignee?.accountId ? [{ id: issue.assignee.accountId, email: issue.assignee.emailAddress }] : [], reporter: issue.reporter?.accountId ? { id: issue.reporter.accountId, email: issue.reporter.emailAddress } : undefined });
                 }
             }
         }

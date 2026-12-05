@@ -20,6 +20,8 @@ export function admissionBlocker(context: IntakeContext, input: IntakeRequest, n
         !state.jobs?.some(job => job.key === input.key && job.status !== 'cancelled') &&
         needsPromotionSuccessor(latestAssessment(store, input.key), issue.observedBacklogPromotion))
         return { status: 'held', detail: 'Waiting for fresh assessment after the Ready observation', owner: '' };
+    if (automatic && state.triage && !input.featureBinding && enrolled(store, input.key))
+        return { status: 'held', detail: 'The approved feature owns this ticket’s handoff', owner: '' };
     const disposition = intakeDisposition(store, input.key, input.featureBinding);
     if (disposition.kind !== 'proceed') return { status: 'held', detail: disposition.reason, owner: '', assessmentHold: disposition };
     return intakeControls(context, input, now, linkedPR);

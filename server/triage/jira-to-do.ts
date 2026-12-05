@@ -1,4 +1,8 @@
-import { enumerateIntakeBoard } from '../cec/intake-board';
+import { jiraTriageSource } from './settings';
+import { MISSING_INTAKE } from '../cec/reconcile-mailbox';
+import { intakeDisposition } from '../features/handoff/intake-disposition';
+import { deliveryIntakeBlocker } from '../delivery/harness/delivery-eligibility';
+import { dependencyEligibility, validatePrerequisites } from '../delivery/pipeline/dependencies';
 import { enumerateIntakeList, type IntakeMatch } from '../cec/intake-enumeration';
 import { jira } from '../cec/parking/jira-transport';
 import { applyIntakeObservation } from '../cec/intake-observation';
@@ -9,7 +13,9 @@ import type { Coordinator } from '../scheduling/coordination';
 import type { Ticket } from '../../src/shared';
 
 export async function readJiraTriageMatch(execute: Coordinator['execute'], binding: ReturnType<typeof jiraBinding>, match: IntakeMatch & { key: string }) {
-    const [live] = await enumerateIntakeList(execute, binding, match) ?? await enumerateIntakeBoard(execute, binding, match);
+    const { status } = jiraTriageSource(binding);
+    if (!status || status.id !== match.status.id || status.name !== match.status.name) return;
+    const [live] = await enumerateIntakeList(execute, binding, match) ?? [];
     if (!live || !/^[1-9][0-9]*$/.test(live.issueId ?? '') || match.issueId && live.issueId !== match.issueId) return;
     const exact = await jira(execute, binding, ['get', live.key, '--fields', 'status,assignee,issuetype,summary'], true);
     const saved = Array.isArray(exact) && exact.length === 1 ? exact[0] : undefined;
@@ -23,17 +29,47 @@ export async function triageJira(coordinator: Coordinator) {
     const settings = state.triage;
     if (!settings?.enabled || store.state.draining || store.state.paused) return;
     const binding = jiraBinding(store.project);
-    const status = binding.statuses.intake.find(value => value.name === 'To Do');
-    if (!status) throw new Error('Jira triage has no verified To Do status');
-    const read = async (match: IntakeMatch) => await enumerateIntakeList(execute, binding, match) ??
-        await enumerateIntakeBoard(execute, binding, match);
-    const intake = await read({ assignee: settings.assignee, status });
+    const { status, reason } = jiraTriageSource(binding);
+    if (!status) {
+        if (state.triageUnavailable !== reason) store.transaction(() => { state.triageUnavailable = reason; });
+        return;
+    }
+    const intake = await enumerateIntakeList(execute, binding, { assignee: settings.assignee, status }) ?? [];
     const current = () => store.state.coordination?.triage === settings && settings.enabled && !store.state.paused && !store.state.draining;
+    const matches = new Map(intake.map(issue => [issue.key, issue]));
+    for (const [key, episode] of Object.entries(state.jiraTriageEpisodes ?? {})) {
+        if (!current()) return;
+        const match = matches.get(key);
+        if (match?.issueId === episode.issueId && match.assignee === episode.assignee && match.statusId === episode.statusId) continue;
+        try {
+            const observed = await jira(execute, binding, ['get', key, '--fields', 'status,assignee,issuetype,resolution'], true);
+            const [live] = Array.isArray(observed) && observed.length === 1 ? observed : [];
+            if (live?.key !== key || live.id !== episode.issueId || !live.status?.id || typeof live.issuetype?.subtask !== 'boolean' ||
+                !Object.hasOwn(live, 'assignee')) continue;
+            if (live.assignee?.accountId === episode.assignee && live.status.id === episode.statusId && !live.issuetype.subtask && !live.resolution) continue;
+            store.transaction(() => {
+                if (current() && state.jiraTriageEpisodes?.[key] === episode) delete state.jiraTriageEpisodes[key];
+            });
+        } catch { continue; }
+    }
+    const owns = (key: string) => !!state.jiraTriageEpisodes?.[key] ||
+        store.state.deliveryQueue?.some(request => request.key === key && ['queued', 'working', 'interrupted'].includes(request.status)) ||
+        store.state.tickets.some(ticket => ticket.key === key && ticket.pilot);
+    const reviewFor = (key: string) => state.listener.reviews.slice().reverse().find(review => review.key === key);
+    const reviewBlocks = (key: string) => {
+        const review = reviewFor(key);
+        if (review?.prerequisiteError || review && ['queued', 'working', 'blocked', 'interrupted', 'owned'].includes(review.status)) return true;
+        if (deliveryIntakeBlocker(store, key)) return true;
+        const prerequisites = review?.prerequisites;
+        if (!prerequisites?.length) return false;
+        const stores = coordinator.dependencyStores();
+        return !!(validatePrerequisites(prerequisites, { projectId: store.project.id, kind: 'issue', id: key }, stores) ||
+            dependencyEligibility(prerequisites, stores, store.clock.now()));
+    };
     let queued = 0, owned = 0, waiting = 0;
     for (const issue of intake) {
         if (!current()) break;
-        if (store.state.deliveryQueue?.some(request => request.key === issue.key) ||
-            store.state.tickets.some(ticket => ticket.key === issue.key && ticket.pilot)) {
+        if (owns(issue.key)) {
             owned++;
             continue;
         }
@@ -49,19 +85,24 @@ export async function triageJira(coordinator: Coordinator) {
                 continue;
             }
             store.transaction(() => {
-                const queue = store.state.deliveryQueue ??= [];
+                if (!current() || owns(live.key)) return;
                 const existing = store.state.tickets.find(ticket => ticket.key === live.key);
-                if (!current() || existing?.pilot || queue.some(request => request.key === live.key)) return;
+                if (reviewBlocks(live.key)) { waiting++; return; }
                 const at = store.clock.now().toISOString();
                 const ticket: Ticket = existing ?? { ...live, stage: 'mailbox', activity: 'waiting', blocker: '', runId: '',
                     attempt: 0, commit: '', branch: '', worktree: '', previewUrl: '', prId: 0, results: {}, findings: [],
                     evidence: [], pilot: false, observedAt: at };
                 if (existing) applyIntakeObservation(ticket, live as Ticket, at);
                 else store.state.tickets.push(ticket);
-                if (enrolled(store, live.key)) { waiting++; return; }
-                engine.requestDelivery(live.key, 'start-pilot', status.name, {
+                if (ticket.stage === 'mailbox' && ticket.blocker === MISSING_INTAKE)
+                    Object.assign(ticket, { activity: 'waiting', blocker: '' });
+                if (ticket.blocker || enrolled(store, live.key) || intakeDisposition(store, live.key).kind !== 'proceed') { waiting++; return; }
+                const prerequisites = reviewFor(live.key)?.prerequisites;
+                if (prerequisites?.length) ticket.prerequisites = structuredClone(prerequisites);
+                const request = engine.requestDelivery(live.key, 'start-pilot', status.name, {
                     automatic: true, triage: { generation: settings.generation, assignee: settings.assignee, statusId: status.id },
                 });
+                (state.jiraTriageEpisodes ??= {})[live.key] = { issueId: live.issueId!, assignee: settings.assignee, statusId: status.id, requestId: request.id };
                 queued++;
             });
         } catch {

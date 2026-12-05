@@ -155,7 +155,7 @@ test('the tour keeps saved preferences, never writes them, and shows a project n
   await expect(page.getByLabel('Reduced motion', { exact: true })).toBeChecked();
   await page.getByRole('button',{name:'Back to Settings'}).click();await page.getByRole('button',{name:/^Project settings/}).click();
   await expect(page.getByText('Project settings are unavailable during the illustrative tour.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Save pickup rule' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Save triage settings' })).toHaveCount(0);
   expect(posts).toEqual([]);
 });
 
@@ -179,8 +179,8 @@ test('a configuration read failure affects only its block and can be retried', a
   await expect(page.getByLabel('Graphics')).toBeEnabled();
   await page.getByRole('button',{name:'Back to Settings'}).click();
   await page.getByRole('button',{name:/Project settings.*CEC/}).click();
-  await page.getByRole('button',{name:'Pickup',exact:true}).click();
-  await expect(page.getByRole('button', { name: 'Save pickup rule' })).toBeEnabled();
+  await page.getByRole('button',{name:'Automatic triage',exact:true}).click();
+  await expect(page.getByRole('button', { name: 'Save triage settings' })).toBeEnabled();
   await page.getByRole('button',{name:/^Back to /}).click();
   await page.getByRole('button',{name:'Back to Settings'}).click();
   await page.getByRole('button',{name:'Office configuration'}).click();
@@ -203,9 +203,6 @@ test('the system reduced-motion setting still wins after the saved toggle is cle
 
 test('Automatic triage saves the selected project and canonical assignee', async ({page,request}) => {
   await page.setViewportSize({width:900,height:800});
-  await page.route('**/api/assignable-users*', route => route.fulfill({json:{
-    users:[{value:'FixtureUser',label:'Fixture User'},{value:'OtherUser',label:'Other User'}],selected:'FixtureUser',
-  }}));
   await live(page);
   await page.getByLabel('Office project').selectOption('brain');
   await gear(page).click();
@@ -214,11 +211,46 @@ test('Automatic triage saves the selected project and canonical assignee', async
   const field=page.getByRole('combobox',{name:'Assignee',exact:true});
   await expect(field).toHaveValue('FixtureUser');
   await field.selectOption('OtherUser');
+  const saved=page.waitForResponse(response=>response.url().includes('/api/commands?project=brain') && response.request().method()==='POST');
+  await page.getByRole('button',{name:'Save triage settings'}).click();
+  expect((await saved).ok()).toBe(true);
+  await expect(page.getByText('Triage settings saved.')).toBeVisible();
+  expect((await (await request.get('/api/office?project=brain')).json()).coordination.triage.assignee).toBe('OtherUser');
+  expect((await (await request.get('/api/office')).json()).coordination.triage.assignee).toBe('fixture-joe');
+  const crossProject = await request.post('/api/commands', {data:{action:'configure-triage',triage:{enabled:true,assignee:'OtherUser'}}});
+  expect(crossProject.status()).toBe(400);
+  await page.keyboard.press('Escape');
+  await page.getByLabel('Office project').selectOption('cec');
+  await gear(page).click();
+  await page.getByRole('button',{name:/^Project settings/}).click();
+  await page.getByRole('button',{name:'Automatic triage',exact:true}).click();
+  await expect(field).toHaveValue('fixture-joe');
+  await field.selectOption('fixture-coworker');
+  const jiraSaved=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/commands' && response.request().method()==='POST');
+  await page.getByRole('button',{name:'Save triage settings'}).click();
+  const response=await jiraSaved;
+  expect(response.ok()).toBe(true);
+  expect(new URL(response.url()).search).toBe('');
+  await expect(page.getByText('Triage settings saved.')).toBeVisible();
+  expect((await (await request.get('/api/office')).json()).coordination.triage.assignee).toBe('fixture-coworker');
+  await page.route('**/api/assignable-users*', route=>route.fulfill({status:503,json:{error:'Lookup unavailable'}}));
+  await page.reload();
+  await live(page);
+  await gear(page).click();
+  await page.getByRole('button',{name:/^Project settings/}).click();
+  await page.getByRole('button',{name:'Automatic triage',exact:true}).click();
+  await expect(page.getByText(/Lookup unavailable/)).toBeVisible();
+  await page.getByLabel('Automatic triage',{exact:true}).uncheck();
   await page.getByRole('button',{name:'Save triage settings'}).click();
   await expect(page.getByText('Triage settings saved.')).toBeVisible();
+  expect((await (await request.get('/api/office')).json()).coordination.triage).toMatchObject({enabled:false,assignee:'fixture-coworker'});
   const writes=await (await request.get('/__fixture/writes')).json();
   expect(writes).toContainEqual(expect.objectContaining({
     path:expect.stringContaining('project=brain'),
     body:{action:'configure-triage',triage:{enabled:true,assignee:'OtherUser'}},
+  }));
+  expect(writes).toContainEqual(expect.objectContaining({
+    path:'/api/commands',
+    body:{action:'configure-triage',triage:{enabled:true,assignee:'fixture-coworker'}},
   }));
 });

@@ -40,6 +40,6 @@ export function implementationLane(store: IntakeContext['store'], job: TicketJob
     const continuing = handsOff(store) && /^in progress$/i.test(status || '') &&
         !!job.boardUpdates?.some(update => update.status === 'verified' && /^in progress$/i.test(update.target));
     const originalLane = handsOff(store) && job.admittedAssignees && ['Backlog', 'Ready'].includes(job.automaticStatus || '');
-    if (store.state.coordination?.triage && job.admittedAssignees && job.automaticStatus === 'Ready') return status === 'Ready' || continuing;
+    if (job.triageEffect && job.admittedAssignees && job.automaticStatus === 'Ready') return status === 'Ready' || continuing;
     return rule?.enabled !== false && (originalLane || rule?.status === job.automaticStatus) && (status === job.automaticStatus || continuing);
 }

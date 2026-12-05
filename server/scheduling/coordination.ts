@@ -9,7 +9,8 @@ import type { SessionBridge } from '../workers/session-bridge';
 import type { Store } from '../store/store';
 import type { Engine } from './engine';
 import { command } from '../workers/process';
-import { initializeTriage } from '../triage/settings';
+import { scheduledAuthority } from '../triage/work-authority';
+import { hasBackgroundAuthority, initializeTriage } from '../triage/settings';
 import { savePickup } from '../delivery/intake/pickup';
 import { BrainFollowup } from '../maintenance/brain/brain-followup';
 import type { AssignedIssue, Coordination, PickupPolicy } from '../../src/shared';
@@ -82,7 +83,7 @@ export class Coordinator {
         c.enabled = true;
         c.activatedAt = now.toISOString();
         c.listener.nextCheckAt = '';
-        this.store.emit('coordination-enabled', 'The assignment listener is enabled.', 'pm');
+        this.store.emit('coordination-enabled', 'The one-minute assignment listener is enabled.', 'pm');
     }
     preparePR(key: string) { return preparePR.call(this, key); }
     updateCandidateBase(key: string) { return updateCandidateBase.call(this, key); }
@@ -91,7 +92,7 @@ export class Coordinator {
     recheck(key: string) { return recheck.call(this, key); }
     async deferNonReady(key: string) { return deferNonReady.call(this, key); }
     /** `check` is the background poll's quota check; dispatch-time callers read without one. */
-    async readAssignments(check?: QuotaCheck, trace?: PollTrace): Promise<AssignedIssue[]>  { return withGitHubSource('assignments', () => readAssignments.call(this, check, trace), { project: this.store.project.id }); }
+    async readAssignments(check?: QuotaCheck, trace?: PollTrace, pollInventory = false): Promise<AssignedIssue[]>  { return withGitHubSource('assignments', () => readAssignments.call(this, check, trace, pollInventory), { project: this.store.project.id }); }
     async readGoneTickets(keys: string[]): Promise<Set<string>> { return readGoneTickets.call(this, keys); }
     async poll(now = new Date(), trace?: PollTrace) { return withGitHubSource('assignments', () => poll.call(this, now, trace), { project: this.store.project.id }); }
     async tick(now = new Date()) { return tick.call(this, now); }
@@ -100,6 +101,18 @@ export class Coordinator {
     async readBackCheckpoint(id: string) { return readBackCheckpoint.call(this, id); }
     async retryCheckpoint(id: string, nativeReadback = true) { return retryCheckpoint.call(this, id, nativeReadback); }
     maintenanceRecovery() { return this.store.state.maintenance?.runs.find(r => !localVendorReadback(this.store.state, r, true) && !r.retirement && ['blocked', 'interrupted'].includes(r.status) && r.readbackRetry && !r.readbackRetry.exhausted && (!r.readbackRetry.nextAt || Date.parse(r.readbackRetry.nextAt) <= Date.now())); }
-    hasQueued() { return !!(this.state.enabled && (this.maintenanceRecovery() || new BrainFollowup(this.store, this.engine, this.execute).pending() || this.state.checkpoints.some(c => c.status === 'queued' && (!c.retryAt || Date.parse(c.retryAt) <= Date.now())) || this.state.listener.reviews.some(r => r.status === 'queued') || this.state.jobs!.some(j => j.status === 'queued' && !j.dependsOnPR) || this.state.notices?.entries.some(n => n.status === 'queued') || this.store.project.provider === 'github' && this.state.time?.enabled && this.state.time.githubField && this.state.time.entries.some(e => e.status === 'pending'))); }
+    hasQueued() {
+        const state = this.state, snapshot = this.store.state;
+        if (!state.enabled) return false;
+        const authorized = (kind: string, id: string) => scheduledAuthority(state, kind, id, snapshot);
+        return state.listener.reviews.some(row => row.status === 'queued' && authorized('intake', row.id)) ||
+            !!state.jobs?.some(job => job.status === 'queued' && !job.dependsOnPR && authorized('delivery', job.id)) ||
+            !!state.notices?.entries.some(notice => notice.status === 'queued' && authorized('notice', notice.id)) ||
+            hasBackgroundAuthority(state) && (
+                !!this.maintenanceRecovery() || !!new BrainFollowup(this.store, this.engine, this.execute).pending() ||
+                state.checkpoints.some(row => row.status === 'queued' && (!row.retryAt || Date.parse(row.retryAt) <= Date.now())) ||
+                this.store.project.provider === 'github' && !!state.time?.enabled && !!state.time.githubField &&
+                    state.time.entries.some(entry => entry.status === 'pending'));
+    }
     async pump(selection?: string | { kind: 'delivery' | 'intake' | 'notice' | 'checkpoint' | 'followup' | 'recovery'; id: string }) { return withGitHubSource('pump', () => pump.call(this, selection), { project: this.store.project.id }); }
 }

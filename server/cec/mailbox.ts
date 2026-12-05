@@ -1,7 +1,7 @@
+import { jiraTriageSource } from '../triage/settings';
 import { jiraBinding } from '../office/project-bindings';
 import { randomUUID } from 'node:crypto';
 import { ingest } from './workflow';
-import { enumerateIntakeBoard } from './intake-board';
 import { enumerateIntakeList } from './intake-enumeration';
 import { type Ticket } from '../../src/shared';
 import type { Engine } from '../scheduling/engine';
@@ -10,7 +10,7 @@ export function requestMail(this: Engine, scheduled = false) {
     if (this.store.state.paused)
         throw new Error('The office is paused');
     const prior = this.store.state.pendingMail;
-    this.store.state.pendingMail = { scheduled: scheduled || !!prior?.scheduled, requestedAt: prior?.requestedAt || new Date().toISOString(), id: prior?.id || randomUUID() };
+    this.store.state.pendingMail = { scheduled: scheduled && (prior?.scheduled ?? true), requestedAt: prior?.requestedAt || new Date().toISOString(), id: prior?.id || randomUUID() };
     // Intake is read-only. A deliberate new check supersedes the old read error,
     // but does not claim a successful mailbox observation until it completes.
     if (this.store.state.intake.status === 'blocked') {
@@ -33,7 +33,7 @@ export async function drainMail(this: Engine) {
     return true;
 }
 
-export async function checkMail(this: Engine, _scheduled = false) {
+export async function checkMail(this: Engine, scheduled = false) {
     if (this.store.state.paused)
         throw new Error('The office is paused');
     if (this.store.state.intake.status === 'working')
@@ -52,10 +52,12 @@ export async function checkMail(this: Engine, _scheduled = false) {
     this.store.state.intake.error = '';
     this.store.emit('mail-check', `PM is checking the ${jiraBinding(this.store.project).projectKey} mailbox`, 'pm');
     try {
-        // The configured project list is read by the harness itself; only a board is still enumerated by a model.
-        const result = { tickets: await enumerateIntakeList(this.jira.execute, jiraBinding(this.store.project)) as Ticket[] | null };
-        if (!result.tickets && this.store.state.coordination?.triage)
-            result.tickets = await enumerateIntakeBoard(this.jira.execute, jiraBinding(this.store.project)) as Ticket[];
+        const binding = jiraBinding(this.store.project);
+        if (scheduled) {
+            const { reason } = jiraTriageSource(binding);
+            if (reason) throw new Error(reason);
+        }
+        const result = { tickets: await enumerateIntakeList(this.jira.execute, binding) as Ticket[] | null };
         if (!result.tickets) {
             const read = await this.agents.intake();
             if (!read.complete)

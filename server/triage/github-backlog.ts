@@ -16,9 +16,10 @@ export function observeBacklog(store: Store, state: Coordination, board: GitHubB
         throw new Error('GitHub triage cannot verify the configured board and Backlog revisions');
 
     const previous = settings.github, cutoff = settings.githubCutoff;
-    if (cutoff && board.items.some(card => card.pickupBoard && card.pickupBoard.project !== cutoff.project))
+    if (cutoff && (board.projectId !== cutoff.project || board.items.some(card => card.pickupBoard && card.pickupBoard.project !== cutoff.project)))
         throw new Error('GitHub triage saw a different project node after establishing its baseline');
-    const current: NonNullable<typeof settings.github> = { observed: {}, arrivals: {} };
+    const consumed = structuredClone(previous?.consumed ?? {});
+    const current: NonNullable<typeof settings.github> = { observed: {}, arrivals: {}, consumed };
     for (const issue of issues) {
         const card = issue.pickupBoard;
         if (!card) continue;
@@ -27,11 +28,16 @@ export function observeBacklog(store: Store, state: Coordination, board: GitHubB
         if (!placement) continue;
         const before = previous?.observed[issue.key];
         const known = previous?.arrivals[issue.key] === placement;
-        const afterCutoff = !!cutoff && Date.parse(JSON.parse(card.revision)[1]) > Date.parse(cutoff.time);
+        const afterCutoff = !!cutoff && Math.floor(Date.parse(JSON.parse(card.revision)[1]) / 1000) > Math.floor(Date.parse(cutoff.time) / 1000);
         const entered = before ? before.item !== card.item || before.lane !== 'Backlog' ||
             (afterCutoff && before.placement !== placement) : afterCutoff || !cutoff && !!previous;
         const owned = state.jobs?.some(job => job.key === issue.key && job.status !== 'cancelled');
-        if ((known || entered) && !owned) current.arrivals[issue.key] = placement;
+        if (owned) {
+            const prior = consumed[issue.key] ??= [];
+            if (!prior.includes(placement)) prior.push(placement);
+        } else if ((known || entered) && !consumed[issue.key]?.includes(placement)) {
+            current.arrivals[issue.key] = placement;
+        }
     }
     store.transaction(() => { settings.github = current; });
 }
