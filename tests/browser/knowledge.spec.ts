@@ -153,7 +153,7 @@ test('Harper shows active guidance, original failure history, uncertain publicat
   await expect(drawer.getByText('guidance · revision 3')).toBeVisible();
   await page.getByRole('button',{name:/^Back to /}).click();
   await page.getByRole('button',{name:/^Weekly report/}).click();
-  await expect(drawer.getByText('Partial learning coverage: recorded since 2026-11-03T12:00:00Z.')).toBeVisible();
+  await expect(drawer.getByText('Partial learning coverage: recorded since Nov 3, 2026 at 7:00:00 AM EST.')).toBeVisible();
   await page.getByRole('button',{name:/^Back to /}).click();
   await expect(drawer.getByText('The original create must not be resent')).toBeVisible();
   await drawer.getByText('Original history (1)').click();
