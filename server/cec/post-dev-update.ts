@@ -16,7 +16,7 @@ export async function postDevUpdate(store: Store, execute: typeof command, ticke
     const id = `dev-update:${attempt}`;
     try {
         const prId = result.prId || ticket.prId, comment = devUpdate(stage, attempt, result, prId ? prUrl(store.project, prId) : '');
-        return String((await postReadableComment(store, execute, ticket, { id, operation: 'jira-dev-update', attempt, commit: result.commit, expectedState: { assignee: jiraBinding(store.project).account, stage }, comment, changed: () => false, refusal: 'Jira assignment changed before the Dev update' })).id);
+        return String((await postReadableComment(store, execute, ticket, { id, operation: 'jira-dev-update', attempt, commit: result.commit, expectedState: { assignee: ticket.triageAssignee ?? jiraBinding(store.project).account, stage }, comment, changed: () => false, refusal: 'Jira assignment changed before the Dev update' })).id);
     }
     catch {
         return settleDevUpdate(store, execute, ticket.key, id).catch(() => '');

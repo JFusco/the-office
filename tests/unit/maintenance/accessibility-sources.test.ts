@@ -430,6 +430,20 @@ test.each(['clear', 'duplicate', 'hold', 'APG index', 'full observation wait'] a
     }
 });
 
+test('triage receives only the exact actionable scanner release after Backlog read-back', async () => {
+    const { maintenance, store, issue, provider } = setup();
+    (store.state.coordination ??= coordination()).triage = { enabled: true, generation: 1, assignee: 'SelectedHuman' };
+    const run = maintenance.request(true);
+    await maintenance.pump(run.id);
+    expect(run.sourceTriageReleases).toBeUndefined();
+    await maintenance.pump(run.id);
+    expect(run.status).toBe('completed');
+    expect(provider).toMatchObject({ card: 'card-7', lane: 'backlog', writes: ['add-card'] });
+    expect(issue.assignees).toEqual([]);
+    expect(run.sourceTriageReleases?.['GH-7']).toMatchObject({ card: 'card-7', node: issue.node_id });
+    expect(savedState(store).maintenance?.runs[0].sourceTriageReleases).toEqual(run.sourceTriageReleases);
+});
+
 test('the checkpoint saves a read-only assessment and verifies the issue, assignee and Ready card through Effects', async () => {
     const { maintenance, store, runAgent, issue, provider, downloads } = setup();
     const run = maintenance.request(true);

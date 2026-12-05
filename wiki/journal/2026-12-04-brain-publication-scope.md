@@ -3,6 +3,8 @@ title: "Apply Brain’s current publication rule during nightly dispatch"
 date: "2026-12-04"
 topics: [planning-and-learning]
 plans: [2026-12-04-clarify-the-nightly-brain-publication-rule-a8eadb8a3c.md]
+issue: 'https://github.com/jfusco/the-office/issues/1301'
+issues: ['https://github.com/jfusco/the-office/issues/1301']
 ---
 
 # Apply Brain’s current publication rule during nightly dispatch

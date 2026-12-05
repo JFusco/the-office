@@ -11,7 +11,7 @@ import { linkedOwnershipApplies, pickupBlocker, pickupOwners } from './pickup-ow
 import { holdReason } from '../../office/project-holds';
 import { handsOff } from '../harness/scope';
 import { issueAssignees } from '../../github/identity/issue-assignees';
-import { promotionWait } from './backlog-promotion-ledger';
+import { hasTriagePromotion, promotionWait } from './backlog-promotion-ledger';
 
 /** Resolve the already discovered PR against this pass's issue evidence. A missing verification suppresses ordinary admission too. */
 export function linkedPickup(context: IntakeContext, delivery: GitHubDelivery, issues: AssignedIssue[], linked: Set<string>) {
@@ -23,7 +23,7 @@ export function linkedPickup(context: IntakeContext, delivery: GitHubDelivery, i
         if (anotherTrackerOwnsPR(state, key, pr)) return false;
         if (dashboardBlock(store.project.repository, key, issues.find(row => row.key === key)?.dashboardDisposition)) return false;
         if (job && (job.pr !== pr || !job.existingPR)) return false;
-        if (!context.pickup.enabled || !state.enabled || store.state.paused || store.state.draining) return false;
+        if (!(job ? context.pickup.enabled : state.triage?.enabled ?? context.pickup.enabled) || !state.enabled || store.state.paused || store.state.draining) return false;
         if (job && !linkedOwnershipApplies(job, pr)) {
             const live = issues.find(row => row.key === key);
             if (!live || !native || holdReason(store.project, key) || holdReason(store.project, `GH-${pr}`) || pendingIssueAssignment(store, Number(key.slice(3)))) return false;
@@ -36,10 +36,11 @@ export function linkedPickup(context: IntakeContext, delivery: GitHubDelivery, i
         }
         if (job && !handsOff(store)) return false;
         const adopted = state.adoptions?.find(a => a.status === 'adopted' && a.pr === pr && `GH-${a.issue}` === key);
-        if (!context.pickup.enabled || !native && (job || !adopted)) return false;
+        if (!(state.triage?.enabled ?? context.pickup.enabled) || !native && (job || !adopted)) return false;
         let issue = issues.find(row => row.key === key);
         let recovery: (() => boolean) | undefined;
-        if (adopted) {
+        if (state.triage && !job && (!issue || !native || !hasTriagePromotion(store, issue))) return false;
+        if (adopted && !state.triage) {
             // A specialist may have created and assigned its issue after the inventory was read.
             const firstDependabot = native && !job && adopted.bot === undefined;
             const number = Number(key.slice(3)), url = `https://github.com/${store.project.repository}/issues/${number}`;
@@ -92,6 +93,8 @@ export function linkedPickup(context: IntakeContext, delivery: GitHubDelivery, i
                 } else {
                     delivery.enqueue(key, pr, verified.lane, { kind: 'linked-pr', reference: `https://github.com/${store.project.repository}/pull/${pr}` }, verified.owners);
                     const admitted = delivery.jobs.find(row => row.key === key && row.pr === pr && row.status !== 'cancelled')!;
+                    if (observed.priority) admitted.priority = observed.priority;
+                    if (observed.observedBacklogPromotion) admitted.triageEffect = observed.observedBacklogPromotion;
                     const prerequisites = recovery ? state.listener.reviews.slice().reverse().find(review => review.key === key)?.prerequisites : verified.prerequisites;
                     if (prerequisites?.length) admitted.prerequisites = structuredClone(prerequisites);
                 }

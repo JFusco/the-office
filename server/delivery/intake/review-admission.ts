@@ -29,7 +29,7 @@ export async function admitQueuedReview(context: Coordinator, review: Assignment
         if (key !== issue.key) return false;
         linked = true;
         if (!native || reviewAdmission(context, review, issue, pr)) return false;
-        return delivery.routeExisting(key, pr, issue.assignees ?? [issue.assignee], () => !reviewAdmission(context, review, issue, pr));
+        return delivery.routeExisting(key, pr, issue.assignees ?? [issue.assignee], () => !reviewAdmission(context, review, issue, pr), review.id);
     }));
     context.store.transaction(() => {
         const blocker = reviewAdmission(context, review, issue);

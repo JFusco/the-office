@@ -3,6 +3,7 @@ import { DrawerTopic, useDrawerReturnRow } from '../office/drawer/DrawerTopic';
 import { prerequisiteKeys } from './pm-queue';
 import type { OfficeSnapshot } from '../shared';
 import { ticketUpdates } from './TeamUpdates';
+import { triageInbox } from './triage-inbox';
 import { Count, Section, SectionTitle, cx, interactive, mutedCopy } from '../ui';
 
 const card = cx('my-2.5 flex w-full flex-col gap-2 rounded-8 border border-secondary-line bg-secondary p-4 text-left hover:border-control-hover-line hover:bg-secondary-hover', interactive);
@@ -31,13 +32,24 @@ export function InboxQueue({ snapshot, onOpen }: { snapshot: OfficeSnapshot; onO
 
   const assigned = coordination?.listener.assigned || [];
   const pickupStatus = coordination?.pickup?.status || (snapshot.project?.provider === 'azure' ? 'To Do' : 'Ready');
-  const ready = assigned.filter(item => (item.pickupStatus ?? item.status) === pickupStatus &&
-    !coordination?.jobs?.some(job => job.key === item.key && job.status !== 'cancelled') &&
-    !latest.some(review => review.key === item.key && ['queued', 'working'].includes(review.status)));
-  const waiting = assigned.filter(item => (item.pickupStatus ?? item.status) !== pickupStatus &&
-    !coordination?.jobs?.some(job => job.key === item.key && !['cancelled', 'completed'].includes(job.status)));
+  const triage = triageInbox(snapshot);
+  const visibleTriage = (key: string) => !active.some(row => row.key === key) && !intake.some(review => review.key === key);
+  const ready = assigned.filter(item => triage
+    ? triage.delivery.has(item.key) && visibleTriage(item.key)
+    : (item.pickupStatus ?? item.status) === pickupStatus &&
+      !coordination?.jobs?.some(job => job.key === item.key && job.status !== 'cancelled') &&
+      !latest.some(review => review.key === item.key && ['queued', 'working'].includes(review.status)));
+  const waiting = assigned.filter(item => triage
+    ? triage.waiting.has(item.key) && visibleTriage(item.key)
+    : (item.pickupStatus ?? item.status) !== pickupStatus &&
+      !coordination?.jobs?.some(job => job.key === item.key && !['cancelled', 'completed'].includes(job.status)));
   const readyRows = assigned.filter(item => ready.includes(item) || (opened?.group === 'ready' && opened.key === item.key));
   const waitingRows = assigned.filter(item => waiting.includes(item) || (opened?.group === 'waiting' && opened.key === item.key));
+  const triageWait = (key: string) => {
+    const review = latest.find(item => item.key === key);
+    const dependencies = review ? prerequisiteKeys(review) : [];
+    return dependencies.length ? `Waiting for ${dependencies.join(', ')}.` : triage?.waiting.get(key);
+  };
 
   return <>
     <DrawerTopic title="In progress" detail={active.length}>
@@ -71,16 +83,16 @@ export function InboxQueue({ snapshot, onOpen }: { snapshot: OfficeSnapshot; onO
         <p className={mutedCopy}>{intake.length ? 'Intake waits while the shared team finishes its current delivery.' : 'No tickets waiting for Morgan’s intake.'}</p>
       </Section>
     </DrawerTopic>
-    <DrawerTopic title="Ready for pickup" detail={ready.length} available={ready.length > 0}>
-      <Section aria-label="Ready assignments waiting">
-        <SectionTitle className="mb-4">{pickupStatus} · waiting <Count>{ready.length}</Count></SectionTitle>
-        {!ready.length && <p className={mutedCopy}>No assignments ready for pickup.</p>}
+    <DrawerTopic title={triage ? 'With the Office' : 'Ready for pickup'} detail={ready.length} available={ready.length > 0}>
+      <Section aria-label={triage ? 'With the Office' : 'Ready assignments waiting'}>
+        <SectionTitle className="mb-4">{triage ? 'With the Office' : `${pickupStatus} · waiting`} <Count>{ready.length}</Count></SectionTitle>
+        {!ready.length && <p className={mutedCopy}>{triage ? 'No assignments with the Office.' : 'No assignments ready for pickup.'}</p>}
         {readyRows.map(item => {
           const review = latest.find(row => row.key === item.key);
           const dependencies = review ? prerequisiteKeys(review) : [];
-          const next = dependencies.length
+          const next = triage?.delivery.get(item.key) ?? (dependencies.length
             ? `Waiting for ${dependencies.join(', ')}. Morgan rechecks this ticket after the prerequisite completes.`
-            : review ? `Intake ${review.status}: ${review.detail.split('\n')[0]}` : 'Waiting for Morgan’s next eligibility check.';
+            : review ? `Intake ${review.status}: ${review.detail.split('\n')[0]}` : 'Waiting for Morgan’s next eligibility check.');
           return <button type="button" className={card} key={item.key} onBlur={release} onClick={event => {
             remember({ group: 'ready', key: item.key }, event.currentTarget);
             onOpen(item.key);
@@ -92,10 +104,10 @@ export function InboxQueue({ snapshot, onOpen }: { snapshot: OfficeSnapshot; onO
         })}
       </Section>
     </DrawerTopic>
-    <DrawerTopic title="Waiting for pickup" detail={waiting.length} available={waiting.length > 0}>
-      <Section aria-label="Assigned, waiting for pickup status">
-        <SectionTitle className="mb-4">Assigned · waiting for {pickupStatus}</SectionTitle>
-        <p className={mutedCopy}>{waiting.length
+    <DrawerTopic title={triage ? 'Waiting for triage' : 'Waiting for pickup'} detail={waiting.length} available={waiting.length > 0}>
+      <Section aria-label={triage ? 'Waiting for triage' : 'Assigned, waiting for pickup status'}>
+        <SectionTitle className="mb-4">{triage ? 'Waiting for triage' : `Assigned · waiting for ${pickupStatus}`}</SectionTitle>
+        <p className={mutedCopy}>{triage ? waiting.length ? 'No delivery has been queued for these assignments.' : 'No assignments waiting for triage.' : waiting.length
           ? 'These assignments are visible for planning. No automatic team work is queued.'
           : 'No assignments waiting for pickup.'}</p>
         {waitingRows.map(item => <button type="button" className={card} key={item.key} onBlur={release} onClick={event => {
@@ -104,6 +116,7 @@ export function InboxQueue({ snapshot, onOpen }: { snapshot: OfficeSnapshot; onO
         }}>
           <small className={meta}>{item.key} · {item.pickupStatus ?? item.status}</small>
           <strong className="text-13 leading-normal">{item.summary}</strong>
+          {triage && <span className="text-12 leading-normal">{triageWait(item.key)}</span>}
         </button>)}
       </Section>
     </DrawerTopic>

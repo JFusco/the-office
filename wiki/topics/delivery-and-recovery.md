@@ -1,5 +1,7 @@
 # GitHub delivery and recovery
 
+The assignment listener runs provider-specific triage before a new automatic handoff. The run of each provider can be exercised with isolated tickets and the production intake code. [Deterministic batch triage](../journal/2026-12-05-deterministic-batch-triage.md)
+
 Refused QA and undispatched conflict assessment recovery share a fresh Effect check by exact delivery work key. A dispatched rejection holds both routes even after a never-landed read-back. [Recovery Effect settlement](../journal/2026-12-03-recovery-effect-settlement.md)
 
 An adopted Dependabot tracker can enter linked delivery from In progress after a verified GitHub Projects automation move. The original tracker write and native PR link bind the one read-only admission. Incomplete evidence holds that tracker for a later poll. [Dependabot tracker pickup](../journal/2026-12-03-dependabot-tracker-progress.md)

@@ -1,3 +1,4 @@
+import { runtimeOnly } from '../triage/work-authority';
 import { dailyCheckpointRoute } from '../office/daily-checkpoint-route';
 import { scheduleStoppedCards } from '../delivery/stopped-card/schedule';
 import { pruneCompletedReads } from '../operations/request-retention';
@@ -23,16 +24,22 @@ export async function tick(this: Coordinator, now = new Date()) {
         this.store.save();
     if (!c.enabled || this.store.state.paused)
         return;
+    if (!c.listener.nextCheckAt || now.getTime() >= Date.parse(c.listener.nextCheckAt)) {
+        const due = c.listener.nextCheckAt ? Date.parse(c.listener.nextCheckAt) : now.getTime();
+        const request = enqueueRequest(this.store, 'poll');
+        this.pollTimings?.scheduled(request, due);
+    }
+    reconcileNoticeConfirmations(this.store);
+    if (runtimeOnly(c)) return;
     reconcileReadRetries(this.store, now);
     scheduleStoppedCards(this.store);
-    reconcileNoticeConfirmations(this.store);
     reconcileContinuations(this.store);
     await reconcileCompletedCheckpoints(this.store, undefined, this.execute);
     captureTime(this.store);
     captureCost(this.store);
     c.lastTickAt = now.toISOString();
     const { due, next } = dailyCheckpointRoute(this.store.project)
-        ? checkpointWindow(projectPolicy(this.store.project).checkpoint, now, c.activatedAt)
+        ? checkpointWindow(projectPolicy(this.store.project).checkpoint, now, c.backgroundActivatedAt ?? c.activatedAt)
         : { due: undefined, next: '' };
     c.nextDueAt = next;
     if (due && !c.checkpoints.some(p => p.date === due.date)) {
@@ -48,11 +55,6 @@ export async function tick(this: Coordinator, now = new Date()) {
             }
     new BrainFollowup(this.store, this.engine, this.execute).queue();
     this.store.save();
-    if (!c.listener.nextCheckAt || now.getTime() >= Date.parse(c.listener.nextCheckAt)) {
-        const due = c.listener.nextCheckAt ? Date.parse(c.listener.nextCheckAt) : now.getTime();
-        const request = enqueueRequest(this.store, 'poll');
-        this.pollTimings?.scheduled(request, due);
-    }
     const stores = this.dependencyStores();
     // Only live work needs dependency observation; finished, cancelled or superseded records never become eligible again.
     const dependencies = [...c.listener.reviews.filter(r => ['queued', 'working', 'held', 'blocked'].includes(r.status)).flatMap(r => r.prerequisites || []), ...(c.jobs || []).filter(j => !['completed', 'cancelled'].includes(j.status)).flatMap(j => j.prerequisites || [])];
