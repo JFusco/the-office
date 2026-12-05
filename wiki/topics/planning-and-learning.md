@@ -10,6 +10,8 @@ Harper hands each blocker follow-up to Morgan as one read-only diagnosis at a ti
 
 Harper's maintenance retrospectives use the original request ID to read project session inventory. The worker retains the daily or weekly maintenance label for display. Project coverage supplies context while assignment ownership remains unverified ([maintenance retrospective inventory](../journal/2026-12-01-maintenance-retrospective-inventory.md)).
 
+Brain’s nightly author and independent reviewer apply the current public-note rule even when a retained handover permits historical accounts. [Publication rule](../journal/2026-12-04-brain-publication-scope.md)
+
 ## Evidence
 
 - [Feature planning](../../docs/feature-planning.md) and [knowledge loop](../../docs/knowledge-loop.md)
