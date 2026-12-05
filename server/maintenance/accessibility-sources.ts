@@ -179,17 +179,18 @@ async function handoffIssue(store: Store, run: MaintenanceRun, finding: Finding,
     if (!actionable(finding)) return issue.html_url;
 
     const pickup = store.state.coordination?.pickup;
-    const lane = pickup?.status ?? defaultPickupStatus(store.project);
+    const triage = store.state.coordination?.triage;
+    const lane = triage ? 'Backlog' : pickup?.status ?? defaultPickupStatus(store.project);
     const assignees = (observed: typeof issue): string[] => observed.assignees.map((owner: { login: string }) => owner.login);
     const id = writerSuccessor(store, `accessibility-assignment:${run.id}:${number}`);
     const original = store.getEffect<{ assignees: string[] }>(id);
-    const assignee = original?.payload.assignees[0] ?? humanDefaultAssignee(store);
+    const assignee = original?.payload.assignees[0] ?? triage?.assignee ?? humanDefaultAssignee(store);
     const owner = () => {
         const gate = featureGate(store, key);
         return candidateOwner(store.state, holdsFor(store.project), number)
             || deliveryIntakeBlocker(store, key) || (!gate.allowed ? gate.reason : '');
     };
-    const skip = owner() || (pickup?.enabled === false ? 'pickup is disabled' : '')
+    const skip = owner() || ((triage?.enabled ?? pickup?.enabled) === false ? 'pickup is disabled' : '')
         || (assignees(issue).length && !assignees(issue).includes(assignee) ? 'assigned to another owner' : '');
     if (skip) return `${issue.html_url} left in place (${skip})`;
     if (!store.project.githubProject) throw new Error('Accessibility Standards has no configured board');
@@ -216,7 +217,8 @@ async function handoffIssue(store: Store, run: MaintenanceRun, finding: Finding,
 
     const assertPickup = () => {
         const current = store.state.coordination?.pickup;
-        if (current?.enabled === false || (current?.status ?? defaultPickupStatus(store.project)) !== lane)
+        if (store.state.coordination?.triage !== triage ||
+            (triage ? !triage.enabled : current?.enabled === false || (current?.status ?? defaultPickupStatus(store.project)) !== lane))
             throw new Error(`${key} pickup setting changed before source handoff`);
     };
     const guard = async (assigning = false) => {
@@ -227,9 +229,9 @@ async function handoffIssue(store: Store, run: MaintenanceRun, finding: Finding,
         const reason = owner();
         if (store.state.paused || reason) throw new Error(reason || 'Project paused before source handoff');
         if (pendingIssueAssignment(store, number, id)) throw new Error(`${key} awaits assignment read-back`);
-        if (assigning ? owners.length > 0 : !owners.includes(assignee)) throw new Error(`${key} changed owners before source handoff`);
+        if (assigning ? owners.length > 0 : triage ? owners.length > 0 && !owners.includes(assignee) : !owners.includes(assignee)) throw new Error(`${key} changed owners before source handoff`);
     };
-    if (!assignees(issue).includes(assignee)) {
+    if (!triage && !assignees(issue).includes(assignee)) {
         if (pendingIssueAssignment(store, number, id) || previouslyAssigned(store, number)) throw new Error(`${key} awaits verified human ownership`);
         const operation: FeatureOperation = { id, kind: 'assign', payload: { assignees: [assignee] }, expected: {} };
         const item: FeatureManifestItem = { id: key, key, title: issue.title, action: 'update', predecessor: '', criteria: [], operations: [operation] };
@@ -248,9 +250,17 @@ async function handoffIssue(store: Store, run: MaintenanceRun, finding: Finding,
         });
     }
     await ensurePickupCard(store, execute, run, { number, nodeId, url: issue.html_url, open: true }, lane, guard);
-    if (!assignees(await loadIssue()).includes(assignee) || (await readCard())?.status !== ready.id)
-        throw new Error(`${key} did not read back as assigned to ${assignee} in ${lane} on the configured board`);
+    const owners = assignees(await loadIssue()), placed = await readCard();
+    if (placed?.status !== ready.id || (!triage && !owners.includes(assignee)))
+        throw new Error(triage ? `${key} did not read back in ${lane} on the configured board` :
+            `${key} did not read back as assigned to ${assignee} in ${lane} on the configured board`);
     assertPickup();
+    if (triage) {
+        store.transaction(() => {
+            (run.sourceTriageReleases ??= {})[key] = { node: nodeId, marker: finding.marker, card: placed.id };
+        });
+        return `${issue.html_url} verified in ${lane} for triage`;
+    }
     return `${issue.html_url} verified in ${lane} and assigned to ${assignee}`;
 }
 

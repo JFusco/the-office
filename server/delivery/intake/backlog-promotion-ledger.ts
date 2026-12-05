@@ -6,7 +6,7 @@ import { hasStatusWriteReceipt, type StatusTarget } from '../board/status-write-
 
 export const BACKLOG_PROMOTION = 'backlog-promotion:';
 export type PromotionTarget = StatusTarget & { beforeRevision: string };
-export type PromotionBefore = { url: string; issue: string; owners: string[]; option: string; events: string[] };
+export type PromotionBefore = { url: string; issue: string; owners: string[]; option: string; events: string[]; generation?: number; assignee?: string };
 type Promotion = EffectIntent<PromotionTarget>;
 export const promotionBase = (store: Pick<Store, 'project'>, key: string) =>
     BACKLOG_PROMOTION + store.project.id + ':' + store.project.repository + ':' + key;
@@ -23,8 +23,8 @@ export function promotionEffects(store: Pick<Store, 'db' | 'project'>, status: '
 }
 
 /** Skip only proven unsent refusals. A dispatched predecessor permanently owns this write. */
-export function promotionIntent(store: Pick<Store, 'getEffect' | 'project'>, key: string) {
-    const base = promotionBase(store, key);
+export function promotionIntent(store: Pick<Store, 'getEffect' | 'project'>, key: string, placement?: string, generation?: number) {
+    const base = promotionBase(store, key) + (placement ? `:triage:${generation}:${placement}` : '');
     for (let attempt = 0; ; attempt++) {
         const id = attempt ? `${base}:retry-${attempt}` : base;
         const saved = store.getEffect<PromotionTarget>(id);
@@ -38,7 +38,7 @@ export function matchingPromotion(effect: Promotion, issue: AssignedIssue): bool
     return effect.status === 'verified' && issue.key === 'GH-' + effect.work.id && issue.url === before.url &&
         issue.pickupStatus === 'Ready' && card?.project === target.project && card.item === target.item &&
         card.field === target.field && card.option === target.option && hasStatusWriteReceipt(receipt, target, effect.id) &&
-        card.revision === receipt.revision && !!issue.assignees?.some(owner => before.owners.some(saved => saved.toLowerCase() === owner.toLowerCase()));
+        card.revision === receipt.revision && !!issue.assignees?.some(owner => (before.assignee ? [before.assignee] : before.owners).some(saved => saved.toLowerCase() === owner.toLowerCase()));
 }
 
 /** The persisted event survives listener history eviction and Store reopen. */
@@ -75,15 +75,58 @@ export function rejectStalePromotions(store: Store, issues: AssignedIssue[], pre
 
 /** Only an inventory read that began after verification can credit the observed Ready card. */
 export function markObservedPromotions(issues: AssignedIssue[], verifiedBeforeRead: Promotion[], store?: Store) {
-    const byKey = new Map(verifiedBeforeRead.map(effect => ['GH-' + effect.work.id, effect]));
+    const byKey = new Map<string, Promotion[]>();
+    for (const effect of verifiedBeforeRead) {
+        const key = 'GH-' + effect.work.id, prior = byKey.get(key);
+        if (prior) prior.push(effect);
+        else byKey.set(key, [effect]);
+    }
+    for (const issue of issues) delete issue.observedBacklogPromotion;
+    if (store?.state.coordination?.triage) {
+        markTriageReadyObservations(store, issues, byKey);
+        return;
+    }
     for (const issue of issues) {
-        const effect = byKey.get(issue.key);
+        const effects = byKey.get(issue.key) ?? [];
+        const legacy = effects.filter(effect => (effect.expectedState as PromotionBefore).generation === undefined);
+        const effect = legacy.find(row => matchingPromotion(row, issue)) ?? legacy.at(-1);
         if (!effect) continue;
         if (matchingPromotion(effect, issue)) issue.observedBacklogPromotion = effect.id;
         else if (store && promotionWait(store, issue.key, issue))
             reportPromotionWait(store, effect, 'pickup-promotion-unobserved',
                 `Waiting for matching Ready and human ownership. Observed lane ${issue.pickupStatus || 'unknown'}, revision ${issue.pickupBoard?.revision || 'unknown'}.`);
     }
+}
+
+function markTriageReadyObservations(store: Store, issues: AssignedIssue[], byKey: Map<string, Promotion[]>) {
+    const state = store.state.coordination!, settings = state.triage!;
+    if (!settings.enabled) return;
+    const rows = new Map(issues.map(issue => [issue.key, issue]));
+    const consumed = new Set(state.jobs?.map(job => job.triageEffect));
+    for (const [key, effects] of byKey) {
+        const issue = rows.get(key);
+        const current = effects.filter(effect => {
+            const before = effect.expectedState as PromotionBefore;
+            return before.generation === settings.generation && before.assignee === settings.assignee && !consumed.has(effect.id);
+        });
+        const matching = issue ? current.filter(effect => matchingPromotion(effect, issue)) : [];
+        if (issue && matching.length === 1) issue.observedBacklogPromotion = matching[0].id;
+        for (const effect of current) {
+            if (issue?.observedBacklogPromotion === effect.id) continue;
+            reportPromotionWait(store, effect, 'pickup-promotion-unobserved', matching.length > 1
+                ? 'Multiple saved Ready receipts match this inventory; waiting for an unambiguous placement.'
+                : `Waiting for matching Ready and human ownership. Observed lane ${issue?.pickupStatus || 'unknown'}, revision ${issue?.pickupBoard?.revision || 'unknown'}.`);
+        }
+    }
+}
+
+export function hasTriagePromotion(store: Pick<Store, 'getEffect' | 'state'>, issue: AssignedIssue): boolean {
+    const settings = store.state.coordination?.triage;
+    const effect = issue.observedBacklogPromotion && store.getEffect<PromotionTarget>(issue.observedBacklogPromotion);
+    if (!settings?.enabled || !effect || !matchingPromotion(effect, issue)) return false;
+    const saved = effect.expectedState as PromotionBefore;
+    return saved.generation === settings.generation && saved.assignee === settings.assignee &&
+        !store.state.coordination?.jobs?.some(job => job.triageEffect === effect.id);
 }
 
 export function promotionWait(store: Pick<Store, 'getEffect' | 'project' | 'state'>, key: string, issue?: AssignedIssue, requireObserved = true) {

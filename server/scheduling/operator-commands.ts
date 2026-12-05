@@ -21,6 +21,7 @@ export function requestWork(this: Coordinator, key: string, binding?: FeatureBin
         if (existing && ['queued', 'working'].includes(existing.status)) {
             if (binding && JSON.stringify(existing.featureBinding) !== JSON.stringify(binding)) throw new Error('Another intake request owns this ticket');
             existing.workRequested = 'manual';
+            delete existing.operatorRecheckAt;
             if (!binding) closeIntakeEpisode(this.store, key, true);
             this.store.save(); return existing;
         }
@@ -72,11 +73,14 @@ export function recheck(this: Coordinator, key: string) {
     const review = this.state.listener.reviews.slice().reverse().find(r => r.key === key);
     if (!review)
         throw new Error('No assignment review exists for this ticket');
-    if (['queued', 'working'].includes(review.status))
+    const triage = this.state.triage || this.state.triageUnavailable;
+    if (review.status === 'working' || review.status === 'queued' &&
+        (!triage || review.workRequested === 'manual' || review.operatorRecheckAt))
         return;
     review.itRecoveryAttempts = 0;
     review.status = 'queued';
     review.queuedAt = new Date().toISOString();
+    if (triage) review.operatorRecheckAt = review.queuedAt;
     this.store.emit('assignment-recheck', `${key} queued for deliberate PM ownership read-back.`, 'pm', key);
 }
 
