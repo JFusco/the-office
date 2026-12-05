@@ -15,6 +15,7 @@ import { projectPolicy } from '../../../server/office/project-policy';
 import * as projectHolds from '../../../server/office/project-holds';
 import { GitHubMaintenance } from '../../../server/maintenance/maintenance';
 import { coordination } from '../../../server/scheduling/coordination';
+import { projectOutbox } from '../../../server/conversations/outbox';
 import type { command } from '../../../server/workers/process';
 import { observationMarker, type ManifestRow, type ScanOrigin } from '../../../server/maintenance/source-observation';
 import { sha } from '../../../server/store/readback-evidence';
@@ -32,12 +33,13 @@ const wcagSource = source;
 const issueUrl = `https://github.com/${project.repository}/issues/7`;
 const roots: { store: Store; path: string }[] = [];
 afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
     roots.splice(0).forEach(({ store, path }) => { store.close(); rmSync(path, { recursive: true, force: true }); });
 });
 
 function setup({ status = 'completed', retrieval = false, wrongAssignee = false, boardDrift = false, absentReviewed = false,
-    equalPassage = false, legacy = false, rolling = false, captured = false, repeated = false, wireProducer = '', apg = false } = {}) {
+    equalPassage = false, legacy = false, rolling = false, captured = false, repeated = false, wireProducer = '', apg = false, extraReviewedLocator = false } = {}) {
     const path = realpathSync(mkdtempSync(join(tmpdir(), 'office-accessibility-')));
     const store = new Store(':memory:', { ...project, repo: path }, path);
     roots.push({ store, path });
@@ -74,12 +76,15 @@ print(json.dumps(first))
             sha256: sha(text), representation: sha(captured && side === 'observed' ? capturedHTML : `synthetic ${side}`), links,
             linkAssociations: apg ? [[sha('First link'), links[0]], [sha('Second link'), links[1]]] : [],
             passages: { focus: { ids: locators.focus, start: 0, end: passage.length, sha256: sha(passage) },
-                ...(apg ? { second: { ids: locators.second, start: 11, end: text.length, sha256: sha('Second link') } } : {}) } };
+                ...(apg ? { second: { ids: locators.second, start: 11, end: text.length, sha256: sha('Second link') } } : {}),
+                ...(extraReviewedLocator && side === 'reviewed'
+                    ? { extra: { ids: ['example.extra'], start: 0, end: text.length, sha256: sha(text) } } : {}) } };
     };
     const observedVersion: ReturnType<typeof version> = producerEvidence?.[1] ?? version('observed');
     const baseline = version('reviewed').sha256;
     const sha256 = observedVersion.sha256;
-    const reviewed = { origin: { ...origin, run: 16 }, locators, document: version('reviewed') };
+    const reviewed = { origin: { ...origin, run: 16 },
+        locators: extraReviewedLocator ? { ...locators, extra: ['example.extra'] } : locators, document: version('reviewed') };
     let sealed: string | undefined;
     const row: ManifestRow['observation'] = { url: source, status: retrieval ? 'unavailable' : apg ? 'current' : 'changed', baseline, locators,
         ...(retrieval ? { error: 'HTTP 503' } : { sha256, missing_anchors: [] }),
@@ -349,10 +354,16 @@ test('the reported registration resolves to a daily hands-off 4 p.m. checkpoint 
     });
 });
 
-test.each(['clear', 'duplicate', 'hold', 'APG index'] as const)('the selected reader preserves its saved assessment at handoff (%s)', async scenario => {
+test.each(['clear', 'duplicate', 'hold', 'APG index', 'full observation wait'] as const)('the selected reader preserves its saved assessment at handoff (%s)', async scenario => {
     const apg = scenario === 'APG index';
-    const f = setup({ apg });
-    if (apg) f.assessment.findings[0].disposition = 'leave-unchanged';
+    const waiting = scenario === 'full observation wait';
+    const f = setup({ apg, equalPassage: waiting });
+    if (apg || waiting) f.assessment.findings[0].disposition = 'leave-unchanged';
+    if (waiting) {
+        bindIndex(f);
+        f.assessment.findings[0].affected = {};
+        f.assessment.findings[0].noImpact = undefined;
+    }
     const run = f.maintenance.request(true);
     const captured: SourceReviewCapture[] = [], findings: unknown[] = [];
     const repo = join(f.store.dataRoot, 'fixture-repo');
@@ -364,6 +375,10 @@ test.each(['clear', 'duplicate', 'hold', 'APG index'] as const)('the selected re
             const projection = JSON.parse(task.split('\n').at(-1)!) as {
                 observations: Pick<Parameters<typeof sourceReviewOpenInputs>[4][number], 'id' | 'issue' | 'marker' | 'locators'>[];
             };
+            if (waiting) {
+                expect(projection.observations[0]).not.toHaveProperty('wait');
+                expect(readPacket(f.store, run.id).issues[0].wait).toBe('full-observation');
+            }
             const observations = projection.observations.map(item => ({
                 ...item, destinations: f.baseRow.observed?.links ?? [], expectedManifestEntries: f.baseRow.expectedLinks ?? [],
             }));
@@ -405,6 +420,7 @@ test.each(['clear', 'duplicate', 'hold', 'APG index'] as const)('the selected re
     } else {
         expect(run.status).toBe('completed');
         if (scenario === 'hold') expect(handoff.ledger).toContain(`${issueUrl} left in place (GH-7 is held: synthetic source review hold)`);
+        if (waiting) expect(handoff.ledger).toContain('awaiting a verified full observation matching scan 18/1');
     }
     expect(f.provider.writes).toEqual(scenario === 'clear' ? ['assign', 'add-card', 'move-card'] : []);
     if (scenario !== 'clear') {
@@ -1053,16 +1069,189 @@ test.each([false, true])('an enriched issue preserves the separately verified or
 test.each([false, true])('document-wide coverage requires the same independently verified representation pair (match=%s)', async match => {
     const { maintenance, provider, issue, store, baseRow, addScan } = setup({ equalPassage: true });
     const bound = addScan(18, 'index', [baseRow], 5);
-    const observed = { ...baseRow.observed!, representation: match ? baseRow.observed!.representation : 'f'.repeat(64) };
-    addScan(19, 'full', [{ ...baseRow, observed }], 10);
+    addScan(19, 'full', [baseRow], 10);
+    if (!match) {
+        const observed = { ...baseRow.observed!, representation: 'f'.repeat(64) };
+        addScan(20, 'full', [{ ...baseRow, observed }], 15);
+    }
     issue.body = rebind(issue.body, bound);
-    provider.liveRun = 19;
+    provider.liveRun = match ? 19 : 20;
     const run = maintenance.request();
     await maintenance.pump(run.id);
-    expect(readPacket(store, run.id).issues[0].baselineIneligible).toBe(match ? null : 'The recorded observation does not cover a coherent document-wide representation pair');
+    const evidence = readPacket(store, run.id).issues[0];
+    expect(evidence.wait).toBeUndefined();
+    expect(evidence.baselineIneligible).toBe(match ? null : 'The recorded observation does not cover a coherent document-wide representation pair');
     await maintenance.pump(run.id);
     expect(provider.writes).toEqual(match ? ['assign', 'add-card', 'move-card'] : []);
 });
+
+function bindIndex({ addScan, baseRow, issue, provider }: ReturnType<typeof setup>) {
+    issue.body = rebind(issue.body, addScan(18, 'index', [baseRow], 5));
+    provider.liveRun = 18;
+}
+
+const fullObservationWaitLine = 'awaiting a verified full observation matching scan 18/1';
+
+test.each([false, true])('scheduled source reviews renew and clear the full observation wait (ownership drift=%s)', async drift => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-04T21:00:00Z') });
+    const f = setup({ equalPassage: true });
+    const { store, maintenance, provider, assessment, issue, baseRow, addScan } = f;
+    bindIndex(f);
+    const action = structuredClone(assessment.findings[0]);
+    Object.assign(assessment.findings[0], { disposition: 'leave-unchanged', affected: {}, noImpact: undefined });
+    const earlier: { path: string; content: Buffer; run: ReturnType<typeof maintenance.request>; steps: unknown }[] = [];
+    for (const day of [0, 1]) {
+        if (day === 1) {
+            vi.setSystemTime(new Date('2026-12-05T21:00:00Z'));
+            addScan(19, 'index', [unrelatedIndex(baseRow)], 86405);
+            provider.liveRun = 19;
+        }
+        const run = maintenance.request(true, new Date(), 'checkpoint');
+        await maintenance.pump(run.id);
+        const packet = readPacket(store, run.id);
+        const evidence = packet.issues[0];
+        expect(packet.latest.run).toBe(provider.liveRun);
+        expect(evidence.wait).toBe('full-observation');
+        await maintenance.pump(run.id);
+        const handoff = run.steps.at(-1)!.result;
+        expect(run.status).toBe('completed');
+        expect(handoff).toMatchObject({ receipts: [], candidates: [] });
+        expect(handoff.ledger).toContain(fullObservationWaitLine);
+        expect(handoff.ledger).toContain(evidence.id);
+        expect(provider.writes).toEqual([]);
+        expect(store.db.prepare('SELECT id FROM effects').all()).toEqual([]);
+        expect(projectOutbox(store.state).some(item => item.id === `maintenance:${run.id}`)).toBe(false);
+        const path = join(store.dataRoot, 'runs', run.id, 'source-comparisons.json');
+        earlier.push({ path, content: readFileSync(path), run, steps: structuredClone(run.steps) });
+    }
+
+    expect(earlier[1].run.id).not.toBe(earlier[0].run.id);
+    expect(earlier[1].run.sourceComparison?.sha256).not.toBe(earlier[0].run.sourceComparison?.sha256);
+    expect(readPacket(store, earlier[1].run.id).issues[0].id).not.toBe(readPacket(store, earlier[0].run.id).issues[0].id);
+
+    vi.setSystemTime(new Date('2026-12-06T21:00:00Z'));
+    addScan(20, 'full', [baseRow], 172805);
+    provider.liveRun = 20;
+    assessment.findings[0] = action;
+    if (drift) provider.beforeBoardRead = () => {
+        if (provider.writes.includes('assign')) issue.assignees = [];
+    };
+    const run = maintenance.request(true, new Date(), 'checkpoint');
+    await maintenance.pump(run.id);
+    expect(earlier.map(record => record.run.id)).not.toContain(run.id);
+    const evidence = readPacket(store, run.id).issues[0];
+    expect(evidence.wait).toBeUndefined();
+    expect(evidence.baselineIneligible).toBeNull();
+    await maintenance.pump(run.id);
+    expect(run.status).toBe(drift ? 'blocked' : 'completed');
+    if (drift) expect(run.error).toContain('changed owners');
+    expect(provider.writes).toEqual(drift ? ['assign'] : ['assign', 'add-card', 'move-card']);
+    const handoff = run.steps.at(-1)!.result;
+    expect(handoff.ledger).not.toContain(fullObservationWaitLine);
+    expect(handoff.receipts).toHaveLength(drift ? 1 : 3);
+    for (const receipt of handoff.receipts)
+        expect(store.getEffect(receipt.id)).toMatchObject({ attemptId: run.id, status: 'verified' });
+    for (const record of earlier) {
+        expect(readFileSync(record.path)).toEqual(record.content);
+        expect(record.run.steps).toEqual(record.steps);
+    }
+});
+
+test('the existing outbox can supersede a blocked run after a completed wait while retaining its history', async () => {
+    const f = setup({ equalPassage: true });
+    const { maintenance, store, assessment } = f;
+    bindIndex(f);
+    Object.assign(assessment.findings[0], { disposition: 'leave-unchanged', affected: {}, noImpact: undefined });
+    const run = maintenance.request();
+    const prior = {
+        ...structuredClone(run), id: 'previous-source-review', requestedAt: new Date(Date.parse(run.requestedAt) - 86400000).toISOString(),
+        status: 'blocked' as const, stage: 'source-review', error: 'Earlier worker refused the review.',
+    };
+    store.state.maintenance!.runs.unshift(prior);
+    store.state.outbox = projectOutbox(store.state);
+    const previousItem = `maintenance:${prior.id}`;
+    expect(store.state.outbox.find(item => item.id === previousItem)?.status).toBe('open');
+    const original = structuredClone(prior);
+
+    await maintenance.pump(run.id);
+    await maintenance.pump(run.id);
+    expect(run.status).toBe('completed');
+    expect(store.state.maintenance?.ledger).toContain(fullObservationWaitLine);
+    expect(projectOutbox(store.state).find(item => item.id === previousItem)?.status).toBe('resolved');
+    expect(prior).toEqual(original);
+    expect(f.provider.writes).toEqual([]);
+});
+
+test('a changed passage in an index scan still routes contract work', async () => {
+    const f = setup();
+    bindIndex(f);
+    const run = f.maintenance.request();
+    await f.maintenance.pump(run.id);
+    expect(readPacket(f.store, run.id).issues[0]).toMatchObject({
+        comparison: { scopes: [expect.objectContaining({ changed: true })] }, baselineIneligible: expect.any(String),
+    });
+    expect(readPacket(f.store, run.id).issues[0].wait).toBeUndefined();
+    await f.maintenance.pump(run.id);
+    expect(run.status).toBe('completed');
+    expect(f.provider.writes).toEqual(['assign', 'add-card', 'move-card']);
+});
+
+test.each(['unavailable text', 'unverified history', 'missing registered scope', 'APG links'] as const)(
+    'a missing full scan does not turn %s into a routine wait', async scenario => {
+        const f = setup({ equalPassage: true, rolling: scenario === 'unavailable text',
+            extraReviewedLocator: scenario === 'missing registered scope', apg: scenario === 'APG links' });
+        bindIndex(f);
+        if (scenario === 'unavailable text') f.provider.liveTextChanged = true;
+        if (scenario === 'unverified history') {
+            f.provider.expired.add(f.addScan(19, 'index', [unrelatedIndex(f.baseRow)], 10).artifact);
+            f.addScan(20, 'index', [unrelatedIndex(f.baseRow)], 15);
+            f.provider.liveRun = 20;
+        }
+        const run = f.maintenance.request();
+        await f.maintenance.pump(run.id);
+        const evidence = readPacket(f.store, run.id).issues[0];
+        expect(evidence.wait).toBeUndefined();
+        if (scenario === 'unavailable text') expect(evidence.comparison.gaps).not.toHaveLength(0);
+        if (scenario === 'unverified history') expect(evidence.ineligible).toContain('evidence archive expired');
+        if (scenario === 'missing registered scope') {
+            expect(evidence.accepted.locators.extra).toEqual(['example.extra']);
+            expect(evidence.comparison.gaps).toHaveLength(0);
+        }
+        if (scenario === 'APG links') expect(evidence.comparison.links.associationsChanged).toBe(true);
+        expect(f.provider.writes).toEqual([]);
+    },
+);
+
+test.each(['body edit', 'wrong evidence ID', 'packet tamper', 'worker block'] as const)(
+    'the full observation wait cannot clear a %s', async scenario => {
+        const f = setup({ equalPassage: true });
+        bindIndex(f);
+        const { maintenance, assessment, store, provider, issue } = f;
+        Object.assign(assessment.findings[0], { disposition: 'leave-unchanged', affected: {}, noImpact: undefined });
+        if (scenario === 'wrong evidence ID') assessment.findings[0].evidenceId = 'f'.repeat(64);
+        if (scenario === 'worker block') Object.assign(assessment, { outcome: 'blocked', blocker: 'Independent review blocker' });
+        const run = maintenance.request();
+        await maintenance.pump(run.id);
+        expect(readPacket(store, run.id).issues[0].wait).toBe('full-observation');
+        if (scenario === 'body edit') issue.body += '\nAn extra scanner note.';
+        if (scenario === 'packet tamper')
+            writeFileSync(join(store.dataRoot, 'runs', run.id, 'source-comparisons.json'), '{}');
+        if (run.status === 'queued') await maintenance.pump(run.id);
+        const reason = {
+            'body edit': 'source issue evidence changed before handoff',
+            'wrong evidence ID': 'did not cite its verified source comparison',
+            'packet tamper': 'saved private accessibility comparison cannot be verified',
+            'worker block': 'Independent review blocker',
+        }[scenario];
+        expect(run).toMatchObject({ status: 'blocked', error: expect.stringContaining(reason) });
+        expect(store.state.maintenance?.ledger).not.toContain(fullObservationWaitLine);
+        expect(provider.writes).toEqual([]);
+        expect(store.db.prepare('SELECT id FROM effects').all()).toEqual([]);
+        expect(projectOutbox(store.state)).toEqual(expect.arrayContaining([
+            expect.objectContaining({ id: `maintenance:${run.id}`, status: 'open' }),
+        ]));
+    },
+);
 
 test('a repeated passage cannot be reused at unverified bounds', async () => {
     const { maintenance, provider, issue, store, baseRow, addScan, assessment } = setup({ repeated: true, rolling: true });
