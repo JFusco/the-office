@@ -1,3 +1,4 @@
+import { defaultProjectId } from '../projects';
 import { triageAssignableUsers } from '../../triage/assignable-users';
 import { quotaCheck } from '../../github/quota-hold';
 import { command } from '../../workers/process';
@@ -9,7 +10,7 @@ import { referencedQAArtifact } from '../../qa/report-access';
 import { DATA, ROOT } from '../config';
 import { releaseIdentity } from '../release-identity';
 import { knowledgeRoute } from '../../knowledge/routes';
-import { implementationContinuationRoute } from '../../cec/implementation-continuation/routes';
+import { implementationContinuationRoute } from '../../jira-azure/implementation-continuation/routes';
 import { refreshUntilComplete } from '../../workers/bounded-session-refresh';
 import { serviceBusy } from '../service-busy';
 import { assertQuestionVisibility } from '../../features/questions/command-visibility';
@@ -22,7 +23,7 @@ import { resolve, extname } from 'node:path';
 import { validTicket } from '../projects';
 import { saveGoal } from '../../leadership/goals';
 import { timeReport } from '../../../src/timing/timing';
-import { containedFile } from '../../cec/workflow';
+import { containedFile } from '../../jira-azure/workflow';
 import { redactedText, sanitizeObject } from '../security';
 import type { ServiceContext, RequestContext } from './context';
 import { json, jsonText, fileResponse } from './responses';
@@ -50,7 +51,7 @@ export async function apiRoute(req: Request, url: URL, context: ServiceContext &
         return json(await triageAssignableUsers(store, coordinator?.execute ?? command, quotaCheck(store.project, engine.quota)));
     }
     if (url.pathname === '/api/projects')
-        return json({ projects: await Promise.all(offices.summaries().map(async summary => ({
+        return json({ defaultProjectId, projects: await Promise.all(offices.summaries().map(async summary => ({
             ...summary, hasCodeGraph: Boolean(await codeGraphBlob(offices.get(summary.id).store.project)),
         }))) });
     if (url.pathname === '/api/code-graph') return projectCodeGraph(req.method, store.project);

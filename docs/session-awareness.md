@@ -13,7 +13,7 @@ competing writer is named only from positive evidence: a session shown actively 
 on the exact ticket (reported as `owned` even when the rest of the inventory is incomplete or stale), local
 writes by another session, another PR for the ticket, a live resource lease, a refused handoff, or a
 remote candidate branch holding a commit the Office worktree does not contain
-(`server/cec/candidate-branch-moved.ts`). Explicit QA coordination handoffs, QA plan retries and
+(`server/jira-azure/candidate-branch-moved.ts`). Explicit QA coordination handoffs, QA plan retries and
 saved-implementation continuations still require a complete, fresh inventory in code until those
 paths are replaced. Older native recovery workflows and native maintenance
 retain their existing ownership rules. Their historical proof formats are unchanged.

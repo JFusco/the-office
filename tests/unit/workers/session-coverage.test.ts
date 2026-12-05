@@ -5,7 +5,7 @@ import { codexSessionContext } from '../../../server/workers/codex-session-conte
 import { sessionScope } from '../../../server/workers/session-scope';
 import { postedProjects } from '../../../server/workers/session-context-client';
 import type { ContextProject } from '../../../server/workers/session-context-file';
-import { CEC } from '../../../server/office/config';
+import { LEGACY_JIRA_CONNECTION } from '../../../server/office/config';
 import { knowledgeStore } from '../knowledge/knowledge-fixture';
 
 test.each(['active', 'idle', 'unknown', 'failed', 'timeout'])('socket absence requires complete live process activity (%s)', async activity => {
@@ -44,7 +44,7 @@ function absentRuntimeBridge(fixture: ReturnType<typeof knowledgeStore>, lsof: s
 test('a real parsed active CEC command in a generically titled chat owns only that exact ticket', async () => {
     const fixture = knowledgeStore('cec');
     try {
-        const bridge = absentRuntimeBridge(fixture, `p101\nn${rollout}\np102\nn${rollout}`, `twg jira workitem update --id CEC-154 --site ${CEC.site} -o json`);
+        const bridge = absentRuntimeBridge(fixture, `p101\nn${rollout}\np102\nn${rollout}`, `twg jira workitem update --id CEC-154 --site ${LEGACY_JIRA_CONNECTION.site} -o json`);
         await bridge.refresh();
         expect(bridge.current.complete).toBe(true);
         expect(bridge.current.sessions.filter(session => session.id === 'live')).toHaveLength(1);
@@ -56,7 +56,7 @@ test('a real parsed active CEC command in a generically titled chat owns only th
 test.each(['host', 'slash'])('the configured site as a bare host or with a trailing slash is real command ownership (%s)', async form => {
     const fixture = knowledgeStore('cec');
     try {
-        const host = new URL(CEC.site).host;
+        const host = new URL(LEGACY_JIRA_CONNECTION.site).host;
         const bridge = absentRuntimeBridge(fixture, `p101\nn${rollout}`, `twg jira workitem update --id CEC-154 --site ${form === 'host' ? host : `https://${host}/`}`);
         await bridge.refresh();
         expect(bridge.current.complete).toBe(true);
@@ -117,7 +117,7 @@ test('a Jira command on another site cannot make the chat a CEC owner', async ()
 test('a Codex process without a rollout descriptor keeps socket-absent coverage unavailable unless it is a running Office worker', async () => {
     const fixture = knowledgeStore('cec');
     try {
-        const bridge = absentRuntimeBridge(fixture, `p101\nn${rollout}\np202\nn/tmp/unrelated.log`, `twg jira workitem get CEC-1 --site ${CEC.site}`);
+        const bridge = absentRuntimeBridge(fixture, `p101\nn${rollout}\np202\nn/tmp/unrelated.log`, `twg jira workitem get CEC-1 --site ${LEGACY_JIRA_CONNECTION.site}`);
         await bridge.refresh();
         expect(bridge.current.complete).toBe(false);
         expect(bridge.forProject(fixture.store, 'CEC-154').ownership.status).toBe('unavailable');

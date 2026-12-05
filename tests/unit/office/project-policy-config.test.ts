@@ -12,12 +12,12 @@ import { digest } from '../../../server/store/readback-evidence';
 const roots: string[] = [];
 afterEach(() => { vi.unstubAllEnvs(); roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true })); });
 
-const web = { id: 'web', provider: 'github' }, cec = { id: 'cec', provider: 'azure' };
+const web = { id: 'web', provider: 'github' }, jiraFixture = { id: 'cec', provider: 'azure' };
 
 test('a valid policy block is returned as written, and every key is optional', () => {
     expect(parseProjectPolicy(web, {})).toEqual({});
     expect(parseProjectPolicy(web, { merge: 'human', handsOff: true, checkpoint: { hour: 8, weekends: false } })).toEqual({ merge: 'human', handsOff: true, checkpoint: { hour: 8, weekends: false } });
-    expect(parseProjectPolicy(cec, { merge: 'human', handsOff: false, checkpoint: {} })).toEqual({ merge: 'human', handsOff: false, checkpoint: {} });
+    expect(parseProjectPolicy(jiraFixture, { merge: 'human', handsOff: false, checkpoint: {} })).toEqual({ merge: 'human', handsOff: false, checkpoint: {} });
     expect(parseProjectPolicy(web, { releaseMarkerCheck: false })).toEqual({ releaseMarkerCheck: false });
 });
 
@@ -37,8 +37,8 @@ test.each([
     [web, { checkpoint: { weekends: 1 } }, 'Project "web": policy.checkpoint.weekends must be a boolean'],
     [web, { mergeMode: 'human' }, 'Project "web": policy.mergeMode is not supported'],
     [web, { checkpoint: { minute: 30 } }, 'Project "web": policy.checkpoint.minute is not supported'],
-    [cec, { merge: 'harness' }, 'Project "cec": policy.merge must be "human" for provider "azure"'],
-    [cec, { handsOff: true }, 'Project "cec": policy.handsOff must be false for provider "azure"'],
+    [jiraFixture, { merge: 'harness' }, 'Project "cec": policy.merge must be "human" for provider "azure"'],
+    [jiraFixture, { handsOff: true }, 'Project "cec": policy.handsOff must be false for provider "azure"'],
 ])('%o with %o fails naming the project and key', (project, raw, message) => {
     expect(() => parseProjectPolicy(project, raw)).toThrow(new Error(message));
 });
@@ -89,9 +89,9 @@ test('configured projects reach stores without their policy, and the policy reac
 test('the cec project and the legacy cec block must name the same repository and target', () => {
     const root = mkdtempSync(resolve(tmpdir(), 'office-legacy-cec-')); roots.push(root);
     vi.stubEnv('VITEST', ''); vi.stubEnv('NODE_ENV', 'production');
-    const cec = { site: 'https://one.example.net', cloudId: 'c', board: 1, account: 'a', repo: '/tmp/cos', organization: 'https://dev.azure.com/o', project: 'p', repository: 'cos', repositoryId: 'i', target: 'staging' };
+    const jiraFixture = { site: 'https://one.example.net', cloudId: 'c', board: 1, account: 'a', repo: '/tmp/cos', organization: 'https://dev.azure.com/o', project: 'p', repository: 'cos', repositoryId: 'i', target: 'staging' };
     const project = { id: 'cec', name: 'CEC', provider: 'azure', repo: '/tmp/cos', repository: 'cos', target: 'staging' };
-    const load = (entry: object) => { writeFileSync(resolve(root, 'office-config.json'), JSON.stringify({ cec, projects: [entry] })); return localBindings(root); };
+    const load = (entry: object) => { writeFileSync(resolve(root, 'office-config.json'), JSON.stringify({ cec: jiraFixture, projects: [entry] })); return localBindings(root); };
     expect(load(project).projects).toHaveLength(1);
     for (const [field, value] of [['repo', '/tmp/other'], ['repository', 'other'], ['target', 'main']])
         expect(() => load({ ...project, [field]: value })).toThrow(`Project "cec": ${field} conflicts with legacy cec.${field}`);

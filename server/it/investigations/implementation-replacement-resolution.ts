@@ -1,3 +1,4 @@
+import { isCopyOperation } from '../../jira-azure/implementation-continuation/copy-identity';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -16,7 +17,7 @@ export function implementationReplacementResolution(store: Store, entry: ITInves
     if (request?.status !== 'completed' || !approved?.consumedAt || !approved.acknowledgeUncertainHistory || approved.proof.runId !== ticket.runId ||
         approved.proof.workerId !== entry.source.id || approved.proof.originalDigest !== binding.originalDigest) return;
     const effect = store.getEffect(binding.copyEffectId);
-    if (effect?.status !== 'verified' || effect.operation !== 'cec-copy-preserved-implementation' || effect.target !== ticket.key ||
+    if (effect?.status !== 'verified' || !isCopyOperation(effect.operation) || effect.target !== ticket.key ||
         effect.work.projectId !== store.project.id || effect.work.kind !== 'delivery' || effect.work.id !== `ticket:${ticket.key}` ||
         effect.authorization !== request.id || effect.attemptId !== request.id) return;
     const expected = effect.expectedState as {worktree?:unknown;branch?:unknown}|null;

@@ -1,7 +1,7 @@
 import { officeTime } from '../../../../src/contracts/office-time';
 import { afterEach, expect, test, vi } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
-import { requestDelivery } from '../../../../server/cec/pilot-delivery';
+import { requestDelivery } from '../../../../server/jira-azure/pilot-delivery';
 import { judgeResumes } from '../../../../server/incidents/repair/judge-resumes';
 import { dispatchResumes, type ResumeProject } from '../../../../server/incidents/repair/resume-arrivals';
 import { settleIncidents } from '../../../../server/incidents/repair/settle-incidents';

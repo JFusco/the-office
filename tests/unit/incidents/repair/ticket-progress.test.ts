@@ -7,12 +7,12 @@ import { ticket } from './ticket-resume-fixture';
 
 const stores: Store[] = [];
 afterEach(() => stores.splice(0).forEach(store => store.close()));
-function cec(...keys: string[]) { const s = projectStore('cec'); stores.push(s); s.state.tickets = keys.map(key => ticket(key)); return s; }
+function jiraFixture(...keys: string[]) { const s = projectStore('cec'); stores.push(s); s.state.tickets = keys.map(key => ticket(key)); return s; }
 /** One stage attempt of a ticket: begun, and ended with `outcome` when one is given. */
 const attempt = (s: Store, key: string, stage: Stage, outcome?: string) => { const id = s.begin(s.state.tickets.find(held => held.key === key)!, stage); if (outcome) s.finish(id, { outcome } as never); return id; };
 
 test('a ticket is read as a job is: its stage, and one step per stage attempt in the order they were saved', () => {
-    const s = cec('CEC-1', 'CEC-2');
+    const s = jiraFixture('CEC-1', 'CEC-2');
     expect(ticketProgress(s, 'CEC-1')).toEqual({ stage: 'qa', status: 'blocked', steps: [] });
     attempt(s, 'CEC-1', 'implement', 'passed'); attempt(s, 'CEC-2', 'qa', 'passed'); attempt(s, 'CEC-1', 'qa', 'blocked'); attempt(s, 'CEC-1', 'qa');
     expect(ticketProgress(s, 'CEC-1')).toEqual({ stage: 'qa', status: 'blocked', steps: [{ stage: 'implement', result: { outcome: 'passed' } }, { stage: 'qa', result: { outcome: 'blocked' } }, { stage: 'qa', result: { outcome: 'running' } }] });
@@ -23,7 +23,7 @@ test('a ticket is read as a job is: its stage, and one step per stage attempt in
 });
 
 test('a ticket is completed at the stage complete and at no other, is never cancelled, and one the project does not hold is no progress', () => {
-    const s = cec('CEC-1');
+    const s = jiraFixture('CEC-1');
     for (const [stage, activity, status] of [['complete', 'idle', 'completed'], ['ready-for-staging', 'waiting', 'waiting'], ['publish', 'working', 'working'], ['qa', 'idle', 'idle']]) {
         Object.assign(s.state.tickets[0], { stage, activity });
         expect(ticketProgress(s, 'CEC-1')).toMatchObject({ stage, status });
@@ -32,7 +32,7 @@ test('a ticket is completed at the stage complete and at no other, is never canc
 });
 
 test('a ticket\'s attempts are counted for that ticket alone, and those begun by an instant are told from the later ones', () => {
-    const s = cec('CEC-1', 'CEC-2');
+    const s = jiraFixture('CEC-1', 'CEC-2');
     expect(ticketAttempts(s, 'CEC-1')).toBe(0);
     attempt(s, 'CEC-1', 'qa', 'blocked'); attempt(s, 'CEC-2', 'qa', 'passed'); attempt(s, 'CEC-1', 'qa');
     expect([ticketAttempts(s, 'CEC-1'), ticketAttempts(s, 'CEC-2'), ticketAttempts(s, 'CEC-9')]).toEqual([2, 1, 0]);

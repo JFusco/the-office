@@ -1,3 +1,4 @@
+import historicalProject from '../../contracts/historical-project.json' with { type: 'json' };
 import { useEffect, useState } from 'react';
 import type { OfficeConfigSummary } from '../../shared';
 import { OfficeConfigView, type OfficeConfigState } from './OfficeConfigView';
@@ -6,8 +7,10 @@ import { OfficeConfigView, type OfficeConfigState } from './OfficeConfigView';
 export async function loadOfficeConfig(fetchImpl: typeof fetch, signal?: AbortSignal): Promise<OfficeConfigSummary> {
   const response = await fetchImpl('/api/office-config', { signal });
   if (!response.ok) throw new Error(`The Office returned ${response.status}`);
-  const data = await response.json() as OfficeConfigSummary;
-  if (!Array.isArray(data?.projects) || !Array.isArray(data?.holds) || !data?.cec) throw new Error('The Office returned an incomplete configuration');
+  const data = await response.json();
+  // Releases before the provider rename exposed the connection under the original project ID.
+  if (data && !data.jiraAzure && data[historicalProject.id]) data.jiraAzure = data[historicalProject.id];
+  if (!Array.isArray(data?.projects) || !Array.isArray(data?.holds) || !data?.jiraAzure) throw new Error('The Office returned an incomplete configuration');
   return data;
 }
 

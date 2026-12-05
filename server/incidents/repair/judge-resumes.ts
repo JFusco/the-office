@@ -94,7 +94,7 @@ export function judgeResumes({ ledger, entries, running, now, fenced, report = c
                 const checkpoint = work.kind === 'checkpoint';
                 // An assignment review is read from its own record and from delivery of its ticket (see review-progress.ts), whatever its ID begins with.
                 const intake = work.kind === 'intake';
-                // A CEC pilot ticket is read as a job is, from its own records: its delivery request, its stage attempts, its queue (see ticket-progress.ts).
+                // A Jira pilot ticket is read as a job is, from its own records: its delivery request, its stage attempts, its queue (see ticket-progress.ts).
                 const ticket = !checkpoint && !intake && work.id.startsWith(TICKET) ? work.id.slice(TICKET.length) : null;
                 const held = ticket === null ? boundResume(store.state, identity) : boundTicketResume(store.state, identity);
                 const repair = held?.repairResume;

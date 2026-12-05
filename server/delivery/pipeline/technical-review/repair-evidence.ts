@@ -1,7 +1,7 @@
 import { basename, isAbsolute, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type { StageResult, TicketJob } from '../../../../src/shared';
-import { containedFile } from '../../../cec/workflow';
+import { containedFile } from '../../../jira-azure/workflow';
 import { digest } from '../../../store/readback-evidence';
 import type { Store } from '../../../store/store';
 import { completedExecution } from '../../../workers/worker-completion';

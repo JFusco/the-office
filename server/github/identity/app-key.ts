@@ -9,7 +9,7 @@ const PEM = /^-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]+-----END [A-Z ]*PRIVATE K
 
 /**
  * The approved-handoff candidate: one generic-password item selected exactly by service and account, as
- * `server/cec/parking/jira-credential.ts` reads the Jira token. Nothing is cached here or logged; the reader's stdout
+ * `server/jira-azure/parking/jira-credential.ts` reads the Jira token. Nothing is cached here or logged; the reader's stdout
  * never reaches an output hook, and a failure names only a timeout, the tool's exit code or a malformed item.
  * Used only when `githubApp.keySource` selects it.
  */

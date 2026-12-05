@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
-import { assertOwnership } from '../../../cec/implementation-continuation/intent';
+import { assertOwnership } from '../../../jira-azure/implementation-continuation/intent';
 import { currentOutbox } from '../../../conversations/current-outbox';
 import type { GitHubDelivery } from '../../pipeline/github-delivery';
 import type { WorkflowCacheDisposition } from '../../../../src/contracts/workflow-cache-disposition';

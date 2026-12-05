@@ -18,7 +18,7 @@ export function attemptsBegunBy(store: Attempts, key: string, at: string): numbe
 }
 
 /**
- * A CEC pilot ticket as a boundary reads a job (see boundary-crossed.ts), or undefined when the
+ * A Jira pilot ticket as a boundary reads a job (see boundary-crossed.ts), or undefined when the
  * project no longer holds it. Its stage is the ticket's; it is completed once that stage is
  * `complete`, and is never cancelled. Its steps are its stage attempts in the order they were
  * saved, each with the outcome its run ended with: an attempt still running has none that passes.

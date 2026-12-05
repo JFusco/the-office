@@ -1,7 +1,7 @@
 import type { RepairBoundary } from '../../../src/contracts/incidents';
 import type { RepairResume } from '../../../src/contracts/work';
 
-/** What a boundary is read from: a GitHub delivery job as its project holds it, or a CEC ticket seen the same way (see ticket-progress.ts). */
+/** What a boundary is read from: a GitHub delivery job as its project holds it, or a Jira ticket seen the same way (see ticket-progress.ts). */
 export interface Progress { stage: string; status: string; steps: readonly { stage: string; result: { outcome: string } }[] }
 
 /** Crossed, with what shows it; not crossed yet; or why this boundary can never be judged for this resume. */

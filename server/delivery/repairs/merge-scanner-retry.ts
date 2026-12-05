@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { isDeepStrictEqual, stripVTControlCharacters } from 'node:util';
 import { setTimeout as wait } from 'node:timers/promises';
-import { containedFile } from '../../cec/workflow';
+import { containedFile } from '../../jira-azure/workflow';
 import { assertDeliveryMayMutate } from '../harness/guards';
 import { activeEffectId, harnessEffect } from '../harness/effect';
 import { handsOff } from '../harness/scope';

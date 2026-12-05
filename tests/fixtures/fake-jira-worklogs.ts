@@ -80,7 +80,7 @@ export function confirmed(store: Store, seconds: number, start = '2026-10-29T13:
 }
 
 /** A CEC store with one pending, confirmed Jira day, on a file so its durable state can be snapshotted. */
-export function cecStore(stores: Store[], site: string) {
+export function jiraStore(stores: Store[], site: string) {
     const store = new Store(resolve(temp(), 'office.sqlite'), projectById('cec'), dataRoot, clock);
     stores.push(store);
     store.state.coordination = coordination();

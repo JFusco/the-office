@@ -177,7 +177,7 @@ export interface KnowledgeState {
     enabled: boolean;
     /** Trigger ids already handled (or baselined); never trimmed with the display history. */
     consumed: string[];
-    /** Trigger sources already baselined once, e.g. `tickets` for CEC runs. */
+    /** Trigger sources already baselined once, e.g. `tickets` for Jira runs. */
     baselines?: string[];
     pending: PendingRetrospective[];
     lessons: Lesson[];

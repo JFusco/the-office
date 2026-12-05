@@ -1,16 +1,4 @@
 {
-  "cec": {
-    "site": "https://example.atlassian.net",
-    "cloudId": "configure-locally",
-    "board": 0,
-    "account": "configure-locally",
-    "repo": "/absolute/path/to/azure-repository",
-    "organization": "https://dev.azure.com/example",
-    "project": "example",
-    "repository": "example",
-    "repositoryId": "configure-locally",
-    "target": "staging"
-  },
   "projects": [
     {
       "id": "example",

@@ -7,7 +7,7 @@ import { resolve } from 'node:path';
 import { Store } from '../../../../server/store/store';
 import { Engine } from '../../../../server/scheduling/engine';
 import { Conversations } from '../../../../server/conversations/conversations';
-import { CEC, DATA } from '../../../../server/office/config';
+import { LEGACY_JIRA_CONNECTION, DATA } from '../../../../server/office/config';
 import type { Ticket } from '../../../../src/shared';
 const cleanup: string[] = [];
 afterEach(() => {
@@ -16,7 +16,7 @@ afterEach(() => {
 });
 function setup(path = ':memory:') { const artifacts = mkdtempSync(resolve(tmpdir(), 'office-messages-')); cleanup.push(artifacts); const store = new Store(path), engine = new Engine(store), chat = new Conversations(store, engine, artifacts); chat.archive = () => { }; return { store, engine, chat }; }
 function input(body = 'Synthetic conversation test', extra: Record<string, unknown> = {}) { return { id: crypto.randomUUID(), role: 'pm' as const, ticket: '', actionId: '', body, recheck: false, ...extra }; }
-function ticket(extra: Partial<Ticket> = {}): Ticket { return { key: 'CEC-999', summary: 'Unit fixture only', type: 'Bug', status: 'QA', statusId: '10300', assignee: CEC.account, subtask: false, boardMember: true, url: 'https://example.org/CEC-999', updated: '', stage: 'qa', activity: 'blocked', blocker: 'Need lower-environment access', runId: 'unit', attempt: 0, commit: 'a'.repeat(40), branch: 'unit', worktree: '', previewUrl: '', prId: 0, results: {}, findings: [], evidence: [], pilot: true, observedAt: '', ...extra }; }
+function ticket(extra: Partial<Ticket> = {}): Ticket { return { key: 'CEC-999', summary: 'Unit fixture only', type: 'Bug', status: 'QA', statusId: '10300', assignee: LEGACY_JIRA_CONNECTION.account, subtask: false, boardMember: true, url: 'https://example.org/CEC-999', updated: '', stage: 'qa', activity: 'blocked', blocker: 'Need lower-environment access', runId: 'unit', attempt: 0, commit: 'a'.repeat(40), branch: 'unit', worktree: '', previewUrl: '', prId: 0, results: {}, findings: [], evidence: [], pilot: true, observedAt: '', ...extra }; }
 const response = { handoffProject: '', pickupChange: null, reply: 'Synthetic reply; not a live model result.', notifyRoles: [] as ('developer' | 'lead' | 'qa')[], question: '', goalChanges: [], slackRequests: [], notes: [], receipts: [] };
 test('outbox reconciles one item per blocker, and a human reply cannot mark the blocker resolved', async () => {
     const { store, engine, chat } = setup();

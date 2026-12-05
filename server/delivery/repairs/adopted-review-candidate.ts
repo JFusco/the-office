@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync, lstatSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { containedFile } from '../../cec/workflow';
+import { containedFile } from '../../jira-azure/workflow';
 import { deliveryInputSha256 } from '../../github/github-context';
 import { currentAssignment } from '../../workers/assignment-context';
 import { assertDeliveryMayMutate } from '../harness/guards';

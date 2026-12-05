@@ -1,3 +1,4 @@
+import { snapshotProjectId } from '../../office/snapshot-project';
 import { officeTime } from '../../contracts/office-time';
 import { useState } from 'react';
 import { motion } from 'motion/react';
@@ -27,7 +28,7 @@ function CurrentMark({animate, complete, repair}: {animate: boolean; complete: b
 
 export function TicketTimeline({snapshot, ticket, job, reduced}: {snapshot: OfficeSnapshot; ticket: Pick<Ticket,'key'> & Partial<Ticket>; job?: TicketJob; reduced: boolean}) {
     const [expanded, setExpanded] = useState(false);
-    const project = snapshot.project?.id || 'cec';
+    const project = snapshotProjectId(snapshot);
     const row = pmQueueItems(snapshot).find(r => r.project === project && r.key === ticket.key);
     const progress = ticketProgress(snapshot, project, ticket.key, row);
     const signature = transitionKey(progress);

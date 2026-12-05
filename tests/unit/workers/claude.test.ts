@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { z } from 'zod';
 import { Agents } from '../../../server/workers/agents';
 import { Store } from '../../../server/store/store';
-import { CEC, ROOT, SKILLS } from '../../../server/office/config';
+import { LEGACY_JIRA_CONNECTION, ROOT, SKILLS } from '../../../server/office/config';
 import { projectById } from '../../../server/office/projects';
 import { GITHUB_ISSUE_SKILL } from '../../../server/github/github-context';
 import { ClaudeStream, DEVELOPER_MODEL } from '../../../server/workers/claude';
@@ -24,8 +24,8 @@ test('developer read-only messages retain plan permissions, while PM keeps Codex
 test('CMS developer write permissions include only its repository and relevant skills',async()=>{
   const cms=setup({},'cms-field-vocabulary');await cms.agents.run('developer','Synthetic CMS proposal',schema,{stage:'proposal'});
   const args=cms.calls[0].args,dirs=args.flatMap((arg,i)=>arg==='--add-dir'?[args[i+1]]:[]);expect(args[args.indexOf('--permission-mode')+1]).toBe('auto');expect(dirs).toContain(cms.store.project.repo);expect(dirs).toContain(cms.store.dataRoot);expect(dirs).toContain(GITHUB_ISSUE_SKILL.replace('/SKILL.md',''));
-  expect(dirs).not.toContain(ROOT);expect(dirs).not.toContain(CEC.repo);expect(dirs).not.toContain(SKILLS.jira);expect(dirs).not.toContain(SKILLS.qa);
-  const cec=setup();await cec.agents.run('developer','Synthetic CEC implementation',schema);const cecDirs=cec.calls[0].args.flatMap((arg,i)=>arg==='--add-dir'?[cec.calls[0].args[i+1]]:[]);expect(cecDirs).toContain(ROOT);expect(cecDirs).toContain(CEC.repo);expect(cecDirs).toContain(SKILLS.jira);expect(cecDirs).toContain(SKILLS.qa);
+  expect(dirs).not.toContain(ROOT);expect(dirs).not.toContain(LEGACY_JIRA_CONNECTION.repo);expect(dirs).not.toContain(SKILLS.jira);expect(dirs).not.toContain(SKILLS.qa);
+  const jiraFixture=setup();await jiraFixture.agents.run('developer','Synthetic CEC implementation',schema);const jiraDirs=jiraFixture.calls[0].args.flatMap((arg,i)=>arg==='--add-dir'?[jiraFixture.calls[0].args[i+1]]:[]);expect(jiraDirs).toContain(ROOT);expect(jiraDirs).toContain(LEGACY_JIRA_CONNECTION.repo);expect(jiraDirs).toContain(SKILLS.jira);expect(jiraDirs).toContain(SKILLS.qa);
 });
 test('wrong or unobserved models, provider error envelopes, and invalid results fail without retrying the writer',async()=>{
   for(const extra of [{modelUsage:{'claude-sonnet-other':{}}},{modelUsage:{}},{is_error:true,result:'Rate limit exceeded'},{structured_output:{ok:'not boolean'}},{session_id:'unexpected-session'}]){const{agents,calls}=setup(extra);await expect(agents.run('developer','Synthetic failure test',schema)).rejects.toThrow();expect(calls).toHaveLength(1);expect(agents.active.size).toBe(0);}

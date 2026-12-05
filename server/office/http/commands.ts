@@ -10,7 +10,7 @@ import { integratePublishedTarget } from '../../delivery/recovery/published-targ
 import { continuePublishedDraft } from '../../delivery/recovery/unsent-draft/continue-published';
 import { admitStaleDraft } from '../../delivery/recovery/stale-draft/admit';
 import { enqueueHistoryRetirement } from '../../operations/retire-history';
-import { decideImplementation } from '../../cec/implementation-continuation/intent';
+import { decideImplementation } from '../../jira-azure/implementation-continuation/intent';
 import { enqueueMetadataRecovery } from '../../delivery/recovery/pr-metadata-intent';
 import { promoteNoteLesson } from '../../knowledge/promote-note-lesson';
 import { supersedeSlackDelivery } from '../../conversations/slack/supersede-delivery';

@@ -7,7 +7,7 @@
  * It stands in for the previous build's publish/reconcile/requeue logic in rollback tests; it does
  * not identify the deployed rollback binary.
  */
-import { twgProfile } from '../../server/cec/twg-connection';
+import { twgProfile } from '../../server/jira-azure/twg-connection';
 import type { TimeEntry, TimePublication } from '../../src/shared';
 import type { TimeLedgerState } from '../../src/contracts/timing';
 import { publishableEntry } from '../../server/time/publishable';

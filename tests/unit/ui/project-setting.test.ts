@@ -4,10 +4,10 @@ import { saveProjectSetting } from '../../../src/office/settings/useProjectSetti
 const reply = (status: number, body: string) => vi.fn(async () => new Response(body, { status })) as unknown as typeof fetch;
 
 test('binds the captured project and keeps the existing action/payload shape', async () => {
-    const cec = reply(202, '{"accepted":true}'), brain = reply(202, '{"accepted":true}');
-    await saveProjectSetting(cec, 'cec', 'configure-pickup', { pickup: { enabled: true, status: 'To Do' } });
+    const jiraFixture = reply(202, '{"accepted":true}'), brain = reply(202, '{"accepted":true}');
+    await saveProjectSetting(jiraFixture, 'cec', 'configure-pickup', { pickup: { enabled: true, status: 'To Do' } });
     await saveProjectSetting(brain, 'brain', 'configure-merges', { merges: { enabled: false } });
-    expect(cec).toHaveBeenCalledWith('/api/commands', expect.objectContaining({ method: 'POST', body: JSON.stringify({ action: 'configure-pickup', pickup: { enabled: true, status: 'To Do' } }) }));
+    expect(jiraFixture).toHaveBeenCalledWith('/api/commands', expect.objectContaining({ method: 'POST', body: JSON.stringify({ action: 'configure-pickup', pickup: { enabled: true, status: 'To Do' } }) }));
     expect(brain).toHaveBeenCalledWith('/api/commands?project=brain', expect.objectContaining({ body: JSON.stringify({ action: 'configure-merges', merges: { enabled: false } }) }));
 });
 test('reports rejected, unreadable and network-failed saves and refuses an unknown project', async () => {

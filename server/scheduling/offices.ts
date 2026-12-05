@@ -7,7 +7,7 @@ import { writerOutbox } from '../conversations/writer-outbox';
 import { deliveryTeamQueue } from './delivery-team-queue';
 import { QuotaRouting } from '../workers/quota/routing';
 import { QuotaObservations } from '../workers/quota/observations';
-import { jiraQueueProgress } from '../cec/queue-progress';
+import { jiraQueueProgress } from '../jira-azure/queue-progress';
 import { currentOutbox } from '../conversations/current-outbox';
 import { reconcileConversation } from '../conversations/reconcile-conversation';
 import { maintainAssessmentWork } from '../features/handoff/maintenance';

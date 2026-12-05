@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { jiraTriageFixture } from '../../fixtures/jira-mailbox';
 import { scheduledAuthority } from '../../../server/triage/work-authority';
-import { reconcileAndResumeParked } from '../../../server/cec/parking/resume-parked';
+import { reconcileAndResumeParked } from '../../../server/jira-azure/parking/resume-parked';
 import { cleanupFakes } from '../delivery/support/fake-github';
 import { noticeState } from '../../../server/conversations/notifications';
 import { Conversations } from '../../../server/conversations/conversations';

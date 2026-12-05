@@ -1,9 +1,9 @@
-import { twgConnection } from '../../cec/twg-connection';
+import { twgConnection } from '../../jira-azure/twg-connection';
 import { ownTicket } from '../../office/ticket-key';
-import { jiraRecord } from '../../cec/jira-record';
+import { jiraRecord } from '../../jira-azure/jira-record';
 import type { OfficeProject } from '../../../src/shared';
 import { jiraBinding } from '../../office/project-bindings';
-import { unpack } from '../../cec/jira-operations';
+import { unpack } from '../../jira-azure/jira-operations';
 import { EVIDENCE_LIMITS, blankEvidence, failedCoverage, type EvidenceReadContext, type EvidenceSection } from './evidence-contract';
 export async function jiraEvidence(project:OfficeProject,key:string,context:EvidenceReadContext) {
  if(project.provider!=='azure'||!ownTicket(project,key))throw new Error('Invalid project-qualified Jira issue');

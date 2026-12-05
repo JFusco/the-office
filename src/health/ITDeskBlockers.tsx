@@ -1,3 +1,4 @@
+import { snapshotProjectId } from '../office/snapshot-project';
 import { officeTime } from '../contracts/office-time';
 import { withoutIdentifiers } from '../office/without-identifiers';
 import type { OfficeSnapshot } from '../shared';
@@ -6,7 +7,7 @@ import { itDiagnostics } from './it-diagnostics';
 import { needsFollowUpOwner, outstandingFollowUps } from './outstanding-follow-ups';
 
 export function ITDeskBlockers({ snapshot, onOpen }: { snapshot: OfficeSnapshot; onOpen: (id: string) => void }) {
-    const diagnostics = itDiagnostics(snapshot.it, snapshot.project?.id || 'cec');
+    const diagnostics = itDiagnostics(snapshot.it, snapshotProjectId(snapshot));
     const blockers = outstandingFollowUps(diagnostics.followUps).filter(needsFollowUpOwner);
     if (!blockers.length) return null;
     return <Section aria-label="Why Ellis is blocked">

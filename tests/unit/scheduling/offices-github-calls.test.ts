@@ -3,7 +3,7 @@ import { currentGitHubSource, withGitHubSource, type Runner } from '../../../ser
 import { ServiceHealthChecks } from '../../../server/office/service-health';
 import { startServiceTicks } from '../../../server/office/service-ticks';
 import { apiRoute } from '../../../server/office/http/api-routes';
-import { CEC } from '../../../server/office/config';
+import { LEGACY_JIRA_CONNECTION } from '../../../server/office/config';
 import { ITSpecialist } from '../../../server/it/it-specialist';
 import { Offices } from '../../../server/scheduling/offices';
 import { enqueueRequest, executeRequest } from '../../../server/scheduling/requests';
@@ -167,7 +167,7 @@ test.each([false, true])('health stays busy for a quota sample across the fence 
     vi.spyOn(offices, 'tick').mockResolvedValue(undefined);
     vi.spyOn(itSpecialist, 'tick').mockResolvedValue(undefined);
     const loadedRevision = { hash: 'fixture', manifest: [] };
-    const context = { offices, itSpecialist, loadedRevision, serviceHealth, ...offices.get('brain'), project: 'brain', snapshotText: () => '', vite: null, config: { projects: [], cec: CEC, holds: {} } };
+    const context = { offices, itSpecialist, loadedRevision, serviceHealth, ...offices.get('brain'), project: 'brain', snapshotText: () => '', vite: null, config: { projects: [], legacyJira: LEGACY_JIRA_CONNECTION, holds: {} } };
     const url = new URL('http://127.0.0.1:4318/api/health');
     const health = async () => (await apiRoute(new Request(url), url, context))!.json();
     const stop = offices.githubCalls.bind(() => startServiceTicks(context));

@@ -4,27 +4,27 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { Store } from '../../../server/store/store';
-import { projectById, withCECGoalEvidence } from '../../../server/office/projects';
+import { projectById, withLegacyGoalEvidence } from '../../../server/office/projects';
 import { boundedEvidence, collectAzureGoalDocuments, GOAL_EVIDENCE_LIMITS, azurePRDescription, goalEvidencePath } from '../../../server/leadership/goal-evidence';
 import { projectPRFacts, goalEvidenceFingerprint } from '../../../server/leadership/goal-reporting';
 import { collectCTOFacts } from '../../../server/leadership/cto-collector';
 import { workEvidence } from '../../../server/leadership/goal-reviews';
 import { localBindings } from '../../../server/office/local-config';
-import { AzureMonitor } from '../../../server/cec/azure';
+import { AzureMonitor } from '../../../server/jira-azure/azure';
 import * as processTools from '../../../server/workers/process';
-import { CEC } from '../../../server/office/config';
+import { LEGACY_JIRA_CONNECTION } from '../../../server/office/config';
 const stores: Store[] = [], roots: string[] = [];
 afterEach(() => { stores.splice(0).forEach(store => store.close()); roots.splice(0).forEach(path => rmSync(path, { recursive: true, force: true })); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 const head = 'a'.repeat(40), prior = 'b'.repeat(40), blob = 'c'.repeat(40), path = '/docs/acceptance.md';
 function setup(paths: string[] = [path]) {
     const root = mkdtempSync(resolve(tmpdir(), 'office-goal-evidence-')); roots.push(root);
-    const store = new Store(':memory:', { ...projectById('cec'), repository: CEC.repository, goalEvidencePaths: paths }, root, { now: () => new Date('2026-10-30T21:30:00Z'), monotonic: () => 0 }); stores.push(store);
+    const store = new Store(':memory:', { ...projectById('cec'), repository: LEGACY_JIRA_CONNECTION.repository, goalEvidencePaths: paths }, root, { now: () => new Date('2026-10-30T21:30:00Z'), monotonic: () => 0 }); stores.push(store);
     store.state.azure.observedAt = store.clock.now().toISOString();
     store.state.azure.prs = [{ id: 40978, title: 'Link correction', ...azurePRDescription('29 focused checks; hosted link click remains.'), status: 'completed', draft: false, source: 'topic', target: 'staging', commit: prior, mergeCommit: head, url: 'https://azure.example/cec/pr/40978', policies: [] }];
     store.state.azure.deployed = [{ environment: 'staging', image: 'image:113524', revision: 'revision', url: 'https://staging.example', commit: head, buildId: 113524, healthy: true, observedAt: store.clock.now().toISOString() }];
     return store;
 }
-const binding = () => ({ projectId: 'cec', repository: CEC.repository, repositoryId: CEC.repositoryId, project: CEC.project });
+const binding = () => ({ projectId: 'cec', repository: LEGACY_JIRA_CONNECTION.repository, repositoryId: LEGACY_JIRA_CONNECTION.repositoryId, project: LEGACY_JIRA_CONNECTION.project });
 test('CTO facts retain older active Azure PRs beyond recent closed history without treating them as accepted', () => {
     const store = setup(), template = store.state.azure.prs[0];
     store.state.azure.prs = [...Array.from({ length: 30 }, (_, index) => ({ ...template, id: index + 100 })), { ...template, id: 1, status: 'active', description: 'Feature is implemented; acceptance pending.' }];
@@ -48,9 +48,9 @@ test('actual Azure poll retains PR bodies and exact-repository document observat
     await new AzureMonitor(store).poll();
     expect(store.state.azure.prs[0].description).toContain('Selected note persisted');
     expect(store.state.azure.prs[0].description).not.toContain('private-token');
-    expect(store.state.azure.goalDocuments![0]).toMatchObject({ projectId: 'cec', repository: CEC.repository, repositoryId: CEC.repositoryId, commit: head, path, blob });
+    expect(store.state.azure.goalDocuments![0]).toMatchObject({ projectId: 'cec', repository: LEGACY_JIRA_CONNECTION.repository, repositoryId: LEGACY_JIRA_CONNECTION.repositoryId, commit: head, path, blob });
     const args = command.mock.calls.find(([, args]) => args.includes('items'))![1];
-    expect(args).toContain(`project=${CEC.project}`); expect(args).toContain(`repositoryId=${CEC.repositoryId}`); expect(args).toContain('GET'); expect(args).toContain('versionDescriptor.versionType=commit');
+    expect(args).toContain(`project=${LEGACY_JIRA_CONNECTION.project}`); expect(args).toContain(`repositoryId=${LEGACY_JIRA_CONNECTION.repositoryId}`); expect(args).toContain('GET'); expect(args).toContain('versionDescriptor.versionType=commit');
     command.mockClear(); const facts = collectCTOFacts([{ store, engine: { busy: false } as any, conversations: {} as any }], store.clock.now().toISOString());
     expect(facts.projects[0].pullRequests.prs[0]).toHaveProperty('description', expect.stringContaining('Selected note'));
     expect(command).not.toHaveBeenCalled();
@@ -104,17 +104,17 @@ test('normal private config validates optional bounded Markdown allowlists and l
 test('normal CEC project selection inherits only its validated canonical binding and preserves explicit overrides', () => {
     const binding = { repo: '/fixture/cec', repository: 'cec-repository', goalEvidencePaths: ['/docs/acceptance.md'] };
     const project = { ...projectById('cec'), repo: binding.repo, repository: binding.repository, goalEvidencePaths: undefined };
-    const selected = withCECGoalEvidence(project, binding);
+    const selected = withLegacyGoalEvidence(project, binding);
     expect(selected.goalEvidencePaths).toEqual(binding.goalEvidencePaths); expect(selected.goalEvidencePaths).not.toBe(binding.goalEvidencePaths);
     expect(project.goalEvidencePaths).toBeUndefined();
     for (const paths of [[], ['/docs/explicit.md']]) {
         const explicit = { ...project, goalEvidencePaths: paths };
-        expect(withCECGoalEvidence(explicit, binding)).toBe(explicit); expect(explicit.goalEvidencePaths).toEqual(paths);
+        expect(withLegacyGoalEvidence(explicit, binding)).toBe(explicit); expect(explicit.goalEvidencePaths).toEqual(paths);
     }
     for (const delta of [{ id: 'brain' }, { provider: 'github' as const }, { repository: 'different-repository' }, { repo: '/fixture/foreign' }]) {
-        const foreign = { ...project, ...delta }; expect(withCECGoalEvidence(foreign, binding)).toBe(foreign); expect(foreign.goalEvidencePaths).toBeUndefined();
+        const foreign = { ...project, ...delta }; expect(withLegacyGoalEvidence(foreign, binding)).toBe(foreign); expect(foreign.goalEvidencePaths).toBeUndefined();
     }
-    expect(withCECGoalEvidence(project, { repo: binding.repo, repository: binding.repository })).toBe(project);
+    expect(withLegacyGoalEvidence(project, { repo: binding.repo, repository: binding.repository })).toBe(project);
 });
 
 test('an Azure PR description cut inside a character drops the whole character', () => {

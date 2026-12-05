@@ -5,7 +5,7 @@ import type { ProjectBindings } from '../../../server/office/project-bindings-co
 import { publishJiraTime } from '../../../server/time/jira-time';
 import { projectJiraWorklogEffect } from '../../../server/time/jira-worklog-effect';
 import { publishJiraTime as legacyPublishJiraTime } from '../../fixtures/jira-time-before-effects';
-import { cecStore, confirmed, fakeJira, restart, snapshot } from '../../fixtures/fake-jira-worklogs';
+import { jiraStore, confirmed, fakeJira, restart, snapshot } from '../../fixtures/fake-jira-worklogs';
 import type { EffectIntent, TimePublication } from '../../../src/shared';
 
 const stores: Store[] = [];
@@ -15,7 +15,7 @@ afterEach(() => { registry.set('cec', original); stores.splice(0).forEach(store 
 
 type Publish = (store: Store, execute: any, reconcileKey?: string) => Promise<void>;
 const current: Publish = publishJiraTime, legacy: Publish = legacyPublishJiraTime;
-const setup = () => cecStore(stores, site);
+const setup = () => jiraStore(stores, site);
 const time = (store: Store) => store.state.coordination!.time!;
 const day = (store: Store) => time(store).entries[0];
 const last = (store: Store) => time(store).publications!.at(-1);

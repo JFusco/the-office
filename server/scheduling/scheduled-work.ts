@@ -15,8 +15,8 @@ import { dueSlackReread, rereadUncertainSlack } from '../conversations/slack/rer
 import { defaultPickupStatus } from '../delivery/intake/default-pickup';
 import { operationsSlot } from './operations-slot';
 import { stoppedBaseHandoffResolved, stoppedBaseReassessmentReady } from '../delivery/recovery/stopped-base-disposition';
-import { scheduledOwnershipRead } from '../cec/qa/scheduled-ownership-read';
-import { freshOwnershipRead } from '../cec/qa/fresh-ownership-read';
+import { scheduledOwnershipRead } from '../jira-azure/qa/scheduled-ownership-read';
+import { freshOwnershipRead } from '../jira-azure/qa/fresh-ownership-read';
 import { requestPriority } from '../operations/request-priority';
 import { inventoryStartupWait } from './inventory-startup-wait';
 import { gateRegisteredDelivery } from '../delivery/harness/delivery-eligibility';

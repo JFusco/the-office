@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import { requestDelivery } from '../../../../server/cec/pilot-delivery';
+import { requestDelivery } from '../../../../server/jira-azure/pilot-delivery';
 import { compareMemory, recordDeployedFixes } from '../../../../server/incidents/deployed-fixes';
 import { IncidentLedger } from '../../../../server/incidents/incident-ledger';
 import { admitRepairWaits } from '../../../../server/incidents/repair/admit-repair-waits';

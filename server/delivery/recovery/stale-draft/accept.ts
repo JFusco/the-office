@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import type { TicketJob, StageResult } from '../../../../src/shared';
 import type { GitHubDelivery } from '../../pipeline/github-delivery';
 import { artifact, digest } from '../../../store/readback-evidence';
-import { containedFile } from '../../../cec/workflow';
+import { containedFile } from '../../../jira-azure/workflow';
 import { assertContinuationWorker, continuationWorkerProof } from '../implementation/continuation-evidence';
 import { currentAssignment } from '../../../workers/assignment-context';
 import { PublishedTargetMoved } from '../published-target/refs';

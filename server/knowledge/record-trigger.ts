@@ -34,14 +34,14 @@ export function recordTrigger(store: Store, entry: { id: string; jobId: string; 
 }
 
 type JobLike = Pick<TicketJob, 'id' | 'key' | 'head' | 'steps'> & Partial<Pick<TicketJob, 'stage' | 'repairCycle' | 'ciRepairs'>>;
-/** CEC calls the shared repair helpers with `id: runId`; a GitHub job id is a bare UUID. */
+/** Jira calls the shared repair helpers with `id: runId`; a GitHub job id is a bare UUID. */
 const subjectOf = (store: Store, id: string): RetrospectiveSubjectKind => store.state.tickets.some(ticket => ticket.runId === id) ? 'ticket' : 'job';
 
 export function recordParked(store: Store, job: JobLike, reason: string): void {
     recordTrigger(store, { id: parkedId(job), jobId: job.id, key: job.key, trigger: 'parked', event: { stage: job.stage || '', head: job.head, steps: job.steps.length, reason } });
 }
 
-/** CEC: the ticket moved to Jira Blocked for a decision. */
+/** Jira: the ticket moved to Jira Blocked for a decision. */
 export function recordTicketParked(store: Store, ticket: Ticket): void {
     if (!ticket.runId || !ticket.parked) return;
     recordTrigger(store, { id: ticketParkedId(ticket), jobId: ticket.runId, key: ticket.key, trigger: 'parked', subject: 'ticket', event: { stage: ticket.parked.stage, head: ticket.commit, steps: Object.keys(ticket.results).length, reason: ticket.parked.reason } });

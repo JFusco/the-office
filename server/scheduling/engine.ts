@@ -1,4 +1,4 @@
-import { JiraOperations } from '../cec/jira-operations';
+import { JiraOperations } from '../jira-azure/jira-operations';
 import { randomUUID } from 'node:crypto';
 import { Agents } from '../workers/agents';
 import { officeCapacity, type OfficeCapacity } from '../office/projects';
@@ -6,18 +6,18 @@ import { GitHubMonitor } from '../github/github';
 import { noQuotaHold, type QuotaGate } from '../github/quota-governor';
 import { GitHubMaintenance } from '../maintenance/maintenance';
 import { BrainMaintenance } from '../maintenance/brain/brain-maintenance';
-import { AzureMonitor } from '../cec/azure';
+import { AzureMonitor } from '../jira-azure/azure';
 import { Store } from '../store/store';
 import { command } from '../workers/process';
-import { requestMail, drainMail, checkMail } from '../cec/mailbox';
-import { requestDelivery, drainDelivery, startPilot, enableNightly, dispatchNightly, resume } from '../cec/pilot-delivery';
+import { requestMail, drainMail, checkMail } from '../jira-azure/mailbox';
+import { requestDelivery, drainDelivery, startPilot, enableNightly, dispatchNightly, resume } from '../jira-azure/pilot-delivery';
 import { requestMaintenance, reconcileMaintenance, drainMaintenance } from '../maintenance/maintenance-dispatch';
-import { run } from '../cec/ticket-stage-runner';
+import { run } from '../jira-azure/ticket-stage-runner';
 import { observe } from './provider-observation';
 import { captureTicketEvidence } from '../features/handoff/ticket-evidence';
 import { FeatureWorkflow } from '../features/workflow';
 export class Engine {
-    implementationOwnership: import('../cec/implementation-continuation/intent').OwnershipRead = async () => ({ complete: false, fresh: false });
+    implementationOwnership: import('../jira-azure/implementation-continuation/intent').OwnershipRead = async () => ({ complete: false, fresh: false });
     features: FeatureWorkflow;
     captureEvidence = captureTicketEvidence;
     slackIdentityContext: () => {

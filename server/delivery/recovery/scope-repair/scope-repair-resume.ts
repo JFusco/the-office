@@ -14,7 +14,7 @@ import {deliveryInputSha256} from '../../../github/github-context';
 import {readValidationProviderContext,validationProviderVersion} from '../validation/validation-provider-context';
 import {verifyRepairCandidate} from '../../repairs/delivery-repairs';
 import {recordJobApproach} from '../../pipeline/approach';
-import {containedFile} from '../../../cec/workflow';
+import {containedFile} from '../../../jira-azure/workflow';
 import {workKey} from '../../../../src/shared';
 import type {TicketJob,StageResult} from '../../../../src/shared';
 import type {Store} from '../../../store/store';

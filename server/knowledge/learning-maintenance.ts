@@ -1,3 +1,4 @@
+import historicalInstallation from '../office/historical-installation.json' with { type: 'json' };
 import { requiresVendorReadback } from '../maintenance/vendor-readback-action';
 import { vendorReadbackDetail } from '../../src/contracts/vendor-review-readback';
 import { existsSync, readdirSync, readFileSync, lstatSync, unlinkSync } from 'node:fs';
@@ -8,7 +9,7 @@ import { terminalCandidates } from './retrospective-triggers';
 import { recordTrigger } from './record-trigger';
 import { learningDigest } from './learning-events';
 
-export const LEARNING_BASELINES = ['feature-readers', 'feature-reviews', 'delivery-stages', 'cec-stages', 'maintenance-stages', 'investigations', 'investigation-resolutions', 'recoveries', 'orchestration', 'office-alerts'].map(source => `learning-v1:${source}`);
+export const LEARNING_BASELINES = ['feature-readers', 'feature-reviews', 'delivery-stages', historicalInstallation.learningBaseline, 'maintenance-stages', 'investigations', 'investigation-resolutions', 'recoveries', 'orchestration', 'office-alerts'].map(source => `learning-v1:${source}`);
 /** Producers capture only new accepted transactions. These markers never replay source history. */
 export function baselineLearning(store: Store): void {
     const knowledge = store.state.knowledge;

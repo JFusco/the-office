@@ -27,9 +27,9 @@ function setup(id = 'cms-field-vocabulary', path = ':memory:', policy = 'SYNTHET
 }
 const result: MaintenanceResult = { outcome: 'passed', summary: 'Unit fixture, not live proof', ledger: 'Synthetic ledger', receipts: [], candidates: [], blocker: '' };
 test('project stores preserve independent state and reject unknown projects and cross-project issue keys', () => {
-    const cec = setup('cec'), cms = setup();
-    cec.state.projectNotes.push({ id: 'cec-only', ticket: '', summary: 'CEC fixture', detail: 'Private CEC context', requestId: 'test', createdAt: '' });
-    cec.save();
+    const jiraFixture = setup('cec'), cms = setup();
+    jiraFixture.state.projectNotes.push({ id: 'cec-only', ticket: '', summary: 'CEC fixture', detail: 'Private CEC context', requestId: 'test', createdAt: '' });
+    jiraFixture.save();
     cms.save();
     expect(cms.state.projectNotes).toEqual([]);
     expect(cms.state.project?.repository).toBe('JFusco/cms-field-vocabulary');
@@ -51,17 +51,17 @@ test('separate database paths recover queued requests and goals without moving t
     expect(setup('cec').state.goals).toEqual([]);
 });
 test('shared capacity prevents another project taking the pipeline; pausing CMS does not abort CEC workers', () => {
-    const capacity = officeCapacity(), cec = new Engine(setup('cec'), capacity), cms = new Engine(setup(), capacity);
-    cec.busy = true;
+    const capacity = officeCapacity(), jiraFixture = new Engine(setup('cec'), capacity), cms = new Engine(setup(), capacity);
+    jiraFixture.busy = true;
     expect(cms.busy).toBe(true);
     expect(() => { cms.busy = true; }).toThrow('Another project');
-    cec.busy = false;
+    jiraFixture.busy = false;
     expect(cms.busy).toBe(false);
-    const cecController = new AbortController();
-    capacity.active.set('developer', cecController);
+    const jiraController = new AbortController();
+    capacity.active.set('developer', jiraController);
     cms.pause();
-    expect(cecController.signal.aborted).toBe(false);
-    expect(cec.agents.active).toBe(cms.agents.active);
+    expect(jiraController.signal.aborted).toBe(false);
+    expect(jiraFixture.agents.active).toBe(cms.agents.active);
 });
 test('CMS chat receives only its project context, permits explicit PM issue filing, and keeps handoffs read-only', async () => {
     const store = setup(), engine = new Engine(store), chat = new Conversations(store, engine, store.dataRoot);

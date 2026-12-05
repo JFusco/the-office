@@ -5,7 +5,7 @@ import type { RepairRoute } from '../../../src/contracts/incidents';
 type Keyed = 'ticket' | 'record';
 
 export interface ResumeRoute {
-    /** What the handler resumes: a GitHub delivery job, a CEC pilot ticket, an assignment review, a maintenance run or a checkpoint. */
+    /** What the handler resumes: a GitHub delivery job, a Jira pilot ticket, an assignment review, a maintenance run or a checkpoint. */
     subject: 'job' | 'ticket' | 'intake' | 'maintenance' | 'checkpoint';
     keyed: Keyed;
     /** What `head` names for this handler, or null when it takes none. Never assumed to be a commit. */
@@ -82,11 +82,11 @@ export function dispatchable(known: ResumeRoute, payload: Record<string, unknown
 
 /**
  * A project's delivery work is scheduled under one kind whatever it is: a GitHub job by its ID, a
- * CEC pilot ticket as `ticket:KEY`, and a CEC queue request by its own ID. Only the project's
+ * Jira pilot ticket as `ticket:KEY`, and a Jira queue request by its own ID. Only the project's
  * provider tells a job from a queue request, so a job needs GitHub and a ticket needs Azure.
  */
 const SUBJECTS: Record<ResumeRoute['subject'], { named: string; is: (kind: string, id: string, provider: string) => boolean }> = {
-    ticket: { named: 'a CEC pilot ticket', is: (kind, id, provider) => kind === 'delivery' && id.startsWith('ticket:') && provider === 'azure' },
+    ticket: { named: 'a Jira pilot ticket', is: (kind, id, provider) => kind === 'delivery' && id.startsWith('ticket:') && provider === 'azure' },
     job: { named: 'a GitHub delivery job', is: (kind, id, provider) => kind === 'delivery' && !id.startsWith('ticket:') && provider === 'github' },
     intake: { named: 'an assignment review', is: kind => kind === 'intake' },
     maintenance: { named: 'a maintenance run', is: kind => kind === 'maintenance' },

@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { officeUrl, type OfficeSnapshot, type Ticket } from '../shared';
-import type { SavedImplementationProof } from '../contracts/cec-implementation-continuation';
+import type { SavedImplementationProof } from '../contracts/jira-implementation-continuation';
 import { Button, mutedCopy } from '../ui';
 
 export function OutboxSavedImplementation({ snapshot, ticket, refresh }: { snapshot: OfficeSnapshot; ticket: Ticket; refresh?: () => Promise<void> }) {
@@ -14,7 +14,7 @@ export function OutboxSavedImplementation({ snapshot, ticket, refresh }: { snaps
         if (lock.current || reviewed || disabled) return;
         lock.current = true; setBusy(true); setReviewed(true);
         try {
-            const response = await fetch(officeUrl(`/api/cec/saved-implementation?ticket=${encodeURIComponent(ticket.key)}`, snapshot.project?.id));
+            const response = await fetch(officeUrl(`/api/jira/saved-implementation?ticket=${encodeURIComponent(ticket.key)}`, snapshot.project?.id));
             const result = await response.json();
             if (!response.ok || !result.available) throw new Error(result.reason || result.error || 'Office must reconcile the saved draft before it can continue.');
             setProof(result.proof);

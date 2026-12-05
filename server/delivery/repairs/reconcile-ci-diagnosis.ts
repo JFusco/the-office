@@ -6,7 +6,7 @@ import { completedExecution, offlineNativeEvidence } from '../../workers/worker-
 import { artifact, digest } from '../../store/readback-evidence';
 import { continuationWorkerProof, assertContinuationWorker } from '../recovery/implementation/continuation-evidence';
 import { assertDeliveryMayMutate } from '../harness/guards';
-import { containedFile } from '../../cec/workflow';
+import { containedFile } from '../../jira-azure/workflow';
 import { currentAssignment } from '../../workers/assignment-context';
 import { auditLogInput } from './workflow-log/audit-input';
 import { ghLogCacheEvidence } from './gh-log-cache-evidence';

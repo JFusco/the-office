@@ -13,7 +13,7 @@ import { holdReason } from '../../../office/project-holds';
 import { recoveredFindingsResolved } from '../implementation/implementation-recovery';
 import { GitOperations } from '../../../github/git-operations';
 import { processGroupAlive } from '../../../workers/process';
-import { containedFile } from '../../../cec/workflow';
+import { containedFile } from '../../../jira-azure/workflow';
 import type { GitHubDelivery } from '../../pipeline/github-delivery';
 import type { Store } from '../../../store/store';
 import type { TicketJob } from '../../../../src/shared';

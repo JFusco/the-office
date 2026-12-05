@@ -91,7 +91,7 @@ its writes rather than falling back. See [GitHub write identity](docs/office-pro
 
 ### Add a Jira/Azure project
 
-A Jira/Azure project is configured entirely from its own entry, with `jira`, `azure` and `prompt` blocks. All three are required; nothing is borrowed from CEC. Every value below is a placeholder:
+A Jira/Azure project is configured entirely from its own entry, with `jira`, `azure` and `prompt` blocks. All three are required. Every value below is a placeholder:
 
 ```json
 {
@@ -132,7 +132,7 @@ A Jira/Azure project is configured entirely from its own entry, with `jira`, `az
 | `jira.statuses.intake` | required | Statuses work is picked up from, as `{ "name", "id" }`; the first is the default pickup. |
 | `jira.board` | required unless `jira.intakeListUrl` is given | Jira board whose membership is intake. |
 | `jira.intakeListUrl` | none | Same-site `/jira/software/c/projects/<KEY>/list?jql=…` list that replaces the board. |
-| `jira.statuses.stages` | CEC's | Status each stage moves to: `understand` In Progress, `code-review` and `repair-review` Code Review, `preview` Ready for QA, `qa` and `retest` QA. Give only the ones that differ. |
+| `jira.statuses.stages` | Workflow defaults | Status each stage moves to: `understand` In Progress, `code-review` and `repair-review` Code Review, `preview` Ready for QA, `qa` and `retest` QA. Give only the ones that differ. |
 | `jira.statuses.readyForStaging` | `Ready for Staging` | Status after the PR checks pass. |
 | `jira.statuses.blocked` | `Blocked` | Status a parked ticket moves to. Must differ from every intake and stage status. |
 | `jira.htmlFallback` | `false` | Whether documented HTML may be written when Jira's ADF format is unavailable. |
@@ -146,12 +146,12 @@ A Jira/Azure project is configured entirely from its own entry, with `jira`, `az
 | `azure.deployment.container` | `containerApp` | Container whose image identifies the deployed build. |
 | `azure.deployment.environment` | `staging` | Name of the observed environment. |
 | `azure.deployment.healthPath` | `/api/health` | Health endpoint path on the app. |
-| `prompt.authority` | required | The AUTHORITY sentences every delivery assignment carries. Write this project's own; it never inherits CEC's. |
+| `prompt.authority` | required | The AUTHORITY sentences every delivery assignment carries. Supply the authority approved for this project. |
 | `prompt.preview` | none | Guidance for starting a browser preview. |
 
 Any other key, or a GitHub project with one of these blocks, stops start-up.
 
-CEC keeps its legacy rules. It is configured by the top-level `cec` block, and the `cec` project may also carry `jira` and `azure` blocks, given together (`jira.twgProfile` and `jira.credentialAccount` are optional there), whose identity keys must equal the matching field of that block, with `jira.projectKey` `CEC`. It keeps its built-in statuses and prompt text: `jira.statuses`, `jira.htmlFallback` and `prompt` are not accepted on `cec`.
+Existing installations can keep their original top-level `cec` configuration or use its canonical name, `legacyJira`. Specify one spelling. The original project retains its historical workflow and may also carry `jira` and `azure` blocks, given together (`jira.twgProfile` and `jira.credentialAccount` are optional there), whose identity keys must equal the matching field of that block, with `jira.projectKey` `CEC`. It keeps its built-in statuses and prompt text: `jira.statuses`, `jira.htmlFallback` and `prompt` are not accepted on `cec`.
 
 ```sh
 pnpm dev
@@ -159,9 +159,9 @@ pnpm dev
 
 The service binds to localhost on port 4318. Project, repository, base, and provider bindings stay fixed for each assignment. Switching the visible project changes the view; it does not change a worker's authority.
 
-CEC can explicitly use an assigned-issue project list after its board is removed. Set
-`cec.intakeListUrl` to the same-site `/jira/software/c/projects/CEC/list?jql=…` URL
-whose query selects `project = CEC AND assignee = <configured account>` ordered by
+To use an assigned-issue project list after removing a board, set
+the project’s `jira.intakeListUrl` (or `legacyJira.intakeListUrl` on the original installation) to the same-site `/jira/software/c/projects/<KEY>/list?jql=…` URL
+whose query selects `project = <KEY> AND assignee = <configured account>` ordered by
 `cf[<field ID>] ASC` or `DESC`. Office validates that scope, uses paginated JQL reads,
 and shows the list link. Omit this setting to retain board/filter/backlog reads.
 There is no automatic fallback after a board access error. Parent-only pickup,
@@ -183,11 +183,11 @@ Sam owns failed PR-check diagnosis for harness-delivered GitHub jobs, including 
 
 Pausing stops workers and retains conflicting capacity until process termination is confirmed. Draining stops new claims while the claimed stage finishes. Interrupted writers and uncertain provider operations require read-back; they are never blindly replayed. Brain's native runner retains its own claim, identity, date, backoff, independent review, and publication gates.
 
-CEC resumes distinguish a matching harness-classified read-only timeout from an interrupted action. After fresh ownership and eligibility checks, the former leaves the same stage waiting for ordinary execution; it does not reconstruct or accept missing QA results. Uncertain action receipts and unknown QA provider usage still require reconciliation, and failure history and counters remain intact.
+Jira resumes distinguish a matching harness-classified read-only timeout from an interrupted action. After fresh ownership and eligibility checks, the former leaves the same stage waiting for ordinary execution; it does not reconstruct or accept missing QA results. Uncertain action receipts and unknown QA provider usage still require reconciliation, and failure history and counters remain intact.
 
 The dispatch read-back checks eligibility and competing ownership. A verified, currently coordinated read-only helper is not a competing executor. Native QA owns its actor/tenant/test-data checks and supported browser claim, lease and intake recovery before feature actions; pending QA setup or acceptance is not evidence that dispatch itself failed. Actual access denials, unresolved approval/ownership and uncertain actions remain blocking.
 
-For a first native CEC implementation that times out before returning a commit,
+For a first native Jira implementation that times out before returning a commit,
 open its outbox follow-up and choose **Review saved work**. When the original worker,
 source and termination can be verified, **Continue saved work (Recommended)** approves
 one fresh linked copy to finish implementation, checks and commit; **Keep paused**
@@ -259,7 +259,7 @@ Provider observations include open and draft PRs as pending evidence. GitHub pre
 
 The gear opens **Settings**: Office preferences (graphics, reduced motion, keyboard shortcuts, delivery toasts, coffee-break coworkers), the read-only effective `office-config.json`, and the current project's pickup, PR closeout, Slack, goal-message and time settings. Display preferences now belong to the local service and apply to every project and browser; choices made earlier in a single browser must be selected again. The operating system's reduced-motion setting still applies. The bell and PM mailbox show status only.
 
-A deliberate CEC QA resume can bind one acceptance plan after a retained access-only
+A deliberate Jira QA resume can bind one acceptance plan after a retained access-only
 probe. This requires a fresh eligible resume, the exact completed native QA worker
 and claim, zero known provider usage, verified receipts, no unsettled effects, and
 public QA Team validation of the unchanged plan and fully settled read-only calls.

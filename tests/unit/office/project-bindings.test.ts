@@ -1,15 +1,15 @@
 import { expect, test } from 'vitest';
-import { legacyCecBindings, projectBindings } from '../../../server/office/project-bindings-config';
+import { legacyProjectBindings, projectBindings } from '../../../server/office/project-bindings-config';
 import { azureBinding, jiraBinding } from '../../../server/office/project-bindings';
 import { PROJECT_BINDINGS, projectById } from '../../../server/office/projects';
 
-const cec = { site: 'https://one.example.net', cloudId: 'cloud-1', board: 7, account: 'account-1', repo: '/tmp/cos', organization: 'https://dev.azure.com/one', project: 'One', repository: 'cos', repositoryId: 'repo-1', target: 'staging' };
+const jiraFixture = { site: 'https://one.example.net', cloudId: 'cloud-1', board: 7, account: 'account-1', repo: '/tmp/cos', organization: 'https://dev.azure.com/one', project: 'One', repository: 'cos', repositoryId: 'repo-1', target: 'staging' };
 
 test('the legacy fold carries the cec connection and the workflow values that were in the code', () => {
-    const { prompt, ...bindings } = legacyCecBindings(cec);
+    const { prompt, ...bindings } = legacyProjectBindings(jiraFixture);
     expect(prompt).toMatchObject({ htmlFallback: true, preflightStatuses: ['In Progress', 'Code Review', 'Ready for QA', 'QA', 'In Review'] });
-    expect(JSON.stringify(prompt.repository)).toBe(JSON.stringify(cec));
-    expect(prompt.repository).not.toBe(cec);
+    expect(JSON.stringify(prompt.repository)).toBe(JSON.stringify(jiraFixture));
+    expect(prompt.repository).not.toBe(jiraFixture);
     expect(bindings).toEqual({
         jira: {
             site: 'https://one.example.net', cloudId: 'cloud-1', account: 'account-1', projectKey: 'CEC', board: 7,
@@ -26,12 +26,12 @@ test('the legacy fold carries the cec connection and the workflow values that we
         },
     });
     const list = 'https://one.example.net/jira/software/c/projects/CEC/list?jql=x';
-    expect(legacyCecBindings({ ...cec, intakeListUrl: list }).jira.intakeListUrl).toBe(list);
-    expect('intakeListUrl' in legacyCecBindings(cec).jira).toBe(false);
+    expect(legacyProjectBindings({ ...jiraFixture, intakeListUrl: list }).jira.intakeListUrl).toBe(list);
+    expect('intakeListUrl' in legacyProjectBindings(jiraFixture).jira).toBe(false);
 });
 
 test('resolved bindings cannot be mutated', () => {
-    const { jira, azure } = legacyCecBindings(cec);
+    const { jira, azure } = legacyProjectBindings(jiraFixture);
     expect(() => { (jira as { site: string }).site = 'https://other.example.net'; }).toThrow();
     expect(() => { (jira.statuses.stages as { qa: string }).qa = 'Done'; }).toThrow();
     expect(() => { (jira.statuses.intake as unknown[]).push({}); }).toThrow();
@@ -39,9 +39,9 @@ test('resolved bindings cannot be mutated', () => {
 });
 
 test('only the Azure project cec receives the legacy binding; no other project inherits it', () => {
-    const registry = projectBindings([{ id: 'cec', provider: 'azure' }, { id: 'acme', provider: 'azure' }, { id: 'brain', provider: 'github' }, { id: 'cec-mirror', provider: 'azure' }], cec);
+    const registry = projectBindings([{ id: 'cec', provider: 'azure' }, { id: 'acme', provider: 'azure' }, { id: 'brain', provider: 'github' }, { id: 'cec-mirror', provider: 'azure' }], jiraFixture);
     expect([...registry.keys()]).toEqual(['cec']);
-    expect(projectBindings([{ id: 'cec', provider: 'github' }], cec).size).toBe(0);
+    expect(projectBindings([{ id: 'cec', provider: 'github' }], jiraFixture).size).toBe(0);
     expect(jiraBinding({ id: 'cec' }, registry).account).toBe('account-1');
     expect(azureBinding({ id: 'cec' }, registry).project).toBe('One');
     for (const id of ['acme', 'brain', 'cec-mirror']) {

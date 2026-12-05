@@ -1,6 +1,6 @@
 import type { AssignedIssue } from '../../src/shared';
 import { jiraBinding } from '../office/project-bindings';
-import { jiraResponse } from '../cec/parking/jira-transport';
+import { jiraResponse } from '../jira-azure/parking/jira-transport';
 import type { Coordinator } from '../scheduling/coordination';
 
 export function jiraAssignmentOwners(store: Coordinator['store']) {

@@ -1,8 +1,9 @@
+import historicalProject from '../../src/contracts/historical-project.json' with { type: 'json' };
 import { assertAlertAssessors, type AlertAssessor } from './alert-assessors';
 import { assertQuotaSettings, type QuotaSetting } from '../workers/quota/routes';
 import { assertWriterRoutes, type WriterRoute } from '../workers/writer-route-config';
 import { AUTO_ADOPT_BOTS } from '../delivery/intake/dependency-bots/effective-auto-adopt';
-import { projectListScope } from '../cec/intake-scope';
+import { projectListScope } from '../jira-azure/intake-scope';
 import { assertFeaturePlanningConfig, type FeaturePlanningBindings } from '../features/progression/policy';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -15,7 +16,7 @@ import { assertUniqueProjectKeys } from './jira-project-keys';
 import { parseGitHubApp, type GitHubAppConfig } from '../github/identity/app-config';
 /** A project entry as written in office-config.json. `policy`, `jira`, `azure` and `prompt` configure start-up and never reach the saved project. */
 export type ProjectInput = OfficeProject & { policy?: ProjectPolicyInput; jira?: unknown; azure?: unknown; prompt?: unknown; bindingBlocks?: BindingBlocks };
-export interface CECBinding {
+export interface LegacyJiraConnection {
     goalEvidencePaths?: string[];
     site: string;
     cloudId: string;
@@ -41,7 +42,7 @@ export function recoveryReadProject(value: unknown, projects: readonly Pick<Offi
 export interface LocalBindings {
     recoveryReadAttribution?: unknown;
     featurePlanning?: FeaturePlanningBindings;
-    cec?: CECBinding;
+    legacyJira?: LegacyJiraConnection;
     projects?: ProjectInput[];
     holds?: Record<string, string>;
     legacyAutomation?: string;
@@ -58,19 +59,24 @@ export function localBindings(dataRoot: string): LocalBindings {
     const path = resolve(dataRoot, 'office-config.json');
     if (!existsSync(path))
         return {};
-    const config: LocalBindings = JSON.parse(readFileSync(path, 'utf8'));
+    const raw = JSON.parse(readFileSync(path, 'utf8'));
+    const previous = raw[historicalProject.id];
+    if (previous !== undefined && raw.legacyJira !== undefined)
+        throw new Error('Configure only one legacy Jira connection');
+    const { [historicalProject.id]: originalConnection, ...settings } = raw;
+    const config: LocalBindings = originalConnection === undefined ? settings : { ...settings, legacyJira: originalConnection };
     if (config.projects && (!Array.isArray(config.projects) || config.projects.some(project => !project.id || !project.name || !['github', 'azure'].includes(project.provider) || !project.repo || !project.repository || !project.target) || new Set(config.projects.map(project => project.id)).size !== config.projects.length))
         throw new Error('Local project bindings are incomplete or duplicated');
     for (const project of config.projects || [])
         if ('policy' in project) project.policy = parseProjectPolicy(project, project.policy);
-    if (config.cec && (typeof config.cec.board !== 'number' || ['site', 'cloudId', 'account', 'repo', 'organization', 'project', 'repository', 'repositoryId', 'target'].some(key => typeof config.cec![key as keyof CECBinding] !== 'string' || !config.cec![key as keyof CECBinding])))
+    if (config.legacyJira && (typeof config.legacyJira.board !== 'number' || ['site', 'cloudId', 'account', 'repo', 'organization', 'project', 'repository', 'repositoryId', 'target'].some(key => typeof config.legacyJira![key as keyof LegacyJiraConnection] !== 'string' || !config.legacyJira![key as keyof LegacyJiraConnection])))
         throw new Error('Local Jira/Azure binding is incomplete');
-    if (config.cec) projectListScope({ ...config.cec, projectKey: 'CEC' });
-    // The cec project and the legacy block name one destination; code reads it from the project.
+    if (config.legacyJira) projectListScope({ ...config.legacyJira, projectKey: historicalProject.key });
+    // The original project and its top-level connection name one destination; code reads it from the project.
     for (const project of config.projects || [])
-        if (config.cec && project.id === 'cec' && project.provider === 'azure')
+        if (config.legacyJira && project.id === historicalProject.id && project.provider === 'azure')
             for (const field of ['repo', 'repository', 'target'] as const)
-                if (project[field] !== config.cec[field]) throw new Error(`Project "cec": ${field} conflicts with legacy cec.${field}`);
+                if (project[field] !== config.legacyJira[field]) throw new Error(`Project "${project.id}": ${field} conflicts with legacy ${historicalProject.id}.${field}`);
     for (const project of config.projects || [])
         if (project.checks !== undefined && (!Array.isArray(project.checks) || !project.checks.length || project.checks.length > 8 || project.checks.some(check => !check || typeof check.name !== 'string' || !/^[\w:.-]{1,60}$/.test(check.name) || !Array.isArray(check.command) || !check.command.length || check.command.some(part => typeof part !== 'string' || !part) || check.timeoutMs !== undefined && (!Number.isInteger(check.timeoutMs) || check.timeoutMs < 1000 || check.timeoutMs > 60 * 60000))))
             throw new Error('Project checks must be named argv commands with an optional timeout');
@@ -80,7 +86,7 @@ export function localBindings(dataRoot: string): LocalBindings {
     // Always assigned, so a raw `bindingBlocks` key in the file can never bypass validation.
     // A block this build cannot honor stops start-up; it is never ignored or saved.
     for (const project of config.projects || [])
-        project.bindingBlocks = parseBindingBlocks(project, config.cec);
+        project.bindingBlocks = parseBindingBlocks(project, config.legacyJira);
     assertUniqueProjectKeys(config.projects || []);
     assertModelOverrides(config.models);
     assertFeaturePlanningConfig(config.featurePlanning);
@@ -98,7 +104,7 @@ export function localBindings(dataRoot: string): LocalBindings {
     const concurrency = config.delivery?.concurrency;
     if (config.delivery !== undefined && (typeof config.delivery !== 'object' || config.delivery === null || concurrency !== undefined && (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 3)))
         throw new Error('Delivery concurrency must be an integer from 1 to 3');
-    for (const value of [config.cec, ...(config.projects || [])]) {
+    for (const value of [config.legacyJira, ...(config.projects || [])]) {
         const paths = value?.goalEvidencePaths;
         if (paths !== undefined && (!Array.isArray(paths) || paths.length > GOAL_EVIDENCE_LIMITS.paths || paths.some(path => !goalEvidencePath(path)) || new Set(paths).size !== paths.length))
             throw new Error('Goal evidence paths must be a bounded unique Markdown allowlist');

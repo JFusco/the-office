@@ -104,9 +104,9 @@ test('declined, CEC and unknown suggestions are never filed', async () => {
     const gh = fakeGh();
     await expect(fileLessonIssue(store, gh.execute, 'L-agents')).rejects.toThrow('Only a proposed');
     await expect(fileLessonIssue(store, gh.execute, 'missing')).rejects.toThrow('not found');
-    const cec = setup('cec');
-    cec.store.state.knowledge!.lessons.push(lesson());
-    await expect(fileLessonIssue(cec.store, gh.execute, 'L-agents')).rejects.toThrow('GitHub projects only');
+    const jiraFixture = setup('cec');
+    jiraFixture.store.state.knowledge!.lessons.push(lesson());
+    await expect(fileLessonIssue(jiraFixture.store, gh.execute, 'L-agents')).rejects.toThrow('GitHub projects only');
     expect(gh.calls).toEqual([]);
 });
 

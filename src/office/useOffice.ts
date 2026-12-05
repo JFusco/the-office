@@ -3,12 +3,12 @@ import { useCallback, useEffect, useState, useRef } from 'react';
 import type { OfficeSnapshot, Role, Stage } from '../shared';
 import { officeUrl, ROLE_NAMES, STAGE_LABELS, STAGE_ROLE } from '../shared';
 export function useOffice() {
-    const [project, setProject] = useState(() => localStorage.getItem('office.project') || 'cec'), [switching, setSwitching] = useState(false);
+    const [project, setProject] = useState(() => localStorage.getItem('office.project') || ''), [switching, setSwitching] = useState(false);
     const [projects, setProjects] = useState<{
         id: string;
         name: string;
         hasCodeGraph?: boolean;
-    }[]>([{ id: 'cec', name: 'CEC' }, { id: 'cms-field-vocabulary', name: 'CMS field vocabulary' }]);
+    }[]>([]);
     const accepted = useRef(new SnapshotAcceptance()), receivedAt = useRef(0), visible = useRef(true);
     const current = useRef(project), generation = useRef(0);
     current.current = project;
@@ -26,16 +26,25 @@ export function useOffice() {
     }, []);
     useEffect(() => {
         let mounted = true;
-        void fetch('/api/projects').then(r => r.json()).then(data => {
-            if (!mounted || !Array.isArray(data.projects))
-                return;
-            setProjects(data.projects);
-            if (!data.projects.some((p: {
-                id: string;
-            }) => p.id === current.current))
-                selectProject(data.projects[0]?.id || 'cec');
-        }).catch(() => { });
-        return () => { mounted = false; };
+        let retry: ReturnType<typeof setTimeout> | undefined;
+        async function discoverProjects() {
+            try {
+                const response = await fetch('/api/projects');
+                if (!response.ok) throw new Error('Project discovery is unavailable');
+                const data = await response.json();
+                if (!Array.isArray(data.projects) || !data.projects.length) throw new Error('No projects available');
+                if (!mounted) return;
+                setProjects(data.projects);
+                if (!data.projects.some((p: { id: string }) => p.id === current.current)) {
+                    const selected = data.projects.find((p: { id: string }) => p.id === data.defaultProjectId);
+                    selectProject((selected ?? data.projects[0]).id);
+                }
+            } catch {
+                if (mounted) retry = setTimeout(discoverProjects, 3000);
+            }
+        }
+        void discoverProjects();
+        return () => { mounted = false; clearTimeout(retry); };
     }, [selectProject]);
     const [snapshot, setSnapshot] = useState<OfficeSnapshot | null>(null), [connected, setConnected] = useState(false), [error, setError] = useState('');
     useEffect(() => {
@@ -55,6 +64,7 @@ export function useOffice() {
         return true;
     }, []);
     const refresh = useCallback(async () => {
+        if (!project) return;
         const epoch = generation.current;
         try {
             const r = await fetch(officeUrl('/api/office', project));
@@ -73,6 +83,7 @@ export function useOffice() {
         }
     }, [project, acceptSnapshot]);
     useEffect(() => {
+        if (!project) return;
         let stream: EventSource | undefined;
         let retry: ReturnType<typeof setTimeout> | undefined;
         let mounted = true;

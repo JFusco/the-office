@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { enumerateIntakeBoard } from '../../../server/cec/intake-board';
+import { enumerateIntakeBoard } from '../../../server/jira-azure/intake-board';
 import { jiraBinding } from '../../../server/office/project-bindings';
 import { projectById } from '../../../server/office/projects';
 import type { command } from '../../../server/workers/process';

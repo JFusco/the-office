@@ -48,7 +48,7 @@ server/
                    scope repair, validation)
   comments/        what the Office writes on tickets, issues and PRs: one readable shape, plain wording,
                    the words a provider stored
-  cec/             Jira/Azure (CEC) pipeline: workflow, mailbox, pilot delivery, stage runner,
+  jira-azure/      Jira and Azure delivery: workflow, mailbox, pilot delivery, stage runner,
                    Jira Blocked parking, promotion pull request and production deploy
   github/          GitHub provider adapters
   pipelines/       every Azure pipeline and GitHub Actions workflow with its latest runs, and the
@@ -195,7 +195,7 @@ above:
 | `area:scheduling` | Scheduler, scheduled work, coordinator poll/tick/pump and requests |
 | `area:workers` | Model workers: runtime, process, Claude/Codex adapters, profiles, lanes |
 | `area:delivery` | GitHub ticket delivery harness: intake, publication, readiness, repairs, closeout |
-| `area:cec` | Jira/Azure (CEC) pipeline: workflow, mailbox, stage runner, Jira parking |
+| `area:cec` | Jira and Azure delivery: workflow, mailbox, stage runner, Jira parking |
 | `area:comments` | What the Office writes on tickets, issues and PRs |
 | `area:github` | GitHub provider adapters |
 | `area:qa` | Office QA protocol and browser QA guidance |

@@ -1,3 +1,4 @@
+import historicalProject from '../../src/contracts/historical-project.json' with { type: 'json' };
 import {command} from '../workers/process';
 import {PROJECT_BINDINGS} from './projects';
 import type {ProjectBindings} from './project-bindings-config';
@@ -61,9 +62,9 @@ const probes:Probe[]=[
  {id:'github',name:'GitHub',program:'gh',args:['auth','status','--active','--hostname','github.com','--json','hosts'],parse:githubStatus,nextStep:'Check gh auth status in your terminal. Confirm repo and project scopes for the intended account.'},
  {id:'atlassian',name:'Atlassian · Jira & Confluence',program:'twg',args:['whoami','-o','json','--output-summary','none'],parse:raw=>{const s=JSON.parse(raw),u=s.data;return {status:!s.error&&s.ok!==false&&!!u?.accountId?'connected':'unknown',detail:!s.error&&s.ok!==false&&u?.accountId?'Atlassian verified the TWG identity. Jira and Confluence permissions remain resource-specific.':'TWG did not return a verified Atlassian identity.',identity:u?.name};},nextStep:'Run twg doctor in your terminal to inspect the active connection and authentication.'},
 ];
-/** One read-only Azure DevOps check per bound Jira/Azure project; cec keeps the original id and wording. */
+/** One read-only Azure DevOps check per bound Jira/Azure project; the original installation keeps the original id and wording. */
 export function azureProbes(bindings: ReadonlyMap<string, ProjectBindings>): Probe[] {
- return [...bindings].map(([id, binding]) => ({id:id==='cec'?'azure':`azure:${id}`,name:id==='cec'?'Azure DevOps':`Azure DevOps · ${binding.jira.projectKey}`,program:'az',args:['devops','project','show','--project',binding.azure.project,'--organization',binding.azure.organization,'--query','id','--output','json'],parse:raw=>({status:typeof JSON.parse(raw)==='string'?'connected':'unknown',detail:`Read-only access check for the configured ${binding.jira.projectKey} Azure DevOps project.`}),nextStep:'Check Azure DevOps access for the Office service account and configured organization.'}));
+ return [...bindings].map(([id, binding]) => ({id:id===historicalProject.id?'azure':`azure:${id}`,name:id===historicalProject.id?'Azure DevOps':`Azure DevOps · ${binding.jira.projectKey}`,program:'az',args:['devops','project','show','--project',binding.azure.project,'--organization',binding.azure.organization,'--query','id','--output','json'],parse:raw=>({status:typeof JSON.parse(raw)==='string'?'connected':'unknown',detail:`Read-only access check for the configured ${binding.jira.projectKey} Azure DevOps project.`}),nextStep:'Check Azure DevOps access for the Office service account and configured organization.'}));
 }
 probes.push(...azureProbes(PROJECT_BINDINGS));
 export class ServiceHealthChecks {

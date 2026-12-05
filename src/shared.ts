@@ -889,12 +889,12 @@ export interface Ticket {
     qaSetupStopsConfirmed?: number;
     /** The stage, candidate and exact stop that count was shown for; a count without it, or for another stop, was not shown for this one. */
     qaSetupStopsConfirmedFor?: string;
-    /** The QA run directory of the sign-in wait the Office already resumed once by itself (`server/cec/qa/resume-after-sign-in.ts`). */
+    /** The QA run directory of the sign-in wait the Office already resumed once by itself (`server/jira-azure/qa/resume-after-sign-in.ts`). */
     signInResumedFor?: string;
     qaProtocol?: Partial<Record<Stage, 'office-v1'>>;
     qaPlanRetries?: import('./contracts/qa-plan-retry').QAPlanRetry[];
     qaPlanContinuations?: import('./contracts/qa-plan-continuation').QAPlanContinuation[];
-    implementationContinuation?: import('./contracts/cec-implementation-continuation').ImplementationContinuation;
+    implementationContinuation?: import('./contracts/jira-implementation-continuation').ImplementationContinuation;
     implementationContinuationHold?: { workerId: string; note: string; at: string };
     savedPlanRecoveryFailure?: { at: string; detail: string };
     savedPlanRecovery?: { workerId: string; resultPath: string; resultSha256: string; analysisPath: string; analysisSha256: string; at: string };
@@ -1199,7 +1199,7 @@ export interface DeliveryRequest {
     qaReadContinuationRepair?: import('./contracts/qa-ownership-read').QAOwnershipReadContinuation;
     officeQAHandoff?: import('./contracts/office-qa-handoff').OfficeQAHandoffRequest;
     qaPlanRetry?: import('./contracts/qa-plan-retry').QAPlanRetryRequest;
-    implementationContinuation?: import('./contracts/cec-implementation-continuation').ImplementationContinuationRequest;
+    implementationContinuation?: import('./contracts/jira-implementation-continuation').ImplementationContinuationRequest;
     featureBinding?: import('./contracts/features').FeatureBinding;
     /** Set when the Office queued this resume as a repair resume (see server/incidents/repair/dispatch-ticket-resume.ts). It is not a manual start and not a feature handoff: no intake episode is touched for it. */
     repairResume?: import('./contracts/work').RepairResume;
@@ -1242,7 +1242,7 @@ export interface OfficeConfigProjectSettings {
 }
 export interface OfficeConfigSummary {
     projects: ({ id: string; name: string; provider: 'azure' | 'github'; repository: string; target: string; boardName: string | null; boardUrl: string | null } & Partial<OfficeConfigProjectSettings>)[];
-    cec: { site: string; organization: string; project: string; repository: string; target: string };
+    jiraAzure: { site: string; organization: string; project: string; repository: string; target: string };
     holds: { key: string; reason: string }[];
 }
 export interface OfficeSnapshot {
@@ -1405,7 +1405,7 @@ export const STAGE_ROLE: Record<Stage, Role> = {
     'draft-pr': 'developer', preview: 'developer', qa: 'qa', repair: 'developer', 'repair-review': 'lead', retest: 'qa', publish: 'developer',
     ci: 'pm', 'ci-diagnose': 'developer', 'ready-for-staging': 'pm', 'staging-qa': 'qa', complete: 'pm'
 };
-export function officeUrl(path: string, project = 'cec') { return project === 'cec' ? path : `${path}${path.includes('?') ? '&' : '?'}project=${encodeURIComponent(project)}`; }
+export function officeUrl(path: string, project?: string) { return !project ? path : `${path}${path.includes('?') ? '&' : '?'}project=${encodeURIComponent(project)}`; }
 export interface ServiceHealth {
     id: string;
     name: string;

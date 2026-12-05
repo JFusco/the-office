@@ -1,3 +1,4 @@
+import { snapshotProjectId } from '../../office/snapshot-project';
 import { officeTime } from '../../contracts/office-time';
 import type { OfficeSnapshot, TicketJob } from '../../shared';
 import type { TicketProgress } from '../../contracts/ticket-progress';
@@ -23,7 +24,7 @@ export function currentJob(jobs: TicketJob[], key: string) {
 }
 
 export function ticketProgress(snapshot: OfficeSnapshot, project: string, key: string, row?: PMQueueItem): TicketProgress {
-    const local = snapshot.project?.id === project || (!snapshot.project && project === 'cec');
+    const local = snapshotProjectId(snapshot) === project;
     const ticket = local ? snapshot.tickets.find(t => t.key === key) : undefined;
     const jira = snapshot.jiraQueueProgress?.find(r => r.project === project && r.key === key);
     if (jira) {

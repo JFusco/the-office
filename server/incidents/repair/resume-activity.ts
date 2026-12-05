@@ -24,7 +24,7 @@ export function lastActivity(state: Pick<OfficeSnapshot, 'workLog'>, ids: readon
 const TICKET_DELIVERY: ReadonlySet<string> = new Set([...STAGES, 'readback', 'reconcile', 'transition']);
 
 /**
- * The same for a CEC pilot ticket. Its stage runs, read-backs and reconciles are filed under the
+ * The same for a Jira pilot ticket. Its stage runs, read-backs and reconciles are filed under the
  * ticket's key with no request ID, so they are found by the key and the stage. A conversation, a
  * Slack send, a retrospective or an investigation about the ticket carries its key too and is not
  * its delivery moving.

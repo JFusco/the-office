@@ -43,7 +43,7 @@ export function captureWorkerKnowledge(store: Store, subject: LearningSubject, k
             || output.session !== worker.sessionId || output.provider !== worker.provider || output.result?.outcome !== 'passed') return;
         const resultSha256 = digest(JSON.stringify(output.result));
         if (recovered && resultSha256 !== recovered.resultSha256) return;
-        // CEC may add its verified Jira comment or filter superseded receipts before saving a stage attempt.
+        // Jira may add its verified Jira comment or filter superseded receipts before saving a stage attempt.
         if (recovered && subject.kind === 'ticket') {
             if (!isDeepStrictEqual(output.result.knowledgeCitations, result.knowledgeCitations)) return;
         } else if (!isDeepStrictEqual(output.result, result)) return;

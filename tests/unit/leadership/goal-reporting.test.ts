@@ -78,24 +78,24 @@ test('legacy queued PM chatter is retained without consuming a CTO model session
 });
 
 test('all four CEC goals are collected with CEC Azure PR evidence, separately from Brain GitHub facts', () => {
-    const cec = setup(), brain = setup('brain');
-    for (let i = 0; i < 3; i++) cec.store.state.goals!.push({ ...cec.goal, id: `cec-${i}`, title: `Human goal ${i}` });
+    const jiraFixture = setup(), brain = setup('brain');
+    for (let i = 0; i < 3; i++) jiraFixture.store.state.goals!.push({ ...jiraFixture.goal, id: `cec-${i}`, title: `Human goal ${i}` });
     const at = '2026-10-30T14:00:00.000Z';
-    cec.store.state.azure.observedAt = at; cec.store.state.azure.error = '';
-    cec.store.state.azure.prs = [{ id: 40851, title: 'CEC candidate', status: 'active', draft: true, source: 'feature', target: 'main', commit: 'cec-head', mergeCommit: '', url: 'https://azure.example/cec/pr/40851', policies: [] }];
+    jiraFixture.store.state.azure.observedAt = at; jiraFixture.store.state.azure.error = '';
+    jiraFixture.store.state.azure.prs = [{ id: 40851, title: 'CEC candidate', status: 'active', draft: true, source: 'feature', target: 'main', commit: 'cec-head', mergeCommit: '', url: 'https://azure.example/cec/pr/40851', policies: [] }];
     brain.store.state.github = { status: 'idle', observedAt: '', error: '', prs: [], issues: [], runs: [] };
     brain.store.state.github!.observedAt = at; brain.store.state.github!.error = '';
     brain.store.state.github!.prs = [{ number: 400, title: 'Brain candidate', state: 'OPEN', draft: true, author: 'agent', head: 'brain-head', base: 'base', url: 'https://github.com/JFusco/brain/pull/400', mergedAt: '', mergeable: true, reviews: [], checks: [] }];
-    const facts = collectCTOFacts([cec, brain].map(({ store, engine }) => ({ store, engine, conversations: {} as any })), at);
+    const facts = collectCTOFacts([jiraFixture, brain].map(({ store, engine }) => ({ store, engine, conversations: {} as any })), at);
     expect(facts.projects[0].goals).toHaveLength(4);
     expect(facts.projects[0].pullRequests).toMatchObject({ projectId: 'cec', provider: 'azure', prs: [{ id: 40851, head: 'cec-head', version: at, source: 'feature', target: 'main' }] });
     expect(JSON.stringify(facts.projects[0])).not.toContain('brain-head');
     expect(projectPRFacts(brain.store).prs).toMatchObject([{ id: 400, head: 'brain-head' }]);
     const ref = { projectId: 'cec', kind: 'pr' as const, id: '40851', version: at, head: 'cec-head' };
-    expect(workEvidence(cec.store, ref)).toEqual({ started: true, accepted: false });
+    expect(workEvidence(jiraFixture.store, ref)).toEqual({ started: true, accepted: false });
     expect(workEvidence(brain.store, ref)).toBeNull();
-    expect(workEvidence(cec.store, { ...ref, head: 'old' })).toBeNull();
-    cec.store.state.azure.error = 'Unavailable'; expect(workEvidence(cec.store, ref)).toBeNull();
+    expect(workEvidence(jiraFixture.store, { ...ref, head: 'old' })).toBeNull();
+    jiraFixture.store.state.azure.error = 'Unavailable'; expect(workEvidence(jiraFixture.store, ref)).toBeNull();
 });
 
 test('fresh goal report schema is strict without changing historical reply parsing', () => {

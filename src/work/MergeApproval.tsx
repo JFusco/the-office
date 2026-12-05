@@ -1,3 +1,4 @@
+import { snapshotProjectId } from '../office/snapshot-project';
 import {LoadingMark} from '../ui/LoadingState';
 import {useState} from 'react';
 import type {OfficeSnapshot,TicketJob} from '../shared';
@@ -8,7 +9,7 @@ export function MergeApproval({snapshot,job}:{snapshot:OfficeSnapshot;job:Ticket
  async function approve(){
   setBusy(true);setError('');
   try{
-   const response=await fetch(`/api/commands?project=${encodeURIComponent(snapshot.project?.id||'cec')}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'approve-merge',key:job.key,head:job.head})});
+   const response=await fetch(`/api/commands?project=${encodeURIComponent(snapshotProjectId(snapshot))}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'approve-merge',key:job.key,head:job.head})});
    if(!response.ok){const body=await response.json();throw new Error(body.error||'Approval could not be verified. Refresh the current PR before trying again.');}
   }catch(e){setError(String(e));}finally{setBusy(false);}
  }

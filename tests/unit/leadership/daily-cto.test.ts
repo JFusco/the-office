@@ -141,21 +141,21 @@ test.each(['foreign-project', 'stale-goal', 'provider-drift', 'malformed-request
 test('one drifted project request cannot strand other project requests or goal updates, including recovery of the saved proposal', async () => {
     const { store, control, engine } = setup();
     const root = mkdtempSync(resolve(tmpdir(), 'office-cto-other-project-')); roots.push(root);
-    const cec = new Store(':memory:', projectById('cec'), root, store.clock); stores.push(cec);
-    cec.state.goals = [{ ...store.state.goals![0], id: 'cec-goal', projectId: 'cec', project: 'CEC', status: 'active' }];
-    const cecEngine = new Engine(cec), entries = [{ store, engine, conversations: {} as any }, { store: cec, engine: cecEngine, conversations: {} as any }];
+    const jiraFixture = new Store(':memory:', projectById('cec'), root, store.clock); stores.push(jiraFixture);
+    jiraFixture.state.goals = [{ ...store.state.goals![0], id: 'cec-goal', projectId: 'cec', project: 'CEC', status: 'active' }];
+    const jiraEngine = new Engine(jiraFixture), entries = [{ store, engine, conversations: {} as any }, { store: jiraFixture, engine: jiraEngine, conversations: {} as any }];
     const daily = new DailyCTO(control, () => entries); daily.collect(); const original = control.list()[0], facts = original.facts as any;
     const requests = facts.projects.map((project: any) => ({ projectId: project.projectId, goals: [{ goalId: project.goals[0].id, expectedUpdatedAt: project.goals[0].updatedAt }], inputFingerprint: project.goalEvidenceInputFingerprint, questions: ['Supply this project scope-specific hosted evidence.'] }));
     const result = { summary: 'Both projects assessed; one request has stale provider inputs.', updates: [update(), { ...update(), projectId: 'cec', goalId: 'cec-goal' }], unmapped: [], evidenceRequests: requests }, raw = structuredClone(result);
     const assess = vi.fn(async () => result); engine.ctoAgents.run = assess as any;
-    const delivery = vi.fn(); engine.agents.followup = cecEngine.agents.followup = delivery;
+    const delivery = vi.fn(); engine.agents.followup = jiraEngine.agents.followup = delivery;
     store.state.github = { status: 'blocked', observedAt: '', error: 'Changed after collection', issues: [], prs: [], runs: [] };
     await daily.pump(daily.pending()!);
     let report = control.get(original.id)!;
     expect(report).toMatchObject({ status: 'conflicted', result: raw, applied: ['brain:goal', 'cec:cec-goal'], conflicts: [expect.stringContaining('evidence-request:0: Error: Goal evidence inputs changed after collection')] });
-    expect(goalHistory(store)).toHaveLength(1); expect(goalHistory(cec)).toHaveLength(1);
+    expect(goalHistory(store)).toHaveLength(1); expect(goalHistory(jiraFixture)).toHaveLength(1);
     expect(store.state.messages.filter(message => message.goalEvidenceRequest)).toHaveLength(0);
-    const queued = cec.state.messages.filter(message => message.goalEvidenceRequest); expect(queued).toHaveLength(1); expect(queued[0].status).toBe('queued');
+    const queued = jiraFixture.state.messages.filter(message => message.goalEvidenceRequest); expect(queued).toHaveLength(1); expect(queued[0].status).toBe('queued');
     expect(delivery).not.toHaveBeenCalled(); expect(assess).toHaveBeenCalledOnce();
     expect(daily.queueRecovery(report.id).status).toBe('conflicted'); await daily.pump(control.get(report.id)!);
     expect(control.get(report.id)?.conflicts).toEqual(report.conflicts);
@@ -164,8 +164,8 @@ test('one drifted project request cannot strand other project requests or goal u
     const recovered = new DailyCTO(control, () => entries); await recovered.pump(recovered.pending()!);
     report = control.get(report.id)!;
     expect(report).toMatchObject({ status: 'conflicted', result: raw, applied: ['brain:goal', 'cec:cec-goal'], conflicts: [expect.stringContaining('evidence-request:0:')] });
-    expect(cec.state.messages.filter(message => message.goalEvidenceRequest).map(message => message.id)).toEqual([queued[0].id]);
-    expect(goalHistory(store)).toHaveLength(1); expect(goalHistory(cec)).toHaveLength(1); expect(assess).toHaveBeenCalledOnce(); expect(delivery).not.toHaveBeenCalled();
+    expect(jiraFixture.state.messages.filter(message => message.goalEvidenceRequest).map(message => message.id)).toEqual([queued[0].id]);
+    expect(goalHistory(store)).toHaveLength(1); expect(goalHistory(jiraFixture)).toHaveLength(1); expect(assess).toHaveBeenCalledOnce(); expect(delivery).not.toHaveBeenCalled();
 });
 
 test('a genuine evidence-request persistence failure stays blocked and never masquerades as a semantic conflict', async () => {

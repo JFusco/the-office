@@ -1,3 +1,4 @@
+import historicalProject from '../../src/contracts/historical-project.json' with { type: 'json' };
 import type { OfficeProject } from '../../src/shared';
 import { PROJECT_POLICY_INPUTS } from './projects';
 import type { ProjectPolicyInput } from './project-policy-config';
@@ -24,7 +25,7 @@ type Project = Pick<OfficeProject, 'id' | 'provider'>;
  * so an unchanged office-config.json keeps its behaviour. Policy consumers read the resolved value, never these ids.
  */
 const BEFORE_POLICY = new Map<string, ProjectPolicyInput>([
-    ['cec', { checkpoint: { hour: 9, weekends: false } }],
+    [historicalProject.id, { checkpoint: { hour: 9, weekends: false } }],
     // CMS release analysis drops a `[skip release]` commit, so a marked package change would never ship (#617).
     ['cms-field-vocabulary', { handsOff: true, releaseMarkerCheck: true, checkpoint: { hour: 15 } }],
     ['brain', { handsOff: true, checkpoint: { hour: 17 } }],

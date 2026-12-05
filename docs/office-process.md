@@ -337,7 +337,7 @@ model runs for the mailbox check. TWG marks a further page with a cursor and the
 nothing, so the list is read in key order, each page asking for keys after the last one, until a
 page comes back empty; a read that does not advance, repeats a key, or returns a ticket outside the
 list is refused whole. The tickets are delivered in the list's own pickup order, highest priority
-first (`server/cec/intake-enumeration.ts`). Explicit manual board mail still uses Morgan's
+first (`server/jira-azure/intake-enumeration.ts`). Explicit manual board mail still uses Morgan's
 historical reader. Scheduled mail and checkpoints wait if the configured source has no
 authorized automatic membership proof.
 
@@ -355,11 +355,10 @@ a PM read-back or assignment review. The assessment is refused only when a pull 
 concern the ticket was added, removed or modified in between: one that names the ticket key in its
 title, source branch or description, uses the ticket's branch, or is the ticket's own. Any other
 pull request changing is recorded and does not stop the dispatch
-(`server/cec/related-pr-change.ts`).
+(`server/jira-azure/related-pr-change.ts`).
 
 Each Jira/Azure project uses its own configured Jira statuses, ticket key, prompt authority and
-observed deployment. A project added beside CEC never inherits CEC's authority, statuses or
-repository facts; CEC keeps its legacy values.
+observed deployment. Each independently configured Jira project supplies its own authority, statuses and repository facts. The original installation retains its historical binding.
 
 ```mermaid
 flowchart LR
@@ -437,7 +436,7 @@ finding the current repair was sent to fix, and any finding on the ticket that i
 Only a finding another stage raised about its own work and that is already verified, such as a
 developer's note that its verification was unfinished once the review has settled it, is not owed a
 QA disposition. A refusal names the findings that are missing
-(`server/cec/qa/retest-dispositions.ts`).
+(`server/jira-azure/qa/retest-dispositions.ts`).
 
 ### GitHub technical review receipts
 
@@ -511,14 +510,14 @@ flowchart TD
     CH -->|Jira / Azure checks passed| READY["Verified Ready for Staging transition; wait"]
     READY --> HM["Human merge and verified staging deployment"]
     HM --> ST["Riley: actual deployed-version staging checks"]
-    ST -->|Accepted| CEC["Staging verified; human release / closure remains separate"]
+    ST -->|Accepted| JiraStaging["Staging verified; human release / closure remains separate"]
     CH -->|GitHub merge authorized and current checks green| MG["Harness guarded merge once"]
     MG --> CI["Watch actual merge Actions and configured release behavior"]
     CI -->|Verified required outcomes| END["Verify original issue and board closeout"]
     END --> NC["Natural notices, time/cost publication and safe owned cleanup"]
 ```
 
-CEC may retain a verified draft PR before QA under its existing stage route;
+Jira delivery may retain a verified draft PR before QA under its existing stage route;
 QA pass promotes/publishes that PR rather than creating a duplicate. A staging PR
 can trigger checks, so PR-triggered checks are not required before the PR exists.
 Ready for Staging is a waiting boundary, not permission to merge or deploy COS.
@@ -595,9 +594,9 @@ branch and PR history again if local cleanup is deferred. The failed push stays 
 even if the capture is lost or publication is entered again. Retirement removes only the local
 candidate. Moving the issue to Ready after retirement starts a fresh job on the normal delivery path.
 
-After staging QA passes on a project with production settings (CEC: branch `production`, pipeline
+After staging QA passes on a project with production settings (the historical configuration uses branch `production`, pipeline
 `prod-deploy`), the harness follows the ticket to production without a model
-(`server/cec/production/`). When the ticket's commit is on staging and not on production it makes
+(`server/jira-azure/production/`). When the ticket's commit is on staging and not on production it makes
 sure one staging-to-production pull request is open: the one already open is joined, otherwise one
 is opened through Effects and read back. An uncertain creation is settled by reading the open pull
 requests and is never sent again. The harness never completes that pull request and never starts a
@@ -606,7 +605,7 @@ branch ran a commit that contains the ticket's commit; a squashed copy does not 
 opened while another ticket of the Office is still in staging QA, because the pull request carries
 everything on staging. A pull request someone abandoned is said once and not reopened. A ticket is
 followed for 30 days. The harness then keeps Jira in step, each move one effect that carries its comment and is read back
-(`server/cec/production/production-status.ts`). With the promotion pull request open, a parent in
+(`server/jira-azure/production/production-status.ts`). With the promotion pull request open, a parent in
 Ready for Staging moves to Ready for Production. Once production is recorded, every sub-task that is
 not Done moves to Done, whoever it is assigned to, and then the parent. The available moves are read
 from Jira each time: one Jira does not offer, or whose screen needs a field other than the comment,
@@ -627,8 +626,8 @@ contains it. The confirmed head then takes the review the approach selects. A he
 tested is retested; a head that moved before any QA goes on to the validation the approach selected.
 It is published without drafting again. A stopped ticket whose recorded draft result is in this
 shape takes the same route on resume without running the stage again. A head that does not contain
-the accepted candidate is still refused (`server/cec/draft-pr-moved-head.ts`,
-`server/cec/confirm-moved-head.ts`, `server/cec/resume-moved-head.ts`).
+the accepted candidate is still refused (`server/jira-azure/draft-pr-moved-head.ts`,
+`server/jira-azure/confirm-moved-head.ts`, `server/jira-azure/resume-moved-head.ts`).
 
 A change made to a Jira/Azure candidate that already passed the verification the approach selects
 is verified at its own scope. A passing repair that starts from such a candidate, and whose commit
@@ -650,7 +649,7 @@ decision. A ticket whose review once failed keeps at least a focused review
 on the change, because publication requires a passing review on the current head. A candidate is
 not verified while its latest review or QA result failed, whatever the approach selects, and a
 repair on such a candidate keeps the ticket-wide rule: a reduction with work unresolved is refused
-(`server/cec/change-scope.ts`, `server/cec/change-scope-note.ts`).
+(`server/jira-azure/change-scope.ts`, `server/jira-azure/change-scope-note.ts`).
 
 The same scope applies after a QA run that failed. The harness reads QA's own failed report for
 this ticket, stage and validation level on the candidate the repair starts from, held to the report
@@ -660,12 +659,12 @@ and every other required check is owed. A repair whose review stands may then st
 harness adds every owed check, keeps validation at least at the ticket's level and keeps a review
 where the ticket has one, so a failed case cannot be scoped away, and records the carried checks
 with the commit they passed on. Owed checks stay in every scope restated on a later commit and
-through a route change (`server/cec/reroute-under-scope.ts`), and while checks are owed whatever the
+through a route change (`server/jira-azure/reroute-under-scope.ts`), and while checks are owed whatever the
 repair states is a scope; one that would exceed twelve checks is not applied. A required check the
 scoped retest reported and did not pass is owed from then on, including one that had been carried. QA is told which checks are carried and widens the scope before executing if the change
 touches one, and the QA comment on the ticket says how many checks were carried and from which
 build. Nothing is carried by assertion, across a commit that does not contain the one it passed on,
-or from a run that stopped in setup (`server/cec/qa/carried-checks.ts`).
+or from a run that stopped in setup (`server/jira-azure/qa/carried-checks.ts`).
 
 Office QA judges what can be observed at its own stage. A check that only a later stage can observe
 (a hosted build that runs only once the pull request is opened or published, or publication itself)
@@ -681,7 +680,7 @@ any finding open, and only a failed review goes back to the developer. A reviewe
 stage's gate in the summary instead of holding it as an open finding, settles an earlier finding
 that only says such a gate has not run yet, and returns failed for a finding that needs source
 work, including a pull request that now conflicts with its target branch
-(`server/cec/prompts/review-findings-rule.ts`).
+(`server/jira-azure/prompts/review-findings-rule.ts`).
 
 Sam's GitHub readiness review does not run on a PR that GitHub already reports as not
 reviewable. A draft PR and running current-head checks wait without a model run, and the
@@ -1905,7 +1904,7 @@ that belongs to a later stage is not a reason for it to block. After three setup
 candidate, the next resume shows the count and latest reason without starting a worker;
 resuming again runs one more attempt. The read-back before that attempt is told the stops are the
 reason for it and not a current hold; the QA agent checks its own setup again
-(`server/cec/qa/setup-stop-cap.ts`).
+(`server/jira-azure/qa/setup-stop-cap.ts`).
 
 A browser observation counts toward the QA gate when it was made in the application the report's
 setup names: on the setup URL's origin, at or under its path (`server/qa/setup-url.ts`). For
@@ -1913,7 +1912,7 @@ Jira/Azure work, a QA stage blocked only by one of the gate's fixed refusals, wi
 counted and every receipt verified, has the gate run again on its saved result when the ticket is
 resumed. If the gate accepts it, the result is taken as a pass under a new attempt with its own QA
 comment, and no PM transition or QA worker runs; otherwise the stage runs as usual
-(`server/cec/qa/gate-refused-pass.ts`).
+(`server/jira-azure/qa/gate-refused-pass.ts`).
 
 A QA worker that leaves a browser window open for a person to sign in also writes a record in its run
 directory: the browser's loopback debugging port, the sign-in page and the application
@@ -1923,7 +1922,7 @@ harness reads the tab URLs on that port and nothing else: no page content, no co
 tab is still on the sign-in page (`server/qa/sign-in-observed.ts`). For Jira/Azure work the Office
 then requests one resume of the ticket, the same resume a person asks for, so the setup-stop cap,
 the PM read-back and QA's own check of the signed-in actor still run
-(`server/cec/qa/resume-after-sign-in.ts`). The ticket and its wait are read again after the
+(`server/jira-azure/qa/resume-after-sign-in.ts`). The ticket and its wait are read again after the
 browser read, and the request is saved together with the record that this sign-in was handled, so
 a restart between them loses neither. A request the queue refuses is recorded as handled and not
 asked again; a failure to save is not a refusal. For GitHub delivery, where the wait parks the card, the
@@ -1938,7 +1937,7 @@ A QA run that stopped in setup without exercising any case or making a paid run 
 comment. A setup stop that parks for a person or sends the ticket to repair still posts it: the
 park is settled against that comment, and a repair should be explained on the ticket. When the stage runs again after a
 setup stop and the harness's own two matching reads show Jira still in that stage's status, no PM
-run is spent moving it (`server/cec/qa/status-held.ts`).
+run is spent moving it (`server/jira-azure/qa/status-held.ts`).
 
 A writable Codex worker saves its finished result as a completion checkpoint before it returns. If
 the stage time limit stops the worker after that save, the checkpoint is the stage result: the
@@ -1998,7 +1997,7 @@ repair window, and the assessment never lowers a gate. The assessment runs once.
 result that did not reach the ticket, the next resume applies that saved result without running Sam
 again, and the PM read-back is told so.
 
-What a resume does with the current stage is one named step, decided in `server/cec/resume-step.ts`
+What a resume does with the current stage is one named step, decided in `server/jira-azure/resume-step.ts`
 in this order: apply a result the worker already returned, accept a finished result a timed-out run
 saved, continue a stopped session, run again a QA stage a provider limit cut off, read back a stage
 whose outcome is unknown, or run the stage. The PM read-back before a plain resume is told that expected step,
@@ -2011,7 +2010,7 @@ saved-source continuation follow their own routes. The ordinary resume event nam
 The one-time CEC-154 corrected-plan decision is spent. The Office reads its saved proof
 and original incomplete result to identify the corrected attempt, apply its QA guidance,
 and attribute the operator's decision. If a restored store contains a queued decision,
-the CEC delivery queue blocks it before resume once dispatch is eligible. The saved
+the Jira delivery queue blocks it before resume once dispatch is eligible. The saved
 binding and attempt and repair counters are preserved.
 
 A QA or retest run that a provider capacity limit (usage limit, rate limit or quota) cut off
@@ -2294,7 +2293,7 @@ the concrete action each informed. An empty array is valid. Activity counts one
 citation event per assignment only when the harness accepts a passing stage,
 using the original completed worker result before harness additions. A Codex
 result completed from its checkpoint retains the exact checkpoint digest.
-Re-accepted QA and recovered CEC attempts retain the original worker link.
+Re-accepted QA and recovered Jira attempts retain the original worker link.
 Assignment detail shows the accepted references and explanations.
 Feedback/curation is asynchronous and does not gate a completed delivery. External
 Brain content stays read-only. A lesson proposal is not an accepted lesson or a
@@ -2320,7 +2319,7 @@ five minutes up to six hours and no last try; it stays visible until it posts, a
 a board changed outside the Office is still never overwritten. A reconcile asked
 for such a day does the same at once (`server/time/unsent-time.ts`).
 
-Jira worklogs (CEC time) are published through Effects in `server/time/jira-worklog-effect.ts`.
+Jira worklogs are published through Effects in `server/time/jira-worklog-effect.ts`.
 Each attempt gets a fresh ledger publication and its own Effect
 (`jira-worklog:<projectId>:<publication id>`). The publication is saved as prepared and the day
 reserved before Effects runs; the identity and worklog reads are its preflight, and the
@@ -3194,7 +3193,7 @@ not have that action's shape (`{ key }`, `{ key, head? }` where the handler take
 action does not apply to the subject's kind, a key that names the subject's own record names
 another, or its expected stage is not the stage the stop was recorded at. A key is compared and
 saved exactly as sent, so one with space around it is refused. A project's delivery work shares one
-subject kind (a GitHub job by its ID, a CEC pilot ticket as `ticket:KEY`, a CEC queue request by
+subject kind (a GitHub job by its ID, a Jira pilot ticket as `ticket:KEY`, a Jira queue request by
 its own ID), so a job route also needs the incident's cause to record the GitHub provider and a
 ticket route Azure. The stage is compared only while the ledger still holds the subject as the
 repair digested it; a subject that has stopped again or moved since is bound without that check
@@ -3263,7 +3262,7 @@ their existing routes.
 A stopped base handoff is read from the run it already started; no other is started. A resume is
 still one per subject and fix, and none is admitted while the switch is paused.
 
-A ticket's resume. A subject whose route resumes a ticket (`cec/delivery/ticket:KEY`) is admitted
+A ticket's resume. A subject whose route resumes a ticket (`<project-id>/delivery/ticket:KEY`) is admitted
 by `server/incidents/repair/dispatch-ticket-resume.ts`, not by the job admission: same switch,
 same reading, same release check, same once per subject and fix, same repair wait in effect for
 the exact stop. It then requires that stop to carry a date the project saved (`ticket.stop.at`;
@@ -3273,9 +3272,9 @@ delivery requests (a QA ownership check runs under a claim while its request sta
 blocked delivery request of the ticket holding an unconsumed `officeQAHandoff` (between its
 checks an approved handoff holds no claim, and a plain resume would change the blocker it waits
 on), and the ticket not at the QA setup cap
-(`server/cec/qa/setup-stop-cap.ts`: three or more setup stops in a row on the candidate, whether
+(`server/jira-azure/qa/setup-stop-cap.ts`: three or more setup stops in a row on the candidate, whether
 or not the count was already shown). In one project transaction it calls the project's own
-`requestDelivery(key, 'resume-ticket', …, { repairResume })` (`server/cec/pilot-delivery.ts`),
+`requestDelivery(key, 'resume-ticket', …, { repairResume })` (`server/jira-azure/pilot-delivery.ts`),
 removes the wait marker and emits `repair-resume-admitted`; the binding is saved on the delivery
 request with the ticket's stage and that event's ID. `repairResume` is a routing of its own, never
 `automatic`: with it `requestDelivery` assesses, opens and closes no intake episode on any branch,
@@ -3286,7 +3285,7 @@ with one exception in `drainDelivery`: a repair resume that fails under a closed
 blocked, where an ordinary request is queued again, so its paid read-back runs once. Whatever `requestDelivery` refuses with is the refusal `ticket-not-resumable`, and the transaction
 is undone whole. The handler makes a paid model read-back, and where the head moved can post one
 Jira Dev update, before its last refusal point; that is accepted, one per ticket and fix, with no
-ceiling until budgets exist. No CEC path consults the repair wait today, so for a ticket the wait
+ceiling until budgets exist. No Jira delivery path consults the repair wait today, so for a ticket the wait
 holds nothing back; admission still requires it. While a delivery request for a ticket is queued
 or working the scheduler gives the ticket no entry of its own (`server/scheduling/scheduled-work.ts`),
 so observation clears its subject and the marker pass removes its marker: a ticket another request
@@ -4012,7 +4011,7 @@ or stops it. See [Overseer, Launcher](overseer.md#launcher).
 | Common worker assignment, provider execution, output and lessons | `server/workers/worker-runtime.ts`, `server/workers/handoff-guidance.ts`, `server/workers/parse-result.ts` |
 | Feature research, questions, plan and release | `server/features/workflow.ts`, `server/features/progression/`, `server/features/questions/`, `server/features/release/` |
 | Approach and optional gates | `server/delivery/pipeline/approach.ts` |
-| CEC / Jira-Azure transitions | `server/cec/ticket-stage-runner.ts`, `server/cec/workflow.ts` |
+| Jira/Azure transitions | `server/jira-azure/ticket-stage-runner.ts`, `server/jira-azure/workflow.ts` |
 | GitHub result acceptance, merge and closeout | `server/delivery/pipeline/accept-stage-result.ts`, `server/delivery/harness/`, `server/delivery/readiness/`, `server/delivery/closeout/` |
 | Independent QA and coverage | `server/qa/assignment.ts`, `server/qa/criteria.ts`, `server/qa/report-evidence.ts` |
 | External actions | `server/store/effects.ts` |

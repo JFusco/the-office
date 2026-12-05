@@ -8,7 +8,7 @@ import { alertWriterWait } from '../delivery/intake/dependabot/writer-wait';
 import { dashboardBlock } from '../delivery/intake/dependency-bots/dashboard-identity';
 import { admitQueuedReview, reviewAdmission } from '../delivery/intake/review-admission';
 import { resumingDraft } from '../delivery/recovery/unsent-draft/resume';
-import { intakeMembership } from '../cec/intake-scope';
+import { intakeMembership } from '../jira-azure/intake-scope';
 import { MAX_START_RETRIES, START_RETRY_MS } from '../maintenance/brain/not-started';
 import { ATTEMPT_DELAYS_MS } from '../delivery/attempts/attempt-backoff';
 import { jiraBinding } from '../office/project-bindings';

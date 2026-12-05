@@ -18,7 +18,7 @@ const PURPOSES: Record<string, Bucket> = Object.fromEntries(([
     ['general', ['merge', 'closeout', 'closeout-readback', 'closeout-original-readback', 'slack-send', 'slack-recipient', 'slack-verify', 'readback', 'conversation-readback', 'it-investigation', 'conversation']],
 ] as [Bucket, string[]][]).flatMap(([bucket, stages]) => stages.map(stage => [stage, bucket])));
 
-/** CMS maintenance stages reach the runtime with bare names on GitHub projects only; CEC's bare `draft-pr` keeps its implement purpose. */
+/** CMS maintenance stages reach the runtime with bare names on GitHub projects only; Jira's bare `draft-pr` keeps its implement purpose. */
 const MAINTENANCE = new Set(['follow-up', 'vendor-review', 'proposal', 'proposal-plan', 'proposal-plan-review', 'proposal-review', 'package-verification', 'browser-verification', 'draft-pr']);
 
 export function lessonPurpose(stage = '', provider = 'github'): Bucket | undefined {

@@ -132,7 +132,7 @@ test('a harness error after an earlier refused result is the harness\'s, and tha
 });
 
 const ticket = (over: Record<string, unknown> = {}) => ({ key: 'CEC-154', pilot: true, stage: 'qa', activity: 'blocked', blocker: 'Error: x', commit: 'def5678', runId: 'r1', attempt: 2, results: {}, ...over }) as any;
-const cecItem = item('delivery', 'ticket:CEC-154', 'qa', 'blocked', 'x', undefined, 'cec');
+const jiraItem = item('delivery', 'ticket:CEC-154', 'qa', 'blocked', 'x', undefined, 'cec');
 
 test('a stage the harness cut short is the harness\'s stop, known by the runner\'s own receipt, and groups', () => {
     const s = store('cec');
@@ -141,24 +141,24 @@ test('a stage the harness cut short is the harness\'s stop, known by the runner\
     s.state.tickets = [ticket({ blocker, stop: { kind: 'uncertain-effect', at: '2026-11-20T08:00:00.000Z' }, results: { qa: made } })];
     // A later conversation about the ticket is not the run that worked the stage.
     s.state.workLog = [{ id: 'run-1', ticket: 'CEC-154', stage: 'qa' }, { id: 'run-2', ticket: 'CEC-154', stage: 'qa' }, { id: 'chat', ticket: 'CEC-154', stage: 'conversation', status: 'failed', failure: { category: 'timeout', detail: 'x', dispatched: true } }, { id: 'run-3', ticket: 'CEC-9', stage: 'qa' }] as any;
-    expect(stoppedWork(observe(s, [cecItem]))[0]).toMatchObject({ expected: 'uncertain-effect', subject: { id: 'ticket:CEC-154', head: 'def5678', lastWorker: 'run-2', episode: '2026-11-20T08:00:00.000Z' }, cause: { provider: 'azure', kind: 'uncertain-effect', author: 'harness', text: 'interrupted stage; external effects require reconciliation. error: qa browser could not start' }, absorbs: ['cec/worker/run-2'] });
+    expect(stoppedWork(observe(s, [jiraItem]))[0]).toMatchObject({ expected: 'uncertain-effect', subject: { id: 'ticket:CEC-154', head: 'def5678', lastWorker: 'run-2', episode: '2026-11-20T08:00:00.000Z' }, cause: { provider: 'azure', kind: 'uncertain-effect', author: 'harness', text: 'interrupted stage; external effects require reconciliation. error: qa browser could not start' }, absorbs: ['cec/worker/run-2'] });
 });
 
 test('a model\'s refused result is the model\'s even when it has no evidence or findings and its summary is its blocker', () => {
     const s = store('cec');
     const said = 'The banner copy does not match the approved design';
     s.state.tickets = [ticket({ blocker: said, results: { qa: { outcome: 'blocked', summary: said, blocker: said, evidence: [], findings: [], receipts: [] } } })];
-    expect(stoppedWork(observe(s, [cecItem]))[0]).toMatchObject({ cause: { author: 'model', text: '', kind: 'blocked' }, subject: { episode: 'r1:2', lastWorker: '' }, expected: null });
+    expect(stoppedWork(observe(s, [jiraItem]))[0]).toMatchObject({ cause: { author: 'model', text: '', kind: 'blocked' }, subject: { episode: 'r1:2', lastWorker: '' }, expected: null });
     // A receipt for another ticket or stage does not make it the harness's.
     s.state.tickets[0].results.qa!.receipts = [{ id: 'a', action: 'retest', target: 'CEC-154', verified: false, uncertain: true, detail: 'Worker did not return a verified final result' }] as any;
-    expect(stoppedWork(observe(s, [cecItem]))[0].cause.author).toBe('model');
+    expect(stoppedWork(observe(s, [jiraItem]))[0].cause.author).toBe('model');
 });
 
 test('a ticket stopped by a refused PM transition repeats that transition\'s result: the model\'s', () => {
     const s = store('cec');
     const said = 'Jira would not accept the move to In QA because the fix version is empty';
     s.state.tickets = [ticket({ blocker: said, progressUpdates: [{ stage: 'qa', target: 'In QA', at: 'a', result: { outcome: 'blocked', summary: 's', blocker: said, receipts: [] } }] })];
-    expect(stoppedWork(observe(s, [cecItem]))[0].cause).toMatchObject({ author: 'model', text: '' });
+    expect(stoppedWork(observe(s, [jiraItem]))[0].cause).toMatchObject({ author: 'model', text: '' });
 });
 
 test('a refused transition explains the blocker before the stage\'s own result or a failed stage run can', () => {
@@ -167,7 +167,7 @@ test('a refused transition explains the blocker before the stage\'s own result o
     const made = { outcome: 'blocked', summary: 'Interrupted stage', blocker: 'Interrupted stage', receipts: [{ id: 'a', action: 'qa', target: 'CEC-154', verified: false, uncertain: true, detail: 'Worker did not return a verified final result' }] };
     s.state.tickets = [ticket({ blocker: said, results: { qa: made }, progressUpdates: [{ stage: 'qa', target: 'In QA', at: 'a', result: { outcome: 'blocked', summary: 's', blocker: said, receipts: [] } }] })];
     s.state.workLog = [{ id: 'run-2', ticket: 'CEC-154', stage: 'qa', status: 'failed', failure: { category: 'timeout', detail: 'x', dispatched: true } }] as any;
-    expect(stoppedWork(observe(s, [cecItem]))[0].cause).toMatchObject({ author: 'model', text: '' });
+    expect(stoppedWork(observe(s, [jiraItem]))[0].cause).toMatchObject({ author: 'model', text: '' });
 });
 
 test('a pilot ticket waiting on required Azure policies is a provider wait the runner saved itself', () => {
@@ -184,18 +184,18 @@ test('a delivery request that only mirrors its ticket\'s stop is folded into the
     const s = store('cec');
     s.state.tickets = [ticket({ blocker: 'Error: QA browser could not start', stop: { kind: 'transient', at: 't' } })];
     s.state.deliveryQueue = [{ id: 'dq-1', key: 'CEC-154', action: 'resume-ticket', requestedAt: 'r', status: 'blocked', error: 'Error: QA browser could not start' }, { id: 'dq-2', key: 'CEC-154', action: 'resume-ticket', requestedAt: 'r', status: 'blocked', error: 'Error: something else' }, { id: 'dq-3', key: 'CEC-154', action: 'resume-ticket', requestedAt: 'r', status: 'completed', error: 'Error: QA browser could not start' }] as any;
-    expect(stoppedWork(observe(s, [cecItem]))[0].absorbs).toEqual(['cec/delivery/dq-1']);
+    expect(stoppedWork(observe(s, [jiraItem]))[0].absorbs).toEqual(['cec/delivery/dq-1']);
 });
 
 test('a ticket whose text has no recorded origin is identified by its subject; a saved stop or a typed run failure makes it the harness\'s', () => {
     const s = store('cec');
     s.state.tickets = [ticket({ blocker: 'PM transition could not be verified' })];
-    expect(stoppedWork(observe(s, [cecItem]))[0].cause).toMatchObject({ author: 'unknown', text: '' });
+    expect(stoppedWork(observe(s, [jiraItem]))[0].cause).toMatchObject({ author: 'unknown', text: '' });
     s.state.tickets = [ticket({ blocker: 'Error: QA browser could not start', stop: { kind: 'transient', at: 't' } })];
-    expect(stoppedWork(observe(s, [cecItem]))[0]).toMatchObject({ expected: 'retry', cause: { author: 'harness', kind: 'transient', text: 'qa browser could not start' } });
+    expect(stoppedWork(observe(s, [jiraItem]))[0]).toMatchObject({ expected: 'retry', cause: { author: 'harness', kind: 'transient', text: 'qa browser could not start' } });
     s.state.tickets = [ticket({ blocker: 'Error: no output for 600 s' })];
     s.state.workLog = [{ id: 'run-2', ticket: 'CEC-154', stage: 'qa', status: 'failed', failure: { category: 'timeout', detail: 'x', dispatched: true } }] as any;
-    expect(stoppedWork(observe(s, [cecItem]))[0].cause).toMatchObject({ author: 'harness', text: 'no output for <n> s' });
+    expect(stoppedWork(observe(s, [jiraItem]))[0].cause).toMatchObject({ author: 'harness', text: 'no output for <n> s' });
 });
 
 test('an intake review is the harness\'s stop only with a typed failure or prerequisite error; otherwise its detail is Morgan\'s', () => {
@@ -339,9 +339,9 @@ test('a run whose saved result the stage accepted did not stop the work with its
     const said = 'The banner copy does not match the approved design';
     s.state.tickets = [ticket({ blocker: said, results: { qa: { outcome: 'blocked', summary: 's', blocker: said, receipts: [] } } })];
     s.state.workLog = [{ id: 'run-2', ticket: 'CEC-154', stage: 'qa', status: 'failed', failure: { category: 'timeout', detail: 'x', dispatched: true }, completionAccepted: true }] as any;
-    expect(stoppedWork(observe(s, [cecItem]))[0].cause).toMatchObject({ author: 'model', text: '' });
+    expect(stoppedWork(observe(s, [jiraItem]))[0].cause).toMatchObject({ author: 'model', text: '' });
     s.state.workLog![0].completionAccepted = undefined;
-    expect(stoppedWork(observe(s, [cecItem]))[0].cause.author).toBe('harness');
+    expect(stoppedWork(observe(s, [jiraItem]))[0].cause.author).toBe('harness');
 });
 
 test('a retry budget that is spent does not explain a transient stop', () => {
@@ -410,9 +410,9 @@ test('a write still unsettled for the subject is found under every reference it 
     expect(unsettled(`${P}:issue:12`)).toBe(true);
     expect(unsettled(`${P}:delivery:job-2`)).toBe(false);
     // A CEC write is keyed to the ticket, not to the scheduled item.
-    const cec = store('cec');
-    cec.state.tickets = [{ key: 'CEC-1', pilot: true, stage: 'qa', activity: 'blocked', blocker: 'Error: x', commit: '', runId: 'r', attempt: 1, results: {} } as any];
-    const o = observe(cec, [item('delivery', 'ticket:CEC-1', 'qa', 'blocked', 'x', undefined, 'cec')]);
+    const jiraFixture = store('cec');
+    jiraFixture.state.tickets = [{ key: 'CEC-1', pilot: true, stage: 'qa', activity: 'blocked', blocker: 'Error: x', commit: '', runId: 'r', attempt: 1, results: {} } as any];
+    const o = observe(jiraFixture, [item('delivery', 'ticket:CEC-1', 'qa', 'blocked', 'x', undefined, 'cec')]);
     o.unsettled = { workKeys: new Set(['cec:delivery:CEC-1']), attempts: new Set() };
     expect(stoppedWork(o)[0].subject.unsettledEffect).toBe(true);
 });

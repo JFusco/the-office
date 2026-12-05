@@ -1,3 +1,4 @@
+import historicalProject from '../../src/contracts/historical-project.json' with { type: 'json' };
 import {lstatSync,readlinkSync,realpathSync} from 'node:fs';
 import {basename,dirname,isAbsolute,relative,resolve,sep} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
@@ -11,7 +12,7 @@ type Owner=Pick<Store,'dataRoot'|'project'>;
 /** Only the dev-team -> the-office installation rename may locate this job's old private files. */
 export function historicalArtifactPath(store:Owner,jobId:string,path:string){
  if(!/^[a-zA-Z0-9_-]+$/.test(store.project.id)||!/^[a-zA-Z0-9_-]+$/.test(jobId)||store.dataRoot!==resolve(store.dataRoot))return;
- const parts=store.project.id==='cec'?['.local']:['.local','projects',store.project.id];
+ const parts=store.project.id===historicalProject.id?['.local']:['.local','projects',store.project.id];
  let installation=store.dataRoot;for(const _ of parts)installation=dirname(installation);
  if(basename(installation)!=='the-office'||resolve(installation,...parts)!==store.dataRoot)return;
  const alias=resolve(dirname(installation),'dev-team'),oldJob=resolve(alias,...parts,'ticket-work',jobId);

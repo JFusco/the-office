@@ -16,7 +16,7 @@ import { holdReason } from '../../../office/project-holds';
 import {processGroupAlive} from '../../../workers/process';
 import {artifact,ownedPath,terminationObservation,digest,rootArtifact} from '../../../store/readback-evidence';
 import {readPreparationProviderContext,preparationProviderVersion} from './preparation-provider-context';
-import {containedFile} from '../../../cec/workflow';
+import {containedFile} from '../../../jira-azure/workflow';
 import type {GitHubDelivery} from '../../pipeline/github-delivery';
 import type {Store} from '../../../store/store';
 import type {TicketJob} from '../../../../src/shared';

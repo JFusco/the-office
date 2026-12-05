@@ -1,4 +1,4 @@
-import { twgConnection } from '../../cec/twg-connection';
+import { twgConnection } from '../../jira-azure/twg-connection';
 import { attachmentKind } from './attachment-kind';
 import { randomUUID } from 'node:crypto';
 import { statSync, renameSync, rmSync, existsSync, chmodSync } from 'node:fs';

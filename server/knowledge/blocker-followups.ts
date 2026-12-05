@@ -142,7 +142,7 @@ export function reconcileBlockerFollowups(store: Store): void {
     for (const ticket of store.state.tickets) {
         if (!ticket.runId || !ticket.parked && !records.some(item => item.source.kind === 'ticket' && item.source.id === ticket.runId)) continue;
         const completed = ticket.pilot && ticket.stage === 'complete';
-        const item = observe({ kind: 'ticket', id: ticket.runId }, ticket.key, completed ? 'Owning CEC pipeline verified staging completion.' : ticket.parked?.reason || 'CEC source no longer blocked; recovery proof unknown.', completed ? 'confirmed' : ticket.parked ? 'unresolved' : 'unknown', { completed, parked: ticket.parked?.marker });
+        const item = observe({ kind: 'ticket', id: ticket.runId }, ticket.key, completed ? 'Owning Jira pipeline verified staging completion.' : ticket.parked?.reason || 'Jira source no longer blocked; recovery proof unknown.', completed ? 'confirmed' : ticket.parked ? 'unresolved' : 'unknown', { completed, parked: ticket.parked?.marker });
         // An unparked ticket is progressing again; it needs no diagnosis merely because completion is unproved.
         if (ticket.parked && knowledge.enabled) handoff(store, item, evidence, due(item));
     }

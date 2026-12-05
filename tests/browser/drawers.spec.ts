@@ -1,6 +1,6 @@
 import { type Locator } from '@playwright/test';
 import { expect, test, type Page } from './fixture-test';
-import { jiraQueueProgress } from '../../server/cec/queue-progress';
+import { jiraQueueProgress } from '../../server/jira-azure/queue-progress';
 import type { AssignmentReview, OfficeSnapshot, StageResult, TicketJob } from '../../src/shared';
 import { evidence as screenshotPath, setPreferences } from './support';
 async function geometry(page:Page){return page.evaluate(()=>{

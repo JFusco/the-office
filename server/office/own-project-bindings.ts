@@ -4,8 +4,8 @@ import type { OwnBindingBlocks } from './own-binding-blocks';
 import type { ProjectBindings } from './project-bindings-config';
 
 /**
- * The resolved bindings of a Jira/Azure project other than cec, from its own blocks only. Its prompt
- * authority is its own; nothing, including the REPOSITORY line, comes from the legacy `cec` block.
+ * The resolved bindings of a Jira/Azure project with independent bindings, from its own blocks only. Its prompt
+ * authority is its own; nothing, including the REPOSITORY line, comes from the original installation’s connection.
  */
 export function ownProjectBindings(project: Pick<OfficeProject, 'repository' | 'target'>, blocks: OwnBindingBlocks): ProjectBindings {
     const { jira, azure, prompt } = blocks, deployment = azure.deployment, statuses = jira.statuses;

@@ -4,7 +4,7 @@ import {readPriorBrainAudit,assertPriorBrainAudit} from '../../../maintenance/br
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync, readFileSync, lstatSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
-import { containedFile } from '../../../cec/workflow';
+import { containedFile } from '../../../jira-azure/workflow';
 import { resolve } from 'node:path';
 import { z } from 'zod';
 import type { GitHubDelivery } from '../../pipeline/github-delivery';

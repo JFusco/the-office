@@ -1,6 +1,6 @@
 import { expect, test } from './fixture-test';
 import { fixtureMode } from './support';
-import { jiraQueueProgress } from '../../server/cec/queue-progress';
+import { jiraQueueProgress } from '../../server/jira-azure/queue-progress';
 import type { OfficeSnapshot, ProgressionItem, Stage, StageResult, TeamMessage, TicketJob } from '../../src/shared';
 
 for (const mode of ['animated desktop','system reduced mobile','Office reduced desktop']) {
