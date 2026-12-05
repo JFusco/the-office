@@ -48,6 +48,8 @@ export function renderCecPrompts(): Record<string, string> {
         store.state.coordination = { ...coordination(), triage: { enabled: true, generation: 1, assignee: 'fixture-selected-human' } };
         out.cecChatPrompt = cecChatPrompt(store, 'pm', message, '', fixture, [message]);
         out['cecChatPrompt:brief'] = cecChatPrompt(store, 'developer', message, 'Morgan brief', null, []);
+        store.state.coordination.triageUnavailable = 'Verify Jira board membership before enabling automatic triage.';
+        out['cecChatPrompt:unavailable'] = cecChatPrompt(store, 'pm', message, '', fixture, [message]);
         store.state.coordination = undefined;
         out['cecChatPrompt:noTriage'] = cecChatPrompt(store, 'pm', message, '', fixture, [message]);
         store.state.coordination = prior;

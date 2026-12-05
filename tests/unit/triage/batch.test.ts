@@ -113,7 +113,7 @@ test('a selected GitHub owner removed before Ready admission cannot be replaced 
     expect(x.office.state.jobs).toEqual([]);
 });
 
-test('only the newest current Ready Effect can explain a wait or supply admission evidence', async () => {
+test('each unconsumed Ready Effect explains its wait, including when the card is absent', async () => {
     const x = githubTriageFixture(), { store } = x.office;
     await x.office.poll();
     x.moveBacklog();
@@ -130,7 +130,14 @@ test('only the newest current Ready Effect can explain a wait or supply admissio
     job.triageEffect = newer.id;
     markObservedPromotions([issue], [original, newer], store);
     expect(notes()).toHaveLength(1);
-    expect(issue.observedBacklogPromotion).toBeUndefined();
+    expect(issue.observedBacklogPromotion).toBe(original.id);
+
+    const absent = { ...newer, id: newer.id + ':absent' };
+    markObservedPromotions([], [absent, newer, original], store);
+    expect(notes()).toHaveLength(3);
+    expect(notes().some(event => event.message.includes(absent.id))).toBe(true);
+    markObservedPromotions([], [absent, newer, original], store);
+    expect(notes()).toHaveLength(3);
 });
 
 test('scheduled Jira mailbox refresh retains a triage request and does not start another ticket', async () => {

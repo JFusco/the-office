@@ -81,22 +81,13 @@ export function markObservedPromotions(issues: AssignedIssue[], verifiedBeforeRe
         if (prior) prior.push(effect);
         else byKey.set(key, [effect]);
     }
-    const state = store?.state.coordination, settings = state?.triage;
+    for (const issue of issues) delete issue.observedBacklogPromotion;
+    if (store?.state.coordination?.triage) {
+        markTriageReadyObservations(store, issues, byKey);
+        return;
+    }
     for (const issue of issues) {
-        delete issue.observedBacklogPromotion;
         const effects = byKey.get(issue.key) ?? [];
-        if (settings) {
-            if (!settings.enabled) continue;
-            const [latest] = effects.filter(effect => {
-                const before = effect.expectedState as PromotionBefore;
-                return before.generation === settings.generation && before.assignee === settings.assignee && before.url === issue.url;
-            }).sort((left, right) => right.verifiedAt.localeCompare(left.verifiedAt) || right.dispatchedAt.localeCompare(left.dispatchedAt));
-            if (!latest || state.jobs?.some(job => job.triageEffect === latest.id)) continue;
-            if (matchingPromotion(latest, issue)) issue.observedBacklogPromotion = latest.id;
-            else if (store) reportPromotionWait(store, latest, 'pickup-promotion-unobserved',
-                `Waiting for matching Ready and human ownership. Observed lane ${issue.pickupStatus || 'unknown'}, revision ${issue.pickupBoard?.revision || 'unknown'}.`);
-            continue;
-        }
         const legacy = effects.filter(effect => (effect.expectedState as PromotionBefore).generation === undefined);
         const effect = legacy.find(row => matchingPromotion(row, issue)) ?? legacy.at(-1);
         if (!effect) continue;
@@ -104,6 +95,28 @@ export function markObservedPromotions(issues: AssignedIssue[], verifiedBeforeRe
         else if (store && promotionWait(store, issue.key, issue))
             reportPromotionWait(store, effect, 'pickup-promotion-unobserved',
                 `Waiting for matching Ready and human ownership. Observed lane ${issue.pickupStatus || 'unknown'}, revision ${issue.pickupBoard?.revision || 'unknown'}.`);
+    }
+}
+
+function markTriageReadyObservations(store: Store, issues: AssignedIssue[], byKey: Map<string, Promotion[]>) {
+    const state = store.state.coordination!, settings = state.triage!;
+    if (!settings.enabled) return;
+    const rows = new Map(issues.map(issue => [issue.key, issue]));
+    const consumed = new Set(state.jobs?.map(job => job.triageEffect));
+    for (const [key, effects] of byKey) {
+        const issue = rows.get(key);
+        const current = effects.filter(effect => {
+            const before = effect.expectedState as PromotionBefore;
+            return before.generation === settings.generation && before.assignee === settings.assignee && !consumed.has(effect.id);
+        });
+        const matching = issue ? current.filter(effect => matchingPromotion(effect, issue)) : [];
+        if (issue && matching.length === 1) issue.observedBacklogPromotion = matching[0].id;
+        for (const effect of current) {
+            if (issue?.observedBacklogPromotion === effect.id) continue;
+            reportPromotionWait(store, effect, 'pickup-promotion-unobserved', matching.length > 1
+                ? 'Multiple saved Ready receipts match this inventory; waiting for an unambiguous placement.'
+                : `Waiting for matching Ready and human ownership. Observed lane ${issue?.pickupStatus || 'unknown'}, revision ${issue?.pickupBoard?.revision || 'unknown'}.`);
+        }
     }
 }
 
