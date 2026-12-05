@@ -33,6 +33,8 @@ for (const mode of ['animated desktop','system reduced mobile','Office reduced d
         await page.goto('/');
         const queue = page.getByRole('button',{name:/^PM queue \d+:/});
         await queue.click();
+        await page.getByRole('button',{name:/^CEC \d+$/}).click();
+        const projectPageId = await page.locator('[data-inspector-scroll]').getAttribute('data-drawer-page');
         await page.getByRole('button',{name:/^Queued next/}).click();
         const queued = page.getByRole('region',{name:'Queued next'});
         const openTicket = page.locator('[data-card]').filter({hasText:ticket.key}).getByRole('button',{name:'Open CEC ticket'});
@@ -46,7 +48,7 @@ for (const mode of ['animated desktop','system reduced mobile','Office reduced d
         const card = queued.locator('[data-card]').filter({hasText:ticket.key});
         await expect(card).toContainText('Riley');
         await expect(queued.getByRole('heading',{name:'Queued next 0',exact:true})).toBeVisible();
-        const overviewRow = page.locator('[data-drawer-page="root"] [data-drawer-row]').filter({hasText:'Queued next'});
+        const overviewRow = page.locator(`[data-drawer-page="${projectPageId}"] [data-drawer-row]`).filter({hasText:'Queued next'});
         await expect(overviewRow.getByText('0',{exact:true})).toHaveText('0');
         await expect(openTicket).toBeFocused();
         expect(await scroll.evaluate(el => el.scrollTop)).toBe(initialScroll);
@@ -149,6 +151,7 @@ test('the PM queue opens the matching project and keeps the approval beside its 
     await page.goto('/');
     const queue = page.getByRole('button',{name:/^PM queue \d+:/});
     await queue.click();
+    await page.getByRole('button',{name:'Brain 1',exact:true}).click();
     await page.getByRole('button',{name:/^Waiting for the next step/}).click();
     const row = page.locator('[data-card]').filter({hasText:'Brain · ' + ticket.key});
     await expect(row).toContainText('Needs your approval');
@@ -167,6 +170,7 @@ test('the PM queue opens the matching project and keeps the approval beside its 
     await expect(timeline.getByRole('button',{name:'Approve merge of PR #42'})).toHaveCount(0);
     await expect(queue).not.toHaveAttribute('aria-label',/waiting on prerequisites/);
     await queue.click();
+    await page.getByRole('button',{name:'Brain 1',exact:true}).click();
     await page.getByRole('button',{name:/^Waiting for the next step/}).click();
     const waiting = page.getByRole('region',{name:'Waiting for the next step'});
     await expect(waiting.locator('[data-card]').filter({hasText:'Brain · ' + ticket.key})).toContainText('Waiting for GitHub checks');
@@ -198,6 +202,8 @@ test('the PM queue opens the matching project and keeps the approval beside its 
     await expect(page.locator('[data-inspector]')).toHaveCount(0);
     await queue.click();
     await expect(page.getByRole('heading',{name:'PM queue',exact:true})).toBeVisible();
+    await expect(page.getByRole('button',{name:/^Brain \d+$/})).toHaveCount(0);
+    await page.getByRole('button',{name:'CMS field vocabulary 1',exact:true}).click();
     await page.getByRole('button',{name:/^Stopped/}).click();
     await expect(row).toHaveCount(0);
     await expect(page.locator('[data-card]').filter({hasText:'CMS field vocabulary · ' + ticket.key})).toHaveCount(1);
