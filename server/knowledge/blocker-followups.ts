@@ -13,6 +13,7 @@ import { enqueueRequest } from '../scheduling/requests';
 import { investigationResolution } from '../it/investigations/ledger';
 import { nativeDeliveryResolved } from '../it/native-delivery-resolved';
 import { conversationResolved } from '../conversations/outbox';
+import { legacyItAnswer } from '../../src/conversations/it-handoff';
 import { conversationReadbackReady, uncertainConversations, queueConversationReadback, pendingReadback, readbackEnding } from '../conversations/conversation-recovery';
 import { holdReason } from '../office/project-holds';
 import { captureLearning, learningDigest } from './learning-events';
@@ -127,6 +128,7 @@ export function reconcileBlockerFollowups(store: Store): void {
         const resolved = conversationResolved(store.state, original);
         const vendor = vendorReadbackAction(store.state, original.actionId, original.id);
         const item = observe({ kind: 'message', id: original.id }, original.ticket, `Reconcile the original conversation: ${original.error}`, resolved ? 'confirmed' : 'unresolved', { resolved, error: original.error }, {}, true, undefined, vendor ? vendorReadbackDetail(vendor) : undefined);
+        if (legacyItAnswer(store.state, original)) continue;
         if (vendor && !store.state.slackDeliveries?.some(row => row.requestId === original.id && row.status === 'uncertain')) continue;
         const pending = pendingReadback(store, original);
         if (pending) bindHandoff(item, pending.id);

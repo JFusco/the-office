@@ -19,6 +19,7 @@ import { saveGoals, queueCTOHandoff, pumpCTO } from './cto-conversations';
 import { queuedITMessage, pumpIT } from './it-conversations';
 import { pumpKnowledge } from './knowledge-conversations';
 import { pump } from './team-conversation-pump';
+import { legacyItAnswer } from '../../src/conversations/it-handoff';
 export const MessageInput = z.object({ id: z.string().uuid(), role: z.enum(['pm', 'developer', 'lead', 'qa', 'cto', 'it', 'knowledge']).default('pm'), ticket: z.string().regex(/^([A-Z][A-Z0-9_]*-\d+)?$/).default(''), actionId: z.string().max(200).default(''), body: z.string().trim().min(1).max(6000), recheck: z.boolean().default(false), slackReplacement: z.object({ originalDeliveryId: z.string().min(1).max(200), reason: z.string().trim().min(1).max(1000) }).strict().optional() }).strict();
 export const GoalChangeSchema = z.object({ id: z.string(), expectedUpdatedAt: z.string(), project: z.string().min(1).max(80), title: z.string().min(1).max(200), detail: z.string().max(6000), priority: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]), status: z.enum(['idea', 'planned', 'active', 'blocked', 'done']) }).strict();
 export const ReplySchema = z.object({ handoffProject: z.string(), pickupChange: PickupSchema.nullable(), reply: z.string().min(1), notifyRoles: z.array(z.enum(['pm', 'developer', 'lead', 'qa', 'cto', 'it'])).max(4), question: z.string(), goalChanges: z.array(GoalChangeSchema).max(12), slackRequests: z.array(SlackRequestSchema).max(1), notes: z.array(z.object({ summary: z.string().min(1), detail: z.string().min(1) }).strict()).max(8), receipts: z.array(z.object({ id: z.string(), action: z.string(), target: z.string(), verified: z.boolean(), uncertain: z.boolean(), detail: z.string() }).strict()) }).strict();
@@ -51,6 +52,11 @@ export class Conversations {
             this.store.ticket(data.ticket);
         }
         if (data.actionId) {
+            const original = data.actionId.startsWith('message:') && this.store.state.messages.find(m => m.id === data.actionId.slice(8));
+            const slackReadback = original && data.role === 'pm' && this.store.state.slackDeliveries?.some(delivery =>
+                delivery.requestId === original.id && delivery.status === 'uncertain' && !supersedingDelivery(this.store.state, delivery));
+            if (original && legacyItAnswer(this.store.state, original) && !slackReadback)
+                throw new Error('Morgan’s answer is saved. Use the exact-message Ellis recovery command for this handoff.');
             // A delivery action is validated against the outbox as served: the one Joe sees is the one accepted.
             const vendor = vendorReadbackAction(this.store.state, data.actionId);
             if (vendor && data.actionId === `maintenance:${vendor.id}` && (data.role !== 'pm' || !data.recheck || data.slackReplacement))
@@ -80,7 +86,7 @@ export class Conversations {
     saveGoals(changes: z.infer<typeof GoalChangeSchema>[], role: Role, requestId: string, routed = false) { return saveGoals.call(this, changes, role, requestId, routed); }
     queueCTOHandoff(human: TeamMessage, reply: z.infer<typeof ReplySchema>) { return queueCTOHandoff.call(this, human, reply); }
     async pumpCTO(id?: string) { return pumpCTO.call(this, id); }
-    queuedITMessage(message: TeamMessage) { return queuedITMessage.call(this, message); }
+    queuedITMessage(message: TeamMessage) { return queuedITMessage(this.store.state, message); }
     async pumpIT(id?: string) { return pumpIT.call(this, id); }
     async pumpKnowledge(id?: string) { return pumpKnowledge.call(this, id); }
     finishScopedVendorAlias(message: TeamMessage) {
