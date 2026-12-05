@@ -27,6 +27,7 @@ test('a co-owned Backlog arrival adds one human and admits one verified Ready ca
     await x.office.poll();
     expect(x.office.state.listener.error).toBe('');
     expect(x.f.state.issue.assignees.map((owner: { login: string }) => owner.login)).toEqual(['coworker', 'JFusco']);
+    expect(x.f.state.issues[102].assignees).toEqual([{ login: 'coworker' }]);
     expect(x.f.state.cards[0].status).toBe('ready');
     expect(x.office.state.jobs).toEqual([]);
     x.reopen();

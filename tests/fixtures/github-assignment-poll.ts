@@ -8,7 +8,7 @@ export function githubTriageFixture(options: { accessibility?: boolean } = {}) {
     if (options.accessibility) f.store.project.id = 'accessibility-standards';
     const project = f.store.project.githubProject!;
     f.state.issue.assignees = [{ login: 'coworker' }];
-    f.state.issues[102] = { ...f.state.issue, number: 102, html_url: f.issueUrl.replace('/101', '/102') };
+    f.state.issues[102] = { ...structuredClone(f.state.issue), number: 102, html_url: f.issueUrl.replace('/101', '/102') };
     f.state.cards[0].status = 'progress';
     f.store.state.coordination!.pickup = { enabled: false, status: 'Ready' };
     const matches = () => [f.state.issue, ...Object.values(f.state.issues)];
