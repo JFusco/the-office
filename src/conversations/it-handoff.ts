@@ -8,6 +8,13 @@ export const itHandoffId = (originalId: string) => `it-handoff:${originalId}`;
 export const itHandoffReplyId = (childId: string) => `${childId}:reply`;
 export const certainReceipts = (message: TeamMessage) => message.receipts.every(receipt => receipt.verified && !receipt.uncertain);
 
+export function isItHandoffReply(child: TeamMessage, reply: TeamMessage): boolean {
+    const binding = child.itHandoff, other = reply.itHandoff;
+    return reply.id === itHandoffReplyId(child.id) || !!binding && !!other &&
+        reply.from === 'it' && reply.to === 'pm' && reply.requestId === binding.originalId &&
+        other.projectId === binding.projectId && other.originalId === binding.originalId && other.answerId === binding.answerId;
+}
+
 function morganAnswer(original: TeamMessage, answer: TeamMessage): boolean {
     return answer.requestId === original.id && answer.id !== original.id && answer.from === 'pm' && answer.to === 'pm' &&
         answer.ticket === original.ticket && answer.actionId === original.actionId && answer.status === 'answered' &&
@@ -34,12 +41,14 @@ export function itHandoffSource(state: ConversationState, child: TeamMessage) {
     if (original.status === 'answered' && !original.error || legacyItAnswer(state, original) === answer) return { original, answer };
 }
 
-export function itHandoffStanding(state: ConversationState, answer: TeamMessage): TeamMessage['status'] | 'requested' | undefined {
+export function itHandoffStanding(state: ConversationState, answer: TeamMessage): { status: TeamMessage['status'] | 'requested'; error?: string } | undefined {
     if (answer.from !== 'pm' || answer.to !== 'pm' || !answer.recipients.includes('it')) return;
     const children = state.messages.filter(message => message.id === itHandoffId(answer.requestId));
-    if (children.length === 1 && itHandoffSource(state, children[0])?.answer.id === answer.id) return children[0].status;
-    return state.messages.some(message => message.requestId === answer.requestId && message.from === 'it' &&
-        message.to === 'pm' && message.status === 'answered') ? 'answered' : 'requested';
+    if (children.length === 1 && itHandoffSource(state, children[0])?.answer.id === answer.id)
+        return { status: children[0].status, ...(children[0].error ? { error: children[0].error } : {}) };
+    const delivered = state.messages.some(message => message.requestId === answer.requestId && message.from === 'it' &&
+        message.to === 'pm' && message.status === 'answered');
+    return { status: delivered ? 'answered' : 'requested' };
 }
 
 /** A certain reply from the bound child settles only the original conversation's historical lane failure. */
@@ -49,8 +58,9 @@ export function itHandoffRecovered(state: ConversationState, original: TeamMessa
     if (matches.length !== 1) return false;
     const [child] = matches;
     if (child.status !== 'answered' || child.error || !itHandoffSource(state, child)) return false;
-    const answers = state.messages.filter(message => message.id === itHandoffReplyId(child.id));
-    return answers.length === 1 && answers[0].requestId === original.id && answers[0].from === 'it' && answers[0].to === 'pm' &&
+    const answers = state.messages.filter(message => isItHandoffReply(child, message));
+    return answers.length === 1 && answers[0].id === itHandoffReplyId(child.id) && answers[0].requestId === original.id && answers[0].from === 'it' && answers[0].to === 'pm' &&
         answers[0].ticket === original.ticket && answers[0].actionId === original.actionId && answers[0].status === 'answered' &&
-        !answers[0].error && !!answers[0].body.trim() && !!answers[0].receipts.length && certainReceipts(answers[0]);
+        !answers[0].error && !!answers[0].body.trim() && certainReceipts(answers[0]) &&
+        answers[0].receipts.some(receipt => receipt.action === 'conversation-readback' && receipt.target === original.id);
 }

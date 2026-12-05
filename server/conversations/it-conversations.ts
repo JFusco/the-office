@@ -1,6 +1,6 @@
 import { sanitize } from '../office/security';
 import type { OfficeSnapshot, TeamMessage } from '../../src/shared';
-import { itHandoffReplyId, itHandoffSource } from '../../src/conversations/it-handoff';
+import { isItHandoffReply, itHandoffReplyId, itHandoffSource } from '../../src/conversations/it-handoff';
 import { currentAssignment } from '../workers/assignment-context';
 import type { Conversations } from './conversations';
 
@@ -8,7 +8,7 @@ export function queuedITMessage(state: OfficeSnapshot, message: TeamMessage) {
     if (message.to !== 'it' || message.status !== 'queued') return false;
     if (message.itHandoff) {
         return state.messages.filter(row => row.id === message.id).length === 1 &&
-            !!itHandoffSource(state, message) && !state.messages.some(row => row.id === itHandoffReplyId(message.id));
+            !!itHandoffSource(state, message) && !state.messages.some(row => isItHandoffReply(message, row));
     }
     return message.from === 'human' || message.from === 'pm' &&
         [...(state.coordination?.jobs || []), ...state.tickets].some(job => job.repairCycle?.diagnosisRequestId === message.id);
@@ -41,10 +41,10 @@ export async function pumpIT(this: Conversations, id?: string) {
             const { original } = handoff, replyId = itHandoffReplyId(message.id);
             this.store.transaction(() => {
                 if (itHandoffSource(this.store.state, message)?.answer !== handoff.answer) throw new Error('Ellis handoff no longer matches the saved answer');
-                if (this.store.state.messages.some(row => row.id === replyId)) throw new Error('Ellis handoff already has a reply');
+                if (this.store.state.messages.some(row => isItHandoffReply(message, row))) throw new Error('Ellis handoff already has a reply');
                 message.status = 'answered';
                 message.sessionId = this.store.state.agents.find(a => a.id === 'it')?.sessionId || '';
-                this.record({ id: replyId, requestId: original.id, from: 'it', to: 'pm', ticket: original.ticket, actionId: original.actionId,
+                this.record({ id: replyId, itHandoff: message.itHandoff, requestId: original.id, from: 'it', to: 'pm', ticket: original.ticket, actionId: original.actionId,
                     body: reply.reply, status: 'answered', createdAt: this.store.clock.now().toISOString(), sessionId: message.sessionId,
                     recipients: [], receipts: reply.receipts, recheck: false, error: '', question: reply.question });
                 this.store.emit('message-handoff-answered', 'Ellis replied to Morgan in the original conversation.', 'it', message.ticket);

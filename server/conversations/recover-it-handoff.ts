@@ -6,7 +6,7 @@ import { unsettledEffects } from '../operations/unsettled-effects';
 import type { Store } from '../store/store';
 import { processGroupAlive } from '../workers/process';
 import { conversationReadbackReady, pendingReadback } from './conversation-recovery';
-import { conversationResolved } from './outbox';
+import { priorConversationResolution } from './outbox';
 import { existingItHandoff, queueItHandoff } from './queue-it-handoff';
 
 /** Operator admission for the old pre-worker lane refusal. Dispatch stays with the IT scheduler. */
@@ -18,6 +18,7 @@ export function recoverItHandoff(store: Store, messageId: unknown, groupAlive = 
         if (originals.length !== 1 || !answer) throw new Error('The original lane refusal and one certain Morgan answer for Ellis are required');
         const existing = existingItHandoff(store, original, answer);
         if (existing) return { accepted: true, id: existing.id, status: existing.status };
+        if (store.state.paused || store.state.draining) throw new Error('A pause or drain holds this recovery');
 
         const workers = store.state.workLog?.filter(work => work.requestId === original.id) ?? [];
         const worker = workers[0], childId = itHandoffId(original.id);
@@ -31,7 +32,8 @@ export function recoverItHandoff(store: Store, messageId: unknown, groupAlive = 
 
         const claims = store.activeClaims(), workLog = store.state.workLog ?? [];
         const linked = store.state.messages.filter(message => message.actionId === `message:${original.id}`);
-        if (conversationResolved(store.state, original) || pendingReadback(store, original) ||
+        if (priorConversationResolution(store.state, original)) throw new Error('A prior verified read-back or settlement holds this Ellis recovery');
+        if (pendingReadback(store, original) ||
             linked.some(message => executing(message, { projectId: store.project.id, claims, workLog })) ||
             claims.some(active => active.work.kind === 'conversation' && [original.id, childId].includes(active.work.id)) ||
             store.state.workLog?.some(work => work.requestId === childId) ||
