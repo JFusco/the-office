@@ -51,12 +51,16 @@ export async function repeatRefusal(delivery: GitHubDelivery, job: TicketJob, or
     return true;
 }
 
+/** A job under a recovery, repair, refresh or feature contract of its own: the refusal park leaves its blocked implement alone. */
+export function keepsOwnContract(job: TicketJob): boolean {
+    return !!(legacyRecovery(job) || job.repairCycle || job.repairReason || job.staleDraftRefresh || job.featureBinding || job.stoppedBaseUpdate);
+}
+
 export async function retainBlockedRefusal(delivery: GitHubDelivery, context: StageContext, error: unknown,
     proof: Pick<TicketJob['steps'][number], 'workerId' | 'nativeResultSha256'>): Promise<'retained' | 'observed' | false> {
     const { store } = delivery, { job, result } = context;
     if (!(error instanceof Error) || error.message !== APPROACH_GUARD_REJECTION || job.stage !== 'implement' ||
-        result.outcome !== 'blocked' || legacyRecovery(job) || job.repairCycle || job.repairReason || job.staleDraftRefresh ||
-        job.featureBinding || job.stoppedBaseUpdate || context.markerCorrection) return false;
+        result.outcome !== 'blocked' || keepsOwnContract(job) || context.markerCorrection) return false;
     const origin = context.refusalOrigin ?? refusalOrigin(store, job.id, context.beforeWorkers);
     const resultSha256 = digest(result);
     const refusal: Refusal = { claim: origin.claim, workers: origin.workers, resultSha256, inputSha256: context.inputSha256,

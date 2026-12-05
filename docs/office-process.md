@@ -1555,7 +1555,17 @@ A hands-off job that stopped at the start of update-base because that move was r
 again once; the board move comes before any source work, so nothing is repeated
 (`server/delivery/recovery/parked-card-refusal.ts`).
 
-When an implementation worker reports a blocker and requests reduced review, the Office
+A blocked implement records no approach, and the approach guard does not run on it
+(`server/delivery/pipeline/approach-applies.ts`). The developer delivered no candidate
+to review, so the developer's reason is the stop reason. A hands-off project parks a
+blocked implement that asks for a decision, with that reason in the decision comment.
+Any other project stops the job on the developer's own blocker. A blocked result at any
+other stage still records its approach and meets the guard; a blocked repair diagnosis
+revises the approach that way.
+
+One blocked implement still meets the guard: one that names structured prerequisites,
+on a hands-off project, for a job with no recovery, repair, refresh or feature contract
+of its own. When that worker also requests reduced review, the Office
 keeps the rejected request on the original worker step. Morgan sees the blocker and
 the review refusal together. The effective review and validation requirements continue
 to apply to the retained candidate.

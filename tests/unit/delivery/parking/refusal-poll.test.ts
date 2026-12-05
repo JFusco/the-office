@@ -639,7 +639,8 @@ test.each(['quota clears', 'owner withdraws', 'revision changes', 'recorded Code
             expect(x.job.refusalPickup).toMatchObject({ quotaMove: { effect: effectId } });
             expect(x.job.refusalPickup?.dispatched).toBeFalsy();
             clock.mockReturnValue(new Date(Date.parse(until) + 1));
-            x.raw.prerequisites = null;
+            // Without a structured decision the second refusal stays local, so any further write would be the pickup's.
+            x.raw.resolution = null;
             if (mode === 'owner withdraws') x.f.state.issue.assignees = [];
             if (mode === 'revision changes') card.editedAt = '2026-12-01T12:34:56Z';
             await x.perform(); x.reopen();

@@ -22,6 +22,7 @@ import {enqueueRequest} from '../../scheduling/requests';
 import { conflictOnlyAssessment } from '../repairs/conflict-repair';
 import { holdReason } from '../../office/project-holds';
 import { handsOff, harnessDelivers } from '../harness/scope';
+import { approachApplies } from './approach-applies';
 import { findingsBlock } from '../findings/advisory';
 import { withoutReviewAdvisories } from '../findings/review-advisories';
 import { needsDecision, park } from '../parking/park';
@@ -124,7 +125,7 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
         }
     }
     // A correction's retained approach is applied in its acceptance transaction.
-    if (result.approach && !context.markerCorrection) {
+    if (result.approach && !context.markerCorrection && approachApplies(this.store, job, result)) {
         const failedWorker = unresolvedWorkerFailure(this.store.state.workLog, job);
         try {
             if (job.implementationContinuation && (result.approach.review !== 'full' || result.approach.validation === 'developer-checks')) throw new Error('Continuation requires retained full independent review and QA');
