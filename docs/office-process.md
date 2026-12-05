@@ -14,6 +14,14 @@ permission. Changes to these boundaries belong in the same PR as their code and
 behavioral tests. Do not add a ticket-specific process when a shared mechanism
 can carry the same authorized task.
 
+## Automatic ticket triage
+
+The project listener evaluates each complete provider observation. GitHub triage uses new Backlog placements, adds the selected human alongside existing assignees and moves the issue to Ready. The Office verifies the change and hands the issue to its existing delivery process. Jira triage reads the configured list for parent tickets assigned to the selected human in exact To Do. A project without one bound To Do status or verified intake membership shows why automatic triage is unavailable. Automatic board readers wait for proof of the exact configured board binding. It verifies the match again before queueing a request. Each ticket is assessed independently. Existing priority travels as context where available.
+
+The project settings control new automatic intake. GitHub establishes a baseline when triage starts and uses provider observation to identify later placements. Jira evaluates current matches immediately. Existing attempts keep their original write targets and read-back. A scheduled mailbox refresh observes tickets. Daily checkpoints and other background activity continue under their existing authorization.
+
+For candidate acceptance, run `pnpm exec tsx tests/fixtures/triage.ts --candidate <reviewed-sha>` in a clean candidate checkout. The fixture displays the exact ticket, lane, owners and persistent handoff IDs. It uses isolated stores and synthetic provider responses.
+
 ## Whole Office
 
 Solid arrows move work; dotted arrows supply advice or evidence. The scheduler
@@ -139,12 +147,11 @@ loses its response, the next eligible poll verifies the original dispatch and
 original pickup lane before handing off the issue. Neither writer runs again. Brain's separately authorized
 native nightly retains its own repository-specific issue policy.
 
-Other GitHub projects use their selected human and pickup lane. Disabled pickup
-reports assignments and starts no new work. Settings reads the repository's
-assignable users when Default assignee opens and again on save. The initial
-human is `JFusco`. The credential bound to the Effect identifies its writer.
-Merge notifications use the issue's current assignees. Jira keeps its configured
-account and manual intake.
+Automatic triage Settings reads the project's assignable users when the form opens and
+again on an enabled save. The initial GitHub human is `JFusco`. Disabling triage preserves the
+saved owner and stops new triage admissions. The credential bound to the Effect identifies its
+writer. Merge notifications use the issue's current assignees. Jira retains its configured
+writer and manual intake.
 
 An issue is not admitted merely because it appears in a chat or search result.
 Existing PRs are reconciled before any development is created. Exact bot identity
@@ -229,10 +236,9 @@ issue's verified Done-card closeout deliver the PR.
 On a hands-off GitHub project the harness also reads the repository's open Dependabot alerts each
 poll (`server/delivery/intake/dependabot/track-alerts.ts`). An alert open for more than a day with
 no open Dependabot pull request naming its package gets one issue, created through Effects and
-carrying a hidden marker for the alert number. When pickup is enabled its card is placed in the
-pickup lane if it is absent or still in Backlog, so admission treats it like any other ticket. A
-lesson issue Joe files from the Lessons panel is moved the same way: his File issue action is the
-permission to move its card from Backlog to the pickup lane ([knowledge loop](knowledge-loop.md)). An issue already
+carrying a hidden marker for the alert number. Under triage its initial placement is Backlog. With a legacy pickup rule, it uses that rule's
+lane. A lesson issue Joe files from the Lessons panel settles its initial placement in Backlog on
+triage projects. Triage verifies and owns the first move to Ready ([knowledge loop](knowledge-loop.md)). An issue already
 carrying the marker, open or closed, is never duplicated or reopened. When the alert is no longer
 open and no delivery is in flight for the issue, the harness reads that alert's own state, says it on
 the issue and closes it: completed when fixed, not planned when dismissed. A write it could not
@@ -331,7 +337,9 @@ model runs for the mailbox check. TWG marks a further page with a cursor and the
 nothing, so the list is read in key order, each page asking for keys after the last one, until a
 page comes back empty; a read that does not advance, repeats a key, or returns a ticket outside the
 list is refused whole. The tickets are delivered in the list's own pickup order, highest priority
-first (`server/cec/intake-enumeration.ts`). A board is still enumerated by Morgan.
+first (`server/cec/intake-enumeration.ts`). Explicit manual board mail still uses Morgan's
+historical reader. Scheduled mail and checkpoints wait if the configured source has no
+authorized automatic membership proof.
 
 An assignment review that stopped is closed as history, with no model run, once a complete
 assignment read shows its ticket is no longer assigned or no longer open. A review of a ticket that
@@ -607,6 +615,8 @@ only on a parent that is still the Office's and still in Ready for Staging or Re
 a status or owner a person set in between leaves the ticket and its sub-tasks alone. A sub-task
 list that cannot be read whole closes nothing. A move that was sent and did not read back is never
 sent again, one a person undid is not made again, and one stopped before sending is tried three times.
+After the 30-day window, the Office can still verify a previously sent move from the current status
+and the original Office comment.
 
 A Jira/Azure draft pull request is expected on the accepted candidate. When the developer brings the
 branch up to date with the target first, so the pull request opens on a head that contains the
@@ -4143,11 +4153,12 @@ issue only when GitHub reports its exact closing reference. A same-repository
 stacked pull request can also qualify by its closing directive.
 
 For eligible contract changes and verified no-impact decisions that require a
-baseline edit, the Office applies assignment and Ready-card changes through
-Effects. Before each write it checks the current pickup setting and assignee.
-It reads back the issue, assignee and lane on the configured board. Normal Ready
-intake owns delivery, including independent review, current-head checks, harness
-merge and board closeout.
+baseline edit, the Office verifies Backlog placement and records the source
+release in the maintenance run. Automatic triage checks that release before
+adding the selected assignee and moving the issue to Ready. Historical pickup
+projects use their saved assignment and Ready-card Effects and read back the
+issue, assignee and lane. The existing delivery process owns independent review,
+current-head checks, merge and board closeout.
 
 ### Informational dependency dashboards
 

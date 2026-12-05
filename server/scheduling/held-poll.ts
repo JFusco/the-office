@@ -1,3 +1,4 @@
+import { hasBackgroundAuthority } from '../triage/settings';
 import { currentOutbox } from '../conversations/current-outbox';
 import { holdAssessmentIntake } from '../features/handoff/intake-routing';
 import { handsOff } from '../delivery/harness/scope';
@@ -32,20 +33,22 @@ import type { Coordinator } from './coordination';
 export async function pollWhileHeld(coordinator: Coordinator, held: QuotaHold, now: Date): Promise<void> {
     const { store, execute, state, pickup } = coordinator, jobs = state.jobs ??= [];
     const delivery = new GitHubDelivery(store, coordinator.engine, execute), inventory = sharedPullInventory(delivery);
-    const underWay = intakeUnderWay(store, jobs);
-    await withGitHubSource('bot-adoption', async () => {
-        if (underWay.bot('dependabot')) await adoptDependabot(store, execute, jobs, pickup, inventory, underWay.adoption);
-        if (underWay.bot('pin-courier')) await adoptDependencyBot(store, execute, jobs, pickup, pinCourier, inventory, underWay.adoption);
-        if (underWay.bot('wiki-sync')) await adoptDependencyBot(store, execute, jobs, pickup, wikiSync, inventory, underWay.adoption);
-    });
-    if (underWay.alerts()) await withGitHubSource('alerts', () => trackDependabotAlerts(store, execute, jobs, pickup, undefined, inventory, underWay.alert, {delivery,stores:() => coordinator.dependencyStores()}));
-    if (handsOff(store)) {
-        await unparkReleasedWaits(store, execute, jobs, pickup, now);
-        await unparkSignedIn(store, execute, jobs, pickup);
-        requeueParkedCardRefusals(store, jobs);
-        requeueUndispatchedAssessments(store, jobs);
-        requeueRefusedQAResults(store, jobs);
-        await retryCandidateCleanup(store, execute, jobs);
+    if (hasBackgroundAuthority(state)) {
+        const underWay = intakeUnderWay(store, jobs);
+        await withGitHubSource('bot-adoption', async () => {
+            if (underWay.bot('dependabot')) await adoptDependabot(store, execute, jobs, pickup, inventory, underWay.adoption);
+            if (underWay.bot('pin-courier')) await adoptDependencyBot(store, execute, jobs, pickup, pinCourier, inventory, underWay.adoption);
+            if (underWay.bot('wiki-sync')) await adoptDependencyBot(store, execute, jobs, pickup, wikiSync, inventory, underWay.adoption);
+        });
+        if (underWay.alerts()) await withGitHubSource('alerts', () => trackDependabotAlerts(store, execute, jobs, pickup, undefined, inventory, underWay.alert, {delivery,stores:() => coordinator.dependencyStores()}));
+        if (handsOff(store)) {
+            await unparkReleasedWaits(store, execute, jobs, pickup, now);
+            await unparkSignedIn(store, execute, jobs, pickup);
+            requeueParkedCardRefusals(store, jobs);
+            requeueUndispatchedAssessments(store, jobs);
+            requeueRefusedQAResults(store, jobs);
+            await retryCandidateCleanup(store, execute, jobs);
+        }
     }
     // A failed lookup keeps the routing as it was and writes no error: the hold's contract stands, and the next full poll reads it again.
     if (!backgroundHold(store.project, coordinator.engine.quota))

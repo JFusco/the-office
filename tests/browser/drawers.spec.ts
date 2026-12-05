@@ -83,7 +83,7 @@ test('Settings opened from the mailbox closes help, and waits for preferences li
   await project.click();
   await expect(page.getByRole('heading',{name:'Project settings',exact:true})).toBeFocused();
   await expect(page.getByRole('dialog',{name:'Office controls'})).toHaveCount(0);
-  for (const topic of ['Pickup', 'Notifications', 'Time']) {
+  for (const topic of ['Automatic triage', 'Notifications', 'Time']) {
     await expect(active.getByRole('button',{name:topic,exact:true})).toBeVisible();
   }
   await page.getByRole('button',{name:'Back to PM mailbox'}).click();
@@ -379,16 +379,19 @@ test('a changed mailbox priority keeps the original Back target', async ({page,r
 });
 
 for (const [topic, empty] of [
-  ['Ready for pickup', 'No assignments ready for pickup.'],
-  ['Waiting for pickup', 'No assignments waiting for pickup.'],
+  ['With the Office', 'No assignments with the Office.'],
+  ['Waiting for triage', 'No assignments waiting for triage.'],
   ['Already with the team', 'No tickets with the team.'],
 ] as const) {
   test(`${topic} stays open when its last ticket leaves`, async ({page,request}) => {
     const snapshot: OfficeSnapshot = await (await request.get('/api/office')).json();
     const {listener} = snapshot.coordination!;
-    if (topic === 'Waiting for pickup') {
-      listener.assigned[0].status = 'Backlog';
-      expect((await request.post('/__fixture/snapshot',{data:{coordination:snapshot.coordination}})).ok()).toBe(true);
+    if (topic === 'With the Office') {
+      snapshot.deliveryQueue = [{
+        id: 'fixture-admission', key: listener.assigned[0].key, action: 'start-pilot', status: 'queued',
+        requestedAt: snapshot.serverTime, error: '', triage: { generation: 1, assignee: 'fixture-joe', statusId: '10000' },
+      }];
+      expect((await request.post('/__fixture/snapshot',{data:{deliveryQueue:snapshot.deliveryQueue}})).ok()).toBe(true);
     }
     await page.goto('/');
     await page.getByRole('button',{name:/^Open PM mailbox,/}).click();
@@ -452,7 +455,7 @@ test('phone settings topics form one aligned list', async ({page}) => {
   await page.locator('[data-inspector]').screenshot({path:screenshotPath('settings-navigation-phone.png')});
 });
 
-for (const group of ['Ready for pickup', 'Queued for Morgan', 'In progress'] as const) {
+for (const group of ['With the Office', 'Queued for Morgan', 'In progress'] as const) {
   test(`mailbox preserves the activated row when work leaves ${group}`, async ({page, request}) => {
     const snapshot: OfficeSnapshot = await (await request.get('/api/office')).json();
     const coordination = snapshot.coordination!;
@@ -464,7 +467,11 @@ for (const group of ['Ready for pickup', 'Queued for Morgan', 'In progress'] as 
     const intake = group === 'Queued for Morgan';
     if (group === 'In progress') review.status = 'working';
     if (intake || group === 'In progress') coordination.listener.reviews = [review];
-    const publish = async () => expect((await request.post('/__fixture/snapshot', {data:{coordination}})).ok()).toBe(true);
+    let deliveryQueue: OfficeSnapshot['deliveryQueue'] = group === 'With the Office' ? [{
+      id: 'fixture-admission', key: assigned.key, action: 'start-pilot', status: 'queued',
+      requestedAt: snapshot.serverTime, error: '', triage: { generation: 1, assignee: 'fixture-joe', statusId: '10000' },
+    }] : [];
+    const publish = async () => expect((await request.post('/__fixture/snapshot', {data:{coordination, deliveryQueue}})).ok()).toBe(true);
     await publish();
     await page.goto('/');
     await page.getByRole('button',{name:/^Open PM mailbox,/}).click();
@@ -476,10 +483,10 @@ for (const group of ['Ready for pickup', 'Queued for Morgan', 'In progress'] as 
     await row.click();
     if (group === 'In progress') coordination.listener.reviews = [];
     else if (intake) review.status = 'working';
-    else assigned.pickupStatus = 'Backlog';
+    else deliveryQueue = [];
     await publish();
     await expect(root.locator('[data-drawer-row]').filter({hasText:group})).toContainText('0');
-    const nextGroup = group === 'In progress' ? 'Ready for pickup' : intake ? 'In progress' : 'Waiting for pickup';
+    const nextGroup = intake ? 'In progress' : 'Waiting for triage';
     await expect(root.locator('[data-drawer-row]').filter({hasText:nextGroup})).toContainText('1');
     await page.getByRole('button',{name:'Back to ' + group,exact:true}).click();
     await expect(row).toBeFocused();

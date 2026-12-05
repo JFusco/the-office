@@ -1,5 +1,6 @@
 import {expect,test} from 'vitest';
 import {JiraFeaturePublisher} from '../../../server/features/jira-publication';
+import {PROJECT_BINDINGS} from '../../../server/office/projects';
 import {CEC} from '../../../server/office/config';
 import {fixture} from './test-store';
 test('CEC metadata uses native base types and board scope, and staging eligibility is read back',async()=>{
@@ -55,4 +56,34 @@ test('required unsupported Jira fields stop publication rather than being silent
  const p=new JiraFeaturePublisher(f.store,f.feature,async(_p,args)=>JSON.stringify({data:args.includes('types')?[{name:'Build Task',hierarchyLevel:0,subtask:false}]:{fields:[{id:'customfield_required',required:true}]}}));
  await expect(p.preflight({} as any,{kind:'create',payload:{space:'CEC',type:'Build Task',summary:'Feature',description:'Text',labels:[]}} as any,'')).rejects.toThrow('Unsupported required CEC fields');
  }finally{f.close();}
+});
+
+test('Jira publication verifies approved non-writer list membership on the configured writer connection', async () => {
+ const f=fixture('cec'), registry=PROJECT_BINDINGS as Map<string,NonNullable<ReturnType<typeof PROJECT_BINDINGS.get>>>;
+ const previous=registry.get('cec')!, binding=previous.jira;
+ try {
+  const list=new URL(`/jira/software/c/projects/${binding.projectKey}/list`,binding.site);
+  list.searchParams.set('jql',`project = ${binding.projectKey} AND assignee = "${binding.account}" ORDER BY cf[10011] ASC`);
+  registry.set('cec',{...previous,jira:{...binding,intakeListUrl:list.href}});
+  const assignee='fixture-joe', key=binding.projectKey+'-10';
+  let owner=assignee, member=true;
+  const run=async(_program:string,args:string[])=>{
+   expect(args[args.indexOf('--site')+1]).toBe(binding.site);
+   if(args.includes('--jql')){
+    expect(args[args.indexOf('--jql')+1]).toBe(`(project = ${binding.projectKey} AND assignee = "${assignee}") AND key = "${key}"`);
+    return JSON.stringify({data:{issues:member?[{key}]:[]}});
+   }
+   return JSON.stringify({data:{key,assignee:{accountId:owner}}});
+  };
+  const publisher=new JiraFeaturePublisher(f.store,f.feature,run);
+  const operation={id:'assign',kind:'assign' as const,payload:{assignee},expected:{}};
+  const receipt={key,url:binding.site+'/browse/'+key};
+  expect(await publisher.verify(receipt,operation)).toBe(true);
+  expect((await publisher.readBack({payload:{operation,key}} as Parameters<typeof publisher.readBack>[0])).verified).toBe(true);
+  member=false;
+  expect(await publisher.verify(receipt,operation)).toBe(false);
+  member=true;
+  owner=binding.account;
+  expect(await publisher.verify(receipt,operation)).toBe(false);
+ }finally{registry.set('cec',previous);f.close();}
 });

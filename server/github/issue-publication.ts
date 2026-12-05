@@ -34,8 +34,8 @@ export class GitHubIssuePublisher implements FeaturePublisher {
     async context() {
         const field = this.store.project.githubProject ? await statusField(this.store, this.execute) : null;
         const existing = this.provenance.sourceTicket ? this.content(await this.issue(this.provenance.sourceTicket)) : null;
-        return JSON.stringify({ provider: 'github', destination: this.store.project.repository, featureId: this.provenance.id, assignee: humanDefaultAssignee(this.store), pickupStatus: this.store.state.coordination?.pickup?.status || 'Ready', board: field, existing,
-            contract: 'Each item has a stable id, title, key (empty for create), action, predecessor id (empty for first), criteria, operations. create/update payload: {title,body,labels:[],assignees:[]}; create uses empty assignees. body must include office-feature-FEATURE_ID-item-ITEM_ID as a visible provenance line. update expected is the exact observed {title,body,labels,assignees}. assign payload: {assignees:[the verified account]}. For configured board add two board operations with payload {action:add|status,projectId,fieldId,optionId,name}; add uses empty optionId/name, status uses the verified pickupStatus option. Every operation has a stable id, kind, payload, expected object. Preserve IDs from prior mappings. Only these operations are supported.' });
+        return JSON.stringify({ provider: 'github', destination: this.store.project.repository, featureId: this.provenance.id, assignee: humanDefaultAssignee(this.store), pickupStatus: this.store.state.coordination?.triage ? 'Backlog' : this.store.state.coordination?.pickup?.status || 'Ready', board: field, existing,
+            contract: 'Each item has a stable id, title, key (empty for create), action, predecessor id (empty for first), criteria, operations. create/update payload: {title,body,labels:[],assignees:[]}; create uses empty assignees. body must include office-feature-FEATURE_ID-item-ITEM_ID as a visible provenance line. update expected is the exact observed {title,body,labels,assignees}. assign payload: {assignees:[the verified account]}. If pickupStatus is Backlog, omit assign and preserve existing owners. On updates retain the current board status and omit its Status operation. For configured board add two board operations with payload {action:add|status,projectId,fieldId,optionId,name}; add uses empty optionId/name, status uses the verified pickupStatus option. Every operation has a stable id, kind, payload, expected object. Preserve IDs from prior mappings. Only these operations are supported.' });
     }
     async validate(manifest: FeatureManifest) {
         if (manifest.provider !== 'github' || manifest.destination !== this.store.project.repository) throw new FeatureError('invalid-content', 'Wrong publication destination');
@@ -48,16 +48,18 @@ export class GitHubIssuePublisher implements FeaturePublisher {
             const proposed = Content.parse(content.payload);
             if (original && ((original.labels as string[] || []).some(label => !proposed.labels.includes(label)))) throw new FeatureError('invalid-content', 'Preserve unrelated existing issue labels');
             const assignment = item.operations.filter(o => o.kind === 'assign').at(-1);
-            if (!assignment || !Assign.parse(assignment.payload).assignees.includes(humanDefaultAssignee(this.store))) throw new FeatureError('invalid-content', 'Feature delivery requires the verified Office GitHub assignee');
-            if (original && (original.assignees as string[] || []).some(assignee => !Assign.parse(assignment.payload).assignees.includes(assignee))) throw new FeatureError('invalid-content', 'Preserve existing issue assignees');
-            if (this.store.project.githubProject) {
+            const triage = this.store.state.coordination?.triage;
+            if (triage && assignment) throw new FeatureError('invalid-content', 'Automatic triage owns GitHub assignment');
+            if (!triage && (!assignment || !Assign.parse(assignment.payload).assignees.includes(humanDefaultAssignee(this.store)))) throw new FeatureError('invalid-content', 'Feature delivery requires the verified Office GitHub assignee');
+            if (assignment && original && (original.assignees as string[] || []).some(assignee => !Assign.parse(assignment.payload).assignees.includes(assignee))) throw new FeatureError('invalid-content', 'Preserve existing issue assignees');
+            if (this.store.project.githubProject && (!triage || item.action === 'create')) {
                 const board = item.operations.filter(o => o.kind === 'board').at(-1);
-                if (!board || Board.parse(board.payload).action !== 'status' || Board.parse(board.payload).name !== (this.store.state.coordination?.pickup?.status || 'Ready')) throw new FeatureError('invalid-content', 'Feature preview must include the final Ready board lane');
+                if (!board || Board.parse(board.payload).action !== 'status' || Board.parse(board.payload).name !== (triage ? 'Backlog' : this.store.state.coordination?.pickup?.status || 'Ready')) throw new FeatureError('invalid-content', 'Feature preview must include the configured initial board lane');
             }
             for (const operation of item.operations) await this.preflight(item, operation, item.key);
         }
     }
-    async preflight(_item: FeatureManifestItem, op: FeatureOperation, key: string, intent?: Readonly<EffectIntent>) {
+    async preflight(item: FeatureManifestItem, op: FeatureOperation, key: string, intent?: Readonly<EffectIntent>) {
         if (op.kind === 'create') {
             const content = Content.parse(op.payload);
             for (const label of content.labels) await this.api('repos/' + this.store.project.repository + '/labels/' + encodeURIComponent(label));
@@ -71,9 +73,21 @@ export class GitHubIssuePublisher implements FeaturePublisher {
         else if (op.kind === 'board') {
             const payload = Board.parse(op.payload), field = await statusField(this.store, this.execute);
             if (payload.projectId !== field.projectId || payload.fieldId !== field.fieldId || payload.action === 'status' && !field.options.some(o => o.id === payload.optionId && o.name === payload.name)) throw new Error('Board metadata changed since the preview');
+            if (this.store.state.coordination?.triage && payload.action === 'status') {
+                if (item.action !== 'create' || payload.name !== 'Backlog')
+                    throw new FeatureError('invalid-content', 'Publication can only set Backlog for a newly created issue');
+                if (key) {
+                    const cards = await projectCards(this.store, this.execute, payload.projectId, [{ kind: 'Issue', number: Number(number(key)) }]);
+                    if (cards.length > 1 || intent && cards.length !== 1) throw new Error('A unique mapped board card is required');
+                    if (cards.length) {
+                        const lane = await cardStatus(this.store, this.execute, cards[0].id, payload.fieldId);
+                        if (lane && lane !== payload.optionId) throw new Error('The project card already has a different lane');
+                    }
+                }
+            }
         } else throw new FeatureError('unsupported', 'Unsupported GitHub publication operation');
     }
-    async dispatch(_item: FeatureManifestItem, op: FeatureOperation, key: string, _marker: string): Promise<PublicationReceipt> {
+    async dispatch(item: FeatureManifestItem, op: FeatureOperation, key: string, _marker: string): Promise<PublicationReceipt> {
         const endpoint = 'repos/' + this.store.project.repository + '/issues';
         if (op.kind === 'create') return this.receipt(await this.api(endpoint, 'POST', Content.parse(op.payload)));
         if (op.kind === 'assign') return this.receipt(await this.api(endpoint + '/' + number(key) + '/assignees', 'POST', Assign.parse(op.payload)));
@@ -86,6 +100,12 @@ export class GitHubIssuePublisher implements FeaturePublisher {
         else {
             const cards = await projectCards(this.store, this.execute, payload.projectId, [{ kind: 'Issue', number: Number(number(key)) }]);
             if (cards.length !== 1) throw new Error('A unique mapped board card is required');
+            if (this.store.state.coordination?.triage) {
+                if (item.action !== 'create' || payload.name !== 'Backlog') throw new Error('Publication does not own this Status');
+                const lane = await cardStatus(this.store, this.execute, cards[0].id, payload.fieldId);
+                if (lane === payload.optionId) return this.receipt(issue);
+                if (lane) throw new Error('The project card already has a different lane');
+            }
             await setCardStatus(this.store, this.execute, payload.projectId, cards[0].id, payload.fieldId, payload.optionId);
         }
         return this.receipt(issue);
@@ -113,10 +133,10 @@ export class GitHubIssuePublisher implements FeaturePublisher {
     }
     async verifyFinal(item: FeatureManifestItem, receipt: PublicationReceipt) {
         const content = item.operations.filter(o => ['create', 'update'].includes(o.kind)).at(-1)!;
-        const assignment = item.operations.find(o => o.kind === 'assign')!;
-        const finalContent = { ...content, payload: { ...content.payload, ...assignment.payload } };
+        const assignment = item.operations.find(o => o.kind === 'assign');
+        const finalContent = assignment ? { ...content, payload: { ...content.payload, ...assignment.payload } } : content;
         const board = item.operations.filter(o => o.kind === 'board').at(-1);
-        return await this.verify(receipt, finalContent) && await this.verify(receipt, assignment) && (!board || await this.verify(receipt, board));
+        return await this.verify(receipt, finalContent) && (!assignment || await this.verify(receipt, assignment)) && (!board || await this.verify(receipt, board));
     }
     /** Complete issue inventory for create preflight and recovery, including closed matches. */
     async allIssues(includePullRequests = false) {

@@ -1,6 +1,8 @@
 ---
 topics: [planning-and-learning]
 plans: [2026-12-05-route-ellis-handoffs-through-the-it-scheduler-f46ea0418f.md]
+issue: 'https://github.com/jfusco/the-office/issues/1311'
+issues: ['https://github.com/jfusco/the-office/issues/1311']
 ---
 
 # Ellis conversation handoff

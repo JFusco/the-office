@@ -22,6 +22,7 @@ export function githubIssueInventory(pages: unknown, board: GitHubBoard, reposit
         issues.push({ ...(disposition && { dashboardDisposition: disposition }), key: `GH-${issue.number}`, summary: issue.title, url: issue.html_url, assignee: selected || owners[0] || '',
             assignees: owners, status: issue.state, statusId: '', updated: issue.updated_at, type: 'GitHub issue', subtask: false,
             ...(!board.error && cards.length === 1 && cards[0].pickupBoard && { pickupBoard: cards[0].pickupBoard }),
+            priority: cards.length === 1 ? cards[0].priority : undefined,
             pickupStatus: cards.length === 1 ? cards[0].status : '' });
     }
     return issues;

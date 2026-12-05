@@ -1,3 +1,4 @@
+import { closesByDirective } from '../../../../server/delivery/intake/closing-issues';
 import { afterEach, expect, test } from 'vitest';
 import { closingIssues } from '../../../../server/delivery/intake/closing-issues';
 import { cleanupFakes, fakeGitHub } from '../support/fake-github';
@@ -15,4 +16,12 @@ test('reads all native closing references for one canonical PR and fails closed 
     expect([...(await closingIssues(store, execute, 9))]).toEqual([4,17].map(n => `https://github.com/${repo}/issues/${n}`));
     repeat = true;
     await expect(closingIssues(store, execute, 9)).rejects.toThrow('pagination');
+});
+
+test('closing directives recognize colons and exact repository qualifiers only', () => {
+    const issue = { key: 'GH-101', url: 'https://github.com/example/office/issues/101' };
+    expect(closesByDirective('Fixes: #101', issue)).toBe(true);
+    expect(closesByDirective('Closes Example/Office#101', issue)).toBe(true);
+    expect(closesByDirective('prefix #101', issue)).toBe(false);
+    expect(closesByDirective('Closes example/another#101', issue)).toBe(false);
 });
