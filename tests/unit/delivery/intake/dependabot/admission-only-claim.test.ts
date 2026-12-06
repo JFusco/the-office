@@ -1,7 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import type { EffectIntent, WorkClaim, WorkTime } from '../../../../../src/shared';
 import { verifiedAlertAdmissionOnlyClaim } from '../../../../../server/delivery/intake/dependabot/admission-only-claim';
-import { settledAttempts } from '../../../../../server/delivery/recovery/owner-completion/attempts';
 import { currentAssignment } from '../../../../../server/workers/assignment-context';
 import { alertWriterFixture } from '../../support/alert-writer';
 import { cleanupFakes } from '../../support/fake-github';
@@ -27,7 +26,6 @@ test('fixed and pending decisions keep their own claims across recovery while th
     expect(r.job.dependabotWriterWait?.fixedHandoff).toBe(true);
     expect(r.job.dependabotWriterObservation?.observedAt).toBe(first.dependabotAdmissionOnly?.decidedAt);
     expect(verifiedAlertAdmissionOnlyClaim(r.store, r.job, claims[1].id)).toBe(true);
-    expect(() => settledAttempts(r.store, r.job)).toThrow('Missing original implementation claims');
     expect(r.worker).not.toHaveBeenCalled();
 });
 
@@ -104,16 +102,12 @@ test.each(['null marker', 'another alert', 'other claim', 'other job', 'future d
         attemptId:'another',target:'unrelated',payload:{nested:[claim.id]}} as EffectIntent);
     o.store.db.prepare('UPDATE work_claims SET body=? WHERE id=?').run(JSON.stringify(claim),claim.id);
     expect(() => verifiedAlertAdmissionOnlyClaim(o.store, o.job, claim.id)).toThrow();
-    expect(() => settledAttempts(o.store, o.job)).toThrow();
     expect(o.job.status).toBe('queued');
 });
 
-test('an unmarked claim remains subject to the original proof and a later admission marker cannot hide it', async () => {
+test('an unmarked claim is not an admission-only claim', () => {
     const o = alertWriterFixture();
     const claim = o.store.claimWork({projectId:o.store.project.id,kind:'delivery',id:o.job.id},'fixture','implement','delivery')!;
     o.store.finishClaim(claim.id,'completed');
     expect(verifiedAlertAdmissionOnlyClaim(o.store, o.job, claim.id)).toBe(false);
-    expect(() => settledAttempts(o.store, o.job)).toThrow('missing one ended original implementation worker');
-    await o.tick();
-    expect(() => settledAttempts(o.store, o.job)).toThrow('follows a possible writer');
 });

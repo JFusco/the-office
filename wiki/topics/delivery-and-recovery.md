@@ -1,5 +1,7 @@
 # GitHub delivery and recovery
 
+An issue closed as completed retires its Office job from one provider read, with no closing pull request or ownership proof; a job with its own pull request, an unsettled write, another owner or a Dependabot alert's closeout stays as it is, and the rule also runs for a project in runtime-only triage. [An issue closed as completed retires its job](../journal/2026-12-06-completed-issue-retires-its-job.md)
+
 The shared ownership gate stops recovery only when the session inventory reports `owned`, a live session shown working the exact ticket; incomplete, expired or uncertain coverage is unavailable context, and the inventory reports `owned` ahead of incomplete coverage for every provider. [Ownership stops only on a positively identified owner](../journal/2026-12-05-ownership-stops-only-on-owned.md)
 
 A blocked implement records no approach and skips the approach guard, so the worker's reason is the stop reason; one that names structured prerequisites on a hands-off project still takes the refusal park, and a blocked result at any other stage keeps the guard. [Blocked verdict at implement](../journal/2026-12-05-blocked-verdict-at-implement.md)

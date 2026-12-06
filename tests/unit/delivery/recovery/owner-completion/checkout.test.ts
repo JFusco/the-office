@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'vitest';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { retireStartedImplementations } from '../../../../../server/delivery/recovery/owner-completion/observe';
+import { ownerCompletionCheckout } from '../../../../../server/delivery/recovery/owner-completion/checkout';
 import { cleanupFakes } from '../../support/fake-github';
 import { closedImplementation } from './fixture';
 
@@ -14,9 +14,7 @@ test.each(['replacement clone','moved registration'])('protects the original che
         registry.worktree = resolve(f.repo,'moved');
         mkdirSync(registry.worktree);
     }
-    await retireStartedImplementations(f.delivery);
-    expect(job.status).toBe('blocked');
-    expect(job.ownerCompletionWait?.detail).toMatch(/original repository worktree registry|original linked-worktree registration/);
-    expect(job.steps).toEqual([]);
+    await expect(ownerCompletionCheckout(f.delivery, job, {head:job.candidateBase!, branch:job.branch, worktree:job.worktree}))
+        .rejects.toThrow(/original repository worktree registry|original linked-worktree registration/);
     expect(f.state.mutations).toEqual([]);
 });
