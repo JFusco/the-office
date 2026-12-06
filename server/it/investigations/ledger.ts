@@ -15,6 +15,7 @@ import type { Store } from '../../store/store';
 import { ctoReplacementResolution } from './cto-replacement-resolution';
 import { implementationReplacementResolution } from './implementation-replacement-resolution';
 import { investigatesLimitRefusal, PROVIDER_RECOVERED, providerLimitResolution } from './provider-limit-resolution';
+import { FOLLOW_UP_SOURCE, followUpSourceResolution, investigatesFollowUp } from './follow-up-source-resolution';
 
 /** These saved receipts are populated by existing read-back contracts, never by Ellis's verdict. */
 export function investigationResolution(store: Store, entry: ITInvestigation) {
@@ -26,11 +27,11 @@ export function investigationResolution(store: Store, entry: ITInvestigation) {
         return replacement ? { sourceId: replacement.id, receipt: replacement.permalink, kind: 'superseded' as const } : undefined;
     }
     // Delivery recovery alone does not prove the subprocess defect; only the known notify helper explains it.
-    // Once the work it ran for is finished there is nothing left for that proof to protect.
-    if (entry.source.failureKind === 'surviving-subprocesses') return notifyHelperResolution(store, entry) || finishedSubjectResolution(store, entry);
+    // Finished work and failed follow-ups about an investigation can be kept as history.
+    if (entry.source.failureKind === 'surviving-subprocesses') return notifyHelperResolution(store, entry) || finishedSubjectResolution(store, entry) || followUpSourceResolution(store, entry);
     const replacement = ctoReplacementResolution(store, entry) || implementationReplacementResolution(store, entry);
     if (replacement) return replacement;
-    const retried = retriedReadResolution(store, entry) || acceptedCompletionResolution(store, entry) || interruptedQARerunResolution(store, entry) || finishedSubjectResolution(store, entry) || providerLimitResolution(store, entry);
+    const retried = retriedReadResolution(store, entry) || acceptedCompletionResolution(store, entry) || interruptedQARerunResolution(store, entry) || finishedSubjectResolution(store, entry) || providerLimitResolution(store, entry) || followUpSourceResolution(store, entry);
     if (retried) return retried;
     const recovery = store.state.workLog?.find(work => work.originalId === entry.source.id && work.requestId === entry.source.requestId && work.status === 'completed' && completedExecution(store, work));
     return recovery ? { kind: 'confirmed' as const, sourceId: recovery.id, receipt: `sessions/${recovery.id}/execution-completion.json` } : undefined;
@@ -49,19 +50,20 @@ export function syncInvestigations(store: Store, now = store.clock.now()): void 
     for (const entry of entries) {
         if (entry.retirement) continue;
         requeueInvestigationEvidence(store, entry);
-        const resolution = investigationResolution(store, entry), limitRefusal = investigatesLimitRefusal(store, entry);
+        // Neither a provider's refusal at its usage limit nor a failed follow-up about another investigation says anything about the Office.
+        const resolution = investigationResolution(store, entry), nothingToLearn = investigatesLimitRefusal(store, entry) || investigatesFollowUp(store, entry);
         if (resolution) {
             // What was queued to be learned from such a refusal is dropped, on every pass and whichever rule closed it,
             // before the resolution is saved.
-            if (limitRefusal) dropPendingLessons(store, { kind: 'investigation', id: entry.id });
+            if (nothingToLearn) dropPendingLessons(store, { kind: 'investigation', id: entry.id });
             if (entry.status !== 'resolved') {
                 entry.status = 'resolved'; entry.nextAt = ''; entry.updatedAt = now.toISOString();
                 entry.resolution = { ...resolution, at: now.toISOString() };
                 // Closing with a finished subject verifies nothing and replaces nothing, so it is neither recorded as a lesson nor described as one.
-                const finished = /^(?:job|ticket):/.test(resolution.receipt), recovered = resolution.receipt.startsWith(PROVIDER_RECOVERED);
-                // Nor does a provider's refusal at its usage limit, however the investigation closed: it said nothing about the Office.
-                if (!finished && !recovered && !limitRefusal) captureLearning(store, { kind: 'investigation', id: entry.id }, entry.source.ticket, 'recovery', resolution.sourceId, resolution, 'Source-bound operational resolution verified.', 'work', true);
-                store.emit('it-investigation-resolved', finished ? 'Earlier warning kept as history: the work it concerned has finished. Its original outcome remains unknown.' : recovered ? 'Earlier warning kept as history: the provider that refused the run is working again. The refused run was not repeated.' : resolution.kind === 'superseded' ? 'Earlier warning closed by a verified replacement; original outcome remains unknown.' : 'Original operational failure reconciled against a verified receipt.', 'it', entry.source.ticket);
+                const finished = /^(?:job|ticket):/.test(resolution.receipt), recovered = resolution.receipt.startsWith(PROVIDER_RECOVERED), followUp = resolution.receipt.startsWith(FOLLOW_UP_SOURCE);
+                // Nor does a source there is nothing to learn from, however the investigation closed.
+                if (!finished && !recovered && !nothingToLearn) captureLearning(store, { kind: 'investigation', id: entry.id }, entry.source.ticket, 'recovery', resolution.sourceId, resolution, 'Source-bound operational resolution verified.', 'work', true);
+                store.emit('it-investigation-resolved', finished ? 'Earlier warning kept as history: the work it concerned has finished. Its original outcome remains unknown.' : recovered ? 'Earlier warning kept as history: the provider that refused the run is working again. The refused run was not repeated.' : followUp ? 'Earlier warning kept as history: it concerned a failed follow-up about another investigation, which keeps its own record.' : resolution.kind === 'superseded' ? 'Earlier warning closed by a verified replacement; original outcome remains unknown.' : 'Original operational failure reconciled against a verified receipt.', 'it', entry.source.ticket);
             }
         } else if (entry.status === 'resolved') {
             // A stale resolved flag cannot hide a reactivated source or lost receipt.
