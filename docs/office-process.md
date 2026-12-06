@@ -2054,7 +2054,8 @@ itself and posted none. The rule holds only while no worker on the ticket has si
 unknown write and no harness write for the ticket is unsettled. The PM read-back and the rerun's
 worker are told the interruption is history, not an open item. The interrupted run and its unknown
 provider usage stay in history, and its IT investigation closes when the rerun returns a result.
-A crash, a time limit, staging QA and every other stage keep their existing handling.
+A crash, a time limit and staging QA keep their existing handling. A stage whose worker ran
+read-only follows its own rule below.
 
 A QA worker attaches to a browser a handoff names while that browser is live. When its process and
 port are both gone the handoff has ended and the worker starts its own browser. On a sign-in page it
@@ -2070,6 +2071,31 @@ to accept (a report it would not save, for example), left nothing unknown. The s
 those words, without an uncertain-effect stop, and the next resume runs it again. A record saved
 before this rule, with the interrupted-stage wording, resumes the same way. The rule holds only
 while no run on the ticket has failed since. A QA run that did not return keeps its handling.
+
+A dispatched read-only stage worker that died, timed out or hit its provider's limit before it
+returned wrote nothing. The worker layer types such a failure apart
+from a writer's (`server/workers/exit-failure.ts`), and the stage runner keeps that typing
+(`server/jira-azure/read-only-stop.ts`): the stage is blocked in those words, its stop is not
+`uncertain-effect`, and its receipt is not uncertain. The next resume runs the stage again and
+reconstructs nothing. A record saved before this rule as an unknown write resumes the same way: it
+is recognised from the failed run's typed failure in the work log, the runner's own receipt, and
+the failure that receipt's result quotes. A later unconfirmed Jira status move or other unknown
+write requires reconciliation. A refusal before launch cannot settle a previous writer's effects.
+A writer's failure, processes left behind, a failure after the worker
+returned and Sam's single revised-approach assessment keep their handling. The rerun's worker is
+not shown the runner's placeholder result, and it and the PM read-back are told the stop is history.
+
+The Office requests that resume itself (`server/jira-azure/retry-read-only-stop.ts`), once per
+stop, after the same growing pauses as any automatic re-run (30 seconds, 2 minutes, 5 minutes) and
+not before a provider's own retry time. After three such stops of the stage in a row the stop is a
+person's. It leaves the ticket alone when the Office is paused or draining, the ticket is parked or
+held, a request is waiting or was already made for that stop, the ticket has since been blocked for
+another reason, or a write owned by the ticket is unsettled, including a move of one of its subtasks.
+The harness must verify the stage's Jira status and assignee before resuming. For a stage without
+a mapped status it checks the ticket's saved status. Three unsuccessful reads, or a resume a guard refuses,
+leave the stop to a person until the service restarts. The resume is the ordinary one: the PM
+read-back and every gate of the stage still run, and the stage's status move is checked again as
+on any resume.
 
 A QA stage on the browser route runs for up to 90 minutes, and the worker is told that limit.
 A Jira/Azure repair also runs for up to 90 minutes. Other stages keep their existing limits (45

@@ -1,5 +1,7 @@
 # GitHub delivery and recovery
 
+On the Jira and Azure path, a stage whose read-only worker died, timed out or was refused wrote nothing: the runner keeps the worker layer's typing, a resume runs the stage again, and the Office requests that resume itself at most three stops in a row. [A Jira stage whose read-only worker stopped runs again](../journal/2026-12-06-jira-read-only-stop-runs-again.md)
+
 An issue closed as completed retires its Office job from one provider read, with no closing pull request or ownership proof; a job with its own pull request, an unsettled write, another owner or a Dependabot alert's closeout stays as it is, and the rule also runs for a project in runtime-only triage. [An issue closed as completed retires its job](../journal/2026-12-06-completed-issue-retires-its-job.md)
 
 The shared ownership gate stops recovery only when the session inventory reports `owned`, a live session shown working the exact ticket; incomplete, expired or uncertain coverage is unavailable context, and the inventory reports `owned` ahead of incomplete coverage for every provider. [Ownership stops only on a positively identified owner](../journal/2026-12-05-ownership-stops-only-on-owned.md)
