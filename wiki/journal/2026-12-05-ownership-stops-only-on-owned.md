@@ -3,6 +3,8 @@ title: Ownership stops only on a positively identified owner
 date: 2026-12-05
 topics: [delivery-and-recovery]
 plans: [2026-12-05-stop-recovery-only-for-a-positively-identified-owner-09b22c6d72.md]
+issue: 'https://github.com/jfusco/the-office/issues/1342'
+issues: ['https://github.com/jfusco/the-office/issues/1342']
 ---
 
 Recovery work stopped unless the session inventory was complete, fresh and reported
