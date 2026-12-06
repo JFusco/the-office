@@ -4,9 +4,11 @@ import { resolve,sep } from 'node:path';
 import type { z } from 'zod';
 // Codex strict output schemas require every object property to be required.
 // Optional values must use null so model requests fail locally, before startup.
+// They also refuse `oneOf`, which a discriminated union of objects becomes.
 export function assertStrictOutputSchema(schema:unknown,path='schema'):void{
  if(!schema||typeof schema!=='object')return;
  const node=schema as Record<string,any>;
+ if(Array.isArray(node.oneOf))throw new Error(`Invalid Office response schema at ${path}: oneOf is not permitted. Use one object with nullable fields instead of a union of objects.`);
  if(node.type==='object'||node.properties){
   const missing=Object.keys(node.properties||{}).filter(k=>!node.required?.includes(k));
   if(missing.length)throw new Error(`Invalid Office response schema at ${path}: required must include ${missing.join(', ')}. Use nullable fields instead of optional fields.`);

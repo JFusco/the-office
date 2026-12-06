@@ -13,6 +13,14 @@ test('every conversation reply field is required, including nullable pickupChang
  expect(z.toJSONSchema(ReplySchema).required).toContain('pickupChange');
  expect(()=>assertStrictOutputSchema(z.toJSONSchema(z.object({optional:z.string().optional()}).strict()))).toThrow('required must include optional');
 });
+test('a union of objects is refused locally with its path, where the provider would refuse it at every run',()=>{
+ const union=z.discriminatedUnion('enabled',[z.object({enabled:z.literal(false)}).strict(),z.object({enabled:z.literal(true),assignee:z.string()}).strict()]);
+ const wire=z.toJSONSchema(z.object({pickupChange:union.nullable()}).strict(),{target:'draft-7'});
+ expect(JSON.stringify(wire)).toContain('oneOf');
+ expect(()=>assertStrictOutputSchema(wire)).toThrow('Invalid Office response schema at schema.properties.pickupChange.anyOf[0]: oneOf is not permitted');
+ // A nullable value and a plain union stay anyOf, which the provider accepts.
+ expect(()=>assertStrictOutputSchema(z.toJSONSchema(z.object({value:z.union([z.string(),z.number()]).nullable()}).strict(),{target:'draft-7'}))).not.toThrow();
+});
 test('structured model failures outrank unrelated stderr authentication warnings and redact secrets',()=>{
  const message='Invalid schema: missing pickupChange';
  expect(workerFailure('codex',1,JSON.stringify({type:'turn.failed',error:{message:JSON.stringify({error:{message}})}}),'failed to refresh OAuth tokens for server atlassian')).toBe(`codex exited 1: ${message}`);
