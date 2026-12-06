@@ -2099,6 +2099,16 @@ Morgan or Joe:
   recorded as a provider limit, with the time the provider says to try again, and is not
   investigated: an investigation would run on the provider that is refusing work. A writer the
   provider cut off the same way keeps its effect of unknown outcome and is investigated as before.
+- A failed run of Harper's follow-up about an investigation is not investigated
+  (`server/it/investigations/follow-up-request.ts`). The stop it is about already has its
+  investigation, and a new one per failed follow-up would never end. The follow-up stays failed
+  on its own record.
+- The IT diagnostics a worker prompt or Ellis's chat carries are capped at a fixed character budget
+  (`server/it/bounded-diagnostics.ts`). The follow-up the run is about is kept first, whether the
+  run is the investigation itself or Harper's follow-up about it, then follow-ups that are not
+  investigations, then the newest investigations. Follow-ups and retry budgets left out are counted
+  and earlier reports are reduced to their time and follow-up count, so a long investigation
+  history cannot push a prompt past the provider's input limit.
 - An investigation of a run the provider refused at its usage limit is kept as history once a
   later run on that provider has completed. The refused run is not repeated, no lesson is
   recorded, and a retrospective queued for it is dropped, whichever rule closed it, unless it is
