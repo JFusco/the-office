@@ -16,8 +16,8 @@ remote candidate branch holding a commit the Office worktree does not contain
 (`server/jira-azure/candidate-branch-moved.ts`). The inventory reports that `owned` status for
 every provider. The shared ownership gate (`assertOwnership` in
 `server/jira-azure/implementation-continuation/intent.ts`) follows the same rule: it stops a
-saved-implementation continuation, a quota recovery, an owner-completion retirement, a covered-alert
-closeout and a cache disposition only on `owned`. Missing, expired, unavailable and uncertain
+saved-implementation continuation, a quota recovery, a covered-alert closeout and a cache
+disposition only on `owned`. Missing, expired, unavailable and uncertain
 coverage let that work continue under its Office claim, holds and own read-backs. A
 saved-implementation continuation's live read-back prompt still names missing session coverage as a
 blocker. Explicit QA coordination handoffs and QA plan retries still require a complete, fresh

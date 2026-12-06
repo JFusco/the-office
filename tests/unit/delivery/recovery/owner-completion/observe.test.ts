@@ -1,117 +1,153 @@
 import { afterEach, expect, test } from 'vitest';
 import { existsSync } from 'node:fs';
-import { retireStartedImplementations } from '../../../../../server/delivery/recovery/owner-completion/observe';
+import type { EffectIntent } from '../../../../../src/shared';
+import { retireCompletedIssues } from '../../../../../server/delivery/recovery/owner-completion/observe';
+import { nativeDeliveryResolved } from '../../../../../server/it/native-delivery-resolved';
+import { syncOutbox } from '../../../../../server/conversations/outbox';
 import { pmQueueItems } from '../../../../../src/work/pm-queue';
 import { cleanupFakes } from '../../support/fake-github';
-import { closedImplementation } from './fixture';
+import { closedImplementation, closedVerdict } from './fixture';
 
 afterEach(cleanupFakes);
 
-test('normal observation retires once, preserves both attempts and checkout across restart, and resolves the derived PM work', async () => {
-    const {f,job,nextAttempt} = closedImplementation();
-    nextAttempt();
+test('an accepted blocked verdict retires once when its issue is closed as completed, and its PM row and outbox item go', async () => {
+    const { f, job } = closedVerdict();
+    syncOutbox(f.store.state);
+    expect(f.store.state.outbox.find(item => item.id === 'ticket-job:' + job.id)?.status).toBe('open');
     const prior = JSON.parse(JSON.stringify(job));
     await Promise.all([f.delivery.observe(), f.delivery.observe()]);
-    expect(job.status, job.ownerCompletionWait?.detail).toBe('cancelled');
+    expect(job.status).toBe('cancelled');
+    expect(job.detail).toBe('GH-5 was closed as completed. Retired the Office job at implement; its history is kept. Office completion is not claimed.');
     expect(job.stop).toEqual(prior.stop);
-    expect(job.writerRestarts).toEqual(prior.writerRestarts);
-    expect(job.steps).toHaveLength(1);
-    const receipt = JSON.parse(job.steps[0].result.receipts[0].detail);
-    expect(receipt).toMatchObject({prior, pull:{pr:200}, candidate:{head:job.candidateBase}});
-    expect(receipt.attempts).toHaveLength(2);
+    expect(job.steps.map(step => step.stage)).toEqual(['implement', 'external-delivery-readback']);
+    const receipt = job.steps[1].result.receipts[0];
+    expect(receipt).toMatchObject({ id: 'external-delivery:' + job.id, action: 'external-delivery-readback', target: f.issueUrl, verified: true, uncertain: false });
+    expect(JSON.parse(receipt.detail)).toMatchObject({ prior, closure: { issue: f.issueUrl, closedAt: '2026-12-05T21:12:50Z' } });
+    expect(nativeDeliveryResolved(f.store, 'native-delivery:' + job.id)).toBe(true);
     const reopened = f.reopen(), saved = reopened.delivery.jobs.find(j => j.id === job.id)!;
     await reopened.delivery.observe();
     expect(saved.steps).toEqual(job.steps);
-    expect(existsSync(saved.worktree)).toBe(true);
-    expect(reopened.store.state.workLog?.filter(w => w.requestId === saved.id)).toHaveLength(2);
     expect(reopened.store.state.events.filter(e => e.kind === 'github-delivery-retired')).toHaveLength(1);
-    expect(pmQueueItems({...reopened.store.state,teamQueue:[{project:f.store.project.id,projectName:'fixture',job:saved}]})).toEqual([]);
-    expect(reopened.store.state.outbox.some(o => o.id === 'ticket-job:' + job.id && o.status === 'open')).toBe(false);
+    expect(pmQueueItems({ ...reopened.store.state, teamQueue: [{ project: f.store.project.id, projectName: 'fixture', job: saved }] })).toEqual([]);
+    syncOutbox(reopened.store.state);
+    expect(reopened.store.state.outbox.find(item => item.id === 'ticket-job:' + job.id)?.status).toBe('resolved');
     expect(f.state.mutations).toEqual([]);
 });
 
-test('a historical refusal stays stopped with the missing attempt proof on the PM card and outbox', async () => {
-    const {f,job,work} = closedImplementation(); delete work.quotaRefusal;
-    work.endedAt = new Date(f.store.clock.now().getTime() - 24 * 3600000).toISOString();
-    const prior = job.detail;
-    await retireStartedImplementations(f.delivery);
-    const snapshot = {...f.store.state,teamQueue:[{project:f.store.project.id,projectName:'fixture',job}],
-        progression:[{work:{projectId:f.store.project.id,kind:'delivery',id:job.id},eligibility:{state:'blocked',reason:'original run needs readback',owner:'Morgan'}}]} as typeof f.store.state;
-    expect(pmQueueItems(snapshot)[0].detail).toContain('Attempt 1 of 1');
-    expect(f.store.state.outbox.find(o => o.id === 'ticket-job:' + job.id)?.detail).toContain('refused before using tools');
-    expect(job.detail).toBe(prior);
-    const wait = job.ownerCompletionWait;
-    await retireStartedImplementations(f.delivery);
-    expect(job.ownerCompletionWait).toBe(wait);
+test('an ended writer whose result was never accepted retires with its checkout, attempts and wait record handled', async () => {
+    const { f, job, work } = closedImplementation();
+    job.ownerCompletionWait = { stopAt: job.stop!.at, detail: 'Missing closing pull request on the latest issue closure.' };
+    await retireCompletedIssues(f.delivery);
+    expect(job.status).toBe('cancelled');
+    expect(job.detail).toContain('its history, worktree and branch are kept');
+    expect(job.ownerCompletionWait).toBeUndefined();
+    expect(existsSync(job.worktree)).toBe(true);
+    expect(job.steps.at(-1)!.result).toMatchObject({ worktree: job.worktree, branch: job.branch });
+    expect(f.store.state.workLog).toEqual([work]);
     expect(f.state.mutations).toEqual([]);
 });
 
-test.each(['dirty','ahead','published','claim during read','reassigned during read'])('preserves original local work for %s', async fault => {
-    const {f,job,issue} = closedImplementation();
-    if (fault === 'dirty') f.state.local.dirty = true;
-    if (fault === 'ahead') f.state.local.head = '1'.repeat(40);
-    if (fault === 'published') f.state.remote[job.branch] = job.candidateBase!;
-    const run = f.delivery.execute;
-    f.delivery.execute = async (program,args,opts) => {
-        if (program === 'git' && args[0] === 'status') {
-            if (fault === 'claim during read') f.store.claimWork({projectId:f.store.project.id,kind:'delivery',id:job.id},'another','implement','delivery');
-            if (fault === 'reassigned during read') issue.assignees.nodes = [];
-        }
-        return run(program,args,opts);
-    };
-    await retireStartedImplementations(f.delivery);
-    expect(job.status).toBe('blocked');
-    expect(job.ownerCompletionWait?.detail).toBeTruthy();
-    expect(job.steps).toEqual([]);
-    expect(f.state.mutations).toEqual([]);
-});
-
-test('a later job requeued while the first read waits keeps its new state', async () => {
-    const {f,job} = closedImplementation();
-    const later = {...structuredClone(job), id:crypto.randomUUID(), key:'GH-6', branch:'codex/6-later', worktree:job.worktree + '-later'};
-    f.delivery.jobs.push(later);
-    const run = f.delivery.execute;
-    let reads = 0;
-    f.delivery.execute = async (program,args,opts) => {
-        if (opts?.input?.includes('OfficeOwnerClosure')) {
-            reads++;
-            later.status = 'queued';
-            delete later.stop;
-            if (JSON.parse(opts.input).variables.number === 6) throw new Error('Read a stale job');
-        }
-        return run(program,args,opts);
-    };
-    await retireStartedImplementations(f.delivery);
-    expect(reads).toBe(2);
-    expect(later).toMatchObject({status:'queued',steps:[]});
-    expect(later.ownerCompletionWait).toBeUndefined();
-});
-
-test('a clean commit made during the last PR-list read remains with the stopped job', async () => {
-    const {f,job} = closedImplementation(), run = f.delivery.execute;
-    let publications = 0;
-    const moved = '1'.repeat(40);
-    f.delivery.execute = async (program,args,opts) => {
-        const result = await run(program,args,opts);
-        if (program === 'gh' && args[0] === 'pr' && args[1] === 'list' && ++publications === 2) f.state.local.head = moved;
-        return result;
-    };
-    await retireStartedImplementations(f.delivery);
-    expect(publications).toBe(2);
-    expect(job.status).toBe('blocked');
-    expect(job.steps).toEqual([]);
-    expect(job.ownerCompletionWait?.detail).toContain('unpublished changes');
-    expect(f.state.local.head).toBe(moved);
-    expect(f.state.mutations).toEqual([]);
-});
-
-
-test.each([true, false])('a misindexed unmarked claim blocks only its original job (same job: %s)', async same => {
-    const {f, job} = closedImplementation();
-    const extra = f.store.claimWork({projectId:f.store.project.id, kind:'delivery', id:same ? job.id : 'unrelated'}, 'fixture', 'implement', 'delivery')!;
-    f.store.finishClaim(extra.id, 'completed');
-    f.store.db.prepare('UPDATE work_claims SET work_key=? WHERE id=?').run('different-index', extra.id);
+test('a project in runtime-only triage retires the job triage admitted and leaves one it may not run', async () => {
+    const { f, job } = closedVerdict();
+    Object.assign(f.store.state.coordination!, { triage: { enabled: true, generation: 1, assignee: 'JFusco' }, backgroundActivatedAt: null });
     await f.delivery.observe();
-    expect(job.status, job.ownerCompletionWait?.detail).toBe(same ? 'blocked' : 'cancelled');
-    expect(job.steps).toHaveLength(same ? 0 : 1);
+    expect(job.status).toBe('blocked');
+    job.triageEffect = 'backlog-promotion:fixture';
+    await f.delivery.observe();
+    expect(job.status).toBe('cancelled');
+    expect(f.state.mutations).toEqual([]);
+});
+
+test.each(['open', 'closed as not planned', 'unreadable', 'paused', 'draining', 'working', 'its own pull request', 'held locally'])('a job whose issue or state is %s stays as it is', async fault => {
+    const { f, job } = closedVerdict();
+    if (fault === 'open') Object.assign(f.state.issue, { state: 'open', state_reason: null });
+    if (fault === 'closed as not planned') f.state.issue.state_reason = 'not_planned';
+    if (fault === 'unreadable') f.delivery.api = async () => { throw new Error('GitHub is unavailable'); };
+    if (fault === 'paused') f.store.state.paused = true;
+    if (fault === 'draining') f.store.state.draining = true;
+    if (fault === 'working') job.status = 'working';
+    if (fault === 'its own pull request') Object.assign(job, { pr: 200, prUrl: 'https://github.com/JFusco/cms-field-vocabulary/pull/200' });
+    if (fault === 'held locally') job.dependsOnPR = 7;
+    const prior = structuredClone(job);
+    await retireCompletedIssues(f.delivery);
+    expect(job).toEqual(prior);
+    expect(f.store.state.events.filter(e => e.kind === 'github-delivery-retired')).toEqual([]);
+    expect(f.state.mutations).toEqual([]);
+});
+
+test('a stale open row in the inventory does not replace the fresh read, and a local hold costs no read', async () => {
+    const { f, job } = closedVerdict(), api = f.delivery.api.bind(f.delivery);
+    let reads = 0;
+    f.delivery.api = (async (...args: Parameters<typeof api>) => { reads++; return api(...args); }) as typeof api;
+    f.store.state.coordination!.listener.assigned.push({ key: job.key, status: 'open' } as never);
+    job.dependsOnPR = 7;
+    await retireCompletedIssues(f.delivery);
+    expect([reads, job.status]).toEqual([0, 'blocked']);
+    delete job.dependsOnPR;
+    await retireCompletedIssues(f.delivery);
+    expect([reads, job.status]).toEqual([1, 'cancelled']);
+});
+
+test('a draft whose saved result names its published pull request stays, though the job\'s own fields are empty', async () => {
+    const { f, job } = closedVerdict();
+    job.stage = 'draft';
+    job.steps.push({ stage: 'draft', result: { ...job.steps[0].result, outcome: 'passed', prId: 119,
+        receipts: [{ id: 'publish', action: 'push branch and create draft PR', target: 'https://github.com/JFusco/cms-field-vocabulary/pull/119', verified: true, uncertain: false, detail: '' }] } });
+    const prior = structuredClone(job);
+    await retireCompletedIssues(f.delivery);
+    expect(job).toEqual(prior);
+    expect(f.state.mutations).toEqual([]);
+});
+
+test('a pull request number a worker wrote into its blocked verdict does not keep the job', async () => {
+    const { f, job } = closedVerdict();
+    job.steps[0].result.prId = 1337;
+    await retireCompletedIssues(f.delivery);
+    expect(job.status).toBe('cancelled');
+});
+
+test.each(['a claim taken and finished', 'a verified comment written'])('%s while the closure is read keeps the job for that pass only', async fault => {
+    const { f, job } = closedVerdict(), api = f.delivery.api.bind(f.delivery);
+    let during = true;
+    f.delivery.api = (async (...args: Parameters<typeof api>) => {
+        if (during && fault === 'a claim taken and finished')
+            f.store.finishClaim(f.store.claimWork({ projectId: f.store.project.id, kind: 'delivery', id: job.id }, 'another', 'implement', 'delivery')!.id, 'completed');
+        if (during && fault === 'a verified comment written')
+            f.store.putEffect({ id: 'comment', work: { projectId: f.store.project.id, kind: 'issue', id: '5' }, attemptId: 'other', operation: 'github-issue-comment', target: f.issueUrl,
+                authorization: 'office-harness', payload: {}, expectedState: {}, status: 'verified', createdAt: job.stop!.at, dispatchedAt: job.stop!.at, verifiedAt: job.stop!.at,
+                receipt: null, error: '', elapsedMs: null } as EffectIntent);
+        during = false;
+        return api(...args);
+    }) as typeof api;
+    const prior = structuredClone(job);
+    await retireCompletedIssues(f.delivery);
+    expect(job).toEqual(prior);
+    expect(f.store.state.events.filter(e => e.kind === 'github-delivery-retired')).toEqual([]);
+    await retireCompletedIssues(f.delivery);
+    expect(job.status).toBe('cancelled');
+});
+
+test('a project that enters runtime-only triage while the closure is read keeps a job it may no longer run', async () => {
+    const { f, job } = closedVerdict(), api = f.delivery.api.bind(f.delivery);
+    f.delivery.api = (async (...args: Parameters<typeof api>) => {
+        Object.assign(f.store.state.coordination!, { triage: { enabled: true, generation: 1, assignee: 'JFusco' }, backgroundActivatedAt: null });
+        return api(...args);
+    }) as typeof api;
+    const prior = structuredClone(job);
+    await retireCompletedIssues(f.delivery);
+    expect(job).toEqual(prior);
+    expect(f.store.state.events.filter(e => e.kind === 'github-delivery-retired')).toEqual([]);
+});
+
+test.each(['a claim', 'a requeue', 'a pause'])('%s taken while the closure is read keeps the job', async fault => {
+    const { f, job } = closedVerdict(), api = f.delivery.api.bind(f.delivery);
+    f.delivery.api = (async (...args: Parameters<typeof api>) => {
+        if (fault === 'a claim') f.store.claimWork({ projectId: f.store.project.id, kind: 'delivery', id: job.id }, 'another', 'implement', 'delivery');
+        if (fault === 'a requeue') { job.status = 'queued'; job.detail = 'Requeued by its card.'; }
+        if (fault === 'a pause') f.store.state.paused = true;
+        return api(...args);
+    }) as typeof api;
+    await retireCompletedIssues(f.delivery);
+    expect(job.status).not.toBe('cancelled');
+    expect(job.steps).toHaveLength(1);
 });

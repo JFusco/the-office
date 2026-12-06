@@ -8,7 +8,7 @@ import { checksReadAgain, resumeReviewedMerge } from '../readiness/github-check-
 import { refreshMergeReview } from '../readiness/refresh-merge-review';
 import { applyReviewWait, readReviewWait } from '../readiness/review-wait';
 import { returnDraftToPromotion } from '../publication/maintenance-verified-draft';
-import { retireStartedImplementations } from '../recovery/owner-completion/observe';
+import { retireCompletedIssues } from '../recovery/owner-completion/observe';
 import { retireInactiveDeliveries } from '../recovery/retire-unstarted-delivery';
 import { retireExternalDeliveries } from '../recovery/retire-external-delivery';
 import { settleOwnerMergedStopped } from './owner-merged-stopped';
@@ -26,13 +26,17 @@ import type { GitHubDelivery } from './github-delivery';
 import type { DependencyStores } from './dependencies';
 
 export async function observe(this: GitHubDelivery, dependencyStores?: () => DependencyStores) {
-    if (!runtimeOnly(this.store.state.coordination!)) {
+    const background = !runtimeOnly(this.store.state.coordination!);
+    if (background) {
         await retireInactiveDeliveries(this);
         await retireExternalDeliveries(this);
         await settleOwnerMergedStopped(this, dependencyStores);
         await resumeProviderReviews(this);
         await observeMetadataParks(this);
-        await retireStartedImplementations(this, dependencyStores);
+    }
+    // Reads only the jobs this project may run, so it also serves a project in runtime-only triage.
+    await retireCompletedIssues(this, dependencyStores);
+    if (background) {
         await restartStoppedWriters(this);
         await refreshStoppedConflicts(this);
     }

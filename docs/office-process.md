@@ -1393,13 +1393,37 @@ such jobs before a rollback.
 
 ## Recovery and human involvement — shared across roles
 
-### Owner delivery after a stopped implementation
+### An issue closed as completed retires its job
 
-On observation, the Office can retire an original stopped implementation when the project owner merged the pull request that closed its issue. GitHub’s latest close event, the PR’s native closing link, its target and merge commit, and an admitted human assignee must agree. The Office checks for a competing owner, recovery, hold or Office merge before recording the retirement.
+Closing an issue as completed is the person's decision that the work is done. On observation the Office
+retires that issue's job from one provider read (`server/delivery/recovery/owner-completion/observe.ts`).
+It asks for no closing pull request, no ownership proof and no account of the earlier attempts. The rule
+covers a queued, blocked or interrupted job that has no pull request or merge of its own; a job with one
+is settled through that pull request, and a saved draft result that names a published pull request
+counts as one. It runs for every job the project may run, including a project in
+runtime-only triage.
 
-Every original implementation claim must match one ended writer. This reader accepts a saved no-tool quota refusal bound to its native session, assignment, candidate and terminal receipt. For a writer predating both the saved refusal and the assignment candidate descriptor, the reader checks the original first-party 429 at its receipt time. The native prompt and refusal must belong to the same worker, worktree and branch, and the transcript must prove the writer stopped before using tools. The original harness instruction and job snapshot must each identify the recorded candidate base. Each earlier restart must have left the checkout at its original base. A live process, partial output, unresolved Effect, changed candidate or missing historical proof leaves the job stopped. The PM queue and outbox identify the missing evidence alongside the original stop.
+The job stays as it is while any of these hold (`retirement-hold.ts`):
 
-Successful read-back cancels the local job once and retains its checkout, attempts and closing evidence. The observer sends no provider writes and claims no Office review or CI outcome.
+- The issue is open, closed as not planned, or could not be read.
+- The project is paused or draining, or a hold or repair wait covers the ticket.
+- A claim, running worker, queued request, intake review or IT investigation owns the ticket, or another
+  live job shares its ticket, worktree or branch.
+- It is a Dependabot alert's job. Alert intake and the covered-alert closeout settle those.
+- It is parked, depends on another pull request, belongs to a feature, has a cleanup pending, has a
+  Block-lane move or comment in progress, or was requeued and its card has not returned.
+- Another live job waits on it as a prerequisite or as its CI repair.
+- A board update, a saved result's receipt or an Effect that names the ticket is unsettled, or the Office
+  sent a push, a commit-message rewrite, a pull request creation or a merge for it.
+- A claim on the job or an Effect that names the ticket started or ended while the issue was read. The
+  next poll reads again.
+
+An ended worker run whose result was never accepted does not hold the job. Retirement sends nothing to a
+provider and keeps the run's session, the worktree and the branch. The job is cancelled once with a
+verified `external-delivery-readback` receipt for the issue, and no Office review, CI or completion is
+claimed. The Office does not move the card. Reopening the issue does not start the job again under
+triage, because the cancelled job used its Ready promotion; moving the card back to Backlog does. A
+worktree kept at the same path has to be removed before a fresh candidate can be created there.
 
 
 | Observation | Next action | Boundary |
@@ -2154,8 +2178,8 @@ Morgan or Joe:
 - Claude’s native active list covers interactive sessions and working or blocked background tasks, including those between processes. Incomplete or contradictory identities leave ownership unverified.
 - A session shown actively working or waiting on the exact ticket is reported as `owned` for every
   provider, ahead of incomplete or expired coverage. The shared ownership gate (`assertOwnership`)
-  stops quota recovery, owner-completion retirement, covered-alert closeout, cache disposition and
-  saved-implementation continuation only on `owned`. Missing, expired, unavailable or uncertain
+  stops quota recovery, covered-alert closeout, cache disposition and saved-implementation
+  continuation only on `owned`. Missing, expired, unavailable or uncertain
   coverage is unavailable context: that work continues under its claim, holds and own read-backs.
   Worker guidance says the same for every provider. Recoveries that check for `clear` themselves
   keep that rule.
