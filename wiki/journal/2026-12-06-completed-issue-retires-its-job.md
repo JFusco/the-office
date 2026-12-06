@@ -3,6 +3,8 @@ title: An issue closed as completed retires its job
 date: 2026-12-06
 topics: [delivery-and-recovery]
 plans: [2026-12-06-retire-a-job-whose-issue-is-closed-as-completed-c4961d016e.md]
+issue: 'https://github.com/jfusco/the-office/issues/1353'
+issues: ['https://github.com/jfusco/the-office/issues/1353']
 ---
 
 A job that had no pull request of its own stayed blocked after a person closed its issue as
