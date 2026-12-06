@@ -50,7 +50,7 @@ test('ownership changing at final observation and a conflicting receipt leave th
     const {f,approve,apply,owner,execute,body} = await fixture(); approve();
     owner.mockResolvedValueOnce({complete:true,fresh:true,ownership:{status:'clear'}})
         .mockResolvedValueOnce({complete:true,fresh:true,ownership:{status:'clear'}})
-        .mockResolvedValueOnce({complete:true,fresh:true,ownership:{status:'active'}});
+        .mockResolvedValueOnce({complete:true,fresh:true,ownership:{status:'owned'}});
     await expect(apply()).rejects.toThrow('ownership');
     expect(f.store.state.workflowCacheDisposition).toBeUndefined();
     f.store.state.workflowCacheDisposition = {job:'other'} as never;
