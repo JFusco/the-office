@@ -1,5 +1,7 @@
 # GitHub delivery and recovery
 
+The shared ownership gate stops recovery only when the session inventory reports `owned`, a live session shown working the exact ticket; incomplete, expired or uncertain coverage is unavailable context, and the inventory reports `owned` ahead of incomplete coverage for every provider. [Ownership stops only on a positively identified owner](../journal/2026-12-05-ownership-stops-only-on-owned.md)
+
 A blocked implement records no approach and skips the approach guard, so the worker's reason is the stop reason; one that names structured prerequisites on a hands-off project still takes the refusal park, and a blocked result at any other stage keeps the guard. [Blocked verdict at implement](../journal/2026-12-05-blocked-verdict-at-implement.md)
 
 Server code may not gain a new literal that names one ticket, job or project, a new `TicketJob` field or a new resume route without a deliberate change to the pinned counts. [Ticket identity ratchet](../journal/2026-12-05-ticket-identity-ratchet.md)

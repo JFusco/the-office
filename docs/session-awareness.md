@@ -13,10 +13,17 @@ competing writer is named only from positive evidence: a session shown actively 
 on the exact ticket (reported as `owned` even when the rest of the inventory is incomplete or stale), local
 writes by another session, another PR for the ticket, a live resource lease, a refused handoff, or a
 remote candidate branch holding a commit the Office worktree does not contain
-(`server/jira-azure/candidate-branch-moved.ts`). Explicit QA coordination handoffs, QA plan retries and
-saved-implementation continuations still require a complete, fresh inventory in code until those
-paths are replaced. Older native recovery workflows and native maintenance
-retain their existing ownership rules. Their historical proof formats are unchanged.
+(`server/jira-azure/candidate-branch-moved.ts`). The inventory reports that `owned` status for
+every provider. The shared ownership gate (`assertOwnership` in
+`server/jira-azure/implementation-continuation/intent.ts`) follows the same rule: it stops a
+saved-implementation continuation, a quota recovery, an owner-completion retirement, a covered-alert
+closeout and a cache disposition only on `owned`. Missing, expired, unavailable and uncertain
+coverage let that work continue under its Office claim, holds and own read-backs. A
+saved-implementation continuation's live read-back prompt still names missing session coverage as a
+blocker. Explicit QA coordination handoffs and QA plan retries still require a complete, fresh
+inventory in code until those paths are replaced. Older native recovery workflows and native
+maintenance that check for `clear` themselves retain their existing ownership rules. Their
+historical proof formats are unchanged.
 
 The Office checks the shared Codex runtime, open Codex desktop/CLI rollout identities,
 Claude's live inventory and its own worker claims. A chat's starting directory alone
@@ -86,7 +93,7 @@ The failed read still returns unavailable, never partial context or clear owners
 On a later normal inventory read, a fresh immutable capture must hash every retained
 prefix byte before continuing; changed prefixes, file/session/project identity changes
 and truncation invalidate that progress. Full coverage, strict record validation and
-freshness are still required before any ownership verdict. No retry or budget reset
+freshness are still required before a `clear` ownership verdict. No retry or budget reset
 is authorized by a saved parsing checkpoint.
 
 Office reads Claude’s live interactive and background session metadata with

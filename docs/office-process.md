@@ -2152,6 +2152,13 @@ Morgan or Joe:
   (`server/workers/login-status-queries.ts`). Each is recognised by its exact start-up arguments, never by
   words in a prompt.
 - Claude’s native active list covers interactive sessions and working or blocked background tasks, including those between processes. Incomplete or contradictory identities leave ownership unverified.
+- A session shown actively working or waiting on the exact ticket is reported as `owned` for every
+  provider, ahead of incomplete or expired coverage. The shared ownership gate (`assertOwnership`)
+  stops quota recovery, owner-completion retirement, covered-alert closeout, cache disposition and
+  saved-implementation continuation only on `owned`. Missing, expired, unavailable or uncertain
+  coverage is unavailable context: that work continues under its claim, holds and own read-backs.
+  Worker guidance says the same for every provider. Recoveries that check for `clear` themselves
+  keep that rule.
 - After the Office starts, a queued harness request that reads the shared session inventory waits until
   the inventory has been complete once, so a cold first read cannot spend it
   (`server/scheduling/inventory-startup-wait.ts`). These requests wait:
