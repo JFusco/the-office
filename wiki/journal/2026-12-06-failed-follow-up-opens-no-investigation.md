@@ -3,6 +3,8 @@ title: A failed follow-up opens no new investigation
 date: 2026-12-06
 topics: [releases-and-incidents]
 plans: [2026-12-06-end-the-investigation-chain-a-failed-follow-up-starts-5de68321ac.md]
+issue: 'https://github.com/jfusco/the-office/issues/1348'
+issues: ['https://github.com/jfusco/the-office/issues/1348']
 ---
 
 On Dec 5 one stopped run produced 297 IT investigations in one project in about ten hours. When
