@@ -15,7 +15,6 @@
   "110": "ref_node_child_process",
   "119": "on-merge-sync.cjs",
   "121": "archive-plan.cjs",
-  "123": "workflow-log/capture.ts",
   "126": "session-bridge.ts",
   "135": "audit-plan-candidates.cjs",
   "138": "time-scope.ts",
