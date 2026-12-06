@@ -3,6 +3,8 @@ title: Investigations a follow-up chain opened are kept as history
 date: 2026-12-06
 topics: [releases-and-incidents]
 plans: [2026-12-06-keep-the-investigations-a-follow-up-chain-opened-as-history-36cfc94381.md]
+issue: 'https://github.com/jfusco/the-office/issues/1362'
+issues: ['https://github.com/jfusco/the-office/issues/1362']
 ---
 
 The change that stopped a failed follow-up from opening another investigation left the saved ones
