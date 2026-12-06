@@ -2114,6 +2114,13 @@ Morgan or Joe:
   recorded, and a retrospective queued for it is dropped, whichever rule closed it, unless it is
   running now; one waiting to retry a failed attempt is dropped too. The refusal was the
   provider's.
+- An investigation whose source is a failed run of Harper's follow-up about an investigation is
+  kept as history (`server/it/investigations/follow-up-source-resolution.ts`), without waiting for
+  its ticket to finish. These were saved before such a run stopped being investigated. The stop the
+  follow-up was about keeps its own investigation. No lesson is recorded and a retrospective queued
+  for it is dropped, whichever rule closed it, as for a provider refusal. Harper's follow-up
+  reconcile drops it too, since it runs ahead of the ledger. One with a proposed Office fix stays
+  with Morgan and still records its changes.
 - An old blocked nightly checkpoint is settled by a later night that completed.
 - On a hands-off project one stopped daily maintenance run whose automatic read-backs are used up is
   not put in the outbox while the next night's run is not yet overdue (26 hours), provided the night

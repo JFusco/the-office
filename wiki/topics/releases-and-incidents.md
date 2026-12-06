@@ -1,5 +1,7 @@
 # Releases and incident recovery
 
+An investigation whose source is a failed follow-up about another investigation is kept as history without waiting for its ticket to finish; no lesson is recorded and its queued retrospective is dropped, whichever rule closed it. [Investigations a follow-up chain opened are kept as history](../journal/2026-12-06-chain-investigations-kept-as-history.md)
+
 A failed run of Harper's follow-up about an IT investigation opens no new investigation, and the IT diagnostics a worker prompt carries are capped at a fixed character budget, so one stopped run can no longer start a chain or push a prompt past the provider's input limit. [A failed follow-up opens no new investigation](../journal/2026-12-06-failed-follow-up-opens-no-investigation.md)
 
 A response schema sent to a model must pass the local strict check, which refuses `oneOf` as well as optional properties; a model returns a union of objects as one flat object that the harness converts. [Morgan's reply schema was refused by the provider](../journal/2026-12-05-reply-schema-refused-by-provider.md)

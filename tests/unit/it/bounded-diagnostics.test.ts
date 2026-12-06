@@ -14,8 +14,8 @@ const PROVIDER_INPUT_LIMIT = 1048576;
 function longHistory(count: number) {
     const f = diagnosticFixture();
     f.store.clock = { ...f.store.clock, now: () => new Date('2026-11-05T14:01:00Z') };
-    const report = (index: number) => ({ summary: `Chain hop ${index}: follow-up failed. ${'s'.repeat(1400)}`, cause: 'unknown' as const, evidence: [{ ref: `worker:${index}`, observation: 'failed' }], recommendation: 'r'.repeat(1400), blocker: `b${index} ${'x'.repeat(900)}` });
-    f.store.state.it!.investigations = Array.from({ length: count }, (_, index) => ({ id: `investigation:brain:worker:hop-${index}:other`, source: { kind: 'worker' as const, id: `hop-${index}`, requestId: `harper-followup:investigation:hop-${index - 1}:send-1`, ticket: '', failureKind: 'other', workerIds: [`hop-${index}`] }, status: 'blocked' as const, createdAt: '', updatedAt: '', attempts: 3, nextAt: '', lastError: 'e'.repeat(1000), report: report(index) }));
+    const report = (index: number) => ({ summary: `Stopped run ${index}: read failed. ${'s'.repeat(1400)}`, cause: 'unknown' as const, evidence: [{ ref: `worker:${index}`, observation: 'failed' }], recommendation: 'r'.repeat(1400), blocker: `b${index} ${'x'.repeat(900)}` });
+    f.store.state.it!.investigations = Array.from({ length: count }, (_, index) => ({ id: `investigation:brain:worker:hop-${index}:other`, source: { kind: 'worker' as const, id: `hop-${index}`, requestId: `request-${index}`, ticket: '', failureKind: 'other', workerIds: [`hop-${index}`] }, status: 'blocked' as const, createdAt: '', updatedAt: '', attempts: 3, nextAt: '', lastError: 'e'.repeat(1000), report: report(index) }));
     const followUps = f.store.state.it!.investigations.map(entry => ({ id: entry.id, owner: 'Morgan' as const, detail: `${entry.report!.summary} ${entry.report!.blocker}` }));
     f.store.state.it!.reports = [0, 1, 2].map(index => ({ ...f.store.state.it!.reports[0], id: `report-${index}`, at: `2026-11-05T13:5${index}:00Z`, followUps }));
     return f;

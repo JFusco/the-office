@@ -3,6 +3,7 @@ import { vendorReadbackDetail } from '../../src/contracts/vendor-review-readback
 import { vendorReadbackConversationHistory } from '../conversations/vendor-readback-history';
 import { freezeReads } from '../incidents/repair/freeze-reads';
 import { investigatesLimitRefusal, PROVIDER_RECOVERED } from '../it/investigations/provider-limit-resolution';
+import { FOLLOW_UP_SOURCE, investigatesFollowUp } from '../it/investigations/follow-up-source-resolution';
 import { repairFreeze } from '../incidents/repair/repair-freeze';
 import { investigationHeld } from '../it/investigations/held-investigation';
 import { recoveryRecord } from '../it/recovery-record';
@@ -17,6 +18,7 @@ import { legacyItAnswer } from '../../src/conversations/it-handoff';
 import { conversationReadbackReady, uncertainConversations, queueConversationReadback, pendingReadback, readbackEnding } from '../conversations/conversation-recovery';
 import { holdReason } from '../office/project-holds';
 import { captureLearning, learningDigest } from './learning-events';
+import { dropPendingLessons } from './drop-pending-lessons';
 import { bindHandoff, harperRequests, legacyMaterialKey, materialKey, nextHandoffId, openHandoff, settleHandoffs, SOURCE_MISSING, type HandoffEvidence } from './handoff-admission';
 import { adoptLegacyKey, maintenanceStopKey } from './maintenance-handoff-key';
 import { temporaryReadFailure } from '../scheduling/read-retries';
@@ -71,6 +73,7 @@ export function reconcileBlockerFollowups(store: Store): void {
     const evidence: HandoffEvidence = { projectId: store.project.id, messages: store.state.messages, claims: store.activeClaims(), workLog: store.state.workLog || [], unsettled: unsettledEffects(store) };
     // Before any pending lookup or admission, and whether or not Harper may admit: one hand-off per follow-up stays open.
     const settled = settleHandoffs(records, evidence);
+    let droppedLessons = 0;
     const observe = (source: LearningSubject, key: string, detail: string, disposition: BlockerFollowup['disposition'], proof: unknown, refs: Partial<BlockerFollowup> = {}, teaches = true, ownerStatus?: BlockerFollowup['history'][number]['ownerStatus'], bounded?: string) => {
         const id = `${source.kind}:${source.id}`, fingerprint = learningDigest([disposition, proof, detail]);
         observed.add(id);
@@ -98,10 +101,14 @@ export function reconcileBlockerFollowups(store: Store): void {
     };
     const due = (item: BlockerFollowup) => materialKey(item, item.nextAction, temporaryReadFailure);
     for (const entry of store.state.it?.investigations || []) {
-        const proof = investigationResolution(store, entry), recovered = !!proof?.receipt.startsWith(PROVIDER_RECOVERED), limitRefusal = investigatesLimitRefusal(store, entry);
-        // A provider that works again taught nothing about the Office: the follow-up closes without a lesson.
+        const proof = investigationResolution(store, entry), recovered = !!proof?.receipt.startsWith(PROVIDER_RECOVERED), followUp = !!proof?.receipt.startsWith(FOLLOW_UP_SOURCE);
+        const source = { kind: 'investigation' as const, id: entry.id };
+        const closedFollowUp = !!proof && investigatesFollowUp(store, entry);
+        // Reconciliation can see the closure before the IT ledger and runs before retrospective scheduling.
+        if (closedFollowUp) droppedLessons += dropPendingLessons(store, source);
+        const nothingToLearn = investigatesLimitRefusal(store, entry) || closedFollowUp;
         const vendor = vendorReadbackInvestigation(store.state, entry);
-        const item = observe({ kind: 'investigation', id: entry.id }, entry.source.ticket, recovered ? 'The provider that refused this run is working again; the refused run was not repeated.' : proof ? proof.kind === 'superseded' ? 'A verified replacement superseded this incident; original outcome remains unknown.' : 'Original source has verified resolution evidence.' : entry.lastError || entry.report?.summary || 'Ellis owns source diagnosis; wait for verified recovery.', proof?.kind || (entry.status === 'blocked' ? 'needs-input' : 'unresolved'), proof || { status: entry.status, attempts: entry.attempts }, { investigationId: entry.id, owner: proof ? 'Ellis' : entry.status === 'blocked' ? 'Morgan' : 'Ellis' }, !limitRefusal, undefined, vendor ? vendorReadbackDetail(vendor) : undefined);
+        const item = observe(source, entry.source.ticket, recovered ? 'The provider that refused this run is working again; the refused run was not repeated.' : followUp ? 'This concerned a failed follow-up about another investigation, which keeps its own record.' : proof ? proof.kind === 'superseded' ? 'A verified replacement superseded this incident; original outcome remains unknown.' : 'Original source has verified resolution evidence.' : entry.lastError || entry.report?.summary || 'Ellis owns source diagnosis; wait for verified recovery.', proof?.kind || (entry.status === 'blocked' ? 'needs-input' : 'unresolved'), proof || { status: entry.status, attempts: entry.attempts }, { investigationId: entry.id, owner: proof ? 'Ellis' : entry.status === 'blocked' ? 'Morgan' : 'Ellis' }, !nothingToLearn, undefined, vendor ? vendorReadbackDetail(vendor) : undefined);
         if (item.disposition === 'needs-input' && knowledge.enabled) handoff(store, item, evidence, due(item));
     }
     for (const [id, recovery] of Object.entries(store.state.it?.recoveries || {})) {
@@ -166,6 +173,6 @@ export function reconcileBlockerFollowups(store: Store): void {
         // Losing a record is not resolution. Preserve its earlier proof as history.
         observe(item.source, item.key, SOURCE_MISSING.detail, 'unknown', SOURCE_MISSING.proof);
     }
-    // Settling changes only existing rows, which the comparison cannot see; the batch is saved once either way.
-    if (settled || before !== JSON.stringify([knowledge.followups, knowledge.unblockBriefs, store.state.messages.length])) store.save();
+    // Changes to existing handoff rows and the lesson queue are tracked separately from the follow-up comparison.
+    if (settled || droppedLessons || before !== JSON.stringify([knowledge.followups, knowledge.unblockBriefs, store.state.messages.length])) store.save();
 }
