@@ -18,8 +18,11 @@ test('a union of objects is refused locally with its path, where the provider wo
  const wire=z.toJSONSchema(z.object({pickupChange:union.nullable()}).strict(),{target:'draft-7'});
  expect(JSON.stringify(wire)).toContain('oneOf');
  expect(()=>assertStrictOutputSchema(wire)).toThrow('Invalid Office response schema at schema.properties.pickupChange.anyOf[0]: oneOf is not permitted');
- // A nullable value and a plain union stay anyOf, which the provider accepts.
- expect(()=>assertStrictOutputSchema(z.toJSONSchema(z.object({value:z.union([z.string(),z.number()]).nullable()}).strict(),{target:'draft-7'}))).not.toThrow();
+ // A nullable object and a plain union stay anyOf, which the provider accepts.
+ const accepted=z.toJSONSchema(z.object({value:z.object({name:z.string()}).strict().nullable(),either:z.union([z.string().min(1),z.number()])}).strict(),{target:'draft-7'});
+ expect(JSON.stringify(accepted)).toContain('anyOf');
+ expect(JSON.stringify(accepted)).not.toContain('oneOf');
+ expect(()=>assertStrictOutputSchema(accepted)).not.toThrow();
 });
 test('structured model failures outrank unrelated stderr authentication warnings and redact secrets',()=>{
  const message='Invalid schema: missing pickupChange';
