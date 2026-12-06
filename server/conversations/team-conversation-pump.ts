@@ -1,4 +1,5 @@
 import { configureTriage } from '../triage/configure';
+import { triageChange } from '../triage/settings';
 import { quotaCheck } from '../github/quota-hold';
 import { officeTime } from '../../src/contracts/office-time';
 import { finishVendorReadbackAlias } from '../maintenance/pre-tool-vendor-readback';
@@ -109,7 +110,7 @@ export async function pump(this: Conversations, id?: string) {
             const state = this.store.state.coordination;
             if (message.from !== 'human' || 'status' in reply.pickupChange) throw new Error('Automatic triage uses the fixed provider rule');
             if (!state?.triage) throw new Error('Automatic triage is unavailable for this project');
-            await configureTriage({ store: this.store, state, execute: this.engine.execute }, reply.pickupChange,
+            await configureTriage({ store: this.store, state, execute: this.engine.execute }, triageChange(reply.pickupChange),
                 quotaCheck(this.store.project, this.engine.quota));
         }
         if (reply.slackRequests.length) {

@@ -1,5 +1,7 @@
 # Releases and incident recovery
 
+A response schema sent to a model must pass the local strict check, which refuses `oneOf` as well as optional properties; a model returns a union of objects as one flat object that the harness converts. [Morgan's reply schema was refused by the provider](../journal/2026-12-05-reply-schema-refused-by-provider.md)
+
 The deploy controller uses exact-commit release artifacts and an idle fence so a release can be installed with a durable record of the active service revision. The incident ledger records why work stopped, connects a repair to a release, and verifies the result from work resumed after that release.
 
 A resume after a fix goes through one of the Office's existing handlers, named by the fix's route, once per subject and fix. Every route is dispatched except `retry-checkpoint` and `reconcile-maintenance`, which are left out by decision for the reasons their inventory rows give. The last route added was [the assignment review's resume](../journal/2026-11-24-assignment-review-resume.md), which keeps the review's recovery counters and replenishes no spent budget.

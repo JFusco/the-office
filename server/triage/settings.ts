@@ -9,6 +9,19 @@ export const TriageChange = z.discriminatedUnion('enabled', [
     z.object({ enabled: z.literal(true), assignee: z.string().trim().min(1).max(200) }).strict(),
 ]);
 
+/**
+ * What a model returns for a triage change: one flat object with every property present. A union
+ * of objects becomes `oneOf`, which the provider's strict response schema refuses. An enable without
+ * an account fails here, when the reply is parsed and before any part of it is saved.
+ */
+export const TriageChangeReply = z.object({ enabled: z.boolean(), assignee: z.string().max(200) }).strict()
+    .refine(reply => !reply.enabled || reply.assignee.trim().length > 0, { message: 'An enabled triage change names its account', path: ['assignee'] });
+
+/** The change a model's reply asks for. A disable carries no assignee; `TriageChange` validates the rest. */
+export function triageChange(reply: z.infer<typeof TriageChangeReply>): { enabled: false } | { enabled: true; assignee: string } {
+    return reply.enabled ? { enabled: true, assignee: reply.assignee } : { enabled: false };
+}
+
 export function jiraTriageSource(binding: ReturnType<typeof jiraBinding>) {
     const [status, ...duplicates] = binding.statuses.intake.filter(row => row.name === 'To Do');
     if (!binding.account || !status?.id || duplicates.length)
