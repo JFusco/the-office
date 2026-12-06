@@ -30,12 +30,12 @@ test('one linked PR continues the original job through ordinary preparation afte
     expect(f.state.mutations).toEqual([]);
 });
 
-test.each(['multiple links','moved published candidate','unknown ownership','dirty candidate','result','partial result','changed accepted head','changed native identity','ambiguous original','different writer','higher stage'])(
+test.each(['multiple links','moved published candidate','competing owner','dirty candidate','result','partial result','changed accepted head','changed native identity','ambiguous original','different writer','higher stage'])(
     'keeps the original candidate and budget for %s', async fault => {
         const {f,job,work,link,dir} = refusedWriter(), pr = link();
         if (fault === 'moved published candidate') { pr.head.ref = job.branch; f.state.remote[job.branch] = pr.head.sha; }
         if (fault === 'multiple links') link(201);
-        if (fault === 'unknown ownership') f.engine.implementationOwnership = async () => ({complete:false,fresh:false});
+        if (fault === 'competing owner') f.engine.implementationOwnership = async () => ({complete:false,fresh:true,ownership:{status:'owned'}});
         if (fault === 'dirty candidate') f.state.local.dirty = true;
         if (fault === 'result') writeFileSync(resolve(dir,'result.json'),'{}');
         if (fault === 'partial result') writeFileSync(resolve(dir,'completed-output.json'),'{}');
@@ -54,6 +54,19 @@ test.each(['multiple links','moved published candidate','unknown ownership','dir
         expect(job.writerRestartReadError).toBeTruthy();
         expect(f.state.mutations).toEqual([]);
     });
+
+test.each([
+    ['no inventory', {complete:false,fresh:false}],
+    ['incomplete coverage', {complete:false,fresh:true,ownership:{status:'unavailable'}}],
+    ['expired coverage', {complete:true,fresh:false,ownership:{status:'unavailable'}}],
+    ['uncertain candidates', {complete:true,fresh:true,ownership:{status:'uncertain'}}],
+])('%s does not stop adoption of the linked PR', async (_name,read) => {
+    const {f,job,link} = refusedWriter(), pr = link();
+    f.engine.implementationOwnership = async () => read;
+    await restartStoppedWriters(f.delivery);
+    expect(job).toMatchObject({status:'queued',stage:'prepare-pr',pr:pr.number,existingPR:true});
+    expect(job.writerRestartReadError).toBeUndefined();
+});
 
 test.each(['normal','partial result','dirty checkout','unproven no-tool refusal'])('the linked PR and an ambiguous comment on another work key are observed with %s',async state => {
     const {f,job,work,link,dir} = refusedWriter(); link();

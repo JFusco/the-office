@@ -297,7 +297,7 @@ test.each([
     expect(url.pathname).toBe('/api/sessions');
     expect(Object.fromEntries(url.searchParams)).toEqual({ project: 'brain', requestId });
     expect(prompt).toContain(`"key":"${key}"`);
-    expect(prompt).toContain('Assignment-specific ownership remains unverified even when the inventory is fresh and complete.');
+    expect(prompt).toContain('It checks no assignment-specific ownership, and that is not a blocker.');
     expect(running).toEqual({ status: 'running', sessionId: threadId, requestId, ticket: key });
     expect(store.state.knowledge!.retrospectives).toContainEqual(expect.objectContaining({ id: requestId, key, jobId: run.id, subject: 'maintenance' }));
     expect(await response.json()).toMatchObject({
@@ -305,7 +305,7 @@ test.each([
         ownership: {
             status: 'not-requested',
             matches: [],
-            detail: 'Project inventory provides context only. Assignment-specific ownership was not checked and remains unverified.',
+            detail: 'Project inventory provides context only. No assignment-specific ownership was checked; that is not a blocker.',
         },
     });
     expect(control.status).toBe(200);

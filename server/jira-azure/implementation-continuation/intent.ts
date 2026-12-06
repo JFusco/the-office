@@ -11,9 +11,10 @@ import { recordAdmission } from '../../store/admission-journal';
 export const ImplementationDecision = z.object({ workerId: z.string().uuid(), fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
     decision: z.enum(['continue', 'hold']), acknowledgeUncertainHistory: z.boolean(), note: z.string().max(1000) }).strict();
 export type OwnershipRead = (key: string) => Promise<{ complete: boolean; fresh: boolean; ownership?: { status: string } }>;
+/** Only a live session shown working this ticket stops saved work. Missing, expired or uncertain coverage is unavailable context. */
 export async function assertOwnership(key: string, read: OwnershipRead) {
     const result = await read(key);
-    if (!result.complete || !result.fresh || result.ownership?.status !== 'clear') throw new Error('Fresh complete ownership must be clear before continuing saved work');
+    if (result.ownership?.status === 'owned') throw new Error('Another live session owns this ticket; saved work waits until that ownership ends');
 }
 export async function implementationPreview(store: Store, key: string) {
     const saved = await savedImplementation(store, key);

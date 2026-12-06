@@ -104,7 +104,7 @@ test.each(['both wrong bases', 'malformed snapshot', 'nonregular assignment', 'c
     if (fault === 'uncertain Effect') f.store.putEffect({id:'unknown',work:{projectId:f.store.project.id,kind:'delivery',id:job.id},
         attemptId:e.worker.id, operation:'github-issue-comment', target:job.key, authorization:'office-harness', status:'uncertain',
         expectedState:{},payload:{},createdAt:e.at,dispatchedAt:e.at,verifiedAt:'',receipt:null,error:'',elapsedMs:null});
-    if (fault === 'competing owner') f.engine.implementationOwnership = async () => ({complete:false,fresh:false});
+    if (fault === 'competing owner') f.engine.implementationOwnership = async () => ({complete:false,fresh:true,ownership:{status:'owned'}});
     if (fault === 'changed bytes') {
         const execute = f.delivery.execute;
         let once = true;

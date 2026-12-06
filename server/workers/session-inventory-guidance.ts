@@ -7,22 +7,20 @@ export interface SessionInventoryAssignment {
 }
 
 /** A maintenance retrospective keeps its display label in the assignment and asks for project context. */
-export function sessionInventoryGuidance(project: Pick<OfficeProject, 'id' | 'provider'>, assignment: SessionInventoryAssignment, port: string): string {
+export function sessionInventoryGuidance(project: Pick<OfficeProject, 'id'>, assignment: SessionInventoryAssignment, port: string): string {
     const endpoint = `http://127.0.0.1:${port}/api/sessions?project=${encodeURIComponent(project.id)}`;
     const request = `requestId=${encodeURIComponent(assignment.requestId || '')}`;
     const cannotAct = 'This endpoint cannot resume, interrupt, or message sessions.';
     if (assignment.sessionInventoryScope === 'project') {
         return [
             `OFFICE SESSION BRIDGE (read only): GET ${endpoint}&${request}.`,
-            'Use this project inventory as optional context. Assignment-specific ownership remains unverified even when the inventory is fresh and complete.',
+            'Use this project inventory as optional context. It checks no assignment-specific ownership, and that is not a blocker.',
             'Verify relevant observations against their owning sources.',
             cannotAct,
         ].join(' ');
     }
     const ticket = `ticket=${encodeURIComponent(assignment.ticket || '')}`;
-    const coverage = project.provider === 'azure'
-        ? 'Missing or expired coverage is unavailable context, not a blocker: the Office claim and holds decide who works this ticket, and only a positively identified competing writer stops the work.'
-        : 'Missing/expired coverage blocks a claim that ownership is clear.';
+    const coverage = 'Missing or expired coverage is unavailable context, not a blocker: the Office claim and holds decide who works this ticket, and only a positively identified competing writer stops the work.';
     return [
         `OFFICE SESSION BRIDGE (read only): GET ${endpoint}&${ticket}&${request}.`,
         'It reports fresh native Codex/Claude and Office identities, including outside worktrees. Read it immediately before starting new source work.',

@@ -108,11 +108,13 @@ test('an idle shared runtime cannot erase a positively active desktop turn for t
  const execute:any=async(program:string)=>program==='claude'?'[]':'/test/.git';
  const bridge=new SessionBridge(()=>[store],execute,async()=>[{...base,status:'idle'}],async()=>accounted([desktop]));
  await bridge.refresh();expect(bridge.current.complete).toBe(true);expect(bridge.forProject(store,'GH-255').ownership.status).toBe('owned');
- // Outside Jira/Azure, incomplete or expired coverage stays unavailable even with a visible active owner.
+ // A visible active owner outranks incomplete or expired coverage; without one, such coverage stays unavailable.
  bridge.current.complete=false;
- expect(bridge.forProject(store,'GH-255')).toMatchObject({complete:false,ownership:{status:'unavailable'}});
+ expect(bridge.forProject(store,'GH-255')).toMatchObject({complete:false,ownership:{status:'owned'}});
+ expect(bridge.forProject(store,'GH-999')).toMatchObject({complete:false,ownership:{status:'unavailable'}});
  bridge.current.complete=true;bridge.current.expiresAt='2000-01-01T00:00:00Z';
- expect(bridge.forProject(store,'GH-255')).toMatchObject({complete:false,ownership:{status:'unavailable'}});
+ expect(bridge.forProject(store,'GH-255')).toMatchObject({complete:false,ownership:{status:'owned'}});
+ expect(bridge.forProject(store,'GH-999')).toMatchObject({complete:false,ownership:{status:'unavailable'}});
 });
 test('a Jira/Azure ticket with a visible active or waiting owner is owned even under incomplete coverage',()=>{
  const store:any={project:{id:'cec',repo:'/cec',repository:'Joe/cec',provider:'azure'},state:{workLog:[]}};

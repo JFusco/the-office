@@ -34,7 +34,7 @@ test('requires explicit acknowledgment and current ownership; keeping paused sav
     const f = fixture(); try {
         const saved = await f.inspect(), input = { workerId: f.work.id, fingerprint: saved.proof.fingerprint, decision: 'continue', acknowledgeUncertainHistory: false, note: 'Pause for now' };
         await expect(decideImplementation(f.store, f.t.key, input, clear, async () => saved.proof)).rejects.toThrow('explicitly');
-        await expect(decideImplementation(f.store, f.t.key, { ...input, acknowledgeUncertainHistory: true }, async () => ({ complete: false, fresh: true }), async () => saved.proof)).rejects.toThrow('ownership');
+        await expect(decideImplementation(f.store, f.t.key, { ...input, acknowledgeUncertainHistory: true }, async () => ({ complete: false, fresh: true, ownership: { status: 'owned' } }), async () => saved.proof)).rejects.toThrow('ownership');
         await expect(decideImplementation(f.store, f.t.key, { ...input, acknowledgeUncertainHistory: true, fingerprint: '0'.repeat(64) }, clear, async () => saved.proof)).rejects.toThrow('changed');
         expect(await decideImplementation(f.store, f.t.key, { ...input, decision: 'hold' }, clear, async () => saved.proof)).toMatchObject({ held: true });
         expect(f.store.ticket(f.t.key).implementationContinuationHold?.note).toBe('Pause for now');

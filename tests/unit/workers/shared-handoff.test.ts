@@ -16,6 +16,8 @@ test.each(['pm', 'developer', 'lead', 'qa', 'cto', 'it', 'analyst', 'knowledge']
         expect(options.input).toContain('Harper\'s scoped lessons remain advisory');
         expect(options.input).toContain('existing authorized budget');
         expect(options.input).toContain('never a blind resend');
+        expect(options.input).toContain('a positively identified competing writer remain blockers; missing or incomplete session coverage is not one.');
+        expect(options.input).not.toContain('incomplete ownership');
         const payload = { outcome: 'blocked', summary: 'Synthetic setup prerequisite' };
         const session = args[args.indexOf('--session-id') + 1];
         const events = program === 'claude' ? [
