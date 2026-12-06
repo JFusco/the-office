@@ -1,4 +1,5 @@
 import { resumeAfterSignIn } from '../jira-azure/qa/resume-after-sign-in';
+import { retryReadOnlyStops } from '../jira-azure/retry-read-only-stop';
 import { az, correlatedBuild } from '../jira-azure/azure';
 import { followProduction } from '../jira-azure/production/follow-production';
 import { observePipelines } from '../pipelines/observe-pipelines';
@@ -33,6 +34,7 @@ export async function observe(this: Engine): Promise<QuotaHold | undefined> {
         return;
     await observeParked(this);
     await resumeAfterSignIn(this.store, key => this.requestDelivery(key, 'resume-ticket'));
+    await retryReadOnlyStops(this.store, key => this.requestDelivery(key, 'resume-ticket'), (ticket, target) => this.jira.statusHeld(ticket, target));
     for (const t of this.store.state.tickets) {
         if (!t.pilot)
             continue;

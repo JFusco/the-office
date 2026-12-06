@@ -1,9 +1,10 @@
 import { supersededReceipt } from './superseded-receipts';
 import { setupStopOn } from './qa/setup-stop-cap';
 import { officeRefusedQA } from './qa/refused-result';
+import { recordedReadOnlyStop } from './read-only-stop';
 import type { StageResult, Ticket, WorkTime } from '../../src/shared';
 
-type Attempt = Pick<WorkTime, 'ticket' | 'stage' | 'role' | 'status' | 'failure' | 'completionAccepted' | 'executionStatus'>;
+type Attempt = Pick<WorkTime, 'ticket' | 'stage' | 'role' | 'status' | 'failure' | 'completionAccepted' | 'executionStatus'> & { endedAt?: string };
 
 /** Read-only verdict stages: running one again repeats nothing. */
 const REVIEW_STAGES = ['plan-review', 'code-review', 'repair-review'];
@@ -31,6 +32,8 @@ export function needsResumeReconciliation(ticket: Ticket, attempts: readonly Att
     const setupOnly = stoppedInSetup(ticket, result, attempts);
     // A QA result the Office itself refused after its worker returned: nothing was written, so there is nothing to read back.
     if (officeRefusedQA(ticket, result, attempts)) return false;
+    const stoppedRead = recordedReadOnlyStop(ticket, attempts);
+    if (stoppedRead) return stoppedRead.needsReconciliation;
     // A restated receipt of the replaced implementation run is that run's history, not a QA action.
     if (result?.receipts.some(receipt => receipt.uncertain && !supersededReceipt(ticket, receipt))) return true;
 
