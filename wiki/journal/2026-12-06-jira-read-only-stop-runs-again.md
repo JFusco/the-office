@@ -3,6 +3,8 @@ title: A Jira stage whose read-only worker stopped runs again
 date: 2026-12-06
 topics: [delivery-and-recovery]
 plans: [2026-12-06-run-a-jira-stage-again-when-its-read-only-worker-stopped-cbba2fdd64.md]
+issue: 'https://github.com/jfusco/the-office/issues/1364'
+issues: ['https://github.com/jfusco/the-office/issues/1364']
 ---
 
 A ticket on the Jira and Azure path sat blocked at its first stage for over a day. Its worker, a
