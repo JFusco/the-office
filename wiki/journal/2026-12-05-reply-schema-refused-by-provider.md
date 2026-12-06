@@ -3,6 +3,8 @@ title: Morgan's reply schema was refused by the provider
 date: 2026-12-05
 topics: [releases-and-incidents]
 plans: [2026-12-05-send-morgan-s-reply-schema-in-a-form-the-provider-accepts-d3b2ac5c69.md]
+issue: 'https://github.com/jfusco/the-office/issues/1344'
+issues: ['https://github.com/jfusco/the-office/issues/1344']
 ---
 
 Every chat with Morgan failed on Dec 5 before the model started. The provider answered
