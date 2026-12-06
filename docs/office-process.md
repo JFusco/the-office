@@ -350,6 +350,41 @@ When the read is empty on a Jira project, the harness asks Jira about the ticket
 reviews by key and closes only the reviews of tickets Jira returns as resolved or no longer assigned
 to the Office; a failed or empty answer closes nothing (`server/delivery/intake/confirm-gone.ts`).
 
+A Jira pilot that has produced nothing of its own is released the same way once its ticket is taken
+back (`server/jira-azure/taken-back/`). The stopped pilots are noted before the assignment read.
+After a complete read that no longer lists one, the same confirming read asks Jira about it by key;
+only a ticket Jira returns as resolved or no longer assigned to the Office is released. The
+confirming read is sent at most once in ten minutes for a project, counted from when it is sent,
+and asks about at most ninety tickets; a longer list is asked in turns. An assignment read that
+reports another page or a larger total is incomplete and releases nothing.
+
+Nothing of its own (`own-work.ts`) means all of these hold for the stopped pilot:
+
+- No commit, branch, worktree, pull request, preview, evidence or finding, on the ticket or on any
+  saved stage result, and no passed stage, including a passed result saved on its attempt and not
+  yet on the ticket. If a worker completed before its attempt was interrupted, the Office checks
+  the worker's sealed result and keeps the pilot when that result cannot be checked.
+- Every saved write is verified, apart from the runner's own receipt for a read-only worker that
+  returned nothing. Each of the pilot's own runs either completed or stopped as a read that wrote
+  nothing, and each status move has its verified read-back. No Effect of the ticket is unsettled
+  and no Jira worklog attempt still needs read-back.
+- No hold, repair wait for this stop, park or feature that owns the ticket.
+- Nothing in flight for the ticket, including delivery and harness requests, assignment reviews,
+  conversations, workers, investigations and their claims.
+
+A ticket that changed since it was noted is left for the next poll. The released ticket returns to
+the retired-mailbox state of a ticket that left intake: it is not a pilot, not blocked and no one's
+to read back. Its stopped assignment review is closed as history in the same poll, and the triage
+episode of that pilot's own start ends. The release is recorded as a verified read in the ticket's
+progress updates. The released pilot's runs, events and time stay in history. An investigation of
+one of that pilot's own runs resolves as history; a conversation about the ticket, or a later
+pilot's run, does not. The released pilot's stops are not counted against a later pilot, and a
+result returned to it is never applied to a later one (`server/jira-azure/unrecorded-result.ts`).
+Nothing is written to Jira or Azure. If the ticket is assigned back in the pickup status, intake
+starts a fresh pilot. A fresh ownership review appears in the PM queue until delivery takes over.
+A pilot with a candidate, a passed stage or an unsettled write is never
+released this way; it stays stopped until its own resume or a person settles it.
+
 For Jira/Azure work the harness reads the complete list of active pull requests before and after
 a PM read-back or assignment review. The assessment is refused only when a pull request that could
 concern the ticket was added, removed or modified in between: one that names the ticket key in its
@@ -2095,7 +2130,8 @@ The harness must verify the stage's Jira status and assignee before resuming. Fo
 a mapped status it checks the ticket's saved status. Three unsuccessful reads, or a resume a guard refuses,
 leave the stop to a person until the service restarts. The resume is the ordinary one: the PM
 read-back and every gate of the stage still run, and the stage's status move is checked again as
-on any resume.
+on any resume. When the reads fail because a person took the ticket back in Jira and the pilot has
+nothing of its own, the assignment poll releases it (see Discovery, decisions and intake).
 
 A QA stage on the browser route runs for up to 90 minutes, and the worker is told that limit.
 A Jira/Azure repair also runs for up to 90 minutes. Other stages keep their existing limits (45

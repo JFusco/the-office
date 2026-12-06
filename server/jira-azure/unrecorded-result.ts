@@ -1,5 +1,6 @@
 import { sanitize } from '../office/security';
 import type { Store } from '../store/store';
+import { pilotReleasedAt } from './taken-back/released';
 import type { Stage, StageResult, Ticket } from '../../src/shared';
 
 export interface UnrecordedResult { attemptId: string; result: StageResult }
@@ -17,6 +18,9 @@ export function unrecordedStageResult(store: Store, ticket: Ticket, stage: Stage
     if (!row || row.status === 'running' || row.status === 'reroute' || ticket.recoveredAttemptId === row.id) return;
     const { startedAt, endedAt, elapsedMs, workerKnowledge, ...result } = JSON.parse(row.body) as StageResult & { startedAt?: string; endedAt?: string; elapsedMs?: number; workerKnowledge?: unknown };
     void elapsedMs; void workerKnowledge;
+    // A result returned to a pilot the Office has since released is that pilot's history, never the next pilot's.
+    const releasedAt = pilotReleasedAt(ticket);
+    if (releasedAt && (!endedAt || endedAt <= releasedAt)) return;
     // Only a run that returned its own result: a stopped run has its own continuation and reconstruction routes.
     const work = store.state.workLog?.filter(entry => entry.ticket === ticket.key && entry.stage === stage).at(-1);
     if (!work || work.executionStatus !== 'completed' || work.failure || !work.endedAt || !startedAt || !endedAt) return;

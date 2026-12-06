@@ -1,14 +1,14 @@
 import { expect, test } from 'vitest';
-import { GONE_READ_MS, readGoneTickets } from '../../../server/scheduling/assignment-poll';
+import { GONE_READ_KEYS, GONE_READ_MS, readGoneTickets } from '../../../server/scheduling/assignment-poll';
 import { projectById } from '../../../server/office/projects';
 
 /** The part of a coordinator the read uses, with a recorded command runner. */
 function coordinator(project: string, answer: () => string) {
     let now = Date.parse('2026-11-21T00:30:00Z');
     const calls: string[][] = [], events: string[] = [];
-    const store = { project: projectById(project), clock: { now: () => new Date(now) }, emit: (_kind: string, message: string) => { events.push(message); } };
+    const store: any = { project: projectById(project), clock: { now: () => new Date(now) }, emit: (_kind: string, message: string) => { events.push(message); } };
     const self = { store, execute: async (program: string, args: string[], options: any) => { calls.push([program, ...args, `readOnly=${options.readOnly}`]); return answer(); } };
-    return { read: (keys: string[]) => readGoneTickets.call(self as any, keys), calls, events, advance: (ms: number) => { now += ms; } };
+    return { read: (keys: string[]) => readGoneTickets.call(self as any, keys), calls, events, store, advance: (ms: number) => { now += ms; } };
 }
 const issues = (...keys: string[]) => JSON.stringify({ ok: true, data: { issues: keys.map(key => ({ key })) } });
 
@@ -50,4 +50,37 @@ test('nothing is read for a GitHub project or when there is nothing to ask', asy
     const empty = coordinator('cec', () => issues());
     expect((await empty.read([])).size).toBe(0);
     expect([github.calls.length, empty.calls.length]).toEqual([0, 0]);
+});
+
+test('a longer list is asked in turns, so tickets Jira keeps not confirming never stand in front of the rest', async () => {
+    const keys = Array.from({ length: GONE_READ_KEYS + 1 }, (_, index) => `CEC-${index + 1}`), last = keys.at(-1)!;
+    const c = coordinator('cec', () => issues(last));
+    const asked = (call: string[]) => /key in \(([^)]*)\)/.exec(call[call.indexOf('--jql') + 1])![1].split(', ');
+    // The first read takes the first ninety: the ticket Jira would confirm is not among them.
+    expect((await c.read(keys)).size).toBe(0);
+    expect(asked(c.calls[0])).toEqual(keys.slice(0, GONE_READ_KEYS));
+    // Inside the bound nothing is sent; after it, the next turn reaches the last key.
+    expect((await c.read(keys)).size).toBe(0);
+    expect(c.calls).toHaveLength(1);
+    c.advance(GONE_READ_MS);
+    expect([...await c.read(keys)]).toEqual([last]);
+    expect(c.calls).toHaveLength(2);
+    expect(asked(c.calls[1])).toHaveLength(GONE_READ_KEYS);
+    expect(asked(c.calls[1])[0]).toBe(last);
+});
+
+test('an answer that arrives after the owners changed is discarded, and the read still counts against the bound', async () => {
+    let change = true;
+    const c = coordinator('cec', () => {
+        if (change) c.store.state.deliveryQueue.push({ triage: { assignee: 'another-owner' } });
+        return issues('CEC-16');
+    });
+    c.store.state = { coordination: { triage: { enabled: true, assignee: 'first-owner' } }, deliveryQueue: [] };
+    expect((await c.read(['CEC-16'])).size).toBe(0);
+    change = false;
+    expect((await c.read(['CEC-16'])).size).toBe(0);
+    expect(c.calls).toHaveLength(1);
+    c.advance(GONE_READ_MS);
+    expect([...await c.read(['CEC-16'])]).toEqual(['CEC-16']);
+    expect(c.calls).toHaveLength(2);
 });

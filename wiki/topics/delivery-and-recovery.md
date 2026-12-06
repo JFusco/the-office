@@ -1,5 +1,7 @@
 # GitHub delivery and recovery
 
+A Jira pilot that produced nothing of its own is released as history once Jira confirms its ticket is resolved or no longer assigned to the Office: it returns to the retired-mailbox state, nothing is written to Jira or Azure, and assigning the ticket back starts a fresh pilot. [A Jira pilot that produced nothing is released when its ticket is taken back](../journal/2026-12-06-jira-pilot-released-when-ticket-taken-back.md)
+
 On the Jira and Azure path, a stage whose read-only worker died, timed out or was refused wrote nothing: the runner keeps the worker layer's typing, a resume runs the stage again, and the Office requests that resume itself at most three stops in a row. [A Jira stage whose read-only worker stopped runs again](../journal/2026-12-06-jira-read-only-stop-runs-again.md)
 
 An issue closed as completed retires its Office job from one provider read, with no closing pull request or ownership proof; a job with its own pull request, an unsettled write, another owner or a Dependabot alert's closeout stays as it is, and the rule also runs for a project in runtime-only triage. [An issue closed as completed retires its job](../journal/2026-12-06-completed-issue-retires-its-job.md)

@@ -1,3 +1,4 @@
+import { releaseTakenBackPilots, stoppedPilots, unlistedPilots } from '../jira-azure/taken-back/release-pilots';
 import { jiraAssignmentOwners, readJiraAssignments } from '../triage/jira-assignments';
 import { reconcileTriageAssignments } from '../triage/reconcile-assignment';
 import { triageGitHub } from '../triage/github-ready';
@@ -114,14 +115,17 @@ export async function readAssignments(this: Coordinator, check?: QuotaCheck, tra
     if (settings) return readJiraAssignments(this);
     const jira = jiraBinding(this.store.project);
     const raw = JSON.parse(await this.execute('twg', ['jira', 'workitem', 'query', '--jql', `project = ${jira.projectKey} AND assignee = "${jira.account}" AND resolution = Unresolved ORDER BY key ASC`, '--fields', 'summary,status,assignee,updated,issuetype', '--first', '100', ...twgConnection(jira), '-o', 'json', '--output-summary', 'none'], { timeout: 60000, readOnly: true }));
-    if (raw.error || raw.ok === false || !Array.isArray(raw.data?.issues) || raw.data.issues.length >= 100)
+    if (raw.error || raw.ok === false || !Array.isArray(raw.data?.issues) || raw.data.issues.length >= 100 ||
+        raw.pageInfo?.hasNextPage === true || raw.data.pageInfo?.hasNextPage === true || raw.data.total > raw.data.issues.length)
         throw new Error('Jira assignment query failed or pagination coverage is incomplete');
     return raw.data.issues.filter((i: any) => validTicket(this.store.project, i.key) && i.assignee?.accountId === jira.account && !i.issuetype?.subtask).map((i: any) => ({ key: i.key, summary: i.summary, url: i.url, assignee: i.assignee.accountId, status: i.status.name, statusId: i.status.id, updated: i.updated, type: i.issuetype.name, subtask: false }));
 }
 
 /** The confirming read is made at most this often per project; while it confirms nothing there is nothing new to learn sooner. */
 export const GONE_READ_MS = 10 * 60 * 1000;
-const goneRead = new WeakMap<object, { at: number; said: string }>();
+/** One confirming read asks about at most this many tickets; successive reads take turns through a longer list. */
+export const GONE_READ_KEYS = 90;
+const goneRead = new WeakMap<object, { at: number; said: string; turn: number }>();
 
 /**
  * Which of these tickets Jira reports as resolved or no longer the Office's. Jira projects only. A read that
@@ -130,13 +134,17 @@ const goneRead = new WeakMap<object, { at: number; said: string }>();
 export async function readGoneTickets(this: Coordinator, keys: string[]): Promise<Set<string>> {
     if (this.store.project.provider !== 'azure') return new Set();
     const jira = jiraBinding(this.store.project);
-    const base = goneQuery(jira.projectKey, jira.account, keys);
+    const last = goneRead.get(this.store), now = this.store.clock.now().getTime(), turn = last?.turn ?? 0;
+    // A ticket Jira keeps not confirming must not stand in front of the others for ever.
+    const start = keys.length > GONE_READ_KEYS ? turn * GONE_READ_KEYS % keys.length : 0, asked = [...keys.slice(start), ...keys.slice(0, start)].slice(0, GONE_READ_KEYS);
+    const base = goneQuery(jira.projectKey, jira.account, asked);
     const triage = this.store.state?.coordination?.triage;
     const owners = triage ? [...jiraAssignmentOwners(this.store)].map(owner => JSON.stringify(owner)).join(', ') : '';
     const jql = base && owners ? base.replace(`assignee != "${jira.account}"`, `assignee NOT IN (${owners})`) : base;
-    const last = goneRead.get(this.store), now = this.store.clock.now().getTime();
     if (!jql || last && now - last.at < GONE_READ_MS) return new Set();
     let said = '';
+    // The bound counts reads sent: it is recorded before the answer, which a change of owners meanwhile discards.
+    goneRead.set(this.store, { at: now, said: last?.said ?? '', turn: turn + 1 });
     try {
         const raw = JSON.parse(await this.execute('twg', ['jira', 'workitem', 'query', '--jql', jql, '--fields', 'summary,status,assignee', '--first', '100', ...twgConnection(jira), '-o', 'json', '--output-summary', 'none'], { timeout: 60000, readOnly: true }));
         if (raw.error || raw.ok === false || !Array.isArray(raw.data?.issues) || raw.data.issues.length >= 100 ||
@@ -144,13 +152,13 @@ export async function readGoneTickets(this: Coordinator, keys: string[]): Promis
             throw new Error('Jira returned no usable answer');
         if (this.store.state?.coordination?.triage !== triage ||
             triage && [...jiraAssignmentOwners(this.store)].map(owner => JSON.stringify(owner)).join(', ') !== owners) return new Set();
-        goneRead.set(this.store, { at: now, said });
-        return confirmedGone(raw.data.issues, keys);
+        goneRead.set(this.store, { at: now, said, turn: turn + 1 });
+        return confirmedGone(raw.data.issues, asked);
     }
     catch (error) {
-        said = `Stopped assignment reviews could not be checked against Jira, so none was closed: ${String(error).replace(/^Error:\s*/, '').slice(0, 300)}`;
+        said = `Tickets that may have left the Office could not be checked against Jira, so none was closed: ${String(error).replace(/^Error:\s*/, '').slice(0, 300)}`;
         if (last?.said !== said) this.store.emit('intake-reviews-unchecked', said, 'pm');
-        goneRead.set(this.store, { at: now, said });
+        goneRead.set(this.store, { at: now, said, turn: turn + 1 });
         return new Set();
     }
 }
@@ -180,6 +188,8 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
             return quotaHold;
         }
         delete this.state.listener.deferredUntil;
+        // Taken before the read: a ticket that changes while Jira is read no longer matches and is left for the next poll.
+        const stopped = this.store.project.provider === 'azure' ? stoppedPilots(this.store) : [];
         let assigned: AssignedIssue[];
         try { assigned = await this.readAssignments(quotaCheck(this.store.project, this.engine.quota), trace, true); }
         catch (error) {
@@ -212,7 +222,12 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
         // An empty read settles a review only when Jira itself says that review's ticket is resolved or reassigned.
         const held = (key: string) => !!holdReason(this.store.project, key);
         const hasDelivery = (key: string) => !!this.store.state.tickets.find(ticket => ticket.key === key)?.pilot || !!this.state.jobs?.some(job => job.key === key && job.status !== 'cancelled');
-        const confirmedGone = assigned.length ? undefined : await this.readGoneTickets(stoppedReviewKeys(listener.reviews, key => held(key) || hasDelivery(key)));
+        // A pilot with nothing of its own that the read no longer lists is asked about in the same confirming read.
+        const pilots = unlistedPilots(stopped, assigned);
+        const confirmedGone = assigned.length && !pilots.length ? undefined
+            : await this.readGoneTickets([...pilots.map(pilot => pilot.key), ...(assigned.length ? [] : stoppedReviewKeys(listener.reviews, key => held(key) || hasDelivery(key)))]);
+        // Released first: its stopped review is then history too, and would otherwise keep intake from starting the ticket again.
+        if (pilots.length && confirmedGone) releaseTakenBackPilots(this.store, pilots, confirmedGone);
         const settled = settleStoppedReviews(listener.reviews, { assigned, confirmedGone, now: this.store.clock.now(), held, hasDelivery });
         if (settled.length) this.store.emit('intake-reviews-settled', `Assignment reviews closed as history, their tickets no longer assigned or open: ${settled.join(', ')}.`, 'pm');
         if (this.store.project.provider === 'azure' && !this.state.triage)
