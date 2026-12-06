@@ -1,3 +1,4 @@
+import { pilotReleasedAt } from './taken-back/released';
 import { classifyStop } from '../delivery/pipeline/stop-reason';
 import { CommandFailure } from '../workers/process';
 import type { Stage, Ticket, WorkTime } from '../../src/shared';
@@ -17,7 +18,8 @@ const wroteNothing = (failure: Pick<CommandFailure, 'category' | 'code' | 'dispa
 type Run = Pick<WorkTime, 'ticket' | 'stage' | 'status' | 'failure' | 'completionAccepted' | 'executionStatus'> & { endedAt?: string };
 type StoppedReadTicket = Pick<Ticket, 'key' | 'stage' | 'results' | 'repairCycle' | 'progressUpdates'>;
 
-function stoppedReadFailure(run: Run | undefined) {
+/** The typed failure of a run that stopped as a read and wrote nothing, or undefined. */
+export function stoppedReadFailure(run: Run | undefined) {
     if (run?.status === 'failed' && run.executionStatus !== 'completed' && !run.completionAccepted &&
         run.failure && wroteNothing(run.failure)) return run.failure;
 }
@@ -67,9 +69,13 @@ export function readOnlyStop<R extends Run>(ticket: StoppedReadTicket, attempts:
     if (stopped && !stopped.needsReconciliation) return stopped.run;
 }
 
-/** How many runs of the ticket's current stage in a row, ending with the latest, stopped as reads that wrote nothing. */
-export function consecutiveReadOnlyStops(ticket: Pick<Ticket, 'key' | 'stage'>, attempts: readonly Run[]): number {
-    const finished = attempts.filter(run => run.ticket === ticket.key && run.stage === ticket.stage && !['running', 'stopping'].includes(run.status));
+/**
+ * How many runs of the ticket's current stage in a row, ending with the latest, stopped as reads that wrote nothing.
+ * Runs of a pilot the Office released (`taken-back/released.ts`) belong to that pilot and are not counted.
+ */
+export function consecutiveReadOnlyStops(ticket: Pick<Ticket, 'key' | 'stage' | 'progressUpdates'>, attempts: readonly Run[]): number {
+    const since = pilotReleasedAt(ticket) ?? '';
+    const finished = attempts.filter(run => run.ticket === ticket.key && run.stage === ticket.stage && !['running', 'stopping'].includes(run.status) && (!since || (run.endedAt ?? '') > since));
     let count = 0;
     while (count < finished.length) {
         const run = finished[finished.length - 1 - count];

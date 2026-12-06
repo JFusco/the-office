@@ -26,6 +26,14 @@ test('an investigation is history once the delivery, ticket or issue its worker 
         expect(finishedSubjectResolution(f.store, byTicket)).toBeUndefined();
         f.store.state.tickets[0].stage = 'complete';
         expect(finishedSubjectResolution(f.store, byTicket)).toEqual({ kind: 'superseded', sourceId: 'CEC-154', receipt: 'ticket:CEC-154:complete' });
+        // A pilot the Office released is finished for that pilot's own runs: the investigated worker ran for the ticket under no request and ended before the release.
+        const release = { stage: 'mailbox', target: 'To Do', at: '2026-11-20T10:00:00.000Z', result: { receipts: [{ id: 'jira-pilot-release:run-1', verified: true, uncertain: false }] } };
+        f.store.state.tickets.push({ key: 'CEC-155', stage: 'understand', progressUpdates: [release] } as any);
+        f.store.state.workLog = [{ id: 'before', ticket: 'CEC-155', stage: 'understand', endedAt: '2026-11-20T09:00:00.000Z' }, { id: 'after', ticket: 'CEC-155', stage: 'understand', endedAt: '2026-11-20T11:00:00.000Z' },
+            { id: 'chat', ticket: 'CEC-155', stage: 'conversation-readback', requestId: 'message-1', endedAt: '2026-11-20T09:00:00.000Z' }] as any;
+        expect(finishedSubjectResolution(f.store, entry({ id: 'before', ticket: 'CEC-155' }))).toEqual({ kind: 'superseded', sourceId: 'CEC-155', receipt: 'ticket:CEC-155:released:2026-11-20T10:00:00.000Z' });
+        for (const source of [{ id: 'after' }, { id: 'chat', requestId: 'message-1' }, { id: 'unknown-run' }])
+            expect(finishedSubjectResolution(f.store, entry({ ...source, ticket: 'CEC-155' }))).toBeUndefined();
         // Nothing to read as finished: an issue with no delivery, no ticket at all, or a Slack source.
         expect(finishedSubjectResolution(f.store, entry({ ticket: 'GH-999' }))).toBeUndefined();
         expect(finishedSubjectResolution(f.store, entry({}))).toBeUndefined();
@@ -41,6 +49,35 @@ test('an investigation is history once the delivery, ticket or issue its worker 
         survivor.report = { officeFix: { status: 'proposed' } };
         expect(investigationResolution(f.store, survivor)).toBeUndefined();
         expect(finishedSubjectResolution(f.store, { ...byTicket, report: { officeFix: { status: 'proposed' } } })).toBeUndefined();
+    }
+    finally { f.close(); }
+});
+
+test('each released pilot gives its own workers their first release receipt even after a later pilot completes', () => {
+    const f = investigationFixture();
+    try {
+        const first = '2026-11-20T10:00:00.000Z', second = '2026-11-20T12:00:00.000Z';
+        const release = (id: string, at: string, verified = true) => ({
+            stage: 'mailbox', target: 'To Do', at, result: { receipts: [{ id: `jira-pilot-release:${id}`, verified, uncertain: !verified }] },
+        });
+        const key = 'CEC-155';
+        f.store.state.tickets = [{ key, stage: 'understand', progressUpdates: [
+            release('unverified', '2026-11-20T09:30:00.000Z', false), release('pilot-1', first), release('pilot-2', second),
+        ] } as any];
+        f.store.state.workLog = [
+            { id: 'first-worker', ticket: key, stage: 'understand', status: 'failed', endedAt: '2026-11-20T09:00:00Z' },
+            { id: 'second-worker', ticket: key, stage: 'understand', status: 'failed', endedAt: '2026-11-20T11:00:00Z' },
+            { id: 'fresh-worker', ticket: key, stage: 'understand', status: 'failed', endedAt: '2026-11-20T13:00:00Z' },
+        ] as any;
+        const resolve = (id: string) => investigationResolution(f.store, entry({ id, ticket: key, workerIds: [id] }));
+        const receipt = (at: string) => ({ kind: 'superseded', sourceId: key, receipt: `ticket:${key}:released:${at}` });
+        expect(resolve('first-worker')).toEqual(receipt(first));
+        expect(resolve('second-worker')).toEqual(receipt(second));
+        expect(resolve('fresh-worker')).toBeUndefined();
+        f.store.state.tickets[0].stage = 'complete';
+        expect(resolve('first-worker')).toEqual(receipt(first));
+        expect(resolve('second-worker')).toEqual(receipt(second));
+        expect(resolve('fresh-worker')).toMatchObject({ receipt: `ticket:${key}:complete` });
     }
     finally { f.close(); }
 });

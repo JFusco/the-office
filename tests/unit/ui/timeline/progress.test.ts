@@ -1,11 +1,12 @@
 import { expect, it } from 'vitest';
 import { createFixtureState } from '../../../browser/fixtures/office-data';
 import { jiraQueueProgress } from '../../../../server/jira-azure/queue-progress';
+import { coordination } from '../../../../server/scheduling/coordination';
 import { pmQueueItems, waitingOnlyOnPrerequisites } from '../../../../src/work/pm-queue';
 import { ticketProgress } from '../../../../src/work/timeline/ticket-progress';
 import { transitionKey } from '../../../../src/work/timeline/use-transitions';
 import { ticketHistory } from '../../../../src/work/timeline/ticket-history';
-import type { DeliveryRequest, StageResult, TicketJob } from '../../../../src/shared';
+import type { AssignmentReview, DeliveryRequest, StageResult, TicketJob } from '../../../../src/shared';
 
 const now = new Date('2026-11-24T18:00:00Z');
 
@@ -23,6 +24,34 @@ it('projects the actual Jira route into another project without carrying the tic
     ticket.production = {doneAt:'2026-11-24T18:00:00Z'};
     brain.jiraQueueProgress = jiraQueueProgress(cec.project!, cec, now);
     expect(pmQueueItems(brain).some(r => r.key === ticket.key)).toBe(false);
+});
+
+it('drops a pilot the Office released from the queue until intake requests the ticket again', () => {
+    const {cec,brain} = createFixtureState(now.getTime()).snapshots;
+    const ticket = cec.tickets[1];
+    const listener = (cec.coordination ??= coordination()).listener;
+    const earlier: AssignmentReview = {id:'old-intake',key:ticket.key,summary:ticket.summary,url:ticket.url,queuedAt:'2026-11-24T09:00:00.000Z',
+        startedAt:'',endedAt:'',status:'blocked',workRequested:'automatic',detail:'Old review',owner:'Morgan'};
+    listener.reviews = [earlier];
+    const rows = () => {
+        brain.pmQueue = [{project:'cec',projectName:'CEC',review:listener.reviews.at(-1)!}];
+        cec.jiraQueueProgress = brain.jiraQueueProgress = jiraQueueProgress(cec.project!,cec,now);
+        return pmQueueItems(brain).filter(row => row.key === ticket.key);
+    };
+    cec.deliveryQueue = [{id:'request-1',key:ticket.key,action:'start-pilot',requestedAt:'2026-11-24T10:00:00.000Z',status:'completed',error:''}];
+    Object.assign(ticket,{stage:'understand',activity:'blocked',blocker:'The understand worker stopped before it returned a result.',pilot:true});
+    expect(rows()).toMatchObject([{id:'jira:' + ticket.key,group:'stopped'}]);
+    const receipts = [{id:'jira-pilot-release:run-1',action:'jira-read-only',target:ticket.key,verified:true,uncertain:false,detail:''}];
+    Object.assign(ticket,{stage:'mailbox',activity:'idle',blocker:'No longer present in the latest eligible intake. Recheck before starting.',pilot:false,
+        progressUpdates:[{stage:'mailbox',target:'To Do',at:'2026-11-24T12:00:00.000Z',result:{...ticket.results.implement,outcome:'passed',receipts}}]});
+    expect(rows()).toEqual([]);
+    const fresh: AssignmentReview = {...earlier,id:'fresh-intake',queuedAt:'2026-11-24T12:30:00.000Z',status:'queued',detail:'Check current ownership'};
+    listener.reviews.push(fresh);
+    expect(rows()).toMatchObject([{id:'intake:fresh-intake',group:'queued'}]);
+    fresh.status = 'blocked';
+    expect(rows()).toMatchObject([{id:'intake:fresh-intake',group:'stopped'}]);
+    cec.deliveryQueue.push({id:'request-2',key:ticket.key,action:'start-pilot',requestedAt:'2026-11-24T13:00:00.000Z',status:'queued',error:''});
+    expect(rows()).toMatchObject([{id:'jira:' + ticket.key,group:'queued',phase:'Delivery queued'}]);
 });
 
 it('retires prior intake when a staging-complete ticket no longer qualifies for production follow', () => {

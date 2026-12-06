@@ -1,5 +1,6 @@
 import type { ITInvestigation } from '../../../src/contracts/it-investigations';
 import type { Store } from '../../store/store';
+import { pilotReleaseAtOrAfter } from '../../jira-azure/taken-back/released';
 
 /**
  * A failed worker whose work has since finished: the delivery it ran for is completed or cancelled,
@@ -18,7 +19,16 @@ export function finishedSubjectResolution(store: Store, entry: ITInvestigation) 
     if (job) return ['completed', 'cancelled'].includes(job.status) ? { kind: 'superseded' as const, sourceId: job.id, receipt: `job:${job.id}:${job.status}` } : undefined;
     if (!entry.source.ticket) return;
     const ticket = state.tickets.find(item => item.key === entry.source.ticket);
-    if (ticket?.stage === 'complete') return { kind: 'superseded' as const, sourceId: ticket.key, receipt: `ticket:${ticket.key}:complete` };
+    if (ticket) {
+        const run = state.workLog?.find(run => run.id === entry.source.id);
+        // The first release after this pilot's worker ended remains its receipt after a later pilot finishes.
+        if (run?.ticket === ticket.key && !run.requestId && run.endedAt) {
+            const releasedAt = pilotReleaseAtOrAfter(ticket, run.endedAt);
+            if (releasedAt)
+                return { kind: 'superseded' as const, sourceId: ticket.key, receipt: `ticket:${ticket.key}:released:${releasedAt}` };
+        }
+        if (ticket.stage === 'complete') return { kind: 'superseded' as const, sourceId: ticket.key, receipt: `ticket:${ticket.key}:complete` };
+    }
     // Otherwise every delivery for the key must be finished, and there must be one: a GitHub issue retired or cancelled before closeout never reaches `complete`.
     const deliveries = jobs.filter(item => item.key === entry.source.ticket);
     return deliveries.length && deliveries.every(item => ['completed', 'cancelled'].includes(item.status))
