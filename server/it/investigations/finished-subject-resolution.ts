@@ -12,8 +12,8 @@ export function finishedSubjectResolution(store: Store, entry: ITInvestigation) 
     if (entry.source.kind !== 'worker') return;
     // A proposed Office fix is Morgan's to review whatever happened to the ticket.
     if (entry.report?.officeFix?.status === 'proposed') return;
-    // A leftover-helper failure is a harness defect worth one look: it closes with its subject only after Ellis has diagnosed it.
-    if (entry.source.failureKind === 'surviving-subprocesses' && !['diagnosed', 'blocked'].includes(entry.status)) return;
+    // A leftover-helper failure is a harness defect worth one look: it does not close with its subject before Ellis has diagnosed it.
+    if (entry.source.failureKind === 'surviving-subprocesses' && ['queued', 'working'].includes(entry.status)) return;
     const state = store.state, jobs = state.coordination?.jobs || [];
     const job = entry.source.requestId ? jobs.find(item => item.id === entry.source.requestId) : undefined;
     if (job) return ['completed', 'cancelled'].includes(job.status) ? { kind: 'superseded' as const, sourceId: job.id, receipt: `job:${job.id}:${job.status}` } : undefined;
