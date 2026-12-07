@@ -151,8 +151,13 @@ src/
   second miss in a row for the same ticket, with no verified write between them, goes to Joe.
   A GitHub hours sync that stops before it writes anything sent nothing and is tried
   again with growing pauses (`server/time/unsent-time.ts`); that is not a resend.
-  Board estimated cost (`Est. Cost (USD)`) follows the ordinary rule: one dispatch through
-  Effects, settled only by read-back, never resent (`server/telemetry/cost-ledger.ts`).
+  Board estimated cost (`Est. Cost (USD)`) is an absolute total too: a write read back as
+  never landed (the board still at the cost from before it, on a read begun ten minutes or more
+  after the attempt) is queued once more under a fresh intent, which writes only if the board
+  still lacks the total; the first value is kept as the Office's own in case it lands late
+  (`server/telemetry/cost-readback.ts`). A second miss for the ticket, and any other board
+  value, stay uncertain: read-back goes on and can still verify the write, and nothing more is
+  sent without Joe.
   A second exception: deleting a delivered candidate's remote branch a second time changes
   nothing more, so a delete read back as never landed (the branch still at the delivered head, ten minutes after
   the attempt, every removal guard passing) is sent once more under a fresh intent
