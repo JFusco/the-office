@@ -16,6 +16,7 @@ import { ctoReplacementResolution } from './cto-replacement-resolution';
 import { implementationReplacementResolution } from './implementation-replacement-resolution';
 import { investigatesLimitRefusal, PROVIDER_RECOVERED, providerLimitResolution } from './provider-limit-resolution';
 import { FOLLOW_UP_SOURCE, followUpSourceResolution, investigatesFollowUp } from './follow-up-source-resolution';
+import { MOVED_ON_HANDOFF, movedOnHandoffResolution } from './moved-on-handoff-resolution';
 
 /** These saved receipts are populated by existing read-back contracts, never by Ellis's verdict. */
 export function investigationResolution(store: Store, entry: ITInvestigation) {
@@ -28,13 +29,14 @@ export function investigationResolution(store: Store, entry: ITInvestigation) {
     }
     // Delivery recovery alone does not prove the subprocess defect; only the known notify helper explains it.
     // Finished work and failed follow-ups about an investigation can be kept as history.
-    if (entry.source.failureKind === 'surviving-subprocesses') return notifyHelperResolution(store, entry) || finishedSubjectResolution(store, entry) || followUpSourceResolution(store, entry);
+    if (entry.source.failureKind === 'surviving-subprocesses') return notifyHelperResolution(store, entry) || finishedSubjectResolution(store, entry) || followUpSourceResolution(store, entry) || movedOnHandoffResolution(store, entry);
     const replacement = ctoReplacementResolution(store, entry) || implementationReplacementResolution(store, entry);
     if (replacement) return replacement;
     const retried = retriedReadResolution(store, entry) || acceptedCompletionResolution(store, entry) || interruptedQARerunResolution(store, entry) || finishedSubjectResolution(store, entry) || providerLimitResolution(store, entry) || followUpSourceResolution(store, entry);
     if (retried) return retried;
     const recovery = store.state.workLog?.find(work => work.originalId === entry.source.id && work.requestId === entry.source.requestId && work.status === 'completed' && completedExecution(store, work));
-    return recovery ? { kind: 'confirmed' as const, sourceId: recovery.id, receipt: `sessions/${recovery.id}/execution-completion.json` } : undefined;
+    // Last, so that every investigation another rule already settles keeps its receipt.
+    return recovery ? { kind: 'confirmed' as const, sourceId: recovery.id, receipt: `sessions/${recovery.id}/execution-completion.json` } : movedOnHandoffResolution(store, entry);
 }
 /** Admit once and settle only from the original delivery or an explicitly bound successful recovery. */
 export function syncInvestigations(store: Store, now = store.clock.now()): void {
@@ -51,7 +53,7 @@ export function syncInvestigations(store: Store, now = store.clock.now()): void 
         if (entry.retirement) continue;
         requeueInvestigationEvidence(store, entry);
         // Neither a provider's refusal at its usage limit nor a failed follow-up about another investigation says anything about the Office.
-        const resolution = investigationResolution(store, entry), nothingToLearn = investigatesLimitRefusal(store, entry) || investigatesFollowUp(store, entry);
+        const resolution = investigationResolution(store, entry), movedOn = !!resolution?.receipt.startsWith(MOVED_ON_HANDOFF), nothingToLearn = investigatesLimitRefusal(store, entry) || investigatesFollowUp(store, entry) || movedOn;
         if (resolution) {
             // What was queued to be learned from such a refusal is dropped, on every pass and whichever rule closed it,
             // before the resolution is saved.
@@ -63,7 +65,7 @@ export function syncInvestigations(store: Store, now = store.clock.now()): void 
                 const finished = /^(?:job|ticket):/.test(resolution.receipt), recovered = resolution.receipt.startsWith(PROVIDER_RECOVERED), followUp = resolution.receipt.startsWith(FOLLOW_UP_SOURCE);
                 // Nor does a source there is nothing to learn from, however the investigation closed.
                 if (!finished && !recovered && !nothingToLearn) captureLearning(store, { kind: 'investigation', id: entry.id }, entry.source.ticket, 'recovery', resolution.sourceId, resolution, 'Source-bound operational resolution verified.', 'work', true);
-                store.emit('it-investigation-resolved', finished ? 'Earlier warning kept as history: the work it concerned has finished. Its original outcome remains unknown.' : recovered ? 'Earlier warning kept as history: the provider that refused the run is working again. The refused run was not repeated.' : followUp ? 'Earlier warning kept as history: it concerned a failed follow-up about another investigation, which keeps its own record.' : resolution.kind === 'superseded' ? 'Earlier warning closed by a verified replacement; original outcome remains unknown.' : 'Original operational failure reconciled against a verified receipt.', 'it', entry.source.ticket);
+                store.emit('it-investigation-resolved', finished ? 'Earlier warning kept as history: the work it concerned has finished. Its original outcome remains unknown.' : recovered ? 'Earlier warning kept as history: the provider that refused the run is working again. The refused run was not repeated.' : followUp ? 'Earlier warning kept as history: it concerned a failed follow-up about another investigation, which keeps its own record.' : movedOn ? 'Earlier warning kept as history: the follow-up this hand-off was sent for has moved on. The failed hand-off was not repeated.' : resolution.kind === 'superseded' ? 'Earlier warning closed by a verified replacement; original outcome remains unknown.' : 'Original operational failure reconciled against a verified receipt.', 'it', entry.source.ticket);
             }
         } else if (entry.status === 'resolved') {
             // A stale resolved flag cannot hide a reactivated source or lost receipt.
