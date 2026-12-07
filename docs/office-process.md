@@ -2195,6 +2195,15 @@ Morgan or Joe:
   for it is dropped, whichever rule closed it, as for a provider refusal. Harper's follow-up
   reconcile drops it too, since it runs ahead of the ledger. One with a proposed Office fix stays
   with Morgan and still records its changes.
+- An investigation of a failed run of any other hand-off Harper sent is kept as history when the
+  follow-up that hand-off is bound to needed input as the run ended and has since moved on
+  (`server/it/investigations/moved-on-handoff-resolution.ts`). Harper never runs a hand-off again
+  under its id, so nothing else could settle it. The follow-up's first change away from needing
+  input after the run ended is the receipt, and a later return to needing input does not undo it. A
+  source that is no longer retained counts as moved on. Harper and the IT ledger both drop a
+  retrospective queued for the investigation and record no lesson. One with a proposed Office fix
+  stays with Morgan, and a leftover-helper failure is diagnosed once first. The rule is read last,
+  so an investigation another rule settles keeps its receipt.
 - An old blocked nightly checkpoint is settled by a later night that completed.
 - On a hands-off project one stopped daily maintenance run whose automatic read-backs are used up is
   not put in the outbox while the next night's run is not yet overdue (26 hours), provided the night

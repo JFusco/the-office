@@ -4,6 +4,7 @@ import { vendorReadbackConversationHistory } from '../conversations/vendor-readb
 import { freezeReads } from '../incidents/repair/freeze-reads';
 import { investigatesLimitRefusal, PROVIDER_RECOVERED } from '../it/investigations/provider-limit-resolution';
 import { FOLLOW_UP_SOURCE, investigatesFollowUp } from '../it/investigations/follow-up-source-resolution';
+import { MOVED_ON_HANDOFF } from '../it/investigations/moved-on-handoff-resolution';
 import { repairFreeze } from '../incidents/repair/repair-freeze';
 import { investigationHeld } from '../it/investigations/held-investigation';
 import { recoveryRecord } from '../it/recovery-record';
@@ -101,14 +102,15 @@ export function reconcileBlockerFollowups(store: Store): void {
     };
     const due = (item: BlockerFollowup) => materialKey(item, item.nextAction, temporaryReadFailure);
     for (const entry of store.state.it?.investigations || []) {
-        const proof = investigationResolution(store, entry), recovered = !!proof?.receipt.startsWith(PROVIDER_RECOVERED), followUp = !!proof?.receipt.startsWith(FOLLOW_UP_SOURCE);
+        const proof = investigationResolution(store, entry), recovered = !!proof?.receipt.startsWith(PROVIDER_RECOVERED), followUp = !!proof?.receipt.startsWith(FOLLOW_UP_SOURCE), movedOn = !!proof?.receipt.startsWith(MOVED_ON_HANDOFF);
         const source = { kind: 'investigation' as const, id: entry.id };
-        const closedFollowUp = !!proof && investigatesFollowUp(store, entry);
+        // A hand-off whose follow-up moved on verified nothing either.
+        const closedFollowUp = !!proof && (investigatesFollowUp(store, entry) || movedOn);
         // Reconciliation can see the closure before the IT ledger and runs before retrospective scheduling.
         if (closedFollowUp) droppedLessons += dropPendingLessons(store, source);
         const nothingToLearn = investigatesLimitRefusal(store, entry) || closedFollowUp;
         const vendor = vendorReadbackInvestigation(store.state, entry);
-        const item = observe(source, entry.source.ticket, recovered ? 'The provider that refused this run is working again; the refused run was not repeated.' : followUp ? 'This concerned a failed follow-up about another investigation, which keeps its own record.' : proof ? proof.kind === 'superseded' ? 'A verified replacement superseded this incident; original outcome remains unknown.' : 'Original source has verified resolution evidence.' : entry.lastError || entry.report?.summary || 'Ellis owns source diagnosis; wait for verified recovery.', proof?.kind || (entry.status === 'blocked' ? 'needs-input' : 'unresolved'), proof || { status: entry.status, attempts: entry.attempts }, { investigationId: entry.id, owner: proof ? 'Ellis' : entry.status === 'blocked' ? 'Morgan' : 'Ellis' }, !nothingToLearn, undefined, vendor ? vendorReadbackDetail(vendor) : undefined);
+        const item = observe(source, entry.source.ticket, recovered ? 'The provider that refused this run is working again; the refused run was not repeated.' : followUp ? 'This concerned a failed follow-up about another investigation, which keeps its own record.' : movedOn ? 'The follow-up this hand-off was sent for has moved on; the failed hand-off was not repeated.' : proof ? proof.kind === 'superseded' ? 'A verified replacement superseded this incident; original outcome remains unknown.' : 'Original source has verified resolution evidence.' : entry.lastError || entry.report?.summary || 'Ellis owns source diagnosis; wait for verified recovery.', proof?.kind || (entry.status === 'blocked' ? 'needs-input' : 'unresolved'), proof || { status: entry.status, attempts: entry.attempts }, { investigationId: entry.id, owner: proof ? 'Ellis' : entry.status === 'blocked' ? 'Morgan' : 'Ellis' }, !nothingToLearn, undefined, vendor ? vendorReadbackDetail(vendor) : undefined);
         if (item.disposition === 'needs-input' && knowledge.enabled) handoff(store, item, evidence, due(item));
     }
     for (const [id, recovery] of Object.entries(store.state.it?.recoveries || {})) {
