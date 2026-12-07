@@ -3,6 +3,7 @@ import { afterEach, expect, test } from 'vitest';
 import { cleanupFakes, fakeGitHub, HEAD } from '../support/fake-github';
 import { park } from '../../../../server/delivery/parking/park';
 import { resumeParked } from '../../../../server/delivery/parking/resume';
+import { ProjectProgress } from '../../../../server/delivery/board/project-progress';
 import { MAX_RELEASE_UNPARKS, RELEASE_CHECK_MS, unparkReleasedWaits } from '../../../../server/delivery/parking/release-unpark';
 import { HOLDS } from '../../../../server/office/config';
 import type { StageResult } from '../../../../src/shared';
@@ -13,9 +14,12 @@ const waiting = (withRelease = true, kind = 'provider-wait'): StageResult => ({ 
     previewUrl: '', qaRunDir: '', prerequisites: null, resolution: { kind: kind as any, findingIds: [], evidenceIds: ['e1'], ...(withRelease ? { release } : {}) } } as any);
 const pickup = { enabled: true, status: 'Ready' };
 
-async function parked(versions: string[], result = waiting()) {
-    const f = fakeGitHub(), job = f.candidate({ stage: 'implement', status: 'working' });
+const reviewStarted = (f: ReturnType<typeof fakeGitHub>, job: Parameters<typeof park>[1]) =>
+    claimedDelivery(f.store, job, () => new ProjectProgress(f.store, f.execute as any).reviewStarted(job));
+async function parked(versions: string[], result = waiting(), stage: 'implement' | 'review' = 'implement') {
+    const f = fakeGitHub(), job = f.candidate({ stage, status: 'working' });
     f.state.cards[0].status = 'progress';
+    if (stage === 'review') await reviewStarted(f, job);
     let published = versions;
     const npmCalls: string[][] = [];
     const base = f.execute;
@@ -181,4 +185,15 @@ test('a delayed release observation cannot return a replacement refused implemen
     expect(await unparkReleasedWaits(f.store, execute, [job], { enabled: true, status: 'Ready' }, at)).toEqual([]);
     expect(f.state.mutations).toHaveLength(0);
     expect(f.store.state.coordination!.jobs![0].parked).toMatchObject({ refusalStep: 0, reason: 'owner pickup' });
+});
+
+test('a review parked on a release resumes through the Office\'s own return', async () => {
+    const { f, job, execute, publish } = await parked(['3.0.2'], waiting(), 'review');
+    expect(await unparkReleasedWaits(f.store, execute, f.delivery.jobs, pickup, T0)).toEqual([]);
+    publish(['3.0.2', '3.1.0']);
+    expect(await unparkReleasedWaits(f.store, execute, f.delivery.jobs, pickup, later(1))).toEqual(['GH-5']);
+    expect(f.state.cards[0].status).toBe('ready');
+    expect(resumeParked(f.store, f.delivery.jobs, [{ key: 'GH-5', pickupStatus: 'Ready' }] as any, pickup, new Map([[f.store.project.id, f.store]]), later(1))).toEqual(['GH-5']);
+    await reviewStarted(f, job);
+    expect(f.state.cards[0].status).toBe('review');
 });

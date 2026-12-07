@@ -2,6 +2,8 @@
 
 A stopped candidate review runs again when a person puts its card back in In review after the stop; one placement answers one stop, and no other stage is rerun this way. [A card return runs a stopped review again](../journal/2026-12-06-card-return-runs-a-stopped-review-again.md)
 
+A candidate review parked for a decision resumes when its card returns to the pickup lane: the resumed start moves the card to In review once, under an Effect keyed to that park return. [A parked review resumes from the pickup lane](../journal/2026-12-07-parked-review-resumes-from-the-pickup-lane.md)
+
 A stopped job whose card a person moved to Backlog is retired in every project mode, for each job the Office may act on; the card then rests in Backlog and the same placement is not promoted again. [Backlog retires a stopped job in every mode](../journal/2026-12-06-backlog-retires-a-stopped-job-in-every-mode.md)
 
 A Jira pilot that produced nothing of its own is released as history once Jira confirms its ticket is resolved or no longer assigned to the Office: it returns to the retired-mailbox state, nothing is written to Jira or Azure, and assigning the ticket back starts a fresh pilot. [A Jira pilot that produced nothing is released when its ticket is taken back](../journal/2026-12-06-jira-pilot-released-when-ticket-taken-back.md)
