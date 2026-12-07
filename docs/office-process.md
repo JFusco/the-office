@@ -2275,6 +2275,21 @@ Morgan or Joe:
   most six times for one checkpoint; after that, and for any run that left a receipt or moved the gate,
   the ordinary read-back applies. A worker's session inventory request reads again for up to ten
   seconds while the inventory is incomplete; a newer incomplete read still replaces an older complete one.
+- A Brain native run that an earlier worker left active is released by the next night's worker, not
+  by the harness. Brain's gate refuses every claim while a run is active, so one stopped run would
+  block each night after it. The Brain prompt (`server/maintenance/brain/stopped-native-run.ts`)
+  lets the worker record that run failed under its own ID, with Brain's `failed` command, only when
+  terminal evidence matches the run's author session. A fresh, complete session inventory and
+  current process evidence must confirm the author has no live worker or process. The run must
+  also have published nothing (no pull request, pushed branch or published outcome) and left no
+  work (no checkout registration, worktree or branch of its own, and a clean primary checkout).
+  The worker then claims once. Brain's one-hour backoff normally refuses that claim, the night
+  ends `skipped` with the reason Brain gave, and the next night claims normally. The release
+  explanation goes only in the result summary and ledger. That
+  night's work is not made up the same day. A live or unknown author, a publication or work the
+  run left, and a release Brain refuses or `status` does not confirm stay blocked for a person
+  because a later night could otherwise publish the same work twice. The harness adds no check
+  of its own.
 - A blocked Brain nightly checkpoint held for a harness repair is resumed, once the fix runs, only by
   its native read-back (`reconcile-native-checkpoint`; see A checkpoint's resume under Incident
   ledger): one read of the native gate, no model run, and the checkpoint is completed only from a
