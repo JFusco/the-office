@@ -2,7 +2,6 @@ import { enqueueCaseReadback } from '../../delivery/recovery/qa-case/selection';
 import { GitHubDelivery } from '../../delivery/pipeline/github-delivery';
 import { inspectDashboard } from '../../delivery/recovery/dashboard/observation';
 import { enqueueDashboardRetirement } from '../../delivery/recovery/dashboard/retire';
-import { endCacheInvestigation } from '../../delivery/recovery/cache-disposition/apply';
 import { auditStoppedWorkflow } from '../../delivery/recovery/workflow-audit/audit';
 import { inspectRetainedCandidate } from '../../delivery/recovery/retained-candidate/assess';
 import { admitFreshTarget } from '../../delivery/recovery/fresh-target/admit';
@@ -63,9 +62,6 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
         if (key && (typeof key !== 'string' || !validTicket(store.project, key)))
             return json({ error: 'Issue key does not belong to this project' }, 400);
         switch (action) {
-            case 'end-workflow-cache-investigation':
-                if (!coordinator) throw new Error('Project delivery owner is unavailable');
-                return json(await endCacheInvestigation(new GitHubDelivery(store, engine, coordinator.execute), parsed, url.searchParams.get('project'), () => offices.fenced()), 200);
             case 'audit-stopped-workflow':
                 if (url.searchParams.get('project') !== store.project.id || !coordinator)
                     throw new Error('An exact GitHub project is required for stopped workflow audit');

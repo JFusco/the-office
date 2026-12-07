@@ -42,8 +42,8 @@ export function pmQueueItems(snapshot: OfficeSnapshot) {
     const queueDetail = (job: TicketJob, repository: string | undefined, project: string) =>
         failedCheckDetail(job, repository ?? (project === snapshot.project?.id ? snapshot.project.repository : undefined), ownerCompletionDetail(job));
     const paused = (project: string) => !!snapshot.projects?.find(p => p.id === project)?.paused;
-    for (const [identity, { project, projectName, repository, job, cacheInvestigationEnded }] of jobs) {
-        if (job.status === 'completed' || cacheInvestigationEnded)
+    for (const [identity, { project, projectName, repository, job }] of jobs) {
+        if (job.status === 'completed')
             continue;
         const retry = job.retry?.nextAt, wait = job.status === 'watching' && !job.mergeCommit ? readinessWait(job) : undefined;
         const unmet = job.prerequisites?.some(dependency => !(snapshot.teamQueue || []).some(row =>
