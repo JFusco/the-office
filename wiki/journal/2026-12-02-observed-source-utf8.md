@@ -1,5 +1,7 @@
 ---
 topics: [delivery-and-recovery]
+issue: 'https://github.com/jfusco/the-office/issues/1060'
+issues: ['https://github.com/jfusco/the-office/issues/1060']
 ---
 
 # Preserve UTF-8 in observed accessibility passages
