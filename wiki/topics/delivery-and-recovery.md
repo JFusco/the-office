@@ -190,6 +190,10 @@ audit covers attempt 1 of run `46347775605`. The original reader also fetched lo
 run `46347855032`, whose cache evidence awaits Avery’s validation. This wider
 uncertainty keeps the original PM and outbox items active. [Decision and verification](../journal/2026-12-02-workflow-cache-disposition.md).
 
+The route that applied this decision was removed on 2026-12-07 with its command, state field
+and outbox callback; its suppression could no longer be reached, so those items follow the
+ordinary rules. [Cache disposition route removed](../journal/2026-12-07-one-ticket-workflow-cache-disposition-route-is-removed.md)
+
 Prospective App metadata PATCHes have a supplemental observation on the original delivery or CI Effect.
 It records the winning baseline and the first post-write read, including a PR response followed by a failed
 link lookup. An identical edit by another holder of the App credential can produce the same evidence,
