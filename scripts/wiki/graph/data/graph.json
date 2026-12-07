@@ -7123,9 +7123,15 @@
           "kind": "issue",
           "number": 1398,
           "url": "https://github.com/jfusco/the-office/issues/1398"
+        },
+        {
+          "repository": "jfusco/the-office",
+          "kind": "issue",
+          "number": 1401,
+          "url": "https://github.com/jfusco/the-office/issues/1401"
         }
       ],
-      "bytes": 2746,
+      "bytes": 2813,
       "degree": 4,
       "x": -0.54087,
       "y": -0.841106,
