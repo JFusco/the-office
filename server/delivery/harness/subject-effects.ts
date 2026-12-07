@@ -1,7 +1,7 @@
-import { activeEffectId } from '../../harness/effect';
-import { originalBoardWrite } from './board-readback';
-import type { Store } from '../../../store/store';
-import type { EffectIntent, TicketJob } from '../../../../src/shared';
+import { activeEffectId } from './effect';
+import { originalBoardWrite } from '../board/original-status-readback';
+import type { Store } from '../../store/store';
+import type { EffectIntent, TicketJob } from '../../../src/shared';
 
 const unsettled = ['prepared', 'dispatching', 'uncertain'];
 

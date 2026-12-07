@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { recordAdmission } from '../../../store/admission-journal';
 import { dashboardSubject, retirementAction } from './local-subject';
-import { settleOriginalBoard } from './board-readback';
+import { settleOriginalBoard } from '../../board/original-status-readback';
 import { inspectDashboard } from './observation';
 import type { HarnessRequest } from '../../../../src/shared';
 import type { DashboardRetirement } from '../../../../src/contracts/dashboard-retirement';

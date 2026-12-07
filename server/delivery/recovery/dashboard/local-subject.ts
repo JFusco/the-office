@@ -5,7 +5,7 @@ import { topLevelHold } from '../../../office/project-holds';
 import { projectPolicy } from '../../../office/project-policy';
 import { hasUncertainEffects } from '../../pipeline/uncertain-effects';
 import { resolveDeliveryWork } from '../../harness/delivery-subject';
-import { dashboardEffects } from './subject-effects';
+import { dashboardEffects } from '../../harness/subject-effects';
 import { boundDashboard } from '../../intake/dependency-bots/dashboard-identity';
 import { currentAssignment } from '../../../workers/assignment-context';
 import type { HarnessRequest } from '../../../../src/shared';

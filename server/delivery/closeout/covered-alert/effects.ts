@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { DependabotAlertIssue, EffectIntent, TicketJob } from '../../../../src/shared';
 import type { Store } from '../../../store/store';
 import { activeEffectId } from '../../harness/effect';
-import { subjectEffects } from '../../recovery/dashboard/subject-effects';
+import { subjectEffects } from '../../harness/subject-effects';
 
 export function matchesCoveredCloseIntent(store: Pick<Store, 'project'>, record: DependabotAlertIssue, e: EffectIntent, key: 'close' | 'close-comment') {
     return e.work.kind === 'delivery' && e.work.projectId === store.project.id && e.work.id === record.id &&

@@ -1,4 +1,4 @@
-import { originalBoardWrite } from './board-readback';
+import { originalBoardWrite } from '../../board/original-status-readback';
 import { statusField, projectCards } from '../../board/project-graphql';
 import { priorMove } from '../../stopped-card/board-write';
 import { statusRevision } from '../../stopped-card/status-revision';

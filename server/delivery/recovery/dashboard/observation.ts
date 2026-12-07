@@ -4,7 +4,7 @@ import { issueAssignees } from '../../../github/identity/issue-assignees';
 import { dashboardDisposition } from '../../intake/dependency-bots/dashboard-identity';
 import { readUnpublishedCheckout } from '../../publication/unpublished-candidate';
 import { dashboardSubject } from './local-subject';
-import { originalBoardWrite } from './board-readback';
+import { originalBoardWrite } from '../../board/original-status-readback';
 import { dashboardBoard } from './board-observation';
 import type { GitHubDelivery } from '../../pipeline/github-delivery';
 import type { HarnessRequest } from '../../../../src/shared';

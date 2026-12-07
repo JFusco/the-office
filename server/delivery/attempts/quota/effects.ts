@@ -1,8 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { TicketJob, WorkTime } from '../../../../src/shared';
 import type { GitHubDelivery } from '../../pipeline/github-delivery';
-import { subjectEffects } from '../../recovery/dashboard/subject-effects';
-import { originalBoardWrite, settleOriginalBoard } from '../../recovery/dashboard/board-readback';
+import { subjectEffects } from '../../harness/subject-effects';
+import { originalBoardWrite, settleOriginalBoard } from '../../board/original-status-readback';
 import { GitHubOperations } from '../../../github/github-operations';
 import type { RecoveryReadBinding } from '../../../github/recovery-read-scope';
 import { openPullInventory } from '../../intake/pr-inventory';

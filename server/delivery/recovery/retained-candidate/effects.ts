@@ -1,4 +1,4 @@
-import { subjectEffects } from '../dashboard/subject-effects';
+import { subjectEffects } from '../../harness/subject-effects';
 import { routeOf } from '../../../github/identity/write-inventory';
 import type { Store } from '../../../store/store';
 import type { TicketJob } from '../../../../src/shared';
