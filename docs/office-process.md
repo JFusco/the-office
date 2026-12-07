@@ -1632,17 +1632,17 @@ IT's pass and the `reconcile-read-retries` command alike).
 - Read retries are still not held by repair waits, and a transient stop gets no repair wait.
 
 Parking moves the issue card and the pull request's card to Block, and a person releases the park by
-moving the issue card alone. The resume records that return on a job parked at `review`
-(`server/delivery/parking/resume.ts`): the technical review's attempt, or any other park's own time.
-The review start then moves the card from the pickup lane to In review as one Effect keyed to that
-return (`server/delivery/board/project-progress.ts`), also when the pickup lane is Backlog. Each
-return grants one move, so a card taken out of In review afterwards is still refused. A PR review
-keeps its stage and head identity.
-The pull request's card is then the harness's to move, when its own
-verified write to Block is the last thing it did to that card (`server/delivery/board/harness-parked-card.ts`).
-A hands-off job that stopped at the start of update-base because that move was refused is queued
-again once; the board move comes before any source work, so nothing is repeated
-(`server/delivery/recovery/parked-card-refusal.ts`).
+moving the issue card alone. The resume records that return, with its stage, on a job parked at
+`review` or `lead-pr` (`server/delivery/parking/resume.ts`): the technical review's attempt, or any
+other park's own time. The review start at that stage then moves the card from the pickup lane to In
+review as one Effect keyed to that return (`server/delivery/board/project-progress.ts`), also when
+the pickup lane is Backlog. Each return grants one move, so a card taken out of In review afterwards
+is still refused. A return recorded at one stage grants nothing at the other, though the two share a
+head; a saved return with no stage is a candidate review's. The pull request's card is then the
+harness's to move, when its own verified write to Block is the last thing it did to that card
+(`server/delivery/board/harness-parked-card.ts`). A hands-off job that stopped at the start of
+update-base because that move was refused is queued again once; the board move comes before any
+source work, so nothing is repeated (`server/delivery/recovery/parked-card-refusal.ts`).
 
 A blocked implement records no approach, and the approach guard does not run on it
 (`server/delivery/pipeline/approach-applies.ts`). The developer delivered no candidate

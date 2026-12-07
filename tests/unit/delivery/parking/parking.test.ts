@@ -12,7 +12,7 @@ type Fake = ReturnType<typeof fakeGitHub>;
 type Job = ReturnType<Fake['candidate']>;
 const reviewStarted = (f: Fake, job: Job) => claimedDelivery(f.store, job, () => new ProjectProgress(f.store, f.execute as any).reviewStarted(job));
 const returned = (f: Fake, lane = 'Ready') => resumeParked(f.store, f.delivery.jobs, [{ key: 'GH-5', pickupStatus: lane }] as any, { enabled: true, status: lane }, new Map([[f.store.project.id, f.store]]), new Date());
-const reviewMove = (f: Fake, job: Job, park = '') => f.store.getEffect(`harness:${job.id}:review:${HEAD}:in-review${park ? ':park:' + park : ''}:lane:issue-card`);
+const reviewMove = (f: Fake, job: Job, park = '', stage = 'review') => f.store.getEffect(`harness:${job.id}:${stage}:${HEAD}:in-review${park ? ':park:' + park : ''}:lane:issue-card`);
 /** A review whose own start moved the card to In review, then parked for a decision. */
 async function parkedReview(options: Parameters<typeof fakeGitHub>[1] = {}) {
     const f = fakeGitHub(5, options), job = f.candidate({ stage: 'review', status: 'working' });
@@ -179,11 +179,79 @@ test('a review park returned to a Backlog pickup lane is moved from Backlog once
     f.store.state.coordination!.pickup = { enabled: true, status: 'Backlog' };
     f.state.cards[0].status = 'backlog';
     expect(returned(f, 'Backlog')).toEqual(['GH-5']);
-    expect(job.technicalReviewResume).toEqual({ attempt: at, head: HEAD, pickup: 'Backlog' });
+    expect(job.technicalReviewResume).toEqual({ attempt: at, head: HEAD, pickup: 'Backlog', stage: 'review' });
     const writes = f.state.mutations.length;
     await reviewStarted(f, job);
     expect(f.state.cards[0].status).toBe('review');
     expect(f.state.mutations).toHaveLength(writes + 1);
     f.state.cards[0].status = 'backlog';
     await expect(reviewStarted(f, job)).rejects.toThrow('Issue card left In review');
+});
+/** A pull request review with its pull request and card, started with the issue card in the given lane, then parked for a decision. */
+async function parkedPRReview(issueLane: string) {
+    const f = fakeGitHub(), job = f.candidate({ stage: 'lead-pr', status: 'working', existingPR: true, pr: 362, prUrl: `https://github.com/${f.store.project.repository}/pull/362` });
+    f.state.cards[0].status = issueLane;
+    f.state.cards.push({ id: 'pr-card', kind: 'PullRequest', number: 362, status: 'review' });
+    f.state.prs.push({ number: 362, html_url: job.prUrl, state: 'open', draft: false, mergeable: true, body: 'Closes #5',
+        head: { sha: HEAD, ref: job.branch, repo: { full_name: f.store.project.repository } },
+        base: { ref: 'main', sha: BASE, repo: { full_name: f.store.project.repository } }, merged_at: null, updated_at: '2026-11-09T23:00:00Z' });
+    await reviewStarted(f, job);
+    await claimedDelivery(f.store, job, () => park(f.delivery, job, blocked('human-hold')));
+    expect(job).toMatchObject({ status: 'blocked', parked: { stage: 'lead-pr', published: true } });
+    return { f, job, at: job.parked!.at };
+}
+test('a pull request review whose start moved the card resumes from Ready and moves it to In review once', async () => {
+    const { f, job, at } = await parkedPRReview('progress');
+    expect(reviewMove(f, job, '', 'lead-pr')?.status).toBe('verified');
+    f.state.cards[0].status = 'ready';
+    expect(returned(f)).toEqual(['GH-5']);
+    expect(job.technicalReviewResume).toEqual({ attempt: at, head: HEAD, pickup: 'Ready', stage: 'lead-pr' });
+    const writes = f.state.mutations.length;
+    await reviewStarted(f, job);
+    expect(f.state.cards[0].status).toBe('review');
+    expect(f.state.mutations).toHaveLength(writes + 1);
+    expect(reviewMove(f, job, at, 'lead-pr')?.status).toBe('verified');
+    f.state.cards[0].status = 'progress';
+    await expect(reviewStarted(f, job)).rejects.toThrow('Issue card left In review');
+});
+test('a pull request review that found its card in In review resumes on a second park return at the same head', async () => {
+    const { f, job, at } = await parkedPRReview('review');
+    expect(reviewMove(f, job, '', 'lead-pr')).toBeUndefined();
+    f.state.cards[0].status = 'ready';
+    returned(f);
+    await reviewStarted(f, job);
+    await new Promise(resolve => setTimeout(resolve, 5));
+    await claimedDelivery(f.store, job, () => park(f.delivery, job, blocked('human-hold')));
+    const second = job.parked!.at;
+    f.state.cards[0].status = 'ready';
+    expect(returned(f)).toEqual(['GH-5']);
+    await reviewStarted(f, job);
+    expect(f.state.cards[0].status).toBe('review');
+    expect([reviewMove(f, job, at, 'lead-pr'), reviewMove(f, job, second, 'lead-pr')].map(effect => effect?.status)).toEqual(['verified', 'verified']);
+});
+test('a park return answers only a review start at its own stage, and a saved return with no stage answers a candidate review', async () => {
+    const { f, job, at } = await parkedReview();
+    f.store.state.coordination!.pickup = { enabled: true, status: 'Backlog' };
+    f.state.cards[0].status = 'backlog';
+    expect(returned(f, 'Backlog')).toEqual(['GH-5']);
+    expect(job.technicalReviewResume).toEqual({ attempt: at, head: HEAD, pickup: 'Backlog', stage: 'review' });
+    const writes = f.state.mutations.length;
+    job.stage = 'lead-pr';
+    await expect(reviewStarted(f, job)).rejects.toThrow('deferred');
+    expect(f.state.mutations).toHaveLength(writes);
+    job.stage = 'review';
+    delete job.technicalReviewResume!.stage;
+    await reviewStarted(f, job);
+    expect(f.state.cards[0].status).toBe('review');
+    expect(reviewMove(f, job, at)?.status).toBe('verified');
+});
+test('a pull request review park returned to a Backlog pickup lane is moved from Backlog once', async () => {
+    const { f, job } = await parkedPRReview('progress');
+    f.store.state.coordination!.pickup = { enabled: true, status: 'Backlog' };
+    f.state.cards[0].status = 'backlog';
+    expect(returned(f, 'Backlog')).toEqual(['GH-5']);
+    const writes = f.state.mutations.length;
+    await reviewStarted(f, job);
+    expect(f.state.cards[0].status).toBe('review');
+    expect(f.state.mutations).toHaveLength(writes + 1);
 });

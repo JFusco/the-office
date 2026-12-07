@@ -255,8 +255,8 @@ export interface TicketJob {
     dependabotWriterWait?: { reason: string; nextCheckAt: string; fixedHandoff: boolean };
     stageEnqueuedAt?: string;
     technicalReviewWriter?: import('../server/delivery/pipeline/technical-review/assignment').WriterHandoff;
-    /** The park return a review start answers with one board move: a technical review's attempt, or an ordinary review park's own time. */
-    technicalReviewResume?: { attempt: string; head: string; pickup: string };
+    /** The park return a review start at `stage` answers with one board move: a technical review's attempt, or the park's own time. A saved return with no stage is a candidate review's. */
+    technicalReviewResume?: { attempt: string; head: string; pickup: string; stage?: 'review' | 'lead-pr' };
     technicalReviewCredit?: { attempt: string; writerSha256: string; step: number };
     accountQuotaWait?: { worker: string; stage: string; until: string; detail: string; unavailable?: boolean };
     /** Human GitHub owners at intake. Historical jobs retain the original pickup account. */
