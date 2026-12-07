@@ -2203,7 +2203,10 @@ Morgan or Joe:
   source that is no longer retained counts as moved on. Harper and the IT ledger both drop a
   retrospective queued for the investigation and record no lesson. One with a proposed Office fix
   stays with Morgan, and a leftover-helper failure is diagnosed once first. The rule is read last,
-  so an investigation another rule settles keeps its receipt.
+  so an investigation another rule settles keeps its receipt. Only a follow-up that records needing
+  input qualifies: one about a recovery, a feature or an orchestration improvement. A hand-off sent
+  for a follow-up that was only unresolved (a parked ticket, a stopped maintenance run, a failed
+  message) is not covered, and its investigation stays with Morgan.
 - An old blocked nightly checkpoint is settled by a later night that completed.
 - On a hands-off project one stopped daily maintenance run whose automatic read-backs are used up is
   not put in the outbox while the next night's run is not yet overdue (26 hours), provided the night
