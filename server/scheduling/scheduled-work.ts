@@ -1,5 +1,4 @@
 import { scheduledAuthority } from '../triage/work-authority';
-import { freshTargetRunnable } from '../delivery/recovery/fresh-target/stage';
 import { alertWriterWait } from '../delivery/intake/dependabot/writer-wait';
 import { vendorReadbackConversationHistory } from '../conversations/vendor-readback-history';
 import { vendorReadbackDetail } from '../../src/contracts/vendor-review-readback';
@@ -202,7 +201,7 @@ export function scheduledWork(entry: OfficeEntry, stores: DependencyStores, now 
         add('delivery', job, job.stage, job.requestedAt, job.stage === 'closeout' && !!job.mergeCommit ? 0 : deliveryRepairProjection(job)?.rank || (job.repairReason && job.repairReason !== 'source' || (job.prerequisites?.length && !dependency) ? 1 : 3), () => withAmendmentOwnership(async () => {
             await coordinator!.sessionBridge?.refresh();
             return currentOwnership();
-        }, () => coordinator!.pump({ kind: 'delivery', id: job.id }), currentOwnership), ['completed', 'cancelled'].includes(job.status) ? null : dependency || quotaWait || timeWait || alertWriterWait(store, job, now) || (waitingForCard(job) ? eligible('waiting', 'Reconciling the stopped issue card', 'Morgan') : (resumingDraft(job) || freshTargetRunnable(job)) ? eligible('runnable', 'Recheck the operator-authorized draft') : null), job.timing);
+        }, () => coordinator!.pump({ kind: 'delivery', id: job.id }), currentOwnership), ['completed', 'cancelled'].includes(job.status) ? null : dependency || quotaWait || timeWait || alertWriterWait(store, job, now) || (waitingForCard(job) ? eligible('waiting', 'Reconciling the stopped issue card', 'Morgan') : resumingDraft(job) ? eligible('runnable', 'Recheck the operator-authorized draft') : null), job.timing);
         items.at(-1)!.slot = deliverySlot(job);
         // A queued automatic retry is claimed only while its decision still holds; the planner withdraws it otherwise.
         items.at(-1)!.claimEligible = () => scheduledAuthority(c, 'delivery', job.id) && !alertWriterWait(store, job, store.clock.now()) && !engine?.agents?.quota?.wait(store,job,store.clock.now()) && !waitingForCard(job) && (!queuedRetry(job) || deliveryRetryDecision(store, job, store.clock.now()).state === 'pending');

@@ -2,7 +2,6 @@
   "uuid": {
     "server/delivery/publication/pr-body.ts": 1,
     "server/delivery/recovery/attributed-writer/original.ts": 5,
-    "server/delivery/recovery/fresh-target/eligibility.ts": 2,
     "server/knowledge/seeded-lessons.ts": 1,
     "server/maintenance/brain/brain-maintenance.ts": 1,
     "server/maintenance/continuations.ts": 3,
@@ -13,7 +12,6 @@
   "ticket": {
     "server/delivery/publication/pr-body.ts": 1,
     "server/delivery/recovery/attributed-writer/original.ts": 1,
-    "server/delivery/recovery/fresh-target/eligibility.ts": 1,
     "server/delivery/recovery/implementation/candidate-adoption.ts": 4,
     "server/delivery/recovery/implementation/candidate-child-context.ts": 4,
     "server/delivery/recovery/implementation/implementation-recovery.ts": 2,
@@ -75,7 +73,7 @@
     "server/store/migrations.ts": 1,
     "server/workers/bound-writer-proof.ts": 2
   },
-  "ticketJobFields": 110,
+  "ticketJobFields": 108,
   "resumeRoutes": [
     "resume-ticket",
     "reconcile-implementation",

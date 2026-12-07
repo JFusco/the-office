@@ -4,7 +4,6 @@ import { inspectDashboard } from '../../delivery/recovery/dashboard/observation'
 import { enqueueDashboardRetirement } from '../../delivery/recovery/dashboard/retire';
 import { auditStoppedWorkflow } from '../../delivery/recovery/workflow-audit/audit';
 import { inspectRetainedCandidate } from '../../delivery/recovery/retained-candidate/assess';
-import { admitFreshTarget } from '../../delivery/recovery/fresh-target/admit';
 import { integratePublishedTarget } from '../../delivery/recovery/published-target/admit';
 import { continuePublishedDraft } from '../../delivery/recovery/unsent-draft/continue-published';
 import { admitStaleDraft } from '../../delivery/recovery/stale-draft/admit';
@@ -80,14 +79,7 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
             case 'inspect-retained-candidate':
                 if (!coordinator) throw new Error('Project coordinator unavailable');
                 return json(await inspectRetainedCandidate(new GitHubDelivery(store, engine, coordinator.execute), key, retainedCandidate), 200);
-            case 'integrate-published-target':
-                if (publishedTarget?.kind === 'original-stopped-update') {
-                    if (url.searchParams.get('project') !== store.project.id || !coordinator)
-                        return json({error:'An exact GitHub project is required'}, 400);
-                    return json({recovery:await admitFreshTarget(store,key,publishedTarget,command,
-                        () => releaseIdentity({root:ROOT,dataRoot:DATA,loadedHash:loadedRevision.hash}),coordinator.sessionBridge)},202);
-                }
-                return json({ recovery: await integratePublishedTarget(store, key, publishedTarget, command,
+            case 'integrate-published-target': return json({ recovery: await integratePublishedTarget(store, key, publishedTarget, command,
                 () => releaseIdentity({ root: ROOT, dataRoot: DATA, loadedHash: loadedRevision.hash })) }, 202);
             case 'continue-published-draft': return json({ recovery: await continuePublishedDraft(store, key, publishedDraft, command,
                 () => releaseIdentity({ root: ROOT, dataRoot: DATA, loadedHash: loadedRevision.hash })) }, 202);

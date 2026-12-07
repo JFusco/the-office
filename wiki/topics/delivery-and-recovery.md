@@ -174,6 +174,10 @@ operator grant for the exact target. Admission spends one ordinary conflict
 refresh. Its writer, review and publication stay tied to the original PR, and
 the card return requires the Office’s own mutation receipt. [Fresh-target grant](../journal/2026-12-02-original-stopped-base-grant.md)
 
+That grant and its route were removed on 2026-12-07. An unfinished job still carrying its
+episode is cancelled at start-up, and the Effects store still refuses to verify a board move the
+route marked as conflicting. [Fresh-target route removed](../journal/2026-12-07-one-ticket-fresh-target-recovery-route-is-removed.md)
+
 A completed board preflight can encounter a later ownership stop before its
 writer starts. Morgan binds that stop to its own retired claim, verified Block
 Effect and separately verified PR-card move. One admitted continuation can

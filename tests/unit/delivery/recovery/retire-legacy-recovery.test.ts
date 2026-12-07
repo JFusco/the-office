@@ -6,7 +6,7 @@ const now = new Date('2026-11-15T13:00:00Z'), settled = () => false;
 const job = (key: string, status: TicketJob['status'], extra: Record<string, unknown> = {}) => ({ id: key, key, status, stage: 'review', detail: 'original', steps: [], ...extra }) as unknown as TicketJob;
 const state = (jobs?: TicketJob[]) => ({ coordination: jobs ? { jobs } : undefined }) as unknown as OfficeSnapshot;
 
-test.each(['packedPublicationRepair', 'sourceAmendment'])('an unfinished job carrying %s is cancelled with a restart explanation', field => {
+test.each(['packedPublicationRepair', 'sourceAmendment', 'freshTarget'])('an unfinished job carrying %s is cancelled with a restart explanation', field => {
     const jobs = [job('GH-1', 'blocked', { [field]: { id: 'legacy' } })];
     expect(retireLegacyRecovery(state(jobs), now, settled)).toBe(1);
     expect(jobs[0]).toMatchObject({ status: 'cancelled', updatedAt: '2026-11-15T13:00:00.000Z', [field]: { id: 'legacy' } });
@@ -43,6 +43,14 @@ test('a job with unsettled effects is left exactly as it is; only settled ones a
 
 test('finished jobs, ordinary jobs and stopped base updates are left alone without reading effects', () => {
     const jobs = [job('GH-2', 'completed', { sourceAmendment: {} }), job('GH-3', 'cancelled', { packedPublicationRepair: {} }), job('GH-4', 'queued'), job('GH-5', 'blocked', { stoppedBaseUpdate: {} })];
+    const before = structuredClone(jobs), unsettled = vi.fn(settled);
+    expect(retireLegacyRecovery(state(jobs), now, unsettled)).toBe(0);
+    expect(jobs).toEqual(before);
+    expect(unsettled).not.toHaveBeenCalled();
+});
+
+test('an unfinished job carrying only freshTargetHold is left alone without reading effects', () => {
+    const jobs = [job('GH-1', 'blocked', { freshTargetHold: { request: 'legacy', at: '2026-11-15T12:00:00Z', reasons: [] } })];
     const before = structuredClone(jobs), unsettled = vi.fn(settled);
     expect(retireLegacyRecovery(state(jobs), now, unsettled)).toBe(0);
     expect(jobs).toEqual(before);

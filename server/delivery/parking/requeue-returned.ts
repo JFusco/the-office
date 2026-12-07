@@ -17,7 +17,6 @@ export function requeueReturned(store: Store, jobs: TicketJob[], assigned: Assig
     for (const job of jobs) {
         if (!['blocked', 'interrupted'].includes(job.status) || job.stage !== 'review' || job.parked || protectedAlertOriginal(store, job) ||
             holdReason(store.project, job.key) || job.pr && holdReason(store.project, `GH-${job.pr}`) || busy(store, job)) continue;
-        if (job.freshTarget && job.freshTarget.phase !== 'complete') continue;
         const cards = assigned.filter(issue => issue.key === job.key), [card] = cards;
         if (cards.length !== 1 || card.pickupStatus?.toLowerCase() !== 'in review' || !placedAfterStop(job, card, now)) continue;
         let detail: string;

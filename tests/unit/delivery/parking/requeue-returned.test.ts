@@ -64,7 +64,6 @@ test.each<[string, (job: any, x: ReturnType<typeof githubTriageFixture>) => Assi
     ['two cards', job => [...card(job, RETURNED_AT), ...card(job, RETURNED_AT)]],
     ['a stopped implementation', job => { job.stage = 'implement'; }],
     ['a stopped PR review', job => { job.stage = 'lead-pr'; }],
-    ['an unfinished base-update recovery', job => { job.freshTarget = { phase: 'review' }; }],
     ['a held ticket', job => { HOLDS[job.key] = 'Held by a person'; }],
     ['a parked job', job => { job.parked = { stage: 'review', published: true }; }],
     ['a review with an uncertain effect', job => { job.steps.push({ stage: 'review', result: { receipts: [{ status: 'uncertain' }] } }); }],
