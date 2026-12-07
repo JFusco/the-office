@@ -30,6 +30,7 @@ import { requeueParkedCardRefusals } from '../delivery/recovery/parked-card-refu
 import { requeueUndispatchedAssessments } from '../delivery/recovery/undispatched-assessment';
 import { requeueRefusedQAResults } from '../delivery/recovery/refused-qa-result';
 import { retireBacklogged } from '../delivery/parking/retire-backlogged';
+import { requeueReturned } from '../delivery/parking/requeue-returned';
 import { retryCandidateCleanup } from '../delivery/candidate/retry-candidate-cleanup';
 import { adoptDependabot } from '../delivery/intake/dependabot/adopt';
 import { trackDependabotAlerts } from '../delivery/intake/dependabot/track-alerts';
@@ -353,8 +354,10 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
                 await resumeRefusalParks(this.store, this.execute, approved, owned, () => this.dependencyStores());
             }
             // A move to Backlog can retire a stopped job the Office may act on in any mode.
-            const stopped = delivery.observableJobs();
-            await retireBacklogged(this.store, this.execute, stopped, ownedAssignments(stopped));
+            const stopped = delivery.observableJobs(), cards = ownedAssignments(stopped);
+            await retireBacklogged(this.store, this.execute, stopped, cards);
+            // A card put back in In review asks for a stopped candidate review to run again.
+            requeueReturned(this.store, stopped, cards);
             await withGitHubSource('dependency-refresh', () => delivery.refreshDependencies(inventory));
             await withGitHubSource('pr-observation', () => {
                 if (evidence && proof) {
