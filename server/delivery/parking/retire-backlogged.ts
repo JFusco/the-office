@@ -4,6 +4,7 @@ import { initialBacklog } from '../board/initial-backlog';
 import { pendingIssueAssignment } from '../../github/pending-issue-assignment';
 import { initialManualStart } from '../board/manual-start';
 import { assertMayMutate } from '../harness/guards';
+import { handsOff } from '../harness/scope';
 import { removeCandidate } from '../candidate/remove-candidate';
 import { recordCandidateCleanup } from '../candidate/cleanup-status';
 import { workKey, type AssignedIssue, type TicketJob } from '../../../src/shared';
@@ -11,8 +12,10 @@ import type { command } from '../../workers/process';
 import type { Store } from '../../store/store';
 import { likePrefix } from '../../store/like-prefix';
 import { draftPushEffectId, readBackRejectedDraftPush, rejectedDraftPushes } from '../publication/rejected-draft-push';
+import { revisionTime } from '../recovery/board-block-effects';
 
 const STOPPED = ['blocked', 'interrupted'];
+const pickupLane = (issue?: AssignedIssue) => issue?.pickupStatus?.trim().toLowerCase();
 
 /**
  * A stopped job whose card a person moved to Backlog is retired with a clean slate: its
@@ -20,16 +23,24 @@ const STOPPED = ['blocked', 'interrupted'];
  */
 export async function retireBacklogged(store: Store, execute: typeof command, jobs: TicketJob[], assigned: AssignedIssue[]): Promise<string[]> {
     const retired: string[] = [];
-    const backlog = (job: TicketJob) => assigned.find(issue => issue.key === job.key)?.pickupStatus?.trim().toLowerCase() === 'backlog';
+    const handsOffProject = handsOff(store);
+    const backlogDecision = (job: TicketJob) => {
+        const issue = assigned.find(issue => issue.key === job.key);
+        if (pickupLane(issue) !== 'backlog') return false;
+        // A hands-off project picks up from Ready and takes a Backlog arrival out of that lane with its own first move.
+        // Elsewhere a job picked up from Backlog, or started with no recorded lane, may still sit in its first placement.
+        return handsOffProject || (job.automaticStatus ?? 'Backlog').trim().toLowerCase() !== 'backlog' || placedSince(job, issue);
+    };
     const pickupPark = (job: TicketJob) => {
         const step = job.parked?.refusalStep;
         return job.parked?.published && step !== undefined && job.steps[step]?.implementRefusal?.card?.pickup?.trim().toLowerCase() === 'backlog';
     };
     // A pending retirement cleanup belongs to the Backlog decision; it is withdrawn when the card or job moves on.
-    for (const job of jobs.filter(job => !protectedAlertOriginal(store,job) && job.candidateCleanup?.status === 'pending' && job.status !== 'completed' && (!STOPPED.includes(job.status) || !backlog(job))))
+    // A pending cleanup recorded at closeout is that stage's own, whatever the job's status while it waits.
+    for (const job of jobs.filter(job => !protectedAlertOriginal(store,job) && job.candidateCleanup?.status === 'pending' && job.status !== 'completed' && job.stage !== 'closeout' && (!STOPPED.includes(job.status) || !backlogDecision(job))))
         delete job.candidateCleanup;
     for (const job of jobs.filter(job => STOPPED.includes(job.status))) {
-        if (protectedAlertOriginal(store,job) || pickupPark(job) || !backlog(job) || initialManualStart(store.project.id, job) || initialBacklog(store.project.id, job))
+        if (protectedAlertOriginal(store,job) || pickupPark(job) || !backlogDecision(job) || initialManualStart(store.project.id, job) || initialBacklog(store.project.id, job))
             continue;
         const { head, branch, worktree } = job;
         const rejected = rejectedDraftPushes(store, job);
@@ -42,7 +53,8 @@ export async function retireBacklogged(store: Store, execute: typeof command, jo
         if (needsReconciliation(store, job, unpublished, settlingPushId)) continue;
         // Cleanup awaits Git and GitHub; a job requeued meanwhile is no longer this decision's to retire.
         const guard = () => {
-            assertMayMutate(store, jobs, job, head);
+            // The caller may pass only the jobs it may act on; identity is checked against the saved list.
+            assertMayMutate(store, store.state.coordination?.jobs ?? jobs, job, head);
             if (protectedAlertOriginal(store,job) || pickupPark(job) || !STOPPED.includes(job.status) || (unpublished && (job.branch !== branch || job.worktree !== worktree)) ||
                 needsReconciliation(store, job, unpublished, settlingPushId))
                 throw new Error(`${job.key} changed before Backlog retirement`);
@@ -69,6 +81,13 @@ export async function retireBacklogged(store: Store, execute: typeof command, jo
     }
     return retired;
 }
+
+/** The card's Status was set after the job began, so its lane is a person's later decision and not where the job found it. */
+function placedSince(job: TicketJob, issue: AssignedIssue | undefined): boolean {
+    try { return revisionTime(issue?.pickupBoard?.revision ?? '') > Date.parse(job.requestedAt); }
+    catch { return false; }
+}
+
 // A published PR, a live worker, a pending operator request or any unconfirmed
 // effect (stage receipts, harness effects, board moves, source-configuration attempts)
 // still needs its own reconciliation, so the job is kept.

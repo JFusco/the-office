@@ -619,6 +619,18 @@ sent again and stays with a person. No other effect is resent this way. A branch
 at the same head within those ten minutes is indistinguishable from a delete that never landed and is
 deleted; every commit on it is already merged.
 
+A person moving a stopped job's card to Backlog retires the job
+(`server/delivery/parking/retire-backlogged.ts`). The assignment poll applies this on every GitHub
+project and in every mode, for each job the Office may act on: every job with background authority,
+and under runtime-only triage the jobs triage or a person admitted. The job is kept while it has a
+pull request, a live worker, a queued request, an active claim, an unverified board update or an
+unsettled write. A candidate the Office created is removed first; a branch or worktree a worker
+made itself is left where it is, and the retirement says so. On a project that is not hands-off,
+a job picked up from Backlog, or started by a person with no recorded lane, may still sit in the
+placement it was found in. It is retired only when the card's Status was set after the job began.
+Under triage the card then rests in Backlog. The placement was used while the job was live, so only
+a new placement (out of Backlog and back) is promoted again.
+
 When a person moves a stopped, unpublished draft back to Backlog, retirement can settle its original push
 from the saved Git trace, process settlement and current repository and provider reads. The trace must
 prove the hook rejected the exact push before updating the remote. The Office also verifies the clean
