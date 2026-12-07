@@ -631,6 +631,17 @@ placement it was found in. It is retired only when the card's Status was set aft
 Under triage the card then rests in Backlog. The placement was used while the job was live, so only
 a new placement (out of Backlog and back) is promoted again.
 
+A person putting the card back in In review asks for a stopped candidate review to run again
+(`server/delivery/parking/requeue-returned.ts`). The same poll applies this, in every mode, to a job
+stopped at `review`. In review is the lane the review's own board move expects, so the rerun finds
+the card where an operator's requeue would. A move to Backlog follows the retirement rule above.
+The card's Status must have been set after the recorded stop, so the lane it was already in does not
+count, and a stop with no recorded time is left to an operator. The rule itself skips a parked job, a
+held job, and one with a live worker, a queued request or an active claim. The existing candidate
+review transition then refuses a review with an uncertain effect. One placement answers one stop.
+No other stage is run again this way: a PR review can carry a saved CI repair that publishes, and a
+stopped implementation starts fresh through Backlog and the pickup lane.
+
 When a person moves a stopped, unpublished draft back to Backlog, retirement can settle its original push
 from the saved Git trace, process settlement and current repository and provider reads. The trace must
 prove the hook rejected the exact push before updating the remote. The Office also verifies the clean
