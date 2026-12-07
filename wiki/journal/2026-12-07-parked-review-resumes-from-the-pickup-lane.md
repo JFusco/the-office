@@ -4,7 +4,11 @@ date: 2026-12-07
 topics: [delivery-and-recovery]
 plans: [2026-12-07-four-follow-ups-from-6-7-december-2026-61a29dc9c3.md]
 issue: 'https://github.com/jfusco/the-office/issues/1398'
-issues: ['https://github.com/jfusco/the-office/issues/1398']
+issues:
+  [
+    'https://github.com/jfusco/the-office/issues/1398',
+    'https://github.com/jfusco/the-office/issues/1401',
+  ]
 ---
 
 A hands-off candidate review that parked for a decision told the person to move the card back to
