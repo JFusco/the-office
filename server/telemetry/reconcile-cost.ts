@@ -9,8 +9,9 @@ export type CostDecision = '' | 'accept-board' | 'abandon';
 export const COST_DECISIONS: readonly CostDecision[] = ['', 'accept-board', 'abandon'];
 
 /**
- * Operator reconciliation for one ticket's cost. Without a decision it only observes: an attempted
- * write is settled by read-back (never resent) and a blocked entry is queued to retry its preflight.
+ * Operator reconciliation for one ticket's cost. Without a decision it does what the scheduled
+ * read-back does: an attempted write is settled by read-back (sent once more only when read back as
+ * never landed) and a blocked entry is queued to retry its preflight.
  * Two explicit decisions resolve what observation cannot:
  * - `accept-board`: keep an outside edit, as an adjustment to the baseline (the Office's own
  *   subtotal is not counted twice), then publish from it;
@@ -23,7 +24,7 @@ export async function reconcileCost(store: Store, key: string, decision: CostDec
     const at = store.clock.now().toISOString(), baseline = ledger.baselines[key];
     if (decision === 'abandon') {
         if (!['posting', 'uncertain'].includes(entry.status)) throw new Error('Only an unsettled cost attempt can be abandoned');
-        await readBackCost(store, key, execute); // settle it if it can be observed after all
+        await readBackCost(store, key, execute, false); // settle it if it landed after all; what an unverified attempt becomes is Joe's decision here
         if (!['posting', 'uncertain'].includes(entry.status)) return;
         store.transaction(() => {
             if (baseline && entry.intendedUsd !== null) baseline.abandonedUsd = entry.intendedUsd;

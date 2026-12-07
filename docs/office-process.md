@@ -615,7 +615,7 @@ hook does not run on a delete. Deleting a merged branch a second time changes no
 unverified ten minutes later and the branch is read back at the delivered head with every guard
 above passing, the attempt is recorded as not landed and the delete is sent once more under a fresh
 intent (`server/delivery/harness/resend-not-landed.ts`). A second miss for the same branch is not
-sent again and stays with a person. No other effect is resent this way. A branch someone restored
+sent again and stays with a person. Board estimated cost is the only other write resent this way. A branch someone restored
 at the same head within those ten minutes is indistinguishable from a delete that never landed and is
 deleted; every commit on it is already merged.
 
@@ -2480,6 +2480,17 @@ pending and the current total is written with read-back, with growing pauses fro
 five minutes up to six hours and no last try; it stays visible until it posts, and
 a board changed outside the Office is still never overwritten. A reconcile asked
 for such a day does the same at once (`server/time/unsent-time.ts`).
+
+Board estimated cost (`Est. Cost (USD)`) is an absolute total as well. A cost write whose
+outcome is unknown is read back every five minutes. The attempted value on the board
+verifies it. A read that starts at least ten minutes after dispatch and still shows the
+previous cost confirms a miss. On the first confirmed miss for a ticket, the Office records
+the attempt as not landed and queues one fresh attempt. Publication checks the board again
+and settles the entry without sending a write if the intended total is already present.
+The Office keeps the first attempted value so it can recognize a late landing as its own
+write. A second miss exhausts automatic resends and leaves the entry uncertain. An unrelated
+board value also leaves the entry uncertain. Scheduled read-back continues and can settle
+the entry automatically if it later sees the intended total (`server/telemetry/cost-readback.ts`).
 
 Jira worklogs are published through Effects in `server/time/jira-worklog-effect.ts`.
 Each attempt gets a fresh ledger publication and its own Effect

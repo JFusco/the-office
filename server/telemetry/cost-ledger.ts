@@ -24,8 +24,9 @@ const mutation = `mutation($project:ID!,$item:ID!,$field:ID!,$usd:Float!){update
 
 /**
  * Publishes one pending ticket's estimated cost through Effects: durable intent, preflight, one
- * claimed dispatch, independent read-back. An attempt whose outcome is unknown is never resent;
- * it is settled by observation (cost-readback). A board value edited outside the Office blocks.
+ * claimed dispatch, independent read-back. An attempt whose outcome is unknown is settled by
+ * observation (cost-readback), which sends it once more only when the board still shows the cost
+ * from before it. A board value edited outside the Office blocks.
  */
 export async function publishCost(store: Store, execute: typeof command = command): Promise<void> {
     if (publishing.has(store) || !costPublishingEnabled(store)) return;
@@ -37,11 +38,12 @@ export async function publishCost(store: Store, execute: typeof command = comman
         const { projectId, fieldId } = await numberField(graphql, config.owner, config.number, COST_FIELD);
         const item = await boardItem(graphql, projectId, Number(entry.key.slice(3)), store.project.repository);
         const current = numberValue(item, fieldId), saved = ledger.baselines[entry.key];
-        // After an abandoned attempt, the board may hold that attempt's value; that is the Office's own write.
-        if (saved && saved.abandonedUsd !== undefined && current === saved.abandonedUsd)
+        if (saved && (saved.itemId !== item.id || saved.fieldId !== fieldId)) throw new OutsideEdit();
+        // After an abandoned attempt, the board may hold that attempt's value; that is the Office's own write. The
+        // value the Office last verified shows nothing either way, so the record is kept for a landing still to come.
+        if (saved && saved.abandonedUsd !== undefined && current === saved.abandonedUsd && current !== saved.lastWritten)
             store.transaction(() => { saved.lastWritten = current; delete saved.abandonedUsd; });
-        if (saved && (saved.itemId !== item.id || saved.fieldId !== fieldId || current !== saved.lastWritten))
-            throw new OutsideEdit();
+        if (saved && current !== saved.lastWritten) throw new OutsideEdit();
         // The first write freezes whatever the board held as the baseline, so manual values are preserved.
         const baseline = saved?.baseline ?? current ?? 0, usd = boardUsd(baseline, entry.microUsd);
         store.transaction(() => { ledger.baselines[entry.key] ??= { baseline, lastWritten: current, itemId: item.id, fieldId }; });
@@ -68,7 +70,7 @@ export async function publishCost(store: Store, execute: typeof command = comman
         store.transaction(() => {
             entry.status = uncertain ? 'uncertain' : 'blocked';
             entry.updatedAt = now.toISOString();
-            if (uncertain) entry.detail = `Cost write needs read-back; never resent: ${String(error.message)}`;
+            if (uncertain) entry.detail = `Cost write needs read-back: ${String(error.message)}`;
             else if (outside) Object.assign(entry, { needsDecision: 'outside-edit', retryAt: undefined, detail: 'Board cost was changed outside the Office. Reconcile cost with accept-board to keep the edit as a baseline adjustment.' });
             else {
                 // Never dispatched (preflight, discovery or a rejected effect): a new attempt may follow, with backoff.
