@@ -33,8 +33,6 @@ export interface EffectOperation<T, R> {
     authorization: string;
     payload: T;
     expectedState: unknown;
-    /** Persist a caller binding with first preparation, before any dispatch. */
-    onPrepared?: (intent: Readonly<EffectIntent<T>>) => void;
     /** Synchronous ownership check before recording a new intent and its admission. */
     admit?: () => void;
     preflight: () => Promise<void>;
@@ -70,7 +68,6 @@ export class Effects {
             if (operation.patchTarget && fresh.writer?.principal === 'app')
                 fresh.patchObservation = { version: 1, target: structuredClone(operation.patchTarget), authorship: 'unproved' };
             this.store.putEffect(fresh);
-            operation.onPrepared?.(fresh);
             recordAdmission(this.store.db, 'effect', fresh.id, fresh.createdAt);
             return fresh;
         });
@@ -200,6 +197,7 @@ export class Effects {
         const verifiedAt = this.store.clock.now().toISOString();
         const applied = this.store.transaction(() => {
             // A later conflicting Status observation may have committed while this positive read was in flight.
+            // Historical reader: nothing writes the conflict marker now, but a stored effect carrying it stays unverified.
             const latest = this.store.getEffect(id);
             if (latest?.freshReviewConflict || (result.requireUnchangedIntent && !isDeepStrictEqual(latest, intent))) return null;
             const updated = this.store.updateEffect(id, ['dispatching', 'uncertain'], current => {

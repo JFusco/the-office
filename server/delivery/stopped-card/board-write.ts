@@ -1,4 +1,3 @@
-import { hasStatusWriteReceipt, verifyStatusWrite, writeStatusWithReceipt } from '../board/status-write-receipt';
 import { protectedAlertOriginal } from '../closeout/covered-alert/protect-original';
 import { statusRevision } from './status-revision';
 import { isDeepStrictEqual } from 'node:util';
@@ -37,26 +36,6 @@ export async function writeBoard(store: Store, execute: Execute, job: TicketJob,
     const assertCurrent = () => {
         if (protectedAlertOriginal(store, job)) throw new Error('Covered original keeps its stopped card.');
     };
-    if (returning && job.freshTarget?.phase === 'return-card' && job.freshTarget.card.id === card.id) {
-        const id = 'harness:' + job.id + ':' + key;
-        if (prior && prior.id !== id) throw new Error('The stopped card return differs from its original Effect');
-        if (prior?.status === 'verified') return;
-        const verify = async (receipt: unknown) => {
-            const matches = hasStatusWriteReceipt(receipt, payload, id) && await verifyStatusWrite(store, execute, payload, receipt);
-            assertEpisode?.();
-            return matches;
-        };
-        const read = async () => {
-            const receipt = store.getEffect(id)?.receipt;
-            return await verify(receipt) ? receipt : null;
-        };
-        await harnessEffect(store,job,{key,originalId:id,operation:'github-project-status',target,payload,board:route.project,field:route.field,assertCurrent,claim,
-            guard:async()=>{ await preflight(); assertFieldSettled(store,route,id); },
-            dispatch:()=>writeStatusWithReceipt(store,execute,payload,id),
-            verify,
-            readBack:read});
-        return;
-    }
     if (prior?.status === 'verified') return;
     const read = async () => {
         const value = await statusRevision(store, execute, route.item, route.field);

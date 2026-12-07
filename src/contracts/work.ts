@@ -153,7 +153,10 @@ export interface EffectIntent<T = unknown> {
     firstVerification?: 'returned-false';
     /** A fixed diagnostic supplied by the original verifier when it refused the saved receipt. */
     firstVerificationReason?: EffectVerificationReason;
-    /** An attributable later Status read conflicted with this fresh-target episode's original final mutation receipt. */
+    /**
+     * Historical: a later Status read conflicted with this final board move's receipt. Nothing writes it now;
+     * Effects still refuses to verify a stored intent that carries it.
+     */
     freshReviewConflict?: { episode: string; option: string | null; revision: string };
     /** Set when an attempted write was read back as never having landed (`Effects.notLanded`); the intent is then `rejected`. */
     notLandedAt?: string;

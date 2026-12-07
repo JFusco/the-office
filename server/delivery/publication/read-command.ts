@@ -1,15 +1,11 @@
 import { publicationClosingQuery, publishedClosingIssues } from '../intake/closing-issues';
 import { runtimeRevision } from '../../office/revision';
-import { ghTransientStatus } from '../../scheduling/temporary-read';
 import { openPublicationReadReceipt } from './read-receipt';
 import type { command } from '../../workers/process';
 import type { Store } from '../../store/store';
 import type { TicketJob } from '../../../src/shared';
 
-export class FreshTargetPRPending extends Error {}
-
 const executingRevision = runtimeRevision().hash;
-export const publicationRuntimeHash = () => executingRevision;
 /** `viewer` is the operator's start-of-draft read and stays valid in historical evidence; `repository` is the read an installation token can answer. */
 type Read = 'pull-request' | 'issue-links' | 'issue-links-pages' | 'issue-comments' | 'viewer' | 'repository';
 /** Reads that name no pull request or issue. */
@@ -58,14 +54,9 @@ export async function readPublication(store: Store, execute: typeof command, job
             // Deliberately excludes auth, validation, arbitrary timeouts and unknown command failures.
             const diagnostic = error instanceof Error ? error.message : String(error);
             const match = diagnostic.match(/(?:\bgh: HTTP (408|429|499|502|503|504)\b|\bgh: [^\n]*\(HTTP (408|429|499|502|503|504)\)|(?:^|\bgh exited \d+: |\n)HTTP (408|429|499|502|503|504): )/m);
-            const fresh = job.freshTarget;
-            const observingFreshPush = read === 'pull-request' && number === job.pr && fresh?.phase === 'publish' &&
-                fresh.push && store.getEffect(fresh.push.id)?.status === 'verified';
-            const status = (observingFreshPush ? ghTransientStatus.exec(diagnostic) : match)?.slice(1).find(Boolean);
+            const status = match?.slice(1).find(Boolean);
             proof.attempts.at(-1)!.outcome = status ? `http-${status}` : 'unclassified-error'; save(proof);
             if (attempt === 0 && status) continue;
-            if (status && observingFreshPush)
-                throw new FreshTargetPRPending(diagnostic, { cause: error });
             throw error;
         }
         try {

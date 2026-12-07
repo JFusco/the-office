@@ -108,6 +108,17 @@ test('a late execute failure after a read-back verified and promoted the Effect 
     } finally { file.close(); rmSync(folder, { recursive: true, force: true }); }
 });
 
+test('a stored effect marked as conflicting is not verified by a later positive read', async () => {
+    const effects = new Effects(store), original = { ...operation(), dispatch: vi.fn(async () => { throw new Error('response lost'); }) };
+    await expect(effects.execute(original)).rejects.toThrow('response lost');
+    store.updateEffect(original.id, 'uncertain', intent => {
+        intent.receipt = { held: true };
+        intent.freshReviewConflict = { episode: 'episode', option: null, revision: 'revision' };
+    });
+    expect(await effects.reconcile(original.id, async () => ({ verified: true, receipt: { read: true } }))).toBe(false);
+    expect(store.getEffect(original.id)).toMatchObject({ status: 'uncertain', receipt: { held: true } });
+});
+
 test('a claim refusal rejects the prepared intent unsent and never dispatches; a failed claim transaction dispatches nothing', async () => {
     const effects = new Effects(store), refused = { ...operation(), id: 'refused', claim: () => 'The writer was refused at dispatch: test' };
     await expect(effects.execute(refused)).rejects.toBeInstanceOf(WriterRefused);

@@ -1,7 +1,7 @@
 ---
 status: "partial"
 executed: true
-evidence: ["server/telemetry/cost-readback.ts and tests/unit/telemetry/cost-publication.test.ts (item 1, the cost resend)", "server/maintenance/brain/stopped-native-run.ts and tests/unit/maintenance/brain/stopped-native-run.test.ts (item 2, the stopped Brain run)", "tests/unit/tooling/ticket-identity-pins.json and the removed server/delivery/recovery/cache-disposition/ (step 7a; the other items are not delivered)"]
+evidence: ["server/telemetry/cost-readback.ts and tests/unit/telemetry/cost-publication.test.ts (item 1, the cost resend)", "server/maintenance/brain/stopped-native-run.ts and tests/unit/maintenance/brain/stopped-native-run.test.ts (item 2, the stopped Brain run)", "tests/unit/tooling/ticket-identity-pins.json and the removed server/delivery/recovery/cache-disposition/ (step 7a)", "server/delivery/recovery/retire-legacy-recovery.ts, tests/unit/store/effects.test.ts and the removed server/delivery/recovery/fresh-target/ (step 7b; the other items are not delivered)"]
 source_tool: "claude"
 source: "claude-plan:79803357-ec24-4dbf-9ed5-9c80e517bb47"
 topics: ["office-ui-and-telemetry", "delivery-and-recovery"]

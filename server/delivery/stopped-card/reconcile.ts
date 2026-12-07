@@ -1,4 +1,3 @@
-import { returnFreshCard } from '../recovery/fresh-target/card';
 import { protectedAlertOriginal } from '../closeout/covered-alert/protect-original';
 import { restoreBlockedDecision } from '../recovery/board-block-disposition';
 import { assertBoardAdmissionBinding, assertBoardContinuation, blockedBoardEpisodeId, completedBoardContinuation } from '../recovery/board-block-history';
@@ -21,7 +20,6 @@ import type { HarnessRequest, TicketJob } from '../../../src/shared';
 export async function reconcileStoppedCard(delivery: GitHubDelivery, job: TicketJob, request: HarnessRequest, ownership?: BoardPreflightOwnership, currentOwner?: () => Awaited<ReturnType<BoardPreflightOwnership>>) {
     const { store, execute } = delivery, card = job.stoppedCard;
     if (!card || card.phase === 'released') return;
-    if (job.freshTarget && !['complete','return-card'].includes(job.freshTarget.phase)) return;
     if (protectedAlertOriginal(store, job)) return;
     const head = job.head;
     const guard = () => {
@@ -57,10 +55,6 @@ export async function reconcileStoppedCard(delivery: GitHubDelivery, job: Ticket
     }
     const shouldBlock = () => card.stop === stoppedAt(job) && stoppedCardEligible(store, job);
     guard();
-    if (job.freshTarget?.phase === 'return-card') {
-        await returnFreshCard(delivery,job,guard);
-        return;
-    }
     if (card.phase === 'pending' || card.phase === 'reparking') {
         const moved = await moveStoppedCard(store, execute, job, card, false, guard, shouldBlock);
         guard();

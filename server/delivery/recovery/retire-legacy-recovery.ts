@@ -1,7 +1,7 @@
 import type { OfficeSnapshot, TicketJob } from '../../../src/shared';
 
 /** Job fields written only by one-time recovery paths that no longer exist. */
-const REMOVED_FIELDS = ['packedPublicationRepair', 'sourceAmendment'] as const;
+const REMOVED_FIELDS = ['packedPublicationRepair', 'sourceAmendment', 'freshTarget'] as const;
 
 /** Historical records may still carry a removed field, including the #156 nested `stoppedBaseUpdate.greenMerge`. */
 const legacy = (job: TicketJob) => {
