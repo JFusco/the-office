@@ -1,5 +1,7 @@
 # Releases and incident recovery
 
+An investigation of a leftover helper process that closed because its work finished stays closed on later passes; the rule waits only while the investigation is queued or being worked. [A closed leftover-helper investigation stays closed](../journal/2026-12-07-closed-leftover-helper-investigation-stays-closed.md)
+
 An investigation of a failed hand-off Harper sent for a follow-up is kept as history once that follow-up has moved on from needing input; nothing else could settle it, and no lesson is recorded. [A failed hand-off is kept as history once its follow-up has moved on](../journal/2026-12-06-failed-hand-off-kept-as-history-once-its-follow-up-moved-on.md)
 
 An investigation whose source is a failed follow-up about another investigation is kept as history without waiting for its ticket to finish; no lesson is recorded and its queued retrospective is dropped, whichever rule closed it. [Investigations a follow-up chain opened are kept as history](../journal/2026-12-06-chain-investigations-kept-as-history.md)

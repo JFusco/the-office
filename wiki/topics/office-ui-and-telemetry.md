@@ -10,6 +10,10 @@ Estimated model cost comes from worker accounting. The Office records its
 estimates alongside time and publishes board cost through Effects with
 provider read-back.
 
+A board cost write read back as never landed is queued once more, once per ticket, because the
+field holds an absolute total. A second miss and any other board value stay uncertain.
+[Cost write that never landed](../journal/2026-12-07-board-cost-write-that-never-landed-is-written-once-more.md)
+
 GitHub calls are counted per source and family in `/api/health`. Observation reads stay within the account's hourly
 quota. The monitor reads each project's open pull requests as
 [one GraphQL inventory](../journal/2026-11-26-batched-pr-observation.md) instead of four REST reads per PR. Background

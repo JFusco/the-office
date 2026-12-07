@@ -48,7 +48,8 @@ export class ProjectProgress {
   if(!item)throw new Error('Issue has no existing card on its configured board; no card was created');
   const update:BoardUpdate={stage:job.stage,head:job.head,project:project.id,item:item.id,field:field.id,option:options[0].id,target:options[0].name,at:new Date().toISOString(),status:'verified',detail:'In review lane already verified.'};
   const current=await this.value(item.id,field.id),currentLane=field.options.find((o:any)=>o.id===current)?.name?.toLowerCase();
-  const resumption=job.stage==='review'&&job.technicalReviewResume?.head===job.head?job.technicalReviewResume.attempt:'';
+  const returned=job.technicalReviewResume;
+  const resumption=returned?.head===job.head&&(returned.stage??'review')===job.stage?returned.attempt:'';
   const repair=job.stage==='review'&&job.technicalReviewWriter&&job.repairCycle?.phase==='review'?job.repairCycle.attempts:0;
   const operation={id:`${job.stage}:${job.head}:in-review${resumption?':park:'+resumption:''}${repair?':repair:'+repair:''}`};
   const written=laneWrite(this.store,job,operation,item.id);

@@ -615,7 +615,7 @@ hook does not run on a delete. Deleting a merged branch a second time changes no
 unverified ten minutes later and the branch is read back at the delivered head with every guard
 above passing, the attempt is recorded as not landed and the delete is sent once more under a fresh
 intent (`server/delivery/harness/resend-not-landed.ts`). A second miss for the same branch is not
-sent again and stays with a person. No other effect is resent this way. A branch someone restored
+sent again and stays with a person. Board estimated cost is the only other write resent this way. A branch someone restored
 at the same head within those ten minutes is indistinguishable from a delete that never landed and is
 deleted; every commit on it is already merged.
 
@@ -636,8 +636,9 @@ A person putting the card back in In review asks for a stopped candidate review 
 stopped at `review`. In review is the lane the review's own board move expects, so the rerun finds
 the card where an operator's requeue would. A move to Backlog follows the retirement rule above.
 The card's Status must have been set after the recorded stop, so the lane it was already in does not
-count, and a stop with no recorded time is left to an operator. The rule itself skips a parked job, a
-held job, and one with a live worker, a queued request or an active claim. The existing candidate
+count, and a stop with no recorded time is left to an operator. The rule itself skips a parked job,
+which resumes from the pickup lane, a held job, and one with a live worker, a queued request or an
+active claim. The existing candidate
 review transition then refuses a review with an uncertain effect. One placement answers one stop.
 No other stage is run again this way: a PR review can carry a saved CI repair that publishes, and a
 stopped implementation starts fresh through Backlog and the pickup lane.
@@ -1631,11 +1632,17 @@ IT's pass and the `reconcile-read-retries` command alike).
 - Read retries are still not held by repair waits, and a transient stop gets no repair wait.
 
 Parking moves the issue card and the pull request's card to Block, and a person releases the park by
-moving the issue card alone. The pull request's card is then the harness's to move, when its own
-verified write to Block is the last thing it did to that card (`server/delivery/board/harness-parked-card.ts`).
-A hands-off job that stopped at the start of update-base because that move was refused is queued
-again once; the board move comes before any source work, so nothing is repeated
-(`server/delivery/recovery/parked-card-refusal.ts`).
+moving the issue card alone. The resume records that return, with its stage, on a job parked at
+`review` or `lead-pr` (`server/delivery/parking/resume.ts`): the technical review's attempt, or any
+other park's own time. The review start at that stage then moves the card from the pickup lane to In
+review as one Effect keyed to that return (`server/delivery/board/project-progress.ts`), also when
+the pickup lane is Backlog. Each return grants one move, so a card taken out of In review afterwards
+is still refused. A return recorded at one stage grants nothing at the other, though the two share a
+head; a saved return with no stage is a candidate review's. The pull request's card is then the
+harness's to move, when its own verified write to Block is the last thing it did to that card
+(`server/delivery/board/harness-parked-card.ts`). A hands-off job that stopped at the start of
+update-base because that move was refused is queued again once; the board move comes before any
+source work, so nothing is repeated (`server/delivery/recovery/parked-card-refusal.ts`).
 
 A blocked implement records no approach, and the approach guard does not run on it
 (`server/delivery/pipeline/approach-applies.ts`). The developer delivered no candidate
@@ -2473,6 +2480,17 @@ pending and the current total is written with read-back, with growing pauses fro
 five minutes up to six hours and no last try; it stays visible until it posts, and
 a board changed outside the Office is still never overwritten. A reconcile asked
 for such a day does the same at once (`server/time/unsent-time.ts`).
+
+Board estimated cost (`Est. Cost (USD)`) is an absolute total as well. A cost write whose
+outcome is unknown is read back every five minutes. The attempted value on the board
+verifies it. A read that starts at least ten minutes after dispatch and still shows the
+previous cost confirms a miss. On the first confirmed miss for a ticket, the Office records
+the attempt as not landed and queues one fresh attempt. Publication checks the board again
+and settles the entry without sending a write if the intended total is already present.
+The Office keeps the first attempted value so it can recognize a late landing as its own
+write. A second miss exhausts automatic resends and leaves the entry uncertain. An unrelated
+board value also leaves the entry uncertain. Scheduled read-back continues and can settle
+the entry automatically if it later sees the intended total (`server/telemetry/cost-readback.ts`).
 
 Jira worklogs are published through Effects in `server/time/jira-worklog-effect.ts`.
 Each attempt gets a fresh ledger publication and its own Effect

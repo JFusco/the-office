@@ -44,8 +44,13 @@ test('an investigation is history once the delivery, ticket or issue its worker 
         // A leftover-helper failure is diagnosed once before it can close with its subject, and a proposed Office fix never closes this way.
         const survivor = entry({ ticket: 'CEC-154', failureKind: 'surviving-subprocesses' });
         expect(investigationResolution(f.store, survivor)).toBeUndefined();
-        survivor.status = 'diagnosed';
-        expect(investigationResolution(f.store, survivor)).toMatchObject({ kind: 'superseded', receipt: 'ticket:CEC-154:complete' });
+        survivor.status = 'working';
+        expect(investigationResolution(f.store, survivor)).toBeUndefined();
+        // Once it has closed it stays closed: the ledger reads the resolution again on every pass.
+        for (const status of ['diagnosed', 'blocked', 'resolved']) {
+            survivor.status = status;
+            expect(investigationResolution(f.store, survivor)).toMatchObject({ kind: 'superseded', receipt: 'ticket:CEC-154:complete' });
+        }
         survivor.report = { officeFix: { status: 'proposed' } };
         expect(investigationResolution(f.store, survivor)).toBeUndefined();
         expect(finishedSubjectResolution(f.store, { ...byTicket, report: { officeFix: { status: 'proposed' } } })).toBeUndefined();

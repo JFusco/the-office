@@ -2,6 +2,7 @@ import { afterEach, expect, test } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { tmpdir } from 'node:os';
+import { Effects } from '../../../server/store/effects';
 import { Store } from '../../../server/store/store';
 import { coordination } from '../../../server/scheduling/coordination';
 import { projectById } from '../../../server/office/projects';
@@ -35,13 +36,13 @@ function setup() {
 }
 
 /** A fake board: one item for GH-7 with a Number field "Est. Cost (USD)". */
-function board(initial: number | null = null, opts: { failWrite?: boolean; dropRead?: boolean; field?: string } = {}) {
+function board(initial: number | null = null, opts: { failWrite?: boolean; dropRead?: boolean; field?: string; fieldId?: string; item?: string; afterRead?: () => void } = {}) {
     const state = { value: initial, writes: [] as number[], reads: 0 };
     const execute: any = async (_bin: string, _args: string[], options: any) => {
         const { query, variables } = JSON.parse(options.input);
-        const values = () => ({ nodes: state.value === null ? [] : [{ number: state.value, field: { id: 'COST' } }], pageInfo: { hasNextPage: false } });
-        if (query.includes('user(login:')) return JSON.stringify({ data: { user: { projectV2: { id: 'P', fields: { nodes: [{ id: 'HOURS', name: 'Time Spent (Hours)', dataType: 'NUMBER' }, { id: 'COST', name: opts.field ?? 'Est. Cost (USD)', dataType: 'NUMBER' }], pageInfo: { hasNextPage: false } } } } } });
-        if (query.includes('items(first:')) return JSON.stringify({ data: { node: { items: { nodes: [{ id: 'ITEM', content: { number: 7, repository: { nameWithOwner: 'JFusco/brain' } }, fieldValues: values() }], pageInfo: { hasNextPage: false, endCursor: null } } } } });
+        const cost = opts.fieldId ?? 'COST', values = () => ({ nodes: state.value === null ? [] : [{ number: state.value, field: { id: cost } }], pageInfo: { hasNextPage: false } });
+        if (query.includes('user(login:')) return JSON.stringify({ data: { user: { projectV2: { id: 'P', fields: { nodes: [{ id: 'HOURS', name: 'Time Spent (Hours)', dataType: 'NUMBER' }, { id: cost, name: opts.field ?? 'Est. Cost (USD)', dataType: 'NUMBER' }], pageInfo: { hasNextPage: false } } } } } });
+        if (query.includes('items(first:')) return JSON.stringify({ data: { node: { items: { nodes: [{ id: opts.item ?? 'ITEM', content: { number: 7, repository: { nameWithOwner: 'JFusco/brain' } }, fieldValues: values() }], pageInfo: { hasNextPage: false, endCursor: null } } } } });
         if (query.trimStart().startsWith('mutation')) {
             state.writes.push(variables.usd);
             if (opts.failWrite) throw new Error('socket hang up after send');
@@ -50,7 +51,9 @@ function board(initial: number | null = null, opts: { failWrite?: boolean; dropR
         }
         state.reads++;
         if (opts.dropRead) throw new Error('read failed');
-        return JSON.stringify({ data: { node: { fieldValues: values() } } });
+        const answer = JSON.stringify({ data: { node: { fieldValues: values() } } });
+        opts.afterRead?.(); // what happens between the board sampling the value and the reply arriving
+        return answer;
     };
     return { state, execute };
 }
@@ -160,7 +163,7 @@ test('a write with an unknown outcome is never resent; read-back settles it, and
     await readBackCost(store, 'GH-7', b.execute); // board still shows the old value
     expect(entry.status).toBe('uncertain');
     b.state.value = 0.5; // the write had landed after all
-    await readBackCost(store, 'GH-7', b.execute);
+    await readBackCost(store, 'GH-7', b.execute, false);
     expect(entry.status).toBe('posted');
     expect(store.getEffect(entry.effectId!)?.status).toBe('verified');
     expect(b.state.writes).toEqual([0.5]);
@@ -168,6 +171,164 @@ test('a write with an unknown outcome is never resent; read-back settles it, and
     Object.assign(entry, { status: 'posting' });
     await readBackCost(store, 'GH-7', b.execute);
     expect(entry.status).toBe('posted');
+});
+
+/** One $0.50 write for GH-7 whose reply is lost and that the board never shows, read back after the settle window. */
+async function missed(initial: number | null = 0) {
+    const store = setup(), b = board(initial, { failWrite: true });
+    store.state.workLog = [run('a', '2026-11-02T10:00:00Z', { accounting: accounting('complete', 500_000) })];
+    captureCost(store); await publishCost(store, b.execute);
+    const entry = costLedger(store)!.entries[0], first = entry.effectId!;
+    return { store, b, entry, first };
+}
+
+test('a cost write the board never shows is recorded as not landed after it settles and written once more', async () => {
+    const { store, b, entry, first } = await missed();
+    millis += 9 * 60_000;
+    await readBackCost(store, 'GH-7', b.execute); // still inside the settle window: the write may be in flight
+    expect(entry).toMatchObject({ status: 'uncertain', attempt: 0 });
+    expect(store.getEffect(first)?.notLandedAt).toBeUndefined();
+    millis += 2 * 60_000;
+    await readBackCost(store, 'GH-7', b.execute);
+    expect(entry).toMatchObject({ status: 'pending', attempt: 1, revision: 1 });
+    expect(store.getEffect(first)).toMatchObject({ status: 'rejected' });
+    expect(store.getEffect(first)?.notLandedAt).toBeTruthy();
+    expect(costLedger(store)!.baselines['GH-7'].abandonedUsd).toBe(0.5);
+    const ok = board(0);
+    await publishCost(store, ok.execute);
+    expect(ok.state.writes).toEqual([0.5]);
+    expect(entry.status).toBe('posted');
+    expect(entry.effectId).toBe(first.replace(/:a0$/, ':a1'));
+});
+
+test('a second cost write for the ticket that never lands is not sent again', async () => {
+    const { store, b, entry } = await missed();
+    millis += 11 * 60_000;
+    await readBackCost(store, 'GH-7', b.execute);
+    await publishCost(store, b.execute); // the one resend, lost as well
+    expect(b.state.writes).toEqual([0.5, 0.5]);
+    expect(entry.status).toBe('uncertain');
+    millis += 11 * 60_000;
+    await readBackCost(store, 'GH-7', b.execute);
+    expect(entry).toMatchObject({ status: 'uncertain', attempt: 1 });
+    expect(entry.detail).toContain('resends only once');
+    await publishCost(store, b.execute);
+    expect(b.state.writes).toEqual([0.5, 0.5]);
+});
+
+test('a board value that is neither the attempted cost nor the earlier one stays uncertain, as does a failed read', async () => {
+    const { store, b, entry, first } = await missed();
+    millis += 11 * 60_000;
+    b.state.value = 3; // someone else changed it
+    await readBackCost(store, 'GH-7', b.execute);
+    expect(entry).toMatchObject({ status: 'uncertain', attempt: 0 });
+    b.state.value = 0;
+    await readBackCost(store, 'GH-7', board(0, { dropRead: true }).execute);
+    expect(entry).toMatchObject({ status: 'uncertain', attempt: 0 });
+    expect(entry.detail).toContain('could not be read');
+    expect(store.getEffect(first)?.status).toBe('uncertain');
+    // An empty field that is not the one the write named (removed and replaced) shows nothing about the write.
+    const empty = await missed(null);
+    millis += 11 * 60_000;
+    await readBackCost(empty.store, 'GH-7', board(3, { fieldId: 'COST2' }).execute);
+    expect(empty.entry).toMatchObject({ status: 'uncertain', attempt: 0 });
+    expect(empty.store.getEffect(empty.first)?.notLandedAt).toBeUndefined();
+});
+
+test('a board value sampled before the settle window ended does not show a miss, however late the reply', async () => {
+    const { store, b, entry, first } = await missed();
+    millis += 9.9 * 60_000;
+    const slow = board(0, { afterRead: () => { slow.state.value = 0.5; millis += 60_000; } }); // the write lands while the reply is in transit
+    await readBackCost(store, 'GH-7', slow.execute);
+    expect(entry).toMatchObject({ status: 'uncertain', attempt: 0 });
+    expect(store.getEffect(first)?.notLandedAt).toBeUndefined();
+    await readBackCost(store, 'GH-7', slow.execute);
+    expect(entry.status).toBe('posted');
+    expect([b.state.writes, slow.state.writes]).toEqual([[0.5], []]);
+});
+
+test('the resent attempt is read back on its own five-minute cadence', async () => {
+    const { store, b, entry } = await missed();
+    millis += 5 * 60_000;
+    await readBackCost(store, 'GH-7', b.execute); // sets the first attempt's last read
+    millis += 6 * 60_000;
+    await readBackCost(store, 'GH-7', b.execute);
+    await publishCost(store, b.execute); // the resend, lost as well
+    expect(entry).toMatchObject({ status: 'uncertain', attempt: 1 });
+    expect(dueCostReadback(store, new Date(millis))).toBeNull();
+    expect(dueCostReadback(store, new Date(millis + 5 * 60_000))?.key).toBe('GH-7');
+});
+
+test('a first write that lands late after its resend was queued is recognised as the Office\'s own', async () => {
+    const { store, b, entry } = await missed();
+    millis += 11 * 60_000;
+    await readBackCost(store, 'GH-7', b.execute);
+    const late = board(0.5); // the first write landed after all
+    await publishCost(store, late.execute);
+    expect(late.state.writes).toEqual([]);
+    expect(entry).toMatchObject({ status: 'posted', needsDecision: undefined });
+    expect(costLedger(store)!.baselines['GH-7']).toMatchObject({ lastWritten: 0.5 });
+    expect(costLedger(store)!.baselines['GH-7'].abandonedUsd).toBeUndefined();
+});
+
+test('a first write that lands after a newer total was posted is corrected by the next publication, not taken for an outside edit', async () => {
+    const { store, b, entry } = await missed();
+    millis += 11 * 60_000;
+    await readBackCost(store, 'GH-7', b.execute);
+    store.state.workLog!.push(run('b', '2026-11-03T10:00:00Z', { accounting: accounting('complete', 1_000_000) }));
+    captureCost(store); // new work replaces the queued attempt with a newer revision
+    const live = board(0);
+    await publishCost(store, live.execute);
+    expect(live.state.writes).toEqual([1.5]);
+    expect(entry).toMatchObject({ status: 'posted', revision: 2 });
+    live.state.value = 0.5; // the first write lands now, over the newer total
+    store.state.workLog!.push(run('c', '2026-11-04T10:00:00Z', { accounting: accounting('complete', 500_000) }));
+    captureCost(store); await publishCost(store, live.execute);
+    expect(live.state.writes).toEqual([1.5, 2]);
+    expect(entry).toMatchObject({ status: 'posted', needsDecision: undefined });
+    // A later miss on the same ticket, in any revision, is the second one: it is not sent again.
+    store.state.workLog!.push(run('d', '2026-11-05T10:00:00Z', { accounting: accounting('complete', 500_000) }));
+    const lost = board(2, { failWrite: true });
+    captureCost(store); await publishCost(store, lost.execute);
+    millis += 11 * 60_000;
+    await readBackCost(store, 'GH-7', lost.execute);
+    expect(entry.status).toBe('uncertain');
+    expect(entry.detail).toContain('resends only once');
+});
+
+test('a first write that lands after its verified resend and a newer total is still recognised; another card showing its value is not', async () => {
+    const { store, b, entry } = await missed();
+    millis += 11 * 60_000;
+    await readBackCost(store, 'GH-7', b.execute);
+    const baseline = costLedger(store)!.baselines['GH-7'];
+    await publishCost(store, board(0.5, { item: 'OTHER' }).execute); // a different card for the ticket shows the abandoned value
+    expect(entry).toMatchObject({ status: 'blocked', needsDecision: 'outside-edit' });
+    expect(baseline).toMatchObject({ lastWritten: 0, abandonedUsd: 0.5 });
+    Object.assign(entry, { status: 'pending', needsDecision: undefined });
+    const live = board(0);
+    await publishCost(store, live.execute); // the resend, verified
+    store.state.workLog!.push(run('b', '2026-11-03T10:00:00Z', { accounting: accounting('complete', 1_000_000) }));
+    captureCost(store); await publishCost(store, live.execute);
+    expect(live.state.writes).toEqual([0.5, 1.5]);
+    live.state.value = 0.5; // the first write lands now
+    store.state.workLog!.push(run('c', '2026-11-04T10:00:00Z', { accounting: accounting('complete', 500_000) }));
+    captureCost(store); await publishCost(store, live.execute);
+    expect(live.state.writes).toEqual([0.5, 1.5, 2]);
+    expect(entry).toMatchObject({ status: 'posted', needsDecision: undefined });
+    expect(baseline.abandonedUsd).toBeUndefined();
+});
+
+test('an empty field before the attempt counts as the earlier value, and a stop after the not-landed record still keeps the abandoned cost', async () => {
+    const { store, b, entry, first } = await missed(null);
+    millis += 11 * 60_000;
+    new Effects(store).notLanded(first, 'read back by an earlier pass that stopped before queuing'); // the stop
+    await readBackCost(store, 'GH-7', b.execute);
+    expect(entry).toMatchObject({ status: 'pending', attempt: 1 });
+    expect(costLedger(store)!.baselines['GH-7'].abandonedUsd).toBe(0.5);
+    const empty = await missed(null);
+    millis += 11 * 60_000;
+    await readBackCost(empty.store, 'GH-7', empty.b.execute);
+    expect(empty.entry).toMatchObject({ status: 'pending', attempt: 1 });
 });
 
 test('Joe can abandon an attempt that never settles; a fresh revision is written and the abandoned value is recognised if it landed', async () => {
@@ -185,6 +346,36 @@ test('Joe can abandon an attempt that never settles; a fresh revision is written
     await publishCost(store, ok.execute);
     expect(ok.state.writes).toEqual([2.5]);
     expect(entry.status).toBe('posted');
+});
+
+test('abandoning after the settle window is still Joe\'s decision: a new revision, not the automatic resend', async () => {
+    const { store, b, entry, first } = await missed();
+    millis += 11 * 60_000;
+    const { detail } = entry, { reads } = b.state;
+    await readBackCost(store, 'GH-7', b.execute, false);
+    expect(b.state.reads).toBe(reads + 1);
+    expect(entry).toMatchObject({ status: 'uncertain', attempt: 0, detail });
+    expect(store.getEffect(first)?.notLandedAt).toBeUndefined();
+
+    await reconcileCost(store, 'GH-7', 'abandon', b.execute);
+    expect(entry).toMatchObject({ status: 'pending', revision: 2, attempt: 1, effectId: null });
+    expect(store.getEffect(first)?.notLandedAt).toBeUndefined(); // the automatic allowance is not spent
+    expect(store.state.events.map(event => event.kind).filter(kind => kind.startsWith('cost-'))).toEqual(['cost-abandoned', 'cost-uncertain']);
+});
+
+test('abandoning after a stop between recording a miss and queuing a resend preserves the operator decision', async () => {
+    const { store, b, entry, first } = await missed(null);
+    millis += 11 * 60_000;
+    const notLandedAt = new Date(millis).toISOString();
+    new Effects(store).notLanded(first, 'read back by an earlier pass that stopped before queuing');
+    millis += 60_000;
+
+    await reconcileCost(store, 'GH-7', 'abandon', b.execute);
+
+    expect(entry).toMatchObject({ status: 'pending', revision: 2, attempt: 1, effectId: null });
+    expect(costLedger(store)!.baselines['GH-7'].abandonedUsd).toBe(0.5);
+    expect(store.state.events.filter(event => event.kind === 'cost-abandoned')).toHaveLength(1);
+    expect(store.getEffect(first)).toMatchObject({ status: 'rejected', notLandedAt });
 });
 
 test('a just-finished run awaiting its evidence is in progress, not an unpriced subtotal; cents round in integers', () => {

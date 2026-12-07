@@ -26,7 +26,9 @@ export function resumeParked(store: Store, jobs: TicketJob[], assigned: Assigned
         if (lane !== pickupStatus || holdReason(store.project, job.key) || job.steps.some(step => hasUncertainEffects(step.stage, step.result)) || dependencyEligibility(job.prerequisites || [], stores, now))
             continue;
         if (technical && (technical.head !== job.head || parked.published && technical.pickup !== pickupStatus)) continue;
-        if (technical) job.technicalReviewResume = { attempt: technical.attempt, head: technical.head, pickup: pickupStatus };
+        // A review start at the parked stage answers this park return once: keyed to the technical attempt, or to the park's own time.
+        if (technical || parked.stage === 'review' || parked.stage === 'lead-pr')
+            job.technicalReviewResume = { attempt: technical?.attempt ?? parked.at, head: job.head, pickup: pickupStatus, stage: parked.stage === 'lead-pr' ? 'lead-pr' : 'review' };
         const stage = parked.stage;
         delete job.parked;
         job.status = 'queued';
