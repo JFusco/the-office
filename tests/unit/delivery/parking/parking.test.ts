@@ -4,9 +4,23 @@ import { cleanupFakes, fakeGitHub, BASE, HEAD } from '../support/fake-github';
 afterEach(cleanupFakes);
 import { decisionMarker, needsDecision, park } from '../../../../server/delivery/parking/park';
 import { resumeParked } from '../../../../server/delivery/parking/resume';
+import { ProjectProgress } from '../../../../server/delivery/board/project-progress';
 import type { StageResult } from '../../../../src/shared';
 
 const blocked = (kind: string): StageResult => ({ outcome: 'blocked', summary: 'Needs a call', blocker: 'Accept the new CMS 13 index identity?', commit: HEAD, evidence: [], findings: [], receipts: [], previewUrl: '', worktree: '', branch: '', prId: 0, qaRunDir: '', paidRuns: 0, resolution: { kind: kind as any, findingIds: [], evidenceIds: ['e'] } });
+type Fake = ReturnType<typeof fakeGitHub>;
+type Job = ReturnType<Fake['candidate']>;
+const reviewStarted = (f: Fake, job: Job) => claimedDelivery(f.store, job, () => new ProjectProgress(f.store, f.execute as any).reviewStarted(job));
+const returned = (f: Fake, lane = 'Ready') => resumeParked(f.store, f.delivery.jobs, [{ key: 'GH-5', pickupStatus: lane }] as any, { enabled: true, status: lane }, new Map([[f.store.project.id, f.store]]), new Date());
+const reviewMove = (f: Fake, job: Job, park = '') => f.store.getEffect(`harness:${job.id}:review:${HEAD}:in-review${park ? ':park:' + park : ''}:lane:issue-card`);
+/** A review whose own start moved the card to In review, then parked for a decision. */
+async function parkedReview(options: Parameters<typeof fakeGitHub>[1] = {}) {
+    const f = fakeGitHub(5, options), job = f.candidate({ stage: 'review', status: 'working' });
+    f.state.cards[0].status = 'progress';
+    await reviewStarted(f, job);
+    await claimedDelivery(f.store, job, () => park(f.delivery, job, blocked('human-hold')));
+    return { f, job, at: job.parked!.at };
+}
 test('only a structured human, scope or permission decision parks', () => {
     expect(needsDecision(blocked('human-hold'))).toBe(true);
     expect(needsDecision(blocked('scope'))).toBe(true);
@@ -96,4 +110,80 @@ test('a model park posts its comment first under a marker payload, and a failed 
     await expect(claimedDelivery(failed.store, other, () => park(failed.delivery, other, blocked('human-hold')))).rejects.toThrow('502');
     expect(failed.state.cards[0].status).toBe('progress'); expect(other).toMatchObject({ status: 'blocked', parked: { published: false } });
     expect(failed.state.calls.filter(call => call.includes('mutation'))).toEqual([]);
+});
+test('a review parked for a decision and returned to Ready moves its card to In review once', async () => {
+    const { f, job, at } = await parkedReview();
+    expect(reviewMove(f, job)?.status).toBe('verified');
+    f.state.cards[0].status = 'ready';
+    expect(returned(f)).toEqual(['GH-5']);
+    const first = reviewMove(f, job), writes = f.state.mutations.length;
+    await reviewStarted(f, job);
+    expect(f.state.cards[0].status).toBe('review');
+    expect(f.state.mutations).toHaveLength(writes + 1);
+    expect(reviewMove(f, job, at)?.status).toBe('verified');
+    expect(reviewMove(f, job)).toEqual(first);
+});
+test('a second park at the same head gets its own move', async () => {
+    const { f, job, at } = await parkedReview();
+    f.state.cards[0].status = 'ready';
+    returned(f);
+    await reviewStarted(f, job);
+    await new Promise(resolve => setTimeout(resolve, 5));
+    await claimedDelivery(f.store, job, () => park(f.delivery, job, blocked('human-hold')));
+    const second = job.parked!.at;
+    expect(second).not.toBe(at);
+    f.state.cards[0].status = 'ready';
+    expect(returned(f)).toEqual(['GH-5']);
+    await reviewStarted(f, job);
+    expect(f.state.cards[0].status).toBe('review');
+    expect([reviewMove(f, job), reviewMove(f, job, at), reviewMove(f, job, second)].map(effect => effect?.status)).toEqual(['verified', 'verified', 'verified']);
+});
+test('after the resumed move, a card taken out of In review is not moved again', async () => {
+    const { f, job } = await parkedReview();
+    f.state.cards[0].status = 'ready';
+    returned(f);
+    await reviewStarted(f, job);
+    f.state.cards[0].status = 'progress';
+    const writes = f.state.mutations.length;
+    await expect(reviewStarted(f, job)).rejects.toThrow('Issue card left In review');
+    expect(f.state.mutations).toHaveLength(writes);
+    expect(f.state.cards[0].status).toBe('progress');
+});
+test('a resumed move lost in flight is read back under the same id after a restart', async () => {
+    const { f, job, at } = await parkedReview({ onDisk: true });
+    f.state.cards[0].status = 'ready';
+    returned(f);
+    f.store.save();
+    const writes = f.state.mutations.length;
+    f.state.loseResponse = (_program, args) => args[1] === 'graphql';
+    await expect(reviewStarted(f, job)).rejects.toThrow();
+    expect(reviewMove(f, job, at)?.status).toBe('uncertain');
+    f.state.loseResponse = () => false;
+    const reopened = f.reopen(), again = reopened.delivery.jobs.find(item => item.id === job.id)!;
+    await claimedDelivery(reopened.store, again, () => new ProjectProgress(reopened.store, f.execute as any).reviewStarted(again));
+    expect(f.state.mutations).toHaveLength(writes + 1);
+    expect(reopened.store.getEffect(`harness:${job.id}:review:${HEAD}:in-review:park:${at}:lane:issue-card`)?.status).toBe('verified');
+    expect(f.state.cards[0].status).toBe('review');
+});
+test('an ordinary park at another stage records no review binding', async () => {
+    const f = fakeGitHub(), job = f.candidate({ stage: 'implement', status: 'working' });
+    f.state.cards[0].status = 'progress';
+    await claimedDelivery(f.store, job, () => park(f.delivery, job, blocked('scope')));
+    f.state.cards[0].status = 'ready';
+    expect(returned(f)).toEqual(['GH-5']);
+    expect(job).toMatchObject({ status: 'queued', stage: 'implement' });
+    expect(job.technicalReviewResume).toBeUndefined();
+});
+test('a review park returned to a Backlog pickup lane is moved from Backlog once', async () => {
+    const { f, job, at } = await parkedReview();
+    f.store.state.coordination!.pickup = { enabled: true, status: 'Backlog' };
+    f.state.cards[0].status = 'backlog';
+    expect(returned(f, 'Backlog')).toEqual(['GH-5']);
+    expect(job.technicalReviewResume).toEqual({ attempt: at, head: HEAD, pickup: 'Backlog' });
+    const writes = f.state.mutations.length;
+    await reviewStarted(f, job);
+    expect(f.state.cards[0].status).toBe('review');
+    expect(f.state.mutations).toHaveLength(writes + 1);
+    f.state.cards[0].status = 'backlog';
+    await expect(reviewStarted(f, job)).rejects.toThrow('Issue card left In review');
 });
