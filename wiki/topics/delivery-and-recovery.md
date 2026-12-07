@@ -1,5 +1,7 @@
 # GitHub delivery and recovery
 
+A stopped job whose card a person moved to Backlog is retired in every project mode, for each job the Office may act on; the card then rests in Backlog and the same placement is not promoted again. [Backlog retires a stopped job in every mode](../journal/2026-12-06-backlog-retires-a-stopped-job-in-every-mode.md)
+
 A Jira pilot that produced nothing of its own is released as history once Jira confirms its ticket is resolved or no longer assigned to the Office: it returns to the retired-mailbox state, nothing is written to Jira or Azure, and assigning the ticket back starts a fresh pilot. [A Jira pilot that produced nothing is released when its ticket is taken back](../journal/2026-12-06-jira-pilot-released-when-ticket-taken-back.md)
 
 On the Jira and Azure path, a stage whose read-only worker died, timed out or was refused wrote nothing: the runner keeps the worker layer's typing, a resume runs the stage again, and the Office requests that resume itself at most three stops in a row. [A Jira stage whose read-only worker stopped runs again](../journal/2026-12-06-jira-read-only-stop-runs-again.md)

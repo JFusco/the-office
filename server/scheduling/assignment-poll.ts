@@ -343,7 +343,6 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
                     requeueParkedCardRefusals(this.store, this.state.jobs!);
                     requeueUndispatchedAssessments(this.store, this.state.jobs!);
                     requeueRefusedQAResults(this.store, this.state.jobs!);
-                    await retireBacklogged(this.store, this.execute, this.state.jobs!, owned);
                     await retryCandidateCleanup(this.store, this.execute, this.state.jobs!);
                     if (!this.state.triage) await admitVerifiedCards(this, delivery, assigned, now, linked);
                 }
@@ -353,6 +352,9 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
                 resumeParked(this.store, approved, owned, this.pickup, this.dependencyStores(), now);
                 await resumeRefusalParks(this.store, this.execute, approved, owned, () => this.dependencyStores());
             }
+            // A move to Backlog can retire a stopped job the Office may act on in any mode.
+            const stopped = delivery.observableJobs();
+            await retireBacklogged(this.store, this.execute, stopped, ownedAssignments(stopped));
             await withGitHubSource('dependency-refresh', () => delivery.refreshDependencies(inventory));
             await withGitHubSource('pr-observation', () => {
                 if (evidence && proof) {
