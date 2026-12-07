@@ -4,8 +4,8 @@ import { subjectKey } from '../../../../src/contracts/incidents';
 import { conflictRefreshesUsed } from '../../repairs/conflict-refresh-budget';
 import { MAX_BASE_UPDATES } from '../../repairs/refresh-conflicted';
 import { ordinaryWriterRestart, releaseFunds } from '../../attempts/restart-writer';
-import { original } from '../attributed-writer/original';
-import { attributionRefusal } from '../attributed-writer/subject';
+
+const attributionRefusal = 'Error: Native provider evidence disagrees with the approved writer model or effort';
 
 const stopKinds = new Set([
     'provider-checks', 'pr-not-ready', 'source-closed', 'uncertain-effect', 'transient',
@@ -20,19 +20,6 @@ export function savedStop(job: TicketJob) {
         attributionRefused: job.detail === attributionRefusal,
         object,
     };
-}
-
-type EpisodeKey = 'project' | 'repository' | 'job' | 'key' | 'pr' | 'worker' | 'claim' | 'session' | 'oldHead' | 'head' | 'targetHead' | 'routeSha256';
-type AttributionEpisode = { [Key in EpisodeKey]: Key extends 'pr' ? number : string };
-export function adoptionTarget(
-    store: Pick<Store, 'project'>, job: TicketJob, worker: WorkTime, retainedHead: string | undefined,
-    episode: AttributionEpisode = original,
-) {
-    if (job.detail !== attributionRefusal || store.project.id !== episode.project || store.project.repository !== episode.repository ||
-        job.id !== episode.job || job.key !== episode.key || job.pr !== episode.pr || job.head !== episode.oldHead ||
-        retainedHead !== episode.head || worker.id !== episode.worker || worker.claimId !== episode.claim ||
-        worker.sessionId !== episode.session || worker.writerRouteSha256 !== episode.routeSha256) return null;
-    return episode.targetHead;
 }
 
 export function allowances(store: Store, job: TicketJob, worker: WorkTime) {

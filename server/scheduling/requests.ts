@@ -1,5 +1,3 @@
-import { adoptAttributedWriter } from '../delivery/recovery/attributed-writer/adopt';
-import { originalAdoption } from '../delivery/recovery/attributed-writer/receipt';
 import { reconcileQACase } from '../delivery/recovery/qa-case/reconcile';
 import { currentAssignment } from '../workers/assignment-context';
 import { retireDashboard } from '../delivery/recovery/dashboard/retire';
@@ -57,8 +55,6 @@ export function enqueueRequest(store: Store, action: string, key = '', head = ''
         throw new Error('Unknown harness operation');
     if (deterministicActions.has(action))
         lane = 'operations';
-    const adopted = action === 'reconcile-base-update' && originalAdoption(store,{key,head});
-    if (adopted) return adopted;
     const recoveredReview = action === 'reconcile-review' && head && completedTechnicalReviewRecovery(store, key, head);
     if (recoveredReview) return recoveredReview;
     const requests = store.state.coordination!.requests ??= [];
@@ -262,7 +258,7 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
                     throw new Error('The original board recovery cannot authorize this later stop');
                 if (request.boardPreflightId) await reconcileBoardPreflight(delivery, request, ownership,
                     () => coordinator.sessionBridge?.forProject(store, request.key, request.id));
-                else if (!await adoptAttributedWriter(delivery,request,ownership) && !await reconcileBoardPreflight(delivery,request,ownership) &&
+                else if (!await reconcileBoardPreflight(delivery,request,ownership) &&
                     !await reconcileStoppedBaseUpdate(delivery, request)) await delivery.reconcileBaseUpdate(request.key);
                 break;
             }

@@ -138,6 +138,9 @@ The bound Codex child suppresses its CLI startup notice so the existing native t
 
 The original Accessibility GH-23 update can be adopted after verification of the completed writer, its direct approval guardian and the original provider receipts. Sam retains the focused review on the adopted head. [Original writer read-back](../journal/2026-11-30-attributed-codex-writer.md)
 
+That adoption and its route were removed on 2026-12-07. No job carried its record, and the
+superseded-base report now always reads its adoption as absent. [Attributed-writer route removed](../journal/2026-12-07-one-ticket-attributed-writer-recovery-route-is-removed.md)
+
 A stopped QA read can resume on the original request after Office matches the unique blocking Status option to its saved move receipt. [Blocked QA card read-back](../journal/2026-11-30-qa-blocked-lane.md)
 
 A confirmed Claude subscription refusal can route an ordinary hands-off developer stage to its

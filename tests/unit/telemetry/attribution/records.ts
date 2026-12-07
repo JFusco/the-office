@@ -21,17 +21,3 @@ export function writeThread(home:string,startedAt:string,id:string,parent:string
     writeFileSync(path,rows.map(row=>JSON.stringify(row)).join('\n')+'\n');
     return path;
 }
-
-/** Historical accounting shape: 21 responses in one writer turn and seven one-response guardian turns. */
-export function historicalRequests(id:string,parent:string|null) {
-    const examples = records(id,parent), [header,start,context,response,complete] = examples;
-    const rows: unknown[] = [header], requestCount = parent ? 7 : 21, tokens = response.payload.usage!;
-    for (let index = 1; index <= requestCount; index++) {
-        const turn_id = 'turn-' + id + '-' + (parent ? index : 1);
-        if (parent || index === 1) rows.push({...start,payload:{...start.payload,turn_id}}, {...context,payload:{...context.payload,turn_id}});
-        const thread_token_usage = Object.fromEntries(Object.entries(tokens).map(([key,value])=>[key,value*index]));
-        rows.push({...response,payload:{...response.payload,turn_id,response_id:id+'-'+index,thread_token_usage}});
-        if (parent || index === requestCount) rows.push({...complete,payload:{...complete.payload,turn_id}});
-    }
-    return rows;
-}

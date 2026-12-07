@@ -8,7 +8,7 @@ import { isSha, type Execute } from '../../publication/original-git';
 import { publishedStep } from '../../publication/published-step';
 import { retainedEffects } from '../retained-candidate/effects';
 import { checkoutReader } from './checkout';
-import { adoptionTarget, allowances, savedStop } from './disposition';
+import { allowances, savedStop } from './disposition';
 import { historicalChecks } from './historical-checks';
 import { canonicalProvider, registeredPull } from './provider-proof';
 import { inspectionReads } from './provider-transport';
@@ -132,7 +132,6 @@ export async function inspectSupersededBase(store: Store, key: unknown, value: u
             : source === published && remotePR.head === published ? 'matching' : 'changed';
         const currentConflict = source && currentTip && remotePR?.sourceBound && remotePR.targetBound && remotePR.state === 'open' &&
             remotePR.head === source && remotePR.base === currentTip ? snapshotConflict : null;
-        const fence = adoptionTarget(store, job, worker, writer?.result?.commit);
         return {
             kind: 'stopped-base-assessment',
             project: store.project.id, key, job: job.id, worker: worker.id, accepted: writer?.accepted ?? null, published,
@@ -169,7 +168,7 @@ export async function inspectSupersededBase(store: Store, key: unknown, value: u
                 relationship: parents && currentTip ? targetRelationship : 'indeterminate',
                 checks: 'requires-current-target-checks',
             },
-            adoption: fence ? { target: fence, state: !currentTip ? 'unavailable' : currentTip === fence ? 'unchanged-target' : 'superseded-target' } : null,
+            adoption: null,
             allowance: authorityChanged ? {
                 ...budget, writerRestart: { ...budget.writerRestart, recorded: null, release: 'unavailable' },
             } : budget,
