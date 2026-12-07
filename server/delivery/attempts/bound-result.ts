@@ -1,4 +1,3 @@
-import type { WriterAttribution } from '../../telemetry/writer-attribution';
 import { isDeepStrictEqual } from 'node:util';
 import type { TicketJob, StageResult, WorkTime } from '../../../src/shared';
 import { LOCAL_BINDINGS } from '../../office/config';
@@ -11,14 +10,14 @@ import { continuationWorkerProof } from '../recovery/implementation/continuation
 import { retiredStageClaim } from '../recovery/published-target/retired-claim';
 
 /** Confirm the original remote and sealed evidence before an ordinary result can advance a candidate. */
-export async function readBoundResult(delivery: GitHubDelivery, job: TicketJob, result: StageResult, worker: WorkTime, recovery: boolean, attribution?: WriterAttribution) {
+export async function readBoundResult(delivery: GitHubDelivery, job: TicketJob, result: StageResult, worker: WorkTime, recovery: boolean) {
     const store = delivery.store;
     const writerScope = async () => worker.quotaWriter
         ? (await import('../../workers/quota/writer-proof')).QuotaWriterProof.read(worker,delivery.engine.agents.quota?.observations)
         : 'accessibility' as const;
     let scope = await writerScope();
     function inspect() {
-        const proof = continuationWorkerProof(store,job,worker,false,job.worktree,'delivery',scope,attribution);
+        const proof = continuationWorkerProof(store,job,worker,false,job.worktree,'delivery',scope);
         const binding = proof.assignment.writerBinding;
         if (!binding || !store.state.workLog?.includes(worker) || binding.head !== (job.head || job.candidateBase) || worker.stage !== 'github-' + job.stage ||
             !isDeepStrictEqual(proof.result,result) || store.state.coordination?.jobs?.find(j => j.id === job.id) !== job ||

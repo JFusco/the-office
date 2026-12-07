@@ -2,17 +2,11 @@ import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { inspectSupersededBase } from '../../../../../server/delivery/recovery/superseded-base/assess';
-import { original } from '../../../../../server/delivery/recovery/attributed-writer/original';
 import { sha } from '../../../../../server/store/readback-evidence';
 import { retainedBytes, retainedWriter } from '../../../../../server/delivery/recovery/superseded-base/retained-writer';
 import { savedStop } from '../../../../../server/delivery/recovery/superseded-base/disposition';
 import { historicalChecks } from '../../../../../server/delivery/recovery/superseded-base/historical-checks';
 import { at, fixture, reads, refs, type Fixture } from './fixture';
-
-vi.mock(import('../../../../../server/delivery/recovery/attributed-writer/original'), async load => {
-    const actual = await load();
-    return { ...actual, original: { ...actual.original } };
-});
 
 vi.mock(import('../../../../../server/workers/worker-completion'), async load => {
     const actual = await load();
@@ -27,19 +21,13 @@ vi.mock(import('../../../../../server/workers/worker-completion'), async load =>
 
 test('reports the checked older merge, saved stop and spent release while keeping the stale PR conflict separate', async () => {
     const f = fixture(), reader = reads(f);
-    const episode = {
-        project: f.project.id, repository: f.project.repository, job: f.job.id, key: f.job.key, pr: f.job.pr,
-        worker: f.worker.id, claim: f.worker.claimId!, session: f.worker.sessionId, oldHead: refs.accepted,
-        head: refs.merge, targetHead: refs.checked, routeSha256: f.worker.writerRouteSha256!,
-    };
-    Object.assign(original, episode);
     const response = await inspectSupersededBase(f.store, f.job.key, f.packet, reader.execute);
     expect(response).toMatchObject({
         kind: 'stopped-base-assessment', accepted: refs.accepted, published: refs.accepted,
         historical: { transport: 'completed', merge: { head: refs.merge, acceptedParent: refs.accepted, targetParent: refs.checked,
             checks: { level: 'sealed-report', count: 1 } } },
         stop: { attributionRefused: true, uncertainEffect: false },
-        adoption: { target: refs.checked, state: 'superseded-target' },
+        adoption: null,
         target: { tip: refs.current, local: 'present', relationship: 'advanced', checks: 'requires-current-target-checks' },
         provider: { publishedReadback: 'matching', ownership: 'matching',
             pr: { head: refs.accepted, base: refs.checked, snapshotConflict: true, currentConflict: null } },
@@ -47,9 +35,6 @@ test('reports the checked older merge, saved stop and spent release while keepin
     });
     expect(reader.calls.filter(([, args]) => args.includes(f.job.prUrl)).length).toBe(0);
     expect(reader.calls.every(([, , options]) => options?.readOnly)).toBe(true);
-
-    Object.assign(original, { session: 'different' });
-    expect(await inspectSupersededBase(f.store, f.job.key, f.packet, reader.execute)).toMatchObject({ adoption: null });
 });
 
 test('separates the legacy error object, checked parent, present provider ancestry and exhausted allowance', async () => {

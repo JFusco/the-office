@@ -4,7 +4,6 @@ import { vendorReadbackConversationHistory } from '../conversations/vendor-readb
 import { vendorReadbackDetail } from '../../src/contracts/vendor-review-readback';
 import { localVendorReadback, requiresVendorReadback, vendorReadbackAction } from '../maintenance/vendor-readback-action';
 import { finishVendorReadbackAlias } from '../maintenance/pre-tool-vendor-readback';
-import { originalAdoption } from '../delivery/recovery/attributed-writer/receipt';
 import { resumingDraft } from '../delivery/recovery/unsent-draft/resume';
 import { waitingForCard } from '../delivery/stopped-card/schedule';
 import { queuedRetry } from '../delivery/attempts/retry-binding';
@@ -308,7 +307,7 @@ function requestResolved(store: Store, request: import('../../src/shared').Harne
     }
     if (!['blocked', 'interrupted'].includes(request.status)) return false;
     if (request.action === 'reconcile-review' && stoppedBaseHandoffResolved(store,request)) return true;
-    if (request.action === 'reconcile-base-update') return originalAdoption(store,request)?.id === request.id || stoppedBaseReassessmentReady(store, request);
+    if (request.action === 'reconcile-base-update') return stoppedBaseReassessmentReady(store, request);
     if (request.action === 'reconcile-pr-metadata') return metadataRequestResolved(store, request);
     if (request.action === 'reconcile-closeout') return closeoutRequestResolved(store,request);
     if (request.action === 'reconcile-scope-repair') return scopeRepairRequestResolved(store,request);

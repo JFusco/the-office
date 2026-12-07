@@ -1,7 +1,6 @@
 {
   "uuid": {
     "server/delivery/publication/pr-body.ts": 1,
-    "server/delivery/recovery/attributed-writer/original.ts": 5,
     "server/knowledge/seeded-lessons.ts": 1,
     "server/maintenance/brain/brain-maintenance.ts": 1,
     "server/maintenance/continuations.ts": 3,
@@ -11,7 +10,6 @@
   },
   "ticket": {
     "server/delivery/publication/pr-body.ts": 1,
-    "server/delivery/recovery/attributed-writer/original.ts": 1,
     "server/delivery/recovery/implementation/candidate-adoption.ts": 4,
     "server/delivery/recovery/implementation/candidate-child-context.ts": 4,
     "server/delivery/recovery/implementation/implementation-recovery.ts": 2,
