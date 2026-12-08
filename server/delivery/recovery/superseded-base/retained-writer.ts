@@ -8,7 +8,7 @@ import { readBoundedBytesNoFollowSync } from '../../../store/owned-artifact';
 import { digest, ownedPath } from '../../../store/readback-evidence';
 import { ResultSchema } from '../../../workers/stage-result-schema';
 import { isSha } from '../../publication/original-git';
-import { retiredStageClaim } from '../published-target/retired-claim';
+import { retiredStageClaim } from '../../harness/retired-stage-claim';
 
 /** Correlate and parse only the bytes from the bounded owned read. */
 export function retainedBytes(root: string, path: string) {

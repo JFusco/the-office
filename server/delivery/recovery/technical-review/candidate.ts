@@ -21,7 +21,7 @@ import { assertUnpublishedEffects } from '../../publication/unpublished-candidat
 import { githubRepairEligible } from '../../repairs/delivery-repairs';
 import { deliveryEffectsSettled } from '../delivery-effects-settled';
 import { savedPrerequisiteFindingsResolved } from '../implementation/saved-prerequisite-handoff';
-import { retiredStageClaim } from '../published-target/retired-claim';
+import { retiredStageClaim } from '../../harness/retired-stage-claim';
 
 /** Exact original for both the existing request handler and incident resume head admission. */
 export function savedReviewRepairCandidate(store: Store, job: TicketJob, head: string) {

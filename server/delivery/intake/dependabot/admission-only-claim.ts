@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { workKey, type DependabotWriterBinding, type TicketJob, type WorkClaim } from '../../../../src/shared';
 import type { Store } from '../../../store/store';
-import { retiredStageClaim } from '../../recovery/published-target/retired-claim';
+import { retiredStageClaim } from '../../harness/retired-stage-claim';
 
 type ClaimStore = Pick<Store, 'db' | 'project' | 'state'>;
 

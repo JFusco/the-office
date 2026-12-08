@@ -4,7 +4,7 @@ import { freezeReads } from '../../../incidents/repair/freeze-reads';
 import { repairFreeze } from '../../../incidents/repair/repair-freeze';
 import { retainedEpisode } from '../retained-candidate/episode';
 import { assertFieldSettled } from '../../stopped-card/board-write';
-import { draftLaneReceipt } from '../unsent-draft/facts';
+import { draftLaneReceipt } from '../../stopped-card/lane-receipt';
 import type { Store } from '../../../store/store';
 import type { TicketJob } from '../../../../src/shared';
 import type { ReleaseIdentity } from '../../../office/release-identity';

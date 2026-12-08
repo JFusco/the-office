@@ -4,7 +4,7 @@ import { claimedDelivery } from '../../../../fixtures/delivery-claim';
 import { GitHubDelivery } from '../../../../../server/delivery/pipeline/github-delivery';
 import * as identity from '../../../../../server/office/release-identity';
 import { continuePublishedDraft } from '../../../../../server/delivery/recovery/unsent-draft/continue-published';
-import { draftLaneReceipt } from '../../../../../server/delivery/recovery/unsent-draft/facts';
+import { draftLaneReceipt } from '../../../../../server/delivery/stopped-card/lane-receipt';
 import { reviewedDraft } from '../stale-draft/reviewed-draft-fixture';
 import type { Execute } from '../../../../../server/delivery/publication/original-git';
 

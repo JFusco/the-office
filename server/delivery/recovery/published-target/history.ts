@@ -1,4 +1,4 @@
-import { retiredStageClaim } from './retired-claim';
+import { retiredStageClaim } from '../../harness/retired-stage-claim';
 import { hasForwardReceipt } from '../../publication/conditional-push';
 import { isDeepStrictEqual } from 'node:util';
 import { artifact, digest } from '../../../store/readback-evidence';

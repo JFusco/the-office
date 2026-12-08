@@ -2,27 +2,9 @@ import { lstatSync, realpathSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import type { OfficeProject, TicketJob } from '../../../../src/shared';
 import { isSha, originalGit, type Execute } from '../../publication/original-git';
-import { boundedOutput } from './bounded-output';
-
-const inheritedOverrides = [
-    'GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_NAMESPACE', 'GIT_INDEX_FILE',
-    'GIT_SHALLOW_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES',
-    'GIT_CONFIG', 'GIT_REPLACE_REF_BASE', 'GIT_QUARANTINE_PATH',
-];
-
-export const inspectionEnv = { GIT_OPTIONAL_LOCKS: '0' };
-
-export function inspectionOverrides() {
-    return [...inheritedOverrides, ...Object.keys(process.env).filter(key =>
-        key.startsWith('GIT_CONFIG_') || key.startsWith('GIT_TRACE'))];
-}
-
-export function classifyCommitProbe(output: string, sha: string): 'present' | 'missing' | 'unavailable' {
-    const line = output.endsWith('\n') ? output.slice(0, -1) : output;
-    if (line === sha + ' commit') return 'present';
-    if (line === sha + ' missing') return 'missing';
-    return 'unavailable';
-}
+import { boundedOutput } from '../../closeout/covered-alert/bounded-output';
+import { inspectionEnv, inspectionOverrides } from '../../closeout/covered-alert/inspection-env';
+import { classifyCommitProbe } from '../../closeout/covered-alert/commit-probe';
 
 export function checkoutReader(project: OfficeProject, job: TicketJob, execute: Execute) {
     const git = originalGit((program, args, options) => {

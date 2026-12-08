@@ -9,7 +9,7 @@ import { acceptStageResult } from '../../../../server/delivery/pipeline/accept-s
 import { artifact, digest } from '../../../../server/store/readback-evidence';
 import { implementInstruction } from '../../../../server/delivery/harness/stage-instructions';
 import { prContent } from '../../../../server/delivery/publication/pr-body';
-import { freshStageResult } from '../../delivery/recovery/stale-draft/test-result';
+import { freshStageResult } from '../../delivery/support/fresh-stage-result';
 import { Agents, ResultSchema } from '../../../../server/workers/agents';
 import { LOCAL_BINDINGS } from '../../../../server/office/config';
 import * as policy from '../../../../server/office/project-policy';

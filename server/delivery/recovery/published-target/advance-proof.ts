@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { admittedIssueIdentity, publishedFingerprint } from './ownership';
 import { inspectionReads } from '../superseded-base/provider-transport';
 import { canonicalProvider } from '../superseded-base/provider-proof';
-import { assertDraftLane } from '../unsent-draft/facts';
+import { assertDraftLane } from '../../stopped-card/lane-receipt';
 import type { Execute } from '../../publication/original-git';
 import type { Store } from '../../../store/store';
 import type { TicketJob } from '../../../../src/shared';

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { boundedOutput } from '../../../../../server/delivery/recovery/superseded-base/bounded-output';
+import { boundedOutput } from '../../../../../server/delivery/closeout/covered-alert/bounded-output';
 import { spawnCommand } from '../../../../../server/workers/spawn-command';
 import type { Execute } from '../../../../../server/delivery/publication/original-git';
 

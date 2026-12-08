@@ -8,7 +8,7 @@ import { originalQuotaReceipts } from './original-receipts';
 import { ownedPath, terminationObservation } from '../../../store/readback-evidence';
 import type { Store } from '../../../store/store';
 import { assessDeliveryEligibility } from '../../harness/delivery-authority';
-import { retiredStageClaim } from '../../recovery/published-target/retired-claim';
+import { retiredStageClaim } from '../../harness/retired-stage-claim';
 import { writerRestarted } from '../restart-writer';
 
 const outputs = ['result.json','unaccepted-result.json','completed-output.json','execution-completion.json','output-error.json'];

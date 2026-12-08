@@ -8,7 +8,7 @@ import { verifyRepairCandidate } from '../../repairs/delivery-repairs';
 import { assertFieldSettled } from '../../stopped-card/board-write';
 import { assertIssueOwner } from '../../stopped-card/issue-owner';
 import { assertRefreshEvidence } from '../stale-draft/evidence';
-import { assertDraftLane, draftLaneReceipt } from './facts';
+import { assertDraftLane, draftLaneReceipt } from '../../stopped-card/lane-receipt';
 import { checkPublishedRefs, verifiedDraftPush } from './published-refs';
 import { boundDraftRecord, resumeUnsentDraft } from './resume';
 import type { Store } from '../../../store/store';

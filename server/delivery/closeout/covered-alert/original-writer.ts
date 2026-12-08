@@ -8,7 +8,7 @@ import type { Store } from '../../../store/store';
 import { digest, ownedPath, sha, terminationObservation } from '../../../store/readback-evidence';
 import { readBoundedBytesNoFollowSync } from '../../../store/owned-artifact';
 import { completedResult, offlineNativeEvidence } from '../../../workers/worker-completion';
-import { retiredStageClaim } from '../../recovery/published-target/retired-claim';
+import { retiredStageClaim } from '../../harness/retired-stage-claim';
 import { originalClaims } from './original-claims';
 
 const identifier = /^[a-zA-Z0-9-]{1,100}$/;

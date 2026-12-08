@@ -7,7 +7,7 @@ import { artifact, digest } from '../../store/readback-evidence';
 import { assessDeliveryEligibility, requireDeliveryAuthority } from '../harness/delivery-authority';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
 import { continuationWorkerProof } from '../recovery/implementation/continuation-evidence';
-import { retiredStageClaim } from '../recovery/published-target/retired-claim';
+import { retiredStageClaim } from '../harness/retired-stage-claim';
 
 /** Confirm the original remote and sealed evidence before an ordinary result can advance a candidate. */
 export async function readBoundResult(delivery: GitHubDelivery, job: TicketJob, result: StageResult, worker: WorkTime, recovery: boolean) {

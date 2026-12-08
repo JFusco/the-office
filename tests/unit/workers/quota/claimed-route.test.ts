@@ -16,7 +16,7 @@ import { acceptStageResult } from '../../../../server/delivery/pipeline/accept-s
 import { deliveryInputSha256 } from '../../../../server/github/github-context';
 import { claimedDelivery, registerDeliveryFixture } from '../../../fixtures/delivery-claim';
 import { cleanupFakes, fakeGitHub } from '../../delivery/support/fake-github';
-import { freshStageResult } from '../../delivery/recovery/stale-draft/test-result';
+import { freshStageResult } from '../../delivery/support/fresh-stage-result';
 import { records, writeThread } from '../../telemetry/attribution/records';
 
 afterEach(() => { delete LOCAL_BINDINGS.delivery; vi.restoreAllMocks(); cleanupFakes(); vi.unstubAllEnvs(); });

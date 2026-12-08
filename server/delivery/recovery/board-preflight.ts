@@ -6,7 +6,7 @@ import { digest } from '../../store/readback-evidence';
 import { currentAssignment } from '../../workers/assignment-context';
 import { harnessDelivers } from '../harness/scope';
 import { hasOrdinaryLaneWrite, ordinaryLaneWrite, reconcileOrdinaryLaneWrite } from '../board/base-preflight-status';
-import { retiredStageClaim } from './published-target/retired-claim';
+import { retiredStageClaim } from '../harness/retired-stage-claim';
 import { cardStatus } from '../board/project-graphql';
 import { hasUncertainEffects, type GitHubDelivery } from '../pipeline/github-delivery';
 import { boardPreflightHistory } from './board-preflight-history';

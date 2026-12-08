@@ -7,7 +7,7 @@ import { claimedDelivery } from '../../../../fixtures/delivery-claim';
 import { GitHubDelivery } from '../../../../../server/delivery/pipeline/github-delivery';
 import { bindRefreshClaim, verifyRefreshStage } from '../../../../../server/delivery/recovery/stale-draft/claim';
 import { acceptRefreshStage } from '../../../../../server/delivery/recovery/stale-draft/accept';
-import { freshStageResult } from './test-result';
+import { freshStageResult } from '../../support/fresh-stage-result';
 
 export async function reviewedDraft(sourceLane = 'review', options: { onDisk?: boolean; identity?: FixtureIdentity } = {}) {
     const f=await staleDraft(sourceLane, options);

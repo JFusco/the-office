@@ -6,7 +6,7 @@ import type { ReleaseIdentity } from '../../../office/release-identity';
 import { digest } from '../../../store/readback-evidence';
 import type { Execute } from '../../publication/original-git';
 import { UnsentDraftInput, assertUnsentDraft, candidatePushes } from '../unsent-draft/admission';
-import { assertDraftLane } from '../unsent-draft/facts';
+import { assertDraftLane } from '../../stopped-card/lane-receipt';
 import { settleRecoveryPush } from '../unsent-draft/receipt';
 import { resumeUnsentDraft } from '../unsent-draft/resume';
 import { checkRefreshRefs } from './facts';

@@ -1,7 +1,7 @@
 import { continuationWorkerProof } from '../implementation/continuation-evidence';
 import { currentAssignment } from '../../../workers/assignment-context';
 import { acceptRefreshStage } from '../stale-draft/accept';
-import { retiredStageClaim } from './retired-claim';
+import { retiredStageClaim } from '../../harness/retired-stage-claim';
 import type { GitHubDelivery } from '../../pipeline/github-delivery';
 import type { TicketJob } from '../../../../src/shared';
 

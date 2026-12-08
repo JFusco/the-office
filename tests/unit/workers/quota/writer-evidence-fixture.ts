@@ -11,7 +11,7 @@ import { codexAccounting } from '../../../../server/telemetry/run-accounting';
 import { recordQuotaWriterSettings } from '../../../../server/telemetry/record-quota-writer-settings';
 import { artifact, digest } from '../../../../server/store/readback-evidence';
 import { fakeGitHub } from '../../delivery/support/fake-github';
-import { freshStageResult } from '../../delivery/recovery/stale-draft/test-result';
+import { freshStageResult } from '../../delivery/support/fresh-stage-result';
 import { records, writeThread } from '../../telemetry/attribution/records';
 
 export async function quotaWriterFixture(scenario: 'proposal' | 'blocked-pr-read' | 'passed-pr-read' | 'historical' = 'proposal') {

@@ -10,7 +10,7 @@ import { ROOT, DATA } from '../../../office/config';
 import { releaseIdentity } from '../../../office/release-identity';
 import { assertDeliveryMayMutate } from '../../harness/guards';
 import { candidatePushes } from '../unsent-draft/admission';
-import { assertDraftLane } from '../unsent-draft/facts';
+import { assertDraftLane } from '../../stopped-card/lane-receipt';
 import { checkRefreshRefs } from './facts';
 import type { TicketJob } from '../../../../src/shared';
 import type { GitHubDelivery } from '../../pipeline/github-delivery';

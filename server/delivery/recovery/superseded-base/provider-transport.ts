@@ -1,5 +1,5 @@
 import type { Execute } from '../../publication/original-git';
-import { boundedOutput } from './bounded-output';
+import { boundedOutput } from '../../closeout/covered-alert/bounded-output';
 import { auditGhOptions, ghConfigIsCurrent, supportedGh, type ProviderRead } from '../workflow-audit/transport';
 
 /** Fixed observation calls use the raw executor, outside the service's metered request runner. */
