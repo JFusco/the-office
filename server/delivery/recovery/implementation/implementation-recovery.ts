@@ -36,7 +36,6 @@ export function implementationRecoveryCandidate(store: Store, job: TicketJob): {
     if (store.project.provider !== 'github' || store.project.id === 'brain' ||
         job.candidateRecovery || job.implementationRecovery || job.existingPR || job.pr || job.head || job.worktree || job.branch ||
         job.mergeAttempt || job.mergeIntentId || job.stage !== 'implement' || !['blocked', 'interrupted'].includes(job.status) ||
-        store.project.id === 'cms-field-vocabulary' && ['GH-91', 'GH-100'].includes(job.key) ||
         job.steps.length !== 1 || job.steps[0].stage !== 'implement' ||
         job.steps.some(step => step.result.receipts.some(receipt => !receipt.verified || receipt.uncertain)) ||
         store.activeClaims().some(claim => claim.work.id === job.id) ||

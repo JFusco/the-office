@@ -224,7 +224,6 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
                 if (qaCaseSelection !== undefined) return json({ accepted: true, id: enqueueCaseReadback(store, key, head, qaCaseSelection).id }, 202);
                 return json({ accepted: true, id: enqueueRequest(store, action, key, head || '').id }, 202);
             case 'reconcile-implementation': return json({ accepted: true, id: enqueueRequest(store, action, key, head || '').id }, 202);
-            case 'adopt-candidate': return json({ accepted: true, id: enqueueRequest(store, action, key).id }, 202);
             case 'reconcile-scope-repair':
             case 'reconcile-preparation': return json({ accepted: true, id: enqueueRequest(store, action, key, head || '').id }, 202);
             case 'approve-merge': assertHarnessMayMerge(store); return json({ accepted: true, id: enqueueRequest(store, action, key, head || '').id }, 202);

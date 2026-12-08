@@ -7,7 +7,7 @@ import type { SessionBridge } from '../workers/session-bridge';
 import type { HarnessRequest, WorkEligibility } from '../../src/shared';
 
 /** Request kinds whose handlers always read the shared session inventory (server/scheduling/requests.ts). */
-const ALWAYS: ReadonlySet<string> = new Set(['resume-discovery', 'reconcile-implementation', 'reconcile-validation', 'adopt-candidate', 'reconcile-scope-repair', 'cleanup-merged-candidate']);
+const ALWAYS: ReadonlySet<string> = new Set(['resume-discovery', 'reconcile-implementation', 'reconcile-validation', 'reconcile-scope-repair', 'cleanup-merged-candidate']);
 /** Kinds that read it only for the exact original worker their head names; without a head they reconcile a saved result. */
 const HEADED: ReadonlySet<string> = new Set(['reconcile-preparation', 'reconcile-closeout']);
 export const STARTUP_WAIT_REASON = 'Waiting for the first complete session inventory since the Office started';

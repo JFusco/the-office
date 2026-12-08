@@ -10,14 +10,9 @@
   },
   "ticket": {
     "server/delivery/publication/pr-body.ts": 1,
-    "server/delivery/recovery/implementation/candidate-adoption.ts": 4,
-    "server/delivery/recovery/implementation/candidate-child-context.ts": 4,
-    "server/delivery/recovery/implementation/implementation-recovery.ts": 2,
-    "server/delivery/recovery/implementation/saved-candidate-admission.ts": 4,
     "server/knowledge/seeded-lessons.ts": 5,
     "server/maintenance/continuations.ts": 1,
     "server/maintenance/vendor-issue.ts": 1,
-    "server/store/migrations.ts": 2,
     "server/workers/writer-route-config.ts": 4
   },
   "project": {
@@ -26,13 +21,10 @@
     "server/delivery/recovery/closeout/closeout-recovery-evidence.ts": 1,
     "server/delivery/recovery/closeout/local-worktree-removal.ts": 1,
     "server/delivery/recovery/implementation/activation-recovery.ts": 1,
-    "server/delivery/recovery/implementation/candidate-adoption.ts": 1,
-    "server/delivery/recovery/implementation/candidate-child-context.ts": 1,
     "server/delivery/recovery/implementation/continuation-guard.ts": 1,
     "server/delivery/recovery/implementation/continuation-review-readback.ts": 1,
     "server/delivery/recovery/implementation/discovery-recovery.ts": 1,
-    "server/delivery/recovery/implementation/implementation-recovery.ts": 4,
-    "server/delivery/recovery/implementation/saved-candidate-admission.ts": 1,
+    "server/delivery/recovery/implementation/implementation-recovery.ts": 3,
     "server/delivery/recovery/implementation/saved-prerequisite-handoff.ts": 1,
     "server/delivery/recovery/preparation/post-conflict-preparation.ts": 1,
     "server/delivery/recovery/preparation/preparation-readback.ts": 1,
@@ -68,7 +60,6 @@
     "server/scheduling/coordination-pump.ts": 2,
     "server/scheduling/coordination-tick.ts": 1,
     "server/scheduling/engine.ts": 1,
-    "server/store/migrations.ts": 1,
     "server/workers/bound-writer-proof.ts": 2
   },
   "ticketJobFields": 107,

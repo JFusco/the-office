@@ -49,7 +49,7 @@ test('a posting time entry stays visible through its operations claim after leav
     const before=JSON.stringify(store.state),items=project('operations');expect(items).toHaveLength(1);expect(items[0]).toMatchObject({work:pending.work,stage:'time-publication',eligibility:{state:'running',owner:'Office'}});expect(selectWork(items,0)).toBeUndefined();expect(JSON.stringify(store.state)).toBe(before);expect(project().some(item=>item.work.id===pending.work.id)).toBe(false);
 });
 test('an existing request is projected once and keeps stopping ownership until confirmed release',()=>{
-    const {store,project}=fixture(),request:any={id:'adoption',action:'adopt-candidate',lane:'delivery',key:'GH-91',requestedAt:store.clock.now().toISOString(),status:'working',head:'',detail:''};store.state.coordination!.requests=[request];
+    const {store,project}=fixture(),request:any={id:'adoption',action:'reconcile-implementation',lane:'delivery',key:'GH-91',requestedAt:store.clock.now().toISOString(),status:'working',head:'',detail:''};store.state.coordination!.requests=[request];
     const owned=claim(store,{projectId:'brain',kind:'reconciliation',id:request.id},request.action,'delivery','lead');store.state.paused=true;store.finishClaim(owned.id,'stopping');store.state.workLog![0].status='stopping';
     const items=project().filter(item=>item.work.id===request.id);expect(items).toHaveLength(1);expect(items[0].eligibility).toMatchObject({state:'running',owner:'Sam',reason:'Waiting for confirmed process termination'});expect(selectWork(items,0)).toBeUndefined();
 });
@@ -79,7 +79,7 @@ test('only an exact successful durable reconciliation supersedes its failed atte
     store.state.coordination!.requests=[failed,success];
     expect(project().find(item=>item.work.id===failed.id)?.eligibility.state).toBe('terminal');expect(failed.status).toBe('blocked');
     success.head='different-native-run';expect(project().find(item=>item.work.id===failed.id)?.eligibility.state).toBe('blocked');
-    success.head=failed.head;success.action='adopt-candidate';expect(project().find(item=>item.work.id===failed.id)?.eligibility.state).toBe('blocked');
+    success.head=failed.head;success.action='reconcile-implementation';expect(project().find(item=>item.work.id===failed.id)?.eligibility.state).toBe('blocked');
 });
 
 test('verified merged cleanup is selected before continuations; unknown cleanup and ordinary reconciliation retain their rank',()=>{

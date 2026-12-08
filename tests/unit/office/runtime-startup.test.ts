@@ -75,8 +75,8 @@ test('Node startup preserves a running owner, releases failed-start locks and st
     const stream=await request(`${base}/api/events?project=brain`);expect(stream.headers.get('content-type')).toBe('text/event-stream');
     reader=stream.body!.getReader();expect(new TextDecoder().decode((await wait(reader.read(),'first SSE snapshot')).value)).toContain('event: snapshot');await wait(reader.cancel(),'SSE cancellation');reader=undefined;
     const submit=(data:unknown)=>request(`${base}/api/commands?project=cms-field-vocabulary`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
-    const adopted=await submit({action:'adopt-candidate',key:'GH-91'});expect(adopted.status).toBe(202);const accepted=await adopted.json();expect(accepted.id).toMatch(/^[a-f0-9-]{36}$/);
-    expect((await(await submit({action:'adopt-candidate',key:'GH-91'})).json()).id).toBe(accepted.id);
+    const adopted=await submit({action:'reconcile-scope-repair',key:'GH-91'});expect(adopted.status).toBe(202);const accepted=await adopted.json();expect(accepted.id).toMatch(/^[a-f0-9-]{36}$/);
+    expect((await(await submit({action:'reconcile-scope-repair',key:'GH-91'})).json()).id).toBe(accepted.id);
     const queued=await(await request(`${base}/api/office?project=cms-field-vocabulary`)).json();expect(queued.coordination.requests.find((request:any)=>request.id===accepted.id).status).toBe('queued');expect(queued.workLog||[]).toHaveLength(0);
     expect((await submit({action:'retry-daily-cto',checkpointId:{invalid:true}})).status).toBe(400);
     const duplicate=launch(ownerRoot);await wait(duplicate.exited,'duplicate exit',15000);expect(duplicate.output()).toContain('already owns this state');

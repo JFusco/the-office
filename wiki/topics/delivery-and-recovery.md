@@ -184,6 +184,10 @@ That grant and its route were removed on 2026-12-07. An unfinished job still car
 episode is cancelled at start-up, and the Effects store still refuses to verify a board move the
 route marked as conflicting. [Fresh-target route removed](../journal/2026-12-07-one-ticket-fresh-target-recovery-route-is-removed.md)
 
+The saved-candidate adoption written for two tickets was removed as well, with its start-up
+admission and its operator command. The candidate record that generic implementation recovery
+writes stays. [Saved-candidate adoption removed](../journal/2026-12-07-one-ticket-saved-candidate-adoption-is-removed.md)
+
 A completed board preflight can encounter a later ownership stop before its
 writer starts. Morgan binds that stop to its own retired claim, verified Block
 Effect and separately verified PR-card move. One admitted continuation can

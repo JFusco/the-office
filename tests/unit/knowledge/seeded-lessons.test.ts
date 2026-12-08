@@ -21,9 +21,9 @@ test('cms-field-vocabulary gets one active GH-100 lesson with issue evidence, se
     expect(seeded[0].evidence).toEqual([expect.objectContaining({ kind: 'ticket', ref: 'GH-100', url: 'https://github.com/JFusco/cms-field-vocabulary/issues/100' })]);
 });
 
-test('the guidance reaches cms-field-vocabulary scope-repair and candidate-adoption only', () => {
+test('the guidance reaches cms-field-vocabulary scope-repair only', () => {
     const store = setup('cms-field-vocabulary');
-    for (const stage of ['scope-repair', 'candidate-adoption']) {
+    for (const stage of ['scope-repair']) {
         const section = knowledgeContext(store, stage);
         for (const text of ['original 25868923 candidate remains unaccepted', 'Preserve all eleven source dispositions, the three held profile proposals', 'eight observation proposals keep their source and acceptance gates']) expect(section).toContain(text);
     }

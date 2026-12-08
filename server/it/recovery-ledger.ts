@@ -1,7 +1,6 @@
 import { recoveryHeld } from './held-recovery';
 import { stoppedBaseUpdateUnresolved } from './stopped-base-update-recovery';
 import { supersededCheckpoint } from '../operations/stale-records';
-import { savedAdmissionUnresolved } from '../delivery/recovery/implementation/saved-candidate-admission';
 import {artifact} from '../store/readback-evidence';
 import { repeatConflictRepairUnresolved } from '../delivery/repairs/conflict-chain';
 import { completedConflictDraftUnresolved } from '../delivery/recovery/preparation/post-conflict-preparation';
@@ -54,7 +53,7 @@ export async function reconcileRecoveryLedger(context: ITContext): Promise<void>
             const resumeRequest=resumeJob&&state.coordination?.requests?.find(request=>request.id===r.requestId&&request.action==='reconcile-scope-repair'&&request.key===resumeJob.key);
             const resumeApplied=!!resumeJob?.scopeRepairResumes?.some(proof=>{try{return proof.intentId===resumeRequest?.id&&proof.originalWorkId===resumeRequest.head&&artifact(store,proof.proofPath).sha256===proof.proofSha256;}catch{return false;}});
             const unresolvedResume=resumeJob&&!['completed','cancelled'].includes(resumeJob.status)&&!resumeApplied;
-            if (stoppedBaseUpdateUnresolved(store,id) || unresolvedCheckpoint || unresolvedDelivery || unresolvedImplementation || unresolvedValidation || unresolvedPreparation || unresolvedCore || unresolvedResume || savedAdmissionUnresolved(store,id) || repeatConflictRepairUnresolved(store,id) || completedConflictDraftUnresolved(store,id) || publishedDraftConflictUnresolved(store,id)) {
+            if (stoppedBaseUpdateUnresolved(store,id) || unresolvedCheckpoint || unresolvedDelivery || unresolvedImplementation || unresolvedValidation || unresolvedPreparation || unresolvedCore || unresolvedResume || repeatConflictRepairUnresolved(store,id) || completedConflictDraftUnresolved(store,id) || publishedDraftConflictUnresolved(store,id)) {
                 current.add(id);
                 const job = state.coordination?.jobs?.find(job => id.split(':').includes(job.id));
                 const checkpoint = checkpointId === null ? undefined : state.coordination?.checkpoints.find(checkpoint => checkpoint.id === checkpointId);

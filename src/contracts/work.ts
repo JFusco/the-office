@@ -171,7 +171,7 @@ export interface EffectIntent<T = unknown> {
     /** Set when the dispatch claim refused the pinned writer; the intent is `rejected` and was never dispatched. */
     writerRefusedAt?: string;
 }
-export type ReconciliationAction = 'reconcile-activation' | 'reconcile-preparation' | 'reconcile-review' | 'reconcile-base-update' | 'reconcile-closeout' | 'reconcile-pr-link' | 'approve-merge' | 'retry-checkpoint' | 'reconcile-time' | 'reconcile-maintenance' | 'adopt-candidate';
+export type ReconciliationAction = 'reconcile-activation' | 'reconcile-preparation' | 'reconcile-review' | 'reconcile-base-update' | 'reconcile-closeout' | 'reconcile-pr-link' | 'approve-merge' | 'retry-checkpoint' | 'reconcile-time' | 'reconcile-maintenance';
 export interface ReconciliationRequest {
     id: string;
     action: ReconciliationAction;

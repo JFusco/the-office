@@ -2192,7 +2192,7 @@ Morgan or Joe:
 - After the Office starts, a queued harness request that reads the shared session inventory waits until
   the inventory has been complete once, so a cold first read cannot spend it
   (`server/scheduling/inventory-startup-wait.ts`). These requests wait:
-  - `resume-discovery`, `reconcile-implementation`, `reconcile-validation`, `adopt-candidate`,
+  - `resume-discovery`, `reconcile-implementation`, `reconcile-validation`,
     `reconcile-scope-repair` and `cleanup-merged-candidate`;
   - `reconcile-preparation` and `reconcile-closeout` with a head;
   - `reconcile-base-update` whose head is the board-preflight head its job admits;
@@ -2795,8 +2795,7 @@ same transaction as that write and outside the saved state. The journaled writer
 `Store.claimWork`, `Effects.execute`, `enqueueRequest`, `requestDelivery`, the history-retirement,
 PR-metadata and saved-implementation operator commands, and the closeout cleanup
 request. The completed receipt of a synchronous review, implement or assignment-review resume,
-or of a writer release, adds no admission-journal row. One start-up migration that queues a legacy `adopt-candidate`
-request is not journaled. It runs identically in every release.
+or of a writer release, adds no admission-journal row.
 
 The journal omits status changes to existing records under a claim, during start-up recovery and
 through operator commands. An IT tick that began before the fence was taken can also requeue

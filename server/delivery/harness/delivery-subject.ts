@@ -23,7 +23,7 @@ export function resolveDeliveryWork(store: Store, work: WorkRef): DeliverySubjec
         const request = registered[0];
         if (accounting.has(request.action) || nonDelivery.has(request.action)) return { kind: 'unrelated' };
         // Non-delivery request kinds keep their own scheduling and permission contracts.
-        if (!['reconcile-stopped-card', 'reconcile-pr-metadata', 'reconcile-base-update', 'adopt-candidate', ...originalReads].includes(request.action))
+        if (!['reconcile-stopped-card', 'reconcile-pr-metadata', 'reconcile-base-update', ...originalReads].includes(request.action))
             return jobs.some(j => j.key === request.key && j.status !== 'cancelled')
                 ? { kind: 'unresolved', reason: 'Legacy or unknown same-ticket operation retains its own recovery gate' } : { kind: 'unrelated' };
         if (work.kind !== 'reconciliation') return { kind: 'unresolved', reason: 'Delivery request claimed under another work kind' };
@@ -43,11 +43,6 @@ export function resolveDeliveryWork(store: Store, work: WorkRef): DeliverySubjec
         else if (request.action === 'reconcile-base-update') bound =
             request.head === job.head && !!job.head && !!job.boardUpdates?.some(u => u.head === request.head && u.stage === 'update-base') ||
             original.length === 1 && original[0].stage === 'github-update-base' && original[0].status === 'interrupted' && !original[0].executionStatus;
-        else if (request.action === 'adopt-candidate') {
-            const candidates = job.steps.map(s => s.result).filter(r => r.commit && r.worktree && r.branch);
-            const unique = new Set(candidates.map(r => JSON.stringify([r.commit, r.worktree, r.branch])));
-            bound = !request.head && unique.size === 1;
-        }
         else if (originalReads.has(request.action)) {
             bound = original.length === 1;
             if (request.action === 'reconcile-activation' && !bound) {
