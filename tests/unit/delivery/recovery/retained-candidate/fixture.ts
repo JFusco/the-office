@@ -1,5 +1,5 @@
 import { CommandFailure } from '../../../../../server/workers/process';
-import { freshStageResult } from '../stale-draft/test-result';
+import { freshStageResult } from '../../support/fresh-stage-result';
 import { tmpdir } from 'node:os';
 import { Agents } from '../../../../../server/workers/agents';
 import { LOCAL_BINDINGS } from '../../../../../server/office/config';

@@ -9,7 +9,7 @@ import { pushAnchor, sealedRefresh } from '../published-target/history';
 import { boundDraftRecord } from '../unsent-draft/resume';
 import { checkPublishedRefs } from '../unsent-draft/published-refs';
 import { recoveredReviewLane } from '../unsent-draft/review-lane';
-import { draftLaneReceipt } from '../unsent-draft/facts';
+import { draftLaneReceipt } from '../../stopped-card/lane-receipt';
 import { inspectRetainedEffects } from './effects';
 import type { GitHubDelivery } from '../../pipeline/github-delivery';
 import type { TicketJob } from '../../../../src/shared';

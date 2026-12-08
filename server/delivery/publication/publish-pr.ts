@@ -12,7 +12,7 @@ import { assertMetadataBinding, metadataAppliesToHead } from './metadata-context
 import { publishMetadata } from './publish-metadata';
 import { hasForwardReceipt } from './conditional-push';
 import { episodeRefs } from '../recovery/published-target/refs';
-import { assertDraftLane } from '../recovery/unsent-draft/facts';
+import { assertDraftLane } from '../stopped-card/lane-receipt';
 import { assertBoundDraft } from '../recovery/unsent-draft/resume';
 import { assertRefreshEvidence } from '../recovery/stale-draft/evidence';
 import { recordedPush } from './record-push';

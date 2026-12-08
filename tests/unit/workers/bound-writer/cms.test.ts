@@ -6,7 +6,7 @@ import { Agents } from '../../../../server/workers/agents';
 import { LOCAL_BINDINGS } from '../../../../server/office/config';
 import { continuationWorkerProof } from '../../../../server/delivery/recovery/implementation/continuation-evidence';
 import { publishedFixture } from '../../delivery/recovery/published-target/fixture';
-import { freshStageResult } from '../../delivery/recovery/stale-draft/test-result';
+import { freshStageResult } from '../../delivery/support/fresh-stage-result';
 import { cleanupFakes } from '../../delivery/support/fake-github';
 import { cms,nativeResult } from './fixtures';
 afterEach(() => { delete LOCAL_BINDINGS.delivery; vi.restoreAllMocks(); cleanupFakes(); vi.unstubAllEnvs(); });

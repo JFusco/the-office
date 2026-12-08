@@ -9,7 +9,7 @@ import { publishedOwnership } from '../published-target/ownership';
 import { originalGit, localGitRunner } from '../../publication/original-git';
 import { verifyRepairCandidate } from '../../repairs/delivery-repairs';
 import { remoteRefs } from '../../publication/marker-publication';
-import { assertDraftLane, draftLaneReceipt } from '../unsent-draft/facts';
+import { assertDraftLane, draftLaneReceipt } from '../../stopped-card/lane-receipt';
 import { readRetainedFinalBoard } from './final-board';
 import { retainedEpisode } from './episode';
 import { retainedWriter } from './writer';

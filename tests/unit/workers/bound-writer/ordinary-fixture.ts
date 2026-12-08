@@ -7,7 +7,7 @@ import { LOCAL_BINDINGS } from '../../../../server/office/config';
 import * as policy from '../../../../server/office/project-policy';
 import { registerDeliveryFixture } from '../../../fixtures/delivery-claim';
 import { fakeGitHub } from '../../delivery/support/fake-github';
-import { freshStageResult } from '../../delivery/recovery/stale-draft/test-result';
+import { freshStageResult } from '../../delivery/support/fresh-stage-result';
 import { access23,access33,nativeResult } from './fixtures';
 import type { StageResult } from '../../../../src/shared';
 import type { WriterRoute } from '../../../../server/workers/writer-route-config';

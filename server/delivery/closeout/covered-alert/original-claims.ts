@@ -4,7 +4,7 @@ import type { TicketJob, WorkClaim } from '../../../../src/shared';
 import { digest } from '../../../store/readback-evidence';
 import type { Store } from '../../../store/store';
 import { originalAlertClaimRows, verifiedAlertAdmissionOnlyClaim } from '../../intake/dependabot/admission-only-claim';
-import { retiredStageClaim } from '../../recovery/published-target/retired-claim';
+import { retiredStageClaim } from '../../harness/retired-stage-claim';
 
 type ClaimStore = Pick<Store, 'db' | 'project' | 'state'>;
 

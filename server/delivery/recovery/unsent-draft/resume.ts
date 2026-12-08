@@ -21,7 +21,8 @@ import type { TicketJob } from '../../../../src/shared';
 import type { UnsentDraftRecovery } from '../../../../src/contracts/unsent-draft';
 import type { Execute } from '../../publication/original-git';
 import { assertUnsentDraft, UnsentDraftInput, candidatePushes } from './admission';
-import { assertDraftFacts, assertDraftLane } from './facts';
+import { assertDraftFacts } from './facts';
+import { assertDraftLane } from '../../stopped-card/lane-receipt';
 
 export const resumingDraft = (job: TicketJob) => job.status === refreshStatus(job) && (refreshStage(job) || job.stage === 'draft' && !!job.unsentDraftRecovery && !job.unsentDraftRecovery.completedAt);
 

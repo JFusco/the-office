@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { readBoundedBytesNoFollowSync } from '../../../store/owned-artifact';
 import type { Execute } from '../../publication/original-git';
-import { boundedOutput } from '../../recovery/superseded-base/bounded-output';
+import { boundedOutput } from './bounded-output';
 
 export const MiB = 1024 * 1024;
 type HistoryLimits = Readonly<{

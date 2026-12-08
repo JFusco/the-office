@@ -7,7 +7,7 @@ import { unsettledEffects } from '../../operations/unsettled-effects';
 import { assessDeliveryEligibility } from '../harness/delivery-authority';
 import { harnessDelivers } from '../harness/scope';
 import { hasUncertainEffects } from '../pipeline/uncertain-effects';
-import { retiredStageClaim } from '../recovery/published-target/retired-claim';
+import { retiredStageClaim } from '../harness/retired-stage-claim';
 import { unsettledFor } from './draft-retry';
 
 /** Identity at the original provider call, including the human owners and published candidate. */

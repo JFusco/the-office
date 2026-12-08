@@ -9,7 +9,7 @@ import type { GitHubDelivery } from '../../pipeline/github-delivery';
 import type { ReviewInstructionsSnapshot } from '../../pipeline/technical-review/instructions';
 import { priorMove } from '../../stopped-card/board-write';
 import { settledStoppedCard } from '../owner-completion/settled-writes';
-import { assertDraftLane, draftLaneReceipt } from '../unsent-draft/facts';
+import { assertDraftLane, draftLaneReceipt } from '../../stopped-card/lane-receipt';
 
 export function reviewStopReceipts(store: Store, job: TicketJob) {
     const card = job.stoppedCard;

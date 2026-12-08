@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { digest, terminationObservation } from '../../../store/readback-evidence';
 import { continuationArtifacts, continuationWorkerProof } from '../implementation/continuation-evidence';
 import { permittedWriterRoute } from '../../../workers/writer-route-config';
-import { retiredStageClaim } from '../published-target/retired-claim';
+import { retiredStageClaim } from '../../harness/retired-stage-claim';
 import type { Store } from '../../../store/store';
 import type { TicketJob, WorkClaim } from '../../../../src/shared';
 

@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { resolve } from 'node:path';
-import { retiredStageClaim } from './retired-claim';
+import { retiredStageClaim } from '../../harness/retired-stage-claim';
 import { z } from 'zod';
 import { digest, artifact } from '../../../store/readback-evidence';
 import { assessDeliveryEligibility } from '../../harness/delivery-authority';
@@ -9,7 +9,7 @@ import { unsettledFor } from '../../attempts/draft-retry';
 import { verifyRepairCandidate } from '../../repairs/delivery-repairs';
 import { originalGit, type Execute } from '../../publication/original-git';
 import { remoteRefs } from '../../publication/marker-publication';
-import { assertDraftLane, draftLaneReceipt } from '../unsent-draft/facts';
+import { assertDraftLane, draftLaneReceipt } from '../../stopped-card/lane-receipt';
 import { assertFieldSettled } from '../../stopped-card/board-write';
 import { refreshRequirements } from '../stale-draft/stage';
 import { publishedOwnership } from './ownership';

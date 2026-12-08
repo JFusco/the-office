@@ -1,4 +1,4 @@
-import { retiredStageClaim } from '../published-target/retired-claim';
+import { retiredStageClaim } from '../../harness/retired-stage-claim';
 import { isDeepStrictEqual } from 'node:util';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';

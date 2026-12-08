@@ -4,7 +4,7 @@ import type { Store } from '../../store/store';
 import { digest } from '../../store/readback-evidence';
 import { deliveryInputSha256 } from '../../github/github-context';
 import { shown } from '../parking/metadata-park-words';
-import { retiredStageClaim } from './published-target/retired-claim';
+import { retiredStageClaim } from '../harness/retired-stage-claim';
 import { boardPreflightHistory, assertNoBoardPreflightWriter } from './board-preflight-history';
 import { blockEffects, type BlockReadPhase } from './board-block-effects';
 

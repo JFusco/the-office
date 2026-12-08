@@ -8,7 +8,7 @@ import { cleanupFakes } from '../../support/fake-github';
 import { GitHubDelivery } from '../../../../../server/delivery/pipeline/github-delivery';
 import { bindRefreshClaim } from '../../../../../server/delivery/recovery/stale-draft/claim';
 import { acceptRefreshStage } from '../../../../../server/delivery/recovery/stale-draft/accept';
-import { freshStageResult } from './test-result';
+import { freshStageResult } from '../../support/fresh-stage-result';
 import { assertBoundDraft } from '../../../../../server/delivery/recovery/unsent-draft/resume';
 import { inspectResumingDraft } from '../../../../../server/delivery/recovery/unsent-draft/publication';
 import { harnessDraft } from '../../../../../server/delivery/publication/draft-stage';

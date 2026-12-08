@@ -2,7 +2,7 @@ import { checkPublishedRefs } from '../recovery/unsent-draft/published-refs';
 import { assertRefreshEvidence } from '../recovery/stale-draft/evidence';
 import { assertBoundDraft, assertRecoveredDraftAuthority } from '../recovery/unsent-draft/resume';
 import { assertIssueOwner } from '../stopped-card/issue-owner';
-import { assertDraftLane } from '../recovery/unsent-draft/facts';
+import { assertDraftLane } from '../stopped-card/lane-receipt';
 import { recoveredReviewLane } from '../recovery/unsent-draft/review-lane';
 import { moveLane } from '../board/move-lane';
 import { harnessStageResult, receipt } from '../harness/stage-result';

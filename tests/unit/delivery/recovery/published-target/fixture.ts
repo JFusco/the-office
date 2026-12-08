@@ -1,11 +1,11 @@
 import type { FixtureIdentity } from '../../support/marker-publication';
 import { historicalStop } from '../unsent-draft/historical-stop';
 import { integratePublishedTarget } from '../../../../../server/delivery/recovery/published-target/admit';
-import { draftLaneReceipt } from '../../../../../server/delivery/recovery/unsent-draft/facts';
+import { draftLaneReceipt } from '../../../../../server/delivery/stopped-card/lane-receipt';
 import { GitHubDelivery } from '../../../../../server/delivery/pipeline/github-delivery';
 import type { Execute } from '../../../../../server/delivery/publication/original-git';
 import { claimedDelivery } from '../../../../fixtures/delivery-claim';
-import { freshStageResult } from '../stale-draft/test-result';
+import { freshStageResult } from '../../support/fresh-stage-result';
 import { saveWorker } from '../stale-draft/worker';
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';

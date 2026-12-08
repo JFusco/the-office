@@ -1,4 +1,4 @@
-import type { StageResult, TicketJob } from '../../../../../src/shared';
+import type { StageResult, TicketJob } from '../../../../src/shared';
 
 export function freshStageResult(job: TicketJob, head: string, path: string, review: boolean): StageResult {
     return { outcome:'passed',summary:'Fixture stage passed',commit:head,worktree:job.worktree,branch:job.branch,prId:job.pr,

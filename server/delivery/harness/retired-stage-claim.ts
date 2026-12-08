@@ -1,5 +1,5 @@
-import { workKey, type TicketJob, type WorkClaim } from '../../../../src/shared';
-import type { Store } from '../../../store/store';
+import { workKey, type TicketJob, type WorkClaim } from '../../../src/shared';
+import type { Store } from '../../store/store';
 
 export function retiredStageClaim(store: Pick<Store, 'db' | 'project'>, job: TicketJob, stage: string, id?: string) {
     const row = id && store.db.prepare('SELECT status,body,work_key FROM work_claims WHERE id=?').get(id) as

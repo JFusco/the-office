@@ -199,6 +199,11 @@ one project, was removed on 2026-12-08 with no replacement. That project now get
 and, past it, a job stopped for a person, as every other project does. The two request actions it
 shared stay. [Stopped-base route removed](../journal/2026-12-08-one-project-stopped-base-recovery-route-is-removed.md)
 
+The helpers that live code imported from the five publication recovery folders moved out on
+2026-12-08, ahead of those folders' removal: a retired stage claim to `harness/`, a stopped card's
+lane receipt to `stopped-card/`, and bounded command output and read-only Git inspection to
+`closeout/covered-alert/`. No behaviour changed. [Shared helpers moved](../journal/2026-12-08-shared-helpers-leave-the-recovery-folders-step-9c-removes.md)
+
 A completed board preflight can encounter a later ownership stop before its
 writer starts. Morgan binds that stop to its own retired claim, verified Block
 Effect and separately verified PR-card move. One admitted continuation can

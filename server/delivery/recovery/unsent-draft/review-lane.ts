@@ -6,7 +6,7 @@ import { assertFieldSettled } from '../../stopped-card/board-write';
 import { statusRevision } from '../../stopped-card/status-revision';
 import type { Store } from '../../../store/store';
 import type { TicketJob } from '../../../../src/shared';
-import { draftLaneReceipt } from './facts';
+import { draftLaneReceipt } from '../../stopped-card/lane-receipt';
 
 /** Before advancing, recognize only the still-current return or this draft's verified final Status revision. */
 export async function recoveredReviewLane(store: Store, job: TicketJob, execute: Execute, guard: () => void, finished = false, creditRow = true, beforeSettlement?: () => Promise<void>) {

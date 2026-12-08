@@ -3,7 +3,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import * as identity from '../../../../../server/office/release-identity';
 import { assertBoundDraft } from '../../../../../server/delivery/recovery/unsent-draft/resume';
 import { cleanupFakes } from '../../support/fake-github';
-import { freshStageResult } from '../stale-draft/test-result';
+import { freshStageResult } from '../../support/fresh-stage-result';
 
 afterEach(() => { vi.restoreAllMocks(); cleanupFakes(); });
 

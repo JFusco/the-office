@@ -11,7 +11,8 @@ import type { Store } from '../../../store/store';
 import type { TicketJob } from '../../../../src/shared';
 import type { Execute } from '../../publication/original-git';
 import { assertBoundDraft, assertRecoveredDraftAuthority } from './resume';
-import { assertDraftFacts, assertDraftLane } from './facts';
+import { assertDraftFacts } from './facts';
+import { assertDraftLane } from '../../stopped-card/lane-receipt';
 import { candidatePushes } from './admission';
 import { recoveredReviewLane } from './review-lane';
 

@@ -1,7 +1,8 @@
 import { lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { localGitRunner, type Execute } from '../../publication/original-git';
-import { classifyCommitProbe, inspectionEnv, inspectionOverrides } from '../../recovery/superseded-base/checkout';
+import { inspectionEnv, inspectionOverrides } from './inspection-env';
+import { classifyCommitProbe } from './commit-probe';
 import { assertNoCheckoutFilters } from './checkout-filters';
 import { protectedCheckoutStatus } from './checkout-status';
 import { HistoryRefusal } from './history-budget';

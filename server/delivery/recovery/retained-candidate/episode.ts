@@ -2,7 +2,7 @@ import { verifiedFailure } from '../published-target/failure-receipt';
 import { isDeepStrictEqual } from 'node:util';
 import { digest } from '../../../store/readback-evidence';
 import { sealedHistory, sealedRefresh } from '../published-target/history';
-import { retiredStageClaim } from '../published-target/retired-claim';
+import { retiredStageClaim } from '../../harness/retired-stage-claim';
 import { refreshRequirements } from '../stale-draft/stage';
 import { retainedWriter } from './writer';
 import type { Store } from '../../../store/store';
