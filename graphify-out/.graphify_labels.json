@@ -22,7 +22,6 @@
   "92": "recovery-read-scope.ts",
   "96": "reader_init.py",
   "101": "ref_node_child_process",
-  "102": "build-image.ts",
   "105": "restart-writer.ts",
   "107": "backup-stores.ts",
   "109": "ref_zod",
