@@ -262,7 +262,6 @@ export interface TicketJob {
     /** Human GitHub owners at intake. Historical jobs retain the original pickup account. */
     admittedAssignees?: string[];
     backlogRetired?: boolean;
-    dashboardRetirement?: import('./contracts/dashboard-retirement').DashboardReceipt;
     publishedTargets?: import('./contracts/published-target').PublishedTargetEpisode[];
     staleDraftRefresh?: import('./contracts/stale-draft').StaleDraftRefresh;
     unsentDraftRecovery?: import('./contracts/unsent-draft').UnsentDraftRecovery;

@@ -106,6 +106,9 @@ An interrupted draft recovery can finish using the exact revision in its own ver
 
 Verified Pin Courier informational dashboards are excluded from implementation pickup. Morgan can retire a mistaken unpublished pickup under its exact project hold and retain the historical board field and Effects. [Dashboard disposition](../journal/2026-11-30-informational-dashboard-pickups.md)
 
+The retirement commands were removed on 2026-12-07. Intake still excludes those dashboards, and
+the two helpers other recovery code shared moved to `harness/` and `board/`. [Dashboard retirement commands removed](../journal/2026-12-07-provider-dashboard-retirement-commands-are-removed.md)
+
 
 An ordinary Slack read-back recognizes the exact bare hostname label of a literal root URL while retaining the destination and the other message checks. A confirmed original delivery can resolve its outbox item without another send, with earlier failures available in event history. [Slack root URL read-back](../journal/2026-12-01-slack-root-url-readback.md)
 

@@ -1,29 +1,5 @@
-import { activeEffectId } from './effect';
-import { originalBoardWrite } from '../board/original-status-readback';
 import type { Store } from '../../store/store';
 import type { EffectIntent, TicketJob } from '../../../src/shared';
-
-const unsettled = ['prepared', 'dispatching', 'uncertain'];
-
-export function dashboardEffects(store: Store, job: TicketJob) {
-    const url = 'https://github.com/' + store.project.repository + '/issues/' + job.key.slice(3);
-    const suffix = job.stoppedCard ? 'stopped-card:' + job.stoppedCard.id + ':comment' : 'park-comment:' + job.steps.length;
-    const comment = store.getEffect(activeEffectId(store, 'harness:' + job.id + ':' + suffix));
-    const receipt = comment?.receipt as { id?: number; url?: string } | undefined;
-    if (comment?.work.projectId !== store.project.id || comment.work.kind !== 'delivery' || comment.work.id !== job.id ||
-        comment.status !== 'verified' || comment.operation !== 'github-issue-comment' || comment.target !== url ||
-        !Number.isSafeInteger(receipt?.id) || receipt!.url !== url + '#issuecomment-' + receipt!.id)
-        throw new Error('The original verified stop comment receipt is required');
-    const scoped = subjectEffects(store, job), pending = scoped.filter(effect => unsettled.includes(effect.status));
-    if (scoped.some(effect => ['git-push', 'github-pr-create'].includes(effect.operation) && (effect.status === 'verified' || effect.dispatchedAt)))
-        throw new Error('The original candidate has a saved publication');
-    if (pending.some(effect => effect.status === 'prepared' || !originalBoardWrite(job, effect)))
-        throw new Error('A scoped Effect still awaits its original read-back');
-    // A crash between native read-back and cancellation may change only these settlement fields.
-    const effects = scoped.map(effect => originalBoardWrite(job, effect) && ['dispatching', 'uncertain', 'verified'].includes(effect.status)
-        ? { ...effect, status: 'native-board-receipt', verifiedAt: '', error: '' } : effect);
-    return { pending, effects };
-}
 
 /** Look beyond the job work key: assignment, accounting and board work can have their own work and attempt IDs. */
 export function subjectEffects(store: Pick<Store, 'db' | 'project'>, job: TicketJob, additional: string[] = [],
