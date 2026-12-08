@@ -15,7 +15,7 @@ import { checkoutIdentity, observeReviewCheckout } from './checkout';
 
 export function ordinaryWriter(store: Store, job: TicketJob) {
     return store.project.provider === 'github' && !job.pr && !job.existingPR && !job.featureBinding &&
-        !job.repairCycle && !job.staleDraftRefresh && !job.stoppedBaseUpdate &&
+        !job.repairCycle && !job.staleDraftRefresh &&
         (harnessDelivers(store, job) || !!job.technicalReviewWriter && job.savedPrerequisiteHandoff?.originalWorkId === job.technicalReviewWriter.attempt &&
             harnessDelivers(store, { ...job, savedPrerequisiteHandoff: undefined }));
 }

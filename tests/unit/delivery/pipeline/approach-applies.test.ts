@@ -33,6 +33,6 @@ test('a blocked implement that names prerequisites keeps the guard only where th
     expect(approachApplies(store(), job(), { outcome: 'blocked', prerequisites: named })).toBe(true);
     expect(approachApplies(store('manual-project'), job(), { outcome: 'blocked', prerequisites: named })).toBe(false);
     for (const own of [{ repairReason: 'conflicts' }, { repairCycle: {} }, { staleDraftRefresh: {} }, { featureBinding: {} },
-        { stoppedBaseUpdate: {} }, { implementationRecovery: {} }] as Partial<TicketJob>[])
+        { implementationRecovery: {} }] as Partial<TicketJob>[])
         expect(approachApplies(store(), job(own), { outcome: 'blocked', prerequisites: named })).toBe(false);
 });

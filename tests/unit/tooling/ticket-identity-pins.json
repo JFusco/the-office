@@ -17,7 +17,6 @@
   },
   "project": {
     "server/delivery/attempts/bound-result.ts": 2,
-    "server/delivery/harness/delivery-authority.ts": 1,
     "server/delivery/recovery/closeout/closeout-recovery-evidence.ts": 1,
     "server/delivery/recovery/closeout/local-worktree-removal.ts": 1,
     "server/delivery/recovery/implementation/activation-recovery.ts": 1,
@@ -30,9 +29,6 @@
     "server/delivery/recovery/preparation/preparation-readback.ts": 1,
     "server/delivery/recovery/preparation/published-draft-conflict.ts": 1,
     "server/delivery/recovery/scope-repair/scope-repair-resume.ts": 1,
-    "server/delivery/recovery/stopped-base-claim.ts": 1,
-    "server/delivery/recovery/stopped-base-provider.ts": 1,
-    "server/delivery/recovery/stopped-base-update.ts": 1,
     "server/delivery/recovery/validation/validation-readback.ts": 1,
     "server/delivery/repairs/ci-publication.ts": 1,
     "server/github/issue-publication.ts": 1,
@@ -62,7 +58,7 @@
     "server/scheduling/engine.ts": 1,
     "server/workers/bound-writer-proof.ts": 2
   },
-  "ticketJobFields": 106,
+  "ticketJobFields": 105,
   "resumeRoutes": [
     "resume-ticket",
     "reconcile-implementation",

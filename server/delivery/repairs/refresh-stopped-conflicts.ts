@@ -30,7 +30,7 @@ function admissible(delivery: GitHubDelivery, job: TicketJob): boolean {
     if (store.activeClaims().some(claim => claim.work.id === `ticket:${job.key}`) ||
         store.state.coordination?.requests?.some(request => request.key === job.key && ['queued', 'working'].includes(request.status))) return false;
     if (job.parked || job.prerequisites?.length || metadataAppliesToHead(store, job) || job.ciRepairs?.some(repair => repair.phase !== 'done') ||
-        job.stoppedBaseUpdate || OWN_RECONCILIATION.includes(job.stop?.kind || '')) return false;
+        OWN_RECONCILIATION.includes(job.stop?.kind || '')) return false;
     if (repairFreeze(store.state, { kind: 'delivery', id: job.id }, now, freezeReads(store, now))) return false;
     try { assertAutomationEffects(store, job); }
     catch { return false; }

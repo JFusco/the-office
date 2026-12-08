@@ -218,7 +218,7 @@ test('messages and serialized snapshots redact live writer diagnostics', async (
     expect(f.state.calls).toEqual([]);
 });
 
-test('permanent permission stops and dedicated base recovery retain their dispositions', async () => {
+test('permanent permission stops retain their dispositions', async () => {
     const { f, job, work } = refusedWriter(), office = officeFor(f), { store } = f;
     setTime(new Date(work.endedAt));
     const failure = work.failure!;
@@ -232,20 +232,6 @@ test('permanent permission stops and dedicated base recovery retain their dispos
     };
     work.failure = { ...failure, category: 'permission' };
     job.detail = 'Permission to write the candidate was denied';
-    await assertOriginal();
-
-    work.failure = failure;
-    job.stage = 'update-base';
-    work.stage = 'github-update-base';
-    job.pr = 200;
-    job.detail = 'Original base update awaits its audit';
-    job.stoppedBaseUpdate = {
-        originalWorkId: work.id, originalSessionId: work.sessionId, originalClaimId: work.claimId!,
-        nativePath: '/fixture/original.jsonl', nativeSha256: 'a'.repeat(64), contextSha256: 'b'.repeat(64), providerVersion: 'fixture',
-        input: { path: '/fixture/input.json', sha256: 'c'.repeat(64), inputSha256: 'd'.repeat(64) },
-        phase: 'audit',
-        audit: { key: 'fixture-audit', state: 'reserved', requestId: 'audit-request', claimId: 'audit-claim', reservedAt: work.endedAt },
-    };
     await assertOriginal();
     expect(f.state.calls).toEqual([]);
 });

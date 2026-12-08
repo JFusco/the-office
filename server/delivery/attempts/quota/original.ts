@@ -44,7 +44,7 @@ export function quotaObserver(store: Store, job: TicketJob, work: WorkTime) {
 export function quotaOriginal(store: Store, job: TicketJob, work: WorkTime) {
     const original = quotaObserver(store,job,work);
     if (work.provider !== 'claude' || work.quotaRefusal?.replaySafe !== true || !['failed','interrupted'].includes(work.status) ||
-        work.executionStatus || work.failure?.dispatched !== true || job.parked || job.staleDraftRefresh || job.stoppedBaseUpdate ||
+        work.executionStatus || work.failure?.dispatched !== true || job.parked || job.staleDraftRefresh ||
         job.stoppedCard || job.unsentDraftRecovery || job.prMetadataRepair || job.publishedTargets?.length || job.repairCycle ||
         job.mergeAttempt || job.prerequisites?.length || !job.worktree || !job.branch || !job.admittedAssignees?.length ||
         !/^[a-f0-9]{40}$/.test(job.head || job.candidateBase || '') || job.steps.some(s => s.result.receipts.some(r => !r.verified || r.uncertain)) ||

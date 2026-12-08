@@ -768,7 +768,7 @@ A conflict that develops after the readiness review stopped (`blocked` or `inter
   count toward the limit.
 - **Exclusions.** Any of these keeps the job out, before and after the read: a park, holds,
   pause or drain, prerequisites, a metadata repair bound to the head, an unfinished CI repair,
-  a stopped-base record, a stop that needs its own reconciliation (`uncertain-effect`,
+  a stop that needs its own reconciliation (`uncertain-effect`,
   `authority` or `source-closed`), a repair wait, an active claim, worker or recovery request,
   an unverified board move, an uncertain or unverified receipt (including a `lead-pr` read
   receipt), or any unsettled write.
@@ -1386,7 +1386,7 @@ The candidate must be the one the Office created, its branch and worktree, with 
 published the current head to that pull request. GitHub must show the PR closed and merged by the owner at
 that head into the project target, still linked to the job's issue. Nothing else of the job may be open: no
 claim, recovery request, worker that did not run to its end, hold, unmet prerequisite, park, merge attempt or
-approval wait, repair in progress, stopped-base update, unverified board move or receipt, or unsettled effect.
+approval wait, repair in progress, unverified board move or receipt, or unsettled effect.
 A prerequisite the job keeps must pass the scheduler's own prerequisite check, across the office's projects,
 before the Office reads GitHub for the job and again after GitHub answers. The Office then records the owner and both commits,
 clears the stop and watches the merge commit like any merge: its Actions decide between the existing CI route
@@ -1401,8 +1401,8 @@ resets the worktree to the accepted head and queues the same stage again: up to 
 after 30 seconds, 2 minutes and 5 minutes. A returned verdict (including a returned `failed`), a moved
 branch or PR, an unsettled effect, a hold, a nested repository in the worktree or an existing
 recovery record is not restarted and keeps its existing handling. Scope repair always carries a
-recovery record, so it is never restarted this way. Once a job has been restarted, the
-stopped-base readback no longer applies to it: a run the harness then declines, or a job that
+recovery record, so it is never restarted this way. Once a job has been restarted, a run the
+harness then declines, or a job that
 uses up its three restarts, stays blocked for a person, unless a `release-writer` resume after a
 verified fix grants that run one more restart (see Resume after a fix). That grant
 (`job.repairRelease`) is bound to the run, its stage and the accepted head, and allows one attempt
@@ -2037,7 +2037,6 @@ minutes for Jira/Azure stages, 60 for GitHub delivery stages).
 
 Ellis does not investigate a timed-out run whose saved result the stage accepted: that
 investigation resolves from the accepted result.
-A stopped-base recovery is settled once its delivery has finished or been cancelled.
 
 Stopped work is counted by the cause the harness itself recorded. It is counted as needing a
 decision only when its park reached a person, it is under a hold, it lacks authority or it is a
@@ -3283,7 +3282,7 @@ maintenance run after the repair wait lifts, and a maintenance reconciliation ca
 read-back on replay and can finish with the original run still blocked. `reconcile-review`
 without a head verifies a saved independent review against the unchanged pull request and issue
 and runs no model. Several of the other handlers start a model run when the scheduler runs the
-request (the implementation, validation, scope-repair, preparation, stopped base update and
+request (the implementation, validation, scope-repair, preparation and
 closeout read-backs), so a resume through them is a paid run no person started.
 `requeue-implement` starts no run itself, but the job it queues runs implement again on the same
 candidate, which is also a paid run no person started. `review-assignment` starts no run itself
@@ -3314,8 +3313,7 @@ A positively identified ordinary vendor stop keeps its original routing across
 read-back retries. Ellis's independent diagnosis and Harper's retrospective keep
 their existing routes.
 
-A stopped base handoff is read from the run it already started; no other is started. A resume is
-still one per subject and fix, and none is admitted while the switch is paused.
+A resume is one per subject and fix, and none is admitted while the switch is paused.
 
 A ticket's resume. A subject whose route resumes a ticket (`<project-id>/delivery/ticket:KEY`) is admitted
 by `server/incidents/repair/dispatch-ticket-resume.ts`, not by the job admission: same switch,
@@ -3541,18 +3539,14 @@ implementation request to the handoff, the one latest completed writer that hand
 the implementation recovery candidate's run; the validation candidate's; the scope-repair
 candidate's; for preparation at `draft` the published-draft candidate's, else the
 completed-conflict-draft candidate's, and at any other stage the post-conflict or ordinary
-read-back candidate's; for a base update the board preflight's commit, else the stopped base
-update's run; for closeout a pending cleanup's original run, else the closeout recovery
-candidate's; and for `reconcile-review` with a head the one run a started stopped-base handoff
-holds (already resolved, or with that run's completion on record and the job at the PR review),
+read-back candidate's; for a base update the board preflight's commit; for closeout a pending cleanup's original run, else the closeout recovery
+candidate's; and for `reconcile-review` with a head
 the run of a saved negative continuation review, or the original worker of an eligible historical technical-review refusal. A form without a head is admitted only when
 the handler's saved-result form is what would run: no exact original stands, and the job is the
 one that form reads (`prepare-pr` and blocked; `update-base` and stopped; for closeout the first
 job of that key at `closeout`, cancelled ones included, since that is how the saved closeout is
 found). A base update whose dead writer run qualifies for the harness's own restart is refused in
-either form, for as long as it qualifies and so also after the six-hour restart window: that
-qualification hides the stopped run from its rule, a queued request ends it, and the handler
-would then read the run. Its work returns to a person when the wait runs out. A head given where the saved-result form would run is refused,
+either form, for as long as it qualifies and so also after the six-hour restart window. Its work returns to a person when the wait runs out. A head given where the saved-result form would run is refused,
 also where the handler would ignore it (`reconcile-base-update`, `reconcile-review`). A job that
 shares its key with another job that is not cancelled is refused, since every handler finds its
 job by key, and a rule that throws is a refusal. `reconcile-review` without a head is not checked
@@ -3955,7 +3949,7 @@ to these reads and always gates. For a held record:
   job (`server/it/recovery-record.ts`). The question is asked afresh at every place a recovery
   could be written, on the project's clock at that moment: before an attempt and again after its
   awaited read returns, the budget rebuild at the start of a tick, the direct status writes for
-  closeout and scope-repair read-backs, the stopped-base read-back and the ledger pass that would
+  closeout and scope-repair read-backs and the ledger pass that would
   otherwise call an unvisited recovery resolved (`server/it/held-recovery.ts`). A wait that ends
   in the middle of a tick stops holding at once, so nothing written after it is lost; one that
   begins while an attempt is in flight keeps the attempt already counted and any request already
@@ -3993,8 +3987,7 @@ path's own time limit: a writer run that stopped more than six hours ago is no l
 the harness, so after a long wait that job is a person's to read back, unless a `release-writer`
 resume after the fix grants it one more restart. An `update-base` job in that state is not resumed
 by `reconcile-base-update` (see Resume after a fix): only `release-writer` resumes it, and without
-it the job is a person's. The run stays the harness's to restart for stopped-base recovery while
-its grant stands unspent. The Office's own bounded retry of a transient failed read is not held. The
+it the job is a person's. The Office's own bounded retry of a transient failed read is not held. The
 scheduler's dispatch is unchanged; a held record was already not running.
 
 **Rollout note for the Overseer (issue 592).** No new stop, failure, expected-wait or blocked-cause values.

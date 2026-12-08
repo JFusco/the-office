@@ -7,6 +7,6 @@ export const run = (id: string) => ({ work: { id } });
 export const rules = (over: Partial<HandlerRules> = {}): HandlerRules => ({
     savedPrerequisite: () => false, savedPrerequisiteOriginal: () => { throw new Error('One exact completed original writer required'); }, implementation: () => undefined, validation: () => undefined, scopeRepair: () => undefined,
     publishedDraft: () => undefined, completedDraft: () => undefined, postConflictPreparation: () => undefined, preparation: () => undefined,
-    boardPreflight: () => undefined, stoppedBaseUpdate: () => undefined, writerRestartPending: () => false, closeout: () => undefined,
-    baseHandoffResolved: () => false, completedRun: () => false, continuationReview: () => undefined, technicalReviewRepair: () => undefined, ...over,
+    boardPreflight: () => undefined, writerRestartPending: () => false, closeout: () => undefined,
+    continuationReview: () => undefined, technicalReviewRepair: () => undefined, ...over,
 });

@@ -9,12 +9,9 @@ import { completedConflictDraftCandidate } from '../../delivery/recovery/prepara
 import { postConflictReadbackCandidate, preparationReadbackCandidate } from '../../delivery/recovery/preparation/preparation-readback';
 import { publishedDraftConflictCandidate } from '../../delivery/recovery/preparation/published-draft-conflict';
 import { scopeRepairResumeCandidate } from '../../delivery/recovery/scope-repair/scope-repair-resume';
-import { stoppedBaseHandoffResolved } from '../../delivery/recovery/stopped-base-disposition';
-import { stoppedBaseUpdateCandidate } from '../../delivery/recovery/stopped-base-update';
 import { validationReadbackCandidate } from '../../delivery/recovery/validation/validation-readback';
-import type { TicketJob, WorkTime } from '../../../src/shared';
+import type { TicketJob } from '../../../src/shared';
 import type { Store } from '../../store/store';
-import { completedExecution } from '../../workers/worker-completion';
 import { redactEvidence } from '../redact-evidence';
 
 /** The one earlier run a handler's rule names for a job, or nothing. */
@@ -38,13 +35,9 @@ export interface HandlerRules {
     postConflictPreparation: Original;
     preparation: Original;
     boardPreflight: Lease;
-    stoppedBaseUpdate: Lease;
-    /** Whether the job's dead writer run qualifies for the harness's own restart, judged as that rule judges it, without its six-hour limit. While it does, the stopped-base rule names no run. */
+    /** Whether the job's dead writer run qualifies for the harness's own restart, judged as that rule judges it, without its six-hour limit. While it does, a base update is refused in either form. */
     writerRestartPending: (store: Store, job: TicketJob) => boolean;
     closeout: Original;
-    baseHandoffResolved: (store: Store, request: { key: string; head: string }) => boolean;
-    /** Whether a run finished with its completion on record, as the handoff read-back requires of the run it reads. */
-    completedRun: (store: Store, work: WorkTime) => boolean;
     continuationReview: (store: Store, job: TicketJob, head: string) => unknown;
     technicalReviewRepair: (store: Store, job: TicketJob, head: string) => unknown;
 }
@@ -60,11 +53,8 @@ export const HANDLER_RULES: HandlerRules = {
     postConflictPreparation: postConflictReadbackCandidate,
     preparation: preparationReadbackCandidate,
     boardPreflight: boardPreflightCandidate,
-    stoppedBaseUpdate: stoppedBaseUpdateCandidate,
     writerRestartPending,
     closeout: closeoutRecoveryCandidate,
-    baseHandoffResolved: stoppedBaseHandoffResolved,
-    completedRun: completedExecution,
     continuationReview: savedNegativeContinuationReview,
     technicalReviewRepair: savedReviewRepairCandidate,
 };
@@ -92,9 +82,9 @@ const ACCEPTS: Record<string, (store: Store, job: TicketJob, head: string, rules
         return (job.stage === 'draft' ? published ?? completed : readback)?.work.id ?? null;
     },
     'reconcile-base-update': (store, job, _head, rules) => {
-        const lease = rules.boardPreflight(store, job) ?? rules.stoppedBaseUpdate(store, job);
+        const lease = rules.boardPreflight(store, job);
         if (lease) return lease.head;
-        // A dead writer run that qualifies for the harness's own restart is hidden from the stopped-base rule. A queued request ends that, and the handler then reads the run, not the saved result.
+        // A base update whose dead writer run qualifies for the harness's own restart is refused in either form.
         if (rules.writerRestartPending(store, job)) return null;
         return job.stage === 'update-base' && STOPPED.includes(job.status) ? '' : null;
     },
@@ -108,15 +98,6 @@ const ACCEPTS: Record<string, (store: Store, job: TicketJob, head: string, rules
         return jobsOf(store, job.key).find(other => other.stage === 'closeout') === job ? '' : null;
     },
     'reconcile-review': (store, job, head, rules) => {
-        // The stopped base handoff is looked up by key alone and comes first; it reads the one run it started.
-        const first = jobsOf(store, job.key)[0], recovery = first?.stoppedBaseUpdate;
-        if (recovery?.handoffStarted) {
-            const runs = (store.state.workLog ?? []).filter(work => work.requestId === first.id && work.stage === 'stopped-base-update-handoff');
-            const exact = first === job && runs.length === 1 && runs[0].id === head && runs[0].claimId === recovery.handoffStarted.claimId;
-            if (rules.baseHandoffResolved(store, { key: job.key, head })) return exact ? head : null;
-            // An unresolved handoff is read from that run's own completion, at the PR review; without either there is nothing to read yet.
-            if (['lead', 'checkout'].includes(recovery.phase) && runs.some(run => run.id === head)) return exact && STOPPED.includes(job.status) && job.stage === 'lead-pr' && rules.completedRun(store, runs[0]) ? head : null;
-        }
         if (jobsOf(store, job.key).some(other => other.implementationContinuation && other.stage !== 'lead-pr')) return rules.continuationReview(store, job, head) ? head : null;
         if (job.stage === 'review' && job.technicalReviewWriter) return rules.technicalReviewRepair(store, job, head) ? head : null;
         // Anything else is read as the saved review, which takes no head.

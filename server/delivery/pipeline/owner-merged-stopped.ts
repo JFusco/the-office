@@ -54,7 +54,7 @@ function eligible(delivery: GitHubDelivery, job: TicketJob): boolean {
         !job.parked && !job.mergeIntentId && !job.mergeAttempt && !job.mergeCommit && !job.mergeApprovalRequired && !job.dependsOnPR &&
         !(job.prMetadataRepair && !['done', 'blocked'].includes(job.prMetadataRepair.phase)) &&
         !job.ciRepairs?.some(repair => !['done', 'blocked'].includes(repair.phase)) &&
-        !(job.repairCycle && (job.repairCycle.pendingFindingIds.length || job.repairCycle.phase === 'repair')) && !job.stoppedBaseUpdate &&
+        !(job.repairCycle && (job.repairCycle.pendingFindingIds.length || job.repairCycle.phase === 'repair')) &&
         !job.boardUpdates?.some(update => update.status !== 'verified') &&
         !job.steps.some(step => hasUncertainEffects(step.stage, step.result)) &&
         effectsSettled(delivery, job);

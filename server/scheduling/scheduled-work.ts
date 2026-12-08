@@ -12,7 +12,6 @@ import { settledSlackReadback } from '../conversations/slack/settled-readback';
 import { dueSlackReread, rereadUncertainSlack } from '../conversations/slack/reread-uncertain';
 import { defaultPickupStatus } from '../delivery/intake/default-pickup';
 import { operationsSlot } from './operations-slot';
-import { stoppedBaseHandoffResolved, stoppedBaseReassessmentReady } from '../delivery/recovery/stopped-base-disposition';
 import { scheduledOwnershipRead } from '../jira-azure/qa/scheduled-ownership-read';
 import { freshOwnershipRead } from '../jira-azure/qa/fresh-ownership-read';
 import { requestPriority } from '../operations/request-priority';
@@ -306,8 +305,6 @@ function requestResolved(store: Store, request: import('../../src/shared').Harne
             step.result.outcome === 'passed' && step.result.receipts.some(receipt => ['native-checkpoint-readback', 'checkpoint-completion-readback'].includes(receipt.action) && receipt.verified && !receipt.uncertain));
     }
     if (!['blocked', 'interrupted'].includes(request.status)) return false;
-    if (request.action === 'reconcile-review' && stoppedBaseHandoffResolved(store,request)) return true;
-    if (request.action === 'reconcile-base-update') return stoppedBaseReassessmentReady(store, request);
     if (request.action === 'reconcile-pr-metadata') return metadataRequestResolved(store, request);
     if (request.action === 'reconcile-closeout') return closeoutRequestResolved(store,request);
     if (request.action === 'reconcile-scope-repair') return scopeRepairRequestResolved(store,request);

@@ -184,7 +184,6 @@ test.each<[string, (f: Fixture) => void]>([
     ['a delivery claim', f => { f.store.claimWork({ projectId: f.store.project.id, kind: 'delivery', id: f.job.id }, 'other', 'lead-pr'); }],
     ['a ticket claim', f => { f.store.claimWork({ projectId: f.store.project.id, kind: 'delivery', id: `ticket:${f.job.key}` }, 'other', 'lead-pr'); }],
     ['a blocked CI repair', f => { f.job.ciRepairs = [{ phase: 'blocked' }] as any; }],
-    ['a stopped-base update', f => { f.job.stoppedBaseUpdate = {} as any; }],
     ['an uncertain-effect stop', f => { f.job.stop = { kind: 'uncertain-effect', at: '' }; }],
     ['an authority stop', f => { f.job.stop = { kind: 'authority', at: '' }; }],
     ['a source-closed stop', f => { f.job.stop = { kind: 'source-closed', at: '' }; }],

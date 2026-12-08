@@ -278,7 +278,6 @@ export interface TicketJob {
     prMetadataRepair?: import('./contracts/pr-metadata').PRMetadataRepair;
     prMetadataRepairHistory?: import('./contracts/pr-metadata').PRMetadataRepair[];
     attestedMetadataRecheck?: import('./contracts/pr-metadata').AttestedMetadataRecheck;
-    stoppedBaseUpdate?: import('./contracts/stopped-base-update').StoppedBaseUpdate;
     adoptedRepairCheckout?: import('./contracts/ci-repair').RepairCheckout;
     initialDraftConflict?: Readonly<{ originalWorkId: string; head: string; pr: number; proofPath: string; proofSha256: string }>;
     scopeRepairResumes?: { intentId: string; originalWorkId: string; head: string; proofPath: string; proofSha256: string; checkpointSha256: string; findingIds: string[]; afterStep: number; at: string }[];

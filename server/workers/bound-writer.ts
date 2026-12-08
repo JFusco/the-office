@@ -53,7 +53,7 @@ export function boundWriter(store: Store, role: Role, opts: Options, profile: st
         throw new Error('This bound writer claim already has an execution');
     let episode: string | null = null;
     if (route.pr !== undefined) {
-        if (job.pr !== route.pr || job.head !== route.acceptedHead || job.staleDraftRefresh || job.publishedTargets?.length || job.stoppedBaseUpdate)
+        if (job.pr !== route.pr || job.head !== route.acceptedHead || job.staleDraftRefresh || job.publishedTargets?.length)
             throw new Error('The approved ordinary PR and its original accepted head are required');
     } else if (route.stage === 'implement') {
         if (job.pr) throw new Error('This bound implementation must precede publication');

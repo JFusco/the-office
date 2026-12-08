@@ -21,7 +21,6 @@ export async function automationMergePolicy(delivery: GitHubDelivery, job: Ticke
     if (records.length !== 1 || !job.existingPR) return null;
     const bot = records[0].bot || 'dependabot';
     if (!['dependabot', 'pin-courier', 'wiki-sync'].includes(bot)) return null;
-    if (job.stoppedBaseUpdate) throw Error('Interrupted automation attempt requires its explicit disposition');
     if (pr.number !== job.pr || !/^[a-f0-9]{40}$/.test(pr.head?.sha || '') || pr.head.sha !== job.head || pr.base?.ref !== store.project.target || pr.base?.repo?.full_name !== store.project.repository)
         throw Error('Automation PR head or target changed');
     if (bot === 'dependabot' && pr.user?.login !== 'dependabot[bot]') throw Error('Dependabot author changed');

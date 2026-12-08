@@ -32,7 +32,7 @@ export function casePacket(store: Store, job: TicketJob, request: HarnessRequest
         job.stop?.kind !== 'unclassified' || job.detail !== 'Error: '+refusal || job.qaGateRefusal?.step !== last ||
         job.qaGateRefusal.inputSha256 !== human || !job.candidateBase || job.pr !== 0 || job.existingPR || job.prUrl ||
         job.prerequisites?.length || job.featureBinding || job.implementationContinuation || job.implementationRecovery ||
-        job.discoveryRecovery || job.savedPrerequisiteHandoff || job.scopeRepairResumes?.length || job.stoppedBaseUpdate || job.parked ||
+        job.discoveryRecovery || job.savedPrerequisiteHandoff || job.scopeRepairResumes?.length || job.parked ||
         job.mergeIntentId || job.mergeAttempt || job.mergeApprovalRequired || job.mergeCommit || job.qaReaccept ||
         job.stoppedCard?.humanMoved || job.boardUpdates?.some(u => u.status !== 'verified') ||
         job.steps.some(s => hasUncertainEffects(s.stage,s.result)) || unsettledFor(store, job, unsettledEffects(store)) ||

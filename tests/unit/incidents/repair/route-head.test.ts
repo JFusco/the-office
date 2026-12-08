@@ -10,12 +10,9 @@ import { completedConflictDraftCandidate } from '../../../../server/delivery/rec
 import { postConflictReadbackCandidate, preparationReadbackCandidate } from '../../../../server/delivery/recovery/preparation/preparation-readback';
 import { publishedDraftConflictCandidate } from '../../../../server/delivery/recovery/preparation/published-draft-conflict';
 import { scopeRepairResumeCandidate } from '../../../../server/delivery/recovery/scope-repair/scope-repair-resume';
-import { stoppedBaseHandoffResolved } from '../../../../server/delivery/recovery/stopped-base-disposition';
-import { stoppedBaseUpdateCandidate } from '../../../../server/delivery/recovery/stopped-base-update';
 import { validationReadbackCandidate } from '../../../../server/delivery/recovery/validation/validation-readback';
 import { HANDLER_RULES, routeHeadFault, type HandlerRules } from '../../../../server/incidents/repair/route-head';
 import type { Store } from '../../../../server/store/store';
-import { completedExecution } from '../../../../server/workers/worker-completion';
 import type { TicketJob } from '../../../../src/shared';
 import { projectStore } from '../incident-fixture';
 import { job } from './repair-wait-fixture';
@@ -41,8 +38,8 @@ test('each rule is the handler\'s own function, under the name that says which',
     const own: Record<keyof HandlerRules, unknown> = {
         savedPrerequisite: hasSavedPrerequisiteResult, savedPrerequisiteOriginal, implementation: implementationRecoveryCandidate, validation: validationReadbackCandidate, scopeRepair: scopeRepairResumeCandidate,
         publishedDraft: publishedDraftConflictCandidate, completedDraft: completedConflictDraftCandidate, postConflictPreparation: postConflictReadbackCandidate, preparation: preparationReadbackCandidate,
-        boardPreflight: boardPreflightCandidate, stoppedBaseUpdate: stoppedBaseUpdateCandidate, writerRestartPending, closeout: closeoutRecoveryCandidate,
-        baseHandoffResolved: stoppedBaseHandoffResolved, completedRun: completedExecution, continuationReview: savedNegativeContinuationReview, technicalReviewRepair: savedReviewRepairCandidate,
+        boardPreflight: boardPreflightCandidate, writerRestartPending, closeout: closeoutRecoveryCandidate,
+        continuationReview: savedNegativeContinuationReview, technicalReviewRepair: savedReviewRepairCandidate,
     };
     expect(Object.keys(HANDLER_RULES).sort()).toEqual(Object.keys(own).sort());
     for (const [name, rule] of Object.entries(own)) expect(HANDLER_RULES[name as keyof HandlerRules], name).toBe(rule);
@@ -114,26 +111,21 @@ test('reconcile-preparation takes the run its stage\'s rule names, and no head o
         expect(world(job('1', { stage, status })).fault(action, head, named), JSON.stringify([stage, status, Object.keys(named), head])).toBe(fault);
 });
 
-test('reconcile-base-update takes the board preflight\'s commit, else the stopped run, else no head', () => {
+test('reconcile-base-update takes the board preflight\'s commit, else no head', () => {
     const action = 'reconcile-base-update', w = world(job('1', { stage: 'update-base', status: 'interrupted' }));
-    const preflight = { boardPreflight: () => ({ head: 'c'.repeat(40) }) }, stopped = { stoppedBaseUpdate: () => ({ head: 'worker-1' }) };
+    const preflight = { boardPreflight: () => ({ head: 'c'.repeat(40) }) };
     expect(w.fault(action, 'c'.repeat(40), preflight)).toBeNull();
-    expect(w.fault(action, 'worker-1', { ...preflight, ...stopped })).toBe(READS(action, 'c'.repeat(40), 'worker-1'));
-    // With a preflight the stopped-run rule is not asked: it throws for some jobs.
-    expect(w.fault(action, 'c'.repeat(40), { ...preflight, stoppedBaseUpdate: never })).toBeNull();
-    expect(w.fault(action, 'worker-1', stopped)).toBeNull();
-    expect(w.fault(action, '', stopped)).toBe(READS(action, 'worker-1', ''));
-    // Neither: the saved result of a stopped base update, which takes no head.
+    // Without a preflight: the saved result of a stopped base update, which takes no head.
     expect(w.fault(action, '')).toBeNull();
     expect(w.fault(action, 'worker-1')).toBe(READS(action, '', 'worker-1'));
     for (const [stage, status] of [['update-base', 'queued'], ['review', 'blocked']])
         expect(world(job('1', { stage, status })).fault(action, ''), stage).toBe(NOTHING(action, ''));
-    // A dead writer the harness may still restart: the stopped-run rule names nothing until a request is queued, and then the handler reads that run. Neither form is taken.
+    // A dead writer the harness may still restart: neither form is taken.
     const restartable: Partial<HandlerRules> = { writerRestartPending: (store, asked) => store === w.store && asked === w.job };
     expect(w.fault(action, '', restartable)).toBe(NOTHING(action, ''));
     expect(w.fault(action, 'worker-1', restartable)).toBe(NOTHING(action, 'worker-1'));
     // A lease is read before that question is asked.
-    expect(w.fault(action, 'worker-1', { ...stopped, writerRestartPending: never })).toBeNull();
+    expect(w.fault(action, 'c'.repeat(40), { ...preflight, writerRestartPending: never })).toBeNull();
     expect(world(job('1', { stage: 'update-base', status: 'blocked' })).fault(action, '')).toBeNull();
 });
 
@@ -172,7 +164,7 @@ test('reconcile-closeout takes a pending cleanup\'s original run, else the recov
     expect(beside.fault(action, '')).toBe(NOTHING(action, ''));
 });
 
-test('reconcile-review without a head is not checked; with one it takes the started base handoff\'s run or a saved negative continuation review\'s', () => {
+test('reconcile-review without a head is not checked; with one it takes a saved negative continuation review\'s', () => {
     const action = 'reconcile-review';
     // Without a head nothing is asked, whatever the job looks like.
     const all = Object.fromEntries(Object.keys(rules()).map(name => [name, never])) as unknown as HandlerRules;
@@ -185,43 +177,6 @@ test('reconcile-review without a head is not checked; with one it takes the star
     const original = { technicalReviewRepair: (_store: Store, _job: TicketJob, head: string) => head === 'review-worker' };
     expect(technical.fault(action, 'review-worker', original)).toBeNull();
     expect(technical.fault(action, 'another-worker', original)).toBe(NOTHING(action, 'another-worker'));
-
-    const handoff = (over: Record<string, unknown> = {}, runs: Record<string, unknown>[] = [{ id: 'handoff-1', claimId: 'claim-1' }], phase = 'lead') => {
-        const w = world(job('1', { stage: 'lead-pr', stoppedBaseUpdate: { phase, handoffStarted: { claimId: 'claim-1' } }, ...over }));
-        w.store.state.workLog = runs.map(run => ({ requestId: '1', stage: 'stopped-base-update-handoff', ...run })) as never;
-        return w;
-    };
-    const completed: Partial<HandlerRules> = { completedRun: (_store, work) => work.id === 'handoff-1' };
-    for (const phase of ['lead', 'checkout']) expect(handoff({}, undefined, phase).fault(action, 'handoff-1', completed), phase).toBeNull();
-    // The handoff is read from that run's own completion, at the PR review: without either there is nothing to read yet.
-    expect(handoff().fault(action, 'handoff-1')).toBe(NOTHING(action, 'handoff-1'));
-    expect(handoff().fault(action, 'handoff-1', { completedRun: (_store, work) => work.id !== 'handoff-1' })).toBe(NOTHING(action, 'handoff-1'));
-    expect(handoff({ stage: 'update-base' }).fault(action, 'handoff-1', completed)).toBe(NOTHING(action, 'handoff-1'));
-    // Another run, a second handoff run, another claim, a job that is not stopped: each is one the handler throws for.
-    expect(handoff({}, [{ id: 'handoff-1', claimId: 'claim-1' }, { id: 'handoff-2', claimId: 'claim-1' }]).fault(action, 'handoff-1', completed)).toBe(NOTHING(action, 'handoff-1'));
-    expect(handoff({}, [{ id: 'handoff-1', claimId: 'claim-2' }]).fault(action, 'handoff-1', completed)).toBe(NOTHING(action, 'handoff-1'));
-    expect(handoff({ status: 'working' }).fault(action, 'handoff-1', completed)).toBe(NOTHING(action, 'handoff-1'));
-    // A run of another job or another stage is not a handoff run of this one.
-    expect(handoff({}, [{ id: 'handoff-1', claimId: 'claim-1', requestId: '2' }]).fault(action, 'handoff-1')).toBe(READS(action, '', 'handoff-1'));
-    expect(handoff({}, [{ id: 'handoff-1', claimId: 'claim-1', stage: 'github-lead-pr' }]).fault(action, 'handoff-1')).toBe(READS(action, '', 'handoff-1'));
-    // A head that is no handoff run, or a handoff outside lead and checkout, is read as a review instead.
-    expect(handoff().fault(action, 'worker-9')).toBe(READS(action, '', 'worker-9'));
-    expect(handoff({}, undefined, 'audit').fault(action, 'handoff-1')).toBe(READS(action, '', 'handoff-1'));
-    // A handoff already resolved answers for its one run, whatever the phase, and for no other.
-    const resolved: Partial<HandlerRules> = { baseHandoffResolved: (_store, request) => request.key === 'GH-1' && request.head === 'handoff-1' };
-    // A resolved handoff has its completion in what resolved it; the run is not asked again, and the stage no longer matters.
-    expect(handoff({}, undefined, 'review').fault(action, 'handoff-1', { ...resolved, completedRun: never })).toBeNull();
-    expect(handoff({ stage: 'merge' }, undefined, 'review').fault(action, 'handoff-1', resolved)).toBeNull();
-    expect(handoff({}, [{ id: 'handoff-1', claimId: 'claim-2' }], 'review').fault(action, 'handoff-1', resolved)).toBe(NOTHING(action, 'handoff-1'));
-    // Even a rule that calls every head resolved answers only for the run the handoff holds, as the handler itself insists.
-    expect(handoff({}, undefined, 'review').fault(action, 'worker-9', { baseHandoffResolved: () => true })).toBe(NOTHING(action, 'worker-9'));
-    // Without a started handoff the recovery is not consulted at all.
-    expect(world(job('1', { stoppedBaseUpdate: { phase: 'lead' } })).fault(action, 'handoff-1', { baseHandoffResolved: never })).toBe(READS(action, '', 'handoff-1'));
-    // The handler looks the recovery up by key alone: one on a cancelled job that comes first is the one it finds, and is not this job's.
-    const shadowed = world(job('1', { stage: 'lead-pr' }), { ...job('1', { stoppedBaseUpdate: { phase: 'lead', handoffStarted: { claimId: 'claim-1' } } }), id: 'old', status: 'cancelled' });
-    shadowed.store.state.coordination!.jobs!.reverse();
-    shadowed.store.state.workLog = [{ id: 'handoff-1', claimId: 'claim-1', requestId: 'old', stage: 'stopped-base-update-handoff' }] as never;
-    expect(routeHeadFault(shadowed.store, shadowed.job, action, 'handoff-1', rules(completed))).toBe(NOTHING(action, 'handoff-1'));
 
     // A continuation before the PR review reads the saved negative review the rule accepts for that head.
     const continued = world(job('1', { implementationContinuation: { phase: 'technical-review' } })), asked: unknown[] = [];
@@ -243,7 +198,7 @@ test('a job that shares its key with another job that is not cancelled is refuse
 
 test('a rule that throws, and an action with no rule, are faults: nothing is taken on trust', () => {
     const w = world(job('1', { stage: 'update-base' }));
-    const fault = w.fault('reconcile-base-update', 'worker-1', { stoppedBaseUpdate: () => { throw new Error(`Morgan must reconcile duplicate workers token=ghp_abcdefghijklmnopqrstuvwxyz0123456789 ${'x'.repeat(400)}`); } })!;
+    const fault = w.fault('reconcile-base-update', 'worker-1', { boardPreflight: () => { throw new Error(`Morgan must reconcile duplicate workers token=ghp_abcdefghijklmnopqrstuvwxyz0123456789 ${'x'.repeat(400)}`); } })!;
     expect(fault).toMatch(/^What reconcile-base-update reads for GH-1 could not be established: Error: Morgan must reconcile duplicate workers/);
     expect(fault).not.toContain('ghp_');
     expect(fault.length).toBeLessThan(280);

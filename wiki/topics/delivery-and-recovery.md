@@ -194,6 +194,11 @@ caller left. The refreshed read the saved-prerequisite handoff uses stays. [Unus
 The one-time requeue for jobs that had stopped on the harness's own parked pull request card was
 removed on 2026-12-08, its backlog long gone. The move of that card stays. [Parked-card refusal requeue removed](../journal/2026-12-08-finished-parked-card-refusal-requeue-is-removed.md)
 
+The stopped-base recovery, an audit and continuation for one kind of dead base-update writer in
+one project, was removed on 2026-12-08 with no replacement. That project now gets writer restart
+and, past it, a job stopped for a person, as every other project does. The two request actions it
+shared stay. [Stopped-base route removed](../journal/2026-12-08-one-project-stopped-base-recovery-route-is-removed.md)
+
 A completed board preflight can encounter a later ownership stop before its
 writer starts. Morgan binds that stop to its own retired claim, verified Block
 Effect and separately verified PR-card move. One admitted continuation can
