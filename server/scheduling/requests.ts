@@ -4,9 +4,6 @@ import { completedTechnicalReviewRecovery } from '../delivery/recovery/technical
 import { reconcileDiagnosis } from '../delivery/recovery/repair-diagnosis/reconcile-diagnosis';
 import { retireIncompleteHistory } from '../operations/retire-history';
 import { stopReason } from '../delivery/pipeline/stop-reason';
-import { reconcileStoppedBaseHandoff } from '../delivery/recovery/stopped-base-review';
-import { reconcileStoppedBaseUpdate } from '../delivery/recovery/stopped-base-update';
-import { stoppedBaseUpdateResolved } from '../delivery/recovery/stopped-base-disposition';
 import { admitImprovement } from '../knowledge/admit-improvement';
 import { blockedBoardId } from '../delivery/recovery/board-block-history';
 import { boardPreflightCandidate, reconcileBoardPreflight } from '../delivery/recovery/board-preflight';
@@ -68,7 +65,7 @@ export function enqueueRequest(store: Store, action: string, key = '', head = ''
     if (expectedBoardId && board?.id !== expectedBoardId) throw new Error('The original board-preflight admission changed');
     const pendingCleanup = store.state.coordination?.jobs?.some(job => job.key === key && job.closeoutRecovery?.status === 'cleanup-pending');
     const completedDiagnosis = action === 'reconcile-review' && !!head && store.state.coordination?.jobs?.some(job => job.key === key && job.diagnosisReadback?.original === head && job.diagnosisReadback.verdict === 'confirmed');
-    const completedIsDuplicate = completedDiagnosis || action === 'reconcile-base-update' && stoppedBaseUpdateResolved(store, { key, head }) || action === 'reconcile-implementation' && !!head && !!store.state.coordination?.jobs?.some(job=>job.key===key&&job.savedPrerequisiteHandoff?.originalWorkId===head) || action === 'reconcile-activation' || action === 'reconcile-validation' || !!head && (['reconcile-preparation','reconcile-scope-repair'].includes(action) || action === 'reconcile-closeout' && !pendingCleanup);
+    const completedIsDuplicate = completedDiagnosis || action === 'reconcile-implementation' && !!head && !!store.state.coordination?.jobs?.some(job=>job.key===key&&job.savedPrerequisiteHandoff?.originalWorkId===head) || action === 'reconcile-activation' || action === 'reconcile-validation' || !!head && (['reconcile-preparation','reconcile-scope-repair'].includes(action) || action === 'reconcile-closeout' && !pendingCleanup);
     const old = requests.find(request => request.action === action && request.key === key && request.head === head &&
         request.boardPreflightId === board?.id && (['queued', 'working'].includes(request.status) || completedIsDuplicate && request.status === 'completed'));
     if (old)
@@ -222,7 +219,7 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
                 await delivery.approveMerge(request.key, request.head);
                 break;
             case 'reconcile-review':
-                if (!await reconcileDiagnosis(delivery, request) && !await reconcileStoppedBaseHandoff(delivery, request)) await delivery.reconcileReview(request.key,request.head);
+                if (!await reconcileDiagnosis(delivery, request)) await delivery.reconcileReview(request.key,request.head);
                 break;
             case 'repair-pr-conflicts': {
                 const job = delivery.jobs.find(job => job.key === request.key && job.status !== 'cancelled');
@@ -242,8 +239,7 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
                     throw new Error('The original board recovery cannot authorize this later stop');
                 if (request.boardPreflightId) await reconcileBoardPreflight(delivery, request, ownership,
                     () => coordinator.sessionBridge?.forProject(store, request.key, request.id));
-                else if (!await reconcileBoardPreflight(delivery,request,ownership) &&
-                    !await reconcileStoppedBaseUpdate(delivery, request)) await delivery.reconcileBaseUpdate(request.key);
+                else if (!await reconcileBoardPreflight(delivery,request,ownership)) await delivery.reconcileBaseUpdate(request.key);
                 break;
             }
             case 'cleanup-merged-candidate':

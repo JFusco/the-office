@@ -66,7 +66,6 @@ export function coveredAuthority(
         job.unsentDraftRecovery ||
         job.publishedTargets?.length ||
         job.ciRepairs?.length ||
-        job.stoppedBaseUpdate ||
         job.prMetadataRepair ||
         job.mergeApprovalRequired ||
         (worker &&

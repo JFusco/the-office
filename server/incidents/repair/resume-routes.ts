@@ -35,8 +35,8 @@ export const RESUME_ROUTES: Readonly<Record<string, ResumeRoute>> = {
     'reconcile-validation': { subject: 'job', keyed: 'ticket', head: original('validation'), dispatch: 'all' },
     'reconcile-preparation': { subject: 'job', keyed: 'ticket', head: `${original('preparation')}; empty selects the saved-result reconciliation`, dispatch: 'all' },
     // Without a head: a saved independent review is verified against the unchanged pull request and issue. No model runs and no provider write is repeated.
-    'reconcile-review': { subject: 'job', keyed: 'ticket', head: 'the ID of the stopped base-update handoff worker, the continuation\'s original worker or the declined technical-review worker; empty selects the saved-PR review reconciliation', dispatch: 'all' },
-    'reconcile-base-update': { subject: 'job', keyed: 'ticket', head: `the job's head commit for a board preflight, or ${original('base-update')}; empty selects the saved-result reconciliation`, dispatch: 'all' },
+    'reconcile-review': { subject: 'job', keyed: 'ticket', head: 'the ID of the continuation\'s original worker or the declined technical-review worker; empty selects the saved-PR review reconciliation', dispatch: 'all' },
+    'reconcile-base-update': { subject: 'job', keyed: 'ticket', head: `the job's head commit for a board preflight; empty selects the saved-result reconciliation`, dispatch: 'all' },
     'reconcile-scope-repair': { subject: 'job', keyed: 'ticket', head: original('scope-repair'), dispatch: 'all' },
     'reconcile-closeout': { subject: 'job', keyed: 'ticket', head: `${original('closeout')}; empty selects the saved-closeout reconciliation`, dispatch: 'all' },
     // Synchronous: the job is requeued at once, as an operator's recheck or requeue does, with a completed receipt carrying the binding (see dispatch-transition-resume.ts).

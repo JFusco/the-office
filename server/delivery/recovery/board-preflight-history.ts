@@ -10,7 +10,7 @@ export function boardPreflightHistory(store: Store, job: TicketJob, pending: Boa
     const steps = job.steps.flatMap((step, index) => step.stage === 'update-base' ? [{ step, index }] : []);
     const workers = (store.state.workLog || []).filter(work => work.requestId === job.id && work.stage === 'github-update-base');
     if (!steps.length && !workers.length) return [];
-    if (pending.length !== 1 || job.repairReason !== 'conflicts' || job.repairCycle?.pendingFindingIds?.length || job.stoppedBaseUpdate)
+    if (pending.length !== 1 || job.repairReason !== 'conflicts' || job.repairCycle?.pendingFindingIds?.length)
         throw new Error('The stopped board move is not an ordinary later conflict preflight');
     const moveAt = Date.parse(pending[0].at), stopAt = Date.parse(originalStop?.at || '');
     if (originalStop?.kind !== 'uncertain-effect' || !(stopAt >= moveAt))

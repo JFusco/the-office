@@ -25,9 +25,6 @@ import { acceptRefreshStage, refreshInstructions } from '../recovery/stale-draft
 import { inspectResumingDraft, bindDraftClaim, retainDraftFailure } from '../recovery/unsent-draft/publication';
 import { scheduleStoppedCards, waitingForCard } from '../stopped-card/schedule';
 import { hasUncertainEffects } from './uncertain-effects';
-import { stoppedBasePackageInstruction } from '../recovery/stopped-base-package';
-import { runStoppedBaseReview } from '../recovery/stopped-base-review';
-import { stoppedBaseNextStage } from '../recovery/stopped-base-gates';
 import { saveQAReport } from '../../qa/save-report';
 import { officeQADirectory } from '../../qa/assignment';
 import { qaTimeLimit } from '../../qa/time-limit';
@@ -118,7 +115,6 @@ export function pendingPreparationCheck(f: StageResult['findings'][number], chec
     return false; // Unknown findings block this stage, regardless of narrative wording.
 }
 export function deliveryNextStage(job: TicketJob): TicketJob['stage'] {
-    const stopped = stoppedBaseNextStage(job); if (stopped) return stopped;
     const resumed = scopeRepairResumeNextStage(job); if (resumed) return resumed;
     if (job.implementationContinuation?.phase === 'acceptance' && ['review', 'validate'].includes(job.stage)) return job.stage === 'review' ? 'validate' : 'draft';
     return nextJobStage(job);
@@ -223,7 +219,6 @@ export class GitHubDelivery {
             }
             if (await continueSupersededWikiPR(this, job, root)) return;
             if (await routeAutomationMerge(this, job)) return;
-            if (await runStoppedBaseReview(this, job)) return;
             await inspectMetadataPark(this, job);
             if (recoveredBoard) await recoveredBoard.verify();
             await new ProjectProgress(this.store, this.execute).reconcile(job);
@@ -373,7 +368,6 @@ export class GitHubDelivery {
             instructions += `\n${scopeRepairResumeInstruction(this.store,job)}`;
             instructions += `\n${writerRestartInstruction(job)}`;
             instructions += `\n${dependabotReviewGuidance(this.store, job)}`;
-            instructions += `\n${await stoppedBasePackageInstruction(this, job)}`;
             // The exceptional prepare-pr worker still owns its retarget/promotion steps.
             if (handsOff(this.store))
                 instructions += `\n${job.stage === 'prepare-pr' || !harnessDelivers(this.store, job) ? '' : BOARD_RULE}\n${DECISION_RULE}`;

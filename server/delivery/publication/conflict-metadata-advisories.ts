@@ -13,7 +13,7 @@ const uniquelyAdvisory = (findings: Finding[], id: string) => {
 /** Advisory continuity for metadata only, through the ordinary accepted conflict update and its publication. */
 export function conflictMetadataAdvisories(store: Store, job: TicketJob, companions: Finding[], authoredHead?: string): Set<string> {
     const empty = new Set<string>(), steps = job.steps, last = steps.at(-1);
-    if (!companions.length || job.repairReason !== 'conflicts' || job.stoppedBaseUpdate ||
+    if (!companions.length || job.repairReason !== 'conflicts' ||
         last?.stage !== 'lead-pr' || last.result.commit !== job.head || last.result.prId !== job.pr ||
         !['blocked', 'failed'].includes(last.result.outcome) || last.result.resolution || !onlyMetadataAdvisories(job, companions)) return empty;
 

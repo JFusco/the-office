@@ -50,7 +50,7 @@ export async function admitStaleDraft(store: Store, key: string, value: unknown,
     const check = () => {
         const identity = release();
         if (identity.status !== 'verified' || identity.commit !== input.release) throw new Error('Verified serving release changed');
-        if (job.unsentDraftRecovery || job.implementationContinuation || job.stoppedBaseUpdate ||
+        if (job.unsentDraftRecovery || job.implementationContinuation ||
             job.savedPrerequisiteHandoff || job.featureBinding || job.boardUpdates?.some(u => u.status !== 'verified') ||
             job.approach?.review !== 'none' || job.approach.validation !== 'developer-checks' || !job.approach.checks.length ||
             job.mergeAttempt || job.mergeApprovalRequired ||

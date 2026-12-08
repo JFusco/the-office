@@ -1,12 +1,12 @@
 import type { OfficeSnapshot, TicketJob } from '../../../src/shared';
 
 /** Job fields written only by one-time recovery paths that no longer exist. */
-const REMOVED_FIELDS = ['packedPublicationRepair', 'sourceAmendment', 'freshTarget'] as const;
+const REMOVED_FIELDS = ['packedPublicationRepair', 'sourceAmendment', 'freshTarget', 'stoppedBaseUpdate'] as const;
 
-/** Historical records may still carry a removed field, including the #156 nested `stoppedBaseUpdate.greenMerge`. */
+/** Historical records may still carry a removed field. */
 const legacy = (job: TicketJob) => {
-    const saved = job as unknown as Record<string, unknown> & { stoppedBaseUpdate?: { greenMerge?: unknown } };
-    return REMOVED_FIELDS.some(field => saved[field] !== undefined) || saved.stoppedBaseUpdate?.greenMerge !== undefined;
+    const saved = job as unknown as Record<string, unknown>;
+    return REMOVED_FIELDS.some(field => saved[field] !== undefined);
 };
 
 /**

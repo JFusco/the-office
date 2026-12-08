@@ -583,10 +583,9 @@ assignment review's resume, below). For a Brain nightly checkpoint it queues
 returns to you when the wait runs out.
 
 **Cost.** `reconcile-review` with no `head` checks a saved independent review against the
-unchanged pull request and runs no model. With the `head` of a stopped base handoff it reads the
-run that handoff already started and starts no other. Treat every other form as one that may
+unchanged pull request and runs no model. Treat every other form as one that may
 start a model run when its request runs: the implementation, validation, scope-repair,
-preparation, stopped base update and closeout read-backs each can. `requeue-implement` starts no
+preparation and closeout read-backs each can. `requeue-implement` starts no
 run itself, but the job it queues runs implement again on the same candidate, which is a paid
 model run. `release-writer` starts no run when it is admitted, but the harness's next poll can
 restart the writer stage, which is a paid model run. `review-assignment` starts no run itself
@@ -609,8 +608,8 @@ a fix may name:
 | `reconcile-implementation` | a GitHub delivery job | `{ key, head? }`, the ticket key | the original stopped worker's ID; where the job holds a saved prerequisite result, the ID of the latest completed writer of the job's stage (`implement` or `scope-repair`) |
 | `reconcile-validation`, `reconcile-scope-repair` | a GitHub delivery job | `{ key, head? }`, the ticket key | the original stopped worker's ID |
 | `reconcile-preparation`, `reconcile-closeout` | a GitHub delivery job | `{ key, head? }` | the original stopped worker's ID; empty for the saved-result route |
-| `reconcile-review` | a GitHub delivery job | `{ key, head? }` | the stopped base-update handoff worker's ID or the continuation's original worker; empty for the saved-review route |
-| `reconcile-base-update` | a GitHub delivery job | `{ key, head? }` | the job's head commit for a board preflight, or the original base-update worker's ID; empty for the saved-result route |
+| `reconcile-review` | a GitHub delivery job | `{ key, head? }` | the continuation's original worker; empty for the saved-review route |
+| `reconcile-base-update` | a GitHub delivery job | `{ key, head? }` | the job's head commit for a board preflight; empty for the saved-result route |
 | `review-pr` | a GitHub delivery job stopped at `lead-pr`, at a merge preflight that sent no merge (`merge`), or at post-merge CI recovery (`ci-recovery`) | `{ key }` | none |
 | `review-candidate` | a GitHub delivery job stopped at candidate review (`review`) | `{ key }` | none |
 | `requeue-implement` | a GitHub delivery job stopped at `implement` by the approach guard, right after a structured wait or decision | `{ key }` | none |
@@ -969,7 +968,7 @@ runs the stage in the ordinary way.
 | `reconcile-preparation` | `prepare-pr`, the stage's own step; `conflict-readback` for a published draft's conflict; none for a completed conflict draft |
 | `reconcile-base-update` | `base-update-readback` for an unpublished candidate; none otherwise |
 | `reconcile-closeout` | `closeout-readback` for the saved closeout, where it reads the closeout's effects back. With a head it saves none itself and queues a separate cleanup request. The job stays at `closeout` either way and ends completed, so declare `record-settled` |
-| `reconcile-review` | `lead-pr`, the stage's own step, for the saved review; `review` for a continuation's saved review; none for a stopped base handoff |
+| `reconcile-review` | `lead-pr`, the stage's own step, for the saved review; `review` for a continuation's saved review |
 | `review-pr`, `review-candidate` | none; the job is queued again at the stage it stopped at, and the stage's own run saves its step. For a merge preflight declare `stage-left` for `merge` or `record-settled` |
 | `requeue-implement` | none; the job is queued again at `implement`, and the implement run saves its step. Declare `stage-left` for `implement`. Not `stage-result-passed` for `implement`: a passed result the guard rejects again is still saved as a passed step before the job is blocked, so that boundary can read `advanced` while the job is still blocked at `implement` |
 | `release-writer` | none; the job stays stopped until the harness restarts the run, and the restarted stage's run saves its step. Declare `stage-left` for the bound writer stage. For `implement`, not `stage-result-passed`: a passed implement result can be saved just before the approach guard rejects it |

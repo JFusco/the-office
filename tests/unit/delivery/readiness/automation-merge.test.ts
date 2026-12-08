@@ -25,10 +25,9 @@ test.each(['dependabot', 'pin-courier', 'wiki-sync'] as const)('%s routes direct
     expect(f.job.stage).toBe('merge'); expect(f.job.status).toBe('queued'); expect(f.job.steps).toEqual([]);
     expect(f.store.state.workLog || []).toEqual([]);
 });
-test.each(['foreign-commits', 'stopped-attempt', 'target', 'author'])('%s cannot inherit automation merge permission', async kind => {
+test.each(['foreign-commits', 'target', 'author'])('%s cannot inherit automation merge permission', async kind => {
     const f = fixture('dependabot');
     if (kind === 'foreign-commits') facts.refusal = 'foreign commits';
-    if (kind === 'stopped-attempt') f.job.stoppedBaseUpdate = {} as any;
     if (kind === 'target') f.pr.base.ref = 'other';
     if (kind === 'author') f.pr.user.login = 'someone-else';
     await expect(f.run()).rejects.toThrow(); expect(f.job.stage).toBe('lead-pr'); expect(f.job.steps).toEqual([]);

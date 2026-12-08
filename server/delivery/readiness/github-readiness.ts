@@ -1,6 +1,5 @@
 import { currentAttestedRecheck } from '../publication/attested-metadata-state';
 import { closingIssues, publishedClosingIssues } from '../intake/closing-issues';
-import { assertStoppedBaseMergeReady } from '../recovery/stopped-base-validation';
 import { automationMergePolicy } from './automation-merge';
 import { assertAutomationEffects } from './automation-effects';
 import { assertAutomationAuthority } from './automation-authority';
@@ -69,7 +68,6 @@ export async function verifyPR(this: GitHubDelivery, job: TicketJob, requireTarg
 }
 export async function merge(this: GitHubDelivery, job: TicketJob) {
     const expectedHead = job.head;
-    assertStoppedBaseMergeReady(this.store, job, expectedHead);
     assertDeliveryMayMutate(this.store, this.jobs, job, expectedHead);
     const priorIntent = this.store.getEffect<{ sha: string }>(job.mergeIntentId || `merge:${job.id}:${job.head}`);
     const attempted = !!job.mergeAttempt || !!priorIntent && ['dispatching', 'uncertain', 'verified'].includes(priorIntent.status);
@@ -155,7 +153,6 @@ export async function merge(this: GitHubDelivery, job: TicketJob) {
             }
             if (!greenOnly && await refreshMergeReview(this, job, current, true)) throw new FreshMergeReview(job.detail);
             assertDeliveryMayMutate(this.store, this.jobs, job, expectedHead);
-            assertStoppedBaseMergeReady(this.store, job, expectedHead);
             if (greenOnly && binding) assertAutomationAuthority(this.store, this.jobs, job, payload.sha, binding);
         },
         dispatch: async (value) => {
@@ -181,7 +178,6 @@ export async function finishLeadReview(this: GitHubDelivery, job: TicketJob, res
     const root = resolve(this.store.dataRoot, 'ticket-work', job.id), p = current || await this.verifyPR(job);
     if (currentAttestedRecheck(job) && (p.head.sha !== job.head || p.mergeable === false))
         throw new Error('The exact attested readiness head or mergeability changed before review finished');
-    assertStoppedBaseMergeReady(this.store, job, p.head.sha);
     job.head = p.head.sha;
     if (result.commit === p.head.sha && result.evidence.length) {
         const path = resolve(root, `lead-review-${job.steps.length}-${crypto.randomUUID()}.json`);

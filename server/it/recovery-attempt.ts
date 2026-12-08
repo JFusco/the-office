@@ -24,22 +24,15 @@ export async function recoverAttempt(context: ITContext, id: string, detail: str
             followUps.push({ id, owner: 'IT', detail: `conversation-readback is ${replacement.status}; scheduler owns execution.` });
             return;
         }
-        const auditBinding = id.startsWith('stopped-base-handoff:') || id.startsWith('implementation-audit-binding:'), oneShot = auditBinding || id.startsWith('board-preflight-block:') || id.startsWith('partial-local-cleanup:') || id.startsWith('post-conflict-draft:') || id.startsWith('initial-draft-conflict:') || id.startsWith('closeout-core:') || id.startsWith('scope-repair-resume:');
+        const auditBinding = id.startsWith('implementation-audit-binding:'), oneShot = auditBinding || id.startsWith('board-preflight-block:') || id.startsWith('partial-local-cleanup:') || id.startsWith('post-conflict-draft:') || id.startsWith('initial-draft-conflict:') || id.startsWith('closeout-core:') || id.startsWith('scope-repair-resume:');
         if (id.startsWith('board-preflight-block:')) {
             const bound = state.coordination?.requests?.filter(q => q.boardPreflightId === id) || [];
             r.attempts = Math.max(r.attempts, bound.length);
             if (bound.length) r.requestId = bound[0].id;
         }
-        const originalBudget=activationBudget(id), stoppedOriginal = id.startsWith('stopped-base-update:');
-        if(stoppedOriginal){
-            const [,jobId,workerId]=id.split(':'),job=state.coordination?.jobs?.find(j=>j.id===jobId);
-            const requests=state.coordination?.requests?.filter(q=>q.action==='reconcile-base-update'&&q.key===job?.key&&q.head===workerId)||[];
-            r.attempts=Math.max(r.attempts,new Set(requests.map(q=>q.id)).size);
-            const pending=requests.find(q=>['queued','working'].includes(q.status));
-            if(pending)r.requestId=pending.id;
-        }
+        const originalBudget=activationBudget(id);
         if(originalBudget)r.attempts=Math.max(r.attempts,new Set(originalBudget.requests.map(request=>request.id)).size);
-        if (r.status === 'resolved' && !oneShot && !originalBudget && !stoppedOriginal) {
+        if (r.status === 'resolved' && !oneShot && !originalBudget) {
             r.status = 'retrying';
             r.attempts = 0;
             r.nextAt = '';

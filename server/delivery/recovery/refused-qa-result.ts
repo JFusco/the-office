@@ -35,7 +35,7 @@ function refusedByGate(store: Store, job: TicketJob): boolean {
 export function refusedQADecline(store: Store, job: TicketJob): string {
     const last = job.steps.at(-1), result = last?.result;
     if (last?.stage !== 'validate' || !result?.qa || result.outcome !== 'passed' || result.commit !== job.head) return 'the last step is not a passing QA result for the current head';
-    if (job.implementationContinuation || job.implementationRecovery || job.discoveryRecovery || job.stoppedBaseUpdate) return 'the job is under a continuation or recovery with its own gates';
+    if (job.implementationContinuation || job.implementationRecovery || job.discoveryRecovery) return 'the job is under a continuation or recovery with its own gates';
     if (!refusedByGate(store, job)) return job.qaGateRefusal?.step === job.steps.length - 1 ? 'the human inputs QA ran on have changed' : 'the stop was not the QA gate refusing this result';
     const gap = officeQAEvidenceGap(withoutReviewAdvisories(store, job, result), { key: job.key, head: job.head, stage: 'github-validate', approach: job.approach }, resolve(store.dataRoot, 'ticket-work', job.id));
     return gap ? `the QA gate still refuses it: ${gap}` : '';

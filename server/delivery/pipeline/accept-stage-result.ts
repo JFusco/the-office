@@ -6,7 +6,6 @@ import { acceptRecoveredBaseUpdate, verifyRecoveredBaseUpdate } from '../recover
 import { prepareWriterHandoff } from './technical-review/writer-handoff';
 import { quotaWriterReview } from './quota-writer-review';
 import { currentBoundWorker, readBoundResult } from '../attempts/bound-result';
-import { stoppedBaseStageProof } from '../recovery/stopped-base-validation';
 import { officeQAEvidenceGap } from '../../qa/report-evidence';
 import type { WorkerKnowledgeLink } from '../../../src/contracts/knowledge-outcomes';
 import { captureWorkerKnowledge } from '../../knowledge/outcomes/worker-result';
@@ -82,7 +81,7 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
     const learn = (boundary = false) => captureLearning(this.store, subject, job.key, originalStage, String(job.steps.length), result, result.summary, 'work', boundary, workerKnowledge);
     acceptFeatureReview(this.store, job, result, job.stage, beforeWorkers);
     let nativeProof: { workerId?: string; nativeResultSha256?: string } = {};
-    nativeProof = { ...boundProof, ...quotaWriterReview(this.store,job,result,beforeWorkers), ...stoppedBaseStageProof(this.store, job, result, beforeWorkers) };
+    nativeProof = { ...boundProof, ...quotaWriterReview(this.store,job,result,beforeWorkers) };
     let continuationWorker: ReturnType<typeof continuationWorkerProof> | undefined;
     let reviewDiagnostics: ReturnType<typeof continuationReviewArtifacts> = [];
     if (continuation) {

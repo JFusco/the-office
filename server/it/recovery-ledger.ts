@@ -1,5 +1,4 @@
 import { recoveryHeld } from './held-recovery';
-import { stoppedBaseUpdateUnresolved } from './stopped-base-update-recovery';
 import { supersededCheckpoint } from '../operations/stale-records';
 import {artifact} from '../store/readback-evidence';
 import { repeatConflictRepairUnresolved } from '../delivery/repairs/conflict-chain';
@@ -41,7 +40,7 @@ export async function reconcileRecoveryLedger(context: ITContext): Promise<void>
                 current.add(id);followUps.push({id,owner:r.status==='needs-human'?'Morgan':'IT',detail:state.paused||state.draining?'Original readback waits for project controls; its consumed budget and queued intent remain unchanged.':budget.pending?'The exact original readback is queued or working; scheduler owns execution.':'The original activation/source-configuration readback remains unresolved; its consumed budget is retained.',nextAt:r.nextAt||undefined});continue;
             }
             const unresolvedDelivery = id.startsWith('native-delivery:') && !nativeDeliveryResolved(store, id, r.requestId);
-            if(r.status==='resolved'&&!unresolvedDelivery&&!stoppedBaseUpdateUnresolved(store,id))continue;
+            if(r.status==='resolved'&&!unresolvedDelivery)continue;
             const checkpointId = id.startsWith('checkpoint-readback:') ? id.slice(20) : id.startsWith('checkpoint:') ? id.slice(11) : null;
             const savedCheckpoint = checkpointId === null ? undefined : state.coordination?.checkpoints.find(checkpoint => checkpoint.id === checkpointId);
             const unresolvedCheckpoint = checkpointId !== null && savedCheckpoint?.status !== 'completed' && !(savedCheckpoint && supersededCheckpoint(savedCheckpoint, state.coordination!.checkpoints));
@@ -53,7 +52,7 @@ export async function reconcileRecoveryLedger(context: ITContext): Promise<void>
             const resumeRequest=resumeJob&&state.coordination?.requests?.find(request=>request.id===r.requestId&&request.action==='reconcile-scope-repair'&&request.key===resumeJob.key);
             const resumeApplied=!!resumeJob?.scopeRepairResumes?.some(proof=>{try{return proof.intentId===resumeRequest?.id&&proof.originalWorkId===resumeRequest.head&&artifact(store,proof.proofPath).sha256===proof.proofSha256;}catch{return false;}});
             const unresolvedResume=resumeJob&&!['completed','cancelled'].includes(resumeJob.status)&&!resumeApplied;
-            if (stoppedBaseUpdateUnresolved(store,id) || unresolvedCheckpoint || unresolvedDelivery || unresolvedImplementation || unresolvedValidation || unresolvedPreparation || unresolvedCore || unresolvedResume || repeatConflictRepairUnresolved(store,id) || completedConflictDraftUnresolved(store,id) || publishedDraftConflictUnresolved(store,id)) {
+            if (unresolvedCheckpoint || unresolvedDelivery || unresolvedImplementation || unresolvedValidation || unresolvedPreparation || unresolvedCore || unresolvedResume || repeatConflictRepairUnresolved(store,id) || completedConflictDraftUnresolved(store,id) || publishedDraftConflictUnresolved(store,id)) {
                 current.add(id);
                 const job = state.coordination?.jobs?.find(job => id.split(':').includes(job.id));
                 const checkpoint = checkpointId === null ? undefined : state.coordination?.checkpoints.find(checkpoint => checkpoint.id === checkpointId);

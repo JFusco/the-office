@@ -4,7 +4,6 @@ import { writerRestartCandidate, writerRestartPending } from '../../../../server
 import { writerRestartInstruction } from '../../../../server/delivery/attempts/restart-instruction';
 import { assessDeliveryEligibility } from '../../../../server/delivery/harness/delivery-authority';
 import { HOLDS } from '../../../../server/office/config';
-import { stoppedBaseUpdateCandidate } from '../../../../server/delivery/recovery/stopped-base-update';
 import { markAwaitingRepair, unmark } from '../../incidents/repair/mark-fixture';
 afterEach(cleanupFakes);
 
@@ -56,7 +55,6 @@ test('anything short of a provably dead, unowned, settled writer run is left to 
         ['draining', x => { x.f.store.state.draining = true; }],
         ['held', x => { HOLDS[x.job.key] = 'Synthetic hold'; }],
         ['no worktree', x => { x.job.worktree = ''; }],
-        ['stopped-base record', x => { x.job.stoppedBaseUpdate = {} as any; }],
         ['repair cycle', x => { x.job.repairCycle = { phase: 'repair' } as any; }],
         ['legacy recovery record', x => { x.job.candidateRecovery = {} as any; }],
         ['merge attempt', x => { x.job.mergeAttempt = { head: HEAD, at: STOPPED } as any; }],
@@ -83,25 +81,12 @@ test('a run that stopped long ago is not restarted, so nothing old restarts on a
     expect(writerRestartCandidate(f.store, job, new Date('2026-11-16T18:01:00Z'), gone)).toBeNull();
 });
 
-test('the stopped-base readback stays out while a restart is pending and after one has happened', () => {
-    const { f, job, work } = stopped();
-    Object.assign(job, { existingPR: true, pr: 200 });
-    work.status = 'interrupted';
-    expect(writerRestartPending(f.store, job, gone)).toBe(true);
-    expect(stoppedBaseUpdateCandidate(f.store, job)).toBeUndefined();
-    // Two runs after a restart used to throw "duplicate original workers"; the job is no longer its to read back.
-    job.writerRestarts = [{ workId: work.id, stage: 'update-base', at: STOPPED, accepted: HEAD, abandoned: HEAD, ref: '' }];
-    f.store.state.workLog!.push({ ...work, id: 'run-2' });
-    job.writerRestartDeclined = { workId: 'run-2', reason: 'moved', at: STOPPED };
-    expect(stoppedBaseUpdateCandidate(f.store, job)).toBeUndefined();
-});
-
 test('a job awaiting a harness repair is still the harness\'s to restart: the candidate and the pending answer do not change, so no other recovery takes it', () => {
     const { f, job } = stopped();
-    const before = [JSON.stringify(writerRestartCandidate(f.store, job, LATER, gone)), writerRestartPending(f.store, job, gone), !!stoppedBaseUpdateCandidate(f.store, job)];
+    const before = [JSON.stringify(writerRestartCandidate(f.store, job, LATER, gone)), writerRestartPending(f.store, job, gone)];
     markAwaitingRepair(f.store.state, f.store.project.id, { kind: 'delivery', id: job.id }, 'update-base', { since: STOPPED, progressAt: STOPPED });
-    expect([JSON.stringify(writerRestartCandidate(f.store, job, LATER, gone)), writerRestartPending(f.store, job, gone), !!stoppedBaseUpdateCandidate(f.store, job)]).toEqual(before);
-    expect(before).toEqual([expect.stringContaining('"attempt":1'), true, false]);
+    expect([JSON.stringify(writerRestartCandidate(f.store, job, LATER, gone)), writerRestartPending(f.store, job, gone)]).toEqual(before);
+    expect(before).toEqual([expect.stringContaining('"attempt":1'), true]);
     unmark(f.store.state);
 });
 
@@ -124,9 +109,8 @@ test('a spent count releases one attempt only with a matching release, after the
     expect(writerRestartCandidate(x.f.store, x.job, at(300_000), gone)).toEqual({ work: x.work, accepted: HEAD, attempt: 4, released: true });
     // Neither the count nor the earlier restarts change.
     expect(x.job.writerRestarts).toEqual(spent());
-    // The harness owns the run while the release stands, so no stopped-base recovery takes it.
+    // The harness owns the run while the release stands.
     expect(writerRestartPending(x.f.store, x.job, gone)).toBe(true);
-    expect(stoppedBaseUpdateCandidate(x.f.store, x.job)).toBeUndefined();
     x.job.repairRelease.consumedAt = LATER.toISOString();
     expect(writerRestartCandidate(x.f.store, x.job, LATER, gone)).toBeNull();
     expect(writerRestartPending(x.f.store, x.job, gone)).toBe(false);
@@ -179,7 +163,6 @@ test('a release changes none of the termination, ownership, hold, candidate or E
         ['held', x => { HOLDS[x.job.key] = 'Synthetic hold'; }],
         ['paused', x => { x.f.store.state.paused = true; }],
         ['legacy recovery record', x => { x.job.candidateRecovery = {} as any; }],
-        ['stopped-base record', x => { x.job.stoppedBaseUpdate = {} as any; }],
         ['declined', x => { x.job.writerRestartDeclined = { workId: 'run-1', reason: 'moved', at: STOPPED }; }],
         ['already restarted', x => { x.job.writerRestarts!.push({ workId: 'run-1', stage: 'update-base', at: STOPPED, accepted: HEAD, abandoned: HEAD, ref: '' }); }],
         ['recovery request queued', x => { x.f.store.state.coordination!.requests = [{ id: 'r', key: x.job.key, action: 'reconcile-base-update', status: 'queued' } as any]; }],

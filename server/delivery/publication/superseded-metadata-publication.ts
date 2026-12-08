@@ -11,7 +11,7 @@ export function supersededMetadataPublication(store: Store, job: TicketJob, prio
     const start = prior.publishedAfterStep;
     if (prior.origin !== 'lead-pr' || prior.phase !== 'review' || prior.review || prior.reviewedAfterStep !== undefined || !prior.assessment?.selected ||
         !Number.isSafeInteger(start) || start === undefined || start < 0 || prior.binding.head === successor ||
-        !/^[a-f0-9]{40}$/.test(successor) || job.stoppedBaseUpdate ||
+        !/^[a-f0-9]{40}$/.test(successor) ||
         publication.status !== 'verified' || publication.authorization !== 'office-harness' || !publication.dispatchedAt || !publication.verifiedAt ||
         !isDeepStrictEqual(publication.receipt, { head: prior.binding.head, ...prior.assessment.selected,
             issueUrl: `https://github.com/${store.project.repository}/issues/${Number(job.key.slice(3))}` })) return false;

@@ -6,7 +6,7 @@ const now = new Date('2026-11-15T13:00:00Z'), settled = () => false;
 const job = (key: string, status: TicketJob['status'], extra: Record<string, unknown> = {}) => ({ id: key, key, status, stage: 'review', detail: 'original', steps: [], ...extra }) as unknown as TicketJob;
 const state = (jobs?: TicketJob[]) => ({ coordination: jobs ? { jobs } : undefined }) as unknown as OfficeSnapshot;
 
-test.each(['packedPublicationRepair', 'sourceAmendment', 'freshTarget'])('an unfinished job carrying %s is cancelled with a restart explanation', field => {
+test.each(['packedPublicationRepair', 'sourceAmendment', 'freshTarget', 'stoppedBaseUpdate'])('an unfinished job carrying %s is cancelled with a restart explanation', field => {
     const jobs = [job('GH-1', 'blocked', { [field]: { id: 'legacy' } })];
     expect(retireLegacyRecovery(state(jobs), now, settled)).toBe(1);
     expect(jobs[0]).toMatchObject({ status: 'cancelled', updatedAt: '2026-11-15T13:00:00.000Z', [field]: { id: 'legacy' } });
@@ -41,8 +41,8 @@ test('a job with unsettled effects is left exactly as it is; only settled ones a
     expect(unsettled.mock.calls.map(([id]) => id)).toEqual(['GH-1', 'GH-2']);
 });
 
-test('finished jobs, ordinary jobs and stopped base updates are left alone without reading effects', () => {
-    const jobs = [job('GH-2', 'completed', { sourceAmendment: {} }), job('GH-3', 'cancelled', { packedPublicationRepair: {} }), job('GH-4', 'queued'), job('GH-5', 'blocked', { stoppedBaseUpdate: {} })];
+test('finished jobs and ordinary jobs are left alone without reading effects', () => {
+    const jobs = [job('GH-2', 'completed', { sourceAmendment: {} }), job('GH-3', 'cancelled', { packedPublicationRepair: {} }), job('GH-4', 'queued')];
     const before = structuredClone(jobs), unsettled = vi.fn(settled);
     expect(retireLegacyRecovery(state(jobs), now, unsettled)).toBe(0);
     expect(jobs).toEqual(before);
@@ -80,11 +80,11 @@ test('service startup recovery retires a settled legacy job and keeps one whose 
         const effect = (id: string, status: string) => store.putEffect({ id: `effect-${id}`, status, operation: 'git-push', target: 'origin', work: { projectId: store.project.id, kind: 'delivery', id }, payload: {} } as any);
         effect('GH-8', 'uncertain'); effect('GH-9', 'verified'); effect('GH-10', 'rejected'); effect('GH-12', 'uncertain');
         expect(store.db.prepare('SELECT COUNT(*) AS n FROM effects WHERE work_key=?').get(workKey({ projectId: store.project.id, kind: 'delivery', id: 'GH-8' }))).toEqual({ n: 1 });
-        const kept = structuredClone(store.state.coordination.jobs.slice(-2));
+        const kept = structuredClone(store.state.coordination.jobs.slice(-2, -1));
         store.recover();
-        expect(store.state.coordination.jobs.map(current => current.status)).toEqual(['cancelled', 'interrupted', 'blocked', 'cancelled', 'cancelled', 'cancelled', 'blocked', 'blocked']);
+        expect(store.state.coordination.jobs.map(current => current.status)).toEqual(['cancelled', 'interrupted', 'blocked', 'cancelled', 'cancelled', 'cancelled', 'blocked', 'cancelled']);
         expect(store.state.coordination.jobs[5].detail).toContain('restart it as a fresh delivery');
-        expect(store.state.coordination.jobs.slice(-2)).toEqual(kept);
+        expect(store.state.coordination.jobs.slice(-2, -1)).toEqual(kept);
     } finally { store.close(); }
 });
 

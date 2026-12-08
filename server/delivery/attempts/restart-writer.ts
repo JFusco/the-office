@@ -45,7 +45,7 @@ export function writerRestarted(job: Pick<TicketJob, 'writerRestarts'>, workId: 
 
 /** The latest unhandled process stop, excluding jobs and failures with their own disposition. */
 export function stoppedWriterRun(store: Pick<Store, 'state'>, job: TicketJob): WorkTime | undefined {
-    if (job.stoppedBaseUpdate || job.repairCycle || job.mergeAttempt || job.parked) return;
+    if (job.repairCycle || job.mergeAttempt || job.parked) return;
     // A pending release-marker correction keeps its refused checkout for a person.
     if (Object.values(job.releaseMarkerReturns ?? {}).some(item => item.status === 'pending')) return;
     const work = latestWriterRun(store, job);

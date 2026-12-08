@@ -1,6 +1,5 @@
 import { recoveryHeld } from './held-recovery';
 import { defaultPickupStatus } from '../delivery/intake/default-pickup';
-import { recoverStoppedBaseUpdates } from './stopped-base-update-recovery';
 import { supersededCheckpoint } from '../operations/stale-records';
 import { handsOff } from '../delivery/harness/scope';
 import { deliveryIntakeBlocker } from '../delivery/harness/delivery-eligibility';
@@ -30,7 +29,6 @@ import type { ITContext } from './context';
 export async function runDeliveryRecoveries(context: ITContext): Promise<void> {
     const { offices, store, engine, coordinator, state, it, actions, followUps, current, now, health, nextAt, retainedPartials, retainedCloseouts, services, activationBudget, recover } = context;
     await recoverBoardPreflights(context);
-    await recoverStoppedBaseUpdates(context);
     await recoverPRMetadata(context);
     if (!state.paused) {
         if (offices.sessions) {

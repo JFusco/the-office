@@ -1,6 +1,5 @@
 import { dashboardBlock } from '../intake/dependency-bots/dashboard-identity';
 import { claimedRefresh } from '../recovery/stale-draft/stage';
-import { stoppedBaseReassessmentReady } from '../recovery/stopped-base-disposition';
 import { isDeepStrictEqual } from 'node:util';
 import { holdReason } from '../../office/project-holds';
 import { currentAssignment } from '../../workers/assignment-context';
@@ -37,7 +36,7 @@ export function deliveryHumanHeld(store: Store, job: TicketJob): boolean {
 export function incompleteDeliveryWriters(store: Store, job: TicketJob, own?: WorkTime[]) {
     return (store.state.workLog || []).filter(w => w.requestId === job.id && ['github-implement', 'github-update-base', 'github-scope-repair'].includes(w.stage) &&
             ['interrupted', 'failed'].includes(w.status) && !(own?.length === 1 && own[0] === w && w.executionStatus === 'completed') &&
-            w.failure?.dispatched !== false && !job.steps.some(s => s.workerId === w.id) && !writerRestarted(job, w.id) && !adoptedQuotaWriter(job,w) && !(w.id === job.stoppedBaseUpdate?.originalWorkId && stoppedBaseReassessmentReady(store, { key: job.key, head: w.id })));
+            w.failure?.dispatched !== false && !job.steps.some(s => s.workerId === w.id) && !writerRestarted(job, w.id) && !adoptedQuotaWriter(job,w));
 }
 
 /** Eligibility is a queue decision only. It never grants an IT/observer a mutation. */
@@ -103,14 +102,7 @@ export function assessDeliveryAuthority(store: Store, job: TicketJob, input: Del
         if (job.status !== 'working' && !claimedRefresh(job, claim.id) || claim.stage !== job.stage || request) blockers.push('Scheduled delivery stage changed');
     } else if (!request || subject.request !== request || request.status !== 'working' || request.lane !== 'delivery' || request.action !== claim.stage)
         blockers.push('Exact working original recovery request is required');
-    else if (!cardOnly && request.action !== 'reconcile-pr-metadata' && !(request.action === 'reconcile-review' && job.stoppedBaseUpdate?.handoffStarted &&
-        job.stage === 'lead-pr' && ['lead','checkout'].includes(job.stoppedBaseUpdate.phase) &&
-        store.state.workLog?.filter(w => w.id === request.head && w.requestId === job.id && w.stage === 'stopped-base-update-handoff' &&
-            w.claimId === job.stoppedBaseUpdate!.handoffStarted!.claimId).length === 1 &&
-        stoppedBaseReassessmentReady(store, {key:job.key,head:job.stoppedBaseUpdate.originalWorkId})) && !(store.project.id === 'cms-field-vocabulary' && request.action === 'reconcile-base-update' &&
-        job.stoppedBaseUpdate?.originalWorkId === request.head && job.stoppedBaseUpdate.phase === 'audit' &&
-        job.stoppedBaseUpdate.audit.state === 'dispatched' && job.stoppedBaseUpdate.audit.requestId === request.id &&
-        job.stoppedBaseUpdate.audit.claimId === claim.id)) blockers.push('This recovery retains its existing native ownership checks');
+    else if (!cardOnly && request.action !== 'reconcile-pr-metadata') blockers.push('This recovery retains its existing native ownership checks');
     return { ...result, claim: claim ? structuredClone(claim) : null, request: request ? structuredClone(request) : null,
         stage: claim?.stage || '', authorized: blockers.length === 0, blockers };
 }
