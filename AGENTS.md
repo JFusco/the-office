@@ -242,7 +242,14 @@ For repository changes that include delivery, complete this sequence:
 2. Create one actionable GitHub issue with the repository's labels, including an
    `area:` label, using the `github-issue-creator` workflow (or reuse the issue the
    request names), and read the saved issue back before creating downstream
-   artifacts.
+   artifacts. When this session will deliver the issue itself, move its project
+   card to `In progress` once GitHub shows it in `Backlog`, and read the card
+   back; do not wait for a card that is already elsewhere or never appears.
+   The Office picks up only a `Backlog` or `Ready` card, so this keeps it from
+   starting the same work, but the move can lose to a poll already in flight.
+   If the card or the issue's timeline shows `Ready`, or the Office has a job
+   for it, stop and tell Joe; the move does not cancel work the Office already
+   admitted.
 3. Create `codex/<issue-number>-<short-slug>` from that updated `main`.
 4. Implement only the issue scope. Before pushing, run the type-check and the
    test suites the change touches. Run the full `pnpm run verify:ci` (`pnpm build`
