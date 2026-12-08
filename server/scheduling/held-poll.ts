@@ -2,7 +2,6 @@ import { hasBackgroundAuthority } from '../triage/settings';
 import { currentOutbox } from '../conversations/current-outbox';
 import { holdAssessmentIntake } from '../features/handoff/intake-routing';
 import { handsOff } from '../delivery/harness/scope';
-import { requeueParkedCardRefusals } from '../delivery/recovery/parked-card-refusal';
 import { requeueUndispatchedAssessments } from '../delivery/recovery/undispatched-assessment';
 import { requeueRefusedQAResults } from '../delivery/recovery/refused-qa-result';
 import { retryCandidateCleanup } from '../delivery/candidate/retry-candidate-cleanup';
@@ -44,7 +43,6 @@ export async function pollWhileHeld(coordinator: Coordinator, held: QuotaHold, n
         if (handsOff(store)) {
             await unparkReleasedWaits(store, execute, jobs, pickup, now);
             await unparkSignedIn(store, execute, jobs, pickup);
-            requeueParkedCardRefusals(store, jobs);
             requeueUndispatchedAssessments(store, jobs);
             requeueRefusedQAResults(store, jobs);
             await retryCandidateCleanup(store, execute, jobs);

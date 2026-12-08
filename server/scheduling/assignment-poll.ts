@@ -26,7 +26,6 @@ import { admittedOwners, matchingOwner } from '../delivery/intake/admitted-assig
 import { settleStoppedReviews } from '../delivery/intake/settle-stopped-reviews';
 import { confirmedGone, goneQuery, stoppedReviewKeys } from '../delivery/intake/confirm-gone';
 import { resumeParked, resumeRefusalParks } from '../delivery/parking/resume';
-import { requeueParkedCardRefusals } from '../delivery/recovery/parked-card-refusal';
 import { requeueUndispatchedAssessments } from '../delivery/recovery/undispatched-assessment';
 import { requeueRefusedQAResults } from '../delivery/recovery/refused-qa-result';
 import { retireBacklogged } from '../delivery/parking/retire-backlogged';
@@ -341,7 +340,6 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
                     const owned = ownedAssignments(this.state.jobs!);
                     resumeParked(this.store, this.state.jobs!, owned, this.pickup, this.dependencyStores(), now);
                     await resumeRefusalParks(this.store, this.execute, this.state.jobs!, owned, () => this.dependencyStores());
-                    requeueParkedCardRefusals(this.store, this.state.jobs!);
                     requeueUndispatchedAssessments(this.store, this.state.jobs!);
                     requeueRefusedQAResults(this.store, this.state.jobs!);
                     await retryCandidateCleanup(this.store, this.execute, this.state.jobs!);

@@ -1510,9 +1510,7 @@ the pickup lane is Backlog. Each return grants one move, so a card taken out of 
 is still refused. A return recorded at one stage grants nothing at the other, though the two share a
 head; a saved return with no stage is a candidate review's. The pull request's card is then the
 harness's to move, when its own verified write to Block is the last thing it did to that card
-(`server/delivery/board/harness-parked-card.ts`). A hands-off job that stopped at the start of
-update-base because that move was refused is queued again once; the board move comes before any
-source work, so nothing is repeated (`server/delivery/recovery/parked-card-refusal.ts`).
+(`server/delivery/board/harness-parked-card.ts`).
 
 A blocked implement records no approach, and the approach guard does not run on it
 (`server/delivery/pipeline/approach-applies.ts`). The developer delivered no candidate

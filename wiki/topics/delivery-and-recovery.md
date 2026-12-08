@@ -191,6 +191,9 @@ writes stays. [Saved-candidate adoption removed](../journal/2026-12-07-one-ticke
 The scheduler's unrefreshed ownership reader those routes used went on 2026-12-08, once it had no
 caller left. The refreshed read the saved-prerequisite handoff uses stays. [Unused ownership reader removed](../journal/2026-12-08-unused-delivery-ownership-reader-is-removed.md)
 
+The one-time requeue for jobs that had stopped on the harness's own parked pull request card was
+removed on 2026-12-08, its backlog long gone. The move of that card stays. [Parked-card refusal requeue removed](../journal/2026-12-08-finished-parked-card-refusal-requeue-is-removed.md)
+
 A completed board preflight can encounter a later ownership stop before its
 writer starts. Morgan binds that stop to its own retired claim, verified Block
 Effect and separately verified PR-card move. One admitted continuation can

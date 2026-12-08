@@ -414,8 +414,6 @@ export interface TicketJob {
     supersededWikiClose?: SupersededWikiClose;
     /** The head for which a maintenance-verified draft was last sent back to the prepare stage to be marked ready; once per head. */
     draftPromotionHead?: string;
-    /** Set once when a stop on the harness's own parked pull request card was queued again (`server/delivery/recovery/parked-card-refusal.ts`). */
-    parkedCardRequeuedAt?: string;
     /** The last time a stop after an accepted conflict assessment was queued again, once per running revision (`server/delivery/recovery/undispatched-assessment.ts`). */
     assessmentRedispatch?: { revision: string; step: number; at: string; dispatchedAt?: string };
     /** Set when the QA gate refused a passing QA result: the step that holds it and the human inputs QA ran on. */
