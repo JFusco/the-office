@@ -20,7 +20,7 @@ const roots: string[] = [], stores: Store[] = [];
 afterEach(() => { cleanupFixtures(); stores.splice(0).forEach(store => store.close()); roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true })); });
 const WAIT = { state: 'waiting', reason: STARTUP_WAIT_REASON, owner: 'Office', nextCheckAt: null };
 const COMMIT = '4'.repeat(40);
-const ALWAYS = ['resume-discovery', 'reconcile-implementation', 'reconcile-validation', 'adopt-candidate', 'reconcile-scope-repair', 'cleanup-merged-candidate'];
+const ALWAYS = ['resume-discovery', 'reconcile-implementation', 'reconcile-validation', 'reconcile-scope-repair', 'cleanup-merged-candidate'];
 
 /** An isolated project whose scheduler reads the given bridge, as the Office's coordinator does. */
 function world(sessionBridge?: { firstCompleteAt: string }) {
@@ -36,7 +36,7 @@ const baseJob = (key: string) => ({ id: `job-${key}`, key, status: 'blocked', st
     detail: 'Error: Board transition needs read-back: In progress', requestedAt: '2026-11-26T04:00:00.000Z', updatedAt: '2026-11-26T04:00:00.000Z', steps: [], existingPR: true }) as any;
 
 test.each(ALWAYS)('a queued %s waits, unclaimed, until the inventory has been complete once since start', action => {
-    const bridge = { firstCompleteAt: '' }, w = world(bridge), request = enqueueRequest(w.store, action, 'GH-100', action === 'adopt-candidate' ? '' : 'head-1');
+    const bridge = { firstCompleteAt: '' }, w = world(bridge), request = enqueueRequest(w.store, action, 'GH-100', 'head-1');
     expect(w.item(request.id).eligibility).toEqual(WAIT);
     expect(selectWork(w.items(), 0)).toBeUndefined();
     bridge.firstCompleteAt = '2026-11-26T05:00:00.000Z';

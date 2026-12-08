@@ -61,10 +61,6 @@ export function migrateSnapshot(state: OfficeSnapshot, project: OfficeProject, n
         coordination.backgroundActivatedAt = coordination.enabled ? coordination.activatedAt : null;
     coordination.continuations ??= [];
     coordination.requests ??= [];
-    if (project.id === 'cms-field-vocabulary')
-        for (const job of coordination.jobs || [])
-            if (['GH-91', 'GH-100'].includes(job.key) && ['blocked', 'interrupted'].includes(job.status) && job.stage === 'implement' && !coordination.requests.some(request => request.action === 'adopt-candidate' && request.key === job.key))
-                coordination.requests.push({ id: crypto.randomUUID(), action: 'adopt-candidate', key: job.key, head: '', lane: 'delivery', status: 'queued', requestedAt: state.serverTime, detail: 'Read-only saved-candidate reconciliation required before new source work.' });
     coordination.jobs ??= [];
     const provenance = { evidence: 'Migrated explicit persisted dependency', observedAt: state.serverTime };
     for (const job of coordination.jobs) {

@@ -12,7 +12,7 @@ type Bucket = Exclude<LessonStage, 'any'> | 'general';
 const PURPOSES: Record<string, Bucket> = Object.fromEntries(([
     ['intake', ['assignment-review', 'intake', 'understand', 'enhance', 'discovery-readback', 'feature-research', 'feature-question-round']],
     ['implement', ['implement', 'scope-repair', 'draft', 'draft-pr', 'preview', 'publish', 'prepare-pr', 'plan', 'preparation-readback', 'feature-plan']],
-    ['review', ['review', 'lead-pr', 'plan-review', 'code-review', 'candidate-adoption']],
+    ['review', ['review', 'lead-pr', 'plan-review', 'code-review']],
     ['validate', ['validate', 'validation-readback', 'qa', 'retest', 'staging-qa']],
     ['repair', ['update-base', 'repair', 'repair-review', 'ci-recovery', 'ci-diagnosis', 'ci-diagnose', 'base-update-readback', 'conflict-readback', 'implementation-readback', 'scope-repair-readback', 'scope-repair-resume-readback', 'activation-readback', 'source-config-readback']],
     ['general', ['merge', 'closeout', 'closeout-readback', 'closeout-original-readback', 'slack-send', 'slack-recipient', 'slack-verify', 'readback', 'conversation-readback', 'it-investigation', 'conversation']],

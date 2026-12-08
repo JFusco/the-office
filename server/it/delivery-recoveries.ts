@@ -5,7 +5,6 @@ import { supersededCheckpoint } from '../operations/stale-records';
 import { handsOff } from '../delivery/harness/scope';
 import { deliveryIntakeBlocker } from '../delivery/harness/delivery-eligibility';
 import {savedActivationFailure,sourceConfigurationRecoveryTarget} from '../delivery/recovery/implementation/activation-recovery';
-import { savedCandidateAdmission } from '../delivery/recovery/implementation/saved-candidate-admission';
 import {scopeRepairResumeCandidate} from '../delivery/recovery/scope-repair/scope-repair-resume';
 import { repeatConflictRepairAdmission } from '../delivery/repairs/conflict-chain';
 import {conflictOnlyAssessment} from '../delivery/repairs/conflict-repair';
@@ -85,10 +84,6 @@ export async function runDeliveryRecoveries(context: ITContext): Promise<void> {
             await recover('project-progress', source.error, async () => { return enqueueRequest(store, 'refresh'); }, temporaryReadFailure(source.error)
                 ? `Morgan investigates the saved ${store.project.provider} read diagnostic and resource access. Preserve the last verified project view; a timeout alone does not require a login change.`
                 : `Project refresh is blocked. Read the saved ${store.project.provider} error and check its resource permissions before retrying.`);
-        }
-        for(const job of state.coordination?.jobs||[]){
-            const admission=savedCandidateAdmission(store,job);
-            if(admission)await recover(admission.id,job.detail,async()=>enqueueRequest(store,admission.action,admission.key,admission.head),admission.detail,'Morgan');
         }
         for (const job of state.coordination?.jobs || []) {
             const qa = !state.draining && validationReadbackCandidate(store, job);

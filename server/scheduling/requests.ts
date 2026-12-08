@@ -23,7 +23,6 @@ import { correctRecoveryClassification } from '../time/time-classification';
 import { applyTimeScope } from '../time/time-scope';
 import { reconcileCost, type CostDecision } from '../telemetry/reconcile-cost';
 import { closeNativeRefresh } from '../maintenance/brain/brain-refresh-closeout';
-import { adoptCandidate } from '../delivery/recovery/implementation/candidate-adoption';
 import { recoverDiscovery } from '../delivery/recovery/implementation/discovery-recovery';
 import { recoverImplementation } from '../delivery/recovery/implementation/implementation-recovery';
 import { observePrerequisites } from '../delivery/pipeline/dependencies';
@@ -47,7 +46,7 @@ import { currentGitHubSource, withGitHubSource } from '../github/call-scope';
 import { quotaLow, type QuotaHold } from '../github/quota-governor';
 import { itRecoveryRequest } from '../it/recovery-request';
 import { ReleaseMarkerRefusal } from '../delivery/publication/release-marker-stop';
-const actions = new Set(['admit-improvement', 'apply-time-scope', 'reconcile-activation', 'repair-pr-conflicts', 'reconcile-scope-repair', 'cleanup-merged-candidate', 'reconcile-validation', 'resume-discovery', 'correct-recovery-time', 'reconcile-implementation', 'refresh', 'poll', 'observe-dependencies', 'check-it', 'reconcile-time', 'reconcile-cost', 'retry-checkpoint', 'reconcile-maintenance', 'reconcile-preparation', 'approve-merge', 'reconcile-review', 'reconcile-base-update', 'reconcile-closeout', 'reconcile-pr-link', 'defer-non-ready', 'adopt-candidate', 'reconcile-native-refresh', 'reconcile-native-delivery', 'reconcile-native-checkpoint', 'check-lesson-issues', 'file-lesson-issue']);
+const actions = new Set(['admit-improvement', 'apply-time-scope', 'reconcile-activation', 'repair-pr-conflicts', 'reconcile-scope-repair', 'cleanup-merged-candidate', 'reconcile-validation', 'resume-discovery', 'correct-recovery-time', 'reconcile-implementation', 'refresh', 'poll', 'observe-dependencies', 'check-it', 'reconcile-time', 'reconcile-cost', 'retry-checkpoint', 'reconcile-maintenance', 'reconcile-preparation', 'approve-merge', 'reconcile-review', 'reconcile-base-update', 'reconcile-closeout', 'reconcile-pr-link', 'defer-non-ready', 'reconcile-native-refresh', 'reconcile-native-delivery', 'reconcile-native-checkpoint', 'check-lesson-issues', 'file-lesson-issue']);
 export const deterministicActions = new Set([ 'retire-incomplete-history', 'admit-improvement', 'apply-time-scope', 'correct-recovery-time', 'refresh', 'poll', 'observe-dependencies', 'reconcile-time', 'reconcile-cost', 'check-lesson-issues', 'file-lesson-issue']);
 export function enqueueRequest(store: Store, action: string, key = '', head = '', lane: HarnessRequest['lane'] = 'delivery', admittedAssignees?: string[], expectedBoardId?: string): HarnessRequest {
     if (!actions.has(action))
@@ -162,19 +161,6 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
                     if(saved&&hasSavedPrerequisiteResult(store,saved,request.head))await handoffSavedPrerequisites(delivery,saved,request.head,ownership as any,request.id);
                     else await recoverImplementation(delivery, request.key, request.head, ownership as any);
                 }
-                break;
-            }
-            case 'adopt-candidate': {
-                await coordinator.sessionBridge?.refresh();
-                const ownership = coordinator.sessionBridge?.forProject(store, request.key, request.id);
-                if (!ownership)
-                    throw new Error('Candidate ownership inventory is unavailable');
-                await adoptCandidate(delivery, request.key, ownership as any, async () => {
-                    await coordinator.sessionBridge?.refresh();
-                    const current=coordinator.sessionBridge?.forProject(store,request.key,request.id);
-                    if(!current)throw new Error('Candidate ownership inventory is unavailable');
-                    return current as any;
-                });
                 break;
             }
             case 'refresh':
