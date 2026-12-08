@@ -188,6 +188,9 @@ The saved-candidate adoption written for two tickets was removed as well, with i
 admission and its operator command. The candidate record that generic implementation recovery
 writes stays. [Saved-candidate adoption removed](../journal/2026-12-07-one-ticket-saved-candidate-adoption-is-removed.md)
 
+The scheduler's unrefreshed ownership reader those routes used went on 2026-12-08, once it had no
+caller left. The refreshed read the saved-prerequisite handoff uses stays. [Unused ownership reader removed](../journal/2026-12-08-unused-delivery-ownership-reader-is-removed.md)
+
 A completed board preflight can encounter a later ownership stop before its
 writer starts. Morgan binds that stop to its own retired claim, verified Block
 Effect and separately verified PR-card move. One admitted continuation can
