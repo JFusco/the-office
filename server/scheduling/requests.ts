@@ -1,6 +1,5 @@
 import { reconcileQACase } from '../delivery/recovery/qa-case/reconcile';
 import { currentAssignment } from '../workers/assignment-context';
-import { retireDashboard } from '../delivery/recovery/dashboard/retire';
 import { completedTechnicalReviewRecovery } from '../delivery/recovery/technical-review/reconcile';
 import { reconcileDiagnosis } from '../delivery/recovery/repair-diagnosis/reconcile-diagnosis';
 import { retireIncompleteHistory } from '../operations/retire-history';
@@ -121,7 +120,6 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
     try {
         const delivery = new GitHubDelivery(store, engine, coordinator?.execute, coordinator?.sessionBridge);
         switch (request.action) {
-            case 'retire-provider-dashboard': await retireDashboard(delivery, coordinator, request); break;
             case 'retire-incomplete-history': retireIncompleteHistory(store, request); break;
             case 'reconcile-stopped-card': await runStoppedCardRequest(delivery, request, async () => {
                 await coordinator.sessionBridge?.refresh();

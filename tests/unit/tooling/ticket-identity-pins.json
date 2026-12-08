@@ -71,7 +71,7 @@
     "server/store/migrations.ts": 1,
     "server/workers/bound-writer-proof.ts": 2
   },
-  "ticketJobFields": 108,
+  "ticketJobFields": 107,
   "resumeRoutes": [
     "resume-ticket",
     "reconcile-implementation",

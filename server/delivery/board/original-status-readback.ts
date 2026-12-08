@@ -1,8 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
-import { hasStatusWriteReceipt, verifyStatusWrite, type StatusTarget } from '../../board/status-write-receipt';
-import { reconcileGitHubWrite } from '../../../github/identity/write-boundary';
-import type { EffectIntent, TicketJob } from '../../../../src/shared';
-import type { GitHubDelivery } from '../../pipeline/github-delivery';
+import { hasStatusWriteReceipt, verifyStatusWrite, type StatusTarget } from './status-write-receipt';
+import { reconcileGitHubWrite } from '../../github/identity/write-boundary';
+import type { EffectIntent, TicketJob } from '../../../src/shared';
+import type { GitHubDelivery } from '../pipeline/github-delivery';
 
 /** Only a recorded mutation result for this exact job and field is eligible for native read-back. */
 export function originalBoardWrite(job: TicketJob, effect: EffectIntent) {

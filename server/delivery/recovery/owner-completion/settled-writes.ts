@@ -4,7 +4,7 @@ import type { Store } from '../../../store/store';
 import { activeEffectId } from '../../harness/effect';
 import { stoppedAt } from '../../stopped-card/eligible';
 import { priorMove } from '../../stopped-card/board-write';
-import { subjectEffects } from '../dashboard/subject-effects';
+import { subjectEffects } from '../../harness/subject-effects';
 
 /**
  * Every Effect that names this job, its ticket, its branch or its worktree is settled: verified, refused before
