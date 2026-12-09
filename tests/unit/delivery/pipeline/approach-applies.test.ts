@@ -32,7 +32,7 @@ test('a blocked result at every other stage keeps its approach and the guard', (
 test('a blocked implement that names prerequisites keeps the guard only where the refusal park takes it', () => {
     expect(approachApplies(store(), job(), { outcome: 'blocked', prerequisites: named })).toBe(true);
     expect(approachApplies(store('manual-project'), job(), { outcome: 'blocked', prerequisites: named })).toBe(false);
-    for (const own of [{ repairReason: 'conflicts' }, { repairCycle: {} }, { staleDraftRefresh: {} }, { featureBinding: {} },
+    for (const own of [{ repairReason: 'conflicts' }, { repairCycle: {} }, { featureBinding: {} },
         { implementationRecovery: {} }] as Partial<TicketJob>[])
         expect(approachApplies(store(), job(own), { outcome: 'blocked', prerequisites: named })).toBe(false);
 });

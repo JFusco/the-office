@@ -17,8 +17,6 @@ export interface LaneOperation {
     claim?: () => void;
     readBackGuard?: () => void;
     beforeCardWrite?: (item: string, effectId: string) => Promise<void>;
-    /** An admitted issue move requires its exact field revision, even when other cards are included. */
-    boundIssue?: { target: StatusTarget; assertCurrent: () => void; verify: () => Promise<void> };
     /** A resumed base update binds its remaining card move to the mutation revision. */
     boundCard?: StatusTarget;
     /** A recovered card is already accounted for and must never be written again in this operation. */
@@ -42,8 +40,7 @@ export function laneWrite(store: Store, job: Pick<TicketJob, 'id'>, operation: L
  * is sent, so a refused preflight leaves no board record; afterwards it is verified, or uncertain for read-back.
  */
 export async function moveCardOnce(store: Store, execute: Execute, job: TicketJob, item: string, field: StatusField, option: { id: string; name: string }, operation: LaneOperation, guard: () => void, update: BoardUpdate): Promise<void> {
-    const boundIssue = operation.boundIssue?.target.item === item ? operation.boundIssue : undefined;
-    const target = boundIssue?.target ?? (operation.boundCard?.item === item ? operation.boundCard : undefined)
+    const target = (operation.boundCard?.item === item ? operation.boundCard : undefined)
         ?? (operation.captureStatusReceipt ? { project: field.projectId, item, field: field.fieldId, option: option.id } : undefined);
     if (target && (target.project !== field.projectId || target.field !== field.fieldId || target.option !== option.id))
         throw new Error('The bound board card, Status field or target option changed');
@@ -115,6 +112,5 @@ export async function moveCardOnce(store: Store, execute: Execute, job: TicketJo
         if (sent) update.detail = `${option.name} verified by read-back.`;
         else (job.boardUpdates ??= []).push(update);
     };
-    if (boundIssue) store.transaction(() => { boundIssue.assertCurrent(); credit(); });
-    else credit();
+    credit();
 }

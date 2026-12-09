@@ -204,6 +204,13 @@ The helpers that live code imported from the five publication recovery folders m
 lane receipt to `stopped-card/`, and bounded command output and read-only Git inspection to
 `closeout/covered-alert/`. No behaviour changed. [Shared helpers moved](../journal/2026-12-08-shared-helpers-leave-the-recovery-folders-step-9c-removes.md)
 
+The five publication recovery folders and their seven operator commands were then removed on
+2026-12-08 (`refresh-stale-draft`, `resume-unsent-draft`, `continue-published-draft`,
+`integrate-published-target`, `record-published-target-advance`, `inspect-superseded-base`,
+`inspect-retained-candidate`). A draft that stops on a stale target after three base updates is
+finished by hand; an unfinished job still carrying one of their records is retired at start-up.
+[Publication recovery removed](../journal/2026-12-08-publication-recovery-routes-and-their-seven-commands-are-removed.md)
+
 A completed board preflight can encounter a later ownership stop before its
 writer starts. Morgan binds that stop to its own retired claim, verified Block
 Effect and separately verified PR-card move. One admitted continuation can

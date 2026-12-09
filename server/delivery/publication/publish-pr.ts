@@ -1,6 +1,4 @@
 import { quotaProposal } from './quota-proposal';
-import { MarkerRefsMoved } from './release-marker-stop';
-import { guardRecoveredPush, assertRecoveredPublication } from '../recovery/unsent-draft/publication';
 import { verifyRepairCandidate } from '../repairs/delivery-repairs';
 import { verifyCIHooks } from '../repairs/ci-checkout';
 import { assertDeliveryMayMutate } from '../harness/guards';
@@ -10,11 +8,6 @@ import { lintPRContent, prContent } from './pr-body';
 import { createdContentSha256 } from './created-content';
 import { assertMetadataBinding, metadataAppliesToHead } from './metadata-context';
 import { publishMetadata } from './publish-metadata';
-import { hasForwardReceipt } from './conditional-push';
-import { episodeRefs } from '../recovery/published-target/refs';
-import { assertDraftLane } from '../stopped-card/lane-receipt';
-import { assertBoundDraft } from '../recovery/unsent-draft/resume';
-import { assertRefreshEvidence } from '../recovery/stale-draft/evidence';
 import { recordedPush } from './record-push';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
 import { readPublication } from './read-command';
@@ -55,39 +48,20 @@ const PUSH_TIMEOUT_MS = 15 * 60 * 1000;
 async function pushOnce(store: Store, execute: Execute, jobs: TicketJob[], job: TicketJob, candidate: Candidate, observation?: MarkerObservation, verifyProposal?: () => void): Promise<void> {
     const { head, branch } = candidate;
     const guard = () => { assertCandidate(store, jobs, job, candidate); verifyProposal?.(); };
-    const episode = job.unsentDraftRecovery && !job.unsentDraftRecovery.completedAt ? job.publishedTargets?.at(-1) : undefined;
-    const expectedOld = episode?.input.published;
-    const atHead = async () => (!expectedOld || hasForwardReceipt(store,job,head,expectedOld)) && await remoteHead(execute,candidate) === head ? {head} : null;
-    const beforeNative = async () => {
-        await episodeRefs(store,job,execute,head);
-        await assertDraftLane(store,job,execute,true);
-        assertBoundDraft(store,job);
-        assertRefreshEvidence(store,job,true);
-    };
+    const atHead = async () => await remoteHead(execute,candidate) === head ? {head} : null;
     // An opted-in project refuses a [skip release] package change before any new push intent (#617).
-    const withCurrentTarget = async <T>(check: () => Promise<T>) => {
-        if (episode) await episodeRefs(store,job,execute,head);
-        try { return await check(); }
-        catch (error) {
-            if (episode && error instanceof MarkerRefsMoved) await episodeRefs(store,job,execute,head);
-            throw error;
-        }
-    };
-    const marked = await withCurrentTarget(() => admitMarkedPush(store, execute, job, candidate, observation, guard));
-    let guardedOnce = false;
+    const marked = await admitMarkedPush(store, execute, job, candidate, observation, guard);
     await harnessEffect(store, job, {
-        key: `push:${head}`, operation: 'git-push', target: `${store.project.repository}:${branch}`, payload: { head, branch, ...(expectedOld ? {expectedOld} : {}) },
+        key: `push:${head}`, operation: 'git-push', target: `${store.project.repository}:${branch}`, payload: { head, branch },
         guard: async () => {
             guard();
-            if (marked) await withCurrentTarget(marked);
-            if (job.unsentDraftRecovery && !job.unsentDraftRecovery.completedAt) await guardRecoveredPush(store, job, execute, guardedOnce);
-            guardedOnce = true;
+            if (marked) await marked();
         },
         // An App push proves its destination, helper and hooks before the claim, so a refusal is never sent.
         credentialCheck: () => assertPushCredential(store, execute, candidate.worktree),
         dispatch: async () => {
             // Ordinary push of the recorded candidate; never forced.
-            await recordedPush(store, execute, job, candidate, guard, PUSH_TIMEOUT_MS, expectedOld, beforeNative);
+            await recordedPush(store, execute, job, candidate, guard, PUSH_TIMEOUT_MS);
             return retryRead(atHead);
         },
         readBack: atHead,
@@ -99,8 +73,6 @@ async function pushOnce(store: Store, execute: Execute, jobs: TicketJob[], job: 
  * existing PR's branch with a descendant head. Never force-pushes or opens a second PR.
  */
 export async function publishCandidate(store: Store, execute: Execute, jobs: TicketJob[], job: TicketJob, root: string, delivery?: GitHubDelivery): Promise<Publication> {
-    if (job.staleDraftRefresh && (!job.staleDraftRefresh.completedAt || !job.unsentDraftRecovery))
-        throw new Error('The stale draft requires an accepted integration and focused independent review before publication');
     // The existing-PR head update may not silently bypass an admitted metadata handoff.
     const metadata = metadataAppliesToHead(store, job);
     if (metadata) {
@@ -131,7 +103,6 @@ export async function publishCandidate(store: Store, execute: Execute, jobs: Tic
         const updated = await retryRead(async () => { const current = await readPublication(store, execute, job, root, 'pull-request'); return current.head?.sha === head ? current : null; });
         if (!updated)
             throw new Error(`PR #${job.pr} head did not update to ${head}`);
-        if (job.unsentDraftRecovery && !job.unsentDraftRecovery.completedAt) await assertRecoveredPublication(store, job, execute, updated);
         if (metadata) await publishMetadata(delivery!, job);
         return { pr: job.pr, url: updated.html_url, pushed, created: false };
     }

@@ -31,28 +31,18 @@ export function resolveLane(field: StatusField, lane: Lane): { id: string; name:
  * With `operation`, each actual card move is a harness Effect under that stable identity (`lane-effect.ts`).
  */
 export async function moveLane(store: Store, execute: Execute, job: TicketJob, lane: Lane, guard: () => void, prNumber = job.pr, operation?: LaneOperation): Promise<string> {
-    const boundIssue = operation?.boundIssue, bound = boundIssue?.target;
     if (!store.project.githubProject) {
-        if (bound) throw new Error('The approved issue card has no configured project board');
         return '';
     }
     const progress = new ProjectProgress(store, execute);
-    if (!bound) await progress.reconcile(job);
+    await progress.reconcile(job);
     const field = await statusField(store, execute), option = resolveLane(field, lane);
     const issueNumber = Number(job.key.slice(3));
     const cards = await projectCards(store, execute, field.projectId, [{ kind: 'Issue', number: issueNumber }, ...(prNumber ? [{ kind: 'PullRequest' as const, number: prNumber }] : [])]);
-    if (bound) {
-        const issues = cards.filter(card => card.kind === 'Issue');
-        if (bound.project !== field.projectId || bound.field !== field.fieldId || bound.option !== option.id ||
-            issues.length !== 1 || issues[0].id !== bound.item)
-            throw new Error('The approved issue card, Status field or In review option changed');
-        await progress.reconcile(job);
-    }
     if (!cards.some(card => card.kind === 'Issue'))
         throw new Error('Issue has no existing card on its configured board; no card was created');
     if (operation?.settledCards && (cards.length !== operation.settledCards.length ||
         cards.some(card => !operation.settledCards!.includes(card.id)))) throw new Error('The original settled board membership changed');
-    let readBoundIssue: BoardUpdate | undefined;
     for (const card of cards) {
         const read = () => cardStatus(store, execute, card.id, field.fieldId);
         const current = await (operation?.readCardStatus ? operation.readCardStatus(card, cards, field, read) : read());
@@ -64,8 +54,7 @@ export async function moveLane(store: Store, execute: Execute, job: TicketJob, l
         // An operation's write sent earlier is reconciled by reading, even when the card already shows the lane.
         const written = operation && laneWrite(store, job, operation, card.id);
         if (current === option.id && written !== 'unread') {
-            if (card.id === bound?.item) readBoundIssue = update;
-            else (job.boardUpdates ??= []).push(update);
+            (job.boardUpdates ??= []).push(update);
             continue;
         }
         if (written === 'verified')
@@ -97,17 +86,6 @@ export async function moveLane(store: Store, execute: Execute, job: TicketJob, l
             update.detail = String(error);
             store.save();
             throw new Error(`Board transition needs read-back: ${String(error)}`);
-        }
-    }
-    if (boundIssue) {
-        await boundIssue.verify();
-        boundIssue.assertCurrent();
-        const update = readBoundIssue;
-        if (update && !job.boardUpdates?.some(saved => saved.status === 'verified' && saved.stage === update.stage &&
-            saved.head === update.head && saved.project === update.project && saved.item === update.item &&
-            saved.field === update.field && saved.option === update.option)) {
-            update.detail = `${option.name} verified at the authorized issue card revision.`;
-            (job.boardUpdates ??= []).push(update);
         }
     }
     const cached = store.state.github?.board?.items.find(item => item.number === issueNumber && item.repository === store.project.repository);

@@ -35,7 +35,7 @@ export function requestWork(this: Coordinator, key: string, binding?: FeatureBin
 
 export function preparePR(this: Coordinator, key: string) {
     const job = this.state.jobs!.find(j => j.key === key && j.status !== 'cancelled');
-    if (!job || !job.pr || job.status === 'working' || (job.status === 'resuming-draft' || job.status === 'integrating-published') || job.stage === 'prepare-pr' && ['blocked', 'interrupted'].includes(job.status) && (!job.steps.some(s => s.stage === 'prepare-pr') || job.steps.at(-1)?.stage !== 'prepare-pr' || job.steps.at(-1)?.result.receipts.some(r => r.uncertain || !r.verified)) || job.mergeAttempt || job.steps.some(s => hasUncertainEffects(s.stage, s.result)))
+    if (!job || !job.pr || job.status === 'working' || job.stage === 'prepare-pr' && ['blocked', 'interrupted'].includes(job.status) && (!job.steps.some(s => s.stage === 'prepare-pr') || job.steps.at(-1)?.stage !== 'prepare-pr' || job.steps.at(-1)?.result.receipts.some(r => r.uncertain || !r.verified)) || job.mergeAttempt || job.steps.some(s => hasUncertainEffects(s.stage, s.result)))
         throw new Error('Only an inactive certain existing PR may be prepared');
     job.stage = 'prepare-pr';
     job.status = 'queued';

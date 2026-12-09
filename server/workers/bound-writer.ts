@@ -7,7 +7,6 @@ import { resolve } from 'node:path';
 import type { Role } from '../../src/shared';
 import { requireDeliveryAuthority } from '../delivery/harness/delivery-authority';
 import { verifyRepairCandidate } from '../delivery/repairs/delivery-repairs';
-import { checkRefreshClaim } from '../delivery/recovery/stale-draft/claim';
 import { LOCAL_BINDINGS } from '../office/config';
 import { checkDirectory } from './bound-checks';
 import type { Store } from '../store/store';
@@ -53,19 +52,11 @@ export function boundWriter(store: Store, role: Role, opts: Options, profile: st
         throw new Error('This bound writer claim already has an execution');
     let episode: string | null = null;
     if (route.pr !== undefined) {
-        if (job.pr !== route.pr || job.head !== route.acceptedHead || job.staleDraftRefresh || job.publishedTargets?.length)
+        if (job.pr !== route.pr || job.head !== route.acceptedHead)
             throw new Error('The approved ordinary PR and its original accepted head are required');
     } else if (route.stage === 'implement') {
         if (job.pr) throw new Error('This bound implementation must precede publication');
-    } else {
-        const grant = job.publishedTargets?.at(-1), refresh = job.staleDraftRefresh;
-        if (!grant || !/^[a-f0-9]{64}$/.test(grant.id) || grant.supersededAt || grant.input.job !== job.id ||
-            !refresh || refresh.writerClaim !== claim.id || refresh.completedAt || refresh.failure ||
-            refresh.input.target !== grant.input.target || refresh.input.head !== grant.input.baseline)
-            throw new Error('The original pending CMS integration and its writer claim are required');
-        checkRefreshClaim({store,jobs},job);
-        episode = grant.id;
-    }
+    } else throw new Error('The original pending CMS integration and its writer claim are required');
     const {outputs,outputIdentity} = checkDirectory(store,job.id,workerId,episode,opening);
     return { route:structuredClone(route), claim:claim.id, head:(job.head || job.candidateBase)!, branch:job.branch, cwd:job.worktree, episode, outputs, outputIdentity };
 }

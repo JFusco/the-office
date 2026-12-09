@@ -58,10 +58,7 @@ export function assertDraftClaimHistory(store: Store, job: TicketJob, root: stri
     if (!neverDispatched || claims.some(row => {
         const claim: WorkClaim = JSON.parse(row.body);
         if (claim.id === current || claim.stage !== 'draft') return false;
-        const historical = job.publishedTargets?.map(e => e.previousDraft).find(d => d?.claim === claim.id || d?.push?.claim === claim.id);
-        // Match each retired publication to its own protected read ledger, even after a newly authorized merge.
-        const candidate = historical ? { ...job, head: historical.input.head } : job;
-        return !protectedOriginalClaim(store, candidate, root, claim);
+        return !protectedOriginalClaim(store, job, root, claim);
     })) throw new Error('Earlier draft claim has no certain comment receipt; read back its original execution before another write');
 }
 
