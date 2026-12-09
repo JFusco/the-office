@@ -33,9 +33,12 @@ export function DrawerHeading({ path, rootTitle, reduced, heading, close, onBack
               inert={!current}
               aria-hidden={!current}
               className={cx(
-                'absolute inset-0 grid items-center ps-(--drawer-heading-padding) pe-[calc(var(--drawer-heading-padding)+var(--spacing-icon-control)+var(--spacing-control-gap))]',
+                'absolute inset-0 grid items-center ps-(--drawer-heading-padding)',
                 previous && !reduced && 'bg-drawer',
-                parent ? 'grid-cols-[fit-content(45%)_minmax(0,1fr)] gap-control-inline' : 'grid-cols-1',
+                // Below a parent, equal side columns center the title on the whole header; the right one clears Close.
+                parent
+                  ? '@container pe-(--drawer-heading-padding) grid-cols-[minmax(max-content,1fr)_minmax(0,auto)_minmax(calc(var(--spacing-icon-control)+var(--spacing-control-gap)),1fr)] gap-control-inline'
+                  : 'pe-[calc(var(--drawer-heading-padding)+var(--spacing-icon-control)+var(--spacing-control-gap))] grid-cols-1',
                 visible ? 'visible' : 'invisible',
                 foreground ? 'z-10' : 'z-0',
               )}
@@ -45,7 +48,7 @@ export function DrawerHeading({ path, rootTitle, reduced, heading, close, onBack
                   type="button"
                   onClick={current ? () => onBack() : undefined}
                   aria-label={`Back to ${parentTitle}`}
-                  className={cx('flex min-h-control-height min-w-0 max-w-full justify-self-start items-center gap-1 rounded-4 text-12 text-link', interactive)}
+                  className={cx('flex min-h-control-height min-w-0 max-w-[45cqi] justify-self-start items-center gap-1 rounded-4 text-12 text-link', interactive)}
                 >
                   <ChevronRight size={16} className="shrink-0 rotate-180" />
                   <span className="truncate">{parentTitle}</span>
