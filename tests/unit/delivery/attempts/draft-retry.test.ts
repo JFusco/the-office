@@ -94,3 +94,83 @@ test('a release-marker refusal is never a transient draft, whatever filenames it
     const b = transientDraft();
     expect(admit(b.f, b.job)).toMatchObject({ mode: 'draft', diagnostic: TIMED_OUT });
 });
+
+const MISSING = 'f'.repeat(40);
+const missingTip = (sha = MISSING) => `incomplete coverage: the remote boundary ${sha} is not in this repository; nothing is fetched to decide`;
+/** #1478's shape: a draft stopped because the observed target was not in this repository. */
+async function missingTipDraft(extra: Partial<TicketJob> = {}) {
+    const { blockOnReleaseMarker, indeterminate } = await import('../../../../server/delivery/publication/release-marker-stop');
+    const d = transientDraft(fakeGitHub(), extra);
+    blockOnReleaseMarker(d.job, indeterminate(missingTip()), new Date(STOPPED));
+    return d;
+}
+
+test('#1478: the missing-tip release-marker stop is a counted draft retry, a stop saved before the fetch existed included', async () => {
+    const a = await missingTipDraft();
+    expect(admit(a.f, a.job)).toEqual({ mode: 'draft', diagnostic: a.job.detail, reason: 'an observed remote tip was missing locally; publication fetches it before the check' });
+    expect(deliveryRetryDecision(a.f.store, a.job, new Date(STOPPED))).toMatchObject({ state: 'pending', mode: 'draft', policy: { kind: 'counted', delays: [30000, 120000, 300000], limit: 3 } });
+    // Only the typed stop as an older service saved it: no `commits`, the detail its own wording.
+    const old = transientDraft(fakeGitHub(), { detail: 'Error: release marker refused', stop: { kind: 'release-marker', at: STOPPED,
+        releaseMarker: { reason: 'indeterminate', disposition: 'refusal', paths: [], inventoryPaths: [], diagnostic: missingTip('0123456789abcdef0123456789abcdef01234567') } } });
+    expect(admit(old.f, old.job)).toMatchObject({ mode: 'draft' });
+});
+
+test('#1478: every other release-marker stop still needs a decision, and the missing-tip stop keeps every other veto', async () => {
+    const { retryableMarkerStop } = await import('../../../../server/delivery/attempts/retryable-marker-stop');
+    const base = { reason: 'indeterminate' as const, disposition: 'refusal' as const, paths: [] as string[], inventoryPaths: [] as string[], diagnostic: missingTip() };
+    expect(retryableMarkerStop({ kind: 'release-marker', at: STOPPED, releaseMarker: { ...base } })).toBe(true);
+    const others: [string, Record<string, unknown> | undefined][] = [
+        ['no typed evidence', undefined],
+        ['a proven package change', { reason: 'marked-package-change', commit: HEAD, paths: ['README.md'], commits: [{ sha: HEAD, paths: ['README.md'] }] }],
+        ['a return-cap disposition', { disposition: 'return-cap' }],
+        ['a commit', { commit: HEAD }],
+        ['commits', { commits: [{ sha: HEAD, paths: [] }] }],
+        ['paths', { paths: ['wiki/index.md'] }],
+        ['inventory paths', { inventoryPaths: ['SECURITY.md'] }],
+        ['a correction', { correction: { mapping: [] } }],
+        ['an unobserved target', { diagnostic: 'incomplete coverage: the target branch was not observed on the remote, so the commits this would introduce cannot be told' }],
+        ['a shallow walk', { diagnostic: `incomplete coverage: the walk reaches shallow boundary ${MISSING}, so missing ancestry could carry a marker` }],
+        ['moved refs', { diagnostic: 'incomplete coverage: the remote refs moved after they were observed; nothing was pushed' }],
+        ['an abbreviated tip', { diagnostic: missingTip('f'.repeat(7)) }],
+        ['extra text', { diagnostic: `${missingTip()}; and unclassified paths in x` }],
+        ['no diagnostic', { diagnostic: undefined }],
+    ];
+    for (const [name, change] of others) {
+        const { f, job } = transientDraft(fakeGitHub(), { detail: missingTip(), stop: { kind: 'release-marker', at: STOPPED, ...(change ? { releaseMarker: { ...base, ...change } as any } : {}) } });
+        expect(admit(f, job), name).toEqual({ refused: 'A release-marker refusal needs a decision' });
+    }
+    const parked = await missingTipDraft();
+    parked.job.parked = { stage: 'draft', reason: 'choose', at: STOPPED, published: true };
+    expect(admit(parked.f, parked.job)).toEqual({ refused: 'The job is parked for a decision' });
+    const unsettled = await missingTipDraft();
+    effect(unsettled.f, unsettled.job, `harness:${unsettled.job.id}:push:${HEAD}`, 'dispatching');
+    expect(admit(unsettled.f, unsettled.job)).toEqual({ refused: 'A write of this job is unsettled in the Effects ledger' });
+    const unverified = await missingTipDraft();
+    unverified.job.boardUpdates!.push(update({ status: 'pending', detail: 'Harness board transition started' }));
+    expect(admit(unverified.f, unverified.job)).toEqual({ refused: 'A card move is not verified' });
+    const requested = await missingTipDraft();
+    requested.f.store.state.coordination!.requests = [{ id: 'q', action: 'reconcile-preparation', key: requested.job.key, head: '', lane: 'delivery', status: 'queued', requestedAt: STOPPED, detail: '' } as any];
+    expect(admit(requested.f, requested.job)).toEqual({ refused: 'A recovery request owns this ticket' });
+});
+
+test('#1478: a job already in Block is queued, waits for its own card to come back, and any other recovery request still withdraws it', async () => {
+    const card = { id: 'card-1', stop: '', stage: 'draft', reason: 'stopped', repository: 'x', phase: 'commented' as const };
+    const { f, job } = await missingTipDraft({ stoppedCard: { ...card } });
+    f.store.state.paused = false;
+    reconcileReadRetries(f.store, new Date(STOPPED));
+    expect(job.retry).toMatchObject({ attempts: 0, limit: 3, binding: { mode: 'draft', stop: STOPPED } });
+    reconcileReadRetries(f.store, new Date(job.retry!.nextAt));
+    expect(job).toMatchObject({ status: 'queued', retry: { attempts: 1 } });
+    // The card's own return is queued; the planner leaves the retry to it rather than withdraw it.
+    const own = { id: 'r-card', action: 'reconcile-stopped-card', key: job.key, head: card.id, lane: 'delivery', status: 'queued', requestedAt: STOPPED, detail: '' } as any;
+    f.store.state.coordination!.requests = [own];
+    reconcileReadRetries(f.store, new Date(Date.parse(STOPPED) + 300000));
+    expect(job.status).toBe('queued');
+    expect(job.retry!.withdrawn).toBeUndefined();
+    // Once the card is back, the whole decision applies again: still pending, then withdrawn by another request.
+    own.status = 'completed'; job.stoppedCard!.phase = 'released';
+    expect(deliveryRetryDecision(f.store, job, new Date(Date.parse(STOPPED) + 310000))).toMatchObject({ state: 'pending', mode: 'draft' });
+    f.store.state.coordination!.requests.push({ id: 'q', action: 'reconcile-preparation', key: job.key, head: '', lane: 'delivery', status: 'queued', requestedAt: STOPPED, detail: '' } as any);
+    reconcileReadRetries(f.store, new Date(Date.parse(STOPPED) + 320000));
+    expect(job).toMatchObject({ status: 'blocked', retry: { withdrawn: { reason: 'A recovery request owns this ticket' } } });
+});

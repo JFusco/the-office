@@ -26,9 +26,14 @@ export function scheduleStoppedCards(store: Store) {
         if ((!previous || previous.phase === 'released') && stoppedCardEligible(store, job)) {
             if (store.activeClaims().some(claim => claim.work.kind === 'delivery' && claim.work.id === job.id) ||
                 store.state.coordination?.requests?.some(r => r.key === job.key && ['queued', 'working'].includes(r.status)) ||
-                assessDeliveryEligibility(store, job).conflicts.length || previous?.stop === stoppedAt(job) || coordination.jobs!.some(other => other !== job && other.key === job.key && other.status !== 'cancelled')) continue;
+                assessDeliveryEligibility(store, job).conflicts.length ||
+                coordination.jobs!.some(other => other !== job && other.key === job.key && other.status !== 'cancelled')) continue;
+            const stop = stoppedAt(job);
+            const withdrawn = job.retry?.withdrawn;
+            if (previous?.stop === stop && (previous.humanMoved || !withdrawn || withdrawn.stop !== job.stop?.at ||
+                priorMove(store, job, previous, true)?.status !== 'verified')) continue;
             job.stoppedCard = { id: randomUUID(), stage: job.stage, reason: shown(job.detail, 2, 480),
-                repository: store.project.repository, stop: stoppedAt(job), phase: 'pending' };
+                repository: store.project.repository, stop, phase: 'pending' };
         }
         const card = job.stoppedCard;
         if (!card || card.phase === 'released' || card.phase === 'commented' && ['blocked', 'interrupted'].includes(job.status) && !priorMove(store, job, card, true)?.dispatchedAt) continue;

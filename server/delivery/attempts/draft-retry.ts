@@ -4,6 +4,7 @@ import { assessDeliveryEligibility } from '../harness/delivery-authority';
 import { harnessDelivers } from '../harness/scope';
 import { hasUncertainEffects } from '../pipeline/uncertain-effects';
 import { quotaStop } from './transient-schedule';
+import { retryableMarkerStop } from './retryable-marker-stop';
 import type { Store } from '../../store/store';
 import type { BoardUpdate, DeliveryRetryBinding, TicketJob } from '../../../src/shared';
 
@@ -40,7 +41,8 @@ function boardOnly(job: TicketJob, open: BoardUpdate[]): string | null {
 /**
  * Whether a stopped hands-off `draft` may run again by itself, and how. Model-free harness publication only, on
  * current registered eligibility, with an identified candidate and nothing of its own unsettled. An ordinary draft
- * retry needs a transient stop with every card move verified (`draft`). A board recovery needs the outer stop of
+ * retry needs a transient stop, or the one release-marker stop `retryableMarkerStop` takes, with every card move
+ * verified (`draft`). A board recovery needs the outer stop of
  * its own card move and only uncertain moves of this draft and head whose saved diagnostic is transient (`board`):
  * it is read-only for its whole life. A saved draft is judged on its current evidence, whatever its age.
  */
@@ -48,8 +50,9 @@ export function draftRetryAdmission(store: Store, job: TicketJob, unsettled: Uns
     const admit = (admission: Exclude<DraftAdmission, { refused: string }>): DraftAdmission =>
         unsettledFor(store, job, typeof unsettled === 'function' ? unsettled() : unsettled) ? { refused: 'A write of this job is unsettled in the Effects ledger' } : admission;
     if (job.stage !== 'draft') return { refused: 'Not a draft' };
-    // A release-marker refusal waits on a person; filenames in its detail never make it look transient.
-    if (job.stop?.kind === 'release-marker') return { refused: 'A release-marker refusal needs a decision' };
+    // A release-marker refusal waits on a person, but for an observed tip that was missing locally (#1478); filenames in
+    // its detail never make it look transient.
+    if (job.stop?.kind === 'release-marker' && !retryableMarkerStop(job.stop)) return { refused: 'A release-marker refusal needs a decision' };
     if (!harnessDelivers(store, job)) return { refused: 'This draft keeps its dedicated recovery route' };
     if (!/^[a-f0-9]{40}$/.test(job.head) || !job.branch || !job.worktree) return { refused: 'No identified candidate to publish' };
     if (job.parked) return { refused: 'The job is parked for a decision' };
@@ -84,6 +87,7 @@ export function draftRetryAdmission(store: Store, job: TicketJob, unsettled: Uns
         return admit({ mode: 'board', diagnostic: open.at(-1)!.detail, reason: 'only uncertain card moves of this draft, with a transient provider failure', updates });
     }
     if (open.length) return { refused: 'A card move is not verified' };
+    if (retryableMarkerStop(job.stop)) return admit({ mode: 'draft', diagnostic: detail, reason: 'an observed remote tip was missing locally; publication fetches it before the check' });
     if (job.stop?.kind !== 'transient' && !(job.stop?.kind === 'unclassified' && retryable(detail))) return { refused: 'The stop is not a transient read' };
     if (!retryable(detail)) return { refused: 'The stop is not a transient read' };
     return admit({ mode: 'draft', diagnostic: detail, reason: 'transient stop with every card move verified' });

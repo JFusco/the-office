@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
@@ -214,5 +215,56 @@ test('a shallow history that cuts the walk short cannot establish absence', asyn
     const stop = await refusal(checkReleaseMarkers({ store: { dataRoot: clone.data, project }, execute: npm.execute, job: { id: 'job-1' }, head, worktree: clone.repo,
         observed: { target: r.target, published: '' }, live: async () => ({ target: r.target, published: '' }), node: tool.node }));
     expect(stop).toMatchObject({ reason: 'indeterminate', diagnostic: expect.stringContaining('incomplete coverage') });
+    expect(npm.npmCalls()).toHaveLength(0);
+});
+
+/** #1478: the target moved on the remote after the candidate was made; the clone holds old marked history only. */
+function movedTarget(remoteHasTip = true) {
+    const r = cms();
+    r.commit({ 'wiki/index.md': 'wiki old\n' }, 'docs(wiki): long ago [skip release]');
+    const base = r.commit({ 'README.md': 'readme 2\n' }, 'docs(readme): base');
+    const remote = resolve(r.root, 'remote'), scratch = resolve(r.root, 'scratch');
+    const env = { ...process.env, HOME: r.root, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'Office Test', GIT_AUTHOR_EMAIL: 'test@example.com', GIT_COMMITTER_NAME: 'Office Test', GIT_COMMITTER_EMAIL: 'test@example.com' };
+    const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, env, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] });
+    git(r.root, 'clone', '-q', '--bare', r.repo, remote);
+    git(r.root, 'clone', '-q', remote, scratch);
+    // Another ticket's merge, made through the provider: only the remote has it.
+    git(scratch, '-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', 'fix(other): merged elsewhere');
+    const moved = git(scratch, 'rev-parse', 'HEAD').trim();
+    if (remoteHasTip) git(scratch, 'push', '-q', 'origin', 'HEAD:main');
+    r.git(['remote', 'add', 'origin', remote]);
+    const head = r.commit({ 'README.md': 'readme 3\n' }, 'docs(readme): candidate');
+    return { r, base, moved, head };
+}
+
+test('#1478: a target that moved on the remote is fetched by its exact commit first, so the recorded base is excluded and old markers stay out', async () => {
+    const { r, base, moved, head } = movedTarget();
+    expect(() => r.git(['cat-file', '-e', `${moved}^{commit}`])).toThrow();
+    const refs = r.git(['for-each-ref']);
+    const { run, npm } = await check({ ...r, target: base } as Repo, head, { target: moved, candidateBase: base });
+    expect(await run()).toEqual({ kind: 'unmarked' });
+    expect(npm.calls.filter(call => call.args[0] === 'fetch').map(call => [call.args, call.options.cwd]))
+        .toEqual([[['fetch', '--quiet', '--no-tags', '--no-recurse-submodules', '--no-write-fetch-head', '--no-auto-maintenance', 'origin', moved], r.repo]]);
+    // The object is here now; no ref was written.
+    expect(r.git(['cat-file', '-t', moved]).trim()).toBe('commit');
+    expect(r.git(['for-each-ref'])).toBe(refs);
+    expect(existsSync(resolve(r.repo, '.git', 'FETCH_HEAD'))).toBe(false);
+});
+
+test('#1478: with no prior observation, a live target bound only once the superset is marked is fetched before the narrowed walk', async () => {
+    const { r, base, moved, head } = movedTarget();
+    const tool = fakeToolchain(r.root), npm = npmRunner(tool);
+    const verdict = await checkReleaseMarkers({ store: { dataRoot: r.data, project }, execute: npm.execute, job: { id: 'job-1', candidateBase: base }, head, worktree: r.repo,
+        live: async () => ({ target: moved, published: '' }), node: tool.node });
+    expect(verdict).toEqual({ kind: 'unmarked', live: { target: moved, published: '' } });
+    expect(npm.calls.filter(call => call.args[0] === 'fetch').map(call => call.args.at(-1))).toEqual([moved]);
+});
+
+test('#1478: a fetch that cannot bring the target leaves today\'s incomplete-coverage stop', async () => {
+    const { r, base, moved, head } = movedTarget(false);
+    const { run, npm } = await check({ ...r, target: base } as Repo, head, { target: moved, candidateBase: base });
+    expect(await refusal(run())).toEqual({ reason: 'indeterminate', disposition: 'refusal', paths: [], inventoryPaths: [],
+        diagnostic: `incomplete coverage: the remote boundary ${moved} is not in this repository; nothing is fetched to decide` });
+    expect(npm.calls.filter(call => call.args[0] === 'fetch')).toHaveLength(1);
     expect(npm.npmCalls()).toHaveLength(0);
 });

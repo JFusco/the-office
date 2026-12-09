@@ -806,15 +806,20 @@ by its full name. On a descendant push, the existing PR read supplies the target
 and both of its repositories must be this one. A push already sent is only read back under its
 original writer, and a verified receipt is honoured; neither is classified again.
 
-**The fast exit.** Before any extra provider request, a local walk reads every commit the push could
+**The fast exit.** Apart from that fetch of a missing tip (below), and before any other provider
+request, a local walk reads every commit the push could
 introduce: all parents, the full message, original objects only (no replacement refs, grafts or lazy
 fetch). The walk excludes only what is already established: the published tip, and the recorded
 candidate base once it is proven reachable from the observed target. With no recorded base the walk
 widens. It then narrows locally with the observed target and published tip, so a marker that a
 merge from the target brought in is not introduced. If this local range is unmarked, the check ends without packing or another
-provider read. If the walk cannot decide (the target object is missing locally, the target
-branch is absent, or a shallow history cuts the walk short), the push stops as incomplete coverage
-before anything is packed or fetched.
+provider read. The Office merges through the provider, so the target can move on the remote
+without this clone seeing it: an observed target or published tip that is a full SHA missing locally
+is first fetched by that exact commit from `origin` (no tags or submodules, no ref or `FETCH_HEAD`
+written; a failed fetch is ignored), and so is each live tip the check later binds
+(`fetch-missing-tips.ts`). The walk itself never fetches. If it cannot decide (the target object is still missing, the target branch is
+absent, or a shallow history cuts the walk short), the push stops as incomplete coverage before
+anything is packed.
 
 **Classifying a marked commit.** For an introduced marker the check binds both live refs (create
 reuses its probe). Both must match the observation unless the existing PR base advance is proven
@@ -842,7 +847,12 @@ consuming a listed prefix, the list needs an Office policy review first.
 **Stops.** A refusal is a typed `release-marker` stop with its evidence: whether the change is proven
 or indeterminate, the commits, changed paths, inventory paths, and the coverage or tool diagnostic.
 Every owner writes it `blocked`, a request that owns the work records it too, and it counts as
-`needs-decision`. A draft retry never takes one. A refusal before admission creates no push intent.
+`needs-decision`. A draft retry takes only one: an indeterminate refusal with no commit, path or
+correction whose diagnostic is that an observed remote tip was not in this repository
+(`retryable-marker-stop.ts`). It spends the ordinary counted draft retries; a stop saved before the
+fetch existed is taken too. While any queued retry's stopped card is still leaving Block, the
+planner leaves the retry until the card is back; claim entry decides it again. Every other refusal
+waits for a person. A refusal before admission creates no push intent.
 An admitted marked push repeats its check of the live refs, the checkout and the job's authority before
 the intent exists and again in preflight. Movement found first in preflight leaves one rejected,
 undispatched intent.
