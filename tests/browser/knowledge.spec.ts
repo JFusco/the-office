@@ -44,6 +44,38 @@ test('Harper opens from the dock, retires a lesson with focus kept, and saves th
   await expect(save).toBeDisabled();
 });
 
+test('the Lessons title is centered in the drawer header and truncates clear of Back and Close', async ({ page, request }) => {
+  await setPreferences(request, { reducedMotion: true, quality: 'low' });
+  const brain = await (await request.get('/api/office?project=brain')).json();
+  await request.post('/__fixture/snapshot?project=brain', { data: {
+    agents: [...brain.agents, { id: 'knowledge', name: 'Harper', title: 'Knowledge engineer', activity: 'idle', task: 'Ready', ticket: '', sessionId: '', lastSeen: at }],
+    knowledge: { enabled: true, consumed: [], pending: [], retrospectives: [], lessons: [lesson('l1', 'Regenerate the catalog before review')] },
+  } });
+  await page.goto('/');
+  await page.getByLabel('Office project').selectOption('brain');
+  await page.getByRole('button', { name: 'Visit Harper, 1 active lesson, knowledge engineer' }).click();
+  const drawer = page.getByRole('complementary', { name: 'Knowledge engineer' });
+  await page.getByRole('button',{name:/^Lessons/}).click();
+  const current = drawer.locator('[data-drawer-heading]:not([inert])');
+  await expect(current.getByRole('heading', { name: 'Lessons', exact: true })).toBeFocused();
+  const title = current.getByRole('heading');
+  const back = current.getByRole('button', { name: 'Back to Harper' }), close = drawer.getByRole('button', { name: 'Close details' });
+  const header = current.locator('xpath=../..');
+  const boxes = async () => ({ header: (await header.boundingBox())!, title: (await title.boundingBox())!, back: (await back.boundingBox())!, close: (await close.boundingBox())! });
+  const before = await boxes();
+  expect(Math.abs((before.title.x + before.title.width / 2) - (before.header.x + before.header.width / 2))).toBeLessThanOrEqual(1);
+  expect(before.back.x + before.back.width).toBeLessThan(before.title.x);
+  expect(before.title.x + before.title.width).toBeLessThan(before.close.x);
+
+  await title.evaluate(element => { element.textContent = 'Lessons learned from every retrospective Harper has written for this project so far'; });
+  const after = await boxes();
+  expect(await title.evaluate(element => element.scrollWidth > element.clientWidth && getComputedStyle(element).textOverflow)).toBe('ellipsis');
+  expect(after.back).toEqual(before.back);
+  expect(after.close).toEqual(before.close);
+  expect(after.back.x + after.back.width).toBeLessThan(after.title.x);
+  expect(after.title.x + after.title.width).toBeLessThan(after.close.x);
+});
+
 test('Harper works on CEC too: office proposals, AGENTS.md filing and the weekly roll-up', async ({ page, request }) => {
   await setPreferences(request, { reducedMotion: true, quality: 'low' });
   const jiraFixture = await (await request.get('/api/office')).json();
