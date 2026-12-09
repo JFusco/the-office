@@ -16,6 +16,7 @@ import { verifyContinuationPreservation } from '../jira-azure/implementation-con
 import { az } from '../jira-azure/azure';
 import { azureBinding } from '../office/project-bindings';
 import { harperHandoff } from '../knowledge/blocker-followups';
+import { followupReadOnly } from '../conversations/followup-read-only';
 import { featureDeliveryContext } from '../features/delivery-binding';
 import { REPAIR_DIAGNOSIS } from '../delivery/repairs/delivery-repairs';
 import { handsOff } from '../delivery/harness/scope';
@@ -77,21 +78,29 @@ export class Agents extends WorkerRuntime {
     async verifySlack(delivery: SlackDelivery) {
         return this.run('pm', slackVerifyPrompt(this.store, delivery), SlackVerificationSchema, { readOnly: true, stage: 'slack-verify', requestId: delivery.requestId, ticket: this.store.state.messages.find(m => m.id === delivery.requestId)?.ticket || '', timeout: 10 * 60 * 1000 });
     }
-    async followup(role: Role, message: TeamMessage, brief = '') {
-        if (harperHandoff(this.store, message)) return this.run('pm', message.body, ConversationResultSchema, { readOnly: true, ticket: message.ticket, stage: 'conversation-readback', requestId: message.requestId, effortKind: 'administrative', timeout: 15 * 60 * 1000 });
+    /**
+     * The reply and whether the run was read-only, decided once before it runs: a binding or ticket changed during the run
+     * cannot change it. A reply without `readOnly` is read as one that was allowed to write.
+     */
+    async followup(role: Role, message: TeamMessage, brief = ''): Promise<z.infer<typeof ConversationResultSchema> & { readOnly?: boolean }> {
+        const readOnly = followupReadOnly(this.store, role, message, brief);
+        return { ...await this.runFollowup(role, message, brief, readOnly), readOnly };
+    }
+    private async runFollowup(role: Role, message: TeamMessage, brief: string, readOnly: boolean) {
+        if (harperHandoff(this.store, message)) return this.run('pm', message.body, ConversationResultSchema, { readOnly, ticket: message.ticket, stage: 'conversation-readback', requestId: message.requestId, effortKind: 'administrative', timeout: 15 * 60 * 1000 });
         const promptStore=knowledgePromptStore(this.store);
         const guidance = `\n${GOAL_REPORT_GUIDANCE}`;
         if (role === 'it')
-            return this.run('it', itChatPrompt(promptStore, message, brief) + guidance, ConversationResultSchema, { readOnly: true, ticket: message.ticket, stage: 'conversation', requestId: message.requestId, enqueuedAt: !brief || message.itHandoff ? message.createdAt : undefined, timeout: 15 * 60 * 1000 });
+            return this.run('it', itChatPrompt(promptStore, message, brief) + guidance, ConversationResultSchema, { readOnly, ticket: message.ticket, stage: 'conversation', requestId: message.requestId, enqueuedAt: !brief || message.itHandoff ? message.createdAt : undefined, timeout: 15 * 60 * 1000 });
         if (role === 'knowledge')
-            return this.run('knowledge', knowledgeChatPrompt(promptStore, message, brief), ConversationResultSchema, { cwd: harperFolder(this.store, 'chat'), readOnly: true, effortKind: 'administrative', ticket: message.ticket, stage: 'conversation', requestId: message.requestId, enqueuedAt: brief ? undefined : message.createdAt, timeout: 15 * 60 * 1000 });
+            return this.run('knowledge', knowledgeChatPrompt(promptStore, message, brief), ConversationResultSchema, { cwd: harperFolder(this.store, 'chat'), readOnly, effortKind: 'administrative', ticket: message.ticket, stage: 'conversation', requestId: message.requestId, enqueuedAt: brief ? undefined : message.createdAt, timeout: 15 * 60 * 1000 });
         if (role === 'cto')
-            return this.run('cto', ctoChatPrompt(promptStore, message, goalReportContext(this.ctoContext(), message, this.store.project.id), brief) + guidance, ConversationResultSchema, { cwd: message.from === 'pm' ? this.store.project.repo : ROOT, readOnly: true, crossProjectRead: message.from !== 'pm', ticket: message.ticket, stage: 'conversation', requestId: message.requestId, enqueuedAt: brief ? undefined : message.createdAt, timeout: 15 * 60 * 1000 });
+            return this.run('cto', ctoChatPrompt(promptStore, message, goalReportContext(this.ctoContext(), message, this.store.project.id), brief) + guidance, ConversationResultSchema, { cwd: message.from === 'pm' ? this.store.project.repo : ROOT, readOnly, crossProjectRead: message.from !== 'pm', ticket: message.ticket, stage: 'conversation', requestId: message.requestId, enqueuedAt: brief ? undefined : message.createdAt, timeout: 15 * 60 * 1000 });
         if (this.store.project.provider === 'github')
-            return this.run(role, githubFollowupPrompt(promptStore, role, message, brief, this.readWriterOutbox) + guidance, ConversationResultSchema, { cwd: this.store.project.repo, ticket: message.ticket, stage: deferredPickup(this.store.state, message.ticket, defaultPickupStatus(this.store.project)) ? 'deferred-conversation' : message.actionId ? 'conversation-readback' : 'conversation', requestId: message.requestId, enqueuedAt: brief ? undefined : message.createdAt, readOnly: !canFileGithubIssue(role, message, brief), effortKind: canFileGithubIssue(role, message, brief) || message.actionId.startsWith('message:') ? 'administrative' : undefined, timeout: 15 * 60 * 1000 });
+            return this.run(role, githubFollowupPrompt(promptStore, role, message, brief, this.readWriterOutbox) + guidance, ConversationResultSchema, { cwd: this.store.project.repo, ticket: message.ticket, stage: deferredPickup(this.store.state, message.ticket, defaultPickupStatus(this.store.project)) ? 'deferred-conversation' : message.actionId ? 'conversation-readback' : 'conversation', requestId: message.requestId, enqueuedAt: brief ? undefined : message.createdAt, readOnly, effortKind: canFileGithubIssue(role, message, brief) || message.actionId.startsWith('message:') ? 'administrative' : undefined, timeout: 15 * 60 * 1000 });
         const ticket = message.ticket ? this.store.ticket(message.ticket) : null;
         const history = promptStore.state.messages.filter(m => m.id !== message.id && (message.ticket ? m.ticket === message.ticket : !m.ticket)).slice(-24);
-        return this.run(role, jiraChatPrompt(promptStore, role, message, brief, ticket, history) + guidance, ConversationResultSchema, { ticket: message.ticket, stage: 'conversation', requestId: message.requestId, enqueuedAt: brief ? undefined : message.createdAt, readOnly: role !== 'pm' || !ticket, timeout: 15 * 60 * 1000 });
+        return this.run(role, jiraChatPrompt(promptStore, role, message, brief, ticket, history) + guidance, ConversationResultSchema, { ticket: message.ticket, stage: 'conversation', requestId: message.requestId, enqueuedAt: brief ? undefined : message.createdAt, readOnly, timeout: 15 * 60 * 1000 });
     }
     async intake() {
         return this.run('pm', jiraIntakePrompt(this.store), IntakeSchema, { readOnly: true, stage: 'intake', timeout: 15 * 60 * 1000 });

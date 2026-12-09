@@ -8,21 +8,23 @@ import { Conversations } from '../../../server/conversations/conversations';
 import { coordination } from '../../../server/scheduling/coordination';
 import { projectById } from '../../../server/office/projects';
 import { supersededError } from '../../../server/knowledge/handoff-admission';
+import { followupReadOnly } from '../../../server/conversations/followup-read-only';
 import type { TeamMessage } from '../../../src/shared';
 
 const stores: Store[] = [], roots: string[] = [];
 afterEach(() => { stores.splice(0).forEach(store => store.close()); roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true })); });
 
 const failedRead = { handoffProject: '', pickupChange: null, reply: 'The session inventory read timed out; the dependency is unchanged.', notifyRoles: [], question: '', goalChanges: [], slackRequests: [], notes: [], receipts: [{ id: 'read', action: 'GET', target: 'session bridge', verified: false, uncertain: true, detail: 'Timed out after 15 seconds' }] };
-function setup(message: Partial<TeamMessage>, bound: boolean, reply: object = failedRead) {
+function setup(message: Partial<TeamMessage>, bound: boolean, reply: object = failedRead, project = 'cms-field-vocabulary') {
     const root = mkdtempSync(resolve(tmpdir(), 'office-team-pump-')); roots.push(root);
-    const store = new Store(':memory:', projectById('cms-field-vocabulary'), root); stores.push(store);
+    const store = new Store(':memory:', projectById(project), root); stores.push(store);
     store.state.coordination = coordination();
     const queued: TeamMessage = { id: 'handoff', requestId: 'handoff', from: 'knowledge', to: 'pm', ticket: '', actionId: 'harper:job:1', body: 'Harper requests READ ONLY diagnosis', status: 'queued', createdAt: '', sessionId: '', recheck: false, error: '', recipients: [], receipts: [], ...message };
     store.state.messages = [queued];
     store.state.knowledge = { ...store.state.knowledge!, followups: bound ? [{ handoffId: queued.id } as never] : [] };
     const engine = new Engine(store), conversations = new Conversations(store, engine, root);
-    const agent = vi.spyOn(engine.agents, 'followup').mockResolvedValue(reply as never);
+    // The worker's own read-only decision travels back with the reply.
+    const agent = vi.spyOn(engine.agents, 'followup').mockImplementation(async (role, m, brief) => ({ ...reply, readOnly: followupReadOnly(store, role, m, brief) }) as never);
     return { queued, conversations, store, agent };
 }
 
@@ -37,11 +39,33 @@ test("a write request in Harper's diagnosis hand-off still fails beside a failed
     expect(queued.status).toBe('failed'); expect(queued.error).toContain('read-only diagnosis only');
 });
 test.each([
-    ['a message Harper did not bind to a follow-up', {}, false, 'could not be verified'],
-    ['a human request', { from: 'human' as const, actionId: '' }, true, 'could not be verified'],
-    ['a conversation read-back Harper bound to a follow-up', { actionId: 'message:orig' }, true, 'lacks complete verified evidence'],
-])('an unverified receipt still fails %s', async (_name, message, bound, error) => {
+    ['a message Harper did not bind to a follow-up', {}, false],
+    ['a human question', { from: 'human' as const, actionId: '' }, true],
+    ['a CTO request', { from: 'cto' as const, actionId: '' }, false],
+    ['an IT report', { from: 'it' as const, actionId: '' }, false],
+])('an unverified read in a read-only follow-up is an answer: %s', async (_name, message, bound) => {
     const { queued, conversations } = setup(message, bound);
+    await conversations.pump(queued.id);
+    expect(queued).toMatchObject({ status: 'answered', error: '' });
+});
+test('an uncertain read answers the human question without queuing the requested Ellis handoff', async () => {
+    const reply = { ...failedRead, notifyRoles: ['it'], receipts: [{ ...failedRead.receipts[0], verified: true }] };
+    const { queued, conversations, store, agent } = setup({ from: 'human', actionId: '', body: 'What did the listener observe?' }, false, reply);
+    await conversations.pump(queued.id);
+    expect(queued).toMatchObject({ status: 'answered', error: '' });
+    expect(agent).toHaveBeenCalledOnce();
+    expect(store.state.messages.find(item => item.requestId === queued.id && item.from === 'pm')).toMatchObject({
+        status: 'answered', body: reply.reply, receipts: reply.receipts, recipients: [],
+    });
+    expect(store.state.messages.some(item => item.id === `it-handoff:${queued.id}`)).toBe(false);
+    expect(store.state.events.some(event => event.kind === 'message-handoff')).toBe(false);
+});
+test.each([
+    ['a human request to file a GitHub issue', { from: 'human' as const, actionId: '', body: 'Please create a GitHub issue for the flaky login check' }, false, 'cms-field-vocabulary', 'A ticket update could not be verified'],
+    ["a human request to Morgan on a Jira/Azure ticket", { from: 'human' as const, actionId: '', ticket: 'CEC-1', body: 'Move CEC-1 to review' }, false, 'cec', 'A ticket update could not be verified'],
+    ['a conversation read-back Harper bound to a follow-up', { actionId: 'message:orig' }, true, 'cms-field-vocabulary', 'lacks complete verified evidence'],
+])('an unverified receipt still fails %s', async (_name, message, bound, project, error) => {
+    const { queued, conversations } = setup(message, bound, failedRead, project);
     await conversations.pump(queued.id);
     expect(queued.status).toBe('failed'); expect(queued.error).toContain(error);
 });

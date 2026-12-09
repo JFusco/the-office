@@ -4,6 +4,7 @@ import { azureGoalFacts, azurePRDescription } from './goal-evidence';
 import { githubPRDescription } from '../github/pr-evidence';
 import { GoalEvidenceRequestSchema } from './goal-reviews';
 import { sanitize } from '../office/security';
+import { uncertainEvidenceNotice } from './uncertain-evidence-notice';
 import type { Store } from '../store/store';
 import type { TeamMessage } from '../../src/shared';
 
@@ -92,12 +93,18 @@ export function permitsGoalEvidenceReturn(store: Store, message: TeamMessage): b
     const acknowledgements = store.state.messages.filter(item => item.requestId === source.id && item.from === 'cto' && item.to === 'cto' && item.status === 'answered' && !item.error && item.recipients.includes('pm') && item.receipts.every(receipt => receipt.verified && !receipt.uncertain));
     return acknowledgements.length === 1 && message.body.startsWith(`Avery's queued direction for ${store.project.name}: `) && message.body.endsWith(`Original human request (context): ${source.body}`);
 }
+export function isCompletedPMAnswerTo(message: TeamMessage, requestId: string): boolean {
+    return message.requestId === requestId && message.id !== requestId && message.from === 'pm' &&
+        message.to === 'pm' && message.status === 'answered' && !message.error;
+}
+
 /** Read the exact completed PM answer; preserve its original recipients and raw body. */
 export function queueCompletedGoalEvidenceReport(store: Store, requestId: string): TeamMessage {
     return store.transaction(() => {
         const requests = store.state.messages.filter(item => item.id === requestId);
         if (requests.length !== 1 || !permitsGoalEvidenceReturn(store, requests[0]) || requests[0].status !== 'answered' || requests[0].error) throw new Error('No completed, qualified CTO evidence handoff');
-        const request = requests[0], answers = store.state.messages.filter(item => item.requestId === requestId && item.id !== requestId && item.from === 'pm' && item.to === 'pm' && item.status === 'answered' && !item.error && item.receipts.every(receipt => receipt.verified && !receipt.uncertain));
+        // A code-owned evidence request ran read-only: its receipts are reads, and their uncertainty is carried in the report text.
+        const request = requests[0], answers = store.state.messages.filter(item => isCompletedPMAnswerTo(item, requestId) && (!!request.goalEvidenceRequest || item.receipts.every(receipt => receipt.verified && !receipt.uncertain)));
         if (answers.length !== 1) throw new Error('One actual completed PM evidence answer required');
         const answer = answers[0], report = acceptedGoalReport(store, answer.goalReport);
         if (!report || (request.goalEvidenceRequest && (report.goalIds.length !== request.goalEvidenceRequest.goalIds.length || report.goalIds.some(id => !request.goalEvidenceRequest!.goalIds.includes(id))))) throw new Error('Completed PM answer has no matching mapped goal report');
@@ -110,7 +117,7 @@ export function queueCompletedGoalEvidenceReport(store: Store, requestId: string
         }
         const message: TeamMessage = { ...request, id, requestId: id, from: 'pm', to: 'cto', contextProject: store.project.id, goalReport: report,
             goalEvidenceReturn: { requestId, answerId: answer.id }, ticket: '', actionId: '', recheck: false, recipients: [], receipts: [], sessionId: '', error: '',
-            body: sanitize(`Goal evidence returned by Morgan in ${store.project.name}: ${report.summary}\nOwning project: ${store.project.id}. Goal IDs: ${report.goalIds.join(', ')}. Saved answer: ${answer.id}. Assess only this project's evidence; do not recursively request another PM handoff or change human goals.`), status: 'queued', createdAt: store.clock.now().toISOString() };
+            body: sanitize(`${uncertainEvidenceNotice(answer.receipts)}Goal evidence returned by Morgan in ${store.project.name}: ${report.summary}\nOwning project: ${store.project.id}. Goal IDs: ${report.goalIds.join(', ')}. Saved answer: ${answer.id}. Assess only this project's evidence; do not recursively request another PM handoff or change human goals.`), status: 'queued', createdAt: store.clock.now().toISOString() };
         store.state.messages.push(message);
         store.emit('goal-evidence-returned', `Morgan's saved goal evidence is queued for Avery in ${store.project.name}.`, 'cto');
         return message;
