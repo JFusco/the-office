@@ -12,7 +12,7 @@ const URL = /https?:\/\/[^\s)>\]]+/gi;
 const GONE = '\u0000';
 
 function strip(text: string): string {
-    const marked = text.replace(COMPOSITE, GONE).replace(PREFIXED_HASH, GONE).replace(BARE_UUID, GONE).replace(FULL_COMMIT, 'the reviewed commit').replace(HASH, GONE);
+    const marked = text.replace(COMPOSITE, GONE).replace(PREFIXED_HASH, GONE).replace(BARE_UUID, GONE).replace(FULL_COMMIT, 'a commit').replace(HASH, GONE);
     if (!marked.includes(GONE)) return marked;
     // Tidy only around what was removed; all other punctuation and spacing is the author's.
     return marked.replace(/[([][ \t]*\u0000[ \t]*[)\]]/g, GONE)

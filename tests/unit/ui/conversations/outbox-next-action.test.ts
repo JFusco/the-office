@@ -27,6 +27,14 @@ test('a readiness item shows its saved Next needed step once on the card and in 
     }
 });
 
+test('a model park names its pickup lane on the Next line, whatever the lane is called', () => {
+    const { card, detail } = views(item('ticket-job:a', 'choose\nMove the card back to In progress to resume review.'));
+    for (const view of [card, detail]) {
+        expect(view).toContain('Next: Morgan · Move the card back to In progress to resume review.');
+        expect(count(view, 'Move the card back to In progress')).toBe(1);
+    }
+});
+
 test('an explicit next action repeated in the detail is said once, and other evidence stays available', () => {
     const { card, detail } = views(item('ticket-job:b', 'Original stop. Morgan reads back the original job.\nRun log: exit 1 in step publish.', 'Morgan reads back the original job.'));
     for (const view of [card, detail]) {

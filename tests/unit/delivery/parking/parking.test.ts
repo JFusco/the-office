@@ -111,6 +111,16 @@ test('a model park posts its comment first under a marker payload, and a failed 
     expect(failed.state.cards[0].status).toBe('progress'); expect(other).toMatchObject({ status: 'blocked', parked: { published: false } });
     expect(failed.state.calls.filter(call => call.includes('mutation'))).toEqual([]);
 });
+test('a model park comment names the configured pickup lane, and promises no card move while pickup is off', async () => {
+    for (const [pickup, tail] of [[{ enabled: true, status: 'In progress' }, ' Move the card back to In progress to resume from the same stage.'], [{ enabled: false, status: 'Ready' }, '']] as const) {
+        const f = fakeGitHub(), job = f.candidate({ stage: 'review', status: 'working' });
+        f.store.state.coordination!.pickup = { ...pickup };
+        f.state.cards[0].status = 'progress';
+        await claimedDelivery(f.store, job, () => park(f.delivery, job, blocked('scope')));
+        expect(f.state.comments[0].body).toBe(`Office decision ${job.id}:0: Accept the new CMS 13 index identity?\n\nThe Office paused this ticket at review.${tail}`);
+        expect(job).toMatchObject({ status: 'blocked', parked: { published: true } });
+    }
+});
 test('a review parked for a decision and returned to Ready moves its card to In review once', async () => {
     const { f, job, at } = await parkedReview();
     expect(reviewMove(f, job)?.status).toBe('verified');

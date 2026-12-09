@@ -9,10 +9,10 @@ test('machine identifiers are removed and the sentence around them stays readabl
     expect(withoutIdentifiers('receipt (95134ecf-5963-48f3-beed-c5466fb77d4a) saved')).toBe('receipt saved');
 });
 
-test('short commit ids go, the closing period stays, and a full commit reads as the reviewed commit', () => {
+test('short commit ids go, the closing period stays, and a full commit reads as a commit', () => {
     expect(withoutIdentifiers('Office harness ran test: passed at 4db12f5.')).toBe('Office harness ran test: passed at.');
     expect(withoutIdentifiers('Stopped by job:3f2a9c1e-0b7d-4e8a-9c1d-2f4b6a8c0e12:surviving-subprocesses. Next owner: Morgan')).toBe('Stopped by. Next owner: Morgan');
-    expect(withoutIdentifiers("Sam's review passed for 4db12f538c4d189d452f415047f1695b50ede078.")).toBe("Sam's review passed for the reviewed commit.");
+    expect(withoutIdentifiers("Sam's review passed for 4db12f538c4d189d452f415047f1695b50ede078.")).toBe("Sam's review passed for a commit.");
     expect(withoutIdentifiers('95134ecf-5963-48f3-beed-c5466fb77d4a · Accepted work')).toBe('Accepted work');
     expect(withoutIdentifiers('job:95134ecf-5963-48f3-beed-c5466fb77d4a')).toBe('');
 });

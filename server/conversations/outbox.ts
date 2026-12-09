@@ -10,6 +10,7 @@ import { deferredPickup } from '../../src/work/pickup-state';
 import { checkpointSuperseded } from '../maintenance/superseded';
 import { checkpointHasMaintenanceAlert, maintenanceNeedsHumanFollowup } from '../maintenance/follow-up-alerts';
 import { parkedProviderWait, readinessNeedsFollowup, readinessWait } from '../../src/work/work-summary';
+import { stoppedDeliveryTitle } from './stopped-delivery-title';
 import { holdReason, topLevelHold } from '../office/project-holds';
 import { readRetryPending } from '../scheduling/read-retries';
 import { deliveryRetryPending, type RetryReads } from '../delivery/attempts/retry-pending';
@@ -134,7 +135,7 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: im
             if (pr?.status === 'completed') {
                 const failed = state.azure.builds.find(b => b.commit === pr.mergeCommit && b.result === 'failed');
                 if (failed)
-                    item(`deployment:${t.key}`, `Check the failed rollout for ${t.key}`, `Azure build ${failed.id} failed for merged commit ${pr.mergeCommit}. Review its logs and arrange the pipeline/deployment handoff in Azure.`, 'pm', t.key, failed.url);
+                    item(`deployment:${t.key}`, `Check the failed rollout for ${t.key}`, `Azure build ${failed.id} failed for ${pr.mergeCommit}, the merged commit. Review its logs and arrange the pipeline/deployment handoff in Azure.`, 'pm', t.key, failed.url);
             }
             if (pr?.status === 'active') {
                 const fresh = state.azure.observedAt && at.getTime() - Date.parse(state.azure.observedAt) < 150000;
@@ -145,6 +146,8 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: im
     for (const j of state.coordination?.jobs || [])
         if (j.mergeApprovalRequired)
             item(`merge-approval:${j.id}`, `Approve PR #${j.pr} merge`, `${j.key}: Sam’s review passed for ${j.head}. Approve this specific head to queue the merge; the Office will recheck live GitHub requirements first.`, 'pm', j.key, j.prUrl);
+    // The lane a model park resumes from (`resume.ts`); without a project or a saved setting it is not known.
+    const pickup = state.coordination?.pickup ?? (state.project ? { enabled: true, status: defaultPickupStatus(state.project) } : undefined);
     for (const j of state.coordination?.jobs || []) {
         if (parkedProviderWait(j)) continue;
         const harnessPark = metadataParkAction(j);
@@ -152,12 +155,12 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: im
         if (harnessPark && (j.parked!.published || !awaitingRepair('delivery', j.id)))
             item(`ticket-job:${j.id}`, harnessPark.title, harnessPark.detail, 'pm', j.key, j.prUrl);
         else if (j.status === 'blocked' && j.parked?.published && j.detail.startsWith('Decision needed'))
-            item(`ticket-job:${j.id}`, `${j.key} needs a decision on the board`, `${j.parked.reason}\nMove the card back to Ready to resume ${j.parked.stage}.`, 'pm', j.key, j.prUrl);
+            item(`ticket-job:${j.id}`, `${j.key} needs a decision on the board`, `${j.parked.reason}${pickup?.enabled ? `\nMove the card back to ${pickup.status} to resume ${j.parked.stage}.` : ''}`, 'pm', j.key, j.prUrl);
         // A stop the Office retries by itself is not Joe's, from the moment it happens; retries are not planned while paused.
         else if (['blocked', 'interrupted'].includes(j.status) && !retrying(j) && !awaitingRepair('delivery', j.id)) {
             const writer = writerReads?.(j), refusal = activeImplementRefusal(j);
             const detail = refusal ? refusalDetail(refusal, writer?.detail || j.detail) : writer?.detail || ownerCompletionDetail(j);
-            item(`ticket-job:${j.id}`, writer ? `${j.key} · ${writer.phase}` : `Read back ${j.key} delivery`,
+            item(`ticket-job:${j.id}`, writer ? `${j.key} · ${writer.phase}` : stoppedDeliveryTitle(j),
                 `${detail}${retryReason(j)}`, 'pm', j.key, j.prUrl, undefined, writer?.next);
         }
     }

@@ -5,6 +5,7 @@ import { assertDeliveryMayMutate } from '../harness/guards';
 import { harnessEffect } from '../harness/effect';
 import { advanceMetadataPark } from './advance-metadata-park';
 import { decisionMarker } from './decision-marker';
+import { effectiveParkPickup } from './card-resume-route';
 import { recordMetadataPark, type HarnessPark } from './record-metadata-park';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
 import type { StageResult, TicketJob } from '../../../src/shared';
@@ -65,7 +66,9 @@ export async function park(delivery: GitHubDelivery, job: TicketJob, result: Sta
         const found = pages.flat().find((comment: any) => comment.body?.includes(marker));
         return found ? { id: found.id as number, url: found.html_url as string } : null;
     };
-    const body = `${marker}: ${reason}\n\nThe Office paused this ticket at ${job.stage}. Move the card back to Ready to resume from the same stage.`;
+    // Only an enabled pickup lane resumes a park (`resume.ts`); with pickup off, the comment states the decision only.
+    const pickupLane = effectiveParkPickup(store);
+    const body = `${marker}: ${reason}\n\nThe Office paused this ticket at ${job.stage}.${pickupLane.enabled ? ` Move the card back to ${pickupLane.status} to resume from the same stage.` : ''}`;
     try {
         const prior = await findComment();
         assertParkOwner();

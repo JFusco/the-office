@@ -100,7 +100,7 @@ test('a stopped delivery shows its cause once, never in the Next slot, when the 
     s.project = { id: 'brain', provider: 'github' };
     s.progression = [{ work: { projectId: 'brain', kind: 'delivery', id: 'GH-268' }, eligibility: { state: 'blocked', reason: 'Blocked: ' + detail.slice(7, 247) + '…', owner: 'Morgan', cause: 'needs-decision' } }];
     const row = pmQueueItems(s)[0];
-    const cause = 'A [skip release] commit could not be shown to leave the npm package unchanged: incomplete coverage: the remote boundary the reviewed commit is not in this repository; nothing is fetched to decide. Nothing was pushed; a person decides.';
+    const cause = 'A [skip release] commit could not be shown to leave the npm package unchanged: incomplete coverage: the remote boundary a commit is not in this repository; nothing is fetched to decide. Nothing was pushed; a person decides.';
     expect(row).toMatchObject({ group: 'stopped', detail: cause, next: '' });
     expect(ticketProgress(s, 'brain', 'GH-268', row)).toMatchObject({ owner: 'Morgan', next: '', cause });
 });
