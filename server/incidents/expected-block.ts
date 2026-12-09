@@ -50,6 +50,8 @@ export function expectedWait(facts: StopFacts): ExpectedWait | null {
     if (['provider-checks', 'pr-not-ready'].includes(facts.stopKind ?? '') || facts.resolution === 'provider-wait' || facts.failure === 'provider-limit') return 'provider-wait';
     // A negative delivery decision means nothing is retried, whatever kind of stop it is.
     const declined = facts.deliveryRetry === 'ineligible' || facts.deliveryRetry === 'exhausted';
-    if (facts.retrying || !declined && !facts.exhausted && (facts.stopKind === 'transient' || facts.failure === 'transient-read')) return 'retry';
+    // `none`: no delivery retry exists for this stop, so its transient kind alone promises nothing; a reader that knows
+    // another retry is planned says so in `retrying`.
+    if (facts.retrying || !declined && !facts.exhausted && (facts.stopKind === 'transient' && facts.deliveryRetry !== 'none' || facts.failure === 'transient-read')) return 'retry';
     return null;
 }

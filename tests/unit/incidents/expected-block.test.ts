@@ -73,5 +73,9 @@ test('a positive delivery retry decision is the Office\'s own retry, above the u
     expect(expectedWait({ stopKind: 'uncertain-effect', deliveryRetry: 'ineligible' })).toBe('uncertain-effect');
     expect(expectedWait({ stopKind: 'transient', deliveryRetry: 'ineligible' })).toBeNull();
     expect(expectedWait({ stopKind: 'transient', deliveryRetry: 'exhausted' })).toBeNull();
-    expect(expectedWait({ stopKind: 'transient', deliveryRetry: 'none' })).toBe('retry');
+    // `none`: no delivery retry exists, so a transient stop is a retry only when a reader says one is planned (writer restart).
+    expect(expectedWait({ stopKind: 'transient', deliveryRetry: 'none' })).toBeNull();
+    expect(expectedWait({ stopKind: 'transient', deliveryRetry: 'none', failure: 'transient-read' })).toBe('retry');
+    expect(expectedWait({ stopKind: 'transient', deliveryRetry: 'none', retrying: true })).toBe('retry');
+    expect(expectedWait({ stopKind: 'transient', deliveryRetry: undefined })).toBe('retry');
 });
