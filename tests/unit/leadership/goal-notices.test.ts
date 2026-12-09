@@ -80,12 +80,12 @@ test('restart requeues only a goal notice with no durable send intent or Slack a
     notice.status = 'working'; store.state.slackDeliveries!.push({ requestId: notice.id, status: 'uncertain' } as any); store.recover();
     expect(notice.status).toBe('uncertain');
 });
-test('one durable goal notification uses independent Slack readback and never repeats on a later review', async () => {
+test('one durable goal notification is confirmed from its Slack send receipt and never repeats on a later review', async () => {
     const { store, engine, notices, finish } = setup(); configureGoalNotices(store, settings); finish();
     const notice = store.state.coordination!.notices!.entries[0]; let sends = 0;
     const ts = (Date.now() / 1000).toFixed(6), receipt = { channelId: 'DFIXTURE', messageTs: ts, permalink: `https://fixture.slack.com/archives/DFIXTURE/p${ts.replace('.', '')}`, detail: 'Fixture only' };
     engine.agents.sendSlack = async () => { sends++; expect(store.getEffect(`slack:${notice.id}`)?.status).toBe('dispatching'); return receipt; };
-    engine.agents.verifySlack = async () => ({ ...receipt, preview: '', found: true, targetId: settings.targetId, workspaceId: settings.workspaceId, text: notice.text });
+    engine.agents.verifySlack = async () => { throw new Error('A coherent receipt needs no read-back'); };
     await notices.pump(); await notices.pump(); finish(); await notices.pump();
     expect(sends).toBe(1); expect(notice.status).toBe('sent'); expect(store.getEffect(`slack:${notice.id}`)?.status).toBe('verified');
     expect(store.state.slackDeliveries![0].status).toBe('confirmed');

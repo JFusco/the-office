@@ -2299,8 +2299,8 @@ flowchart TD
     LES -.-> NAT
     LES -.-> OWN
     EV --> NOT["Configured merge / goal / direct notices"]
-    NOT --> SEND["One durable Slack send; independent message verification"]
-    SEND -->|Unknown result| RB["Read back same intent; never resend blindly"]
+    NOT --> SEND["One durable Slack send; confirmed from its send receipt"]
+    SEND -->|No coherent receipt| RB["Read back same intent; never resend blindly"]
     EV --> TIME["Confirmed work segments, queue time, usage and cost evidence"]
     TIME --> PUB["Configured guarded publication and read-back"]
 ```
@@ -2327,6 +2327,8 @@ Once Ellis's bound reply carries a certain receipt for the exact original questi
 the outbox and queue read the original failure as history. The original records
 stay intact. Morgan's request, maintenance and Slack do not replay.
 
+A Slack send is confirmed from its own send receipt when the receipt is a coherent Slack message link for the saved target: a `D` conversation for a person, the saved channel for a channel post, and a timestamp no more than five seconds before the delivery was saved (`server/conversations/slack/send-receipt.ts`). The text is not read again. Only a send whose receipt is missing or not coherent, such as one that ended without a result, is read back; nothing is resent.
+
 For Slack read-back, the harness compares the message's own text from its saved channel and timestamp. A connector may return a link preview as a separate field. If detailed history or a thread combines the two, the reader requests concise history in a narrow window around the timestamp and checks the exact entry. For a DM it addresses history with the verified user ID and checks the observed conversation ID. A flattened or changed body that fails comparison keeps the original delivery uncertain. Recovery reads the same delivery without sending again.
 
 
@@ -2347,8 +2349,9 @@ Avery's scheduled review is at 5 PM America/New_York on weekdays. Project
 maintenance and learning follow their own configured cadence and budgets; no
 chart adds a new scheduled job. Slack notices are configured separately, with
 no automatic backfill or resend. A Slack delivery left unconfirmed by an earlier
-run of the service is read back once per release without a person asking, as
-scheduled work behind what a person asked for: read-only, nothing is sent, and
+run of the service is checked once per release without a person asking, as
+scheduled work behind what a person asked for: read-only, nothing is sent. One
+holding a coherent send receipt is confirmed from it and any other is read back;
 one that still does not match keeps its outbox item and its original error
 (`server/conversations/slack/reread-uncertain.ts`). A notice whose delivery is
 unconfirmed is listed in the outbox once, as that delivery's read-back. Pauses stop new work and retain resources until

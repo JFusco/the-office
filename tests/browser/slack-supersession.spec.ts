@@ -15,7 +15,7 @@ test('verified replacement clears the chat warning while preserving unknown orig
     await expect(cards.first()).toContainText('original send outcome remains unknown');
     await expect(cards.first().getByRole('link', { name: 'View verified follow-up' })).toHaveAttribute('href', receipt.permalink);
     await expect(page.getByRole('log', { name: 'Team conversation' })).not.toContainText('Slack delivery needs read-back');
-    await expect(page.getByRole('log', { name: 'Team conversation' })).not.toContainText('Delivery confirmed after read-back');
+    await expect(page.getByRole('log', { name: 'Team conversation' })).not.toContainText('Delivery confirmed');
     await expect(cards.last()).toContainText('Sent on Slack');
     await page.screenshot({ path: evidence('office-slack-supersession.png') });
 });
