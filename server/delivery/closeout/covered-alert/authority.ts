@@ -61,10 +61,7 @@ export function coveredAuthority(
         job.featureBinding ||
         job.releaseUnparks ||
         job.repairRelease ||
-        job.staleDraftRefresh ||
         job.releaseMarkerReturns ||
-        job.unsentDraftRecovery ||
-        job.publishedTargets?.length ||
         job.ciRepairs?.length ||
         job.prMetadataRepair ||
         job.mergeApprovalRequired ||

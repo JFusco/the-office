@@ -1,7 +1,4 @@
 import { AttestedCloseoutWait } from '../closeout/attested-closeout-cards';
-import { publishedWriterInvocation, captureFailedCandidate } from '../recovery/published-target/capture-failed-candidate';
-import { PublishedTargetMoved } from '../recovery/published-target/refs';
-import { ReleaseMarkerRefusal } from '../publication/release-marker-stop';
 import { WikiInventoryClaimDisplaced } from '../closeout/wiki-inventory-claim';
 import { completedBoardContinuation } from '../recovery/board-block-history';
 import { restoreBlockedDecision } from '../recovery/board-block-disposition';
@@ -17,12 +14,7 @@ import { claimOwnsReview, ordinaryWriter, WriterHandoffDisplaced } from './techn
 import { creditedTechnicalReview } from './technical-review/review-credit';
 import { accountQuotaWait } from './account-quota-wait';
 import { QuotaWait } from '../../workers/quota/routing';
-import { readFinishedWorker } from '../recovery/published-target/read-worker';
 import { matchingOwner } from '../intake/admitted-assignees';
-import { refreshStage } from '../recovery/stale-draft/stage';
-import { bindRefreshClaim, stopRefresh, verifyRefreshStage } from '../recovery/stale-draft/claim';
-import { acceptRefreshStage, refreshInstructions } from '../recovery/stale-draft/accept';
-import { inspectResumingDraft, bindDraftClaim, retainDraftFailure } from '../recovery/unsent-draft/publication';
 import { scheduleStoppedCards, waitingForCard } from '../stopped-card/schedule';
 import { hasUncertainEffects } from './uncertain-effects';
 import { saveQAReport } from '../../qa/save-report';
@@ -182,8 +174,7 @@ export class GitHubDelivery {
         if (alertDecision && !(await alertDecision)()) return;
         bindDelivery(this.store, job, job.id);
         // The job working, a pending release-marker correction bound to this claim, and the stage event commit together.
-        const refreshing = refreshStage(job);
-        const unbound = refreshing ? undefined : startWorking(this.store, job, () => { bindDraftClaim(this.store, job); this.store.emit('github-delivery-stage', `${job.key} · ${job.stage}`, 'pm', job.key); });
+        const unbound = startWorking(this.store, job, () => { this.store.emit('github-delivery-stage', `${job.key} · ${job.stage}`, 'pm', job.key); });
         const project = this.store.project, root = resolve(this.store.dataRoot, 'ticket-work', job.id);
         mkdirSync(root, { recursive: true });
         let recordWait: ReturnType<typeof accountQuotaWait> | undefined;
@@ -191,7 +182,6 @@ export class GitHubDelivery {
         const boardAdmission = completedBoardContinuation(this.store, job);
         let preserveDisposition = false;
         let workerDispatched = false;
-        let publishedWriter: ReturnType<typeof publishedWriterInvocation>;
         const preflight = basePreflightReads(this.store, job, this.execute, retryBoard);
         const pickup = job.stage === 'implement' ? job.refusalPickup : undefined;
         const pickupClaim = pickup && !pickup.dispatched ? currentReviewAssignment()?.claim : undefined;
@@ -204,13 +194,6 @@ export class GitHubDelivery {
             const preflightHead = job.head;
             const recoveredBoard = resumedBoardPreflight(this, job, () => assertDeliveryMayMutate(this.store, this.jobs, job, preflightHead));
             assertTechnicalReviewRecheckSafe(this.store, job);
-            if (refreshing) {
-                if (await readFinishedWorker(this, job)) return;
-                bindRefreshClaim(this, job);
-                await verifyRefreshStage(this, job);
-            }
-            if (job.unsentDraftRecovery && !job.unsentDraftRecovery.completedAt)
-                await inspectResumingDraft(this.store, job, this.execute);
             assertDeliveryMayMutate(this.store, this.jobs, job, job.head);
             if (job.implementationContinuation && (this.store.state.paused || holdReason(this.store.project, job.key))) throw new Error('Continuation is paused or held');
             if (handsOff(this.store) && holdReason(this.store.project, job.key)) throw new Error(`${job.key} is held: ${holdReason(this.store.project, job.key)}`);
@@ -246,13 +229,13 @@ export class GitHubDelivery {
                 await createCandidate(this.store, this.execute, job, issue, assertCurrent);
                 await moveLane(this.store, this.execute, job, 'In progress', assertCurrent);
             }
-            if (!refreshing && job.stage === 'update-base' && job.pr) {
+            if (job.stage === 'update-base' && job.pr) {
                 const current = await preflight.read('pr', () => this.verifyPR(job, true));
                 const expectedRemote = job.repairCycle?.phase === 'repair' ? job.repairCycle.publishedHead : job.head;
                 if (current.state !== 'open' || current.head.sha !== expectedRemote || current.head.ref !== job.branch)
                     throw new Error('Published repair identity or draft state changed; reconcile before source work');
             }
-            if (!refreshing && harnessDelivers(this.store, job) && job.stage === 'update-base') {
+            if (harnessDelivers(this.store, job) && job.stage === 'update-base') {
                 const head = job.head;
                 const authority = () => assertDeliveryMayMutate(this.store, this.jobs, job, head);
                 const guard = () => { preflight.guard(); authority(); };
@@ -321,7 +304,7 @@ export class GitHubDelivery {
             if(job.implementationContinuation?.sourceConfig&&!job.implementationContinuation.sourceConfig.reviewedSha256&&['repair','technical-review'].includes(job.implementationContinuation.phase)){await runSourceConfiguration(this,job);return;}
             const technicalPhase = !!job.implementationContinuation && job.implementationContinuation.phase !== 'acceptance';
             const recoveredFindingIds = job.savedPrerequisiteHandoff?.findingIds || (job.implementationRecovery?.kind === 'candidate' ? job.candidateRecovery?.findingIds : job.discoveryRecovery?.findingIds);
-            if (!refreshing && ['review', 'lead-pr'].includes(job.stage) && !technicalPhase && !(job.stage === 'lead-pr' && currentAttestedRecheck(job)))
+            if (['review', 'lead-pr'].includes(job.stage) && !technicalPhase && !(job.stage === 'lead-pr' && currentAttestedRecheck(job)))
                 await new ProjectProgress(this.store, this.execute).reviewStarted(job);
             const continuation = job.implementationContinuation && (!job.pr || technicalPhase) && ['review', 'scope-repair', 'validate'].includes(job.stage) ? await this.continuationGuard(job) : undefined;
             const reviewStart = job.stage === 'lead-pr' ? await this.verifyPR(job) : undefined;
@@ -364,7 +347,6 @@ export class GitHubDelivery {
                 instructions = implementInstruction(project, job, issue.number, root);
             if (harnessDelivers(this.store, job) && job.stage === 'update-base' && job.repairReason === 'conflicts' && job.pr && !job.repairCycle?.pendingFindingIds?.length)
                 instructions = conflictRefreshInstruction(project, job, root, recoveredBoard?.target);
-            if (refreshing) instructions = refreshInstructions(job, root);
             instructions += `\n${scopeRepairResumeInstruction(this.store,job)}`;
             instructions += `\n${writerRestartInstruction(job)}`;
             instructions += `\n${dependabotReviewGuidance(this.store, job)}`;
@@ -386,7 +368,6 @@ export class GitHubDelivery {
             const correction = harnessResult ? undefined : await runMarkerCorrection(this, job, { store: this.store, root, inputSha256, beforeWorkers,
                 task: text => deliveryTask({ store: this.store, project, job, root, issue, instructions: text, policyInstruction, discoveryNote, technicalPhase, recoveredFindingIds }) });
             if (correction?.kind === 'settled') return;
-            if (refreshing) await verifyRefreshStage(this, job);
             let result: StageResult | null = correction?.result ?? harnessResult;
             if (!result && job.stage === 'review' && job.technicalReviewWriter && ordinaryWriter(this.store, job) &&
                 job.technicalReviewWriter.candidate.head === job.head) {
@@ -405,10 +386,8 @@ export class GitHubDelivery {
                     pickupWriter && (wait => pickupWriter.retainQuotaMove(wait, beforeWorkers)));
                 if (pickupWriter) await pickupWriter.claimWorker();
                 const task = deliveryTask({ store: this.store, project, job, root, issue, instructions, policyInstruction, discoveryNote, technicalPhase, recoveredFindingIds });
-                if (role === 'developer') publishedWriter = publishedWriterInvocation(this.store, job);
                 workerDispatched = true;
                 result = await this.engine.agents.run(role, task, ResultSchema, { technicalReviewWriter: job.stage === 'implement' && ordinaryWriter(this.store, job), officeQA: job.stage === 'validate', artifactsRoot: root, cwd: job.worktree || project.repo, readOnly: ['review', 'lead-pr'].includes(job.stage), ticket: job.key, stage: `github-${job.stage}`, requestId: job.id, enqueuedAt: job.requestedAt, timeout: qaTimeLimit(job.stage === 'validate', job.approach) ?? 60 * 60 * 1000, inactivityTimeout: STAGE_STALL_LIMIT_MS });
-                publishedWriter = undefined;
                 recordWait = undefined;
             }
             const origin = originClaim ? refusalOrigin(this.store, job.id, beforeWorkers, originClaim) : undefined;
@@ -426,7 +405,6 @@ export class GitHubDelivery {
                 job.steps.push({ stage: 'superseded-stage-result', result: structuredClone(result) });
                 throw new Error('Delivery authority changed after execution; result retained for reconciliation', { cause: error });
             }
-            if (refreshing) { await acceptRefreshStage(this, job, result, beforeWorkers); return; }
             const disposition = await acceptStageResult.call(this, { officeQA: job.stage === 'validate' && job.qaProtocol === 'office-v1' && !harnessResult, job, result, project, root, issue, role, continuation, reviewStart, inputSha256, beforeWorkers, candidateAtStart, technicalPhase,
                 dependencyStores: stores, candidateBaseAtStart, refusalCheckout, refusalOrigin: origin, writerCheckout, markerCorrection: correction?.acceptance, recoveredKnowledge: reacceptedQA ? job.qaGateRefusal?.workerKnowledge : undefined });
             if (disposition === 'observed') { preserveDisposition = true; return; }
@@ -434,7 +412,7 @@ export class GitHubDelivery {
             retireRefusedQA(job);
         }
         catch (error) {
-            if (publishedWriter && !publishedWriter.owns() || error instanceof WikiInventoryClaimDisplaced) {
+            if (error instanceof WikiInventoryClaimDisplaced) {
                 preserveDisposition = true;
                 return;
             }
@@ -467,20 +445,12 @@ export class GitHubDelivery {
             if (preserveDisposition) throw error;
             if (preflight.displaced(error)) { preserveDisposition = true; return; }
             if (error instanceof QuotaWait && recordWait) {
-                publishedWriter = undefined;
                 const disposition = recordWait(error);
                 if (!(disposition instanceof Error)) {
                     preserveDisposition = disposition === 'displaced';
                     return;
                 }
                 error = disposition;
-            }
-            if (publishedWriter && !(error instanceof QuotaWait || error instanceof PublishedTargetMoved || error instanceof ReleaseMarkerRefusal)) {
-                const stop = await captureFailedCandidate(publishedWriter, error, this.execute);
-                if (!stop()) { preserveDisposition = true; return; }
-                noteDeliveryStop(this.store, job, error, this.store.clock.now());
-                this.store.emit('github-delivery-blocked', shortSummary(job.detail), 'pm', job.key);
-                return;
             }
             const claimedPark = job.parked;
             job = this.jobs.find(current => current.id === job.id) || job;
@@ -514,8 +484,6 @@ export class GitHubDelivery {
                 if (job.retry?.binding?.claim === proof.claim) exhaustBasePreflight(job);
             } else if (retryBoard && !workerDispatched) exhaustBasePreflight(job);
             await persistMarkerStop(this, job, error);
-            stopRefresh(job, error, this.store.clock.now().toISOString());
-            retainDraftFailure(job, error, this.store.clock.now().toISOString());
             noteDeliveryStop(this.store, job, error, this.store.clock.now());
             this.store.emit(waiting ? 'github-checks-waiting' : 'github-delivery-blocked', shortSummary(job.detail), 'pm', job.key);
         }

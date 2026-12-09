@@ -25,8 +25,8 @@ export function basePreflightProofIdentity(identity: string, settled: NonNullabl
 export function ordinaryBaseUpdate(store: Store, job: TicketJob): boolean {
     return job.stage === 'update-base' && job.pr > 0 && /^[a-f0-9]{40}$/.test(job.head) && !!job.branch && !!job.worktree
         && !!job.admittedAssignees?.length && !!job.admission && harnessDelivers(store, job)
-        && !job.repairCycle && (!job.baseBoardPreflight || !!job.baseBoardPreflight.acceptedHead) && !job.staleDraftRefresh && !job.unsentDraftRecovery
-        && !job.publishedTargets?.length && !job.prMetadataRepair && !job.parked && !job.mergeAttempt && !job.mergeIntentId
+        && !job.repairCycle && (!job.baseBoardPreflight || !!job.baseBoardPreflight.acceptedHead)
+        && !job.prMetadataRepair && !job.parked && !job.mergeAttempt && !job.mergeIntentId
         && (!job.stoppedCard || job.stoppedCard.phase === 'released');
 }
 

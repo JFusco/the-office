@@ -1,8 +1,5 @@
-import { recordPublishedTargetAdvance } from '../delivery/recovery/published-target/observe-advance';
-import type { ReleaseIdentity } from '../office/release-identity';
 import { restoreBlockedDecision } from '../delivery/recovery/board-block-disposition';
 import { recoveryReadProject } from '../office/local-config';
-import { inspectSupersededBase } from '../delivery/recovery/superseded-base/assess';
 import { writerOutbox } from '../conversations/writer-outbox';
 import { deliveryTeamQueue } from './delivery-team-queue';
 import { QuotaRouting } from '../workers/quota/routing';
@@ -131,13 +128,6 @@ export class Offices {
         return this.questionNotifications;
     }
     dispose() { this.questionNotifications?.dispose(); }
-    /** The inspection uses fixed reads through the raw executor and leaves the request's quota state alone. */
-    inspectSupersededBase(store: Store, key: unknown, packet: unknown) {
-        return inspectSupersededBase(store, key, packet, this.raw);
-    }
-    recordPublishedTargetAdvance(store: Store, key: unknown, packet: unknown, release: () => ReleaseIdentity) {
-        return recordPublishedTargetAdvance(store, key, packet, this.raw, release);
-    }
     constructor(private readonly raw: typeof spawnCommand = spawnCommand) {
         const attributionProject = recoveryReadProject(LOCAL_BINDINGS.recoveryReadAttribution, PROJECTS);
         this.githubCalls = new GitHubCalls(raw, this.serviceInstanceId, undefined, undefined, attributionProject);

@@ -11,8 +11,8 @@ import type { QuotaObservation } from './refusal';
 
 /** Only these jobs have ordinary confined-writer acceptance and publication contracts. */
 export function quotaSetting(store: Store, job: TicketJob | undefined) {
-    if (!job || originalWriterStage(job.id,job.stage) || store.project.provider !== 'github' || !harnessDelivers(store,job) || job.staleDraftRefresh ||
-        job.publishedTargets?.length || job.repairCycle || job.parked || job.mergeAttempt ||
+    if (!job || originalWriterStage(job.id,job.stage) || store.project.provider !== 'github' || !harnessDelivers(store,job) ||
+        job.repairCycle || job.parked || job.mergeAttempt ||
         Object.values(job.releaseMarkerReturns ?? {}).some(r => r.status === 'pending') ||
         (job.stage === 'implement' ? job.pr : job.stage !== 'update-base' || !job.pr)) return;
     return LOCAL_BINDINGS.delivery?.quotaRoutes?.find(r => r.stage === job.stage);

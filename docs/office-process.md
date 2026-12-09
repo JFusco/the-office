@@ -97,8 +97,7 @@ to the issue.
 The automatic lane is Ready on each hands-off GitHub project. Ordinary projects
 use their saved lane.
 A natively linked PR can settle the owners of an existing delivery once.
-Jobs keep their admitted owners across setting changes. A recovered draft verifies
-those owners again before its next board write and before completing the recovery.
+Jobs keep their admitted owners across setting changes.
 
 A Brain native nightly reserves possible issues through handoff. A stopped nightly
 whose read-backs are exhausted can release an unrelated card when one filed lesson
@@ -875,105 +874,7 @@ marked commit. Even an empty or unmarked result from this reconciliation binds b
 checkout before intent and again in preflight. An unproven advance or a changed published head stops
 the push. Prior stopped jobs retain their existing recovery requirements.
 
-**Morgan's disposition when the target has advanced again.** After three successful base updates,
-a typed stop before draft push admission can leave the accepted local merge behind current main.
-Morgan checks the original job, worker, stopped-card receipt, retained merge, published branch and
-current target. The local operator command `refresh-stale-draft` takes `key` and a `staleDraft`
-packet with the same fields as `unsentDraft` below. Here `head` is the retained local merge,
-`previousTarget` its second parent, and `target` the verified descendant on the live target branch.
-Admission confirms the original Block revision and a clean retained candidate. A prior push intent
-for that candidate leaves disposition with its original receipt.
-
-The stored disposition permits the existing card handler to restore the issue lane and binds one
-Alex claim to integrate the target into the retained candidate. Each earlier attempt stays in the
-job. Sam checks the two-parent result, its packaged documentation, source acceptance and generated
-wiki outputs on a separate exact-head review claim. Before publication both stages verify the live
-refs and returned card revision. Each configured check has a distinct output tied to the new head. The harness saves the file
-identities and hashes with the worker's native result and reads them again before Sam's verdict and
-before push dispatch. A lost push response can settle through its original receipt even if a later
-requirement or altered artifact blocks advancement. This recovery moves only its bound issue card.
-An interrupted claim keeps its checkout and work records. A second
-claim for that stage stops before worker invocation. The reviewed head enters the guarded draft
-described below, which owns the push, read-back and final issue-card move. Repeating the same
-`staleDraft` packet can settle that registered draft after interruption. A new movement of either
-ref stops the continuation. An early failure has a distinct stop episode. Office may repark the
-issue only while its verified return revision still owns the field. A job stopped while accepting an update-base result retains its separate
-reconciliation path.
-
-**Recovering an older, unsent base-update publication.** The operator can use the local
-`POST /api/commands?project=<project>` command `resume-unsent-draft`. Its `key` identifies the
-ticket. Its `unsentDraft` packet pins the original job UUID (`job`), stopped-card UUID (`stop`),
-typed stop timestamp (`at`), last completed base-update worker UUID (`worker`), accepted merge
-(`head`), PR number (`pr`), branch tip (`published`), target tip (`target`), PR base SHA
-(`snapshot`) and verified serving Office commit (`release`). The operator authorizes the existing
-stopped-card return and one normal publication of this head. The Office checks the stopped episode,
-worker claim, zero prior push intents for that candidate, exact PR and native issue link, local
-original Git parents, release-marker verdict and Office-owned Block field revision. Earlier verified
-pushes of other heads retain their receipts.
-
-Admission keeps the original job and its evidence. The dedicated `resuming-draft` status waits
-for the ordinary stopped-card handler. Older schedulers cannot publish a job in this status.
-The current scheduler grants the original draft claim after the card is released. Publication
-requires the verified return receipt and its current field revision. It rechecks the exact refs
-and checkout before preparing the intent and in preflight. Its ordinary Effect records dispatch
-and read-back. The same operator packet returns its original admission. A retired claim interrupted before any
-intent can reenter only after fresh evidence checks. A lost response or interruption of its registered
-dispatch routes only that original receipt to read-back. An unfinished recovery keeps its typed
-release-marker stop and records the new failure alongside it, including when an older release reads
-the store. The issue-card move into review checks its authorized return revision again in preflight.
-It saves the exact field revision carried by its correlated GitHub mutation response and verifies
-that revision with a separate authenticated read. After an interruption, the same draft can finish
-using that verified Effect and a fresh match on the admitted issue card, field and review option.
-It settles only the matching pending local update while the original draft claim still holds.
-If the card was already In review at the
-verified return revision, no issue-card write is needed. A missing mutation receipt, a later field
-edit, or a change to the admitted card, serving release, candidate or PR leaves the job stopped.
-A dispatched final move with a saved, correlated mutation response can settle from an independent
-read of that exact field revision. A target change can hold the job while the original Effect is settled.
-Crediting an uncertain local board row also requires its matching Effect ID. A missing response or a
-later field edit leaves the job held.
-An old receipt containing only the item and option still needs a person to reconcile it.
-The evidence covers the mutation response and subsequent provider reads. GitHub exposes no
-immutable transaction token for this field read, and the board and Git refs are separate resources.
-
-**When GitHub refreshes the PR base after a verified push.** The original push receipt must match
-the reviewed head on both the PR and the published branch. The PR can report its original base
-snapshot or the exact target authorized for the push. The live target branch must still point to
-that authorized commit. The draft checks those refs again before the final board write and before
-crediting a completed move. A human edit to the issue's Status field takes precedence.
-
-For a stale-draft recovery already blocked on the old snapshot comparison, Morgan can request
-`continue-published-draft` on the original job after a corrective release. The operator supplies
-`key` and a `publishedDraft` packet. Its `job`, `stop`, `failureAt`, `claim` and `push`
-identify the original job, stopped card, failure time, retired draft claim and verified push Effect.
-Its `head`, `target`, `pr` and `revision` identify the published head, still-current target, PR
-and returned Status revision. `fromRelease` identifies the original release and `release` the
-verified serving release. The original writer
-and Sam's source review remain part of the job's evidence. The new release completes the draft
-under its existing scheduler and Effects. PR preparation and Sam's later readiness verdict still
-run through the ordinary delivery stages.
-
-**When the target advances after the reviewed push.** Morgan uses the local command
-`integrate-published-target` on the original job and registered PR. The `publishedTarget`
-packet contains the job and stopped-card IDs (`job`, `stop`), saved failure time (`failureAt`),
-last disposition digest (`previous`, empty for the first), PR number, published head and verified
-push Effect (`published`, `push`), retained local `baseline`, previous and fresh target tips
-(`oldTarget`, `target`), observed PR base SHA (`snapshot`), returned issue Status revision,
-current human owner and verified service commit (`revision`, `owner`, `release`).
-
-Each disposition authorizes one Alex integration and one independent Sam review. Previous
-attempts, grants, check artifacts, reviews and publication receipts stay in the job. Current
-human inputs and the configured approach bind both new stages. A clean two-parent merge with
-its completed worker receipts can survive another advance during checks. Morgan must name
-the next current target before work continues. An ambiguous or dirty checkout stays held.
-The draft publishes the newly reviewed head as a forward-only update with an exact expected
-old tip on the existing branch. The normal Git hooks, marker policy and credentials still
-apply. An uncertain conditional update needs both its original native forward-update proof
-and independent provider read-back. The scheduler can adopt an already completed worker
-result from its retired original claim after restart. A guarded refusal recorded before Git
-was invoked retires that exact intent. An unobserved native outcome stays uncertain. A changed owner or field stops advancement. The issue's
-In review move and Sam's subsequent readiness verdict remain ordinary separate stages.
-
+A draft that stops on a stale target after three base updates is finished by hand.
 
 **Log evidence for a new post-merge CI diagnosis.** When the Office can identify one
 failed push run and attempt on the merged commit, it reserves a diagnostic read on the
@@ -1033,120 +934,6 @@ attempt. A verified empty archive records its actual inventory. The original eff
 remains uncertain until Avery decides the established recovery path. Repeated observations
 keep older receipts and reuse identical evidence. The audit changes only its local receipt
 list. Existing jobs, board state, original receipts and recovery ownership are preserved.
-
-**Inspecting a retained candidate after a writer exits.** Morgan can post
-`{"action":"inspect-retained-candidate","key":"GH-189","retainedCandidate":{"job":"<original-job-uuid>","head":"<full-local-sha>"}}`
-to the project's `/api/commands` endpoint. The assessment shows the earlier verified push,
-the observed local merge and parents, the admitted and live target tips, and the original
-claim and worker. Requested settings and observed settings have their own fields. An
-unknown observation appears as null.
-
-An `original-writer` disposition identifies the native result and exact-head checks Alex
-still owes. A `writer-readback` disposition leaves an unaccepted native result with Morgan
-for verification through the original acceptance path. An `independent-review` disposition
-identifies a sealed writer result for Sam to review at the retained head. A spent review
-claim stays with its original read-back. A changed ref or owner keeps the job parked.
-For an implementation stopped at the original proposal check, Alex must supply the original
-proposal even when other PRs cover part of the issue.
-
-Inspection can record ordinary local provider-read attempts and settle the original
-final In review Effect when the accepted integration, independent review, verified push,
-original draft claim and native mutation receipt still match the live refs, owner and field
-revision. The board row and stopped job remain with the original draft owner.
-Other pending Effects identify the originating read-back still needed. Each disposition
-leaves the original job, claims, steps and publication authority in place.
-
-**Recording a target advance observed after a failed integration.** Morgan can use
-`record-published-target-advance` on the original job when its published PR still
-conflicts and the failed writer left an unpublished merge. Office checks the
-registered PR, both branches and issue ownership. It verifies that the current
-target descends from the admitted target, or from the last recorded target for a
-later observation. The PR must report the conflict at those exact branch tips.
-Office also checks the retained merge parents, original failed session, retired
-claim, verified push, returned board revision and related Effects.
-
-For a supported bound writer, the harness records the retained SHA at failure
-while the original claim still owns the checkout. The receipt identifies the
-worker, session, claim and original episode. Capture requires a complete native
-Codex stream for that session ending in a failed turn and a native nonzero exit.
-A timeout, runner termination or surviving helper keeps the job held. A turn that completed
-before Office rejected its check evidence stays with native-result readback.
-A historical failure without that
-independent evidence stays held. Morgan can still inspect the local candidate
-with `inspect-retained-candidate`. Only the original owner can authorize a
-further recovery.
-
-Send the following packet to `POST /api/commands?project=<project-id>`.
-Use the failed writer’s saved failure time and full commit SHAs. For the first
-observation, send an empty `previous`. For the next advance, send the ID of the
-last observation.
-
-```json
-{
-  "action": "record-published-target-advance",
-  "key": "<ticket-key>",
-  "publishedTargetAdvance": {
-    "job": "<original-job-id>",
-    "episode": "<original-episode-id>",
-    "worker": "<failed-worker-id>",
-    "claim": "<retired-claim-id>",
-    "failureAt": "<saved-writer-failure-timestamp>",
-    "published": "<verified-published-head>",
-    "retained": "<local-merge-head>",
-    "admittedTarget": "<original-admitted-target>",
-    "target": "<new-target-tip>",
-    "release": "<verified-serving-commit>",
-    "previous": ""
-  }
-}
-```
-
-Office dates the observation when it verifies the evidence. The episode keeps
-its original failure time and writer attribution. Repeating an exact request
-returns the saved observation. The accompanying assessment is dated separately
-and reports the current holds and ordinary conflict-refresh allowance. If a
-fresh read fails, the historical observation stays available and eligibility
-stays unverified. A spent integration grant and its retired claim remain spent.
-A fresh integration requires a separate decision by the recovery owner, and any
-unpublished candidate still needs independent review before publication.
-
-**Inspecting a stopped base update after its target moves.** Morgan can send this
-request to `POST /api/commands?project=<project>`. Use the original job and its latest
-update-base developer worker. Missing completion evidence is reported alongside any
-independently verified stop and provider observations.
-
-```json
-{
-  "action": "inspect-superseded-base",
-  "key": "GH-123",
-  "supersededBase": { "job": "<original-job-uuid>", "worker": "<original-worker-uuid>" }
-}
-```
-
-The assessment binds the original checkout's effective origin to the configured GitHub
-repository. It reads the exact source and target refs in that repository and compares the
-published head with the registered PR. The PR's conflict flag stays with its observed
-source and base SHAs. The current-target conflict result requires those SHAs to match the
-independent refs on both passes. A retargeted PR leaves the configured branch authoritative.
-
-The historical merge lists its ordered parents and the evidence level of its checks.
-A historical report or sealed report preserves the original claimed outcome and, when
-sealed, the verified check file identities. Terminal execution requires the original
-native invocation, a successful finish at that candidate and a terminal log digest that
-matches the completion seal. All levels apply to the historical
-merge and its integration target. For older assignments that predate the input field,
-a matching saved step and verified publication can support a legacy historical binding.
-The report identifies that evidence level. It lists local object availability separately
-from provider ancestry and preserves the saved stop, ownership and existing allowances.
-A spent grant or stale target remains a matter for the original recovery owner.
-
-The command reads immutable Git commits and checkout identity. Its provider transport uses
-the service's raw executor so the observation leaves Office holds and quota accounting
-in place. The report distinguishes provider read failures, unavailable CLI or configuration,
-and an exhausted inspection deadline. Changes to related requests, claims or Effects
-suppress the affected authority observations while preserving independently verified history.
-Repeated observations leave jobs, worktrees, claims, requests, attempts,
-checks and Effects intact. This command grants no writer, publication or recovery authority.
 
 ### Claude subscription quota
 
@@ -1242,8 +1029,8 @@ The harness owns publication and the originating Effects own write read-back.
 ```
 
 Alex runs under the original scheduler claim in the job's clean private candidate.
-The CMS integration must have an active published-target disposition. Its writer
-also receives the exact evidence folder for the new target's checks. Each
+The CMS integration's published-target disposition was removed with its commands,
+so that assignment is now refused. Each
 Accessibility worker receives one fresh private check-output directory under its
 original ticket. The recorded result binds the output files to its worker and
 exact head. A bound implementation worker that stops before editing because an existing PR
@@ -1265,9 +1052,7 @@ preserves prior attempts, salvage refs and verified effects.
 If the bound input changes, the provider refuses, or the process returns an
 incomplete turn, Office holds the assignment. A read-only release-marker
 correction and a returned prerequisite on GH-34 require their own disposition.
-A failed CMS writer leaves its episode and partial check output on the original
-job. The existing recovery owner reads back its state before any further
-disposition. A completed worker can still be verified from its original
+A completed worker can still be verified from its original
 receipts after restart.
 
 To withdraw the bindings, hold these jobs at an idle boundary, remove their configuration entries, and use
@@ -1521,7 +1306,7 @@ other stage still records its approach and meets the guard; a blocked repair dia
 revises the approach that way.
 
 One blocked implement still meets the guard: one that names structured prerequisites,
-on a hands-off project, for a job with no recovery, repair, refresh or feature contract
+on a hands-off project, for a job with no recovery, repair or feature contract
 of its own. When that worker also requests reduced review, the Office
 keeps the rejected request on the original worker step. Morgan sees the blocker and
 the review refusal together. The effective review and validation requirements continue

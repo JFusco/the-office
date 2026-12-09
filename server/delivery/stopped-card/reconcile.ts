@@ -55,7 +55,7 @@ export async function reconcileStoppedCard(delivery: GitHubDelivery, job: Ticket
     }
     const shouldBlock = () => card.stop === stoppedAt(job) && stoppedCardEligible(store, job);
     guard();
-    if (card.phase === 'pending' || card.phase === 'reparking') {
+    if (card.phase === 'pending') {
         const moved = await moveStoppedCard(store, execute, job, card, false, guard, shouldBlock);
         guard();
         card.phase = moved ? 'moved' : 'released';

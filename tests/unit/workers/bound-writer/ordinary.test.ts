@@ -40,11 +40,10 @@ test.each([access33,access23])('$ticket reopens with the exact ordinary PR, prio
     writeFileSync(f.path(),'replaced');
     await expect(recovery()).rejects.toThrow('check output changed');
 });
-test.each(['wrong pr','wrong head','wrong episode','late checkout','swap directory','prior file','hard link'])('ordinary bound writer refuses %s',async fault=>{
+test.each(['wrong pr','wrong head','late checkout','swap directory','prior file','hard link'])('ordinary bound writer refuses %s',async fault=>{
     const f=fixture(access23,fault);
     if(fault==='wrong pr')f.job.pr=access33.pr!;
     if(fault==='wrong head')f.job.head=access33.acceptedHead!;
-    if(fault==='wrong episode')Object.assign(f.job,{staleDraftRefresh:{}});
     await expect(claimedDelivery(f.store,f.job,f.run)).rejects.toThrow();
     expect(f.models()).toBe(['prior file','hard link'].includes(fault)?1:0);
     expect(readFileSync(f.previous,'utf8')).toBe('prior evidence');

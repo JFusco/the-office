@@ -51,9 +51,9 @@ export async function repeatRefusal(delivery: GitHubDelivery, job: TicketJob, or
     return true;
 }
 
-/** A job under a recovery, repair, refresh or feature contract of its own: the refusal park leaves its blocked implement alone. */
+/** A job under a recovery, repair or feature contract of its own: the refusal park leaves its blocked implement alone. */
 export function keepsOwnContract(job: TicketJob): boolean {
-    return !!(legacyRecovery(job) || job.repairCycle || job.repairReason || job.staleDraftRefresh || job.featureBinding);
+    return !!(legacyRecovery(job) || job.repairCycle || job.repairReason || job.featureBinding);
 }
 
 export async function retainBlockedRefusal(delivery: GitHubDelivery, context: StageContext, error: unknown,

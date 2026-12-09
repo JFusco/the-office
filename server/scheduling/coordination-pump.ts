@@ -5,7 +5,6 @@ import { captureWriterBinding, trackedFirstWriter } from '../delivery/intake/dep
 import { alertWriterWait } from '../delivery/intake/dependabot/writer-wait';
 import { dashboardBlock } from '../delivery/intake/dependency-bots/dashboard-identity';
 import { admitQueuedReview, reviewAdmission } from '../delivery/intake/review-admission';
-import { resumingDraft } from '../delivery/recovery/unsent-draft/resume';
 import { intakeMembership } from '../jira-azure/intake-scope';
 import { MAX_START_RETRIES, START_RETRY_MS } from '../maintenance/brain/not-started';
 import { ATTEMPT_DELAYS_MS } from '../delivery/attempts/attempt-backoff';
@@ -45,7 +44,7 @@ export async function pump(this: Coordinator, selection?: string | { kind: 'deli
     try {
         const delivery = new GitHubDelivery(this.store, this.engine, this.execute, this.sessionBridge);
         const candidates = () => !selected || selected.kind === 'delivery' ? this.state.jobs!.filter(job =>
-            jobMayRun(this.state, job) && (!focusedJobId || job.id === focusedJobId) && (job.status === 'queued' || focusedJobId === job.id && resumingDraft(job))) : [];
+            jobMayRun(this.state, job) && (!focusedJobId || job.id === focusedJobId) && job.status === 'queued') : [];
         // A waiting historical job may lose its tracking row during dependency refresh.
         for (const job of candidates()) {
             if (job.status === 'queued') captureWriterBinding(this.store, job);

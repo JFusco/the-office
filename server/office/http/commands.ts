@@ -1,10 +1,6 @@
 import { enqueueCaseReadback } from '../../delivery/recovery/qa-case/selection';
 import { GitHubDelivery } from '../../delivery/pipeline/github-delivery';
 import { auditStoppedWorkflow } from '../../delivery/recovery/workflow-audit/audit';
-import { inspectRetainedCandidate } from '../../delivery/recovery/retained-candidate/assess';
-import { integratePublishedTarget } from '../../delivery/recovery/published-target/admit';
-import { continuePublishedDraft } from '../../delivery/recovery/unsent-draft/continue-published';
-import { admitStaleDraft } from '../../delivery/recovery/stale-draft/admit';
 import { enqueueHistoryRetirement } from '../../operations/retire-history';
 import { decideImplementation } from '../../jira-azure/implementation-continuation/intent';
 import { enqueueMetadataRecovery } from '../../delivery/recovery/pr-metadata-intent';
@@ -30,9 +26,7 @@ import { configureChannelNotices } from '../../conversations/channel-notice';
 import { requeueWaitedImplement } from '../../delivery/recovery/implementation/requeue-waited-implement';
 import { recoverCTOInput } from '../../conversations/recover-cto-input';
 import { recoverItHandoff } from '../../conversations/recover-it-handoff';
-import { DATA, ROOT } from '../config';
-import { releaseIdentity } from '../release-identity';
-import { resumeUnsentDraft } from '../../delivery/recovery/unsent-draft/resume';
+import { DATA } from '../config';
 import { assertHarnessMayMerge } from '../../delivery/readiness/merge-ceiling';
 import { appTrialComment } from '../../github/identity/app-trial/trial-comment';
 import { configureTriage } from '../../triage/configure';
@@ -45,7 +39,7 @@ import { cmsSourceCoverageProject } from '../../../src/contracts/cms-source-cove
 
 /** POST /api/commands: operator and harness commands for one project. */
 export async function commandRoute(req: Request, url: URL, context: ServiceContext & RequestContext): Promise<Response | undefined> {
-    const { offices, serviceHealth, itSpecialist, loadedRevision, vite, project, store, engine, conversations, coordinator } = context;
+    const { offices, serviceHealth, itSpecialist, vite, project, store, engine, conversations, coordinator } = context;
     if (url.pathname === '/api/commands') {
         if (req.method !== 'POST')
             return json({ error: 'POST required' }, 405);
@@ -55,7 +49,7 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
         if (body.length > 4096)
             return json({ error: 'Command is too large' }, 413);
         const parsed = JSON.parse(body);
-        const { action, key, scheduled, notifications, time, merges, replacementProject, replacementId, messageId, checkpointId, head, timeClassification, timeScope, discovery, closeoutSupervisionProof, qaCaseSelection, lessonId, knowledge, channel, slackSupersession, lessonPromotion, prMetadataRecovery, historyRetirement, implementationContinuation, qaHandoff, appTrial, unsentDraft, staleDraft, publishedDraft, publishedTarget, retainedCandidate, workflowAudit, supersededBase } = parsed;
+        const { action, key, scheduled, notifications, time, merges, replacementProject, replacementId, messageId, checkpointId, head, timeClassification, timeScope, discovery, closeoutSupervisionProof, qaCaseSelection, lessonId, knowledge, channel, slackSupersession, lessonPromotion, prMetadataRecovery, historyRetirement, implementationContinuation, qaHandoff, appTrial, workflowAudit } = parsed;
         if (key && (typeof key !== 'string' || !validTicket(store.project, key)))
             return json({ error: 'Issue key does not belong to this project' }, 400);
         switch (action) {
@@ -63,28 +57,6 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
                 if (url.searchParams.get('project') !== store.project.id || !coordinator)
                     throw new Error('An exact GitHub project is required for stopped workflow audit');
                 return json(await auditStoppedWorkflow(new GitHubDelivery(store, engine, coordinator.execute), key, workflowAudit), 200);
-            case 'inspect-superseded-base': {
-                if (url.searchParams.get('project') !== store.project.id) return json({ kind: 'invalid-request' }, 400);
-                const observation = await offices.inspectSupersededBase(store, key, supersededBase);
-                return json(observation, observation.kind === 'invalid-request' || observation.kind === 'invalid-subject' ? 400 : 200);
-            }
-            case 'record-published-target-advance': {
-                if (url.searchParams.get('project') !== store.project.id) return json({ kind: 'invalid-request' }, 400);
-                const result = await offices.recordPublishedTargetAdvance(store, key, parsed.publishedTargetAdvance,
-                    () => releaseIdentity({ root: ROOT, dataRoot: DATA, loadedHash: loadedRevision.hash }));
-                return json(result, result.kind === 'published-target-assessment' ? 200 : 400);
-            }
-            case 'inspect-retained-candidate':
-                if (!coordinator) throw new Error('Project coordinator unavailable');
-                return json(await inspectRetainedCandidate(new GitHubDelivery(store, engine, coordinator.execute), key, retainedCandidate), 200);
-            case 'integrate-published-target': return json({ recovery: await integratePublishedTarget(store, key, publishedTarget, command,
-                () => releaseIdentity({ root: ROOT, dataRoot: DATA, loadedHash: loadedRevision.hash })) }, 202);
-            case 'continue-published-draft': return json({ recovery: await continuePublishedDraft(store, key, publishedDraft, command,
-                () => releaseIdentity({ root: ROOT, dataRoot: DATA, loadedHash: loadedRevision.hash })) }, 202);
-            case 'refresh-stale-draft': return json({ recovery: await admitStaleDraft(store, key, staleDraft, command,
-                () => releaseIdentity({ root: ROOT, dataRoot: DATA, loadedHash: loadedRevision.hash })) }, 202);
-            case 'resume-unsent-draft': return json({ recovery: await resumeUnsentDraft(store, key, unsentDraft, command,
-                () => releaseIdentity({ root: ROOT, dataRoot: DATA, loadedHash: loadedRevision.hash })) }, 202);
             // Joe's approved GitHub App trial: checked against the store, config and GitHub, then sent once through Effects.
             case 'app-trial-comment': return json(await appTrialComment(store, command, appTrial), 200);
             case 'continue-saved-implementation': return json(await decideImplementation(store, key, implementationContinuation, engine.implementationOwnership), 202);

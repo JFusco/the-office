@@ -262,9 +262,6 @@ export interface TicketJob {
     /** Human GitHub owners at intake. Historical jobs retain the original pickup account. */
     admittedAssignees?: string[];
     backlogRetired?: boolean;
-    publishedTargets?: import('./contracts/published-target').PublishedTargetEpisode[];
-    staleDraftRefresh?: import('./contracts/stale-draft').StaleDraftRefresh;
-    unsentDraftRecovery?: import('./contracts/unsent-draft').UnsentDraftRecovery;
     stoppedCard?: import('./contracts/stopped-card').StoppedCard;
     /** Last recorded stop; meaningful only while the job is blocked, interrupted or watching. */
     stop?: import('./contracts/work').StopReason;
@@ -382,7 +379,7 @@ export interface TicketJob {
     id: string;
     key: string;
     requestedAt: string;
-    status: 'queued' | 'resuming-draft' | 'integrating-published' | 'working' | 'blocked' | 'interrupted' | 'watching' | 'completed' | 'cancelled';
+    status: 'queued' | 'working' | 'blocked' | 'interrupted' | 'watching' | 'completed' | 'cancelled';
     stage: 'ci-recovery' | 'implement' | 'scope-repair' | 'update-base' | 'review' | 'validate' | 'draft' | 'lead-pr' | 'prepare-pr' | 'merge' | 'closeout';
     mergeIntentId?: string;
     mergeAttempt?: {
