@@ -116,6 +116,44 @@ test('identical failed turns carry native exit evidence only when the runner did
     }
 });
 
+/** Blocks this thread without running any callback, as a stalled event loop does. */
+const stallEventLoop = (milliseconds: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
+const timedOut = (readOnly: boolean) => readOnly
+    ? { message: '/bin/sh read timed out; saved observations retained; safe to retry the read', category: 'transient-read' }
+    : { message: '/bin/sh timed out; previous action outcome must be reconciled', category: 'uncertain-effect' };
+
+test('a command that exits while the event loop stalls past its deadline settles on its exit code', async () => {
+    for (const readOnly of [true, false])
+        for (const limits of [{ timeout: 200 }, { timeout: 0, inactivityTimeout: 200 }]) {
+            const run = spawnCommand('/bin/sh', ['-c', 'echo ok'], { readOnly, ...limits });
+            stallEventLoop(1000);
+            await expect(run, JSON.stringify({ readOnly, ...limits })).resolves.toBe('ok\n');
+        }
+});
+
+test('a command still running at its deadline is stopped as before, read-only and write alike', async () => {
+    for (const readOnly of [true, false])
+        for (const stalled of [false, true]) {
+            const run = spawnCommand('/bin/sh', ['-c', 'sleep 10'], { readOnly, timeout: 200 });
+            if (stalled) stallEventLoop(1000);
+            const failure = await run.catch(error => error);
+            expect(failure).toBeInstanceOf(CommandFailure);
+            expect(failure, JSON.stringify({ readOnly, stalled })).toMatchObject(timedOut(readOnly));
+        }
+});
+
+test('a leader that exits while a helper holds its pipes is stopped after one more deadline', async () => {
+    for (const readOnly of [true, false]) {
+        // A deadline long enough that the leader has surely exited by the first one, even on a loaded machine.
+        const started = performance.now();
+        const failure = await spawnCommand('/bin/sh', ['-c', 'sleep 10 & echo ok'], { readOnly, timeout: 1000 }).catch(error => error);
+        expect(failure).toMatchObject(timedOut(readOnly));
+        // About two deadlines; well before the helper would let go of the pipe.
+        expect(performance.now() - started).toBeGreaterThanOrEqual(1900);
+        expect(performance.now() - started).toBeLessThan(6000);
+    }
+});
+
 test.each(['short','partial','close','nonzero','replacement','second writer','exists'])('real Office output writer observes %s against a synthetic local child',async mode => {
     const root = mkdtempSync(join(tmpdir(),'office-leaf-proof-')), path = join(root,'archive');
     const results: WriteObservation[] = [], payload = 'abcdefgh';
