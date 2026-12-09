@@ -7,6 +7,8 @@ import { PrerequisitesSchema } from '../delivery/pipeline/dependencies';
 import { ATTEMPT_DELAYS_MS } from '../delivery/attempts/attempt-backoff';
 import { deliveryRetryDecision, readOnlyStageJob } from '../delivery/attempts/delivery-retry';
 import { planDeliveryRetry } from '../delivery/attempts/plan-delivery-retry';
+import { queuedRetry } from '../delivery/attempts/retry-binding';
+import { waitingForCard } from '../delivery/stopped-card/waiting-for-card';
 import { unsettledEffects } from '../operations/unsettled-effects';
 import { incompleteReadOutput, temporaryReadFailure } from './temporary-read';
 import type { Store } from '../store/store';
@@ -97,6 +99,10 @@ export function reconcileReadRetries(store: Store, now = new Date()) {
     const unsettled = () => ledger ??= unsettledEffects(store);
     for (const j of c.jobs || []) {
         if (store.state.workLog?.some(w => w.requestId === j.id && w.status === 'running'))
+            continue;
+        // A queued retry whose stopped card is still coming back from Block is decided again once it is back: the card's
+        // own request, claim and move would veto it meanwhile. Claim entry repeats the whole decision before it runs.
+        if (queuedRetry(j) && waitingForCard(j))
             continue;
         const event = planDeliveryRetry(j, deliveryRetryDecision(store, j, now, unsettled), now);
         if (event) {
