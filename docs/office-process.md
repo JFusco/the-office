@@ -1429,6 +1429,10 @@ IT's pass and the `reconcile-read-retries` command alike).
   Lead review is marked read-only, so its failure is a read. The publication command keeps its own
   immediate retry of six statuses.
 - **Which stops.** `review` and `lead-pr` with nothing written or unsettled, as before. A hands-off
+  `implement` stop before any developer run (no head, no `github-implement` worker for the job, not a
+  Dependabot alert's first writer) with no unconfirmed receipt or unsettled Effect: the retry verifies the
+  clean checkout at its recorded base, without accepting it, and re-runs the stage, which dispatches the
+  first developer run. A stop after a developer run started keeps writer restart or a person. A hands-off
   `draft` only on the harness route (no legacy recovery record) with current registered eligibility, an
   identified candidate, no park, merge attempt, competing claim or worker, recovery request, unconfirmed
   receipt, or dispatching or uncertain Effect of its own; a prepared intent still meets its own preflight.

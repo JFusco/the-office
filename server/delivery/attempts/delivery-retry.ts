@@ -3,6 +3,8 @@ import { ATTEMPT_DELAYS_MS } from './attempt-backoff';
 import { unsettledEffects } from '../../operations/unsettled-effects';
 import type { UnsettledEffects } from '../../operations/stale-records';
 import { incompleteReadOutput, temporaryReadFailure } from '../../scheduling/temporary-read';
+import { harnessDelivers } from '../harness/scope';
+import { trackedFirstWriter } from '../intake/dependabot/writer-observation';
 import { hasUncertainEffects } from '../pipeline/uncertain-effects';
 import { BOARD_STOP, draftRetryAdmission, unsettledFor } from './draft-retry';
 import { activeRetry, bindingChanged, inScope, queuedRetry } from './retry-binding';
@@ -37,6 +39,15 @@ type RetryStore = Pick<Store, 'project' | 'state' | 'db' | 'clock' | 'activeClai
 /** The Effects ledger as read once for a set of decisions, or the read itself, made only when a decision needs it. */
 export type UnsettledRead = UnsettledEffects | (() => UnsettledEffects);
 const retryable = (text: string) => temporaryReadFailure(text) || incompleteReadOutput(text) || quotaStop(text);
+
+/**
+ * A hands-off `implement` job no developer run has started on: no head yet and no `github-implement` worker in the
+ * work log. A Dependabot alert's first writer keeps its own admission (`writer-admission.ts`), which a retry skips.
+ */
+function preWriterImplement(store: RetryStore, job: TicketJob): boolean {
+    return job.stage === 'implement' && !job.head && harnessDelivers(store, job) && !trackedFirstWriter(store as Store, { ...job, retry: undefined })
+        && !store.state.workLog?.some(work => work.requestId === job.id && work.stage === 'github-implement');
+}
 
 /** The decision as read for this job now. Read-only: it changes nothing. */
 export function deliveryRetryDecision(store: RetryStore, job: TicketJob, now: Date, read: UnsettledRead = () => unsettledEffects(store)): DeliveryRetryDecision {
@@ -81,6 +92,13 @@ export function deliveryRetryDecision(store: RetryStore, job: TicketJob, now: Da
         if (refusal) return veto(refusal);
         if (quotaStop(detail, retry)) return veto('A provider quota refusal keeps its own deadline');
         mode = 'base-preflight'; diagnostic = detail; reason = 'published base-update preflight read';
+    } else if (preWriterImplement(store, job)) {
+        // The stage is re-run as it was; the retry dispatches the first developer run.
+        if (job.steps.some(step => hasUncertainEffects(step.stage, step.result))) return veto('A saved result has an unconfirmed write receipt');
+        if (job.stop?.kind === 'uncertain-effect') return veto('A write on this job is unconfirmed');
+        if (!retryable(detail)) return none('The stop is not a transient read');
+        if (unsettledFor(store, job, unsettled())) return veto('A write of this job is unsettled in the Effects ledger');
+        mode = 'read'; diagnostic = detail; reason = 'implement stop before any developer run';
     } else return none('No eligible delivery read on this stage');
     if (bound) {
         if (retry!.binding!.mode !== mode) return { ...base, state: 'ineligible', reason: `The ${retry!.binding!.mode} retry no longer matches this ${mode} stop` };

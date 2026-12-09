@@ -63,7 +63,7 @@ export function planDeliveryRetry(job: TicketJob, decision: DeliveryRetryDecisio
         delete r.quota;
         r.limit = policy.limit;
         r.nextAt = iso(now.getTime() + policy.delays[r.attempts]);
-        return `${decision.mode === 'base-preflight' ? 'base-update preflight read' : decision.mode === 'read' ? 'read-only review' : decision.mode === 'board' ? 'card read-back' : 'publication'} retry ${r.attempts + 1}/${r.limit} scheduled for ${officeTime(r.nextAt, 'second')}`;
+        return `${decision.mode === 'base-preflight' ? 'base-update preflight read' : decision.mode === 'read' ? (decision.stage === 'implement' ? 'read' : 'read-only review') : decision.mode === 'board' ? 'card read-back' : 'publication'} retry ${r.attempts + 1}/${r.limit} scheduled for ${officeTime(r.nextAt, 'second')}`;
     }
     if (now.getTime() < Date.parse(r.nextAt)) return;
     const quota = policy.kind === 'quota';

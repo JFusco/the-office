@@ -49,7 +49,7 @@ export function queuedRetry(job: TicketJob): DeliveryRetryBinding | undefined {
 export function queuedDetail(retry: ReadRetry, mode: DeliveryRetryBinding['mode'], quota: boolean): string {
     const work = retryWork(mode), note = mode === 'board' ? ' Nothing is resent; publication is only read back.' : mode === 'draft' ? ' Existing pushes and the PR are adopted; nothing is resent.' : '';
     return quota ? `GitHub quota wait ended; automatic ${work} queued with no attempt counted.${note} Original failure retained in retry history.`
-        : `Automatic ${mode === 'read' ? 'read-only retry' : work} ${retry.attempts}/${retry.limit ?? 3} queued.${note} Original failure retained in retry history.`;
+        : `Automatic ${mode === 'read' && retry.stage !== 'implement' ? 'read-only retry' : work} ${retry.attempts}/${retry.limit ?? 3} queued.${note} Original failure retained in retry history.`;
 }
 
 /**

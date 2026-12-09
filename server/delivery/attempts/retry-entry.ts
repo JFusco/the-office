@@ -42,7 +42,8 @@ function parentPrerequisite(delivery: GitHubDelivery, job: TicketJob): void {
  * synchronous decision is repeated first, with local prerequisites, before `step` discards the saved stop; then the
  * job enters working status under the claim and, for a harness job, registered authority is required. A board
  * recovery's first provider request is its recorded read of the saved card; an ordinary draft's is its provenance
- * read; an adopted review is checked against its saved PR and head, an owned candidate by `verifyRepairCandidate`.
+ * read; an adopted review is checked against its saved PR and head, an owned candidate by `verifyRepairCandidate`
+ * (an implement candidate with no developer run yet at its recorded base).
  * Identity and Effects are checked again after those reads. Only then are dependencies refreshed, inside this
  * claim's failure handling, and the prerequisite gate applied before the stage runs. A failure before the stage
  * records its own stop and leaves the retry's mode for the planner; a change withdraws the retry and shows it.
@@ -77,7 +78,12 @@ export async function enterBoundRetry(delivery: GitHubDelivery, job: TicketJob, 
             const live = await delivery.verifyPR(job);
             if (live.state !== 'open' || live.head?.sha !== binding.head || binding.branch && live.head?.ref !== binding.branch)
                 return withdraw('The pull request changed after its retry was planned; ordinary PR observation takes its new head');
-        } else if (job.worktree) await verifyRepairCandidate(store.project, job, delivery.execute);
+        } else if (job.worktree) {
+            // Before its first developer run an implement candidate has no head: its clean checkout is verified at the
+            // recorded base, which is not accepted as a result.
+            const preWriter = job.stage === 'implement' && !job.head;
+            await verifyRepairCandidate(store.project, preWriter ? { head: job.candidateBase ?? '', branch: job.branch, worktree: job.worktree } : job, delivery.execute);
+        }
         if (ownsRetry && !ownsRetry()) return;
         const after = recheck();
         if (after) return withdraw(after);
