@@ -133,7 +133,13 @@ export function stoppedRecord(state: OfficeSnapshot, work: WorkRef, stage: strin
                 kind: approval ? 'merge-approval' : followup ? 'readiness' : model ? result?.resolution?.kind ?? result?.outcome ?? 'blocked' : stop?.kind ?? '', stop, head: job.head, lastWorker: run?.id ?? '', episode: stop?.at ?? job.updatedAt ?? job.requestedAt,
                 facts: { ...(model ? { resolution: followup ? undefined : result?.resolution?.kind } : { stopKind: stop?.kind }), parked: job.parked, mergeApproval: approval,
                     // The owning store's current decision for this stop, when the reader passed one; otherwise the saved timer.
-                    ...(decided ? { retrying: decided.state === 'pending' && !!job.retry?.nextAt, exhausted: decided.state === 'exhausted', deliveryRetry: decided.state } : { retrying: pending(job.retry), exhausted: !!job.retry?.exhausted }) },
+                    // A completed execution can return a failed verdict. The status alone signals a dead writer only on an incomplete execution.
+                    ...(decided ? {
+                        retrying: decided.state === 'pending' && !!job.retry?.nextAt ||
+                            decided.state === 'none' && stop?.kind === 'transient' &&
+                            (failed(run) || (run?.executionStatus !== 'completed' && ['failed', 'interrupted'].includes(run?.status ?? ''))),
+                        exhausted: decided.state === 'exhausted', deliveryRetry: decided.state,
+                    } : { retrying: pending(job.retry), exhausted: !!job.retry?.exhausted }) },
                 covers: worker(run?.id), effects: [work, ...issue(project, job.key)],
                 retryAt: decided?.state === 'pending' && job.retry?.nextAt ? job.retry.nextAt : repair && 'retryAt' in repair ? repair.retryAt : undefined, prerequisites: job.prerequisites, uncertainWrite: job.steps.some(step => jobWriteUnconfirmed(step.stage, step.result)), failure: failed(run) ? run!.failure!.category : undefined };
         }
