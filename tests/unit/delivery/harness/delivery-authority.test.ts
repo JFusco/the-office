@@ -82,6 +82,30 @@ test('a capture of ticket evidence that is saved in the store is unrelated to a 
     expect(resolveDeliveryWork(f.store, { ...work, id: 'evidence-capture:' }).kind).toBe('unresolved');
     expect(resolveDeliveryWork(f.store, { ...work, kind: 'delivery' }).kind).toBe('unresolved');
 });
+test.each([
+    ['an hours read-back', 'time-readback:publication', (s: Store) => { s.state.coordination!.time = { entries: [], publications: [{ id: 'publication' }] } as any; }],
+    ['an unsent hours day', 'time-unsent:GH-9999:2026-11-10:2', (s: Store) => { s.state.coordination!.time = { entries: [{ id: 'GH-9999:2026-11-10' }] } as any; }],
+    ['a Slack re-read', 'slack-reread:delivery', (s: Store) => { s.state.slackDeliveries = [{ id: 'delivery' }] as any; }],
+] as const)('a scheduled reconciliation for %s whose subject is saved is unrelated to a delivery; otherwise it stays unknown', (_, id, save) => {
+    const f = fixture(), work = { projectId: f.store.project.id, kind: 'reconciliation' as const, id };
+    expect(resolveDeliveryWork(f.store, work)).toEqual({ kind: 'unresolved', reason: 'Unidentified delivery or reconciliation claim' });
+    const live = f.store.claimWork(work, 'Office', 'scheduled', 'operations')!;
+    expect(f.run(() => assessDeliveryAuthority(f.store, f.job))).toMatchObject({ authorized: false, blockers: [`${live.id}: Unidentified delivery or reconciliation claim`] });
+    save(f.store);
+    expect(resolveDeliveryWork(f.store, work)).toEqual({ kind: 'unrelated' });
+    expect(f.run(() => assessDeliveryAuthority(f.store, f.job).authorized)).toBe(true);
+    // Only the exact saved subject, under the kind its producer claims it with.
+    const prefix = id.slice(0, id.indexOf(':') + 1);
+    for (const other of [`${prefix}other`, `${id}-other`, `${id}:1`, `x${id}`, prefix])
+        expect(resolveDeliveryWork(f.store, { ...work, id: other }).kind).toBe('unresolved');
+    expect(resolveDeliveryWork(f.store, { ...work, kind: 'delivery' }).kind).toBe('unresolved');
+});
+test('an hours read-back names a publication, never a time entry', () => {
+    const f = fixture();
+    f.store.state.coordination!.time = { entries: [{ id: 'GH-9999:2026-11-10' }], publications: [] } as any;
+    expect(resolveDeliveryWork(f.store, { projectId: f.store.project.id, kind: 'reconciliation', id: 'time-readback:GH-9999:2026-11-10' }).kind).toBe('unresolved');
+    expect(resolveDeliveryWork(f.store, { projectId: f.store.project.id, kind: 'reconciliation', id: 'time:GH-9999:2026-11-10' }).kind).toBe('unrelated');
+});
 test('accounting requests are unrelated, but a non-delivery kind borrowing a real job ID is unresolved', () => {
     const f = fixture(); f.store.state.coordination!.requests = [{ id: 'accounting', action: 'reconcile-time', key: f.job.key } as any];
     expect(resolveDeliveryWork(f.store, { projectId: f.store.project.id, kind: 'reconciliation', id: 'accounting' }).kind).toBe('unrelated');

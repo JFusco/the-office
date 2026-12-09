@@ -2,6 +2,7 @@ import type { Store } from '../../store/store';
 import type { HarnessRequest, TicketJob, WorkRef } from '../../../src/shared';
 import { digest } from '../../store/readback-evidence';
 import { captureRequest } from '../../features/handoff/capture-store';
+import { scheduledReconciliation } from './scheduled-reconciliation';
 
 const CAPTURE = 'evidence-capture:';
 
@@ -61,7 +62,9 @@ export function resolveDeliveryWork(store: Store, work: WorkRef): DeliverySubjec
     }
     // These IDs are emitted by named non-ticket producers, not arbitrary unknown requests.
     if (work.kind === 'reconciliation' && (
-        /^time(?:-readback)?:/.test(work.id) && store.state.coordination?.time?.entries.some(e => work.id.endsWith(`:${e.id}`)) ||
+        work.id.startsWith('time:') && store.state.coordination?.time?.entries.some(e => work.id.endsWith(`:${e.id}`)) ||
+        // Scheduled hours read-back, unsent-day release and Slack re-read (`scheduled-reconciliation.ts`).
+        scheduledReconciliation(store, work.id) ||
         /^cost(?:-readback)?:/.test(work.id) && store.state.coordination?.time?.cost?.entries.some(e => work.id.endsWith(`:${e.key}`)) ||
         work.id.startsWith('recovery:') && store.state.maintenance?.runs.some(r => work.id === `recovery:${r.id}`) ||
         // A capture of ticket evidence (`scheduled-captures.ts`) reads the ticket; it holds no delivery.
