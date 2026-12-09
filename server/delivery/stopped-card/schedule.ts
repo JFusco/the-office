@@ -9,7 +9,7 @@ import { stoppedAt, stoppedCardEligible } from './eligible';
 import type { Store } from '../../store/store';
 import type { HarnessRequest, TicketJob } from '../../../src/shared';
 
-export const waitingForCard = (job: TicketJob) => job.status === 'queued' && !!job.stoppedCard && job.stoppedCard.phase !== 'released';
+export { waitingForCard } from './waiting-for-card';
 
 export const CARD_ACTION = 'reconcile-stopped-card';
 

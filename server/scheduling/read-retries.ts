@@ -8,7 +8,7 @@ import { ATTEMPT_DELAYS_MS } from '../delivery/attempts/attempt-backoff';
 import { deliveryRetryDecision, readOnlyStageJob } from '../delivery/attempts/delivery-retry';
 import { planDeliveryRetry } from '../delivery/attempts/plan-delivery-retry';
 import { queuedRetry } from '../delivery/attempts/retry-binding';
-import { waitingForCard } from '../delivery/stopped-card/schedule';
+import { waitingForCard } from '../delivery/stopped-card/waiting-for-card';
 import { unsettledEffects } from '../operations/unsettled-effects';
 import { incompleteReadOutput, temporaryReadFailure } from './temporary-read';
 import type { Store } from '../store/store';
