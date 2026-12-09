@@ -20,12 +20,14 @@ test('restart recovery restores the original same-session read-only result witho
  reconcileReadRetries(store);expect(review.status).toBe('held');expect(review.detail).toContain('Preserve Backlog hold');expect(review.retry.attempts).toBe(0);
  review.status='interrupted';writeFileSync(resolve(dir,'provider.json'),JSON.stringify({project:'brain',readOnly:false}));reconcileReadRetries(store);expect(review.status).toBe('interrupted');
 });
+// The implement job's developer has run: a transient implement stop before any developer run is a read retry (implement-retry.test.ts).
+const developerRan=(store:Store)=>{store.state.workLog=[{id:'dev',requestId:'implement',stage:'github-implement',status:'failed'}] as any;};
 test('writer stages and uncertain effects never become automatic retries',()=>{
- const root=mkdtempSync(resolve(tmpdir(),'office-read-retry-'));roots.push(root);const store=new Store(':memory:',projectById('brain'),root);stores.push(store);store.state.paused=false;store.state.coordination=coordination();store.state.coordination.jobs=['prepare-pr','draft','closeout','merge','implement','review'].map(stage=>({id:stage,key:'GH-1',stage,status:'blocked',detail:'Error: gh timed out',steps:stage==='review'?[{result:{receipts:[{uncertain:true,verified:false,action:'PATCH'}]}}]:[]})) as any;
+ const root=mkdtempSync(resolve(tmpdir(),'office-read-retry-'));roots.push(root);const store=new Store(':memory:',projectById('brain'),root);stores.push(store);store.state.paused=false;store.state.coordination=coordination();developerRan(store);store.state.coordination.jobs=['prepare-pr','draft','closeout','merge','implement','review'].map(stage=>({id:stage,key:'GH-1',stage,status:'blocked',detail:'Error: gh timed out',steps:stage==='review'?[{result:{receipts:[{uncertain:true,verified:false,action:'PATCH'}]}}]:[]})) as any;
  reconcileReadRetries(store);expect(store.state.coordination.jobs!.every(j=>!j.retry)).toBe(true);
 });
 test('native model capacity retries only existing read-only stages with the same bounded backoff',()=>{
- const root=mkdtempSync(resolve(tmpdir(),'office-capacity-retry-'));roots.push(root);const store=new Store(':memory:',projectById('brain'),root);stores.push(store);store.state.paused=false;store.state.coordination=coordination();
+ const root=mkdtempSync(resolve(tmpdir(),'office-capacity-retry-'));roots.push(root);const store=new Store(':memory:',projectById('brain'),root);stores.push(store);store.state.paused=false;store.state.coordination=coordination();developerRan(store);
  const detail='Error: codex exited 1: Selected model is at capacity. Please try a different model.';
  const jobs=['review','lead-pr','validate','implement','draft'].map(stage=>({id:stage,key:'GH-1',stage,status:'blocked',detail,steps:[]}));store.state.coordination.jobs=jobs as any;
  let now=new Date('2026-10-30T00:00Z');
