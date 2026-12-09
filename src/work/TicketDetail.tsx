@@ -5,6 +5,7 @@ import { withoutIdentifiers } from '../office/without-identifiers';
 import { prerequisiteKeys } from './pm-queue';
 import { DependencyNotice } from './DependencyNotice';
 import { WorkSummary } from './WorkSummary';
+import { selectedTicketProgress } from './timeline/ticket-progress';
 import { Check, ChevronRight, ExternalLink, FileText, GitPullRequest, AlertCircle, Camera } from '../ui/icons';
 import {
   Button,
@@ -161,7 +162,9 @@ export function TicketDetail({
       Start ticket <ChevronRight size={15} />
     </Button>
   );
-  if (snapshot.project?.provider === 'github')
+  if (snapshot.project?.provider === 'github') {
+    const progress = selectedTicketProgress(snapshot, t.key);
+    const timelineText = [progress.cause, progress.next];
     return (
       <>
         <div className="flex flex-wrap gap-2">
@@ -182,7 +185,7 @@ export function TicketDetail({
         {review ? (
           <>
             <Tag className="self-start">{review.status}</Tag>
-            <WorkSummary detail={withoutIdentifiers(review.detail)} flush />
+            <WorkSummary detail={withoutIdentifiers(review.detail)} shown={timelineText} flush />
           </>
         ) : null}
         {job ? (
@@ -191,6 +194,7 @@ export function TicketDetail({
             
             <WorkSummary
               detail={withoutIdentifiers(failedCheckDetail(job, snapshot.project?.repository))}
+              shown={timelineText}
               flush
             />
             {job.prUrl || failedJobUrl ? (
@@ -209,6 +213,7 @@ export function TicketDetail({
         ) : null}
       </>
     );
+  }
   const steps = STAGES.filter((s) => !['repair', 'repair-review', 'retest', 'staging-qa', 'complete'].includes(s));
   return (
     <>

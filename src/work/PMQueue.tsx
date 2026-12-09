@@ -9,6 +9,7 @@ import { Inbox } from '../ui/icons';
 import { PanelHeader } from '../ui/PanelHeader';
 import { DependencyNotice } from './DependencyNotice';
 import { pmQueueItems, waitingOnlyOnPrerequisites, type PMQueueItem } from './pm-queue';
+import { nextLine } from './readable-blocker';
 import { ticketProgress } from './timeline/ticket-progress';
 import { transitionKey, useTransitions } from './timeline/use-transitions';
 
@@ -78,9 +79,15 @@ function ProjectQueue({rows, snapshot, onOpen, reduced, changes}: {
                             {row.progress.phase}
                         </Tag>
                         <h4 className="text-13 leading-relaxed font-semibold">{row.title}</h4>
-                        <p className="text-12 leading-body">{[row.progress.owner,row.progress.next].filter(Boolean).join(' · ')}</p>
-                        {row.paused && <p className={mutedCopy}>Project paused · dispatch waits until resumed.</p>}
-                        {row.detail !== row.progress.next && <p className="text-12 leading-relaxed">{withoutIdentifiers(row.detail)}</p>}
+                        {row.progress.cause === undefined ? <>
+                            <p className="text-12 leading-body">{[row.progress.owner,row.progress.next].filter(Boolean).join(' · ')}</p>
+                            {row.paused && <p className={mutedCopy}>Project paused · dispatch waits until resumed.</p>}
+                            {row.detail !== row.progress.next && <p className="text-12 leading-relaxed">{withoutIdentifiers(row.detail)}</p>}
+                        </> : <>
+                            {row.detail && row.detail !== row.progress.next && <p className="text-12 leading-relaxed">{withoutIdentifiers(row.detail)}</p>}
+                            <p className="text-12 leading-body">{nextLine(row.progress.owner, row.progress.next)}</p>
+                            {row.paused && <p className={mutedCopy}>Project paused · dispatch waits until resumed.</p>}
+                        </>}
                         <DependencyNotice keys={row.blockedBy || []} snapshot={snapshot} project={row.project} onOpen={onOpen}/>
                         {row.prUrl && <div className="self-start text-10"><TextLink href={row.prUrl} target="_blank" rel="noreferrer">PR #{row.pr} ↗</TextLink></div>}
                         <div><OpenTicketButton identity={row.identity} projectName={row.projectName} focusToRestore={focusToRestore}

@@ -165,8 +165,9 @@ test('a later implement stop supersedes a locally retained refusal without anoth
         const projection = () => views(x, true, [{ work: { projectId: x.store.project.id, kind: 'delivery', id: x.job.id },
             stage: 'implement', rank: 0, enqueuedAt: '', eligibility: { state: 'blocked', reason: 'Read back the upstream issue',
                 owner: 'Morgan', cause: 'dependency', nextCheckAt: null } }]);
-        for (const detail of [x.raw.blocker, APPROACH_GUARD_REJECTION, 'Read the writer evidence', 'Inspect the saved attempt',
-            'Read back the upstream issue', 'Next owner: Morgan']) expect(projection().pm.detail).toContain(detail);
+        for (const detail of [x.raw.blocker, APPROACH_GUARD_REJECTION, 'Inspect the saved attempt',
+            'Read back the upstream issue']) expect(projection().pm.detail).toContain(detail);
+        expect(projection().pm.next).toBe('Read the writer evidence');
         expect(stoppedCardEligible(x.store, x.job)).toBe(false);
         x.job.status = 'queued';
         x.f.state.issue.assignees = [];
@@ -316,7 +317,7 @@ test('a published provider wait names the configured pickup lane across reopen',
         x.f.state.lanes.push({ id: 'selected', name: 'Selected for development' });
         await x.perform(); x.reopen();
         const { pm, outbox } = views(x);
-        for (const detail of [x.job.parked!.instruction, x.f.state.comments[0].body, pm.detail, outbox[0].nextAction]) {
+        for (const detail of [x.job.parked!.instruction, x.f.state.comments[0].body, pm.next, outbox[0].nextAction]) {
             expect(detail).toContain('Selected for development');
             expect(detail).toContain('Morgan rechecks');
         }

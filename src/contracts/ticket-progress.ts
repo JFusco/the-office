@@ -5,7 +5,10 @@ export const deliveryRoles: Partial<Record<TicketJob['stage'], Role>> = { 'ci-re
 export interface TicketProgress {
     phase: string;
     owner: string;
+    /** The next action the Office recorded, never the error; empty when none is recorded. */
     next: string;
+    /** Why the work is stopped or waiting, said once. Absent where the phase says it all. */
+    cause?: string;
     state: 'working' | 'queued' | 'waiting' | 'blocked' | 'passed';
     /** A semantic visit, stable across observation timestamps and heartbeats. */
     visit: string;

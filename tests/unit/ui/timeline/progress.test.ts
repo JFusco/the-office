@@ -6,6 +6,7 @@ import { pmQueueItems, waitingOnlyOnPrerequisites } from '../../../../src/work/p
 import { ticketProgress } from '../../../../src/work/timeline/ticket-progress';
 import { transitionKey } from '../../../../src/work/timeline/use-transitions';
 import { ticketHistory } from '../../../../src/work/timeline/ticket-history';
+import { ticketUpdates } from '../../../../src/work/TeamUpdates';
 import type { AssignmentReview, DeliveryRequest, StageResult, TicketJob } from '../../../../src/shared';
 
 const now = new Date('2026-11-24T18:00:00Z');
@@ -126,7 +127,8 @@ it('keeps the newest delivery in each project and distinguishes approvals, check
     job.prerequisites = [{target:{kind:'delivery',projectId:'brain',id:'upstream'},condition:'job-completed',evidence:'',observedAt:''}];
     brain.progression[0].eligibility = {...eligibility,reason:'Waiting for verified completion of upstream',nextCheckAt:now.toISOString()};
     expect(waitingOnlyOnPrerequisites(rows())).toBe(true);
-    expect(read().next).toContain('Waiting for verified completion of upstream');
+    expect(read().cause).toContain('Waiting for verified completion of upstream');
+    expect(read().next).toBe('Morgan reads the current PR requirements and assigns the remaining work.');
     job.prerequisites = [];
     brain.progression[0].eligibility = eligibility;
     job.mergeApprovalRequired = true;
@@ -236,4 +238,20 @@ it('keeps the recorded Jira start request and verified closeout after their even
         {id:13,kind:'production-done',at:doneAt,ticket:ticket.key,message:ticket.key + ' and its sub-tasks are Done in Jira: it is in production.'},
     ];
     expect(milestones()).toEqual(expected);
+});
+
+it('reads an ordinary readiness summary once, without its label, in PM, timeline and Team updates', () => {
+    const {brain} = createFixtureState().snapshots;
+    const job: TicketJob = {id:'watch',key:'GH-17',stage:'lead-pr',status:'watching',pr:42,prUrl:'',head:'fixture',worktree:'',branch:'',
+        steps:[],detail:'Error: Checks running. Checks running.',requestedAt:'2026-11-10'};
+    brain.teamQueue = [{project:'brain',projectName:'Brain',job}];
+    brain.coordination = {...brain.coordination!, jobs:[job]};
+    const eligibility = {state:'waiting',reason:'Work is watching',owner:'Morgan',nextCheckAt:null} as const;
+    for (const progression of [[], [{work:{kind:'delivery' as const,projectId:'brain',id:job.id},stage:job.stage,rank:1,enqueuedAt:job.requestedAt,eligibility}]]) {
+        brain.progression = progression;
+        const row = pmQueueItems(brain).find(r => r.key === job.key)!;
+        expect(row.detail).toBe('Checks running.');
+        expect(ticketProgress(brain,'brain',job.key,row).cause).toBe('Checks running.');
+        expect(ticketUpdates(brain).find(r => r.key === job.key)?.summary).toBe('Checks running.');
+    }
 });

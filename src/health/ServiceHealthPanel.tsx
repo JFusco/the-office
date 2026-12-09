@@ -14,6 +14,7 @@ import {currentServices} from './service-health-view';
 import {itDiagnostics} from './it-diagnostics';
 import {ITFollowUps} from './ITFollowUps';
 import { blockedSummary } from './blocked-summary';
+import { reportHistory } from './report-history';
 export function ServiceHealthPanel({project='',liveIT,onChat}:{project?:string;liveIT?:ITState;onChat?:()=>void}){
  const [savedReport,setReport]=useState<{project:string;report:HealthReport}|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(true),[refresh,setRefresh]=useState(0);
  const report=savedReport?.project===project?savedReport.report:null;
@@ -58,6 +59,6 @@ export function ServiceHealthPanel({project='',liveIT,onChat}:{project?:string;l
    {latest?.actions.length?<p className={cx(mutedCopy,'mt-3')}>Last report ({officeTime(latest.at)}) recorded {latest.actions.length} operational action{latest.actions.length===1?'':'s'}. Report shared with the team.</p>:null}
   </section></DrawerTopic>:null}
   {services.length?<DrawerTopic title="Service connections" detail={services.length}><><p className={cx(mutedCopy,'mt-4')}>{report?.context||'Showing the latest saved checks while fresh checks finish.'}</p><div role="group" aria-label="Service connections">{services.map(service=><ServiceHealthRow key={service.id} service={service}/>)}</div></></DrawerTopic>:null}
-  {it?.reports.length?<DrawerTopic title="Report history"><section className="text-12">{it.reports.slice(-4).reverse().map(r=><article className="mt-3.5 border-t border-it-rule pt-3.5" key={r.id}><strong className="block text-13 leading-normal">{r.summary}</strong>{r.actions.map((a,i)=><p key={i} className="text-12 leading-body"><span aria-hidden="true">✓</span><span className="sr-only">Done:</span> {a}</p>)}{r.followUps.map(followUp)}<small className="block text-11 leading-relaxed">{officeTime(r.at)} · Shared with the team</small></article>)}</section></DrawerTopic>:null}
+  {it?.reports.length?<DrawerTopic title="Report history"><section className="text-12">{reportHistory(it.reports).map(({report:r,followUps:fresh})=><article className="mt-3.5 border-t border-it-rule pt-3.5" key={r.id}><strong className="block text-13 leading-normal">{r.summary}</strong>{r.actions.map((a,i)=><p key={i} className="text-12 leading-body"><span aria-hidden="true">✓</span><span className="sr-only">Done:</span> {a}</p>)}{fresh.map(followUp)}<small className="block text-11 leading-relaxed">{officeTime(r.at)} · Shared with the team</small></article>)}</section></DrawerTopic>:null}
  </>;
 }
