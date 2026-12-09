@@ -5,15 +5,18 @@ import { afterEach, expect, test, vi } from 'vitest';
 import * as humanMoves from '../../../../server/delivery/stopped-card/observe-human-move';
 import { QuotaHeld } from '../../../../server/github/quota-hold';
 import { TicketDetail } from '../../../../src/work/TicketDetail';
+import { TicketTimeline } from '../../../../src/work/timeline/TicketTimeline';
 import { cleanupFakes } from '../support/fake-github';
 import { failedCheckFixture, head, workflow } from '../readiness/failed-check-fixture';
 
 afterEach(cleanupFakes);
 afterEach(() => vi.restoreAllMocks());
 
+/** The ticket drawer as a person sees it: the timeline states the cause, the delivery section adds the rest. */
 function render(f: ReturnType<typeof failedCheckFixture>) {
-    return renderToStaticMarkup(createElement(TicketDetail, { ticket: f.store.state.tickets[0],
-        job: f.job, snapshot: { ...f.store.state, project: f.store.project }, act: vi.fn(), onOpen: vi.fn() }));
+    const snapshot = { ...f.store.state, project: f.store.project }, ticket = f.store.state.tickets[0];
+    return renderToStaticMarkup(createElement(TicketTimeline, { ticket, job: f.job, snapshot, reduced: true })) +
+        renderToStaticMarkup(createElement(TicketDetail, { ticket, job: f.job, snapshot, act: vi.fn(), onOpen: vi.fn() }));
 }
 
 test('the ordinary poll blocks GH-91, renders the exact job and separate PR links, and reuses the parsed evidence', async () => {

@@ -19,7 +19,7 @@ test('completed source repair yields merge approval to the human and returns to 
 });
 test('blocked repair review reports the stopped delivery while diagnosis retains its actual next owner',()=>{
  const candidate={...job,status:'blocked',stage:'review',repairCycle};
- expect(ticketUpdates(snapshot([candidate]))[0].next).toBe('Stopped; this delivery is not complete.');
+ expect(ticketUpdates(snapshot([candidate]))[0]).toMatchObject({status:'blocked',next:'Next owner: Morgan'});
  const diagnosed={...candidate,repairCycle:{...repairCycle,phase:'diagnosis'}};
  expect(ticketUpdates(snapshot([diagnosed]))[0].next).toContain('Morgan owns the diagnosed restriction');
 });
@@ -36,6 +36,15 @@ test('active closeout stays above newer queued work and names its actual next st
  const s=snapshot([job,{...job,id:'q',key:'GH-264',status:'queued',stage:'lead-pr',updatedAt:'2026-10-28T19:00:00Z'}]);
  s.events=[{ticket:'GH-263',kind:'github-delivery-stage',message:'GH-263 · closeout',at:'2026-10-28T19:01:00Z'}];
  const first=ticketUpdates(s)[0];expect(first.at).toBe('2026-10-28T19:01:00Z');expect(first.key).toBe('GH-263');expect(first.phase).toBe('Closing out merged work');expect(first.summary).not.toContain('Queued');expect(first.next).toContain('board closeout');
+});
+test('queued writer recovery shows the wait, its reason and Alex’s recorded recheck',()=>{
+ const queued={...job,status:'queued',stage:'implement',detail:'Implementation queued.'};
+ const s=snapshot([queued]);
+ const recheck='Office rechecks the writer route at 2026-12-03T03:00:00.000Z.';
+ s.teamQueue=[{project:'brain',job:queued,writerRecovery:{phase:'Queued · waiting for an eligible writer',
+  detail:'Blocked: No qualified writer route. No qualified writer route. '+recheck,owner:'Alex',next:recheck,queuedWait:true}}];
+ const {phase,summary,next}=ticketUpdates(s)[0];
+ expect([phase,summary,next]).toEqual(['Queued · waiting for an eligible writer','No qualified writer route.','Next: Alex · '+recheck]);
 });
 test('status notifications ignore tool chatter but announce handoffs, merge observation and completion',()=>{
  const before=snapshot([job]);const progress=snapshot([{...job,detail:'Inspecting files',updatedAt:'later'}]);expect(deliveryChanges(before,progress)).toEqual([]);
@@ -64,7 +73,7 @@ test('blocked delivery names its actual running reconciliation worker and shared
  s.agents[0].activity='disconnected';
  const stale=ticketUpdates(liveTiming(s,100,36100,false,true))[0];expect(stale.workerActive).toBe(false);expect(stale.summary).toContain('58s elapsed · last confirmed');
  s.workLog[0].status='completed';s.agents[0].activity='idle';
- const finished=ticketUpdates(liveTiming(s,100,45000,true,true))[0];expect(finished.summary).not.toContain('elapsed');expect(finished.workerActive).toBe(false);expect(finished.next).toContain('Stopped');expect(s.workLog[0].elapsedMs).toBe(58000);
+ const finished=ticketUpdates(liveTiming(s,100,45000,true,true))[0];expect(finished.summary).not.toContain('elapsed');expect(finished.workerActive).toBe(false);expect(finished.status).toBe('blocked');expect(finished.next).toBe('Next owner: Morgan');expect(s.workLog[0].elapsedMs).toBe(58000);
 });
 
 test('a completed maintenance run keeps its outcome on Team updates and outranks older finished deliveries',()=>{

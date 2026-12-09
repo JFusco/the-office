@@ -1,12 +1,15 @@
 import { snapshotProjectId } from '../../office/snapshot-project';
-import { officeTime } from '../../contracts/office-time';
 import type { OfficeSnapshot, TicketJob } from '../../shared';
 import type { TicketProgress } from '../../contracts/ticket-progress';
 import { ROLE_NAMES } from '../../shared';
 import { deliveryRoles } from '../../contracts/ticket-progress';
 import { deliveryRepairProjection } from '../delivery-repair-projection';
-import type { PMQueueItem } from '../pm-queue';
-import { deliveryLabel, readinessWait, shortSummary } from '../work-summary';
+import { failedCheckDetail } from '../failed-check-link';
+import { ownerCompletionDetail } from '../owner-completion-detail';
+import { pmQueueItems, type PMQueueItem } from '../pm-queue';
+import { deliveryLabel, readinessWait } from '../work-summary';
+import { readableCause, recordedAction } from '../readable-blocker';
+import { deliveryAction, intakeAction } from '../recorded-action';
 import { jiraProgress } from './jira-progress';
 
 const following: Record<TicketJob['stage'], string> = {
@@ -43,7 +46,7 @@ export function ticketProgress(snapshot: OfficeSnapshot, project: string, key: s
         return {phase: 'Needs your approval', owner: 'You', next: 'Review PR #' + job.pr, state: 'waiting', visit};
     if (row?.writerRecovery) {
         const { phase, owner, next, queuedWait } = row.writerRecovery;
-        return { phase, owner, next, state: queuedWait ? 'waiting' : 'blocked', visit };
+        return { phase, owner, next, cause: row.detail, state: queuedWait ? 'waiting' : 'blocked', visit };
     }
     const eligibility = row && snapshot.progression?.find(p => p.work.projectId === project && row.id === p.work.kind + ':' + p.work.id)?.eligibility;
     const ordinaryWatch = job?.status === 'watching' && !job.ciFollowupKey && !job.dependsOnPR &&
@@ -51,7 +54,7 @@ export function ticketProgress(snapshot: OfficeSnapshot, project: string, key: s
         (!eligibility || eligibility.state === 'waiting' && eligibility.reason === 'Work is watching');
     if (row && (row.group === 'stopped' || row.group === 'waiting') && !ordinaryWatch)
         return {phase: row.phase, owner: eligibility?.owner || ROLE_NAMES.pm,
-            next: shortSummary(row.waitingOnPrerequisite && eligibility ? eligibility.reason : row.detail),
+            next: recordedAction(row.next), cause: row.detail,
             state: row.group === 'stopped' ? 'blocked' : 'waiting', visit};
     if (job) {
         if (job.ciFollowupKey || job.dependsOnPR)
@@ -61,12 +64,18 @@ export function ticketProgress(snapshot: OfficeSnapshot, project: string, key: s
             const checks = job.stop?.kind === 'provider-checks' ||
                 !job.stop && !wait.blocked && /\b(checks?|ci)\b.*\b(pending|running|queued)\b/i.test(wait.summary);
             return {phase: job.mergeCommit ? 'Watching merge Actions' : checks ? 'Waiting for GitHub checks' : wait.phase,
-                owner: ROLE_NAMES.pm, next: job.mergeCommit ? 'Verify closeout after Actions finish' : checks ? 'Recheck PR readiness after the checks finish' : wait.next,
+                owner: ROLE_NAMES.pm, next: job.mergeCommit ? 'Verify closeout after Actions finish' : checks ? 'Recheck PR readiness after the checks finish' : recordedAction(wait.next),
+                cause: job.mergeCommit ? undefined : readableCause([wait.summary], 240, wait.next),
                 state: !job.mergeCommit && !checks && wait.blocked ? 'blocked' : 'waiting', visit};
         }
-        if (job.retry?.nextAt) return {phase: 'Read retry scheduled', owner: ROLE_NAMES.pm, next: 'Retry the read at ' + officeTime(job.retry.nextAt, 'second'), state: 'waiting', visit};
-        if (job.status === 'blocked' || job.status === 'interrupted')
-            return {phase: deliveryLabel(job), owner: ROLE_NAMES.pm, next: shortSummary(job.detail), state: 'blocked', visit};
+        if (job.retry?.nextAt || job.status === 'blocked' || job.status === 'interrupted') {
+            const retry = !!job.retry?.nextAt;
+            const next = recordedAction(row?.next ?? deliveryAction(job));
+            return {phase: retry ? 'Read retry scheduled' : deliveryLabel(job), owner: eligibility?.owner || ROLE_NAMES.pm,
+                state: retry ? 'waiting' : 'blocked', visit, next,
+                // The same saved text the PM queue reads: a withdrawn failed-check diagnosis never reappears here.
+                cause: row?.detail ?? readableCause([failedCheckDetail(job, local ? snapshot.project?.repository : undefined, ownerCompletionDetail(job))], 480, next)};
+        }
         const repair = deliveryRepairProjection(job);
         const role = deliveryRoles[job.stage];
         const repairHandoff = !repair?.phase &&
@@ -76,11 +85,25 @@ export function ticketProgress(snapshot: OfficeSnapshot, project: string, key: s
         return {phase: deliveryLabel(job), owner: (!repairHandoff && repair?.owner) || (role ? ROLE_NAMES[role] : 'Office'),
             next: repair?.next || (draftsNext ? 'Prepare the draft PR' : following[job.stage]), state: job.status === 'queued' ? 'queued' : 'working', visit};
     }
-    if (row) return {phase: row.phase, owner: eligibility?.owner || ROLE_NAMES.pm,
-        next: row.id.startsWith('intake:') ? 'Check ownership and select the delivery route' : shortSummary(row.detail),
-        state: row.group === 'active' ? 'working' : 'queued', visit};
+    if (row) {
+        const next = recordedAction(row.next);
+        const ordinaryIntake = row.id.startsWith('intake:') && !next;
+        return {phase: row.phase, owner: eligibility?.owner || ROLE_NAMES.pm,
+            ...ordinaryIntake ? {next: 'Check ownership and select the delivery route'} : {next, cause: row.detail},
+            state: row.group === 'active' ? 'working' : 'queued', visit};
+    }
     const review = local ? snapshot.coordination?.listener.reviews.filter(r => r.key === key).at(-1) : undefined;
-    if (review) return {phase: 'Intake · ' + review.status, owner: review.owner || ROLE_NAMES.pm,
-        next: shortSummary(review.detail), state: ['blocked','interrupted'].includes(review.status) ? 'blocked' : 'waiting', visit: review.id};
+    if (review) {
+        const next = recordedAction(intakeAction(review));
+        return {phase: 'Intake · ' + review.status, owner: review.owner || ROLE_NAMES.pm, next,
+            cause: readableCause([review.detail], 480, next), state: ['blocked','interrupted'].includes(review.status) ? 'blocked' : 'waiting', visit: review.id};
+    }
     return {phase: 'Waiting for intake', owner: ROLE_NAMES.pm, next: 'Check ticket eligibility', state: 'queued', visit};
+}
+
+/** The progress the ticket timeline shows for a ticket of the selected project, so the drawer can avoid repeating it. */
+export function selectedTicketProgress(snapshot: OfficeSnapshot, key: string) {
+    const project = snapshotProjectId(snapshot);
+    const row = pmQueueItems(snapshot).find(r => r.project === project && r.key === key);
+    return ticketProgress(snapshot, project, key, row);
 }

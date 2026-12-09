@@ -69,7 +69,7 @@ test('the older exact checkpoint keeps the same Outbox guidance after its only w
       expect(detail).toContain(held);
       expect(detail).not.toContain(retryGuidance);
       expect(detail.split(stop)).toHaveLength(2);
-      expect(detail).toContain(`Error: ${stop}`);
+      expect(detail).not.toContain(`Error: ${stop}`);
       expect(detail).toContain('What work history can you verify for this checkpoint?');
       expect(detail).toContain('<textarea');
       expect(detail).toContain('Send reply');

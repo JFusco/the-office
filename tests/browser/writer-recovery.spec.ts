@@ -34,11 +34,12 @@ test('PM and outbox distinguish a team-monitored route wait from an expired writ
 
     await page.getByRole('button', { name: /^PM queue \d+:/ }).click();
     const pm = page.getByRole('complementary', { name: 'PM queue', exact: true });
+    await pm.getByRole('button', { name: projectName + ' 2', exact: true }).click();
     await pm.getByRole('button', { name: /^Waiting for the next step/ }).click();
     const waiting = pm.getByRole('region', { name: 'Waiting for the next step' });
     await expect(waiting).toContainText(wait.phase);
     await expect(waiting).toContainText('Alex · ' + recheck);
-    await pm.getByRole('button', { name: 'Back to PM queue' }).click();
+    await pm.getByRole('button', { name: 'Back to ' + projectName }).click();
     await pm.getByRole('button', { name: /^Stopped · needs follow-up/ }).click();
     const stopped = pm.getByRole('region', { name: 'Stopped · needs follow-up' });
     await expect(stopped).toContainText(stop.phase);
@@ -48,11 +49,14 @@ test('PM and outbox distinguish a team-monitored route wait from an expired writ
     await page.getByRole('button', { name: 'Open your outbox, 1 needs you' }).click();
     await page.getByRole('button', { name: /^With the team/ }).click();
     const waitCard = page.locator('[data-outbox-item]').filter({ hasText: 'GH-70' });
-    await expect(waitCard).toContainText(recheck);
+    const next = 'Next: Alex · ' + recheck;
+    await expect(waitCard.getByText(next, { exact: true })).toHaveCount(1);
+    expect((await waitCard.innerText()).split(recheck)).toHaveLength(2);
     await expect(waitCard).toContainText('Read-back is queued or running.');
     await waitCard.click();
     const detail = page.locator('[data-outbox-detail]');
-    await expect(detail).toContainText(recheck);
+    await expect(detail.getByText(next, { exact: true })).toHaveCount(1);
+    expect((await detail.innerText()).split(recheck)).toHaveLength(2);
     await expect(detail.getByRole('button', { name: 'Send reply' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Back to With the team' }).click();
     await page.getByRole('button', { name: 'Back to Your outbox' }).click();
