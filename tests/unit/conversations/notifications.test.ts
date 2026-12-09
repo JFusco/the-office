@@ -13,7 +13,7 @@ test('per-project notices default off, exclude history and deduplicate assignee/
  configureNotices(store,{enabled:true,recipients:'both',workspace:'Fixture',mappings:''});queueMergeNotice(store,{...request,mergedAt:'2020-01-01T00:00:00Z'});expect(store.state.coordination!.notices!.entries).toHaveLength(0);
  queueMergeNotice(store,request);queueMergeNotice(store,request);expect(store.state.coordination!.notices!.entries).toHaveLength(1);
 });
-test('automatic notices reuse durable Slack send + independent readback, never duplicate',async()=>{
+test('automatic notices reuse durable Slack send + send-receipt confirmation, never duplicate',async()=>{
  const {store,engine,notices}=setup();configureNotices(store,{enabled:true,recipients:'both',workspace:'Fixture',mappings:'assignee = Person Fixture'});queueMergeNotice(store,request);let sends=0;
  engine.agents.run=async(_r,task,_s,opts)=>{expect(opts?.readOnly).toBe(true);expect(task).toContain('Joe explicitly mapped');return {found:true,targetId:'U123',targetName:'Person Fixture',workspaceId:'T123',evidence:['Synthetic profile'],blocker:''} as any;};
  const ts=(Date.now()/1000).toFixed(6),receipt={channelId:'D123',messageTs:ts,permalink:`https://fixture.slack.com/archives/D123/p${ts.replace('.','')}`,detail:'Synthetic only'};

@@ -52,13 +52,13 @@ test('a changed recipient or a reconciled run withdraws authorization before any
     const other = setup(); configureGoalNotices(other.store, settings); queueMaintenanceNotice(other.store, other.run, summary);
     other.run.status = 'blocked'; expect(maintenanceNoticeAuthorized(other.store, entries(other.store)[0])).toBe(false);
 });
-test('one durable send with independent read-back; merge-notice delivery refuses it', async () => {
+test('one durable send confirmed from its receipt; merge-notice delivery refuses it', async () => {
     const { store, run, engine, notices } = setup(); configureGoalNotices(store, settings); queueMaintenanceNotice(store, run, summary);
     const notice = entries(store)[0]; let sends = 0;
     await expect(new SlackMessages(store, engine.agents).sendNotification(notice.id, { targetType: 'person', ...notice.resolved!, text: notice.text })).rejects.toThrow('authorization');
     const ts = (Date.now() / 1000).toFixed(6), receipt = { channelId: 'DFIXTURE', messageTs: ts, permalink: `https://fixture.slack.com/archives/DFIXTURE/p${ts.replace('.', '')}`, detail: 'Fixture only' };
     engine.agents.sendSlack = async () => { sends++; expect(store.getEffect(`slack:${notice.id}`)?.status).toBe('dispatching'); return receipt; };
-    engine.agents.verifySlack = async () => ({ ...receipt, preview: '', found: true, targetId: settings.targetId, workspaceId: settings.workspaceId, text: notice.text });
+    engine.agents.verifySlack = async () => { throw new Error('A coherent receipt needs no read-back'); };
     await notices.pump(); await notices.pump();
     expect(sends).toBe(1); expect(notice.status).toBe('sent'); expect(store.getEffect(`slack:${notice.id}`)?.status).toBe('verified');
 });

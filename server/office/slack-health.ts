@@ -11,7 +11,7 @@ export function slackHealth(snapshots: OfficeSnapshot[], now = Date.now()): Serv
         id: 'slack', name: 'Slack · connected app', kind: 'activity',
         status: pending?.status === 'uncertain' ? 'warning' : !pending && recent ? 'connected' : 'unknown',
         statusLabel: pending ? pending.status === 'uncertain' ? 'Delivery needs readback' : 'Delivery in progress' : recent ? 'Delivery verified' : confirmed ? 'Previously working' : 'No delivery evidence',
-        detail: pending ? 'The latest message has not been confirmed by readback. This does not establish a Slack login failure.' : confirmed ? `${recent ? 'Within the last 24 hours, a' : 'The last recorded'} message was confirmed by reading it back through the worker’s Slack app. This records working access at that time; no separate login probe is available.` : 'No confirmed Slack delivery is recorded. Access is checked when the worker uses the connected app.',
+        detail: pending ? 'The latest message has not been confirmed by readback. This does not establish a Slack login failure.' : confirmed ? `${recent ? 'Within the last 24 hours, a' : 'The last recorded'} message was confirmed through the worker’s Slack app. This records working access at that time; no separate login probe is available.` : 'No confirmed Slack delivery is recorded. Access is checked when the worker uses the connected app.',
         checkedAt: confirmed?.updatedAt || '', checkedLabel: 'Last confirmed delivery',
         expiresAt: !pending && recent ? new Date(Date.parse(confirmed!.updatedAt) + 86400000).toISOString() : undefined,
         nextStep: pending?.status === 'uncertain' ? 'Morgan reads back the existing message; it must not be resent.' : undefined,

@@ -46,7 +46,7 @@ export async function pump(this: Conversations, id?: string) {
             for (const delivery of unresolved)
                 await slack.verify(delivery);
             message.sessionId = this.store.state.agents.find(a => a.id === 'pm')?.sessionId || '';
-            this.record({ ...message, id: crypto.randomUUID(), from: 'pm', body: 'I read back the original Slack delivery. It is confirmed; no additional message was sent.', status: 'answered', recheck: false, receipts: [{ id: crypto.randomUUID(), action: 'conversation-readback', target: originalId, verified: true, uncertain: false, detail: 'Original Slack message independently read back.' }, ...unresolved.map(d => ({ id: d.id, action: 'slack-send', target: d.permalink, verified: true, uncertain: false, detail: `Verified Slack delivery to ${d.targetName}` }))] });
+            this.record({ ...message, id: crypto.randomUUID(), from: 'pm', body: 'I checked the original Slack delivery. It is confirmed; no additional message was sent.', status: 'answered', recheck: false, receipts: [{ id: crypto.randomUUID(), action: 'conversation-readback', target: originalId, verified: true, uncertain: false, detail: 'Original Slack message confirmed.' }, ...unresolved.map(d => ({ id: d.id, action: 'slack-send', target: d.permalink, verified: true, uncertain: false, detail: `Verified Slack delivery to ${d.targetName}` }))] });
             message.status = 'answered';
             this.store.emit('message-answered', 'Morgan confirmed the original Slack delivery.', 'pm');
             return;
@@ -117,7 +117,7 @@ export async function pump(this: Conversations, id?: string) {
             if (message.to !== 'pm' || reply.question)
                 throw new Error('Only Morgan can deliver a fully resolved Slack request');
             const delivery = await slack.send(message.id, reply.slackRequests[0]);
-            this.record({ ...answer, id: crypto.randomUUID(), body: `Sent to ${delivery.targetName} on Slack. I read the message back to verify delivery.`, recipients: [], receipts: [{ id: delivery.id, action: 'slack-send', target: delivery.permalink, verified: true, uncertain: false, detail: `Verified Slack delivery to ${delivery.targetName}` }], sessionId: this.store.state.agents.find(a => a.id === 'pm')?.sessionId || '' });
+            this.record({ ...answer, id: crypto.randomUUID(), body: `Sent to ${delivery.targetName} on Slack and confirmed delivery.`, recipients: [], receipts: [{ id: delivery.id, action: 'slack-send', target: delivery.permalink, verified: true, uncertain: false, detail: `Verified Slack delivery to ${delivery.targetName}` }], sessionId: this.store.state.agents.find(a => a.id === 'pm')?.sessionId || '' });
         }
         if (message.to === 'pm' && reply.notes.length) {
             for (const note of reply.notes)

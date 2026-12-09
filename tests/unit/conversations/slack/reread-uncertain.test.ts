@@ -17,14 +17,16 @@ afterEach(() => { for (const store of stores.splice(0)) store.close(); });
 const TS = (Date.now() / 1000 - 50 * 60).toFixed(6), LINK = `https://fixture.slack.com/archives/DTEST123/p${TS.replace('.', '')}`;
 const SAVED = '- lock: minimatch@10.2.6 is replaced by minimatch@11.0.9';
 const STORED = '• lock: <mailto:minimatch@10.2.6|minimatch@10.2.6> is replaced by <mailto:minimatch@11.0.9|minimatch@11.0.9>';
+// A coherent receipt confirms the delivery without a read; a delivery with no receipt is read back.
+const RECEIPT = { channelId: 'DTEST123', messageTs: TS, permalink: LINK }, NO_RECEIPT = { channelId: '', messageTs: '', permalink: '' };
 
 /** A delivery left unconfirmed by an earlier process of the service. */
-function setup(stored = STORED, saved = SAVED) {
+function setup(stored = STORED, saved = SAVED, receipt = NO_RECEIPT) {
     const store = new Store(':memory:'); stores.push(store);
     const engine = new Engine(store), chat = new Conversations(store, engine, '/private/tmp'); chat.archive = () => {};
     const before = new Date(Date.parse(store.state.startedAt) - 60 * 60 * 1000).toISOString();
     const delivery: SlackDelivery = { id: 'delivery', requestId: 'request-1', targetType: 'person', targetId: 'UJOE123', targetName: 'Joe Fixture', workspaceId: 'TTEST123', text: saved, status: 'uncertain',
-        channelId: 'DTEST123', messageTs: TS, permalink: LINK, sessionId: '', createdAt: before, updatedAt: before, error: 'Error: Slack read-back did not match the saved recipient, text, time, and message link' } as SlackDelivery;
+        ...receipt, sessionId: '', createdAt: before, updatedAt: before, error: 'Error: Slack read-back did not match the saved recipient, text, time, and message link' } as SlackDelivery;
     store.state.slackDeliveries = [delivery];
     let reads = 0, sends = 0;
     engine.agents.sendSlack = async () => { sends++; throw new Error('Nothing may be sent'); };
@@ -43,6 +45,14 @@ test('a due delivery is read back once; confirmed, its outbox item closes and no
     expect(dueSlackReread(s.store, 'release-a')).toBeUndefined();
     expect(await rereadUncertainSlack(s.chat, 'delivery', 'release-a')).toBe(false);
     expect(s.counts().reads).toBe(1);
+});
+
+test('a due delivery holding a coherent send receipt is confirmed from it with no read, even if a read would not match', async () => {
+    const s = setup('• lock: something else entirely', SAVED, RECEIPT);
+    expect(await rereadUncertainSlack(s.chat, 'delivery', 'release-a')).toBe(true);
+    expect(s.delivery).toMatchObject({ status: 'confirmed', error: '', ...RECEIPT });
+    expect([s.counts(), s.open(), s.engine.busy, s.chat.running]).toEqual([{ reads: 0, sends: 0 }, [], false, false]);
+    expect(dueSlackReread(s.store, 'release-b')).toBeUndefined();
 });
 
 test('one that still does not match keeps its item and its original error, and is not read again until the release changes', async () => {
@@ -88,9 +98,9 @@ test('a bare hostname label on a root URL confirms the original merge notice', a
 
     const saved = savedState(s.store);
     expect(saved.slackDeliveries).toEqual([{
-        ...original, status: 'confirmed', error: '', rereadRevision: 'release-a', updatedAt: expect.any(String),
+        ...original, ...RECEIPT, status: 'confirmed', error: '', rereadRevision: 'release-a', updatedAt: expect.any(String),
     }]);
-    expect(saved.coordination?.notices?.entries).toEqual([{ ...originalNotice, status: 'sent', detail: original.permalink }]);
+    expect(saved.coordination?.notices?.entries).toEqual([{ ...originalNotice, status: 'sent', detail: LINK }]);
     expect(s.outbox()).toMatchObject({ id: s.outboxId, status: 'resolved' });
     expect(s.store.replay(s.priorFailure.id - 1).find(event => event.id === s.priorFailure.id)).toEqual(s.priorFailure);
     expect(s.counts()).toEqual({ reads: 1, sends: 0 });

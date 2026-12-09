@@ -31,9 +31,18 @@ test('a paused or cancelled send starts no read-back worker; a failed read-back 
  const failed=setup();failed.engine.agents.verifySlack=async()=>{throw new Error('Slack read tool unavailable');};await failed.notices.pump();
  expect(failed.store.state.slackDeliveries![0]).toMatchObject({status:'uncertain'});expect(failed.store.state.slackDeliveries![0].error).toMatch(/surviving subprocesses.*Automatic read-back: Error: Slack read tool unavailable/);
 });
-test('a read-back that fails after a successful send is not read back a second time',async()=>{
- const {store,engine,notices}=setup();let reads=0;const ts=(Date.now()/1000).toFixed(6);
- engine.agents.sendSlack=async()=>({channelId:'D123',messageTs:ts,permalink:`https://fixture.slack.com/archives/D123/p${ts.replace('.','')}`,detail:'Synthetic only'});
+test('a send with a coherent receipt is confirmed from it without a read-back',async()=>{
+ const {store,engine,notices}=setup();let reads=0,sends=0;const ts=(Date.now()/1000).toFixed(6);
+ engine.agents.sendSlack=async()=>{sends++;return {channelId:'D123',messageTs:ts,permalink:`https://fixture.slack.com/archives/D123/p${ts.replace('.','')}`,detail:'Synthetic only'};};
  engine.agents.verifySlack=async()=>{reads++;return {preview:'', found:false,channelId:'',messageTs:'',permalink:'',targetId:'',workspaceId:'',text:'',detail:'Synthetic only'};};
- await notices.pump();await notices.pump();expect(reads).toBe(1);expect(store.state.slackDeliveries![0].status).toBe('uncertain');
+ await notices.pump();await notices.pump();expect({sends,reads}).toEqual({sends:1,reads:0});
+ expect(store.state.slackDeliveries![0]).toMatchObject({status:'confirmed',error:'',channelId:'D123',messageTs:ts});
+ expect(store.state.coordination!.notices!.entries[0].status).toBe('sent');expect(open(store)).not.toContain('message');
+});
+test('a read-back that fails after a send with an incoherent receipt is not read back a second time',async()=>{
+ const {store,engine,notices}=setup();let reads=0,sends=0;const ts=(Date.now()/1000).toFixed(6);
+ // A channel is not a direct conversation, so this receipt cannot confirm a message to a person.
+ engine.agents.sendSlack=async()=>{sends++;return {channelId:'C123',messageTs:ts,permalink:`https://fixture.slack.com/archives/C123/p${ts.replace('.','')}`,detail:'Synthetic only'};};
+ engine.agents.verifySlack=async()=>{reads++;return {preview:'', found:false,channelId:'',messageTs:'',permalink:'',targetId:'',workspaceId:'',text:'',detail:'Synthetic only'};};
+ await notices.pump();await notices.pump();expect({sends,reads}).toEqual({sends:1,reads:1});expect(store.state.slackDeliveries![0].status).toBe('uncertain');
 });

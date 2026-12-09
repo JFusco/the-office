@@ -1,4 +1,5 @@
 import { settleRequestedSlackReplacement } from './slack/settle-replacement';
+import { coherentSendReceipt } from './slack/send-receipt';
 import { labelIsUrl } from './slack-link-label';
 import { reconcileNoticeConfirmations } from './notifications';
 import { z } from 'zod';
@@ -73,7 +74,7 @@ export class SlackMessages {
         try {
             const result = await this.agents.sendSlack(delivery, human);
             Object.assign(delivery, result, { sessionId: this.store.state.agents.find(a => a.id === 'pm')?.sessionId || '', status: 'verifying', updatedAt: new Date().toISOString() });
-            this.store.emit('slack-verifying', 'Morgan is checking the sent message in Slack.', 'pm', human.ticket);
+            this.store.emit('slack-verifying', 'The Office is confirming the sent message.', 'pm', human.ticket);
             await this.verify(delivery);
         }
         catch (e) {
@@ -100,16 +101,23 @@ export class SlackMessages {
         return delivery;
     }
     async verify(delivery: SlackDelivery) {
+        // A coherent send receipt confirms the send; only a missing or incoherent one is read back.
+        if (coherentSendReceipt(delivery))
+            return this.confirm(delivery, 'Confirmed by its send receipt.');
         const result = await this.agents.verifySlack(delivery);
         if (!result.found || result.targetId !== delivery.targetId || result.workspaceId !== delivery.workspaceId || comparableSlackText(result.text) !== comparableSlackText(delivery.text) || !slackMessageUrl(result.permalink, result.channelId, result.messageTs) || (delivery.channelId && result.channelId !== delivery.channelId) || (delivery.messageTs && result.messageTs !== delivery.messageTs) || (delivery.targetType === 'channel' && result.channelId !== delivery.targetId) || Number(result.messageTs) * 1000 < Date.parse(delivery.createdAt) - 5000)
             throw new Error('Slack read-back did not match the saved recipient, text, time, and message link');
-        Object.assign(delivery, { channelId: result.channelId, messageTs: result.messageTs, permalink: result.permalink, status: 'confirmed', error: '', updatedAt: new Date().toISOString() });
+        Object.assign(delivery, { channelId: result.channelId, messageTs: result.messageTs, permalink: result.permalink });
+        return this.confirm(delivery, 'Verified by reading the message back.');
+    }
+    private async confirm(delivery: SlackDelivery, how: string) {
+        Object.assign(delivery, { status: 'confirmed', error: '', updatedAt: new Date().toISOString() });
         const effectId = `slack:${delivery.requestId}`;
         if (['goal-completion-slack', 'maintenance-completion-slack'].includes(this.store.getEffect(effectId)?.operation || '') && this.store.getEffect(effectId)?.status === 'uncertain')
             await new Effects(this.store).reconcile(effectId, async () => ({ verified: true, receipt: delivery }));
         reconcileNoticeConfirmations(this.store);
         settleRequestedSlackReplacement(this.store, delivery);
-        this.store.emit('slack-confirmed', `Sent to ${delivery.targetName} on Slack. Verified by reading the message back.`, 'pm');
+        this.store.emit('slack-confirmed', `Sent to ${delivery.targetName} on Slack. ${how}`, 'pm');
         return delivery;
     }
 }

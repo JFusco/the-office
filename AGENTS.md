@@ -163,6 +163,11 @@ src/
   the attempt, every removal guard passing) is sent once more under a fresh intent
   (`server/delivery/harness/resend-not-landed.ts`); a second miss for the branch goes to Joe.
   The delete goes through the provider API, not a push, so no repository hook runs.
+  A Slack send is confirmed from its own send receipt when the receipt is a coherent Slack
+  message link for the saved target: a `D` conversation for a person, the saved channel for a
+  channel post, and a timestamp no more than five seconds before the delivery
+  (`server/conversations/slack/send-receipt.ts`). It is read back only when that receipt is
+  missing or not coherent, and it is never resent.
 - A hands-off GitHub writer stage whose run died restarts from the accepted head
   (`server/delivery/attempts/`): the abandoned work is kept under a local ref, the worktree is
   reset, and nothing is pushed. This re-runs a model stage; it never resends an Effect. A
