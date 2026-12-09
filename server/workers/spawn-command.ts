@@ -1,4 +1,5 @@
 import { inactivityWatch } from './inactivity-watch';
+import { exitAwareDeadline } from './exit-aware-deadline';
 import { probeProcessGroup } from './lifecycle/process-group';
 import { lifecycleRecorder } from './lifecycle/recorder';
 import type { LifecycleDiagnostic } from './lifecycle/contract';
@@ -149,8 +150,11 @@ export async function spawnCommand(program: string, args: string[], options: Com
             failure = reason;
             terminate(true);
         };
-        const timer = options.timeout === 0 && options.inactivityTimeout ? undefined : setTimeout(() => stop(new CommandFailure(options.readOnly ? `${program} read timed out; saved observations retained; safe to retry the read` : `${program} timed out; previous action outcome must be reconciled`, options.readOnly ? 'transient-read' : 'uncertain-effect', true)), options.timeout ?? 45000);
-        const inactivity = inactivityWatch(options.inactivityTimeout, () => stop(new CommandFailure(options.readOnly ? `${program} read stopped producing output; saved observations retained; safe to retry the read` : `${program} stopped producing output; inspect the retained worker evidence`, options.readOnly ? 'transient-read' : 'uncertain-effect', true)));
+        const leaderExited = () => child.exitCode !== null || child.signalCode !== null;
+        const deadline = exitAwareDeadline(options.timeout ?? 45000, leaderExited, () => stop(new CommandFailure(options.readOnly ? `${program} read timed out; saved observations retained; safe to retry the read` : `${program} timed out; previous action outcome must be reconciled`, options.readOnly ? 'transient-read' : 'uncertain-effect', true)));
+        const timer = options.timeout === 0 && options.inactivityTimeout ? undefined : setTimeout(deadline.expire, options.timeout ?? 45000);
+        const stall = exitAwareDeadline(options.inactivityTimeout ?? 0, leaderExited, () => stop(new CommandFailure(options.readOnly ? `${program} read stopped producing output; saved observations retained; safe to retry the read` : `${program} stopped producing output; inspect the retained worker evidence`, options.readOnly ? 'transient-read' : 'uncertain-effect', true)));
+        const inactivity = inactivityWatch(options.inactivityTimeout, stall.expire);
         const abort = () => stop(new CommandFailure('Worker paused; reconcile any external effects before resuming', 'cancelled', true));
         options.signal?.addEventListener('abort', abort, { once: true });
         const decoder = new StringDecoder('utf8');
@@ -201,8 +205,8 @@ export async function spawnCommand(program: string, args: string[], options: Com
             if (output !== undefined && !closed)
                 stop(new CommandFailure('Unable to finish binary command output', 'transient-read', true));
             lifecycle?.close(code, signal); if (line && !failure) lifecycle?.line(line);
-            clearTimeout(timer);
-            inactivity.clear();
+            clearTimeout(timer); deadline.clear();
+            inactivity.clear(); stall.clear();
             // CLI helpers can finish just after their leader. Allow a bounded normal
             // shutdown before classifying a surviving writer as an uncertain effect.
             const grace = performance.now() + 1000;
