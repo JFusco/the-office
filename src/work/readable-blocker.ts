@@ -5,7 +5,7 @@ import { shortSummary } from './work-summary';
  *  earlier interrupted label kept for saved records), plus `Saved blocker (…):`. */
 const LABEL = /^(?:Error|Blocked|Decision needed|Failed, not retried|Effect unconfirmed; read back, never resent|Interrupted, waiting for recovery|Interrupted|Stopped \([^)]*\)|Saved blocker \([^)]*\)):\s*/;
 /** A sentence that only names a status; it explains nothing once a real cause is present. */
-const BARE = /^(?:Blocked|Failed, not retried|Effect unconfirmed; read back, never resent|Interrupted, waiting for recovery|Interrupted|Stopped \([^)]*\)|Work is [\w-]+)\.?$/;
+const BARE = /^(?:Blocked|Failed, not retried|Effect unconfirmed; read back, never resent|Interrupted|Stopped \([^)]*\)|Work is [\w-]+)\.?$/;
 const NEXT_LABEL = /^(?:Next needed|Next owner|Next)\s*:\s*/i;
 const CUT = /\s*(?:…|\.\.\.)$/;
 const BOUNDARY = /(?<=[.!?…])\s+(?=\S)/;
@@ -15,7 +15,7 @@ const DECISION = /^(?:verify|recheck|move (?:this|the) (?:issue )?card|read back
 function unlabelled(text: string) {
     let out = text.trim(), before = '';
     while (out !== before) { before = out; out = out.replace(LABEL, '').trim(); }
-    return out;
+    return out.replace(/^Interrupted, waiting for recovery\.?$/, 'Interrupted');
 }
 
 function sentences(text: string) {

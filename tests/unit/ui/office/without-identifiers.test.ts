@@ -17,6 +17,15 @@ test('short commit ids go, the closing period stays, and a full commit reads as 
     expect(withoutIdentifiers('job:95134ecf-5963-48f3-beed-c5466fb77d4a')).toBe('');
 });
 
+test('a full hash after a commit label keeps one noun phrase and the original punctuation', () => {
+    const sha = '4db12f538c4d189d452f415047f1695b50ede078';
+    expect(withoutIdentifiers(`incompatible history: commit ${sha} is unreadable`)).toBe('incompatible history: a commit is unreadable');
+    expect(withoutIdentifiers(`merge commit ${sha}. The stopped`)).toBe('merge commit. The stopped');
+    expect(withoutIdentifiers(`marked commit ${sha} has no parent`)).toBe('marked commit has no parent');
+    expect(withoutIdentifiers(`the unaffected prefix commit ${sha} was rewritten`)).toBe('the unaffected prefix commit was rewritten');
+    expect(withoutIdentifiers(`commit ${sha}.txt`)).toBe(`commit ${sha}.txt`);
+});
+
 test('text without identifiers is returned exactly as written, and links, paths and branches survive', () => {
     for (const text of ['edit .gitignore and .github/workflows/ci.yml', 'call refresh() then string[]', 'Findings:\n- [ ] add test\n  - nested', 'style :focus-visible', 'branch feature/abc123def456 built index-4db12f538c.js', 'see https://github.com/o/r/commit/4db12f538c4d189d452f415047f1695b50ede078 for detail', 'colour #1a2b3c4 and version 0.9.70'])
         expect(withoutIdentifiers(text)).toBe(text);

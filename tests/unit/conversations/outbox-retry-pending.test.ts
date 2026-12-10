@@ -78,7 +78,7 @@ test('a stop a harness repair covers is not put to Joe while the wait holds, and
     expect(asked(at, { ...NOTHING_STRONGER, unsettled: () => ({ workKeys: new Set(['brain:delivery:job']), attempts: new Set() }) })).toEqual(['ticket-job:job', 'ticket-job:other']);
     // A decision that reached the board is Joe's whatever is being repaired.
     Object.assign(stopped, { detail: 'Decision needed: choose', parked: { published: true, reason: 'choose', stage: 'lead-pr', marker: 'm' } });
-    expect(projectOutbox(state, at, NOTHING_STRONGER).find(action => action.id === 'ticket-job:job')?.title).toBe('GH-173 needs a decision on the board');
+    expect(projectOutbox(state, at, NOTHING_STRONGER).find(action => action.id === 'ticket-job:job')?.title).toBe('GH-173 needs your decision');
     Object.assign(stopped, { detail: 'Error: Worktree is missing', parked: undefined });
     expect(asked()).toEqual(['ticket-job:other']);
     // 48 hours without progress: the request is back.
@@ -127,19 +127,36 @@ const harnessPark = (extra: Record<string, unknown> = {}) => ({ stage: 'lead-pr'
 const detail = (j: any) => { const state = { ...initialSnapshot(), coordination: coordination() } as any; state.coordination.jobs = [j]; return projectOutbox(state, SOON).find(action => action.id === 'ticket-job:job'); };
 
 test('a published harness-worded park shows its reason and its full instruction, with the pickup lane it names; a model park names the current pickup lane', () => {
-    expect(detail(job({ detail: `Decision needed: ${reason}`, parked: harnessPark({ published: true }) }))).toMatchObject({ title: 'GH-173 needs a decision on the board', detail: `${reason}\n\n${instruction}` });
-    const modelPark = (pickup?: { enabled: boolean; status: string }, project?: object) => {
+    expect(detail(job({ detail: `Decision needed: ${reason}`, parked: harnessPark({ published: true }) }))).toMatchObject({ title: 'GH-173 needs your decision', detail: `${reason}\n\n${instruction}` });
+    const modelPark = (pickup?: { enabled: boolean; status: string }, project?: object, savedInstruction?: string) => {
         const state = { ...initialSnapshot(), coordination: coordination(), ...(project && { project }) } as any;
         if (pickup) state.coordination.pickup = pickup;
-        state.coordination.jobs = [job({ detail: 'Decision needed: choose', parked: { stage: 'review', reason: 'choose', at: STOPPED, published: true } })];
-        return projectOutbox(state, SOON).find(action => action.id === 'ticket-job:job')?.detail;
+        state.coordination.jobs = [job({ detail: 'Decision needed: choose', parked: { stage: 'review', reason: 'choose', at: STOPPED, published: true, instruction: savedInstruction } })];
+        return projectOutbox(state, SOON).find(action => action.id === 'ticket-job:job');
     };
     // The saved pickup setting, else the provider default; resume compares the card with the same lane.
-    expect(modelPark({ enabled: true, status: 'In progress' })).toBe('choose\nMove the card back to In progress to resume review.');
-    expect(modelPark(undefined, { id: 'brain', provider: 'github' })).toBe('choose\nMove the card back to Ready to resume review.');
+    const pickup = { enabled: true, status: 'In progress' };
+    expect(modelPark(pickup)).toMatchObject({ title: 'GH-173 needs your decision', detail: 'choose\nMove the card back to In progress to resume review.' });
+    expect(modelPark(undefined, { id: 'brain', provider: 'github' })?.detail).toBe('choose\nMove the card back to Ready to resume review.');
+    const savedInstruction = 'Move the card back to Ready when the vendor approves.';
+    expect(modelPark(pickup, undefined, savedInstruction)?.detail).toBe(`choose\n\n${savedInstruction}`);
     // Pickup off, or no lane to name: the decision alone, with no promise that a card move resumes it.
-    expect(modelPark({ enabled: false, status: 'Ready' })).toBe('choose');
-    expect(modelPark()).toBe('choose');
+    expect(modelPark({ enabled: false, status: 'Ready' })?.detail).toBe('choose');
+    expect(modelPark()?.detail).toBe('choose');
+});
+
+test('an Azure rollout item requires a failed build for a known merge commit', () => {
+    const state = initialSnapshot(), key = 'CEC-9', mergeCommit = 'a'.repeat(40);
+    state.tickets = [{ key, stage: 'ready-for-staging', prId: 3, results: { 'ready-for-staging': { outcome: 'passed' } } }] as typeof state.tickets;
+    const pr = { id: 3, title: 'Staging PR', draft: false, status: 'completed', source: 'candidate', target: 'staging', commit: '', mergeCommit: '', url: '', policies: [] };
+    const build = { id: 42, name: 'Staging', status: 'completed', result: 'failed', commit: '', branch: 'staging', url: '', stages: [] };
+    state.azure.prs = [pr];
+    state.azure.builds = [build];
+    const deployment = () => projectOutbox(state, SOON).find(action => action.id === `deployment:${key}` && action.status === 'open');
+    expect(deployment()).toBeUndefined();
+    pr.mergeCommit = mergeCommit;
+    state.azure.builds.push({ ...build, id: 43, commit: mergeCommit });
+    expect(deployment()?.detail).toContain(`Azure build 43 failed for ${mergeCommit}, the merged commit.`);
 });
 
 test('a stopped delivery with no writer view is titled by its recorded cause, with no invented next action', () => {

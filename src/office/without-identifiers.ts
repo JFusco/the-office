@@ -7,12 +7,14 @@ const BARE_UUID = new RegExp(`\\b${UUID}\\b`, 'gi');
 /** Seven or more hex characters with both a digit and a letter, standing alone: commit heads, digests, fingerprints.
  *  Not part of a path, branch or file name (`feature/abc123def`, `index-4db12f5.js`). */
 const HASH = /(?<![\w/.#-])(?=[a-f0-9]*\d)(?=[a-f0-9]*[a-f])[a-f0-9]{7,64}(?![\w/-]|\.\w)/gi;
-const FULL_COMMIT = /(?<![\w/.#-])[a-f0-9]{40}(?![\w/-]|\.\w)/gi;
+// Keep the existing noun phrase when the hash follows a qualified commit label.
+const FULL_COMMIT = /(?<![\w/.#-])(?:(?:((?:a|an|the|this|that|its|merge|merged|marked|prefix)[ \t]+commit)|commit)[ \t]+)?[a-f0-9]{40}(?![\w/-]|\.\w)/gi;
 const URL = /https?:\/\/[^\s)>\]]+/gi;
 const GONE = '\u0000';
 
 function strip(text: string): string {
-    const marked = text.replace(COMPOSITE, GONE).replace(PREFIXED_HASH, GONE).replace(BARE_UUID, GONE).replace(FULL_COMMIT, 'a commit').replace(HASH, GONE);
+    const marked = text.replace(COMPOSITE, GONE).replace(PREFIXED_HASH, GONE).replace(BARE_UUID, GONE)
+        .replace(FULL_COMMIT, (_match, qualified) => qualified || 'a commit').replace(HASH, GONE);
     if (!marked.includes(GONE)) return marked;
     // Tidy only around what was removed; all other punctuation and spacing is the author's.
     return marked.replace(/[([][ \t]*\u0000[ \t]*[)\]]/g, GONE)

@@ -27,11 +27,21 @@ test('a readiness item shows its saved Next needed step once on the card and in 
     }
 });
 
-test('a model park names its pickup lane on the Next line, whatever the lane is called', () => {
-    const { card, detail } = views(item('ticket-job:a', 'choose\nMove the card back to In progress to resume review.'));
+test.each(['In progress', 'Ready'])('a model park names the %s pickup lane once on the Next line', lane => {
+    const instruction = `Move the card back to ${lane} to resume review.`;
+    const { card, detail } = views(item('ticket-job:a', `choose\n${instruction}`));
     for (const view of [card, detail]) {
-        expect(view).toContain('Next: Morgan · Move the card back to In progress to resume review.');
-        expect(count(view, 'Move the card back to In progress')).toBe(1);
+        expect(view).toContain(`Next: Morgan · ${instruction}`);
+        expect(count(view, instruction)).toBe(1);
+    }
+});
+
+test('a question about a pickup lane leaves only the next owner', () => {
+    const question = 'Move the card back to which lane?';
+    const { card, detail } = views(item('ticket-job:a', `Decision needed.\n${question}`));
+    for (const view of [card, detail]) {
+        expect(view).toContain('Next owner: Morgan');
+        expect(view).toContain(question);
     }
 });
 

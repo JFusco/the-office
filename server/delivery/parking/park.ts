@@ -66,15 +66,17 @@ export async function park(delivery: GitHubDelivery, job: TicketJob, result: Sta
         const found = pages.flat().find((comment: any) => comment.body?.includes(marker));
         return found ? { id: found.id as number, url: found.html_url as string } : null;
     };
-    // Only an enabled pickup lane resumes a park (`resume.ts`); with pickup off, the comment states the decision only.
-    const pickupLane = effectiveParkPickup(store);
-    const body = `${marker}: ${reason}\n\nThe Office paused this ticket at ${job.stage}.${pickupLane.enabled ? ` Move the card back to ${pickupLane.status} to resume from the same stage.` : ''}`;
     try {
         const prior = await findComment();
         assertParkOwner();
         const comment = prior || await harnessEffect(store, job, { key: `park-comment:${job.steps.length}`, operation: 'github-issue-comment', target: `https://github.com/${repository}/issues/${issueNumber}`, payload: { marker },
             guard, ...(pickupClaim && { assertCurrent: assertParkOwner }),
-            dispatch: async () => { await execute('gh', ['api', `repos/${repository}/issues/${issueNumber}/comments`, '-f', `body=${body}`], { cwd: store.project.repo, timeout: 60000 }); return findComment(); },
+            dispatch: async () => {
+                const pickupLane = effectiveParkPickup(store);
+                const body = `${marker}: ${reason}\n\nThe Office paused this ticket at ${job.stage}.${pickupLane.enabled ? ` Move the card back to ${pickupLane.status} to resume from the same stage.` : ''}`;
+                await execute('gh', ['api', `repos/${repository}/issues/${issueNumber}/comments`, '-f', `body=${body}`], { cwd: store.project.repo, timeout: 60000 });
+                return findComment();
+            },
             readBack: findComment });
         assertParkOwner();
         if (!comment)

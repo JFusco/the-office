@@ -50,6 +50,15 @@ describe('readableBlocker', () => {
         expect(recordedAction('Next owner: Morgan rechecks.')).toBe('Morgan rechecks.');
     });
 
+    test('a standalone historical interruption label renders as Interrupted and keeps a recorded recovery action', () => {
+        const historical = 'Interrupted, waiting for recovery';
+        expect(readableCause([historical])).toBe('Interrupted');
+        expect(readableCause([`${historical}.`, 'Interrupted'])).toBe('Interrupted');
+        expect(readableBlocker({ causes: [historical], owner: 'Morgan', next: 'Resume the saved run.' })).toEqual({
+            cause: 'Interrupted', action: 'Resume the saved run.', next: 'Next: Morgan · Resume the saved run.',
+        });
+    });
+
     test('with no recorded action only the owner is named; nothing is invented', () => {
         expect(readableBlocker({ causes: ['Release marker unproven.'], owner: 'Morgan' }).next).toBe('Next owner: Morgan');
         expect(nextLine('', '')).toBe('');

@@ -8,7 +8,7 @@ type ActionItem = Pick<HumanAction, 'id' | 'status' | 'nextAction' | 'detail'>;
 type ActionSnapshot = Pick<OfficeSnapshot, 'coordination' | 'teamQueue' | 'project'>;
 
 /** A labelled next step the Office wrote on its own line of a delivery item's detail; a park names its pickup lane. */
-const SAVED = /^(?:Next needed:|Move the card back to\b)/;
+const SAVED = /^(?:Next needed:|Move the card back to .+ to resume [a-z-]+\.$)/;
 
 export const outboxStop = (item: Pick<HumanAction, 'id'>) => item.id.startsWith('ticket-job:') || item.id.startsWith('assignment:');
 

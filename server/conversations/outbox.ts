@@ -132,7 +132,7 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: im
             item(`ticket:${t.key}:${t.stage}`, isSavedPlanFollowup(t) ? `${t.key} needs Office follow-up` : `${t.key} needs your help`, t.blocker, STAGE_ROLE[t.stage], t.key, t.url);
         if (t.stage === 'ready-for-staging' && t.results['ready-for-staging']?.outcome === 'passed') {
             const pr = state.azure.prs.find(p => p.id === t.prId);
-            if (pr?.status === 'completed') {
+            if (pr?.status === 'completed' && pr.mergeCommit) {
                 const failed = state.azure.builds.find(b => b.commit === pr.mergeCommit && b.result === 'failed');
                 if (failed)
                     item(`deployment:${t.key}`, `Check the failed rollout for ${t.key}`, `Azure build ${failed.id} failed for ${pr.mergeCommit}, the merged commit. Review its logs and arrange the pipeline/deployment handoff in Azure.`, 'pm', t.key, failed.url);
@@ -151,11 +151,15 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: im
         const harnessPark = metadataParkAction(j);
         // A park write sent and not read back is a visible stop, whatever read retry is pending.
         if (harnessPark && (j.parked!.published || !awaitingRepair('delivery', j.id)))
-            item(`ticket-job:${j.id}`, harnessPark.title, harnessPark.detail, 'pm', j.key, j.prUrl);
+            item(`ticket-job:${j.id}`, j.parked!.published ? stoppedDeliveryTitle(j) : harnessPark.title, harnessPark.detail, 'pm', j.key, j.prUrl);
         else if (j.status === 'blocked' && j.parked?.published && j.detail.startsWith('Decision needed')) {
+            const { reason, instruction, stage } = j.parked;
             // The lane a model park resumes from (`resume.ts`); without a project or a saved setting it is not known.
             const pickup = state.coordination?.pickup ?? (state.project ? { enabled: true, status: defaultPickupStatus(state.project) } : undefined);
-            item(`ticket-job:${j.id}`, `${j.key} needs a decision on the board`, `${j.parked.reason}${pickup?.enabled ? `\nMove the card back to ${pickup.status} to resume ${j.parked.stage}.` : ''}`, 'pm', j.key, j.prUrl);
+            const detail = instruction
+                ? [reason, !reason.includes(instruction) && instruction].filter(Boolean).join('\n\n')
+                : `${reason}${pickup?.enabled ? `\nMove the card back to ${pickup.status} to resume ${stage}.` : ''}`;
+            item(`ticket-job:${j.id}`, stoppedDeliveryTitle(j), detail, 'pm', j.key, j.prUrl);
         }
         // A stop the Office retries by itself is not Joe's, from the moment it happens; retries are not planned while paused.
         else if (['blocked', 'interrupted'].includes(j.status) && !retrying(j) && !awaitingRepair('delivery', j.id)) {
