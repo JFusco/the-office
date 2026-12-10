@@ -25,20 +25,26 @@ export function checkDirectory(store: Store, job: string, worker: string, episod
     return {outputs,outputIdentity};
 }
 
-/** The native completion seals full check files to the result head and original worker's directory. */
+/** The evidence a seal covers: checks at the returned head and, for an implementation, its PR proposal and PR reads. */
+export function sealedEvidence(stage: string, result: Partial<StageResult>) {
+    return (result.evidence || []).filter(e => e.kind === 'checks' ? e.commit === result.commit :
+        stage === 'implement' && (e.kind === 'pr' || e.kind === 'pr-read'));
+}
+
+/** The native completion seals full check files to the original worker's directory: each at the result head, a PR read at its own. */
 export function boundCheckFiles(store: Store, binding: BoundWriter, result: Partial<StageResult>) {
     if (directory(store,binding.outputs) !== binding.outputIdentity) throw new Error('The original worker check directory changed');
     const proposal = resolve(binding.outputs, 'pr.json');
-    const evidence = (result.evidence || []).filter(e => e.kind === 'checks' ||
-        binding.route.stage === 'implement' && (e.kind === 'pr' || e.kind === 'pr-read'));
+    const evidence = sealedEvidence(binding.route.stage, result);
     if (result.outcome === 'passed' && !evidence.some(e => e.kind === 'checks')) throw new Error('The bound writer must provide exact-head check output');
     return evidence.map(e => {
         if (e.kind === 'pr' && e.path !== proposal) throw new Error('The original worker PR proposal filename is required');
         const suffix = relative(binding.outputs,e.path);
         // The worker directory may be on a case-insensitive filesystem.
         if (e.kind === 'pr-read' && suffix.toLowerCase() === 'pr.json') throw new Error('Save the existing PR read separately from the worker proposal');
-        if (!suffix || suffix === '..' || suffix.startsWith('..' + sep) || isAbsolute(suffix) ||
-            !/^[a-f0-9]{40}$/.test(e.commit) || e.commit !== result.commit || lstatSync(e.path).nlink !== 1)
+        // A PR read keeps the head of the pull request it read; the result still names a full head.
+        if (!suffix || suffix === '..' || suffix.startsWith('..' + sep) || isAbsolute(suffix) || !/^[a-f0-9]{40}$/.test(e.commit) ||
+            !/^[a-f0-9]{40}$/.test(result.commit || '') || e.kind !== 'pr-read' && e.commit !== result.commit || lstatSync(e.path).nlink !== 1)
             throw new Error('The check must be an owned file under the original worker directory at the returned head');
         return {kind:e.kind,head:e.commit,file:artifact(store,e.path)};
     });

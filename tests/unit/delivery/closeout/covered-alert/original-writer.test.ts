@@ -65,6 +65,12 @@ test('reads the current sealed pr-read observation and refuses a changed retaine
     expect(f.source).toThrow(/sealed worker/);
 });
 
+test('reads a pr-read sealed at the pull head and leaves its earlier check out of the seal', () => {
+    const pullHead = '7'.repeat(40);
+    const f = nativeFixture(114, undefined, 'pr-read', false, { pullHead, pull: { headRefOid: pullHead } });
+    expect(f.source()).toMatchObject({ pr: 109, accepted: true, observedOpen: true, cited: pullHead });
+});
+
 test('the sealed local check identifies a different PR head that lands via rebase', async () => {
     const observed = '7'.repeat(40);
     const f = providerFixture('pr-read', { pull: { headRefOid: observed }, format: 'json' });
