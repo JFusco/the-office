@@ -42,6 +42,10 @@ approval control by the current status. The drawer shows the five newest
 events and expands to the available history. Older tickets show the records
 they have.
 
+A blocked Jira/Azure history row does not repeat the blocker the status box already shows. It
+keeps its own event and time and drops only the repeated sentences. GitHub labels stay as recorded.
+[Blocker shown once](../journal/2026-12-10-jira-azure-timeline-shows-a-blocker-once.md)
+
 Animate a newly observed handoff once per live observation, with a brief pulse
 in the queue and a Motion envelope in the drawer. Both motion preferences
 retain the labels and symbols with instant updates. Use **Last confirmed**
