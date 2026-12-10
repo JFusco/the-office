@@ -354,7 +354,8 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
             // A move to Backlog can retire a stopped job the Office may act on in any mode.
             const stopped = delivery.observableJobs(), cards = ownedAssignments(stopped);
             await retireBacklogged(this.store, this.execute, stopped, cards);
-            // A card put back in In review asks for a stopped candidate review to run again.
+            // A card put back in In review asks for a stopped candidate review to run again; a card put back in the lane
+            // a spent base-update preflight stopped it from asks for that update-base to run again.
             requeueReturned(this.store, stopped, cards);
             await withGitHubSource('dependency-refresh', () => delivery.refreshDependencies(inventory));
             await withGitHubSource('pr-observation', () => {
