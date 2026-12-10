@@ -197,7 +197,7 @@ test.each(['Closes #101', 'Fixes: #101', 'Closes same-repository'] as const)
         { id: 'settle', settledCards: ['issue-card', 'pr-card'] })).rejects.toThrow('settled board membership changed');
 });
 
-test.each([0, 1])('GitHub accepts the live Backlog revision with a %s-second timeline lag', async lag => {
+test.each([0, 1, 2, 5])('GitHub accepts the live Backlog revision with a %s-second timeline lag', async lag => {
     const x = githubTriageFixture();
     await x.office.poll();
     x.moveBacklog(lag);
@@ -205,6 +205,19 @@ test.each([0, 1])('GitHub accepts the live Backlog revision with a %s-second tim
     await x.office.poll();
     expect(x.office.state.jobs?.map(job => job.key)).toEqual(['GH-101']);
     expect(x.f.state.mutations).toHaveLength(2);
+});
+
+test('GitHub holds the live Backlog revision with a 6-second timeline lag', async () => {
+    const x = githubTriageFixture();
+    await x.office.poll();
+    x.moveBacklog(6);
+    await x.office.poll();
+    await x.office.poll();
+    expect(x.f.state.cards[0].status).toBe('backlog');
+    expect(x.f.state.mutations).toEqual([]);
+    expect(x.office.state.jobs).toEqual([]);
+    expect(x.office.store.state.events.some(event => event.kind === 'pickup-promotion-held' &&
+        event.message.includes('Project history does not prove entry into the observed Backlog placement'))).toBe(true);
 });
 
 test.each(['same-option edit', 'prior membership', 'cutoff tie', 'observed cutoff tie'])('GitHub refuses a %s without writing', async scenario => {

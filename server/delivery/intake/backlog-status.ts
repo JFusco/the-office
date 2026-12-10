@@ -103,11 +103,12 @@ export async function initialBacklogStatus(store: Store, execute: Execute, issue
         const membership = recent.find(event => event.__typename === 'AddedToProjectV2Event' || event.__typename === 'RemovedFromProjectV2Event');
         const change = recent.find(event => event.__typename === 'ProjectV2ItemStatusChangedEvent');
         const changedAt = Date.parse(change?.createdAt);
-        // GitHub can append the transition one second after writing the field value.
+        // GitHub can append the transition a few seconds after writing the field value.
+        // The five-second upper bound only pairs that event with the observed revision.
         if (!proof || membership?.__typename !== 'AddedToProjectV2Event' || !change || change.status !== 'Backlog' ||
             recent.indexOf(change) >= recent.indexOf(membership) || change.previousStatus === 'Backlog' ||
             changedAt < Math.max(proof.added, Date.parse(membership.createdAt), Math.floor(revisionTime / 1000) * 1000) ||
-            changedAt > revisionTime + 1000)
+            changedAt > revisionTime + 5_000)
             throw new Error('Project history does not prove entry into the observed Backlog placement');
         const anchor = triage.github?.departureAnchors?.[issue.key];
         if (anchor) {
