@@ -1,22 +1,18 @@
 {
   "uuid": {
-    "server/delivery/publication/pr-body.ts": 1,
     "server/knowledge/seeded-lessons.ts": 1,
     "server/maintenance/brain/brain-maintenance.ts": 1,
     "server/maintenance/continuations.ts": 3,
     "server/office/historical-installation.json": 1,
-    "server/store/migrations.ts": 1,
-    "server/workers/writer-route-config.ts": 4
+    "server/store/migrations.ts": 1
   },
   "ticket": {
-    "server/delivery/publication/pr-body.ts": 1,
     "server/knowledge/seeded-lessons.ts": 5,
     "server/maintenance/continuations.ts": 1,
-    "server/maintenance/vendor-issue.ts": 1,
-    "server/workers/writer-route-config.ts": 4
+    "server/maintenance/vendor-issue.ts": 1
   },
   "project": {
-    "server/delivery/attempts/bound-result.ts": 2,
+    "server/delivery/attempts/bound-result.ts": 1,
     "server/delivery/recovery/closeout/closeout-recovery-evidence.ts": 1,
     "server/delivery/recovery/closeout/local-worktree-removal.ts": 1,
     "server/delivery/recovery/implementation/activation-recovery.ts": 1,
@@ -55,8 +51,7 @@
     "server/operations/retire-history.ts": 1,
     "server/scheduling/coordination-pump.ts": 2,
     "server/scheduling/coordination-tick.ts": 1,
-    "server/scheduling/engine.ts": 1,
-    "server/workers/bound-writer-proof.ts": 1
+    "server/scheduling/engine.ts": 1
   },
   "ticketJobFields": 102,
   "resumeRoutes": [

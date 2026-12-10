@@ -1,7 +1,6 @@
 import { creditedTechnicalReview } from '../pipeline/technical-review/review-credit';
 import { quotaProposal } from './quota-proposal';
 import type { Store } from '../../store/store';
-import { readArtifact } from '../../store/readback-evidence';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { command } from '../../workers/process';
@@ -67,15 +66,6 @@ export function officePRContent(job: TicketJob, issueNumber: number, subject: st
 export async function prContent(execute: Execute, job: TicketJob, issueNumber: number, root: string, store?: Store): Promise<PRContent> {
     const quota = quotaProposal(store,job,root);
     if (quota !== undefined) return parseDeveloperPR(quota);
-    const proposal = job.steps.filter(s => s.stage === 'implement' && s.result.outcome === 'passed' && s.result.commit === job.head && s.writerProposalSha256).at(-1);
-    if (proposal) {
-        if (job.id !== 'ebc1c36c-bfb0-42b5-8a47-b80b0eb3dd68' || job.key !== 'GH-34' || !proposal.workerId ||
-            !/^[a-f0-9-]{36}$/.test(proposal.workerId)) throw new Error('Original bound implementation proposal required');
-        const path = resolve(root,'writer-checks-' + proposal.workerId,'pr.json');
-        const {file,bytes} = readArtifact({dataRoot:root},path);
-        if (file.sha256 !== proposal.writerProposalSha256) throw new Error('The original writer PR proposal changed');
-        return parseDeveloperPR(bytes.toString('utf8'));
-    }
     const earlierQuota = job.steps.some(s => s.stage === 'implement' && s.quotaWriter);
     const developer = earlierQuota ? null : developerPRContent(root);
     if (developer) return developer;

@@ -31,7 +31,7 @@ function negativeWorker(store:Store,work:WorkTime,result:unknown,readOnly:boolea
   !existsSync(resolve(root,'error.json'))&&!existsSync(resolve(root,'output-error.json'));
 }
 /** Correlate the actual worker, native session, assignment and capabilities. */
-export function continuationWorkerProof(store:Store,job:TicketJob,work:WorkTime,readOnly:boolean,cwd:string,kind:'delivery'|'reconciliation'='delivery', writerScope?:'accessibility'|QuotaWriterProof){
+export function continuationWorkerProof(store:Store,job:TicketJob,work:WorkTime,readOnly:boolean,cwd:string,kind:'delivery'|'reconciliation'='delivery', writerScope?:QuotaWriterProof){
  terminationObservation(store,work);
  const files=continuationArtifacts(store,work.id,['provider.json','result.json','assignment.json','assignment-identity.json','capabilities.json']);
  const [provider,saved,assignment,identity,capabilities]=files.map(f=>f.value);

@@ -7,12 +7,10 @@ import { resolve } from 'node:path';
 import type { Role } from '../../src/shared';
 import { requireDeliveryAuthority } from '../delivery/harness/delivery-authority';
 import { verifyRepairCandidate } from '../delivery/repairs/delivery-repairs';
-import { LOCAL_BINDINGS } from '../office/config';
 import { checkDirectory } from './bound-checks';
 import type { Store } from '../store/store';
 import { currentAssignment } from './assignment-context';
 import type { command } from './process';
-import { permittedWriterRoute, type WriterRoute } from './writer-route-config';
 
 interface Options {
     ticket?: string; requestId?: string; stage?: string; cwd?: string; readOnly?: boolean;
@@ -20,22 +18,20 @@ interface Options {
     resumeSession?: string; originalWorkId?: string; artifactsRoot?: string;
 }
 export interface BoundWriter {
-    route: WriterRoute | QuotaRoute; claim: string; head: string; branch: string; cwd: string;
+    route: QuotaRoute; claim: string; head: string; branch: string; cwd: string;
     episode: string | null; outputs: string; outputIdentity: string;
 }
 
 /** Caller-supplied labels can trigger a refusal. Only the current persisted scheduler claim grants the binding. */
 export function boundWriter(store: Store, role: Role, opts: Options, profile: string, workerId: string, opening: boolean, quota?: QuotaObservation): BoundWriter | undefined {
     const assignment = currentAssignment(), claim = assignment?.claim;
-    const original = LOCAL_BINDINGS.delivery?.writerRoutes?.find(r => r.job === claim?.work.id ||
-        r.job === opts.requestId || r.project === store.project.id && r.ticket === opts.ticket);
-    const route = original ?? (quota && quotaRoute(store,claim?.work.id,quota));
+    const route = quota && quotaRoute(store,claim?.work.id,quota);
     if (!route) return;
     if (role !== 'developer' && claim?.stage !== route.stage && opts.stage !== 'github-' + route.stage) return;
     if (route.stage === 'implement' && role === 'developer' && opts.readOnly)
         throw new Error('A read-only release-marker correction requires its own provider disposition');
     const jobs = store.state.coordination?.jobs || [], job = jobs.find(j => j.id === route.job);
-    if ((original && !permittedWriterRoute(original)) || !job || role !== 'developer' || !claim ||
+    if (!job || role !== 'developer' || !claim ||
         assignment?.lane !== 'delivery' || claim.lane !== 'delivery' || claim.work.kind !== 'delivery' ||
         claim.work.id !== route.job || claim.work.projectId !== route.project || claim.stage !== route.stage ||
         store.project.provider !== 'github' || store.project.id !== route.project || store.project.repository !== route.repository ||
@@ -56,7 +52,7 @@ export function boundWriter(store: Store, role: Role, opts: Options, profile: st
             throw new Error('The approved ordinary PR and its original accepted head are required');
     } else if (route.stage === 'implement') {
         if (job.pr) throw new Error('This bound implementation must precede publication');
-    } else throw new Error('The original pending CMS integration and its writer claim are required');
+    } else throw new Error('A bound base update requires its pull request');
     const {outputs,outputIdentity} = checkDirectory(store,job.id,workerId,episode,opening);
     return { route:structuredClone(route), claim:claim.id, head:(job.head || job.candidateBase)!, branch:job.branch, cwd:job.worktree, episode, outputs, outputIdentity };
 }

@@ -8,7 +8,6 @@ import { repairFreeze } from '../../incidents/repair/repair-freeze';
 import { holdReason } from '../../office/project-holds';
 import type { Store } from '../../store/store';
 import { quotaSetting } from '../../workers/quota/routing';
-import { originalWriterStage } from '../../workers/writer-route-config';
 import { harnessDelivers } from '../harness/scope';
 import { quotaReplayBlocker } from './quota/restart-readiness';
 import { ordinaryWriterRestart, stoppedWriter, stoppedWriterRun, writerRestartCandidate, WRITER_STAGES } from './restart-writer';
@@ -47,7 +46,7 @@ export function writerRecoveryView(store: Store, job: TicketJob, now: Date, evid
     const { attempts, limit, deadline, due, releaseDue } = ordinary;
     const expired = now.getTime() > deadline.getTime();
     const grant = writerReleaseEvidence(store, job, work, accepted);
-    const quota = !!(work.quotaRefusal || work.quotaWriter) && !originalWriterStage(job.id, job.stage);
+    const quota = !!(work.quotaRefusal || work.quotaWriter);
     const quotaBlocker = quota ? quotaReplayBlocker(store, job, work) : undefined;
     const session = evidence.sessionOwnership?.();
     const ownership = session === 'clear' ? 'The current session inventory is clear for this ticket. Issue ownership still needs read-back.'

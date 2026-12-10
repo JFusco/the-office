@@ -13,7 +13,12 @@ export function quotaProposal(store: Store | undefined, job: TicketJob, root: st
     if (!step?.quotaWriter && !worker?.quotaWriter) {
         // Check the separate worker log as well: losing a step cannot turn this proposal into ordinary unsigned content.
         const latest = store?.state.workLog?.filter(w => w.requestId === job.id && w.stage === 'github-implement' && w.status === 'completed').at(-1);
-        if (!latest?.quotaWriter) return;
+        if (!latest?.quotaWriter) {
+            // A sealed proposal with no quota writer behind it is unverified: never fall back to pr.json or an Office body.
+            if (job.steps.some(s => s.stage === 'implement' && s.result.outcome === 'passed' && s.result.commit === job.head && s.writerProposalSha256))
+                throw new Error('A sealed writer PR proposal requires its verified quota implementation');
+            return;
+        }
         const superseded = job.steps.some(s => ['scope-repair','update-base'].includes(s.stage) && s.result.outcome === 'passed' && s.result.commit === job.head);
         if (superseded && !step) return;
         throw new Error('Original accepted quota implementation step required');
