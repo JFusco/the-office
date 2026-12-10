@@ -295,6 +295,9 @@ Keep `graphify-out/memory/` empty and review background graph changes before sta
 Do not install Graphify agent tool hooks. The
 [Graphify refresh workflow](.github/workflows/graphify-refresh.yml) publishes
 the shared map through a checked map-only PR after mapped source reaches `main`.
+The [wiki-sync merge workflow](.github/workflows/wiki-sync-merge.yml) merges each
+canonical, green, mergeable `bot/wiki-sync/<n>` PR after a wiki sync and asks the
+sync to rebuild a conflicting one once per head; it never commits or pushes.
 
 <!-- wiki-skill:start -->
 ## Context wiki

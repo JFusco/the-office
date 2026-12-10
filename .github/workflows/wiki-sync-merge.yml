@@ -1,0 +1,59 @@
+name: Merge wiki-sync PRs
+
+# Merges green, canonical bot/wiki-sync/<n> PRs and asks Sync context wiki to rebuild a
+# conflicting one. It runs trusted main code only and never commits or pushes.
+on:
+  workflow_run:
+    workflows: ['Sync context wiki']
+    types: [completed]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  eligible:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository)
+    permissions: {}
+    runs-on: ubuntu-latest
+    outputs:
+      allowed: ${{ steps.trigger.outputs.allowed }}
+    steps:
+      - name: Check trigger eligibility
+        id: trigger
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_run ] || [ "$GITHUB_REF" = refs/heads/main ]; then
+            echo 'allowed=true' >> "$GITHUB_OUTPUT"
+          fi
+
+  merge:
+    needs: eligible
+    if: needs.eligible.outputs.allowed == 'true'
+    concurrency:
+      group: wiki-sync-merge
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout latest main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24.14.0'
+      - name: Merge or rebuild wiki-sync pull requests
+        env:
+          GH_TOKEN: ${{ secrets.BOT_TOKEN }}
+        run: |
+          test -n "$GH_TOKEN" || { echo 'BOT_TOKEN is required'; exit 1; }
+          node scripts/ci/merge-wiki-sync.cjs
