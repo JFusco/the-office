@@ -1535,6 +1535,13 @@ comment names the reason and who acts next. A historical job needs the same posi
 admission evidence. A card already in a human lane stays there. Model and metadata
 parks keep their own decision comments and card-based resume. Watching checks, pauses
 and pending automatic read or writer retries produce no general stopped-card move.
+A quota writer run (one with a saved quota refusal or run as a quota fallback) that is
+not a Claude run, such as a Codex quota-fallback writer, or whose saved refusal is not
+replay-safe, is never replayed. It has no writer retry pending, inside or after its
+six-hour restart window, so a writer retry no longer holds back its move.
+A Claude run with a replay-safe refusal keeps its restart and linked-PR adoption path and
+gets no move while that restart is pending. No stopped-card move is admitted while an
+effective repair wait holds the delivery.
 
 An ongoing bot redo stop with a saved binding keeps its recorded time and card key
 through repeated observations and temporary PR read failures. Binding a historical stop
