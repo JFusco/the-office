@@ -156,6 +156,12 @@ src/
 - Browser tests (`pnpm test:browser`) use the synthetic fixture server by default.
 - Office harness workers (delivery stages) commit on their owned branch only and never
   push, open a PR, merge or release; the harness publishes after review.
+- In the `implement` stage, an Office harness worker meets Git delivery flow step 4
+  with `pnpm build` and the unit tests covering its change, saved as its `checks`
+  evidence for the returned commit, and leaves the full `pnpm test` to hosted PR
+  Quality. If an acceptance criterion requires the full suite locally, the worker runs
+  it in the foreground, never as a background command, and reports a timeout as
+  incomplete verification.
 - Interactive sessions Joe drives in this repository hold a standing grant (2026-10-31)
   to commit, push, open and merge PRs through the Git delivery flow below: keep
   `pnpm test` and `pnpm build` green, put a review on record, merge once checks pass,
