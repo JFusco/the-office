@@ -15562,12 +15562,18 @@
       "githubRefs": [
         {
           "repository": "jfusco/the-office",
+          "kind": "issue",
+          "number": 1513,
+          "url": "https://github.com/jfusco/the-office/issues/1513"
+        },
+        {
+          "repository": "jfusco/the-office",
           "kind": "pull-request",
           "number": 1438,
           "url": "https://github.com/jfusco/the-office/pull/1438"
         }
       ],
-      "bytes": 509,
+      "bytes": 628,
       "degree": 0,
       "x": 0.209101,
       "y": -0.977894,
@@ -15581,12 +15587,18 @@
       "githubRefs": [
         {
           "repository": "jfusco/the-office",
+          "kind": "issue",
+          "number": 1513,
+          "url": "https://github.com/jfusco/the-office/issues/1513"
+        },
+        {
+          "repository": "jfusco/the-office",
           "kind": "pull-request",
           "number": 1441,
           "url": "https://github.com/jfusco/the-office/pull/1441"
         }
       ],
-      "bytes": 509,
+      "bytes": 628,
       "degree": 0,
       "x": 0.215585,
       "y": -0.976485,
@@ -15606,12 +15618,18 @@
         },
         {
           "repository": "jfusco/the-office",
+          "kind": "issue",
+          "number": 1513,
+          "url": "https://github.com/jfusco/the-office/issues/1513"
+        },
+        {
+          "repository": "jfusco/the-office",
           "kind": "pull-request",
           "number": 1444,
           "url": "https://github.com/jfusco/the-office/pull/1444"
         }
       ],
-      "bytes": 485,
+      "bytes": 552,
       "degree": 0,
       "x": 0.222059,
       "y": -0.975033,
@@ -15644,12 +15662,18 @@
       "githubRefs": [
         {
           "repository": "jfusco/the-office",
+          "kind": "issue",
+          "number": 1513,
+          "url": "https://github.com/jfusco/the-office/issues/1513"
+        },
+        {
+          "repository": "jfusco/the-office",
           "kind": "pull-request",
           "number": 1454,
           "url": "https://github.com/jfusco/the-office/pull/1454"
         }
       ],
-      "bytes": 509,
+      "bytes": 628,
       "degree": 0,
       "x": 0.234977,
       "y": -0.972001,
@@ -15732,12 +15756,18 @@
         },
         {
           "repository": "jfusco/the-office",
+          "kind": "issue",
+          "number": 1513,
+          "url": "https://github.com/jfusco/the-office/issues/1513"
+        },
+        {
+          "repository": "jfusco/the-office",
           "kind": "pull-request",
           "number": 1461,
           "url": "https://github.com/jfusco/the-office/pull/1461"
         }
       ],
-      "bytes": 703,
+      "bytes": 770,
       "degree": 0,
       "x": 0.260688,
       "y": -0.965423,
@@ -15757,12 +15787,18 @@
         },
         {
           "repository": "jfusco/the-office",
+          "kind": "issue",
+          "number": 1513,
+          "url": "https://github.com/jfusco/the-office/issues/1513"
+        },
+        {
+          "repository": "jfusco/the-office",
           "kind": "pull-request",
           "number": 1462,
           "url": "https://github.com/jfusco/the-office/pull/1462"
         }
       ],
-      "bytes": 653,
+      "bytes": 720,
       "degree": 0,
       "x": 0.267087,
       "y": -0.963672,
@@ -15782,12 +15818,18 @@
         },
         {
           "repository": "jfusco/the-office",
+          "kind": "issue",
+          "number": 1513,
+          "url": "https://github.com/jfusco/the-office/issues/1513"
+        },
+        {
+          "repository": "jfusco/the-office",
           "kind": "pull-request",
           "number": 1463,
           "url": "https://github.com/jfusco/the-office/pull/1463"
         }
       ],
-      "bytes": 686,
+      "bytes": 753,
       "degree": 0,
       "x": 0.273475,
       "y": -0.961879,
@@ -15807,12 +15849,18 @@
         },
         {
           "repository": "jfusco/the-office",
+          "kind": "issue",
+          "number": 1513,
+          "url": "https://github.com/jfusco/the-office/issues/1513"
+        },
+        {
+          "repository": "jfusco/the-office",
           "kind": "pull-request",
           "number": 1464,
           "url": "https://github.com/jfusco/the-office/pull/1464"
         }
       ],
-      "bytes": 1343,
+      "bytes": 1410,
       "degree": 0,
       "x": 0.279851,
       "y": -0.960043,
@@ -15832,12 +15880,18 @@
         },
         {
           "repository": "jfusco/the-office",
+          "kind": "issue",
+          "number": 1513,
+          "url": "https://github.com/jfusco/the-office/issues/1513"
+        },
+        {
+          "repository": "jfusco/the-office",
           "kind": "pull-request",
           "number": 1466,
           "url": "https://github.com/jfusco/the-office/pull/1466"
         }
       ],
-      "bytes": 815,
+      "bytes": 882,
       "degree": 0,
       "x": 0.286215,
       "y": -0.958166,
@@ -15851,12 +15905,18 @@
       "githubRefs": [
         {
           "repository": "jfusco/the-office",
+          "kind": "issue",
+          "number": 1513,
+          "url": "https://github.com/jfusco/the-office/issues/1513"
+        },
+        {
+          "repository": "jfusco/the-office",
           "kind": "pull-request",
           "number": 1468,
           "url": "https://github.com/jfusco/the-office/pull/1468"
         }
       ],
-      "bytes": 509,
+      "bytes": 628,
       "degree": 0,
       "x": 0.292566,
       "y": -0.956245,
@@ -15870,12 +15930,18 @@
       "githubRefs": [
         {
           "repository": "jfusco/the-office",
+          "kind": "issue",
+          "number": 1513,
+          "url": "https://github.com/jfusco/the-office/issues/1513"
+        },
+        {
+          "repository": "jfusco/the-office",
           "kind": "pull-request",
           "number": 1472,
           "url": "https://github.com/jfusco/the-office/pull/1472"
         }
       ],
-      "bytes": 509,
+      "bytes": 628,
       "degree": 0,
       "x": 0.298904,
       "y": -0.954283,
@@ -15889,12 +15955,18 @@
       "githubRefs": [
         {
           "repository": "jfusco/the-office",
+          "kind": "issue",
+          "number": 1513,
+          "url": "https://github.com/jfusco/the-office/issues/1513"
+        },
+        {
+          "repository": "jfusco/the-office",
           "kind": "pull-request",
           "number": 1476,
           "url": "https://github.com/jfusco/the-office/pull/1476"
         }
       ],
-      "bytes": 509,
+      "bytes": 628,
       "degree": 0,
       "x": 0.305228,
       "y": -0.952279,
@@ -15914,12 +15986,18 @@
         },
         {
           "repository": "jfusco/the-office",
+          "kind": "issue",
+          "number": 1513,
+          "url": "https://github.com/jfusco/the-office/issues/1513"
+        },
+        {
+          "repository": "jfusco/the-office",
           "kind": "pull-request",
           "number": 1480,
           "url": "https://github.com/jfusco/the-office/pull/1480"
         }
       ],
-      "bytes": 1263,
+      "bytes": 1330,
       "degree": 0,
       "x": 0.31154,
       "y": -0.950233,
@@ -15933,12 +16011,18 @@
       "githubRefs": [
         {
           "repository": "jfusco/the-office",
+          "kind": "issue",
+          "number": 1513,
+          "url": "https://github.com/jfusco/the-office/issues/1513"
+        },
+        {
+          "repository": "jfusco/the-office",
           "kind": "pull-request",
           "number": 1483,
           "url": "https://github.com/jfusco/the-office/pull/1483"
         }
       ],
-      "bytes": 509,
+      "bytes": 628,
       "degree": 0,
       "x": 0.317838,
       "y": -0.948145,
@@ -15958,12 +16042,18 @@
         },
         {
           "repository": "jfusco/the-office",
+          "kind": "issue",
+          "number": 1513,
+          "url": "https://github.com/jfusco/the-office/issues/1513"
+        },
+        {
+          "repository": "jfusco/the-office",
           "kind": "pull-request",
           "number": 1485,
           "url": "https://github.com/jfusco/the-office/pull/1485"
         }
       ],
-      "bytes": 1011,
+      "bytes": 1078,
       "degree": 0,
       "x": 0.324121,
       "y": -0.946015,
@@ -15977,12 +16067,18 @@
       "githubRefs": [
         {
           "repository": "jfusco/the-office",
+          "kind": "issue",
+          "number": 1513,
+          "url": "https://github.com/jfusco/the-office/issues/1513"
+        },
+        {
+          "repository": "jfusco/the-office",
           "kind": "pull-request",
           "number": 1488,
           "url": "https://github.com/jfusco/the-office/pull/1488"
         }
       ],
-      "bytes": 509,
+      "bytes": 628,
       "degree": 0,
       "x": 0.330391,
       "y": -0.943844,
@@ -16002,12 +16098,18 @@
         },
         {
           "repository": "jfusco/the-office",
+          "kind": "issue",
+          "number": 1513,
+          "url": "https://github.com/jfusco/the-office/issues/1513"
+        },
+        {
+          "repository": "jfusco/the-office",
           "kind": "pull-request",
           "number": 1490,
           "url": "https://github.com/jfusco/the-office/pull/1490"
         }
       ],
-      "bytes": 1292,
+      "bytes": 1359,
       "degree": 0,
       "x": 0.336646,
       "y": -0.941631,
@@ -16027,12 +16129,18 @@
         },
         {
           "repository": "jfusco/the-office",
+          "kind": "issue",
+          "number": 1513,
+          "url": "https://github.com/jfusco/the-office/issues/1513"
+        },
+        {
+          "repository": "jfusco/the-office",
           "kind": "pull-request",
           "number": 1491,
           "url": "https://github.com/jfusco/the-office/pull/1491"
         }
       ],
-      "bytes": 587,
+      "bytes": 654,
       "degree": 0,
       "x": 0.342886,
       "y": -0.939377,
@@ -16046,12 +16154,18 @@
       "githubRefs": [
         {
           "repository": "jfusco/the-office",
+          "kind": "issue",
+          "number": 1513,
+          "url": "https://github.com/jfusco/the-office/issues/1513"
+        },
+        {
+          "repository": "jfusco/the-office",
           "kind": "pull-request",
           "number": 1494,
           "url": "https://github.com/jfusco/the-office/pull/1494"
         }
       ],
-      "bytes": 509,
+      "bytes": 628,
       "degree": 0,
       "x": 0.349111,
       "y": -0.937081,
@@ -16065,12 +16179,18 @@
       "githubRefs": [
         {
           "repository": "jfusco/the-office",
+          "kind": "issue",
+          "number": 1513,
+          "url": "https://github.com/jfusco/the-office/issues/1513"
+        },
+        {
+          "repository": "jfusco/the-office",
           "kind": "pull-request",
           "number": 1497,
           "url": "https://github.com/jfusco/the-office/pull/1497"
         }
       ],
-      "bytes": 399,
+      "bytes": 518,
       "degree": 0,
       "x": 0.355321,
       "y": -0.934744,
@@ -16090,12 +16210,18 @@
         },
         {
           "repository": "jfusco/the-office",
+          "kind": "issue",
+          "number": 1513,
+          "url": "https://github.com/jfusco/the-office/issues/1513"
+        },
+        {
+          "repository": "jfusco/the-office",
           "kind": "pull-request",
           "number": 1499,
           "url": "https://github.com/jfusco/the-office/pull/1499"
         }
       ],
-      "bytes": 1262,
+      "bytes": 1329,
       "degree": 0,
       "x": 0.361515,
       "y": -0.932366,
@@ -16115,12 +16241,18 @@
         },
         {
           "repository": "jfusco/the-office",
+          "kind": "issue",
+          "number": 1513,
+          "url": "https://github.com/jfusco/the-office/issues/1513"
+        },
+        {
+          "repository": "jfusco/the-office",
           "kind": "pull-request",
           "number": 1503,
           "url": "https://github.com/jfusco/the-office/pull/1503"
         }
       ],
-      "bytes": 757,
+      "bytes": 824,
       "degree": 0,
       "x": 0.367693,
       "y": -0.929947,
@@ -16134,12 +16266,18 @@
       "githubRefs": [
         {
           "repository": "jfusco/the-office",
+          "kind": "issue",
+          "number": 1513,
+          "url": "https://github.com/jfusco/the-office/issues/1513"
+        },
+        {
+          "repository": "jfusco/the-office",
           "kind": "pull-request",
           "number": 1508,
           "url": "https://github.com/jfusco/the-office/pull/1508"
         }
       ],
-      "bytes": 470,
+      "bytes": 589,
       "degree": 0,
       "x": 0.373855,
       "y": -0.927487,
@@ -16153,12 +16291,18 @@
       "githubRefs": [
         {
           "repository": "jfusco/the-office",
+          "kind": "issue",
+          "number": 1513,
+          "url": "https://github.com/jfusco/the-office/issues/1513"
+        },
+        {
+          "repository": "jfusco/the-office",
           "kind": "pull-request",
           "number": 1511,
           "url": "https://github.com/jfusco/the-office/pull/1511"
         }
       ],
-      "bytes": 509,
+      "bytes": 628,
       "degree": 0,
       "x": 0.38,
       "y": -0.924986,

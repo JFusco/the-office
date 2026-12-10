@@ -1,7 +1,11 @@
 ---
 pr: 'https://github.com/jfusco/the-office/pull/1480'
 issue: 'https://github.com/jfusco/the-office/issues/1478'
-issues: ['https://github.com/jfusco/the-office/issues/1478']
+issues:
+  [
+    'https://github.com/jfusco/the-office/issues/1478',
+    'https://github.com/jfusco/the-office/issues/1513',
+  ]
 topics: []
 plans: []
 draft: github-reconciliation
