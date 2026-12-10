@@ -8,6 +8,7 @@ import type { Store } from '../../../store/store';
 import { digest, ownedPath, sha, terminationObservation } from '../../../store/readback-evidence';
 import { readBoundedBytesNoFollowSync } from '../../../store/owned-artifact';
 import { completedResult, offlineNativeEvidence } from '../../../workers/worker-completion';
+import { sealedEvidence } from '../../../workers/bound-checks';
 import { retiredStageClaim } from '../../harness/retired-stage-claim';
 import { originalClaims } from './original-claims';
 
@@ -207,12 +208,11 @@ function readOriginalWriter(
                 isDeepStrictEqual(envelope.result, result),
             'The sealed worker result or writer binding changed.'
         );
-        const checks = result.evidence
-            .filter((e) => e.kind === 'checks' || (binding.route.stage === 'implement' && (e.kind === 'pr' || e.kind === 'pr-read')))
+        const checks = sealedEvidence(binding.route.stage, result)
             .map((e) => {
                 const file = files.find((f) => f.path === e.path);
                 requireProof(
-                    file && e.commit === result.commit && commitSha.test(e.commit) &&
+                    file && (e.kind === 'pr-read' || e.commit === result.commit) && commitSha.test(e.commit) &&
                         (e.kind !== 'pr' || e.path === resolve(outputs, 'pr.json')) &&
                         (e.kind !== 'pr-read' || relative(outputs, e.path).toLowerCase() !== 'pr.json'),
                     'Missing or substituted sealed worker check.'

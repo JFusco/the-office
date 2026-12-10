@@ -14,7 +14,7 @@ import { fakeGitHub } from '../../delivery/support/fake-github';
 import { freshStageResult } from '../../delivery/support/fresh-stage-result';
 import { records, writeThread } from '../../telemetry/attribution/records';
 
-export async function quotaWriterFixture(scenario: 'proposal' | 'blocked-pr-read' | 'passed-pr-read' | 'historical' = 'proposal') {
+export async function quotaWriterFixture(scenario: 'proposal' | 'blocked-pr-read' | 'passed-pr-read' | 'historical' | 'earlier-reads' = 'proposal') {
     vi.stubEnv('TMPDIR',realpathSync(tmpdir()));
     const blocked = scenario === 'blocked-pr-read';
     const f = fakeGitHub(11,{onDisk:true}), job = f.candidate({stage:'implement',pr:0, ...(blocked ? {head: ''} : {})});
@@ -32,9 +32,17 @@ export async function quotaWriterFixture(scenario: 'proposal' | 'blocked-pr-read
     const proposal = resolve(binding.outputs, 'pr.json');
     const result = freshStageResult(job, blocked ? binding.head : 'e'.repeat(40), check, false);
     writeFileSync(check, 'isolated checks passed');
-    if (scenario === 'proposal' || scenario === 'historical') {
+    if (scenario === 'proposal' || scenario === 'historical' || scenario === 'earlier-reads') {
         writeFileSync(proposal, JSON.stringify({title: 'fix: quota fixture', body: 'Closes #11'}));
         result.evidence.push({...result.evidence[0], kind: 'pr', id: 'pr', path: proposal});
+        if (scenario === 'earlier-reads') {
+            // A read of the existing PR at its own head, and a check kept from an earlier commit.
+            const read = resolve(binding.outputs, 'existing-pr.json'), earlier = resolve(binding.outputs, 'earlier-checks.txt');
+            writeFileSync(read, JSON.stringify({number: 110, state: 'OPEN', headRefOid: 'a'.repeat(40)}));
+            writeFileSync(earlier, 'checks at the earlier PR head');
+            result.evidence.push({...result.evidence[0], kind: 'pr-read', id: 'existing', path: read, commit: 'a'.repeat(40)},
+                {...result.evidence[0], kind: 'checks', id: 'earlier', path: earlier, commit: 'a'.repeat(40)});
+        }
         if (scenario === 'historical') {
             result.prerequisites = [];
             result.evidence.splice(1, 0, {...result.evidence[0], kind: 'provider', id: 'provider', path: ''});

@@ -18,7 +18,7 @@ export function nativeFixture(
     historical?: { run: string; session: string; job: string; alert: string },
     accepted: boolean | 'pr-read' = false,
     active = false,
-    evidence: { path?: string; proposalOnly?: boolean; pull?: Record<string, unknown>; format?: 'json' | 'tsv'; candidateHead?: string } = {},
+    evidence: { path?: string; proposalOnly?: boolean; pull?: Record<string, unknown>; format?: 'json' | 'tsv'; candidateHead?: string; pullHead?: string } = {},
     dispatched?: DispatchedAlertFixture
 ) {
     const f = dispatched?.fake ?? fakeGitHub(issue, { onDisk: true }),
@@ -108,6 +108,9 @@ export function nativeFixture(
     writeFileSync(proofPath, bytes);
     const checkPath = resolve(outputs, 'check.json');
     if (accepted) writeFileSync(checkPath, JSON.stringify({ exit: 0, stdout: 'Passed' }));
+    // A PR read cited at the pull request's own head, beside a check the worker kept from that head.
+    const pullCheck = resolve(outputs, 'pull-checks.json');
+    if (evidence.pullHead) writeFileSync(pullCheck, JSON.stringify({ exit: 0, stdout: 'Passed at the pull head' }));
     const result = {
         outcome: 'blocked',
         summary: 'Existing PR carries the fix',
@@ -118,8 +121,9 @@ export function nativeFixture(
         qaRunDir: '',
         receipts: [],
         evidence: [
-            { kind: accepted === 'pr-read' && !evidence.proposalOnly ? 'pr-read' : accepted === true ? 'provider' : 'pr', url, path: proofPath, commit: candidateHead },
-            ...(accepted ? [{ kind: 'checks', path: checkPath, commit: candidateHead }] : [])
+            { kind: accepted === 'pr-read' && !evidence.proposalOnly ? 'pr-read' : accepted === true ? 'provider' : 'pr', url, path: proofPath, commit: evidence.pullHead ?? candidateHead },
+            ...(accepted ? [{ kind: 'checks', path: checkPath, commit: candidateHead }] : []),
+            ...(evidence.pullHead ? [{ kind: 'checks', path: pullCheck, commit: evidence.pullHead }] : [])
         ]
     };
     const seal = (mutate: (envelope: Record<string, any>) => void = () => {}) => {

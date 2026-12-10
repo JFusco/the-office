@@ -59,7 +59,7 @@ test('reads the original ordered check and proposal seals from an older native r
     expect(proveBoundWriter(f.store, f.job, f.worker, f.binding, provider, saved, proof)).toBe(f.binding);
 });
 
-test('blocked implementations retain the proposal filename guard and seal reads only under the owned path at the returned head', async () => {
+test('blocked implementations retain the proposal filename guard and seal reads only under the owned path', async () => {
     const f = await quotaWriterFixture('blocked-pr-read');
     const observation = f.result.evidence[0];
     const wrongProposal = resolve(f.binding.outputs, 'fix-pr.json');
@@ -75,5 +75,7 @@ test('blocked implementations retain the proposal filename guard and seal reads 
     const outside = resolve(f.root, 'other-worker.log');
     writeFileSync(outside, 'PR 110 MERGED');
     expect(() => seal({path: outside})).toThrow('owned file');
-    expect(() => seal({commit: '0'.repeat(40)})).toThrow('returned head');
+    expect(() => seal({kind: 'pr', path: resolve(f.binding.outputs, 'pr.json'), commit: '0'.repeat(40)})).toThrow('returned head');
+    // A PR read keeps the head of the pull request it read.
+    expect(seal({commit: '0'.repeat(40)}).map(entry => entry.head)).toEqual(['0'.repeat(40)]);
 });
