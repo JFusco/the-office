@@ -262,10 +262,9 @@ async function openTicketDiscussion(page: Page) {
     back:page.getByRole('button',{name:/^Back to CEC-/}) };
 }
 
-test('a ticket conversation keeps typed and suggested drafts across live updates and Back',async({page,request})=>{
+test('a ticket conversation starts empty and keeps a typed draft across live updates and Back',async({page,request})=>{
   const {discuss, compose, back} = await openTicketDiscussion(page);
-  const suggestion = await compose.inputValue();
-  expect(suggestion).not.toBe('');
+  await expect(compose).toHaveValue('');
   await compose.fill('Can you check the latest update?');
   await expect(page.getByRole('button',{name:'Pause office',exact:true})).toBeVisible();
   expect((await request.post('/__fixture/snapshot',{data:{paused:true}})).ok()).toBe(true);
@@ -274,11 +273,6 @@ test('a ticket conversation keeps typed and suggested drafts across live updates
   await back.click();await expect(discuss).toBeFocused();
   await expect(page.locator('[data-drawer-page] textarea')).toHaveCount(0);
   await discuss.click();await expect(compose).toHaveValue('Can you check the latest update?');
-  await page.getByRole('button',{name:'Use current suggestion'}).click();
-  await expect(compose).toHaveValue(suggestion);
-  await back.click();
-  await expect(page.locator('[data-drawer-page] textarea')).toHaveCount(0);
-  await discuss.click();await expect(compose).toHaveValue(suggestion);
 });
 
 test('a reopened chat keeps its pending send and retries a lost response with the same ID',async({page})=>{
