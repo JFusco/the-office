@@ -19,7 +19,6 @@ test('an ordinary project can prove its original quota writer after the hold exp
     const saved={result,checks:f.checks,provider:'codex',writerRouteSha256:worker.writerRouteSha256};
     expect(currentBoundWorker(f.delivery,job,new Set())).toBe(worker);
     expect(proveBoundWriter(store,job,worker,binding,provider,saved,proof)).toBe(binding);
-    expect(() => proveBoundWriter(store,job,worker,binding,provider,saved,'accessibility')).toThrow();
     expect(proof.matches(store,job,worker,binding,{...result,summary:'different response'})).toBe(false);
     expect(() => proveBoundWriter(store,job,worker,{...binding,claim:'unrelated'},provider,saved,proof)).toThrow();
     store.db.prepare('DELETE FROM claude_quota_observations').run();

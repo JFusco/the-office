@@ -968,8 +968,7 @@ runs in the verified candidate checkout with one private check-output directory.
 records the original refusal and the requested settings. Acceptance checks the native response,
 actual writer model and effort, and exact-head artifacts. A verified approval reviewer stays
 in the account's usage evidence. Technical and PR reviews keep their own roles and sessions.
-Work without a qualified route reports a provider wait. The four explicit original-job grants
-below retain their own authorization.
+Work without a qualified route reports a provider wait.
 
 A refusal can follow partial work. Morgan keeps that attempt's original uncertainty and checks
 the stopped worker, saved results, candidate, issue ownership, native PR links and subject
@@ -978,76 +977,19 @@ independent review. For an eligible unpublished candidate, the existing restart 
 salvage and the remaining attempt budget. Incomplete evidence stays available for recovery.
 The harness owns publication and the originating Effects own write read-back.
 
-**Binding an original writer to Codex.** An operator may enable any of the four approved original assignments in the local Office configuration. A missing or empty list preserves normal role routing. Startup validates every field.
-
-```json
-{
-  "delivery": {
-    "writerRoutes": [
-      {
-        "project": "accessibility-standards",
-        "repository": "JFusco/accessibility-standards",
-        "ticket": "GH-34",
-        "job": "ebc1c36c-bfb0-42b5-8a47-b80b0eb3dd68",
-        "stage": "implement",
-        "provider": "codex",
-        "model": "gpt-6-astra",
-        "effort": "high"
-      },
-      {
-        "project": "cms-field-vocabulary",
-        "repository": "JFusco/cms-field-vocabulary",
-        "ticket": "GH-189",
-        "job": "dd9158e1-9cb4-4e34-8e45-17fe3568e4be",
-        "stage": "update-base",
-        "provider": "codex",
-        "model": "gpt-6-astra",
-        "effort": "high"
-      },
-      {
-        "project": "accessibility-standards",
-        "repository": "JFusco/accessibility-standards",
-        "ticket": "GH-33",
-        "job": "3719b589-1330-4fe6-b8fd-3e760da9c067",
-        "stage": "update-base",
-        "provider": "codex",
-        "model": "gpt-6-astra",
-        "effort": "high",
-        "pr": 62,
-        "acceptedHead": "b4d4172d3ac521198c526c3dcc9ec928ef1d6cc0"
-      },
-      {
-        "project": "accessibility-standards",
-        "repository": "JFusco/accessibility-standards",
-        "ticket": "GH-23",
-        "job": "65adb429-9566-45ea-823d-0ed564b5927d",
-        "stage": "update-base",
-        "provider": "codex",
-        "model": "gpt-6-astra",
-        "effort": "high",
-        "pr": 61,
-        "acceptedHead": "c9c146b68db0d88dd202a96b5c7f74753fac3437"
-      }
-    ]
-  }
-}
-```
-
-Alex runs under the original scheduler claim in the job's clean private candidate.
-The CMS integration's published-target disposition was removed with its commands,
-so that assignment is now refused. Each
-Accessibility worker receives one fresh private check-output directory under its
-original ticket. The recorded result binds the output files to its worker and
+The quota writer runs under the original scheduler claim in the job's clean private
+candidate. Each worker receives one fresh private check-output directory under its
+ticket. The recorded result binds the output files to its worker and
 exact head; a PR read keeps the head of the pull request it read, and a check file
 from an earlier commit is left out of the seal. A bound implementation worker that stops before editing because an existing PR
 covers the work saves the PR read under its own filename and cites it as `pr-read`.
 The Office retains the file with the worker's blocked result and local candidate SHA.
 An implementation proposal uses `pr` and the private `pr.json` path.
 Publication reads the verified proposal for that accepted head and preserves
-prior proposals. Ordinary Accessibility updates recheck their original open PR,
-published branch and accepted head before Office advances the local candidate.
-GH-23's three ordinary restarts are spent. A further run requires separate
-verified-fix release-writer admission. Configuring the route supplies no attempt.
+prior proposals. A step that carries a sealed proposal without its verified quota
+implementation stops the pull request from being created; the ordinary `pr.json`
+and the Office's own body are never used in its place. A base update rechecks its
+open PR, published branch and accepted head before Office advances the local candidate.
 
 The
 process uses the ordinary Codex workspace-write approval preset and closes
@@ -1057,12 +999,13 @@ preserves prior attempts, salvage refs and verified effects.
 
 If the bound input changes, the provider refuses, or the process returns an
 incomplete turn, Office holds the assignment. A read-only release-marker
-correction and a returned prerequisite on GH-34 require their own disposition.
+correction and a returned prerequisite require their own disposition.
 A completed worker can still be verified from its original
 receipts after restart.
 
-To withdraw the bindings, hold these jobs at an idle boundary, remove their configuration entries, and use
-the guarded release procedure before resuming any eligible assignment.
+`delivery.writerRoutes`, which bound four named jobs to Codex, is retired. No job is
+routed by it. The Office accepts the key and ignores it for one release, so an older
+local configuration still starts; remove the key, because a later release rejects it.
 
 **Returning a writer's result.** When an ordinary, unpublished implement result introduces a proven
 package change in the writer's own clean, linear, unsigned suffix of 1 to 100 commits, the developer

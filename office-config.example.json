@@ -54,7 +54,6 @@
     }
   ],
   "delivery": {
-    "writerRoutes": [],
     "concurrency": 3
   },
   "githubApp": {

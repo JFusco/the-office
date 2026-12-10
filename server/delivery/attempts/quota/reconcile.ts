@@ -3,7 +3,6 @@ import type { TicketJob } from '../../../../src/shared';
 import { holdReason } from '../../../office/project-holds';
 import { assertOwnership } from '../../../jira-azure/implementation-continuation/intent';
 import { boundCodexArguments } from '../../../workers/bound-codex';
-import { originalWriterStage } from '../../../workers/writer-route-config';
 import { beginRecoveryReadVisit } from '../../../github/recovery-read-scope';
 import { quotaSetting } from '../../../workers/quota/routing';
 import { openJobOwner } from '../../intake/open-job-owner';
@@ -21,7 +20,7 @@ interface QuotaRestartAuthorization {
 
 /** An observer may settle an original PR locally. Only the existing restart path may spend an attempt. */
 export async function quotaRestartGuard(delivery: GitHubDelivery, job: TicketJob): Promise<QuotaRestartAuthorization | false | undefined> {
-    if (originalWriterStage(job.id,job.stage) || !['blocked','interrupted'].includes(job.status) || !['implement','update-base'].includes(job.stage)) return;
+    if (!['blocked','interrupted'].includes(job.status) || !['implement','update-base'].includes(job.stage)) return;
     const {store,engine} = delivery;
     const last = () => store.state.workLog?.filter(w => w.requestId === job.id && w.stage === 'github-' + job.stage).at(-1);
     const work = last();

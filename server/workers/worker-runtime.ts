@@ -1,4 +1,3 @@
-import { publishedTargetFailureRecorder, type FailedNativeTurn } from './failed-codex-turn';
 import type { ReviewCompletion } from '../delivery/pipeline/technical-review/assignment';
 import type { TechnicalReviewRuntime } from './technical-review-handoff';
 import { QuotaWait, type QuotaRouting } from './quota/routing';
@@ -126,9 +125,8 @@ export class WorkerRuntime {
         task += `\nCAPABILITY PROFILE: ${JSON.stringify(profile)}. Native stages retain their named required workflows. Restricted readers may not perform writes; save plans/reviews in the structured result for the harness to persist.`;
         const jsonSchema = boundarySchema ?? z.toJSONSchema(schema, { target: 'draft-7' });
         const id = crypto.randomUUID();
-        const original = boundWriter(this.store,role,opts,profile.name,id,true);
-        if (sourceBoundary && (profile.name !== 'reader' || original)) throw new Error('Accessibility source review requires a fresh native reader');
-        const selected = role === 'developer' && this.quota && !original
+        if (sourceBoundary && profile.name !== 'reader') throw new Error('Accessibility source review requires a fresh native reader');
+        const selected = role === 'developer' && this.quota
             ? await selectQuotaAssignment(this.quota,this.store,this.execute,opts,profile.name) : undefined;
         if (selected && (this.active.has(role) || this.active.size >= 3)) throw new Error('Agent capacity is occupied');
         const guardPendingWriter = () => {
@@ -138,7 +136,7 @@ export class WorkerRuntime {
         };
         guardPendingWriter();
         // Open the private artifact directory only after asynchronous login selection and duplicate admission checks.
-        const binding = original ?? (selected?.hold && boundWriter(this.store,role,opts,profile.name,id,true,selected.hold));
+        const binding = selected?.hold && boundWriter(this.store,role,opts,profile.name,id,true,selected.hold);
         if (selected?.hold && !binding) throw selectionWait(this.store, opts, selected.hold, 'No qualified Codex route for this assignment.');
         const quotaWriter = !!selected?.hold;
         const claude = role === 'developer' && !binding;
@@ -194,8 +192,6 @@ export class WorkerRuntime {
         let workStatus: 'completed' | 'failed' | 'blocked' | 'interrupted' = 'failed';
         let final = '', actionsInFlight = 0, checkpointSha256: string | undefined;
         let session = '';
-        const failureTurn = publishedTargetFailureRecorder(original);
-        let nativeFailure: FailedNativeTurn | undefined;
         let lastActivity = 0;
         let lastSummary = '';
         let lookup: {close():void}|undefined;
@@ -268,7 +264,7 @@ READ-ONLY EXECUTION: Keep filesystem writes prohibited. Native TWG reads may req
             const cliInput = opts.technicalReview ? await opts.technicalReview.issue({ attempt: id, dir, prompt: completedPrompt, schemaPath }) : completedPrompt;
             const program = claude ? 'claude' : 'codex', cwd = opts.cwd || ROOT;
             if (sourceBoundary) assertSourceReviewCommand(program, args, { ...launchPolicy, cwd }, sourceBoundary, schemaPath, route);
-            const raw = await this.execute(program, args, { ...launchPolicy, ...(environment ? { env: environment } : {}), cwd, input: cliInput, timeout: opts.timeout ?? 45 * 60 * 1000, ...(failureTurn && { onOutput: failureTurn.output }), inactivityTimeout: opts.inactivityTimeout, interruptFirst: claude, signal: controller.signal, onLifecycle: diagnostic => { if (!retainLifecycle(dir, diagnostic)) this.store.emit('worker-diagnostic-unavailable', 'Worker lifecycle diagnostic could not be retained; execution outcome unchanged.', role, opts.ticket); }, onStragglersTerminated: group => this.store.emit('activity', `Stopped leftover helper processes (group ${group}) after a clean exit.`, role, opts.ticket), onSpawn: pid => { this.store.checkpointWork(id, this.store.clock.monotonic() - started, { processId: pid }); }, onLine: line => {
+            const raw = await this.execute(program, args, { ...launchPolicy, ...(environment ? { env: environment } : {}), cwd, input: cliInput, timeout: opts.timeout ?? 45 * 60 * 1000, inactivityTimeout: opts.inactivityTimeout, interruptFirst: claude, signal: controller.signal, onLifecycle: diagnostic => { if (!retainLifecycle(dir, diagnostic)) this.store.emit('worker-diagnostic-unavailable', 'Worker lifecycle diagnostic could not be retained; execution outcome unchanged.', role, opts.ticket); }, onStragglersTerminated: group => this.store.emit('activity', `Stopped leftover helper processes (group ${group}) after a clean exit.`, role, opts.ticket), onSpawn: pid => { this.store.checkpointWork(id, this.store.clock.monotonic() - started, { processId: pid }); }, onLine: line => {
                     try {
                         const e = JSON.parse(line);
                         if (e.type === 'turn.started' || e.type === 'assistant') dispatchExposure(this.store, id);
@@ -300,8 +296,6 @@ READ-ONLY EXECUTION: Keep filesystem writes prohibited. Native TWG reads may req
                     }
                     catch { if (claude && line.trim()) stream.rejectQuotaStream(); }
                 } }).catch(error => {
-                if (failureTurn && !controller.signal.aborted && error instanceof CommandFailure && error.dispatched && !error.interrupted && !error.code)
-                    nativeFailure = failureTurn.rejected(session, error.nativeExitCode);
                 const recovered = !claude && !binding && !opts.readOnly && !(TIMED_OUT_WRITER.test(String(error)) && actionsInFlight > 0) ? completedOutputWithProof(dir, error, schema) : undefined;
                 if (recovered === undefined)
                     throw error;
@@ -380,7 +374,7 @@ READ-ONLY EXECUTION: Keep filesystem writes prohibited. Native TWG reads may req
             if (controller.signal.aborted)
                 workStatus = 'interrupted';
             this.store.agent(role, { lastOutcome: { ticket: opts.ticket || '', summary: opts.technicalReview ? 'Technical review stopped before an accepted verdict.' : shortSummary(String(error)), status: workStatus, at: new Date().toISOString() } });
-            writeFileSync(resolve(dir, 'error.json'), JSON.stringify({ ...(nativeFailure && { nativeFailure }), session: session || (claude ? id : ''), provider: claude ? 'claude' : 'codex', model: claude ? DEVELOPER_MODEL : null, error: sanitize(String(error)), at: new Date().toISOString() }, null, 2), { mode: 0o600 });
+            writeFileSync(resolve(dir, 'error.json'), JSON.stringify({ session: session || (claude ? id : ''), provider: claude ? 'claude' : 'codex', model: claude ? DEVELOPER_MODEL : null, error: sanitize(String(error)), at: new Date().toISOString() }, null, 2), { mode: 0o600 });
             throw error;
         }
         finally {

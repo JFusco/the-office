@@ -3,7 +3,6 @@ import type { TicketJob } from '../../../src/shared';
 import { harnessDelivers } from '../../delivery/harness/scope';
 import { LOCAL_BINDINGS } from '../../office/config';
 import type { Store } from '../../store/store';
-import { originalWriterStage } from '../writer-route-config';
 import { CommandFailure } from '../process';
 import { QuotaObservations } from './observations';
 import { currentSubscription, type Subscription } from './account';
@@ -11,7 +10,7 @@ import type { QuotaObservation } from './refusal';
 
 /** Only these jobs have ordinary confined-writer acceptance and publication contracts. */
 export function quotaSetting(store: Store, job: TicketJob | undefined) {
-    if (!job || originalWriterStage(job.id,job.stage) || store.project.provider !== 'github' || !harnessDelivers(store,job) ||
+    if (!job || store.project.provider !== 'github' || !harnessDelivers(store,job) ||
         job.repairCycle || job.parked || job.mergeAttempt ||
         Object.values(job.releaseMarkerReturns ?? {}).some(r => r.status === 'pending') ||
         (job.stage === 'implement' ? job.pr : job.stage !== 'update-base' || !job.pr)) return;
@@ -60,8 +59,7 @@ export class QuotaRouting {
     }
     wait(store: Store, job: TicketJob, now: Date) {
         const nativeDraft = job.stage === 'draft' && !harnessDelivers(store,job);
-        if (job.status !== 'queued' || (!nativeDraft && !['implement','update-base','scope-repair'].includes(job.stage)) ||
-            LOCAL_BINDINGS.delivery?.writerRoutes?.some(r => r.job === job.id && r.stage === job.stage)) return;
+        if (job.status !== 'queued' || (!nativeDraft && !['implement','update-base','scope-repair'].includes(job.stage))) return;
         if (!this.last || this.last.login.current?.() === false) return;
         const hold = this.observations.active(this.last.login.key,now);
         if (!hold) return;

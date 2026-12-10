@@ -1,7 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { TicketJob, StageResult, WorkTime } from '../../../src/shared';
-import { LOCAL_BINDINGS } from '../../office/config';
-import { originalWriterStage } from '../../workers/writer-route-config';
 import { currentAssignment } from '../../workers/assignment-context';
 import { artifact, digest } from '../../store/readback-evidence';
 import { assessDeliveryEligibility, requireDeliveryAuthority } from '../harness/delivery-authority';
@@ -14,7 +12,7 @@ export async function readBoundResult(delivery: GitHubDelivery, job: TicketJob, 
     const store = delivery.store;
     const writerScope = async () => worker.quotaWriter
         ? (await import('../../workers/quota/writer-proof')).QuotaWriterProof.read(worker,delivery.engine.agents.quota?.observations)
-        : 'accessibility' as const;
+        : undefined;
     let scope = await writerScope();
     function inspect() {
         const proof = continuationWorkerProof(store,job,worker,false,job.worktree,'delivery',scope);
@@ -61,9 +59,7 @@ export async function readBoundResult(delivery: GitHubDelivery, job: TicketJob, 
 export function currentBoundWorker(delivery: GitHubDelivery, job: TicketJob, previous: Set<string>) {
     if (!['implement','update-base'].includes(job.stage)) return;
     const workers = (delivery.store.state.workLog || []).filter(w => !previous.has(w.id) && w.requestId === job.id && w.stage === 'github-' + job.stage);
-    if (delivery.store.project.id !== 'accessibility-standards' && originalWriterStage(job.id,job.stage)) return;
-    const configured = LOCAL_BINDINGS.delivery?.writerRoutes?.some(r => r.job === job.id && r.stage === job.stage);
-    if (!configured && !workers.some(w => w.provider === 'codex' || w.writerRouteSha256)) return;
+    if (!workers.some(w => w.provider === 'codex' || w.writerRouteSha256)) return;
     if (workers.length !== 1) throw new Error('The original bound worker must be unique');
     return workers[0];
 }
@@ -72,7 +68,6 @@ export async function readBoundRecovery(delivery: GitHubDelivery, job: TicketJob
     const workers = (delivery.store.state.workLog || []).filter(w => w.requestId === job.id && w.stage === 'github-update-base');
     const worker = workers.find(w => w.id === step.workerId);
     if (delivery.store.project.id !== 'accessibility-standards') {
-        if (originalWriterStage(job.id,'update-base')) return;
         const selected = worker ?? workers.at(-1);
         if (!step.quotaWriter && !step.boundWriterSha256 && !selected?.quotaWriter && selected?.provider !== 'codex') return;
     }
