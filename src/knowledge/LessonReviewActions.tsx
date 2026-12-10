@@ -14,9 +14,11 @@ const LABELS = {
 };
 
 export function LessonReviewActions({
-  action, lessonId, statement, projectId, disabled, requests = [], issueUrl, refresh, onDecline,
+  action, label, lessonId, statement, projectId, disabled, requests = [], issueUrl, refresh, onDecline,
 }: {
   action: LessonReviewAction;
+  /** Replaces the ready and accessible label; the pending text stays shared. */
+  label?: string;
   lessonId: string;
   statement: string;
   projectId: string;
@@ -28,7 +30,7 @@ export function LessonReviewActions({
 }) {
   const reviews = useLessonReviewState();
   const submission = reviews.submission(projectId, action, lessonId);
-  const labels = LABELS[action];
+  const labels = label ? { ...LABELS[action], ready: label, accessible: label } : LABELS[action];
   const isFiling = action === 'file-lesson-issue';
   const filing = isFiling ? lessonIssueFeedback(requests, lessonId, submission?.phase === 'file-queued' ? submission.id : undefined) : {};
   const pending = submission?.phase === 'submitting' ? labels.submitting
