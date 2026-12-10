@@ -1207,6 +1207,19 @@ as `ORIG_HEAD` shows), and otherwise declines before any reset, naming the ref. 
 whose job, run, stage, accepted head, branch, worktree or grant changed while it awaited a read
 writes nothing. Jira/Azure work is unchanged.
 
+### A recovered candidate keeps its findings
+
+When the Office adopts a saved implementation candidate, its finding IDs stay with the job
+(`candidateRecovery.findingIds`). The review and QA results must each return every one of
+those IDs with a disposition backed by evidence from the exact candidate commit. A passing
+review leaves none open, and a passing validation marks each one verified against that head.
+An ID the worker cannot resolve comes back as `open` with the missing evidence; it is never
+left out. The worker is told this in its `RECOVERED FINDINGS` instruction
+(`server/delivery/pipeline/prompts/recovered-findings.ts`). Acceptance stops a result that
+drops or leaves open a retained ID, and its error names each missing or unresolved ID
+(`server/delivery/recovery/implementation/recovered-finding-gaps.ts`). Recovered
+implementation evidence never stands in for these independent dispositions.
+
 ### Transient GitHub stops
 
 A delivery stop on a transient GitHub failure is retried by the harness itself, without a person and

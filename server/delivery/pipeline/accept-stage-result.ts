@@ -28,6 +28,7 @@ import { needsDecision, park } from '../parking/park';
 import { repairDispositions, revisedRepair, retainRepairEvidence } from '../repairs/delivery-repairs';
 import { discoveryReviewSatisfied } from '../recovery/implementation/discovery-recovery';
 import { recoveredFindingsResolved } from '../recovery/implementation/implementation-recovery';
+import { recoveredFindingGaps, recoveredFindingsError } from '../recovery/implementation/recovered-finding-gaps';
 import { deliveryInputSha256 } from '../../github/github-context';
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -328,7 +329,7 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
     if (!discoveryReviewSatisfied(job, job.stage, result))
         throw new Error('Discovery continuation requires independent disposition of each original finding');
     if (!recoveredFindingsResolved(job, job.stage, result)||!savedPrerequisiteFindingsResolved(job,job.stage,result))
-        throw new Error('Recovered implementation findings require explicit independent disposition');
+        throw new Error(recoveredFindingsError(recoveredFindingGaps(job, job.stage, result)));
     if (job.repairCycle && job.repairCycle.phase !== 'diagnosis' && ['update-base', 'review', 'validate'].includes(job.stage) && !repairDispositions(job.repairCycle, result, job.stage === 'validate', handsOff(this.store)))
         throw new Error('Repair must retain every original finding and its explicit current-head disposition');
     if(result.outcome==='passed')assertScopeRepairResumeFindings(this.store,job,job.stage,result);
