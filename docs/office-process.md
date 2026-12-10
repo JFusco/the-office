@@ -1210,15 +1210,16 @@ writes nothing. Jira/Azure work is unchanged.
 ### A recovered candidate keeps its findings
 
 When the Office adopts a saved implementation candidate, its finding IDs stay with the job
-(`candidateRecovery.findingIds`). The review and QA results must each return every one of
-those IDs with a disposition backed by evidence from the exact candidate commit. A passing
-review leaves none open, and a passing validation marks each one verified against that head.
-An ID the worker cannot resolve comes back as `open` with the missing evidence; it is never
-left out. The worker is told this in its `RECOVERED FINDINGS` instruction
-(`server/delivery/pipeline/prompts/recovered-findings.ts`). Acceptance stops a result that
-drops or leaves open a retained ID, and its error names each missing or unresolved ID
-(`server/delivery/recovery/implementation/recovered-finding-gaps.ts`). Recovered
-implementation evidence never stands in for these independent dispositions.
+(`candidateRecovery.findingIds`). An earlier technical review can advance to activation with
+pending source findings still open. In ordinary source review and QA, including a continuation's
+acceptance phase, each result must return every retained ID with a disposition backed by evidence
+from the exact candidate commit. A passing source review leaves none open, and passing QA marks
+each one verified against that head. The `RECOVERED FINDINGS` instruction
+(`server/delivery/pipeline/prompts/recovered-findings.ts`) tells workers to return unresolved IDs
+as `open` with the missing evidence and block. When the retained-finding check refuses a result,
+its error names each missing or unresolved ID
+(`server/delivery/recovery/implementation/recovered-finding-gaps.ts`). Recovered implementation
+evidence never stands in for these independent dispositions.
 
 ### Transient GitHub stops
 

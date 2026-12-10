@@ -37,3 +37,12 @@ test('the acceptance stop names each missing and unresolved ID', () => {
         .toBe('Recovered implementation findings require explicit independent disposition (missing a; unresolved b, c)');
     expect(recoveredFindingsError({ missing: [], unresolved: [] })).toBe('Recovered implementation findings require explicit independent disposition');
 });
+
+test.each([['review', 'open'], ['validate', 'fixed']] as const)('%s reports both a missing ID and a %s disposition', (stage, status) => {
+    const job = recovered(['a', 'b']);
+    const fallback = 'Original refusal';
+    expect(recoveredFindingsError(recoveredFindingGaps(job, stage, result([finding('b', status)])), fallback))
+        .toBe('Recovered implementation findings require explicit independent disposition (missing a; unresolved b)');
+    expect(recoveredFindingsError(recoveredFindingGaps(job, stage, result([finding('a', 'verified'), finding('b', 'verified')])), fallback))
+        .toBe(fallback);
+});

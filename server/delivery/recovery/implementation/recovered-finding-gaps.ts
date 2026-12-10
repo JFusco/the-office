@@ -5,7 +5,7 @@ export interface RecoveredFindingGaps { missing: string[]; unresolved: string[] 
 /**
  * Retained IDs of a recovered implementation candidate that a review or validation result
  * leaves without an accepted disposition: absent from the result, or present but not
- * resolved for the stage (review: not open; validation: verified on the candidate head).
+ * resolved for the stage (review: not open; validation: verified). The head itself is checked separately.
  */
 export function recoveredFindingGaps(job: TicketJob, stage: string, result: StageResult): RecoveredFindingGaps {
     const gaps: RecoveredFindingGaps = { missing: [], unresolved: [] };
@@ -18,8 +18,10 @@ export function recoveredFindingGaps(job: TicketJob, stage: string, result: Stag
     return gaps;
 }
 
-/** The acceptance stop names each retained ID the result dropped or left unresolved. */
-export function recoveredFindingsError(gaps: RecoveredFindingGaps): string {
+const dispositionRequired = 'Recovered implementation findings require explicit independent disposition';
+
+/** The acceptance stop names retained ID gaps or preserves the caller's diagnostic. */
+export function recoveredFindingsError(gaps: RecoveredFindingGaps, fallback = dispositionRequired): string {
     const parts = [gaps.missing.length ? `missing ${gaps.missing.join(', ')}` : '', gaps.unresolved.length ? `unresolved ${gaps.unresolved.join(', ')}` : ''].filter(Boolean);
-    return `Recovered implementation findings require explicit independent disposition${parts.length ? ` (${parts.join('; ')})` : ''}`;
+    return parts.length ? `${dispositionRequired} (${parts.join('; ')})` : fallback;
 }

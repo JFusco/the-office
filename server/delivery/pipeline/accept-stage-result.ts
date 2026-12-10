@@ -263,7 +263,8 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
         }
         // Ordinary acceptance still uses the existing original-finding gates.
         if (!discoveryReviewSatisfied(job, job.stage, result) || !recoveredFindingsResolved(job, job.stage, result) || result.outcome !== 'passed' ||
-            result.commit !== job.head || result.findings.some(f => f.status === 'open') || new Set(result.findings.map(f => f.id)).size !== result.findings.length || result.paidRuns !== 0) throw new Error('Continuation ordinary review/QA has unresolved original or technical findings');
+            result.commit !== job.head || result.findings.some(f => f.status === 'open') || new Set(result.findings.map(f => f.id)).size !== result.findings.length || result.paidRuns !== 0)
+            throw new Error(recoveredFindingsError(recoveredFindingGaps(job, job.stage, result), 'Continuation ordinary review/QA has unresolved original or technical findings'));
         this.store.transaction(() => {
             assertFinal(); job.stage = deliveryNextStage(job); job.status = 'queued'; job.detail = result.summary;
             learn();
@@ -327,7 +328,7 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
     }
     if (await this.queueSourceRepair(job, result, root)) { learn(); return; }
     if (!discoveryReviewSatisfied(job, job.stage, result))
-        throw new Error('Discovery continuation requires independent disposition of each original finding');
+        throw new Error(recoveredFindingsError(recoveredFindingGaps(job, job.stage, result), 'Discovery continuation requires independent disposition of each original finding'));
     if (!recoveredFindingsResolved(job, job.stage, result)||!savedPrerequisiteFindingsResolved(job,job.stage,result))
         throw new Error(recoveredFindingsError(recoveredFindingGaps(job, job.stage, result)));
     if (job.repairCycle && job.repairCycle.phase !== 'diagnosis' && ['update-base', 'review', 'validate'].includes(job.stage) && !repairDispositions(job.repairCycle, result, job.stage === 'validate', handsOff(this.store)))
