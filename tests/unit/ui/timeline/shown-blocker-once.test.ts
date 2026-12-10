@@ -5,6 +5,7 @@ import { createFixtureState } from '../../../browser/fixtures/office-data';
 import { TicketTimeline } from '../../../../src/work/timeline/TicketTimeline';
 import { withoutShownBlocker } from '../../../../src/work/timeline/shown-blocker-once';
 import type { TimelineEntry } from '../../../../src/work/timeline/ticket-history';
+import { shortSummary } from '../../../../src/work/work-summary';
 
 const now = new Date('2026-12-10T12:00:00Z');
 const at = (seconds: number) => new Date(now.getTime() + seconds * 1000).toISOString();
@@ -58,7 +59,8 @@ it('keeps a row text the status does not show, and the sentences a blocked row a
 
 it('matches a row the history cut at 240 characters against the whole shown blocker', () => {
     const long = 'Error: ' + 'the remote refused the push because the protected branch rules rejected it '.repeat(4).trim() + '.';
-    const said = long.slice(7, 200) + '…';
+    const said = shortSummary(long);
+    expect(said.endsWith('…')).toBe(true);
     const event: TimelineEntry = { id: 'event:2', label: 'Riley · ' + said, said, mark: 'blocked' };
     expect(withoutShownBlocker(event, [long])).toEqual({ label: 'Riley · Blocked', detail: undefined });
 });
