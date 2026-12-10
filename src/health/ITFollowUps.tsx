@@ -10,13 +10,10 @@ const date = (value: string) => Number.isFinite(Date.parse(value)) ? officeTime(
 export function ITFollowUps({ it, followUps }: { it: ITState; followUps: ITFollowUp[] }) {
     const view = itFollowUpView(it, followUps);
     const retired = it.investigations?.filter(entry => entry.retirement) || [];
-    // Joe's own retirements carry his request; the Overseer's stale-state settlement names itself and the incident instead.
-    const byOverseer = retired.filter(entry => entry.retirement!.actor).length;
-    const heading = !byOverseer ? 'acknowledged by Joe' : byOverseer === retired.length ? 'retired by the Overseer' : 'retired as incomplete history';
     return <>
-        {retired.length ? <details className={card} data-retired-investigations><summary className={summary}>{retired.length} historical warnings {heading}</summary>
+        {retired.length ? <details className={card} data-retired-investigations><summary className={summary}>{retired.length} historical warnings acknowledged by Joe</summary>
             <p>Retired as incomplete history. Their causes remain unresolved; no fix or successful original outcome is claimed.</p>
-            {retired.map(entry => <article key={entry.id} className="mt-2"><strong>{entry.source.ticket || 'Worker shutdown'}</strong><p>{entry.retirement!.reason}</p>{entry.retirement!.actor ? <p>Retired by the Overseer for incident {entry.retirement!.actor?.incident}, not by Joe.</p> : null}<p>{entry.attempts} diagnosis attempts retained. Original status: {entry.status}.</p></article>)}
+            {retired.map(entry => <article key={entry.id} className="mt-2"><strong>{entry.source.ticket || 'Worker shutdown'}</strong><p>{entry.retirement!.reason}</p><p>{entry.attempts} diagnosis attempts retained. Original status: {entry.status}.</p></article>)}
         </details> : null}
         {view.current.map(followUp => {
             const copy = sessionVisibilityCopy(followUp, it.projectId);

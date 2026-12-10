@@ -7,9 +7,6 @@
     "dev": "tsx watch --clear-screen=false server/dev.ts",
     "start": "tsx server/index.ts",
     "build": "tsc --noEmit && vite build",
-    "build:overseer-launcher": "node scripts/build-overseer-launcher.mjs",
-    "build:guest-launcher": "node scripts/build-guest-launcher.mjs",
-    "build:guest-image": "node --import tsx scripts/build-guest-image.mjs",
     "test": "vitest run",
     "test:changed": "node scripts/ci/unit-test-scope.mjs",
     "verify:ci": "pnpm build && pnpm test",
@@ -22,7 +19,6 @@
   },
   "dependencies": {
     "3d-force-graph": "1.80.3",
-    "@anthropic-ai/sandbox-runtime": "0.0.83",
     "@hono/node-server": "^2.1.5",
     "@react-three/drei": "^10.7.7",
     "@react-three/fiber": "^9.4.0",

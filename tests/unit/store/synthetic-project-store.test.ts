@@ -9,7 +9,7 @@ import { PROJECTS } from '../../../server/office/projects';
 import type { OfficeProject } from '../../../src/shared';
 
 /**
- * Qualification for a process outside the service (a release controller or repair runner): it needs real
+ * Qualification for a process outside the service (a release controller): it needs real
  * Effects persistence for a project the Office does not deliver, without touching any configured project's data.
  */
 const roots: string[] = [];

@@ -30,7 +30,7 @@ working directory and data root, and runs nothing else. That release's own rules
 - **Launch time, not edit time.** The config is edited by hand, and no Office code writes it. An edit-time check would
   need a new command for operators to run after each edit, so it was left as a decision for Joe.
 - **No advice to repin.** A resume or a journaled end keeps the controller its journal recorded, so the refusal tells
-  the operator to resolve the error for that controller. `docs/overseer.md` gives the per-verb guidance.
+  the operator to resolve the error for that controller. `docs/deployment.md` gives the per-verb guidance.
 - **Recorded launches keep STOP.** A launch that passed the check and then failed still writes STOP, for example when
   the config was edited in between.
 

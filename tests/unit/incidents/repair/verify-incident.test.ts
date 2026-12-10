@@ -101,7 +101,7 @@ test('verified: any subject the ledger saw open after the verification makes it 
 
 test('an incident in any other state, or deployed with no mark on its latest fix, has no verdict whatever its evidence', () => {
     const evidence = { fixes: [fix([[ONE, 'recurred'], [TWO, 'advanced']])] };
-    for (const state of ['observed', 'triaged', 'fixing', 'shipped', 'recurred', 'housekept', 'dismissed', 'needs-joe', 'abandoned'] as const) expect(incidentVerdict(incident({ ...evidence, state }), ADMITTED, opened(ONE)), state).toBeNull();
+    for (const state of ['observed', 'triaged', 'fixing', 'shipped', 'recurred', 'dismissed', 'needs-joe', 'abandoned'] as const) expect(incidentVerdict(incident({ ...evidence, state }), ADMITTED, opened(ONE)), state).toBeNull();
     const { deployed: _, ...unmarked } = fix([[ONE, 'recurred']]);
     expect(incidentVerdict(incident({ fixes: [unmarked] }), ADMITTED, opened(ONE))).toBeNull();
     expect(incidentVerdict(incident({ fixes: [] }), ADMITTED, opened(ONE))).toBeNull();

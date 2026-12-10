@@ -1,0 +1,731 @@
+# Incidents
+
+The Office records every stop it can see in one ledger, grouped by cause across projects. By
+itself the ledger retries and repairs nothing. It writes two things to a project: while a repair
+is in progress, a mark on the stops that repair covers (see Work awaiting a repair); and, once
+the fix runs and you have enabled automatic resumes, one resume for each marked stop. The Office
+queues a recovery request for a GitHub read-back, a delivery request for a Jira/Azure ticket,
+or the native read-back (`reconcile-native-checkpoint`) for a Brain checkpoint. It directly
+requeues GitHub review jobs, jobs the approach guard rejected at `implement` and stopped
+assignment reviews, and grants a dead writer run one more harness restart (`release-writer`). See
+[Resuming after a fix](#resuming-after-a-fix).
+Besides what it observes, the ledger records when you start a repair and which fix you bind.
+The process rules are in the Office process, under
+[Incident ledger](office-process.md#incident-ledger).
+
+## Reading the ledger
+
+```bash
+curl -s 'http://127.0.0.1:4318/api/incidents?open=1'
+```
+
+```bash
+curl -s 'http://127.0.0.1:4318/api/incidents?research=1'
+```
+
+```bash
+curl -s http://127.0.0.1:4318/api/incidents/inc-0123456789abcdef
+```
+
+The first lists incidents with a subject still stopped, the second those eligible for
+investigation and not dismissed, the third one incident with its event history.
+
+## What an incident says
+
+| Field | Meaning |
+|---|---|
+| `cause` | Where the signal was read, the provider, the stage, the typed cause and, for a cause the harness wrote, its normalized text. A run of three or more colon-separated groups of two or more hex digits (a GitHub request ID, an address) reads `<id>`, so harness causes that differ only in such an identifier group as one incident. `author: model` means the stop repeats what a model's saved result said; `author: unknown` means the record does not say who wrote it. In both cases the words are in `evidence` only and the incident belongs to that one subject. |
+| `expected` | The kind of wait when the stop is one the Office already understands (`hold`, `decision`, `merge-approval`, `prerequisite`, `pause`, `authentication`, `provider-wait`, `retry`, `uncertain-effect`, `question`). Each subject has its own; the incident's is the one every open subject shares, or `null`. |
+| `research` | Whether the incident may be investigated now, and why: no explanation, or an expected wait that came back after two resumes, holds three subjects or two projects, or stood 24 hours. Withdrawn as soon as none of those holds. |
+| `subjects` | Each affected piece of work: project, kind, ID, stage, saved stop, the run that last worked it, candidate head, whether a write is unsettled, `open` or `cleared`, and its episodes. Every return after a clear is one episode. |
+| `state` | `observed` until a repair starts, then `fixing`, then `shipped` once a bound fix is on `main`, then `deployed` once the Office finds that fix in the release it runs. It returns to `shipped` if the running release is confirmed to lack the fix or its identity is unknown. `dismissed` while a false-positive verdict stands; back to `observed` when it lapses. `verified` once its resumes show the fix worked, and `recurred` when the ledger sees the cause stop work again (see When an incident is verified or has recurred). Nothing sets the remaining states (`triaged`, `needs-joe`, `abandoned`). |
+| `repair`, `fixes` | The repair issue and the subjects it is for; every fix bound so far, with what it declares per subject. A fix found in the running release carries `deployed`: the release commit, its hash, the deployment that activated it and when. The first recorded judgment adds `outcomes` to the fix, with one entry per subject judged so far. The field is absent while all admitted resumes for the fix are pending. See [What became of a resume](#what-became-of-a-resume). |
+| `dismissals` | Every false-positive verdict recorded: its reason, the evidence packet and source files it was tied to, the subjects it covered, and `lapsed` with the reason once it no longer holds. |
+
+## Binding a fix you made by hand
+
+When you fix a harness defect yourself, two commands tie the fix to the incident and to exactly
+the work it stopped. Starting the repair marks that work as awaiting it: it is counted that way,
+and recovery, restart and requests for it are held back. The binding is what the Office will
+resume from after the fix; see Resuming after a fix.
+
+1. Read the incident and note its `revision`:
+
+   ```bash
+   pnpm office incident status inc-0123456789abcdef
+   ```
+
+2. Say the repair has started, naming the issue that tracks it:
+
+   ```bash
+   pnpm office incident start-repair inc-0123456789abcdef --issue 365 --revision 7
+   ```
+
+   The Office reads the issue back from GitHub, records a digest of every subject open at that
+   revision and moves the incident to `fixing`. The answer shows the new revision.
+
+3. Bind the fix, by pull request or by full commit SHA:
+
+   ```bash
+   pnpm office incident bind-fix inc-0123456789abcdef 364 --revision 8 --no-route "fixed by hand; nothing to resume"
+   ```
+
+   A merged pull request binds its merge commit. The incident stays `fixing` while that commit
+   is outside `main` and moves to `shipped` when a binding confirms the commit is on `main`.
+   An open pull request binds its current head and leaves the incident `fixing`. Bind again
+   after it merges, and again once the merge commit reaches `main` if it merged elsewhere.
+   Use the current revision and a new event ID for each new binding.
+   `--no-route REASON` states, for every subject, that there is nothing to resume. To declare
+   routes, pass `--bindings FILE`: a JSON array with one entry per subject the repair recorded.
+
+   ```json
+   [
+     { "subject": "brain/delivery/job-1", "digest": "<from repair.subjects>", "disposition": "route",
+       "route": { "action": "reconcile-review", "payload": { "key": "GH-12" }, "expectedStage": "lead-pr" },
+       "boundary": { "kind": "stage-left", "stage": "lead-pr" } },
+     { "subject": "brain/delivery/job-2", "digest": "<from repair.subjects>", "disposition": "no-route",
+       "reason": "merged by hand" }
+   ]
+   ```
+
+   The dispositions are `route` (with a `boundary` of `stage-result-passed`, `stage-left` or
+   `record-settled`), `undeclared-boundary` (a route and a `reason`) and `no-route` (a `reason`).
+   A route is checked as you bind it; the Office refuses one that could never resume its subject
+   and tells you why (see Resuming after a fix). A boundary is not checked against its route.
+   One the route never reaches leaves the resume pending, and `stalled` once 24 quiet hours have
+   passed; a `stage-left` for a stage the job was not at when it was resumed is recorded
+   `untested` (see What became of a resume).
+
+Each write prints an event ID before it is sent. If no answer comes back, send the same command
+again with `--event` and that ID: it is recorded once. If the Office answers that the incident is
+at another revision, the ledger moved since you read it; read it again and resend with the new
+revision and a new event ID. A write is refused while a deployment holds the fence.
+
+## When a fix counts as deployed
+
+Binding a fix, and merging it, never makes it live. The Office decides that itself, from the
+release it runs:
+
+```bash
+curl -s http://127.0.0.1:4318/api/health
+```
+
+`release` in the answer is either `verified`, with the commit, the hash, the deployment that
+activated it and when, or `unknown` with the reason. It is `verified` only for a release that
+`pnpm office deploy` activated and recorded: the directory, its `release.json`, the code loaded
+at start-up and the deployment's receipt must all agree. A release that no deployment recorded is
+`unknown`, however correct its code is; restarting a recorded release keeps it `verified`.
+
+Once a verified release serves, each `shipped` incident whose fix commit is in that release's
+history becomes `deployed`, and its fix shows the release under `deployed`. You do nothing for
+this. The Office compares at most ten fixes a minute, so many at once take a few minutes. If an
+incident stays `shipped`, read `release` in `/api/health` first; that is the current answer.
+
+- `release` is `unknown`: the running release is not one a deployment recorded. The controller
+  refuses to deploy the commit that already runs, so the fix is recognised with the next release
+  you build and deploy that contains it.
+- `release` is `verified` and the incident is still `shipped` after a few minutes: the release
+  does not contain the fix commit, or GitHub has not answered. The comparison is made once per
+  release; the next deployment is compared again.
+
+A `release-identity-unknown` event in an incident's history is a record of one moment: that fix,
+compared with the release that ran then. It is not withdrawn when a later release is verified.
+
+The Office checks each `deployed` incident against the running release every minute:
+
+- **A rollback.** If the release that runs now does not contain the fix commit, the incident
+  returns to `shipped` and records `fix-withdrawn`. Its fix shows `withdrawn` in place of
+  `deployed`: the release it had been found in, when, and the reason `not-in-release`. Deploy a
+  release that contains the fix and it becomes `deployed` again by itself.
+- **A release the Office cannot verify.** If the running release is `unknown`, for instance
+  after a hand deploy, nothing shows the fix is running. The incident returns to `shipped` with
+  the reason `release-identity-unknown`, and stays there until a release that
+  `pnpm office deploy` recorded holds the fix.
+- **A newer release that still has the fix.** Nothing changes and nothing is recorded.
+
+A withdrawal does not change how long work waits for the repair: the earlier finding still
+counts as progress, so the 48 hours run from where they ran before.
+
+## Evidence and dismissing a false positive
+
+```bash
+curl -s http://127.0.0.1:4318/api/incidents/inc-0123456789abcdef/evidence
+```
+
+The answer is the incident's evidence packet: what the Office knows about it, cut to a fixed size,
+with a `digest` of its own content. It is the same until the incident or the running release
+changes. Up to 50 subjects and the last 30 events are included, fewer subjects when they would
+take the packet past 256 KiB; `total` beside each list says how many there are. Credentials are
+removed from every string in it.
+
+When a stop is correct, the harness refused something it should refuse, you can record that so the
+incident is no longer offered for research. There is no command for it; post the event:
+
+```bash
+curl -s -X POST http://127.0.0.1:4318/api/incidents/inc-0123456789abcdef/events -H 'Content-Type: application/json' -d @dismissal.json
+```
+
+```json
+{ "kind": "dismissed", "eventId": "joe-dismiss-2026-11-20-a", "expectedRevision": 7,
+  "reason": "The write guard is right: the candidate head changed before the write.",
+  "packet": "<digest from the evidence packet>",
+  "cited": [ { "path": "server/delivery/harness/guards.ts", "sha256": "<sha256 of that file in the running release>", "line": 15 } ] }
+```
+
+Cite the code that makes the stop correct, one to twenty files, each with the SHA-256 of the file
+as the running release holds it (`shasum -a 256` on the file in the release directory). The Office
+refuses a dismissal whose packet digest is not the current one, or that cites a file or a version
+the service does not run. Read the evidence again and resend with a new event ID. Only the first
+line of the reason is kept, up to 1,000 characters, with credentials removed.
+
+A dismissal is not permanent. It lapses by itself, and the incident returns to `observed`, when a
+cited file changes or disappears in the running release, when another piece of work stops for the
+same cause, or when covered work stops again or stands differently. The incident's `dismissals`
+keep the lapsed verdict and say why. A file you did not cite can change freely, so cite every file
+the verdict depends on.
+
+## Work awaiting a repair
+
+Once you start a repair on an incident, the Office marks the exact stops that repair covers in
+their own projects, within a minute. In the health panel those items move from "failed",
+"interrupted" or "with no recorded cause" to "awaiting a harness repair". Anything with a stronger
+reason, a decision that is yours, a prerequisite, a pause, an unconfirmed write, keeps that reason.
+
+The mark is for one stop of one piece of work. If the work stops again, or is moved by hand, the
+mark no longer applies to it. It also runs out: 48 hours after the repair last moved (you started
+it, bound a fix, or the fix was found in the running release) the items are counted under their
+original cause again and the incident records `repair-wait-expired`. A fix bound after that does
+not revive it, and neither does starting the same repair again; a new repair after the incident
+recurs does. Work is marked only when its record still stands as the ledger last saw it, so a
+project the Office could not read for a while is not marked on stale information.
+
+While the mark holds, the Office also leaves that stop alone: IT spends no recovery attempt on it,
+a dead writer is not restarted into the same defect, the failed run is not investigated again,
+Harper does not hand it to Morgan, and the "read back" request for it leaves your outbox. Nothing
+is reset: every count is where it was, and when the mark ends or runs out those paths carry on
+from there and the request comes back. Anything that is yours to settle is never held back this
+way: a decision, a merge approval, a question, a hold, a pause, missing authority, a prerequisite
+that is not finished, or a write whose outcome is unconfirmed. That last one is checked against
+the project's current writes each time, so a write that turns uncertain shows up at once.
+
+A dead writer is the one exception to how an unconfirmed write is read. When an `implement` or
+`update-base` run on a hands-off project times out, goes quiet or exits non-zero, the harness
+labels the run and the job's stop `uncertain-effect`, although such a writer only commits on its
+own branch. For that run alone the mark ignores the label and asks the project's Effects ledger
+and the job's saved results instead: a write of the job or its issue still sending or unconfirmed,
+or a saved result that owes a read-back, still keeps the stop from being held. The run must be
+the job's latest run of that stage, and must have failed without returning a verdict or saving a
+result. The saved stop keeps its label. IT judges an investigation by the run's own failure, so
+it can still investigate that failure while the job's recovery and restart are held.
+
+One limit to know: the hold does not stretch any other clock. The harness restarts a dead writer
+only within six hours of the stop, at most three times. If a repair takes longer than that and then
+runs out without a fix, that job comes back to you as a "read back" request; it is not restarted by
+itself. A fix that binds `release-writer` for that run can grant it one more restart (see Resuming
+after a fix).
+
+## Resuming after a fix
+
+Once a fix you bound is running, the Office uses its route to resume each piece of work once and
+lifts its repair wait. It does this only while the switch below is enabled, and the switch starts
+paused. The Office queues recovery requests for the GitHub read-back routes
+`reconcile-implementation`, `reconcile-validation` and `reconcile-scope-repair`, which always need
+a `head`, and `reconcile-preparation`,
+`reconcile-base-update`, `reconcile-closeout` and `reconcile-review`, with a `head` or without.
+For a Jira/Azure pilot ticket, the Office queues the ticket's own `resume-ticket` request (see A
+ticket's resume, below). Through `review-pr` and `review-candidate` it requeues the GitHub job
+directly, as your recheck does. Through `requeue-implement` it requeues an implement the approach
+guard rejected, as your `requeue-implement` command does (see A direct requeue, below). Through
+`release-writer` it grants a dead writer run one restart beyond the harness's three, which the
+harness itself then makes (see A writer release, below). Through `review-assignment` it requeues
+a stopped assignment review directly, once per fix, with its recovery counts kept (see An
+assignment review's resume, below). For a Brain nightly checkpoint it queues
+`reconcile-native-checkpoint` (see A checkpoint's resume, below). `retry-checkpoint` and
+`reconcile-maintenance` are not resumed, and each says why (see the table below). Their work
+returns to you when the wait runs out.
+
+**Cost.** `reconcile-review` with no `head` checks a saved independent review against the
+unchanged pull request and runs no model. Treat every other form as one that may
+start a model run when its request runs: the implementation, validation, scope-repair,
+preparation and closeout read-backs each can. `requeue-implement` starts no
+run itself, but the job it queues runs implement again on the same candidate, which is a paid
+model run. `release-writer` starts no run when it is admitted, but the harness's next poll can
+restart the writer stage, which is a paid model run. `review-assignment` starts no run itself
+either: it requeues the review in the Office. On a project that is not hands-off, the scheduler's
+ordinary intake then checks the review's assessment, its assignment, holds and pilot ownership,
+and may reach a paid read-only PM run with a 15-minute timeout. Hands-off intake keeps its
+existing deterministic path. With the switch enabled the Office starts those runs by itself, one
+per piece of work and fix. Nothing caps their cost yet.
+`reconcile-native-checkpoint` reads Brain's native gate once and runs no model; it completes the
+checkpoint only from a native run that already completed that date. Once its wait lifts, though,
+IT's own checkpoint recovery can queue `retry-checkpoint` beside it, and that can start a paid
+maintenance run (see A checkpoint's resume).
+
+**Routes.** A route names one of the Office's existing recovery handlers. These are the only ones
+a fix may name:
+
+| Action | Resumes | Payload | `head` |
+| --- | --- | --- | --- |
+| `resume-ticket` | a CEC pilot ticket (`cec/delivery/ticket:KEY`), stopped at any stage after the mailbox | `{ key }`, the ticket's own key | none |
+| `reconcile-implementation` | a GitHub delivery job | `{ key, head? }`, the ticket key | the original stopped worker's ID; where the job holds a saved prerequisite result, the ID of the latest completed writer of the job's stage (`implement` or `scope-repair`) |
+| `reconcile-validation`, `reconcile-scope-repair` | a GitHub delivery job | `{ key, head? }`, the ticket key | the original stopped worker's ID |
+| `reconcile-preparation`, `reconcile-closeout` | a GitHub delivery job | `{ key, head? }` | the original stopped worker's ID; empty for the saved-result route |
+| `reconcile-review` | a GitHub delivery job | `{ key, head? }` | the continuation's original worker; empty for the saved-review route |
+| `reconcile-base-update` | a GitHub delivery job | `{ key, head? }` | the job's head commit for a board preflight; empty for the saved-result route |
+| `review-pr` | a GitHub delivery job stopped at `lead-pr`, at a merge preflight that sent no merge (`merge`), or at post-merge CI recovery (`ci-recovery`) | `{ key }` | none |
+| `review-candidate` | a GitHub delivery job stopped at candidate review (`review`) | `{ key }` | none |
+| `requeue-implement` | a GitHub delivery job stopped at `implement` by the approach guard, right after a structured wait or decision | `{ key }` | none |
+| `release-writer` | a GitHub delivery job on a hands-off project whose `implement` or `update-base` run died | `{ key, head }`, the ticket key | required: the dead writer run's ID, exactly as recorded |
+| `review-assignment` | a stopped assignment review (`project/intake/ID`), the last one stored for its ticket | `{ key }`, the ticket key | none |
+| `reconcile-maintenance` | a maintenance run; not resumed: it can repeat a paid read-back on replay and can finish with the original run still blocked | `{ key }`, the run's own ID | none |
+| `retry-checkpoint` | a checkpoint; not resumed: it can start a paid maintenance run after the repair wait lifts | `{ key }`, the checkpoint's own ID | none |
+| `reconcile-native-checkpoint` | a checkpoint; resumed for Brain only | `{ key }`, the checkpoint's own ID | none |
+
+`bind-fix` refuses a binding whose action is not in this table, whose payload has another shape,
+whose action is for another kind of subject, whose key should be the subject's own and is not, or
+whose `expectedStage` is not the stage the incident shows for that subject. Nothing is saved, the
+incident keeps its revision, and you can send the corrected file with a new event ID.
+
+Three details of that check:
+
+- A key is taken exactly as you wrote it, 1 to 200 characters. One with a space before or after
+  it is refused, not trimmed.
+- A GitHub delivery job and a CEC queue request look alike in the ledger (`project/delivery/ID`).
+  The job routes are for GitHub projects only; a stopped CEC queue request has no route, and a
+  CEC ticket's route is `resume-ticket` on its `ticket:KEY` subject.
+- The stage is compared only while the subject still stands as it did when you started the
+  repair. If it has stopped again or moved since, the binding is accepted without that check,
+  and the subject reads `gone` once the fix serves; it is never resumed in its later form.
+
+`head` is whatever that handler means by it; it is not a commit unless the table says so.
+
+**The head must be the handler's.** Each handler reads one exact earlier run and refuses any
+other, and a request it refuses ends blocked with the resume spent. So before it queues a resume,
+the Office asks that handler's own rule which run it would read for the job as it stands. If the
+`head` you bound is not that one, nothing is queued and the incident records `head-mismatch`,
+naming what the handler reads, or saying it has nothing to read. `bind-fix` does not make this
+check; it cannot read the project.
+
+- `reconcile-implementation`, `reconcile-validation` and `reconcile-scope-repair` always need a
+  `head`: the stopped run. One case differs. Where the job holds a saved prerequisite result,
+  `reconcile-implementation` reads the latest writer of the job's stage, which must have completed
+  with its completion on record; an older writer of that stage is refused.
+- For `reconcile-preparation`, `reconcile-base-update` and `reconcile-closeout`, leave `head` out
+  only for the saved-result form. It is refused while the handler has an original run to read for
+  that job, and when the job is not at the stage that form reads. A `head` given where the
+  saved-result form would run is refused too.
+- `reconcile-base-update` is not resumed, in either form, for a job whose dead writer run
+  qualifies for the harness's own restart. That holds for as long as the run qualifies, also after
+  the six hours in which the harness would have restarted it, so that work comes back to you when
+  the wait runs out.
+- `reconcile-review` with a `head` is checked like the rest. With no `head` it is not put to this
+  check at all: it is queued whatever stage the job is at, and its handler refuses it then if no
+  completed PR review is saved for it. Bind that form only for a job stopped at the PR review.
+
+Stopped work with no row here, such as a stopped harness request or a conversation, has no
+route: bind it `no-route`.
+
+**The switch.** One office-wide switch says whether automatic repair resumes are admitted. It
+starts paused.
+
+```bash
+pnpm office incident resumes
+pnpm office incident pause-resumes --reason "looking at CEC-154"
+pnpm office incident resume-resumes --revision 3 --reason "fix confirmed by hand"
+```
+
+`resumes` prints the switch: `enabled`, `revision`, `reason` and `at`. `/api/health` shows the
+same under `repairResumes`. Pausing always works and needs nothing. Enabling needs the revision
+you just read, and is refused if anything changed the switch since, a pause included; read it
+again and you will see why it was paused. Before anyone has changed it the revision is 0. The
+switch pauses no project and cancels nothing. Neither command is accepted while a deployment
+holds the fence. If the saved switch cannot be read it shows `invalid` and counts as paused;
+pause it once to rewrite it, then enable it at the revision that pause returns.
+
+**What happens.** Once a fix is found in the running release, `incident status` adds `resumes`:
+for each subject the fix bound, one of these, with the reason.
+
+- `admitted`: its resume was queued, or for `release-writer` its one more restart was granted.
+  This happens once per subject and fix and stays on record, whatever the work does next.
+- `due`: it can be resumed and the switch is enabled. The Office puts it to admission on its next
+  pass, about a minute apart; whether it is queued then depends on the checks below.
+- `held`: it can be resumed and the switch is paused. Nothing is queued until you enable it.
+- `no-route`: the fix declared none, the route is not valid for that subject, or this release
+  does not resume that route yet ("This release cannot dispatch ..."). For `retry-checkpoint` and
+  `reconcile-maintenance` the reason is that route's own, as the table above gives it.
+- `gone`: the stop cleared, or the work has since stopped again or been moved. It is never
+  resumed in its later form.
+
+When the Office queues a resume it also stops holding that work back, in the same step. It
+changes nothing else about the job: no attempt count, no budget. The request then runs like any
+other recovery request, and its handler still makes its own checks. For `reconcile-review` that
+means the job carries on under the merge authorization and readiness rules it already had. Two
+things follow from it being an ordinary request: IT's own recovery for that job finds it, adopts
+it and counts one attempt; and a request whose `head` is a run's ID keeps the harness from
+restarting that run, whatever becomes of the request.
+
+A subject that is `due` is not always queued at once. The incident's history says why, once per
+reason, as `resume-refused`:
+
+| Code | Meaning | What happens next |
+| --- | --- | --- |
+| `resumes-paused` | The switch is paused. | Queued once you enable it, if the work still waits. |
+| `release-unconfirmed` | The Office could not verify the running release or has yet to confirm that it contains the fix. | A rollback to a verified release known to contain the fix can still allow admission. If the running release lacks the fix or cannot be verified, the Office withdraws the deployment mark and returns the incident to `shipped`. |
+| `project-paused` | The project is paused or draining. | Queued when it runs again. |
+| `request-pending` | Another request for that ticket key is queued or working. An active scheduler claim on a GitHub job the Office requeues directly (a review or an implement) or on a Jira/Azure ticket also blocks the resume, even with no queued or working request. For a Jira/Azure ticket, an approved QA handoff still awaiting its ownership check also blocks the resume. For an assignment review: a request for its ticket queued or working in either queue, a Jira/Azure `start-pilot` included, or a scheduler claim on the review. | Tried again each pass. The Office resumes the work when it clears if the repair wait still holds. See A ticket's resume for what happens when someone else resumes a Jira/Azure ticket. |
+| `wait-ended` | The work is not being held for this repair right now. Either that is final: the wait ran out after 48 hours, or the work stopped again or was moved. Or it is temporary: something stronger explains the stop for now, such as a hold, a decision, a merge approval, a prerequisite or an unconfirmed write. An approach-guard stop that an earlier release saved as an unconfirmed write keeps that label, and so reads `wait-ended`; so does a guard stop whose job has a write that was never confirmed. A dead writer bound to `release-writer` reads `wait-ended` while a write of the job or its issue is unconfirmed in the Effects ledger, or a saved result owes a read-back; its own process failure does not count (see Work awaiting a repair). For an assignment review, the wait also ends if a later review supersedes it or an ordinary retry has already requeued it. The Office checks the wait before it tries the transition. | If final, not resumed; the item is yours. If temporary, the Office tries again each pass and queues it once that cause is gone, as long as the 48 hours have not run out. |
+| `head-mismatch` | The route's `head` is not the run its handler would read for that job now, the handler has nothing to read for it (a run an earlier request already reconciled included), or another job that is not cancelled has the same ticket key. | The Office tries again each pass and queues it if that changes while the wait holds. Read the detail: it names what the handler reads. |
+| `ticket-not-resumable` | For a ticket: its own resume would refuse, or would spend a step that is yours, or the Office could not tell this stop from a later one. QA setup has stopped three or more times in a row on the candidate; the feature gate is closed; the ticket is no resumable pilot (not a pilot, at the mailbox, complete); or its stop carries no date. | Tried again each pass, and queued if that changes while the wait holds. A stop with no date does not change: that ticket is yours. Read the detail. |
+| `transition-refused` | Your recheck or requeue would also refuse `review-pr`, `review-candidate` or `requeue-implement`. The job is outside an eligible inactive review state, a merge was already attempted, or the project's merge policy leaves the merge to a person. For `requeue-implement`: the job is not blocked at implement by the approach guard right after a structured wait, for example because a later run replaced that pair; the guard would still reject the result; or the job has a pull request or a hold. For `review-assignment`, a non-cancelled delivery job holds the otherwise eligible review's ticket. A completed job counts. | Tried again each pass, and resumed if that changes while the wait lasts. |
+| `key-mismatch`, `no-record`, `not-dispatchable`, `already-reconciled` | The route does not fit the work as it stands. | Not resumed; read the detail. |
+| `not-dispatchable`, for a checkpoint, with "Checkpoint repair admission refused" | The checkpoint failed a repair admission check. For example, another checkpoint points to the same original run, so a later retry event that names only the run would be ambiguous (see A checkpoint's resume). | Tried again each pass, and queued once that clears while the wait holds. Only the first such detail is recorded: the history keeps one refusal per code. |
+
+**A direct requeue.** `review-pr`, `review-candidate` and `requeue-implement` are not requests:
+your recheck and requeue commands change the job at once. The Office makes the same change, with
+the same checks and the same detail on the job, and saves a completed request beside it as the
+record of the resume, so its outcome can be judged. Two things differ from your command:
+
+- It does not emit your command's event (`pr-review-recheck`, `candidate-review-recheck`,
+  `implement-requeued`). It emits only its own admission event. A recheck or requeue you make
+  afterwards emits yours, and so still reads as `moved-by-hand`.
+- It also refuses while a scheduler claim is active for the job, since nothing queued stands
+  between it and the job.
+
+The record is never run: the scheduler reads a completed request as finished. Nothing in the
+browser shows it, nor the Office's admission event, which has no role and so appears in no one's
+recent activity. The job's own row shows it queued again, as after your command. A job that left
+a write to read back is not resumed this way: that write explains the stop, so the wait does not
+stand for it (`wait-ended`).
+
+`requeue-implement` is for one stop. The job's last two implement results are a structured wait
+or decision and then a passed result that the approach guard rejected, and the job is blocked at
+`implement` with the guard's message. Before it requeues, the handler runs the guard again on a
+copy of the job without the rejected result. The job is requeued only if the guard would now
+accept it. The scheduler then runs implement again on the same candidate, which is a paid model
+run. Both earlier results stay in the job's history. A scheduler claim on the job as delivery work
+blocks your command and the Office alike; a claim on other work with the same ID does not.
+
+The Office resumes such a stop once per fix. If the re-run is rejected again, its last two
+implement results are no longer that pair, so a resume under a later fix is refused
+`transition-refused`. The harness saves a guard stop as `unclassified`. One that an earlier
+release saved keeps its saved kind, an unconfirmed write, and is refused `wait-ended`.
+
+**A writer release.** `release-writer` is for a GitHub writer stage (`implement` or
+`update-base`) on a hands-off project whose run died and that the harness would restart but for
+its allowance: three restarts, within six hours of the stop. Its `head` is required: the ID of the
+dead run, exactly as the Office recorded it. The Office checks what it checks for any job's
+resume, refuses while a scheduler claim is active for the job, and asks the harness's own restart
+rule whether this run is one it would restart if its allowance allowed. A run that returned a
+verdict, still has a live process, was already restarted or declined, has its result saved, or
+belongs to a job with a hold, a recovery record of its own or an unconfirmed write is refused
+(`head-mismatch` or `wait-ended`). Then, in one step, the Office saves the grant on the job (bound to
+the fix, the run, its stage and the accepted head), saves a completed request beside it as the
+record of the resume, and lifts the wait. It restarts nothing: the job stays stopped.
+
+At its next poll the harness restarts that run as it restarts any dead writer, with every one of
+its checks: the branch and pull request have not moved, the worktree can be saved, nothing is
+held. The grant allows one attempt once the three are spent or the six hours have passed, five
+minutes after the stop; while an ordinary attempt is still due, that one is taken and the grant
+is not spent. It is spent in the same write that records the restart. The earlier restarts and
+their `refs/office/salvage/<job>/<run>` refs stay as they were; nothing is reset or counted again.
+The restarted run is a paid model run. If the job's accepted head, the run or the grant changes
+while the harness reads, that pass records nothing and the next one decides. The harness never
+moves a salvage ref once made, so a later pass for the same run either finds the worktree still
+holding exactly that work, or already reset by it, or declines and names the ref.
+
+**An assignment review's resume.** `review-assignment` is a direct requeue too. The Office
+requeues the stopped review the fix was bound to, which must be the last one stored for its
+ticket, and saves a completed request beside it as the record of the resume. It changes only the
+review's status and its queue time. It is not your `review-assignment` command, which rechecks the
+ticket's latest review:
+
+- It keeps the review's IT ownership-recovery count. Your command resets it to 0.
+- It keeps the review's read retries as they are. A review whose three read retries are spent,
+  marked exhausted or not, or whose IT recoveries are at their cap of three, is still resumed,
+  once per fix. No budget is reset or replenished. The record of the resume is what stops a
+  second one, and the ordinary read retries and IT's recovery keep their own limits.
+- It does not emit your command's event (`assignment-recheck`). Your `review-assignment` or
+  `defer-non-ready` afterwards emits `assignment-recheck` or `pickup-deferred`, and reads as
+  `moved-by-hand`.
+- It refuses while a request for the ticket is queued or working in either queue, while a
+  scheduler claim is active for the review, and while a delivery job that is not cancelled holds
+  the ticket.
+
+Once requeued, the review runs as any queued review does. On a project that is not hands-off that
+can be a paid read-only PM run with a 15-minute timeout, after the ordinary checks of its
+assessment, assignment, holds and pilot ownership. Hands-off intake keeps its own deterministic
+path.
+
+Declare `stage-left` for `assignment-review`, or `record-settled`. The Office uses the
+review's own decision after its scheduler claim ends.
+
+- `stage-left`: the review ended `ready`, or delivery took its ticket: a job that is not cancelled
+  holds the key. The job counts even once the review was cancelled or is gone.
+- `record-settled`: the review reached its own decision: `ready`, `owned` or `held`. Delivery or a
+  later review of the ticket is not that decision.
+- `stage-result-passed`: a review saves no stage results, so this reads `untested` at once.
+
+**A ticket's resume.** A Jira/Azure pilot ticket is resumed by queueing its own `resume-ticket`
+request, the one the Resume command queues, marked as a repair resume. It differs from a
+person's resume in five ways:
+
+- Intake is not touched. Where intake assessment is on and the ticket is not enrolled in a
+  feature, a person's resume counts as a manual start and closes the ticket's assessment; the
+  Office's never assesses, opens or closes one.
+- Only a stop the harness dated is resumed. When the harness itself stops a ticket (a stage that
+  threw, a worker that returned nothing it could verify) it saves when; a ticket stopped by its
+  stage's own verdict has no such date, and is marked only by its run and attempt. The same run
+  can stop that way twice and look the same, so the Office could resume a stop the fix was never
+  bound to. It records `ticket-not-resumable` and leaves that ticket to you.
+- It never rides on other work for the ticket. If a delivery request for it is queued or working,
+  a scheduler claim is active for the ticket or one of its requests (a QA ownership check runs
+  that way, with its request still blocked), or a QA handoff you approved is still waiting on
+  that check, the Office does not queue beside it or adopt it; it records `request-pending`.
+- It runs its read-back once. If it fails while the ticket's feature gate is closed it ends
+  blocked; an ordinary request in that case is queued again for when the gate reopens.
+- It stays out of the QA setup cap. After three setup stops in a row on one candidate, a first
+  resume only shows the count and the next one spends another attempt. Both are yours: the Office
+  records `ticket-not-resumable` and leaves the ticket's own record of the cap alone.
+
+Everything else is the ordinary resume, with its ordinary checks when the request runs: the
+feature gate, the read-back of the ticket and its pull request, the step it decides to resume at.
+That read-back is a paid model run, and where the candidate's head moved the resume can post one
+Dev update to Jira, before it can refuse. A ticket parked on the board for a decision or a
+release, held, or waiting on a prerequisite is never resumed: the repair wait does not hold for it
+(`wait-ended`).
+
+A ticket someone else resumes while it awaits its repair is no longer the Office's to resume for
+that fix. While any delivery request for a ticket is queued or working, the ticket has no entry of
+its own in the Office's schedule, so the ledger sees its stop clear and the repair's hold on it
+ends. If it stands stopped again afterwards, that is a later episode than the one the fix was
+bound to, and it reads `gone`. So a queued or working request is recorded as `request-pending`
+only when it arrives in the same minute. A scheduler claim or a waiting QA handoff leaves the
+ticket in view, and is recorded as `request-pending` once, however long it lasts; the ticket is
+resumed when it is over, if it still waits for this repair.
+
+A ticket the Office resumed leaves view the same way. If its resume refuses before any stage runs,
+the ticket returns with the stop it had, and the ledger records it as stopping again. That is not
+a recurrence: the stop is dated before the fix was deployed (see When an incident is verified or
+has recurred). A ticket whose stop has no date and returns to view does count as stopping again,
+because nothing tells it from a new stop.
+
+What became of a ticket's resume is read as a job's is (see What became of a resume). A resume
+the ticket's own handler refused before any stage ran has no outcome at once: nothing moved, so it
+is `stalled` once 24 hours have passed that way.
+
+**A checkpoint's resume.** A Brain nightly checkpoint is resumed through
+`reconcile-native-checkpoint`, the native read-back. Only Brain has a native gate, so a
+checkpoint of any other project is refused `not-dispatchable`. When the request runs, the
+handler reads Brain's gate once, with no model run. It completes the checkpoint only if a native
+run already completed that date and the Office holds a completed maintenance run for it.
+Otherwise the request ends blocked; it never starts maintenance.
+
+Before it queues the request, the Office checks what the handler would check in Brain's own
+store: the checkpoint is blocked or interrupted, its run is reconciled and linked back to it, it
+has no blocker follow-up or continuation, its latest maintenance read-back passed with every
+receipt verified and certain, and no work under that run is running. It also refuses while
+another checkpoint points to the same run, because a later retry event names only the run. Each
+of these refuses with `not-dispatchable` and keeps the wait, and the Office tries again each pass.
+The resume records the run the checkpoint was linked to. If the checkpoint is linked to another
+run by the time the request runs, the request ends blocked and reads nothing.
+
+Lifting the wait gives the checkpoint back to IT's ordinary recovery. While IT has recovery
+budget left for it, IT can queue `retry-checkpoint` beside the resume. That handler first tries
+the same native completion. If there is none, and the gate allows, it queues the checkpoint again,
+and the scheduler then starts a paid maintenance run for it. Queueing IT's request shows nothing
+by itself; what its handler does is judged like anything else. Once IT's retry budget is spent,
+IT can reuse an identical native read-back request while it is queued or working. If the resume's
+request already ended blocked and the checkpoint remains eligible, IT can queue its own read-back.
+
+What became of a checkpoint's resume:
+
+- `advanced`: the checkpoint is completed and its run, after the resume, saved the native
+  read-back's own receipt for this checkpoint and run, verified and certain. Whoever's request
+  made it, it counts.
+- `moved-by-hand`: a retry was queued for that run after the resume. The event does not say who
+  queued it: you, IT, the not-started recovery or the refresh continuation read the same.
+- `untested`: the checkpoint was completed by the ordinary completion read-back, or completed with
+  no native receipt after the resume; its run is gone, shorter, or no longer linked to it; or the
+  fix declared a boundary other than `record-settled`. An ordinary completion therefore never
+  verifies an incident by itself.
+- `gone`: Brain no longer holds the checkpoint.
+
+The incident is still verified only when every subject is accounted for and at least one resume
+`advanced`.
+
+## What became of a resume
+
+Once a resume is queued, the Office reads each minute what became of it and records the
+outcome once, in the incident's history as `resume-outcome` and on the fix as `outcomes`. It does so only
+while the release it runs is verified and known to hold the fix. Judging pauses while a release
+comparison is pending. The pass uses the project's records and the ledger without asking a model,
+and writes outcomes only to the ledger.
+What the outcomes amount to for the incident is decided separately (see When an incident is
+verified or has recurred).
+
+| Outcome | Meaning |
+| --- | --- |
+| `advanced` | The boundary the fix declared was crossed after the resume was queued. It counts whichever automatic path crossed it: the resume's request, a later recovery request or a restart. |
+| `recurred` | The ledger recorded the work stopping again for this incident's cause after the resume and after the fix was found in the running release. This replaces any outcome recorded before it, and nothing replaces it. |
+| `chained` | Before anything else could be said, the job, or the request the resume queued, stopped for another cause; the detail names that incident. Not final: any other outcome replaces it. |
+| `stalled` | Nothing has moved for 24 hours and no wait the Office understands explains it; the detail says since when. Not final: any outcome but `chained` replaces it, and it replaces `chained`. |
+| `moved-by-hand` | An operator's command for the ticket followed the resume (PR preparation, a candidate base update, a candidate or PR review recheck, a requeued implementation). For a Jira/Azure ticket: a request your own command queued for it after the resume's (`start-pilot`, `resume-ticket`, a corrected QA plan, a saved-implementation continuation). For a Brain checkpoint: a retry queued for its original run after the resume, whoever queued it. For an assignment review: your `review-assignment` or `defer-non-ready` command for its ticket after the resume; a job's commands do not count for a review, nor a review's for a job. The boundary is not read after that, and the move is found even if the job is gone since. |
+| `gone` | The job or assignment review is missing or cancelled, or the ticket or checkpoint is missing, with the boundary not crossed; or the project no longer holds the request. |
+| `untested` | Nothing can show whether the repair worked: the fix declared the boundary undeclared; the boundary cannot be judged for this job; the release that held the fix stopped serving after the resume was queued; or the resume was queued by a release that did not yet record how the job stood. For a checkpoint, also an ordinary completion (see A checkpoint's resume). For an assignment review, also `stage-result-passed`. |
+
+A resume with no entry is still pending. `moved-by-hand`, `gone` and `untested` say nothing about
+the repair either way. An outcome other than `chained` or `stalled` stays as recorded unless the
+work recurs.
+
+The 24 hours of `stalled` run from the latest of: the resume being queued, the last run of the job
+or of the request the resume queued (a run in progress counts up to its last heartbeat), and the
+last time the ledger saw the work stop, stop anew or clear, in any incident. The Office suppresses
+a `stalled` judgment while the project is paused or draining or the work is open in the ledger
+under an `expected` wait such as a hold, a decision, a merge approval, a prerequisite or a
+provider wait. Time spent waiting still counts toward the 24 hours if nothing moves. A resume
+quiet since admission can be `stalled` at hour 24 even if its project was paused for the first
+20 hours. For a Jira/Azure ticket the runs that count are its delivery work: a stage run, a
+read-back, a reconcile or a Jira transition filed under its key. A conversation, a Slack message,
+a retrospective or an investigation about the ticket does not start the 24 hours again. For a
+Brain checkpoint the runs that count are those filed under the checkpoint, the resume's request
+or the checkpoint's original run; a run of another night does not. For an assignment review they
+are the runs filed under that review; a later review of its ticket does not count.
+
+What each boundary reads, for a delivery job:
+
+- `stage-result-passed`: a result of that stage that passed, saved after the resume was queued.
+  A result the job already had does not count.
+- `stage-left`: the job is at another stage and is not cancelled. The stage must be the one the
+  job was at when it was resumed; otherwise the outcome is `untested`.
+- `record-settled`: the job is completed.
+
+For a Jira/Azure ticket:
+
+- `stage-result-passed`: a run of that stage that began after the resume was queued, and passed.
+  A pass the ticket already had does not count. Nor does a read-back that accepts the earlier
+  run: it moves the ticket on without a run of the stage.
+- `stage-left`: the ticket is at another stage, whether a stage run or a read-back took it there.
+  The stage must be the one the ticket was at when it was resumed; otherwise the outcome is
+  `untested`.
+- `record-settled`: the ticket's stage is `complete`.
+
+For a ticket, declare `stage-left` unless the fix is only shown by the stage running again.
+
+For a Brain checkpoint, declare `record-settled`: a checkpoint has no stage of its own to leave or
+pass, so the other two read `untested`. What counts as settled is under A checkpoint's resume.
+
+For an assignment review, declare `stage-left` for `assignment-review` or `record-settled`. What
+each reads is under An assignment review's resume.
+
+Declare a boundary the route can reach. What a read-back saves differs by route: some save the
+stage's own step, some a step under a read-back name of their own, some none. Where the read-back
+saves no step of the stage, that stage's passed result is saved only later, when the job next
+runs the stage in the ordinary way.
+
+| Route | Step the read-back itself saves |
+| --- | --- |
+| `reconcile-implementation` | `implementation-readback`; none where a saved prerequisite result is handed on, which only moves the job to `review` |
+| `reconcile-validation` | `validate`, the stage's own step |
+| `reconcile-scope-repair` | none; the job is queued again at the stage it stopped at |
+| `reconcile-preparation` | `prepare-pr`, the stage's own step; `conflict-readback` for a published draft's conflict; none for a completed conflict draft |
+| `reconcile-base-update` | `base-update-readback` for an unpublished candidate; none otherwise |
+| `reconcile-closeout` | `closeout-readback` for the saved closeout, where it reads the closeout's effects back. With a head it saves none itself and queues a separate cleanup request. The job stays at `closeout` either way and ends completed, so declare `record-settled` |
+| `reconcile-review` | `lead-pr`, the stage's own step, for the saved review; `review` for a continuation's saved review |
+| `review-pr`, `review-candidate` | none; the job is queued again at the stage it stopped at, and the stage's own run saves its step. For a merge preflight declare `stage-left` for `merge` or `record-settled` |
+| `requeue-implement` | none; the job is queued again at `implement`, and the implement run saves its step. Declare `stage-left` for `implement`. Not `stage-result-passed` for `implement`: a passed result the guard rejects again is still saved as a passed step before the job is blocked, so that boundary can read `advanced` while the job is still blocked at `implement` |
+| `release-writer` | none; the job stays stopped until the harness restarts the run, and the restarted stage's run saves its step. Declare `stage-left` for the bound writer stage. For `implement`, not `stage-result-passed`: a passed implement result can be saved just before the approach guard rejects it |
+| `review-assignment` | none; the review is queued again and runs as any queued review. Declare `stage-left` for `assignment-review` or `record-settled` |
+
+When in doubt, declare `stage-left` for the stage the job stopped at.
+
+Two limits. An operator who queues a recovery request by command leaves nothing that tells it
+from the Office's own, so that move is not seen. And a job cancelled because its pull request was
+merged by its owner is `gone`, not `advanced`, unless the boundary was crossed first. For a
+ticket, a command of yours that finds a request already queued or working for it queues none, and
+is not seen either.
+
+If the request a resume queued stops, that also shows up like any other stopped request.
+
+## When an incident is verified or has recurred
+
+After the outcomes are read, the Office decides each minute whether they amount to something for
+the incident. For a `deployed` incident, it requires a verified running release known to hold
+the fix. While a release comparison is pending or inconclusive, the incident stays `deployed`
+and judging and settlement pause. If the comparison confirms the fix, both resume under the
+same deployment mark. The withdrawal pass returns the incident to `shipped` only if the release
+identity is unknown or the comparison confirms the fix is absent.
+
+A `deployed` incident becomes:
+
+- `recurred` as soon as the cause stops work again with the fix deployed: a resume's outcome is
+  `recurred`, or the ledger records any work of the incident stopping after it recorded the fix
+  as found in the running release, whether or not that work was resumed and whether or not the
+  fix names it. The first such stop decides; the other work is not waited for. "After" is the
+  order the ledger wrote things in, not the times on them. If the projection still holds the
+  subject's stop date, a stop the project dated at or before the deployment mark is excluded.
+  Once the projection drops the subject, append order alone decides.
+- `verified` once every piece of work the fix names is accounted for and at least one resume
+  `advanced`. Accounted for means: the fix gave it no route; or its stop cleared or changed
+  without a resume; or its resume ended `advanced`, `moved-by-hand`, `gone` or `untested`. Work
+  still waiting to be resumed, a resume that is pending, `chained` or `stalled`, and work the fix
+  bound to a route this release cannot dispatch (its standing also reads `no-route`, but it is
+  still stopped as bound) are not accounted for.
+
+Otherwise it stays `deployed`. In particular a fix none of whose resumes `advanced` is never
+verified by the Office, however the others ended, and an incident that is only stalled or chained
+stays where it is for you to read.
+
+A `verified` incident becomes `recurred` when the ledger first records another stop for the same
+cause after the verification event, whatever release is running. A stop dated at or before
+deployment is excluded while the projection still holds the subject's stop date. Once the
+projection drops the subject, append order alone decides. The incident stays `verified` through
+a rollback and can accept a repair or dismissal once it recurs. The `verified` record keeps
+the fix, the verification event and its time after recurrence.
+
+A `recurred` incident keeps its fix, what the fix declared and every outcome. You can start a new
+repair for it or dismiss it, as for an observed one.
+
+What follows from leaving `deployed`, on the next pass:
+
+- Work of the incident that was still being held for the repair and had not been resumed is no
+  longer held. It goes back to ordinary recovery, restarts and follow-ups, as before the repair.
+- No further resume is queued for the fix, and resumes still pending are no longer read.
+- `deployed` on the fix is no longer kept true of the running release; read it as the release the
+  fix was last found in.
+
+History shows each move once, as `incident-verified` or `incident-recurred`, with the work that
+decided it.
+
+`resumes` is `null` in the incident's status whenever the incident is not `deployed`: after the
+Office withdraws the deployment mark and returns it to `shipped` (see When a fix counts as
+deployed), and after it becomes `verified` or `recurred`.
+
+## What to expect
+
+- Observation updates the ledger once a minute and not at all while a deployment holds the fence.
+  A repair start or a fix binding you record is saved at once. Until the
+  first stop is recorded its tables do not exist and both routes return nothing.
+- The comparison of a `shipped` fix with the running release asks GitHub through the service's own
+  `gh` login, once per release and fix commit. It is skipped while a deployment holds the fence and
+  when the service runs with polling off.
+- A paused or draining project shows as one subject. Its stopped work stays open until the project
+  runs again and the ledger can see whether it cleared.
+- A failed run is counted for 24 hours, then clears by itself. One that belongs to a stopped job,
+  ticket, review or maintenance run, to the outbox item kept for a ticket or review, or to the Jira
+  mailbox error its check recorded, is part of that subject instead. Of the runs that failed for
+  one cause in a project, only the newest 20 are subjects of their own: an older one clears as
+  newer ones arrive, and still counts as part of the stopped work it belongs to. Every run that
+  was recorded stays in the incident's event history.
+- If a collector cannot read a project, the service log says which one each minute, and what that
+  collector had reported for the project is left open until it can. A subject whose cause changes
+  meanwhile still moves to its new incident. An unreadable outbox releases an item only when fresh
+  stopped-work reports cover it. A Jira mailbox error stays open while a check is queued or running
+  unless a successful check has been recorded since the observed failure.
+- With three GitHub projects, ordinary provider waits will meet the two-project threshold often.
+  That makes them eligible for research, nothing more.
+- A run a provider refused at its usage limit is a `provider-wait` when the harness typed the
+  failure as `provider-limit`, which it does for a stage that only reads. The ledger does not read
+  the reset time the provider stated: three such runs, or two projects, still cross the research
+  threshold before it. A writer stage refused the same way keeps `uncertain-effect`. The repair
+  wait for a dead hands-off writer reads past that label to the Effects ledger (see Work awaiting a
+  repair); the ledger's own reading of the stop is unchanged.

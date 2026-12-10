@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { slackMessageUrl, type OfficeSnapshot, type SlackDelivery, type TeamMessage } from '../../../src/shared';
+import { slackMessageUrl, type OfficeSnapshot, type SlackDelivery } from '../../../src/shared';
 
 export const slackFingerprint = (delivery: SlackDelivery) => createHash('sha256').update(JSON.stringify([delivery.id, delivery.requestId, delivery.targetType, delivery.targetId, delivery.workspaceId, delivery.text, delivery.createdAt, delivery.channelId, delivery.messageTs, delivery.permalink])).digest('hex');
 
@@ -20,27 +20,7 @@ export function replacementContext(state: OfficeSnapshot, original: SlackDeliver
     return createHash('sha256').update(JSON.stringify([state.project?.id, ticket, notices[0]?.prUrl || '', notices[0]?.mergeCommit || '', human[0].id, human[0].ticket, human[0].body])).digest('hex');
 }
 
-/**
- * The one human request to Morgan behind the replacement that names this exact original as the
- * delivery its fresh send replaces (`slackReplacement.originalDeliveryId`), or undefined. Sharing a
- * ticket or a pull request is not enough: that can match another delivery. The automatic closeout
- * (settle-replacement.ts) and the Overseer's settlement both rest on this binding.
- */
-export function boundReplacementRequest(state: OfficeSnapshot, original: SlackDelivery, replacement: SlackDelivery): TeamMessage | undefined {
-    const human = state.messages.filter(message => message.id === replacement.requestId && message.from === 'human' && message.to === 'pm');
-    return human.length === 1 && human[0].slackReplacement?.originalDeliveryId === original.id ? human[0] : undefined;
-}
-
-/**
- * What the Overseer itself may take as a replacement (Overseer phase 8): one explicitly bound by its
- * human request, as above, and created strictly after the original. The operator's own command
- * keeps `replacementContext`'s rule, which also accepts the same instant.
- */
-export function overseerReplacementRequest(state: OfficeSnapshot, original: SlackDelivery, replacement: SlackDelivery): TeamMessage | undefined {
-    return Date.parse(replacement.createdAt) > Date.parse(original.createdAt) ? boundReplacementRequest(state, original, replacement) : undefined;
-}
-
-/** A stale metadata flag cannot hide an uncertain delivery after its evidence changes. An Overseer proof also needs its explicit binding to stand. */
+/** A stale metadata flag cannot hide an uncertain delivery after its evidence changes. */
 export function supersedingDelivery(state: OfficeSnapshot, original: SlackDelivery): SlackDelivery | undefined {
     const proof = original.supersededBy;
     if (!proof || !proof.projectId || proof.projectId !== state.project?.id || typeof proof.reason !== 'string' || !proof.reason.trim() || !Number.isFinite(Date.parse(proof.at))) return;
@@ -50,7 +30,6 @@ export function supersedingDelivery(state: OfficeSnapshot, original: SlackDelive
     const replacement = replacements[0];
     if (Date.parse(proof.at) < Date.parse(replacement.createdAt) || Number(replacement.messageTs) * 1000 > Date.parse(proof.at) + 5000) return;
     const context = replacementContext(state, original, replacement);
-    if (proof.actor && !overseerReplacementRequest(state, original, replacement)) return;
     return context && context === proof.contextFingerprint && proof.originalFingerprint === slackFingerprint(original) && proof.replacementFingerprint === slackFingerprint(replacement) ? replacement : undefined;
 }
 

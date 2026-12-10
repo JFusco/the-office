@@ -32,8 +32,6 @@ function fixture(f = vendorFixture(), execute = f.execute) {
     offices.control = { summaries: () => [], knowledge: () => undefined } as never;
     offices.preferences = { read: () => ({}), subscribe: () => () => {} } as never;
     offices.questionEvents = () => ({ subscribe: () => () => {} }) as never;
-    offices.incidents = { get: () => null } as never;
-    offices.runnerReports = { halt: () => null } as never;
     offices.entries = new Map([[id, { engine, store, coordinator, conversations: new Conversations(store, engine, store.dataRoot) }]]);
     offices.sessions = new SessionBridge(() => [store]);
     offices.bindWriterOutbox(offices.get(id));

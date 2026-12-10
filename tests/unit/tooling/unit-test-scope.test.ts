@@ -52,8 +52,7 @@ test('includes committed, staged, unstaged and new tests and source readers', ()
     mode: 'related',
     paths: expect.arrayContaining([
       source, unit, 'server/scheduling/date.ts', 'tests/unit/new file.test.ts',
-      'tests/unit/ui/ui-source-guard.test.ts', 'tests/unit/overseer/import-boundary.test.ts',
-      'tests/unit/office/runtime-startup.test.ts',
+      'tests/unit/ui/ui-source-guard.test.ts', 'tests/unit/office/runtime-startup.test.ts',
     ]),
   });
 });

@@ -5,9 +5,6 @@ import { dismiss, type DismissalFacts, type DismissalRequest } from './dismissal
 import type { FixIdentity } from './fix-identity';
 import type { IncidentLedger } from './incident-ledger';
 import { routeFault } from './repair/resume-routes';
-import { FAILURE_ID } from './runner-report';
-import type { SettlementRequest } from './settlement/request';
-import { SETTLEMENT_EVENT_ID } from '../../src/contracts/stale-state';
 import { repairSubject } from './subject-digest';
 import { nextState } from './transitions';
 
@@ -45,14 +42,13 @@ export const SubjectFixSchema = z.discriminatedUnion('disposition', [
 ]);
 
 /** IDs the caller chooses. Observation names its own events after the incident, so those are refused here. */
-export const EVENT_ID = /^(?!inc-)[A-Za-z0-9][A-Za-z0-9._:-]{7,99}$/;
+const EVENT_ID = /^(?!inc-)[A-Za-z0-9][A-Za-z0-9._:-]{7,99}$/;
 
 /** The part of a write the caller sent: what makes a second send the same request or a different one. */
 export type WriteRequest =
     | { kind: 'repair-started'; issue: number }
     | { kind: 'fix-bound'; reference: string; bindings: SubjectFix[] }
-    | ({ kind: 'dismissed' } & DismissalRequest)
-    | ({ kind: 'stale-state-settled' } & SettlementRequest);
+    | ({ kind: 'dismissed' } & DismissalRequest);
 /** A write with what GitHub reported for it, or, for a dismissal, what the Office established about its own code and evidence. */
 export type ResolvedWrite =
     | { kind: 'repair-started'; request: Extract<WriteRequest, { kind: 'repair-started' }>; issue: IncidentRepair['issue'] }
@@ -63,7 +59,7 @@ export type ResolvedWrite =
 export const REPAIR_SUBJECTS = 1000;
 
 /** `revision` is the one this event produced; on a repeated send `incident` is the incident as it is now, which may have moved on. */
-export interface Recorded { event: IncidentEvent; revision: number; incident: Incident; replayed: boolean }
+interface Recorded { event: IncidentEvent; revision: number; incident: Incident; replayed: boolean }
 
 
 /**
@@ -73,12 +69,8 @@ export interface Recorded { event: IncidentEvent; revision: number; incident: In
  * turned into a different event by what GitHub says now.
  */
 export function replayed(ledger: IncidentLedger, incident: string, eventId: string, expectedRevision: number, request: WriteRequest): Recorded | null {
-    // A stale-state settlement names its event `inc-settlement:<uuid>`, which no other write may use (settle-stale-state.ts).
-    if (request.kind === 'stale-state-settled' ? !SETTLEMENT_EVENT_ID.test(eventId) : !EVENT_ID.test(eventId))
-        throw new Error(request.kind === 'stale-state-settled' ? 'A settlement event ID is inc-settlement:<uuid>' : 'An event ID is 8 to 100 letters, digits, dots, colons, dashes or underscores, and does not start with inc-');
+    if (!EVENT_ID.test(eventId)) throw new Error('An event ID is 8 to 100 letters, digits, dots, colons, dashes or underscores, and does not start with inc-');
     const saved = ledger.event(eventId);
-    // A runner failure's ID is the runner's own: only its report route records one (record-runner-failure.ts).
-    if (!saved && FAILURE_ID.test(eventId)) throw new Error(`Incident event ${eventId} is reserved for the repair runner's failure reports`);
     if (!saved) return null;
     if (saved.incident !== incident || saved.kind !== request.kind || canonical(saved.body.request) !== canonical({ ...request, expectedRevision })) throw new Error(`Incident event ${eventId} was already recorded with different content`);
     const current = ledger.get(incident);
@@ -87,7 +79,7 @@ export function replayed(ledger: IncidentLedger, incident: string, eventId: stri
 }
 
 /**
- * Records one event a person or the repair runner sent. The incident must be at the revision the
+ * Records one event a person sent. The incident must be at the revision the
  * caller read, the event must be legal from its state, a fix must account for exactly the
  * subjects its repair recorded, each unchanged, with every route one the inventory holds for that
  * subject (see repair/resume-routes.ts), and a dismissal must name the evidence and the

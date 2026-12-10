@@ -261,12 +261,3 @@ test('a GitHub job route is refused for a CEC queue request, which shares its su
     const exact: RepairRoute = { action: 'retry-checkpoint', payload: { key: 'cp-1' }, expectedStage: 'checkpoint' };
     expect(recordIncidentEvent(ledger, checkpoint.id, 'cli-bind-1', repair.revision, bound([{ ...subject, disposition: 'route', route: exact, boundary: { kind: 'record-settled' } }]), later(3)).incident.fixes![0].bindings[0]).toMatchObject({ route: exact });
 });
-
-test('a settlement event ID is inc-settlement:<uuid>, which no generic write may use, and historical replays keep their rules', () => {
-    const { ledger, id } = seeded();
-    const settlement = { kind: 'stale-state-settled' as const, reason: 'r', reasonDigest: 'a'.repeat(64), packet: 'b'.repeat(64), basis: { inputIdentity: 'c'.repeat(64), reservations: ['r-1', 'r-2'] as [string, string], release: { commit: 'd'.repeat(40), manifestDigest: 'e'.repeat(64) } }, settlements: [] };
-    expect(replayed(ledger, id, 'inc-settlement:00000000-0000-4000-8000-000000000001', 1, settlement)).toBeNull();
-    expect(() => replayed(ledger, id, 'overseer-settle-1', 1, settlement)).toThrow('inc-settlement:<uuid>');
-    expect(() => replayed(ledger, id, 'inc-settlement:00000000-0000-4000-8000-000000000001', 1, { kind: 'repair-started', issue: 1 })).toThrow('does not start with inc-');
-    expect(replayed(ledger, id, 'cli-start-1', 1, { kind: 'repair-started', issue: 1 })).toBeNull();
-});

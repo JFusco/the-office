@@ -6,7 +6,8 @@
   single policy check, a single projection. If a file needs a second "and" to describe
   it, split it.
 - **No monolithic files.** Do not grow existing large modules (for example
-  `server/github-delivery.ts`, `server/coordination.ts`). Add new behavior in a new
+  `server/delivery/pipeline/github-delivery.ts`,
+  `server/delivery/pipeline/accept-stage-result.ts`). Add new behavior in a new
   small module and keep the change in the large file to a call site.
 - **Small and testable.** Prefer pure functions and explicit inputs (`store`, `job`,
   injected `execute`) over hidden state. Every new module has a focused unit test that
@@ -24,7 +25,7 @@
   `TicketJob` fields and the resume routes. Lower a pin when its count falls; raise
   one only with the reason in the pull request.
 
-Server domains (entry points `server/index.ts`, `server/dev.ts`, `server/cli.ts`, `server/overseer.ts` stay at the root):
+Server domains (entry points `server/index.ts`, `server/dev.ts`, `server/cli.ts` stay at the root):
 
 ```text
 server/
@@ -83,18 +84,11 @@ server/
                    to verified or recurred from those outcomes
     sources/       one collector per signal: stopped work, worker failures, IT recoveries and
                    investigations, improvement proposals, provider errors, Slack deliveries, outbox
-    settlement/    stale-state settlement for the Overseer: the closed gate, the route, the Office's
-                   reading of what it would settle, the three local mappings (Slack supersession,
-                   conversation reconciliation, incomplete-history retirement), receipts and outcomes
   release/         release builds and identity: exact-commit build, release.json manifest,
                    the release launchd runs; deployment: controller pin and launcher, the
                    release floor a deploy does not go below, deploy lock and journal, fence
                    hold, idle wait, stop, store backup and snapshot, plist install, start,
                    verification, active-release record, rollback, STOP
-  overseer/        the Overseer repair runner, outside the Office service (`area:repair`): one
-                   observe-only pass, its root and private folders, pass lock, STOP and pause,
-                   read-only Office client, outage journal, selection of the incident in flight,
-                   and the `pnpm office overseer` controls
 tests/unit/        mirrors server/ (plus ui/ for src/ logic)
 ```
 
@@ -119,27 +113,6 @@ src/
   runtime, claims and Effects; role-specific payloads do not create another
   orchestrator. Ship changed contracts, compatible historical readers and their
   behavioral checks together.
-- The Overseer (`server/overseer.ts`, `server/overseer/`) is the one authorized
-  exception to that rule: an independently supervised repair orchestrator with
-  constrained model invocation, because it must operate when the Office service is
-  broken. Today it only observes and invokes no model. It takes no Office scheduler
-  claims, changes live Office state only through validated Office routes, and routes
-  external mutations through the existing Effects. The exception gives ordinary
-  Office employees and configured project delivery no other dispatch path; they keep
-  the shared runtime and claims.
-- The Overseer may settle a stale alert source only through the validated Office
-  incident settlement route (`server/incidents/settle-stale-state.ts`). Its three
-  operations are `supersede-slack-delivery` for an explicitly bound replacement,
-  `reconcile-conversation` for a proven answered retry, and `retire-incomplete-history`
-  for an eligible exact record. The Office revalidates current evidence and records the
-  Overseer actor, incident and event. Writes are limited to the named local
-  dispositions, their source-bound investigation resolutions, derived outbox, local
-  audit and incident ledger. Sending, deleting, retrying, resuming and taking scheduler
-  claims are outside this grant. Holds, unresolved questions, unsupported work and
-  other uncertain effects stay protected. Housekept records settlement of the alert
-  source, not a repaired defect. Live settlement and readers ship disabled
-  (`staleStateSettlementGate`, `modelDispatchGate`); activation requires Joe's separate
-  go-ahead.
 
 - Models decide: research, implementation, review verdicts, repair content.
 - The deterministic harness acts: worktrees, pushes, PR creation and promotion, board
@@ -221,7 +194,7 @@ above:
 | `area:telemetry` | Model routes, usage capture and estimated cost |
 | `area:operations` | Harness operation retention |
 | `area:it` | IT specialist: checks, recoveries, recovery ledger and reports |
-| `area:repair` | Incident ledger, repair wait and resume, the Overseer runner |
+| `area:repair` | Incident ledger, repair wait and resume |
 | `area:knowledge` | Lessons, retrospectives and improvement proposals |
 | `area:features` | Feature planning, handoff and release |
 | `area:ui` | The browser app under `src/`: scene, panels, settings and work views |

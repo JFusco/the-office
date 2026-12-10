@@ -79,41 +79,6 @@ old read-backs complete from a valid replacement receipt without another model
 or Slack send. The command only changes local audit/alert state; it never sends,
 edits, deletes or retries a Slack message.
 
-## Overseer stale-state settlement
-
-The Overseer's stale-state settlement ships disabled. Its gate is closed and no runner pass calls it.
-When enabled, it could close two kinds of IT-visible alert sources on its own, always through the
-Office's validated settlement route. It never sends, edits, deletes or retries anything, and an IT
-finding never authorizes it.
-
-- **Slack closeout by an explicitly bound replacement.** The rule is the automatic closeout above,
-  not the operator's.
-  - The replacement must be the one confirmed delivery created strictly after the original whose
-    human request to Morgan names the exact original in `slackReplacement.originalDeliveryId`. Joe's
-    own command keeps its rule, which also accepts the same instant.
-  - An IT investigation of that delivery being worked, or an unsettled write or claim on the
-    replacement's request, leaves the original untouched.
-  - A shared ticket or pull request alone is not a binding. A missing, wrong or second binding leaves
-    the original untouched.
-  - The Office checks the binding again at the write and at read-back. A proof the Overseer wrote
-    stops standing if the binding disappears, and the warning returns.
-  - Only the Slack investigations bound to that exact project, delivery and request are resolved. No
-    other candidate is admitted, nothing is learned, and attempts are kept.
-  - The original delivery stays `uncertain`.
-  - A notice or failed conversation that absorbs the delivery is not settled this way.
-- **Retirement of incomplete diagnosis history.** It applies only to a record the IT collector still
-  reports and that retire-history accepts exactly as it stands. That is either a blocked harness
-  diagnosis of surviving subprocesses with a blocked Office fix, or a blocked transient read with its
-  closed claim and saved evidence.
-  - Worker termination, claims, holds and unsettled writes are checked as for Joe's command.
-  - A record Joe already queued for retirement is left to his request.
-  - The disposition and the health panel name the Overseer and the incident, never Joe.
-  - The original status, attempts and report stay.
-
-Unresolved questions, holds, missing proofs and other uncertain effects stay where they are. A
-settled warning means its alert source was closed under that contract, not that the cause was
-diagnosed or fixed. See [Overseer, Settling stale state](overseer.md#settling-stale-state).
-
 ## Future subprocess warnings
 
 The worker harness now classifies surviving-subprocess rejection with the typed

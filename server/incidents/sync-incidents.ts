@@ -1,6 +1,6 @@
 import { subjectKey, type IncidentCandidate } from '../../src/contracts/incidents';
 import { attributedRecords } from './attributed-records';
-import { groupCandidates, type ObservedIncident } from './candidates';
+import { groupCandidates } from './candidates';
 import type { IncidentChange, IncidentLedger } from './incident-ledger';
 import type { OfficeObservation } from './observe-projects';
 import type { IncidentCollector, ProjectObservation } from './observation';
@@ -8,7 +8,6 @@ import { mailboxFreeze } from './mailbox-freeze';
 import { redactEvidence } from './redact-evidence';
 import { frozenKey, planSync } from './plan-sync';
 import { releasedFallbacks } from './released-fallbacks';
-import { RUNNER_PROJECT } from './runner-report';
 import { COLLECTORS, SOURCE_OF } from './sources/collectors';
 import { stoppedCoverage } from './stopped-coverage';
 
@@ -21,33 +20,8 @@ import { stoppedCoverage } from './stopped-coverage';
  * outbox reader is told which records stopped work holds this pass. Saved items can be released on
  * the same coverage after a readable outbox pass, or on fresh stopped-work reports during an outage.
  */
-export function syncIncidents(ledger: IncidentLedger, observation: OfficeObservation, now: Date, collectors: readonly IncidentCollector[] = COLLECTORS, report: (message: string) => void = console.error): IncidentChange {
-    const { change } = prepareObservation(ledger, observation, now, collectors, report);
-    ledger.record(change);
-    return change;
-}
-
-/** One observation pass read and compared with the ledger, nothing recorded. */
-export interface PreparedObservation {
-    /** What recording this pass would change. */
-    change: IncidentChange;
-    /** What the collectors reported this pass, grouped by cause. */
-    observed: Map<string, ObservedIncident>;
-    /** Subject keys this pass reported, after folding: fresh sightings. */
-    sighted: ReadonlySet<string>;
-    /** Sources that could not be seen, as `frozenKey`s, and their subjects kept open. */
-    frozen: ReadonlySet<string>;
-    released: ReadonlySet<string>;
-}
-
-/**
- * The read-only part of `syncIncidents`: every collector over every project, grouped, folded and
- * compared with the ledger, exactly as a sync would record it. Writes nothing, so a caller can
- * inspect what stands now without advancing observation (see settlement/candidates.ts).
- */
-export function prepareObservation(ledger: IncidentLedger, { observations, unreadable }: OfficeObservation, now: Date, collectors: readonly IncidentCollector[] = COLLECTORS, report: (message: string) => void = console.error): PreparedObservation {
-    // The runner's subject is written by its own reports (record-runner-failure.ts); no project observation sees it.
-    const frozen = new Set<string>([frozenKey(RUNNER_PROJECT, 'runner')]), open = ledger.current();
+export function syncIncidents(ledger: IncidentLedger, { observations, unreadable }: OfficeObservation, now: Date, collectors: readonly IncidentCollector[] = COLLECTORS, report: (message: string) => void = console.error): IncidentChange {
+    const frozen = new Set<string>(), open = ledger.current();
     for (const { projectId, error } of unreadable) { frozen.add(frozenKey(projectId, '*')); report(`Incident observation could not read ${projectId}: ${error}`); }
     for (const observation of observations) {
         if (observation.state.paused || observation.state.draining) frozen.add(frozenKey(observation.projectId, 'stopped-work'));
@@ -83,6 +57,6 @@ export function prepareObservation(ledger: IncidentLedger, { observations, unrea
     }
     const observed = groupCandidates(candidates, attributedRecords(open, frozen, released));
     const change = planSync(ledger.current(observed.keys()), observed, now, { frozen, released, history: (incident, subject) => ledger.subjectHistory(incident, subject) });
-    const sighted = new Set([...observed.values()].flatMap(incident => [...incident.subjects.keys()]));
-    return { change, observed, sighted, frozen, released };
+    ledger.record(change);
+    return change;
 }
