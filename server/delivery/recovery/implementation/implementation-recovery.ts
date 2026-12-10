@@ -23,6 +23,7 @@ import { parseBrainStatus } from '../../../maintenance/brain/brain-status';
 import { checkAdoption } from '../../publication/marker-adoption';
 import { remoteRefs } from '../../publication/marker-publication';
 import { releaseMarkerApplies } from '../../publication/release-marker-check';
+import { recoveredFindingGaps } from './recovered-finding-gaps';
 
 type Ownership = { complete: boolean; fresh: boolean; expiresAt?: string; ownership?: { status: string } };
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -317,7 +318,6 @@ Read the COMPLETE native session and EVERY tool command, output and background o
 
 /** Original findings stay required through independent review and QA. */
 export function recoveredFindingsResolved(job: TicketJob, stage: string, result: StageResult): boolean {
-    return job.implementationRecovery?.kind !== 'candidate' || !['review', 'validate'].includes(stage) ||
-        !job.candidateRecovery?.findingIds.some(id => !result.findings.some(finding => finding.id === id &&
-            (stage === 'validate' ? finding.status === 'verified' : finding.status !== 'open')));
+    const gaps = recoveredFindingGaps(job, stage, result);
+    return !gaps.missing.length && !gaps.unresolved.length;
 }

@@ -28,6 +28,7 @@ import { needsDecision, park } from '../parking/park';
 import { repairDispositions, revisedRepair, retainRepairEvidence } from '../repairs/delivery-repairs';
 import { discoveryReviewSatisfied } from '../recovery/implementation/discovery-recovery';
 import { recoveredFindingsResolved } from '../recovery/implementation/implementation-recovery';
+import { recoveredFindingGaps, recoveredFindingsError } from '../recovery/implementation/recovered-finding-gaps';
 import { deliveryInputSha256 } from '../../github/github-context';
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -262,7 +263,8 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
         }
         // Ordinary acceptance still uses the existing original-finding gates.
         if (!discoveryReviewSatisfied(job, job.stage, result) || !recoveredFindingsResolved(job, job.stage, result) || result.outcome !== 'passed' ||
-            result.commit !== job.head || result.findings.some(f => f.status === 'open') || new Set(result.findings.map(f => f.id)).size !== result.findings.length || result.paidRuns !== 0) throw new Error('Continuation ordinary review/QA has unresolved original or technical findings');
+            result.commit !== job.head || result.findings.some(f => f.status === 'open') || new Set(result.findings.map(f => f.id)).size !== result.findings.length || result.paidRuns !== 0)
+            throw new Error(recoveredFindingsError(recoveredFindingGaps(job, job.stage, result), 'Continuation ordinary review/QA has unresolved original or technical findings'));
         this.store.transaction(() => {
             assertFinal(); job.stage = deliveryNextStage(job); job.status = 'queued'; job.detail = result.summary;
             learn();
@@ -326,9 +328,9 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
     }
     if (await this.queueSourceRepair(job, result, root)) { learn(); return; }
     if (!discoveryReviewSatisfied(job, job.stage, result))
-        throw new Error('Discovery continuation requires independent disposition of each original finding');
+        throw new Error(recoveredFindingsError(recoveredFindingGaps(job, job.stage, result), 'Discovery continuation requires independent disposition of each original finding'));
     if (!recoveredFindingsResolved(job, job.stage, result)||!savedPrerequisiteFindingsResolved(job,job.stage,result))
-        throw new Error('Recovered implementation findings require explicit independent disposition');
+        throw new Error(recoveredFindingsError(recoveredFindingGaps(job, job.stage, result)));
     if (job.repairCycle && job.repairCycle.phase !== 'diagnosis' && ['update-base', 'review', 'validate'].includes(job.stage) && !repairDispositions(job.repairCycle, result, job.stage === 'validate', handsOff(this.store)))
         throw new Error('Repair must retain every original finding and its explicit current-head disposition');
     if(result.outcome==='passed')assertScopeRepairResumeFindings(this.store,job,job.stage,result);
