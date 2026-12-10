@@ -3,7 +3,7 @@ import type { BlockedCause } from '../../src/contracts/work';
 const LABELS: Partial<Record<string, { cause: BlockedCause; label: string }>> = {
     failed: { cause: 'failed', label: 'Failed, not retried' },
     uncertain: { cause: 'unconfirmed', label: 'Effect unconfirmed; read back, never resent' },
-    interrupted: { cause: 'interrupted', label: 'Interrupted, waiting for recovery' },
+    interrupted: { cause: 'interrupted', label: 'Interrupted' },
     blocked: { cause: 'unclassified', label: 'Blocked' },
 };
 
@@ -12,7 +12,10 @@ function explanation(record: { detail?: unknown; error?: unknown }) {
     const text = [record.error, record.detail].find(value => typeof value === 'string' && value.trim()) as string | undefined;
     if (!text) return '';
     const line = text.trim().split('\n')[0].replace(/^Error:\s*/, '');
-    return line.length > 240 ? `${line.slice(0, 240)}…` : line;
+    if (line.length <= 240) return line;
+    // Cut before the word that crosses the limit; a single word longer than the limit is cut at it.
+    const space = line.slice(0, 241).search(/\s\S*$/);
+    return `${(space > 0 ? line.slice(0, space) : line.slice(0, 240)).trimEnd()}…`;
 }
 
 /**

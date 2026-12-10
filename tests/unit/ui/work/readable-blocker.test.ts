@@ -2,17 +2,18 @@ import { describe, expect, test } from 'vitest';
 import { nextLine, readableBlocker, readableCause, readablePreview, recordedAction, remainingEvidence } from '../../../../src/work/readable-blocker';
 import { shortSummary } from '../../../../src/work/work-summary';
 
-// One stopped CMS draft (GH-268): the job's detail, the scheduler's 240-character copy and the old view's 240 summary.
+// One stopped CMS draft (GH-268): the job's detail, the scheduler's 240-character copy and the old view's 240 summary,
+// which is whole now that the full commit reads as "a commit".
 const sha = 'b11350821899bbba8497ef76025fc834a3d8335f';
 const detail = `Error: A [skip release] commit could not be shown to leave the npm package unchanged: incomplete coverage: the remote boundary ${sha} is not in this repository; nothing is fetched to decide. Nothing was pushed; a person decides.`;
 const schedulerCopy = `Blocked: ${detail.slice('Error: '.length, 'Error: '.length + 240)}…`;
 const summaryCopy = shortSummary(detail);
-const cause = 'A [skip release] commit could not be shown to leave the npm package unchanged: incomplete coverage: the remote boundary the reviewed commit is not in this repository; nothing is fetched to decide. Nothing was pushed; a person decides.';
+const cause = 'A [skip release] commit could not be shown to leave the npm package unchanged: incomplete coverage: the remote boundary a commit is not in this repository; nothing is fetched to decide. Nothing was pushed; a person decides.';
 
 describe('readableBlocker', () => {
-    test('three copies of one stop, two of them cut, read as the cause once and the next owner', () => {
+    test('three copies of one stop, one of them cut, read as the cause once and the next owner', () => {
         expect(schedulerCopy.endsWith('a …')).toBe(true);
-        expect(summaryCopy).toMatch(/…$/);
+        expect(summaryCopy).toBe(`Error: ${cause}`);
         expect(readableBlocker({ causes: [summaryCopy, detail, schedulerCopy], owner: 'Morgan' }))
             .toEqual({ cause, action: '', next: 'Next owner: Morgan' });
         // A cut copy seen first gives way to the whole sentence that follows it.
@@ -23,6 +24,10 @@ describe('readableBlocker', () => {
         expect(readableCause(['Error: Push refused.', 'Failed, not retried: Push refused.'])).toBe('Push refused.');
         expect(readableCause(['Effect unconfirmed; read back, never resent: The comment may have posted.'])).toBe('The comment may have posted.');
         expect(readableCause(['Interrupted, waiting for recovery: Worker exited.', 'Stopped (parked): Worker exited.'])).toBe('Worker exited.');
+        // The current interrupted label, and a bare one, go too; the word inside a sentence stays.
+        expect(readableCause(['Interrupted: Worker exited.', 'Interrupted'])).toBe('Worker exited.');
+        expect(readableCause(['Interrupted: The run was Interrupted by a restart.'])).toBe('The run was Interrupted by a restart.');
+        expect(readableCause(['Interrupted by a restart.'])).toBe('Interrupted by a restart.');
         expect(readableCause(['Saved blocker (Oct 31, 2026 at 12:17:18 PM EDT): Waiting for stable SDK'])).toBe('Waiting for stable SDK');
         expect(readableCause(['Checks running', 'Work is watching'])).toBe('Checks running');
         expect(readableCause(['', 'Blocked'])).toBe('Blocked');
@@ -43,6 +48,15 @@ describe('readableBlocker', () => {
         expect(parked).toEqual({ cause: 'Waiting for stable SDK.', action: 'Morgan rechecks current upstream evidence.', next: 'Next: Morgan rechecks current upstream evidence.' });
         expect(nextLine('Mor', 'Morgan rechecks.')).toBe('Next: Mor · Morgan rechecks.');
         expect(recordedAction('Next owner: Morgan rechecks.')).toBe('Morgan rechecks.');
+    });
+
+    test('a standalone historical interruption label renders as Interrupted and keeps a recorded recovery action', () => {
+        const historical = 'Interrupted, waiting for recovery';
+        expect(readableCause([historical])).toBe('Interrupted');
+        expect(readableCause([`${historical}.`, 'Interrupted'])).toBe('Interrupted');
+        expect(readableBlocker({ causes: [historical], owner: 'Morgan', next: 'Resume the saved run.' })).toEqual({
+            cause: 'Interrupted', action: 'Resume the saved run.', next: 'Next: Morgan · Resume the saved run.',
+        });
     });
 
     test('with no recorded action only the owner is named; nothing is invented', () => {

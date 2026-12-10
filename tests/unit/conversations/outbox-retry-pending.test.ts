@@ -37,10 +37,11 @@ test('a stop the Office will not retry, or has stopped retrying, is still put to
     ] as const) {
         const stopped = job(extra);
         expect(readRetryPending(stopped, SOON), name).toBe(false);
-        expect(outbox(stopped), name).toEqual(['Read back GH-173 delivery']);
+        // None records a cause of its own, so each is titled by the stage it stopped at.
+        expect(outbox(stopped), name).toEqual([`GH-173 delivery stopped at ${'stage' in extra ? 'candidate base update' : 'Sam’s PR review'}`]);
     }
     // Retries are not planned while the Office is paused, so the stop is shown.
-    expect(outbox(job(), true)).toEqual(['Read back GH-173 delivery']);
+    expect(outbox(job(), true)).toEqual(['GH-173 delivery stopped at Sam’s PR review']);
     // A job that is not stopped is never pending a retry.
     expect(readRetryPending(job({ status: 'working' }), SOON)).toBe(false);
 });
@@ -53,7 +54,7 @@ test('an interrupted read and a reply cut off by the output limit are retried th
 test('the wait for the planner is bounded: a stop nobody scheduled a retry for within the grace period is put to Joe', () => {
     const late = new Date(Date.parse(STOPPED) + RETRY_PLAN_GRACE_MS + 1000);
     expect(readRetryPending(job(), late)).toBe(false);
-    expect(outbox(job(), false, late)).toEqual(['Read back GH-173 delivery']);
+    expect(outbox(job(), false, late)).toEqual(['GH-173 delivery stopped at Sam’s PR review']);
     // Once a retry is scheduled the job stays out of the outbox however long the back-off is.
     const scheduled = job();
     planReadRetry(scheduled, SOON);
@@ -77,7 +78,7 @@ test('a stop a harness repair covers is not put to Joe while the wait holds, and
     expect(asked(at, { ...NOTHING_STRONGER, unsettled: () => ({ workKeys: new Set(['brain:delivery:job']), attempts: new Set() }) })).toEqual(['ticket-job:job', 'ticket-job:other']);
     // A decision that reached the board is Joe's whatever is being repaired.
     Object.assign(stopped, { detail: 'Decision needed: choose', parked: { published: true, reason: 'choose', stage: 'lead-pr', marker: 'm' } });
-    expect(projectOutbox(state, at, NOTHING_STRONGER).find(action => action.id === 'ticket-job:job')?.title).toBe('GH-173 needs a decision on the board');
+    expect(projectOutbox(state, at, NOTHING_STRONGER).find(action => action.id === 'ticket-job:job')?.title).toBe('GH-173 needs your decision');
     Object.assign(stopped, { detail: 'Error: Worktree is missing', parked: undefined });
     expect(asked()).toEqual(['ticket-job:other']);
     // 48 hours without progress: the request is back.
@@ -125,9 +126,52 @@ const instruction = "Sam's review found: [skip release].\n\nWhat's needed: edit 
 const harnessPark = (extra: Record<string, unknown> = {}) => ({ stage: 'lead-pr', reason, at: STOPPED, published: false, instruction, marker: 'Office decision job:1', metadata: { route: {} }, ...extra });
 const detail = (j: any) => { const state = { ...initialSnapshot(), coordination: coordination() } as any; state.coordination.jobs = [j]; return projectOutbox(state, SOON).find(action => action.id === 'ticket-job:job'); };
 
-test('a published harness-worded park shows its reason and its full instruction, with the pickup lane it names; a model park keeps the Ready wording', () => {
-    expect(detail(job({ detail: `Decision needed: ${reason}`, parked: harnessPark({ published: true }) }))).toMatchObject({ title: 'GH-173 needs a decision on the board', detail: `${reason}\n\n${instruction}` });
-    expect(detail(job({ detail: 'Decision needed: choose', parked: { stage: 'review', reason: 'choose', at: STOPPED, published: true } }))?.detail).toBe('choose\nMove the card back to Ready to resume review.');
+test('a published harness-worded park shows its reason and its full instruction, with the pickup lane it names; a model park names the current pickup lane', () => {
+    expect(detail(job({ detail: `Decision needed: ${reason}`, parked: harnessPark({ published: true }) }))).toMatchObject({ title: 'GH-173 needs your decision', detail: `${reason}\n\n${instruction}` });
+    const modelPark = (pickup?: { enabled: boolean; status: string }, project?: object, savedInstruction?: string) => {
+        const state = { ...initialSnapshot(), coordination: coordination(), ...(project && { project }) } as any;
+        if (pickup) state.coordination.pickup = pickup;
+        state.coordination.jobs = [job({ detail: 'Decision needed: choose', parked: { stage: 'review', reason: 'choose', at: STOPPED, published: true, instruction: savedInstruction } })];
+        return projectOutbox(state, SOON).find(action => action.id === 'ticket-job:job');
+    };
+    // The saved pickup setting, else the provider default; resume compares the card with the same lane.
+    const pickup = { enabled: true, status: 'In progress' };
+    expect(modelPark(pickup)).toMatchObject({ title: 'GH-173 needs your decision', detail: 'choose\nMove the card back to In progress to resume review.' });
+    expect(modelPark(undefined, { id: 'brain', provider: 'github' })?.detail).toBe('choose\nMove the card back to Ready to resume review.');
+    const savedInstruction = 'Move the card back to Ready when the vendor approves.';
+    expect(modelPark(pickup, undefined, savedInstruction)?.detail).toBe(`choose\n\n${savedInstruction}`);
+    // Pickup off, or no lane to name: the decision alone, with no promise that a card move resumes it.
+    expect(modelPark({ enabled: false, status: 'Ready' })?.detail).toBe('choose');
+    expect(modelPark()?.detail).toBe('choose');
+});
+
+test('an Azure rollout item requires a failed build for a known merge commit', () => {
+    const state = initialSnapshot(), key = 'CEC-9', mergeCommit = 'a'.repeat(40);
+    state.tickets = [{ key, stage: 'ready-for-staging', prId: 3, results: { 'ready-for-staging': { outcome: 'passed' } } }] as typeof state.tickets;
+    const pr = { id: 3, title: 'Staging PR', draft: false, status: 'completed', source: 'candidate', target: 'staging', commit: '', mergeCommit: '', url: '', policies: [] };
+    const build = { id: 42, name: 'Staging', status: 'completed', result: 'failed', commit: '', branch: 'staging', url: '', stages: [] };
+    state.azure.prs = [pr];
+    state.azure.builds = [build];
+    const deployment = () => projectOutbox(state, SOON).find(action => action.id === `deployment:${key}` && action.status === 'open');
+    expect(deployment()).toBeUndefined();
+    pr.mergeCommit = mergeCommit;
+    state.azure.builds.push({ ...build, id: 43, commit: mergeCommit });
+    expect(deployment()?.detail).toContain(`Azure build 43 failed for ${mergeCommit}, the merged commit.`);
+});
+
+test('a stopped delivery with no writer view is titled by its recorded cause, with no invented next action', () => {
+    const titled = (extra: Record<string, unknown>) => {
+        const state = { ...initialSnapshot(), coordination: coordination() } as any;
+        state.coordination.jobs = [job({ detail: 'Error: Worktree is missing', stop: { kind: 'unclassified', at: STOPPED }, retry: { attempts: 3, nextAt: '', history: [], exhausted: true }, ...extra })];
+        return projectOutbox(state, SOON).find(action => action.id === 'ticket-job:job');
+    };
+    expect(titled({ stop: { kind: 'uncertain-effect', at: STOPPED } })?.title).toBe('Read back GH-173 delivery');
+    for (const kind of ['hold', 'authority', 'release-marker'])
+        expect(titled({ stop: { kind, at: STOPPED } })?.title, kind).toBe('GH-173 needs your decision');
+    expect(titled({ stop: { kind: 'paused', at: STOPPED } })?.title).toBe('GH-173 delivery stopped at Sam’s PR review');
+    expect(titled({ stage: 'implement', status: 'interrupted' })?.title).toBe('GH-173 delivery stopped at development');
+    for (const kind of ['uncertain-effect', 'hold', 'unclassified'])
+        expect(titled({ stop: { kind, at: STOPPED } })?.nextAction, kind).toBeUndefined();
 });
 
 test('an unpublished harness-worded park with an unconfirmed comment or card move is a visible stop with the edit, the write and its own error, even while a read retry is pending', () => {
@@ -145,7 +189,7 @@ test('an unpublished harness-worded park with an unconfirmed comment or card mov
     expect(lane.detail).toContain('Last stop: Error: Previous board transition remains uncertain');
     // A known route stop explains itself; an unpublished park with nothing unconfirmed and no stop keeps the default item.
     expect(detail(job({ stop: undefined, detail: 'Error: x', parked: harnessPark({ stopped: 'The park sends nothing more: automatic pickup is turned off. Restore it, then ask for review-pr to finish the park.' }) }))?.detail).toContain('automatic pickup is turned off. Restore it');
-    expect(detail(job({ stop: undefined, detail: 'Error: x', parked: harnessPark() }))?.title).toBe('Read back GH-173 delivery');
+    expect(detail(job({ stop: undefined, detail: 'Error: x', parked: harnessPark() }))?.title).toBe('GH-173 delivery stopped at Sam’s PR review');
 });
 
 test('with the owning store, the outbox and reply validation follow the current delivery retry decision, not the raw timer', async () => {
@@ -159,7 +203,7 @@ test('with the owning store, the outbox and reply validation follow the current 
         f.store.state.paused = false;
         const id = `ticket-job:${job.id}`, open = () => currentOutbox(f.store).find(action => action.id === id && action.status === 'open');
         // Long past the planner's grace with nothing planned: the stop is shown, and saved as displayed.
-        expect(open()?.title).toBe(`Read back ${job.key} delivery`);
+        expect(open()?.title).toBe(`${job.key} delivery stopped at draft PR`);
         f.store.state.outbox = currentOutbox(f.store);
         reconcileReadRetries(f.store, new Date());
         expect(job.retry!.nextAt).toBeTruthy();

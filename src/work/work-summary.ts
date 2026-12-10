@@ -41,7 +41,7 @@ export function actionSummary(id: string) {
     if (id.startsWith('assignment:'))
         return 'Morgan must read the saved intake result and explain any remaining hold or blocker before development starts.';
     if (id.startsWith('ticket-job:'))
-        return 'Ask Morgan to recheck this delivery blocker. No merge approval is being requested.';
+        return 'No merge approval is being requested.';
     if (id.startsWith('time:'))
         return 'If the note says nothing was sent, the Office tries again on its own. Otherwise confirm the recorded hours before another time update.';
     if (id.startsWith('merge-notice:'))
@@ -55,6 +55,8 @@ export function mailboxWork(state: OfficeSnapshot) {
     const latest = [...new Map(reviews.map(r => [r.key, r])).values()];
     return { queued: latest.filter(r => r.status === 'queued').length, working: latest.filter(r => r.status === 'working').length, reviewed: latest.filter(r => !['queued', 'working'].includes(r.status)).length, assigned: state.coordination?.listener.assigned.length || 0 };
 }
+/** A GitHub delivery stage as a person names it. */
+export const DELIVERY_STAGE_NAMES: Record<TicketJob['stage'], string> = { 'scope-repair': 'saved candidate repair', 'ci-recovery': 'CI failure recovery', implement: 'development', 'update-base': 'candidate base update', review: 'code review', validate: 'verification', draft: 'draft PR', 'lead-pr': 'Sam’s PR review', 'prepare-pr': 'PR dependency preparation', merge: 'Sam’s merge', closeout: 'Morgan’s closeout' };
 export function deliveryLabel(job: TicketJob) {
     if (job.ciFollowupKey)
         return `Waiting for CI repair ${job.ciFollowupKey}`;
@@ -68,7 +70,7 @@ export function deliveryLabel(job: TicketJob) {
         return job.mergeCommit ? 'Merged · watching Actions' : 'Waiting for PR readiness';
     const repair = deliveryRepairProjection(job);
     if (repair?.phase) return `${job.status === 'queued' ? 'Queued' : 'Working'} · ${repair.phase}`;
-    const next = { 'scope-repair': 'saved candidate repair', 'ci-recovery': 'CI failure recovery', implement: 'development', 'update-base': 'candidate base update', review: 'code review', validate: 'verification', draft: 'draft PR', 'lead-pr': 'Sam’s PR review', 'prepare-pr': 'PR dependency preparation', merge: 'Sam’s merge', closeout: 'Morgan’s closeout' }[job.stage];
+    const next = DELIVERY_STAGE_NAMES[job.stage];
     return job.status === 'queued' ? `Queued for ${next}` : `Working on ${next}`;
 }
 /** External waits stay on the board with Morgan; they are not human approval requests. */
