@@ -2,18 +2,27 @@ import { activeImplementRefusal } from '../../../src/work/implement-refusal';
 import { protectedAlertOriginal } from '../closeout/covered-alert/protect-original';
 import { deliveryRetryDecision } from '../attempts/delivery-retry';
 import { writerRestartPending } from '../attempts/restart-writer';
+import { unreplayableQuotaWriter } from '../attempts/quota/unreplayable';
+import { freezeReads } from '../../incidents/repair/freeze-reads';
+import { repairFreeze } from '../../incidents/repair/repair-freeze';
 import { holdReason } from '../../office/project-holds';
 import { deliveryAdmission } from '../harness/delivery-admission';
 import type { Store } from '../../store/store';
 import type { TicketJob } from '../../../src/shared';
 
+/**
+ * A quota refusal the guard can never replay has no restart coming, whatever the restart window says.
+ * A stop an effective repair wait holds stays the harness's, as the restart pass leaves it.
+ */
 export function stoppedCardEligible(store: Store, job: TicketJob): boolean {
+    const now = store.clock.now();
     return !!store.project.githubProject && !store.state.paused && !store.state.draining &&
         job.status === 'blocked' && !protectedAlertOriginal(store,job) && !activeImplementRefusal(job) && !job.parked && !job.dependsOnPR &&
         !holdReason(store.project, job.key) && !(job.pr && holdReason(store.project, `GH-${job.pr}`)) &&
         !['paused', 'provider-checks'].includes(job.stop?.kind || '') &&
-        !!deliveryAdmission(store, job) && !writerRestartPending(store, job) &&
-        deliveryRetryDecision(store, job, store.clock.now()).state !== 'pending';
+        !!deliveryAdmission(store, job) && (unreplayableQuotaWriter(store, job) || !writerRestartPending(store, job)) &&
+        deliveryRetryDecision(store, job, now).state !== 'pending' &&
+        !repairFreeze(store.state, { kind: 'delivery', id: job.id }, now, freezeReads(store, now));
 }
 
 /** A historical stop may have no classified timestamp. Its recorded stage and update identify that stop. */
