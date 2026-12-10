@@ -146,16 +146,17 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: im
     for (const j of state.coordination?.jobs || [])
         if (j.mergeApprovalRequired)
             item(`merge-approval:${j.id}`, `Approve PR #${j.pr} merge`, `${j.key}: Sam’s review passed for ${j.head}. Approve this specific head to queue the merge; the Office will recheck live GitHub requirements first.`, 'pm', j.key, j.prUrl);
-    // The lane a model park resumes from (`resume.ts`); without a project or a saved setting it is not known.
-    const pickup = state.coordination?.pickup ?? (state.project ? { enabled: true, status: defaultPickupStatus(state.project) } : undefined);
     for (const j of state.coordination?.jobs || []) {
         if (parkedProviderWait(j)) continue;
         const harnessPark = metadataParkAction(j);
         // A park write sent and not read back is a visible stop, whatever read retry is pending.
         if (harnessPark && (j.parked!.published || !awaitingRepair('delivery', j.id)))
             item(`ticket-job:${j.id}`, harnessPark.title, harnessPark.detail, 'pm', j.key, j.prUrl);
-        else if (j.status === 'blocked' && j.parked?.published && j.detail.startsWith('Decision needed'))
+        else if (j.status === 'blocked' && j.parked?.published && j.detail.startsWith('Decision needed')) {
+            // The lane a model park resumes from (`resume.ts`); without a project or a saved setting it is not known.
+            const pickup = state.coordination?.pickup ?? (state.project ? { enabled: true, status: defaultPickupStatus(state.project) } : undefined);
             item(`ticket-job:${j.id}`, `${j.key} needs a decision on the board`, `${j.parked.reason}${pickup?.enabled ? `\nMove the card back to ${pickup.status} to resume ${j.parked.stage}.` : ''}`, 'pm', j.key, j.prUrl);
+        }
         // A stop the Office retries by itself is not Joe's, from the moment it happens; retries are not planned while paused.
         else if (['blocked', 'interrupted'].includes(j.status) && !retrying(j) && !awaitingRepair('delivery', j.id)) {
             const writer = writerReads?.(j), refusal = activeImplementRefusal(j);
