@@ -6,6 +6,8 @@ export interface TimelineEntry {
     at?: string;
     label: string;
     detail?: string;
+    /** The recorded event text the label ends with, after any role prefix. */
+    said?: string;
     mark: 'start' | 'passed' | 'repair' | 'blocked' | 'skipped';
 }
 const stageLabel = (stage: string) => STAGE_LABELS[stage as keyof typeof STAGE_LABELS] || stage.replaceAll('-', ' ');
@@ -43,7 +45,7 @@ export function ticketHistory(snapshot: OfficeSnapshot, ticket: Pick<Ticket, 'ke
         const label = queued ? 'Delivery · ' + stageLabel(event.message.replace(ticket.key + ' · ', '')) : shortSummary(event.message);
         const repair = event.kind === 'stage-started' && event.message === STAGE_LABELS.repair;
         rows.push({id: 'event:' + event.id, at: event.at, label: (!queued && event.role ? ROLE_NAMES[event.role] + ' · ' : '') + label,
-            mark: repair ? 'repair' : eventMarks[event.kind] || 'start'});
+            ...!queued && {said: label}, mark: repair ? 'repair' : eventMarks[event.kind] || 'start'});
     }
     function result(id: string, stage: string, value: StageResult, at?: string) {
         rows.push({id, at, label: stageLabel(stage) + ' · ' + value.outcome, detail: shortSummary(value.summary),

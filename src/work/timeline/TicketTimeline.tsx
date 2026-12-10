@@ -8,6 +8,7 @@ import { nextLine, remainingEvidence } from '../readable-blocker';
 import { MergeApproval } from '../MergeApproval';
 import { selectedTicketProgress } from './ticket-progress';
 import { ticketHistory } from './ticket-history';
+import { withoutShownBlocker } from './shown-blocker-once';
 import { transitionKey, useTransitions } from './use-transitions';
 
 const marks = {start: '●', passed: '✓', repair: '↩', blocked: '!', skipped: '–'};
@@ -53,12 +54,13 @@ export function TicketTimeline({snapshot, ticket, job, reduced}: {snapshot: Offi
         {history.length > 5 && <Button className="mb-3" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? 'Show recent activity' : 'Show earlier activity'}</Button>}
         <ol className="text-12">
             {recent.map(entry => {
-                const detail = snapshot.project?.provider === 'github'
-                    ? remainingEvidence(entry.detail, [progress.cause, progress.next]) : entry.detail;
+                const shown = [progress.cause, progress.next];
+                const {label, detail} = snapshot.project?.provider === 'github'
+                    ? {label: entry.label, detail: remainingEvidence(entry.detail, shown)} : withoutShownBlocker(entry, shown);
                 return <li key={entry.id} data-stage-state={entry.mark} className="relative flex items-start gap-3 pb-4">
                     <span aria-hidden="true" className="absolute inset-y-0 left-3 w-px bg-step-rule"/>
                     <span aria-hidden="true" className={cx(marker, entry.mark === 'passed' && 'bg-step-passed text-step-passed-ink')}>{marks[entry.mark]}</span>
-                    <div className="min-w-0"><span>{entry.label}</span>{entry.at && <time dateTime={entry.at} title={officeTime(entry.at)} className="ml-2 text-10 text-muted">{clock(entry.at)}</time>}
+                    <div className="min-w-0"><span>{label}</span>{entry.at && <time dateTime={entry.at} title={officeTime(entry.at)} className="ml-2 text-10 text-muted">{clock(entry.at)}</time>}
                     {detail && <p className="mt-1 text-11 leading-body text-muted">{detail}</p>}</div>
                 </li>;
             })}
