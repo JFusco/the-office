@@ -1,7 +1,10 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import { createFixtureState } from '../../../browser/fixtures/office-data';
 import { jiraQueueProgress } from '../../../../server/jira-azure/queue-progress';
 import { coordination } from '../../../../server/scheduling/coordination';
+import { PMQueue } from '../../../../src/work/PMQueue';
 import { pmQueueItems, waitingOnlyOnPrerequisites } from '../../../../src/work/pm-queue';
 import { ticketProgress } from '../../../../src/work/timeline/ticket-progress';
 import { transitionKey } from '../../../../src/work/timeline/use-transitions';
@@ -83,10 +86,10 @@ it('retires prior intake when a staging-complete ticket no longer qualifies for 
     }
 });
 
-it('projects live read-back for an outstanding Jira resume until the ticket advances', () => {
+it.each(['Candidate needs fresh credentials', ''])('projects live read-back for an outstanding Jira resume with blocker %j', blocker => {
     const {cec,brain} = createFixtureState().snapshots;
     const ticket = cec.tickets[1];
-    Object.assign(ticket,{stage:'qa',activity:'blocked',pilot:true,blocker:'Candidate needs fresh credentials'});
+    Object.assign(ticket,{stage:'qa',activity:'blocked',pilot:true,blocker});
     const request: DeliveryRequest = {id:'resume',key:ticket.key,action:'resume-ticket',requestedAt:now.toISOString(),status:'queued',error:''};
     cec.deliveryQueue = [request];
     const read = () => {
@@ -96,15 +99,71 @@ it('projects live read-back for an outstanding Jira resume until the ticket adva
         expect(ticketProgress(cec,'cec',ticket.key)).toEqual(progress);
         return {row,progress};
     };
-    expect(read()).toMatchObject({row:{group:'queued'},progress:{phase:'Resume queued · Verifying the change',
-        owner:'Morgan',next:'Read back the current ticket and candidate before resuming'}});
+    const next = 'Read back the current ticket and candidate before resuming';
+    expect(read()).toMatchObject({row:{group:'queued',detail:blocker,next},progress:{phase:'Resume queued · Verifying the change',
+        owner:'Morgan',next}});
     request.status = 'working';
-    expect(read().progress.phase).toBe('Resume in progress · Verifying the change');
+    expect(read()).toMatchObject({row:{group:'active',detail:blocker,next},progress:{phase:'Resume in progress · Verifying the change',next}});
     ticket.activity = 'working';
     expect(read().progress.phase).toBe('Verifying the change');
     request.status = 'completed';
     ticket.activity = 'blocked';
-    expect(read()).toMatchObject({row:{group:'stopped'},progress:{phase:'Blocked · Verifying the change',next:ticket.blocker}});
+    expect(read()).toMatchObject({row:{group:'stopped',detail:ticket.blocker},progress:{phase:'Blocked · Verifying the change',next:'',cause:ticket.blocker}});
+});
+
+it('keeps a Jira blocker or request error in the cause and leaves the Next slot empty', () => {
+    const {cec,brain} = createFixtureState().snapshots;
+    const ticket = cec.tickets[1];
+    const read = () => {
+        cec.jiraQueueProgress = brain.jiraQueueProgress = jiraQueueProgress(cec.project!,cec,now);
+        const row = pmQueueItems(brain).find(r => r.project === 'cec' && r.key === ticket.key)!;
+        return {row,progress:ticketProgress(brain,'cec',ticket.key,row)};
+    };
+    Object.assign(ticket,{stage:'qa',activity:'blocked',pilot:true,blocker:'Candidate needs fresh credentials'});
+    cec.deliveryQueue = [];
+    expect(read()).toMatchObject({row:{group:'stopped',detail:ticket.blocker},progress:{state:'blocked',next:'',cause:ticket.blocker}});
+    expect(ticketProgress(cec,'cec',ticket.key)).toMatchObject({next:'',cause:ticket.blocker});
+    ticket.blocker = '';
+    expect(read()).toMatchObject({row:{detail:''},progress:{next:'',cause:''}});
+    Object.assign(ticket,{stage:'mailbox',activity:'idle'});
+    const request: DeliveryRequest = {id:'start',key:ticket.key,action:'start-pilot',requestedAt:now.toISOString(),status:'interrupted',error:'Jira read failed: HTTP 503'};
+    cec.deliveryQueue = [request];
+    expect(read()).toMatchObject({row:{group:'stopped',detail:request.error},progress:{state:'blocked',next:'',cause:request.error}});
+    request.error = '';
+    for (const status of ['interrupted', 'blocked'] as const) {
+        request.status = status;
+        expect(read()).toMatchObject({row:{group:'stopped',detail:''},progress:{state:'blocked',next:'',cause:''}});
+    }
+    request.status = 'queued';
+    const {progress} = read();
+    expect(progress).toMatchObject({state:'queued',next:'Check ticket eligibility'});
+    expect(progress.cause).toBeUndefined();
+});
+
+it('keeps a local blocked Jira ticket’s blocker on its intake card once', () => {
+    const {cec} = createFixtureState(now.getTime()).snapshots;
+    const ticket = cec.tickets[1];
+    const first = 'Automatic pickup could not queue the ticket because ' + 'the board returned an incomplete ownership record '.repeat(10).trim() + '.';
+    const second = 'The saved assignment could not be verified.';
+    const blocker = first + ' ' + second;
+    const intake = 'Check current ownership.';
+    Object.assign(ticket,{stage:'mailbox',activity:'blocked',pilot:false,blocker});
+    cec.deliveryQueue = [];
+    const review: AssignmentReview = {id:'intake',key:ticket.key,summary:ticket.summary,url:ticket.url,queuedAt:now.toISOString(),
+        startedAt:'',endedAt:'',status:'queued',workRequested:'automatic',detail:second + ' ' + intake,owner:'Morgan'};
+    cec.pmQueue = [{project:'cec',projectName:'CEC',review}];
+    cec.jiraQueueProgress = jiraQueueProgress(cec.project!,cec,now);
+    expect(cec.jiraQueueProgress.some(row => row.key === ticket.key)).toBe(false);
+    const row = pmQueueItems(cec).find(r => r.key === ticket.key)!;
+    expect(row.id).toBe('intake:intake');
+    expect(row.detail).toBe(blocker + ' ' + intake);
+    expect(ticketProgress(cec,'cec',ticket.key,row)).toMatchObject({owner:'Morgan',next:'',cause:blocker});
+    const markup = renderToStaticMarkup(createElement(PMQueue, {snapshot:cec,onOpen:() => {}}));
+    for (const sentence of [first, second, intake])
+        expect(markup.split(sentence)).toHaveLength(2);
+    expect(markup).toContain('>Next owner: Morgan</p>');
+    ticket.activity = 'idle';
+    expect(pmQueueItems(cec).find(r => r.key === ticket.key)!.detail).not.toContain(ticket.blocker);
 });
 
 it('keeps the newest delivery in each project and distinguishes approvals, checks, and interruptions', () => {

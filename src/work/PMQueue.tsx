@@ -12,6 +12,7 @@ import { pmQueueItems, waitingOnlyOnPrerequisites, type PMQueueItem } from './pm
 import { nextLine } from './readable-blocker';
 import { ticketProgress } from './timeline/ticket-progress';
 import { transitionKey, useTransitions } from './timeline/use-transitions';
+import { announcedJiraCause, queueRowAnnouncement, queueRowSignature } from './jira-stop-announcement';
 
 type OpenFocus = {identity: string; scroll: HTMLElement | null; top: number};
 
@@ -40,6 +41,7 @@ function OpenTicketButton({identity, projectName, focusToRestore, ...events}: {
 
 type QueueRow = PMQueueItem & {
     progress: ReturnType<typeof ticketProgress>;
+    announcedCause: string;
     identity: string;
     signature: ReturnType<typeof transitionKey>;
 };
@@ -110,7 +112,8 @@ export function PMQueue({snapshot, onOpen, reduced = true}: {
 }) {
     const rows = pmQueueItems(snapshot).map(row => {
         const progress = ticketProgress(snapshot, row.project, row.key, row);
-        return {...row, progress, identity: row.project + ':' + row.key, signature: transitionKey(progress)};
+        const announcedCause = announcedJiraCause(snapshot, row, progress);
+        return {...row, progress, announcedCause, identity: row.project + ':' + row.key, signature: queueRowSignature(transitionKey(progress), announcedCause)};
     });
     const changes = useTransitions(snapshot, new Map(rows.map(r => [r.identity,r.signature])), reduced);
     const projects = new Map<string, {name: string; rows: QueueRow[]}>();
@@ -128,7 +131,7 @@ export function PMQueue({snapshot, onOpen, reduced = true}: {
     const time = snapshot.liveAnchor?.serverTime || snapshot.serverTime;
     return <>
         <span role="status" aria-atomic="true" className="sr-only">{rows.filter(row => changes.get(row.identity) === row.signature)
-            .map(row => [row.projectName,row.key,row.progress.phase,row.progress.owner,row.progress.next].filter(Boolean).join(' · ')).join('. ')}</span>
+            .map(row => queueRowAnnouncement(row, row.progress, row.announcedCause)).join('. ')}</span>
         <PanelHeader icon={<Inbox size={26}/>}>PM queue</PanelHeader>
         {snapshot.mode === 'live' && !live && <p className={mutedCopy}>Last confirmed{time &&
             <> · <time dateTime={time}>{officeTime(time)}</time></>}</p>}

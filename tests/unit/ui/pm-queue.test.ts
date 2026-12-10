@@ -208,7 +208,25 @@ test('stopped maintenance offers only a recorded read-back retry, and a stopped 
     s.maintenance = { runs: [run] };
     expect(pmQueueItems(s)[0]).toMatchObject({ key: 'GH-273', next: '' });
     run.readbackRetry = { attempts: 0, nextAt: '2026-10-29T02:00:00.000Z', history: [], exhausted: false };
-    expect(pmQueueItems(s)[0].next).toContain('(attempt 1/3)');
+    expect(pmQueueItems(s)[0].next).toBe('The Office reads the run back on its next pass (attempt 1/3). No approval needed.');
+    const nextAt = '2099-01-01T00:00:00.000Z';
+    run.readbackRetry = { ...run.readbackRetry, attempts: 2, nextAt };
+    const readback = { stage: 'maintenance-readback', requestId: run.id, status: 'completed' };
+    s.workLog = [readback, { ...readback, requestId: 'other-run', status: 'running' },
+        { ...readback, stage: 'brain-maintenance', status: 'running' }];
+    const action = `The Office reads the run back at ${officeTime(nextAt, 'second')} (attempt 3/3). No approval needed.`;
+    run.steps[0].result.summary += '\nNext: ' + action;
+    expect(pmQueueItems(s)[0]).toMatchObject({ detail: 'Hosted checks failed.', next: action });
+    run.steps[0].result.summary = 'Hosted checks failed.';
+    readback.status = 'running';
+    expect(pmQueueItems(s)[0].next).toBe('The Office awaits the result of the read-back in progress.');
+    run.readbackRetry.attempts = 3;
+    readback.status = 'stopping';
+    expect(pmQueueItems(s)[0].next).toBe('The Office awaits the result of the read-back in progress.');
+    readback.status = 'interrupted';
+    expect(pmQueueItems(s)[0].next).toBe(`The Office reads the run back at ${officeTime(nextAt, 'second')}. No approval needed.`);
+    run.readbackRetry.exhausted = true;
+    expect(pmQueueItems(s)[0].next).toBe('');
     const long = 'The source repair handoff could not be confirmed because ' + 'the board read returned an incomplete page '.repeat(8).trim() + '.';
     s.maintenance = { runs: [{ ...run, readbackRetry: undefined, blockerFollowup: { status: 'blocked', detail: long } }] };
     expect(pmQueueItems(s)[0].detail).toBe(long);
