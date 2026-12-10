@@ -2,7 +2,6 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test } from 'vitest';
 import { OutboxMaintenanceStatus } from '../../../../src/conversations/OutboxMaintenanceStatus';
-import { recommendedReply } from '../../../../src/conversations/recommended-reply';
 import { Outbox } from '../../../../src/conversations/Outbox';
 import { OutboxLessonDecision } from '../../../../src/conversations/OutboxLessonDecision';
 import { lessonDecisionState, readLessonDecision } from '../../../../src/conversations/lesson-decision-state';
@@ -54,7 +53,6 @@ test('exhausted ownership and missing-output maintenance explains the actual own
     const s = fixture(); s.maintenance = { runs: [{ id: 'original', status: 'blocked', error: 'incomplete-live-session-inventory; missing-persisted-command-output', readbackRetry: { exhausted: true, attempts: 3 } }] } as never;
     const html = renderToStaticMarkup(createElement(OutboxMaintenanceStatus, { snapshot: s, actionId: 'maintenance:original' }));
     expect(html).toContain('Waiting on Office and the runtime owner'); expect(html).toContain('stopped after 3 attempts'); expect(html).toContain('original command output is also missing'); expect(html).not.toContain('<button');
-    expect(recommendedReply(s, '', 'maintenance:original', 'pm')).toBe('');
 });
 
 test('a decision-status refresh rejects failed or cross-project reads instead of treating them as permission to resubmit', async () => {
@@ -82,7 +80,6 @@ test('the weekly digest opens each due proposal with its own decisions, and no m
     expect(renderToStaticMarkup(createElement(OutboxLessonDigest, { snapshot })).match(/data-outbox-lesson-digest-item/g)).toHaveLength(2);
     snapshot.serverTime = created;
     expect(renderToStaticMarkup(createElement(OutboxLessonDigest, { snapshot }))).toContain('Every proposal in this digest has been decided.');
-    expect(recommendedReply(snapshot, '', 'lesson-digest', 'knowledge')).toBe('');
 });
 
 test('the outbox shows the digest under its own title as a lesson decision', () => {

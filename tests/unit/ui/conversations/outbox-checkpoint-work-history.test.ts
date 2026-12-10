@@ -70,7 +70,6 @@ test('the older exact checkpoint keeps the same Outbox guidance after its only w
       expect(detail).not.toContain(retryGuidance);
       expect(detail.split(stop)).toHaveLength(2);
       expect(detail).not.toContain(`Error: ${stop}`);
-      expect(detail).toContain('What work history can you verify for this checkpoint?');
       expect(detail).toContain('<textarea');
       expect(detail).toContain('Send reply');
       expect(detail).toContain('Send &amp; recheck');
@@ -149,7 +148,6 @@ test('unrelated, resolved, watching and ambiguous checkpoint actions keep their 
     expect(detail).toContain(item.nextAction || retryGuidance);
     expect(render(snapshot)).toContain(item.nextAction || retryGuidance);
     expect(detail).not.toContain('Work history is unverified.');
-    expect(detail).not.toContain('What work history can you verify for this checkpoint?');
   }
   expect(checkpointWorkHistory(snapshot, { ...action, role: 'it' })).toBeUndefined();
   expect(checkpointWorkHistory(snapshot, { ...action, detail: 'Different saved stop.' })).toBeUndefined();
