@@ -634,8 +634,25 @@ count, and a stop with no recorded time is left to an operator. The rule itself 
 which resumes from the pickup lane, a held job, and one with a live worker, a queued request or an
 active claim. The existing candidate
 review transition then refuses a review with an uncertain effect. One placement answers one stop.
-No other stage is run again this way: a PR review can carry a saved CI repair that publishes, and a
-stopped implementation starts fresh through Backlog and the pickup lane.
+No other stage is run again this way, apart from the base update below: a PR review can carry a saved
+CI repair that publishes, and a stopped implementation starts fresh through Backlog and the pickup lane.
+
+A person putting the card back in the lane it was stopped from asks for a hands-off published base
+update whose one preflight read retry was spent to run again
+(`server/delivery/attempts/requeue-spent-preflight.ts`). The card must be seen on the stopped card's
+saved board item and Status field, in its saved source option, with its Status set after the stop,
+after the Office's verified move to Block and after the job was last touched, and the stop comment
+must already be posted. The stopped card must belong to the current stop, so a card still carrying an
+earlier stop's comment does not count, and a placement matching the Office's own verified return
+receipt is not a person's gesture. Only a stop proven to have sent nothing qualifies: a transient
+stop of the spent `base-preflight` retry for this stage, head and candidate, whose proof is either a
+stage read saved before any write or the bound retry's own failure before its stage ran. A settled issue-card
+move on either proof, a saved result with an uncertain effect, a board update that is unverified or
+read back off target, or an unsettled Effect refuses it, as do the skips above. The job is queued with
+the human move recorded, so the Office's own return writes nothing and only releases the card. The
+ordinary `update-base` stage then runs from its preflight under a new claim; nothing from the spent
+retry is resent. The retry record stays spent: another pre-write failure stops for a person again,
+and returning that stop's card resumes it the same way. One placement answers one stop.
 
 When a person moves a stopped, unpublished draft back to Backlog, retirement can settle its original push
 from the saved Git trace, process settlement and current repository and provider reads. The trace must
@@ -1215,8 +1232,9 @@ IT's pass and the `reconcile-read-retries` command alike).
   grants no counted retry.
 
   Success returns to ordinary stage admission under the same claim. Another transient preflight
-  failure exhausts the read allowance. Writer restart counts, salvage refs and repair releases stay
-  with the writer that earned them.
+  failure exhausts the read allowance. A person resumes that stop by returning its card to the lane
+  it was stopped from (the card-return rule above). Writer restart counts, salvage refs and repair
+  releases stay with the writer that earned them.
 - **Schedule.** The three short counted waits (30 s, 2 min, 5 min), then for a GitHub server error
   (500, 502, 503, 504) that keeps failing, counted waits of 15, 30 and 60 minutes; an attempt is spent
   when the job is queued, and a further failure after the last one exhausts the allowance. Intake,
