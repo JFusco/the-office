@@ -2,11 +2,6 @@
 
 This is the shared process baseline agreed on November 15, 2026. Every employee
 uses the existing Office runtime, scheduler and role-specific response schema.
-The one exception is the Overseer runner (see [Overseer runner](#overseer-runner)), a
-repair orchestrator supervised outside the Office service because it must work when
-that service is broken. It takes no scheduler claims, changes live Office state only
-through validated Office routes and routes external mutations through the existing
-Effects. It gives employees and configured project delivery no other dispatch path.
 There is no separate QA dispatcher or learning system. The diagrams describe
 the supported process, not proof that a particular ticket passed it. Configured
 project policy determines which optional stages run; a diagram grants no new
@@ -2753,7 +2748,7 @@ launches the controller and reports; the controller (`server/release/deploy.ts`)
 release named by the controller pin (`controller-pin.json` in the data root), never from the
 invoking checkout or the target release. A person sets the pin. An operation keeps the controller
 it started with: a resume or an `end` runs under the pin its journal recorded. The operator's
-procedure, the bootstrap and STOP recovery are in [the overseer guide](overseer.md).
+procedure, the bootstrap and STOP recovery are in [the deployment guide](deployment.md).
 
 A deployment is refused, with nothing changed, unless the target release verifies against its
 manifest, launchd runs a release of this data root and the running process loaded that release,
@@ -2863,9 +2858,7 @@ project's state and the scheduler's own projection, writes two tables of its own
 writes a project store, calls a provider or runs a model. A person can also record a repair start
 and a fix binding on an incident (see Write-back below), and the Office compares the release it
 runs with fixes that are on `main` (see Deployed fixes below); both read GitHub and write only the
-ledger. The Overseer runner reports its own failures, which the Office records on the one `runner`
-incident and its subject, `office-overseer/runner/office-service`; observation leaves that subject
-as those reports left it (see Overseer runner below). Two steps write a project store. While a repair is in progress, the stops it covers are
+ledger. Two steps write a project store. While a repair is in progress, the stops it covers are
 marked in their project (see Repair wait below). And once the fix is found in the running release,
 the Office resumes the marked stop once and removes the marker. It queues a recovery request for
 a GitHub read-back, a `resume-ticket` delivery request for a Jira/Azure pilot ticket, or the native
@@ -2999,25 +2992,22 @@ a projection that skips a revision, is refused.
 An unchanged office costs no write, and the tables themselves are created by the first recorded
 change, so a release that starts under a deployment's fence leaves the control database as it
 found it. The lifecycle states `triaged`, `fixing`, `shipped`, `deployed`, `verified`, `recurred`,
-`housekept`, `dismissed`, `needs-joe` and `abandoned` are defined; observation alone reaches only
+`dismissed`, `needs-joe` and `abandoned` are defined; observation alone reaches only
 `observed` and never changes a state a later step set. `fixing`, `shipped` and `dismissed` are set
 by the write-back events below. The Office moves `shipped` to `deployed` when the running release
 holds the fix, and returns `deployed` to `shipped` with `fix-withdrawn` when the release loses the
 fix or can no longer be verified (see Deployed fixes). A dismissal that no longer holds returns
 its incident to `observed` (see Dismissal). The Office moves `deployed` to `verified` or `recurred`,
 and `verified` to `recurred`, from what became of the fix's resumes and from the cause stopping
-work again (see Resume after a fix). `housekept` is written only by stale-state settlement and
-returns to `observed` when that settlement lapses (see Stale-state settlement); both ship behind a
-closed gate, so nothing reaches it in this release. `triaged`, `needs-joe` and `abandoned` have no
-writer yet.
+work again (see Resume after a fix). `triaged`, `needs-joe` and `abandoned` have no writer.
 
 `GET /api/incidents` lists the ledger (`open=1`; `research=1`, which leaves out dismissed
 incidents); `GET /api/incidents/<id>` returns one incident with its events and, once its fix is found in the
 running release, how each bound subject stands for a resume (see Resume after a fix);
 `GET /api/incidents/<id>/evidence` returns its evidence packet. All three are read-only.
 
-**Write-back.** Three events can be recorded from outside observation, by a person now and by the
-repair runner later, through one route and one validation: `POST /api/incidents/<id>/events`. The
+**Write-back.** Three events can be recorded from outside observation, by a person, through one
+route and one validation: `POST /api/incidents/<id>/events`. The
 deployment fence's gate refuses it like any other write. They are `repair-started` and `fix-bound`,
 described here, and `dismissed`, described under Dismissal.
 
@@ -3514,7 +3504,7 @@ whose result passed, saved after the step count the admission recorded; a job th
 steps than that cannot be judged. `stage-left`: the job is at another stage and is not cancelled;
 a job that was not at that stage when it was resumed cannot be judged. `record-settled`: the job
 is completed. Which step each route's read-back saves, and which it leaves to later work, is
-listed in the [operator's guide](overseer.md#what-became-of-a-resume).
+listed in the [operator's guide](incidents.md#what-became-of-a-resume).
 
 `reconcile-review` without a head ends in the job's normal continuation under its existing merge
 authorization and readiness requirements. Once queued, a resume is an ordinary recovery request:
@@ -3611,69 +3601,6 @@ marked as lapsed, and the incident returns to `observed`. A covered subject that
 change to a file the verdict did not cite, do not lapse it. The check reads and writes only the
 ledger. Research eligibility is still computed from the stops alone; a dismissed incident is left
 out of the research listing rather than made ineligible. Nothing produces a verdict yet.
-
-**Stale-state settlement.** It ships disabled. `GET` and `POST
-/api/incidents/<id>/settlement` answer 403 before they read anything. The gate
-(`server/incidents/settlement/gate.ts`) is closed by its type, and no request, environment variable
-or configuration opens it. No runner pass calls the proposal stage, and no live timer runs the
-lapse. Opening it is a separate go-ahead from Joe. The contract, tested on synthetic records only:
-
-- *Authority.* The repair runner proposes a settlement only after two agreeing `stale-state`
-  opinions; the Office decides it from its own records. It performs one of three existing local
-  operations per open subject and nothing else:
-  - `supersede-slack-delivery`, for a standalone uncertain Slack delivery whose one confirmed
-    replacement, created strictly after it, has a human request that names it in
-    `slackReplacement.originalDeliveryId`;
-  - `reconcile-conversation`, for a failed human message with one later answered retry and its one
-    certain reply;
-  - `retire-incomplete-history`, for an exact record `server/operations/retire-history.ts`
-    accepts.
-
-  Nothing is sent, deleted, retried or resumed, and no scheduler claim is taken.
-- *Office writes.* The named local disposition with an incident-bound receipt
-  (`actor: { kind: 'overseer', incident, event, settlement }`), the source-bound Slack investigation
-  resolutions of that exact delivery, the outbox derived from the changed sources, the project's
-  audit event, and the ledger. Unrelated investigation candidates are not admitted and nothing is
-  learned. A retirement's reason and event name the Overseer and the incident; Joe's own retirements
-  keep his request ID and wording.
-- *Admission.* The Office observes every project afresh without recording, and refuses an incident
-  that observation would change, or whose sources it could not read. A first send needs all of these:
-  - the incident revision and packet digest it was formed on, and the verified release;
-  - research eligibility and a state that may be housekept;
-  - exactly the open subjects, each as it stands, with exactly the records the Office would settle
-    now.
-
-  Holds, decisions, questions, prerequisites, pauses, authentication waits, planned retries, provider
-  waits, claims, unsettled writes, carried evidence, unsupported kinds and already settled records
-  are refused. The one exception is the uncertain delivery that its Slack replacement settles. All of
-  it is checked before the first write.
-- *Commit order.* Project stores first, one transaction per project in project order.
-  - *Before the write.* Each transaction reads that project's whole admission again: the incident as
-    the ledger holds it now, which refuses a stop of the cause recorded after an earlier commit; a
-    fresh observation; the project's state; and the mapping's guards.
-  - *The write.* It writes, reads back, and keeps existing outbox rows: they resolve, they are not
-    removed.
-  - *After the last commit.* The Office reads every mapping back and observes every project again with
-    the same completeness checks as admission. An unread or missing project or a frozen source makes
-    the result partial.
-
-  Only then does it record `stale-state-settled` with the `housekept` projection, at the revision
-  current then. The proposal's own revision is kept in the request `replayed` compares.
-- *Partial completion.* Receipts in every project's store show what an unfinished settlement
-  committed; another event for the incident is refused meanwhile. The identical proposal finishes it:
-  committed proofs are read back, remaining records are checked before any is written, and drift is
-  accepted only where observation cleared the committed subjects. A changed proof, a changed remaining
-  record, an operator's different choice or a new stop returns `partial` with the committed and
-  refused subjects, and nothing more is written.
-- *Lapse* (`server/incidents/housekeeping-validity.ts`). Under the open gate, after an observation is
-  recorded, a housekept incident returns to `observed` with `housekeeping-lapsed` on any of these:
-  - a new stop of the cause;
-  - a changed covered episode;
-  - a fresh readable sighting of a covered alert;
-  - the failed reply of an Overseer conversation resolution.
-
-  The settlement is kept, marked lapsed. Housekept means the alert source was settled under that
-  contract, not that a harness defect was repaired.
 
 **Repair wait.** While an incident's repair is in progress (`fixing`, `shipped` or `deployed`), the
 Office marks the exact stops that repair covers, in each project's own store, where the scheduler
@@ -3792,66 +3719,13 @@ by `reconcile-base-update` (see Resume after a fix): only `release-writer` resum
 it the job is a person's. The Office's own bounded retry of a transient failed read is not held. The
 scheduler's dispatch is unchanged; a held record was already not running.
 
-**Rollout note for the Overseer (issue 592).** No new stop, failure, expected-wait or blocked-cause values.
+**Rollout note (issue 592).** No new stop, failure, expected-wait or blocked-cause values.
 The relabels are exact: a gh 408, 429, 499 or 500 diagnostic that was `unclassified` is now `transient`, its
 expected wait going from none to `retry` while the stop is eligible; existing 502, 503 and 504 matches gain the
 counted delivery tail. A pending qualified board read-back changes expected `uncertain-effect` to `retry`; a
 pending attributable GitHub quota retry changes expected `provider-wait` to `retry`. An exhausted or ineligible
 GH-407-shaped stop with its write unresolved reads `uncertain-effect`. These transient incidents get no repair
 wait. Deploy PR 578's incident grouping before or with this change.
-
-### Overseer runner
-
-The Overseer runner (`server/overseer.ts`) is the repair engine's own process. It runs outside
-the Office service, one pass at a time, so it keeps working when the service is down. A pass
-observes and reports:
-
-- It reads `/api/health` and `/api/incidents?research=1` with `GET`s over loopback. It calls no
-  model, makes no GitHub call and takes no scheduler claim. Its only writes to the Office are its
-  own reports, below.
-- It keeps at most one incident in flight. That is an incident eligible for research in state
-  `observed`, `triaged` or `recurred`, never a runner failure. It records which incident it
-  chose in its own state.
-- It stops observation and selection while the runner's STOP or pause holds. A held deployment
-  fence stops selection after the health read.
-- When the Office does not answer for five minutes over two passes, it journals one
-  `service-down` event in its own folder. When the Office answers again, it journals one
-  `service-restored` event.
-- Every pass forwards those events, before it reads STOP or a pause, so forwarding goes on while
-  the runner is stopped. The Office records each under its journal ID, together with the change it
-  makes to the one `runner` incident, in a single transaction
-  (`POST /api/incidents/runner/failures`). Observation never changes that incident's subject.
-- At the end of every pass the runner reports its control condition, running, paused or stopped,
-  ordered by sequence (`POST /api/incidents/runner/halt`).
-- Each report goes through the runner's own Effects. A send its preflight refuses (Office down,
-  fence held) is tried again by a later pass. A send already dispatched is only ever read back,
-  never sent again, including when a deployment took the fence after the preflight.
-- These routes are the only outside writes besides the incident event route, the operator's
-  resume switch and the stale-state settlement route, which refuses everything while its gate is
-  closed. They sit behind the origin check and the deployment fence. No pass reads or sends a
-  settlement.
-- The Office serves two notices in every project's outbox, never saved in one: the runner's open
-  outage, and a stopped runner.
-
-Before any later phase lets it call a model, every call must pass the runner's own budget
-admission: a daily ceiling on estimated cost at list price, 24 model calls a day, per-incident
-round limits and required timeouts, recorded in a ledger under the runner's root. Future runner
-model calls use separate runner sign-ins that Joe creates on his existing Claude and Codex
-subscriptions and share each subscription's usage limits. The dollar figures are estimates, not bills.
-See [Overseer, Budgets](overseer.md#budgets).
-
-The runner writes only under its own root, which is never an Office data root. Its pause
-(`pnpm office overseer pause`) and STOP stop the runner only. The Office's switch for automatic
-repair resumes (`pnpm office incident pause-resumes`) is separate, and works whatever the runner
-is doing. How to run and read it is in [Overseer, Runner](overseer.md#runner).
-
-A person schedules passes by pinning a verified release (`pnpm office overseer pin COMMIT`) and
-installing the launcher as a LaunchAgent (`node scripts/install-overseer.mjs`). Every two minutes
-the launcher starts at most one pass from that release, in a process group of its own, and stops
-the group at its deadline. It counts each attempt once in its own state under the runner's root.
-The launcher is built from `scripts/overseer-launcher/` into one committed file and copied from
-the operator's checkout, never from the release it runs. Nothing in the Office installs, starts
-or stops it. See [Overseer, Launcher](overseer.md#launcher).
 
 ## Code owners and verification
 
@@ -3869,11 +3743,7 @@ or stops it. See [Overseer, Launcher](overseer.md#launcher).
 | Incident observation and cause identity | `server/incidents/` |
 | Release identity and recognition of a deployed fix | `server/office/release-identity.ts`, `server/incidents/deployed-fixes.ts` |
 | Evidence packets, dismissals and their lapse | `server/incidents/evidence-packet.ts`, `server/incidents/dismissal.ts`, `server/incidents/dismissal-validity.ts` |
-| Stale-state settlement: gate, route, reading, mappings, receipts, commit order and lapse | `server/incidents/settle-stale-state.ts`, `server/incidents/settlement/`, `server/incidents/housekeeping-validity.ts`, `server/overseer/stages/stale-state.ts` |
 | Repair waits: marker, admission, expiry, effective cause | `server/incidents/repair/` |
-| Overseer runner: pass, root, lock, STOP and pause, outage journal, selection, budget admission and ledger, private Store, runner pin, failure forwarding and halt reports | `server/overseer.ts`, `server/overseer/` |
-| Runner reports in the Office: the runner failure write path, its routes, the halt slot and the outbox notices | `server/incidents/runner-report.ts`, `server/incidents/record-runner-failure.ts`, `server/incidents/runner-routes.ts`, `server/incidents/runner-reports.ts`, `server/incidents/incident-notices.ts`, `server/conversations/served-outbox.ts` |
-| Overseer launcher: schedule, pin verification, process groups, attempt counting, installation | `scripts/overseer-launcher/`, `scripts/install-overseer.mjs`, `scripts/build-overseer-launcher.mjs` |
 | IT, maintenance and native workflow evidence | `server/it/`, `server/maintenance/` |
 | Harper and assignment learning | `server/knowledge/lesson-selection.ts`, `server/knowledge/lesson-exposure.ts`, `server/knowledge/learning-events.ts` |
 | Conversations, notifications, time and cost | `server/conversations/`, `server/time/`, `server/telemetry/`, `server/leadership/` |

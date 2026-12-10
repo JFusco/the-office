@@ -29,7 +29,6 @@ function selectPaths(paths) {
     if (modulePath.test(path)) {
       hasSource = true;
       if (path.startsWith('src/')) related.add('tests/unit/ui/ui-source-guard.test.ts');
-      if (path.startsWith('server/')) related.add('tests/unit/overseer/import-boundary.test.ts');
     } else if (!unitTest.test(path)) {
       return full('shared or non-module input changed (' + JSON.stringify(path) + ')');
     }

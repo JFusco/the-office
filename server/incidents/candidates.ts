@@ -3,7 +3,7 @@ import { fingerprint } from './fingerprint';
 import type { Contributions } from './subject-contributions';
 
 /** One subject as the readable sources reported it, with what each of them said of it (`contributions`, owner included). */
-export interface ObservedSubject { subject: IncidentSubject; sources: IncidentSource[]; evidence: string; expected: ExpectedWait | null; contributions: Contributions }
+interface ObservedSubject { subject: IncidentSubject; sources: IncidentSource[]; evidence: string; expected: ExpectedWait | null; contributions: Contributions }
 export interface ObservedIncident { fingerprint: string; cause: IncidentCause; boundedCause?: true; subjects: Map<string, ObservedSubject> }
 
 /**

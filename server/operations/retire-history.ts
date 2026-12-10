@@ -5,7 +5,6 @@ import { holdReason } from '../office/project-holds';
 import type { Store } from '../store/store';
 import type { HarnessRequest } from '../../src/shared';
 import type { HistoryRetirementIntent } from '../../src/contracts/history-retirement';
-import type { SettlementActor } from '../../src/contracts/stale-state';
 import { readHistoryScope } from './read-history-scope';
 import { recordAdmission } from '../store/admission-journal';
 
@@ -81,32 +80,5 @@ export function retireIncompleteHistory(store: Store, request: HarnessRequest, a
         selected.forEach((record, index) => { record.retirement = { kind: 'incomplete-history', at: store.clock.now().toISOString(),
             requestId: request.id, recordSha256: intent.targets[index].sha256, reason: intent.reason }; });
         store.emit('history-retired-incomplete', `${selected.length} historical records retired by Joe. Original failures and counters remain; no success, cause or maintenance completion is claimed.`, 'pm');
-    });
-}
-/**
- * The intent the Overseer's stale-state settlement would retire, checked as Joe's would be: the same
- * strict intent, the same exact-record, worker, claim, hold and Effect checks. Refused as well when
- * one of its records is already in Joe's queued or working retirement request: that decision is his
- * and runs as he queued it. Throws on any refusal; writes nothing.
- */
-export function checkHistoryRetirement(store: Store, input: unknown, alive = processGroupAlive): HistoryRetirementIntent {
-    const intent = Intent.parse(input), selected = records(store, intent, alive);
-    if (selected.some(record => record.retirement)) throw Error('A historical disposition already exists');
-    const queued = (store.state.coordination?.requests || []).filter(request => request.action === 'retire-incomplete-history' && ['queued', 'working'].includes(request.status));
-    if (queued.some(request => request.historyRetirement?.targets.some(target => intent.targets.some(own => own.kind === target.kind && own.id === target.id))))
-        throw Error("Joe's own retirement of this record is already queued");
-    return intent;
-}
-/**
- * The Overseer's stale-state settlement (Overseer phase 8): checked again, then the disposition is
- * written at once with the incident-bound actor instead of a request ID, and the event names the
- * Overseer and the incident. Original failures, counters and checkpoints stay; nothing is completed.
- */
-export function retireHistoryForIncident(store: Store, input: unknown, actor: SettlementActor, alive = processGroupAlive) {
-    const intent = checkHistoryRetirement(store, input, alive), selected = records(store, intent, alive);
-    store.transaction(() => {
-        selected.forEach((record, index) => { record.retirement = { kind: 'incomplete-history', at: store.clock.now().toISOString(),
-            recordSha256: intent.targets[index].sha256, reason: intent.reason, actor }; });
-        store.emit('history-retired-incomplete', `${selected.length} historical records retired by the Overseer for incident ${actor.incident}. Original failures and counters remain; no success, cause or maintenance completion is claimed.`, 'pm');
     });
 }

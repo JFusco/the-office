@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { boundReplacementRequest, supersedingDelivery } from '../../../../server/conversations/slack/supersession-proof';
+import { supersedingDelivery } from '../../../../server/conversations/slack/supersession-proof';
 import { supersedeSlackDelivery } from '../../../../server/conversations/slack/supersede-delivery';
 import { supersessionFixture } from './fixture';
 
@@ -26,23 +26,5 @@ test.each(['recipient', 'workspace', 'type', 'status', 'text', 'receipt', 'conte
         if (change === 'missing-reason') delete (f.delivery.supersededBy as any).reason;
         if (change === 'invalid-time') f.delivery.supersededBy!.at = 'not-a-date';
         expect(supersedingDelivery(f.store.state, f.delivery)).toBeUndefined();
-    } finally { f.close(); }
-});
-
-test('an Overseer proof holds only while the replacement request names its original; an operator proof keeps its historical rules', () => {
-    const f = supersessionFixture(); try {
-        const actor = { kind: 'overseer' as const, incident: 'inc-0000000000000001', event: 'inc-settlement:00000000-0000-4000-8000-000000000001', settlement: 'a'.repeat(64) };
-        supersedeSlackDelivery(f.store, f.input);
-        expect(supersedingDelivery(f.store.state, f.delivery)?.id).toBe('replacement');
-        // The same proof written by the Overseer needs the explicit binding to stand.
-        f.delivery.supersededBy = { ...f.delivery.supersededBy!, actor };
-        expect(supersedingDelivery(f.store.state, f.delivery)).toBeUndefined();
-        f.human.slackReplacement = { originalDeliveryId: 'delivery', reason: 'bound' };
-        expect(supersedingDelivery(f.store.state, f.delivery)?.id).toBe('replacement');
-        expect(boundReplacementRequest(f.store.state, f.delivery, f.replacement)?.id).toBe(f.human.id);
-        f.human.slackReplacement = { originalDeliveryId: 'another', reason: 'bound elsewhere' };
-        expect(supersedingDelivery(f.store.state, f.delivery)).toBeUndefined();
-        delete f.delivery.supersededBy!.actor;
-        expect(supersedingDelivery(f.store.state, f.delivery)?.id).toBe('replacement');
     } finally { f.close(); }
 });

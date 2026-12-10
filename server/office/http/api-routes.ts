@@ -4,8 +4,6 @@ import { quotaCheck } from '../../github/quota-hold';
 import { command } from '../../workers/process';
 import { codeGraphBlob, projectCodeGraph } from './project-code-graph';
 import { Offices } from '../../scheduling/offices';
-import { servedOutbox } from '../../conversations/served-outbox';
-import { readNotices } from '../../incidents/incident-notices';
 import { referencedQAArtifact } from '../../qa/report-access';
 import { DATA, ROOT } from '../config';
 import { releaseIdentity } from '../release-identity';
@@ -30,7 +28,7 @@ import { json, jsonText, fileResponse } from './responses';
 
 /** Read and write API routes other than office commands. */
 export async function apiRoute(req: Request, url: URL, context: ServiceContext & RequestContext): Promise<Response | undefined> {
-    const { offices, serviceHealth, itSpecialist, loadedRevision, snapshotText, vite, project, store, engine, conversations, coordinator } = context;
+    const { offices, serviceHealth, itSpecialist, loadedRevision, snapshotText, project, store, engine, conversations, coordinator } = context;
     const continuation = await implementationContinuationRoute(req, url, store);
     if (continuation) return continuation;
     const knowledge = await knowledgeRoute(req, url, offices.stores(), project);
@@ -147,7 +145,7 @@ export async function apiRoute(req: Request, url: URL, context: ServiceContext &
         if (req.method === 'GET') {
             return jsonText(redactedText({
                 messages: store.state.messages,
-                outbox: servedOutbox(Offices.currentWriterOutbox(offices, store), readNotices(offices)),
+                outbox: Offices.currentWriterOutbox(offices, store),
             }));
         }
         if (req.method !== 'POST')

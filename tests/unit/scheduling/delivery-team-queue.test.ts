@@ -31,8 +31,6 @@ function officeFor(f: Pick<ReturnType<typeof fakeGitHub>, 'store' | 'engine'>, o
     office.snapshotSequence = 0;
     office.control = { summaries: () => [], knowledge: () => undefined } as never;
     office.preferences = { read: () => ({}) } as never;
-    office.incidents = { get: () => null } as never;
-    office.runnerReports = { halt: () => null } as never;
     office.entries = new Map((other ? [f, other] : [f]).map(({ store, engine }) =>
         [store.project.id, { store, engine, conversations: new Conversations(store, engine, store.dataRoot) }]));
     office.sessions = new SessionBridge(() => [...office.entries.values()].map(entry => entry.store));

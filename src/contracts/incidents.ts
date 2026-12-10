@@ -3,12 +3,12 @@
  * subject bound exactly. An incident describes stopped work; it never grants a retry, a resume or
  * any authority over it.
  */
-export type IncidentState = 'observed' | 'triaged' | 'fixing' | 'shipped' | 'deployed' | 'verified' | 'recurred' | 'housekept' | 'dismissed' | 'needs-joe' | 'abandoned';
+export type IncidentState = 'observed' | 'triaged' | 'fixing' | 'shipped' | 'deployed' | 'verified' | 'recurred' | 'dismissed' | 'needs-joe' | 'abandoned';
 
-/** Where a signal was read. `runner`: the repair runner's own failures, which it forwards to the Office. */
-export type IncidentSource = 'stopped-work' | 'worker-failure' | 'it-recovery' | 'it-investigation' | 'improvement' | 'provider-error' | 'slack-delivery' | 'outbox' | 'runner';
+/** Where a signal was read. */
+export type IncidentSource = 'stopped-work' | 'worker-failure' | 'it-recovery' | 'it-investigation' | 'improvement' | 'provider-error' | 'slack-delivery' | 'outbox';
 /** Every source, in the order their reports are trusted when several describe one stop: the order the collectors run in. */
-export const INCIDENT_SOURCES: readonly IncidentSource[] = ['stopped-work', 'worker-failure', 'it-recovery', 'it-investigation', 'improvement', 'provider-error', 'slack-delivery', 'outbox', 'runner'];
+export const INCIDENT_SOURCES: readonly IncidentSource[] = ['stopped-work', 'worker-failure', 'it-recovery', 'it-investigation', 'improvement', 'provider-error', 'slack-delivery', 'outbox'];
 
 /** A stop the Office already understands. Recognised from typed fields only, never from wording. */
 export type ExpectedWait = 'hold' | 'decision' | 'merge-approval' | 'prerequisite' | 'pause' | 'authentication' | 'provider-wait' | 'retry' | 'uncertain-effect' | 'question';
@@ -248,30 +248,6 @@ export interface IncidentDismissal {
     lapsed?: { event: string; reason: string; at: string };
 }
 
-/**
- * The incident's alert sources settled under one of three existing local contracts (Overseer
- * phase 8): not a repaired defect. It holds while the covered sources stay settled and no other
- * stop of the cause appears; once that changes it is kept, marked as lapsed.
- */
-export interface IncidentSettlement {
-    event: string;
-    /** The revision the proposal was made at; the event itself is recorded at the revision current when it completed. */
-    expectedRevision: number;
-    /** Digest of the evidence packet the proposal was formed on. */
-    packet: string;
-    basis: import('./stale-state').SettlementBasis;
-    /** The proposal's reason as evidence: one line, bounded, credentials removed. */
-    reason: string;
-    /** SHA-256 of the reason exactly as it was sent. */
-    reasonDigest: string;
-    /** SHA-256 of the canonical route incident and whole proposal; every settled record carries it. */
-    settlement: string;
-    /** Every covered subject with its stop digest, mapping and exact records. */
-    subjects: import('./stale-state').SubjectSettlement[];
-    settledAt: string;
-    lapsed?: { event: string; reason: string; at: string };
-}
-
 export interface Incident {
     id: string;
     fingerprint: string;
@@ -290,8 +266,6 @@ export interface Incident {
     fixes?: IncidentFix[];
     /** Every dismissal so far, oldest first; only the last can still stand. */
     dismissals?: IncidentDismissal[];
-    /** Every stale-state settlement so far, oldest first; only the last can still stand. */
-    settlements?: IncidentSettlement[];
     /** The last time the incident was verified: the event, the fix it was for and when. Kept when the cause returns and the incident becomes `recurred`. */
     verified?: { event: string; fix: string; at: string };
 }
@@ -319,16 +293,12 @@ export interface EvidencePacket {
 
 /**
  * The first six are written by observation. `repair-started`, `fix-bound` and `dismissed` are
- * written by a person or the repair runner through the Office. `fix-deployed`, `fix-withdrawn`,
+ * written by a person through the Office. `fix-deployed`, `fix-withdrawn`,
  * `release-identity-unknown`, `dismissal-invalidated`, `repair-wait-expired`, `resume-admitted`,
  * `resume-refused`, `resume-outcome`, `incident-verified` and `incident-recurred` are written by
- * the Office itself. `runner-failure` is a failure the repair runner journaled and forwarded, under
- * its journal ID (server/incidents/record-runner-failure.ts). `stale-state-settled` is written by
- * the Office's stale-state settlement only (server/incidents/settle-stale-state.ts), under an
- * `inc-settlement:` ID, and `housekeeping-lapsed` by the Office when that settlement no longer
- * holds (server/incidents/housekeeping-validity.ts); both ship behind a closed gate.
+ * the Office itself.
  */
-export type IncidentEventKind = 'incident-observed' | 'subject-observed' | 'episode-observed' | 'subject-cleared' | 'research-promoted' | 'research-withdrawn' | 'repair-started' | 'fix-bound' | 'fix-deployed' | 'fix-withdrawn' | 'release-identity-unknown' | 'dismissed' | 'dismissal-invalidated' | 'repair-wait-expired' | 'resume-admitted' | 'resume-refused' | 'resume-outcome' | 'incident-verified' | 'incident-recurred' | 'runner-failure' | 'stale-state-settled' | 'housekeeping-lapsed';
+export type IncidentEventKind = 'incident-observed' | 'subject-observed' | 'episode-observed' | 'subject-cleared' | 'research-promoted' | 'research-withdrawn' | 'repair-started' | 'fix-bound' | 'fix-deployed' | 'fix-withdrawn' | 'release-identity-unknown' | 'dismissed' | 'dismissal-invalidated' | 'repair-wait-expired' | 'resume-admitted' | 'resume-refused' | 'resume-outcome' | 'incident-verified' | 'incident-recurred';
 
 export interface IncidentEvent {
     /** Stable: the same event recorded twice is one event. */
