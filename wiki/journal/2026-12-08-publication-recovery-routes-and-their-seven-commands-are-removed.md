@@ -4,7 +4,11 @@ date: 2026-12-08
 topics: [delivery-and-recovery]
 plans: [2026-12-07-office-harness-simplification-the-six-remaining-items-e6ae742cc7.md]
 issue: 'https://github.com/jfusco/the-office/issues/1452'
-issues: ['https://github.com/jfusco/the-office/issues/1452', 'https://github.com/jfusco/the-office/issues/1450']
+issues:
+  [
+    'https://github.com/jfusco/the-office/issues/1452',
+    'https://github.com/jfusco/the-office/issues/1450',
+  ]
 ---
 
 Second and last pull request of step 9c. The first moved the helpers that surviving code needs
