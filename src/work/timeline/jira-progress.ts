@@ -9,7 +9,7 @@ export function jiraProgress(ticket: Ticket, planned?: Stage): TicketProgress {
     if (production?.doneAt)
         return {phase: 'Delivery complete', owner: '', next: '', state: 'passed', visit: production.doneAt};
     if (activity === 'blocked' || activity === 'disconnected')
-        return {phase: activity === 'blocked' ? 'Blocked · ' + phase : 'Interrupted · ' + phase, owner: ticket.parked?.published ? 'You' : owner, next: ticket.blocker || 'Check the last recorded attempt', state: 'blocked', visit};
+        return {phase: activity === 'blocked' ? 'Blocked · ' + phase : 'Interrupted · ' + phase, owner: ticket.parked?.published ? 'You' : owner, next: '', cause: ticket.blocker || '', state: 'blocked', visit};
     if (stage === 'complete')
         return {phase, owner, next: production?.statusNote || production?.note || (production?.deployedAt ? 'Confirm Jira closeout' : 'Confirm the production deployment'), state: 'waiting', visit};
     if (stage === 'mailbox')

@@ -35,7 +35,12 @@ export function jiraQueueProgress(project: OfficeProject, snapshot: OfficeSnapsh
         } else if (request && request.action !== 'resume-ticket' && ticket.stage === 'mailbox' && progress.state !== 'blocked') {
             progress.phase = request.status === 'queued' ? 'Delivery queued' : 'Intake · ' + request.status;
             progress.state = request.status === 'interrupted' || request.status === 'blocked' ? 'blocked' : request.status === 'working' ? 'working' : 'queued';
-            progress.next = request.error || 'Check ticket eligibility';
+            if (progress.state === 'blocked' || request.error) {
+                progress.cause = request.error;
+                progress.next = '';
+            } else {
+                progress.next = 'Check ticket eligibility';
+            }
             progress.visit = request.id + '/' + request.status;
         }
         return [{project: project.id, projectName: project.name, key: ticket.key, title: ticket.summary,

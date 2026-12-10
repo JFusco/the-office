@@ -2,6 +2,7 @@ import {liveTiming} from '../../../src/timing/live-timing';
 import {expect,test} from 'vitest';
 import {ticketUpdates,deliveryChanges} from '../../../src/work/TeamUpdates';
 import {deliveryRepairProjection} from '../../../src/work/delivery-repair-projection';
+import {officeTime} from '../../../src/contracts/office-time';
 import {scheduledWork} from '../../../server/scheduling/scheduled-work';
 import {initialSnapshot} from '../../../server/store/store';
 import {coordination} from '../../../server/scheduling/coordination';
@@ -88,6 +89,47 @@ test('a completed maintenance run keeps its outcome on Team updates and outranks
  expect(ticketUpdates(s).some(r=>r.key==='GH-337')).toBe(false);
  s.maintenance={runs:[{...run,status:'blocked',stage:'brain-maintenance',steps:[step('Hosted checks failed.')]}]};
  expect(ticketUpdates(s)[0]).toMatchObject({key:'GH-337',phase:'Maintenance stopped',status:'blocked'});
+});
+test('a stopped maintenance run names the Office’s pending read-back, else Morgan, and keeps its whole explanation',()=>{
+ const s=snapshot([]);s.project.repository='JFusco/brain';
+ const cause='Hosted checks failed for PR #338 because '+'the catalog read returned an incomplete page '.repeat(6).trim()+'.';
+ const savedSummary=cause.replace('PR #338','[PR #338](https://github.com/JFusco/brain/pull/338)')
+  +'\nTwo sources were skipped. Evidence is in https://github.com/JFusco/brain/actions/runs/1.';
+ const summary=cause+' Two sources were skipped. Evidence is in linked record.';
+ const run:any={id:'r',requestedAt:'',startedAt:'',endedAt:'2026-11-06T22:40:02Z',status:'blocked',weekly:false,stage:'brain-maintenance',error:'',
+  steps:[{role:'pm',stage:'brain-maintenance',at:'',result:{outcome:'blocked',summary:savedSummary,ledger:'',blocker:'',candidates:[],receipts:[{id:'i',action:'create issue',target:'https://github.com/JFusco/brain/issues/337',verified:true,uncertain:false,detail:''}]}}]};
+ s.maintenance={runs:[run]};
+ const row=()=>ticketUpdates(s).find(r=>r.key==='GH-337')!;
+ expect(row()).toMatchObject({phase:'Maintenance stopped',next:'Next needed: Morgan reconciles the failed sources and catalog changes. Preserve the native retry gate; no automatic publication.'});
+ expect(row().summary.length).toBeGreaterThan(240);
+ expect(row().summary).toBe(summary);
+ // A later line that is only an identifier adds nothing, never "No update yet.".
+ run.steps[0].result.summary=savedSummary+'\n3f2504e0-4f89-11d3-9a0c-0305e82c3301';
+ expect(row().summary).toBe(summary);
+ run.steps[0].result.summary=savedSummary;
+ const nextAt='2099-01-01T00:00:00.000Z';
+ const action=`The Office reads the run back at ${officeTime(nextAt,'second')} (attempt 3/3). No approval needed.`;
+ run.readbackRetry={attempts:2,nextAt,history:[],exhausted:false};
+ run.steps[0].result.summary+='\nNext: '+action;
+ expect(row()).toMatchObject({phase:'Recovery queued for Morgan',status:'queued',summary,next:'Next: '+action});
+ run.steps[0].result.summary=savedSummary;
+ run.readbackRetry.nextAt='2026-11-06T22:41:00.000Z';
+ expect(row().next).toBe('Next: The Office reads the run back on its next pass (attempt 3/3). No approval needed.');
+
+ const readback={stage:'maintenance-readback',requestId:run.id,status:'running'};
+ s.workLog=[readback];
+ run.readbackRetry={...run.readbackRetry,nextAt};
+ expect(row().next).toBe('Next: The Office awaits the result of the read-back in progress.');
+ readback.status='interrupted';
+ run.readbackRetry.attempts=3;
+ expect(row().next).toBe(`Next: The Office reads the run back at ${officeTime(nextAt,'second')}. No approval needed.`);
+ run.readbackRetry.nextAt='2026-11-06T22:41:00.000Z';
+ expect(row().next).toBe('Next: The Office reads the run back on its next pass. No approval needed.');
+ run.readbackRetry.exhausted=true;
+ expect(row().next).toContain('Morgan reconciles the failed sources');
+ // A running run keeps its short summary: only a stop shows the whole explanation.
+ run.status='working';
+ expect(row().summary.length).toBeLessThanOrEqual(240);
 });
 test('a later checkpoint read-back step keeps the Brain outcome row; CMS completions stay hidden',()=>{
  const s=snapshot([]);s.project.repository='JFusco/brain';

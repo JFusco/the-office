@@ -8,6 +8,7 @@ import type { OfficeSnapshot, AssignmentReview, TicketJob } from '../shared';
 import { deliveryLabel, readinessWait, maintenanceIssue, parkedProviderWait } from './work-summary';
 import { readableBlocker, readableCause, readablePreview } from './readable-blocker';
 import { deliveryAction, intakeAction, maintenanceAction } from './recorded-action';
+import { localJiraStop } from './jira-stop-announcement';
 export function prerequisiteKeys(review: AssignmentReview) {
     const targets = new Map((review.prerequisites || []).map(dependency => [`${dependency.target.kind}:${dependency.target.id}`, dependency.target]));
     const labels = [...targets.values()].map(target => target.kind === 'issue' && /^\d+$/.test(target.id) ? `GH-${target.id}` : target.kind === 'pr' && /^\d+$/.test(target.id) ? `PR #${target.id}` : subjectLabel(target.id, target.kind));
@@ -77,8 +78,10 @@ export function pmQueueItems(snapshot: OfficeSnapshot) {
     }
     else if (maintenance && !maintenance.retirement && project && ['blocked', 'interrupted'].includes(maintenance.status)) {
         const key = maintenanceIssue(maintenance, project.repository);
-        if (key && !rows.some(r => r.project === project.id && r.key === key))
-            rows.push({ id: `maintenance:${maintenance.id}`, project: project.id, projectName: project.name, key, title: snapshot.github?.issues.find(i => i.key === key)?.title || 'Project maintenance', phase: maintenance.readbackRetry && !maintenance.readbackRetry.exhausted ? 'Recovery queued for Morgan' : 'Maintenance stopped', detail: readablePreview(maintenance.steps.at(-1)?.result.summary || maintenance.error, 480), next: maintenanceAction(maintenance), at: maintenance.endedAt, pr: 0, prUrl: '', paused: paused(project.id), group: maintenance.readbackRetry && !maintenance.readbackRetry.exhausted ? 'queued' : 'stopped' });
+        if (key && !rows.some(r => r.project === project.id && r.key === key)) {
+            const next = maintenanceAction(maintenance, snapshot.workLog);
+            rows.push({ id: `maintenance:${maintenance.id}`, project: project.id, projectName: project.name, key, title: snapshot.github?.issues.find(i => i.key === key)?.title || 'Project maintenance', phase: maintenance.readbackRetry && !maintenance.readbackRetry.exhausted ? 'Recovery queued for Morgan' : 'Maintenance stopped', detail: readablePreview(maintenance.steps.at(-1)?.result.summary || maintenance.error, 480, next), next, at: maintenance.endedAt, pr: 0, prUrl: '', paused: paused(project.id), group: maintenance.readbackRetry && !maintenance.readbackRetry.exhausted ? 'queued' : 'stopped' });
+        }
     }
     const rank = { active: 0, queued: 1, waiting: 2, stopped: 3 };
     for (const row of rows) {
@@ -142,13 +145,19 @@ export function pmQueueItems(snapshot: OfficeSnapshot) {
         row.detail = readable.cause;
         row.next = readable.action;
     }
+    // A local Jira/Azure ticket's own stop is the cause its progress shows (ticket-progress.ts); its intake card keeps it too.
+    for (const row of rows) {
+        const ticket = localJiraStop(snapshot, row);
+        if (ticket) row.detail = readableCause([ticket.blocker, row.detail], Number.POSITIVE_INFINITY, row.next);
+    }
     for (const jira of snapshot.jiraQueueProgress || []) {
         const previous = rows.findIndex(row => row.project === jira.project && row.key === jira.key);
         if (previous >= 0) rows.splice(previous, 1);
-        const {state, phase, next} = jira.progress;
+        const {state, phase, next, cause} = jira.progress;
         if (state === 'passed') continue;
         rows.push({id: 'jira:' + jira.key, project: jira.project, projectName: jira.projectName, key: jira.key,
-            title: jira.title, phase, detail: next, at: jira.at, pr: 0, prUrl: '', paused: paused(jira.project),
+            title: jira.title, phase, detail: cause ?? next, ...(cause !== undefined && next ? {next} : {}),
+            at: jira.at, pr: 0, prUrl: '', paused: paused(jira.project),
             group: state === 'working' ? 'active' : state === 'blocked' ? 'stopped' : state === 'queued' ? 'queued' : 'waiting'});
     }
     return rows.sort((a, b) => rank[a.group] - rank[b.group] || (a.at || '').localeCompare(b.at || ''));

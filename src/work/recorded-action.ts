@@ -1,8 +1,8 @@
 import { officeTime } from '../contracts/office-time';
 import type { WriterRecoveryView } from '../contracts/writer-restart';
-import type { AssignmentReview, MaintenanceRun, TicketJob } from '../shared';
+import type { AssignmentReview, MaintenanceRun, OfficeSnapshot, TicketJob } from '../shared';
 import { deliveryRepairProjection } from './delivery-repair-projection';
-import { retryNext } from './retry-label';
+import { retryNext, retryPlan } from './retry-label';
 import { parkedProviderWait, readinessWait } from './work-summary';
 
 /** What a structured upstream wait without a saved instruction does next: no approval or reply is asked of anyone. */
@@ -33,7 +33,17 @@ export function intakeAction(review: Pick<AssignmentReview, 'retry'>): string {
     return retry?.nextAt ? `Morgan will retry this read at ${at(retry.nextAt)} (attempt ${retry.attempts + 1}/3). No approval needed.` : '';
 }
 
-/** A stopped maintenance run's pending read-back retry, or empty. */
-export function maintenanceAction(run: Pick<MaintenanceRun, 'readbackRetry'>): string {
-    return run.readbackRetry?.nextAt ? retryNext(run.readbackRetry, at) : '';
+/**
+ * A stopped maintenance run's read-back action. Show the running read or the pending retry,
+ * using its recorded time while still ahead.
+ */
+export function maintenanceAction(run: Pick<MaintenanceRun, 'id' | 'readbackRetry'>, workLog: OfficeSnapshot['workLog'], now = Date.now()): string {
+    const retry = run.readbackRetry, plan = retryPlan(retry);
+    if (!retry || plan?.kind !== 'counted') return '';
+    if (workLog?.some(work => ['running', 'stopping'].includes(work.status) && work.stage === 'maintenance-readback' && work.requestId === run.id))
+        return 'The Office awaits the result of the read-back in progress.';
+    const when = Date.parse(retry.nextAt) > now ? `at ${at(retry.nextAt)}` : 'on its next pass';
+    // The count is saved before the read starts and survives an interruption.
+    const attempt = plan.attempt <= plan.limit ? ` (attempt ${plan.attempt}/${plan.limit})` : '';
+    return `The Office reads the run back ${when}${attempt}. No approval needed.`;
 }
