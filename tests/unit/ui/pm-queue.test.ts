@@ -149,7 +149,7 @@ test.each(['blocked', 'interrupted'])('a %s base repair offers only the next own
     s.coordination.jobs[0].implementationContinuation = { phase: 'repair', sourceConfig: { reservation: { claimId: 'saved-claim' } } };
     expect(pmQueueItems(s)[0].next).toContain('Original offline worker/reservation requires provider and effect readback');
 });
-test('a published park folds the wrapped scheduler cause and shows its instruction on Next', () => {
+test('a published park folds the wrapped scheduler cause and names Joe, not the scheduler owner, on a card-move Next', () => {
     const reason = 'Vendor approval is missing.';
     const instruction = 'Move the card back to Ready when the vendor approves.';
     const s = github([job('GH-12', 'blocked', { detail: 'Decision needed: ' + reason, parked: { published: true, reason, instruction } })]);
@@ -158,9 +158,12 @@ test('a published park folds the wrapped scheduler cause and shows its instructi
     for (const markup of progressMarkup(s, 'GH-12')) {
         expect(count(markup, reason)).toBe(1);
         expect(count(markup, instruction)).toBe(1);
-        expect(markup).toContain('Next: Morgan · ' + instruction);
+        expect(markup).toContain('Next: Joe · ' + instruction);
+        expect(markup).not.toContain('Morgan · ' + instruction);
         expect(markup).not.toContain('Decision needed:');
     }
+    const row = pmQueueItems(s)[0];
+    expect(ticketProgress(s, 'brain', 'GH-12', row)).toMatchObject({ owner: 'Joe', next: instruction });
 });
 test('a writer recovery cause is scrubbed and labels removed in the row and the timeline', () => {
     const writer = { phase: 'Stopped · ordinary restart window expired', detail: `Original stop. Error: Push refused at ${sha}.`, next: 'Morgan reads back the original job.', owner: 'Morgan' };
