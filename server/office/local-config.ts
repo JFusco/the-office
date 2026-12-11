@@ -93,7 +93,7 @@ export function localBindings(dataRoot: string): LocalBindings {
     if (config.delivery !== undefined && (!config.delivery || typeof config.delivery !== 'object' ||
         Array.isArray(config.delivery) || Object.keys(config.delivery).some(key => !['concurrency','writerRoutes','quotaRoutes','alertAssessors'].includes(key))))
         throw new Error('Delivery concurrency and writerRoutes require a supported delivery configuration');
-    // `writerRoutes` is retired. It is accepted for one release and dropped unread, so an older file still starts.
+    // `writerRoutes` is retired. It is accepted and dropped unread, so an older file still starts.
     if (config.delivery) delete (config.delivery as { writerRoutes?: unknown }).writerRoutes;
     assertAlertAssessors(config.delivery?.alertAssessors,config.projects);
     assertQuotaSettings(config.delivery?.quotaRoutes);

@@ -1021,8 +1021,8 @@ A completed worker can still be verified from its original
 receipts after restart.
 
 `delivery.writerRoutes`, which bound four named jobs to Codex, is retired. No job is
-routed by it. The Office accepts the key and ignores it for one release, so an older
-local configuration still starts; remove the key, because a later release rejects it.
+routed by it. The Office accepts the key and ignores it, so an older local
+configuration still starts; removing it is optional.
 
 **Returning a writer's result.** When an ordinary, unpublished implement result introduces a proven
 package change in the writer's own clean, linear, unsigned suffix of 1 to 100 commits, the developer
