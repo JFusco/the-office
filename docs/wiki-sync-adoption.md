@@ -1,13 +1,13 @@
 # Wiki automation adoption
 
-A hands-off GitHub project with a configured board adopts wiki-sync PRs by
-default, with Dependabot and pin-courier PRs ([Office process](office-process.md#discovery-decisions-and-intake)).
-An explicit `autoAdopt` list that leaves out `"wiki-sync"`, or `[]`, opts the
-project out; Settings shows the effective list. The Office discovers canonical
-`bot/wiki-sync/<merged PR>` and `bot/wiki-maintenance` pull requests. Backlog,
-Ready, missing cards, cards with no Status and In review are eligible; Block,
-Done and In progress remain untouched. Paused/draining projects, disabled pickup
-and explicit holds still prevent adoption.
+The Office no longer takes up wiki PRs. Each wiki repository merges its own
+canonical `bot/wiki-sync/<merged PR>` and `bot/wiki-maintenance` pull requests
+with its own `.github/workflows/wiki-sync-merge.yml`, installed by the wiki skill,
+which rebuilds a conflicting PR and then merges it. Until this repository takes the
+skill's version, its own `Merge wiki-sync PRs` workflow merges numbered wiki-sync PRs. Neither poll adopts wiki-sync PRs any more; a `"wiki-sync"` entry in
+`autoAdopt` is still accepted and changes nothing. The rest of this page describes
+how earlier adoptions qualified and were delivered; their records and delivered
+jobs are kept as history.
 
 Qualification requires the installed BOT_TOKEN account (JFusco, numeric ID
 486049), same-repository head and configured target, canonical title/body,

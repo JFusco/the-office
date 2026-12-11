@@ -155,21 +155,23 @@ model review or local QA cycle.
 
 Dependency bot PRs enter that existing-PR flow through adoption
 (`server/delivery/intake/dependency-bots/`). A hands-off GitHub project with a
-configured GitHub Project board adopts Dependabot, pin-courier and wiki-sync PRs
-without a person moving a card. An explicit `autoAdopt` list replaces that default
+configured GitHub Project board adopts Dependabot and pin-courier PRs
+without a person moving a card. Wiki-sync PRs are merged by each wiki
+repository's own `Merge wiki PRs` workflow (the wiki skill; until this repository
+takes it, its own merger handles numbered `bot/wiki-sync/<n>` PRs only and a
+`bot/wiki-maintenance` PR needs a person); the Office adopts none, and a `"wiki-sync"` entry in `autoAdopt` is accepted and changes nothing. An explicit `autoAdopt` list replaces that default
 exactly: `["pin-courier"]` adopts only pin-courier, and `[]` adopts none. A
 project that is not hands-off, or is Jira/Azure, adopts no bot PR. Settings shows
 each GitHub project's effective list and whether it is the default, explicit or
-inactive (`effective-auto-adopt.ts`). A bot left off the list is still adopted
-when a person moves its PR card to the pickup lane.
+inactive (`effective-auto-adopt.ts`), without wiki-sync. A Dependabot or pin-courier PR
+left off the list is still adopted when a person moves its PR card to the pickup lane.
 
 Adoption runs only after the poll's board read succeeds; a failed read stops it
 for that poll. A PR may lack its own card. A PR with no card, a card with no
-Status, or a card in Backlog or the pickup lane is eligible; wiki-sync also takes
-In review. Any other lane, or a Status option the board no longer lists, is left
+Status, or a card in Backlog or the pickup lane is eligible. Any other lane, or a Status option the board no longer lists, is left
 alone. Pause, drain, disabled pickup and a hold on the PR stop adoption, and a
 GitHub quota hold lets only adoptions already under way finish. In automatic
-mode a new draft, or a new pin-courier or wiki-sync PR for another base, waits
+mode a new draft, or a new pin-courier PR for another base, waits
 quietly for a later poll. Every other refusal is recorded once with its reason
 and reaches the outbox.
 That includes a Dependabot PR on another branch (`it targets release, not main`)
@@ -234,8 +236,8 @@ provider reads precede the local transaction, which rechecks receipts, ownership
 and current controls before enqueue.
 
 Dependabot qualifies at intake, while its delivery is live and on the guarded
-merge path; its adoption writes check only pause and drain. Pin-courier and
-wiki-sync reread the PR head and requalify before each adoption write. From
+merge path; its adoption writes check only pause and drain. Pin-courier
+rereads the PR head and requalifies before each adoption write. From
 there existing-PR discovery, the authorized harness merge on current-head checks
 with native issue linkage, the bot-owned conflict redo below, and the tracking
 issue's verified Done-card closeout deliver the PR.
@@ -2339,7 +2341,7 @@ an answer that cannot have changed.
   Effect read-back keep their own live reads; none reads the observation.
 
 - **One open-PR inventory per poll.** `server/delivery/intake/shared-pr-inventory.ts` reads the complete
-  open-PR list on first use and shares it with the poll's bot adoptions (Dependabot, Pin Courier, wiki-sync),
+  open-PR list on first use and shares it with the poll's bot adoptions (Dependabot, Pin Courier),
   alert tracking, discovery, dependency refresh and merge notices; each keeps its own author, branch,
   hands-off and pause rules. A write-free poll makes one `--paginate --slurp` traversal, counted under the
   first source that needs it (usually `bot-adoption`); the labels are unchanged. A failed or incomplete read
@@ -2368,7 +2370,7 @@ an answer that cannot have changed.
   discarded and the merge is read again. Linkage failures, malformed identity and provider errors record
   nothing and are read on the next poll. Slack delivery keeps its own read-backs. Jobs saved before the
   marker take the ordinary read, and an older release ignores it.
-- **Wiki refusal memo.** A `refused` wiki-sync adoption keeps `refusalMemo` (`{ key, checkedAt }`,
+- **Wiki refusal memo.** Historical: wiki-sync PRs are no longer adopted. A `refused` wiki-sync adoption kept `refusalMemo` (`{ key, checkedAt }`,
   `server/delivery/intake/dependency-bots/refusal-memo.ts`): a digest of the project repository and target
   and every row field qualification reads (PR number and node, state, author login and ID, draft, head and
   base repository, ref and SHA, title, body, commit and file counts). While the key holds the PR is not
@@ -3799,7 +3801,7 @@ The Accessibility Standards project's private Office registration sets
 `policy.checkpoint.hour` to `16` and `policy.checkpoint.weekends` to `true` for a
 daily 4 p.m. America/New_York checkpoint. It sets `policy.handsOff` to `true`
 and `policy.merge` to `harness`, and selects Pin Courier and wiki PRs for
-adoption. The operator read back the saved registration and resolved policy.
+adoption; wiki PRs are no longer adopted (`docs/wiki-sync-adoption.md`). The operator read back the saved registration and resolved policy.
 Live service readback and observation of the scheduled checkpoint follow merge.
 
 The checkpoint requires the latest main-branch freshness workflow run to be a

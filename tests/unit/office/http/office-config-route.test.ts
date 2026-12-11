@@ -63,8 +63,8 @@ test('GET shows each GitHub project\'s effective bot adoption under its injected
     const body = await response.json() as OfficeConfigSummary;
     expect(body.projects.map(project => [project.id, project.policy?.handsOff, project.autoAdopt])).toEqual([
         ['cec', false, undefined],
-        ['gh', true, { bots: ['dependabot', 'pin-courier', 'wiki-sync'], source: 'default' }],
-        ['subset', true, { bots: ['wiki-sync', 'dependabot'], source: 'explicit' }],
+        ['gh', true, { bots: ['dependabot', 'pin-courier'], source: 'default' }],
+        ['subset', true, { bots: ['dependabot'], source: 'explicit' }],
         ['empty', true, { bots: [], source: 'explicit' }],
         ['brain', false, { bots: [], source: 'none' }],
         ['bare', true, { bots: [], source: 'none' }],
