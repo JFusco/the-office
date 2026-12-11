@@ -1,7 +1,6 @@
 import { activeEffectId } from '../harness/effect';
 import type { StageResult, TicketJob } from '../../../src/shared';
 import { deliveryInputSha256 } from '../../github/github-context';
-import { defaultPickupStatus } from '../intake/default-pickup';
 import { moveLane } from '../board/move-lane';
 import { assertDeliveryMayMutate } from '../harness/guards';
 import { handsOff } from '../harness/scope';
@@ -10,21 +9,23 @@ import { readIssuedReview } from '../pipeline/technical-review/completion';
 import { reviewInstructionsSnapshot } from '../pipeline/technical-review/instructions';
 import { readReviewAttempt } from '../pipeline/technical-review/receipt-store';
 import { decisionMarker } from './decision-marker';
+import { effectiveParkPickup } from './card-resume-route';
 import { needsDecision } from './needs-decision';
 import { parkCommentAuthor, parkCommentBody, parkCommentKey, settleParkComment } from './park-comment';
 import { parkIntents, parkLaneOperation } from './park-writes';
+import { reviewParkInstruction, reviewParkSuperseded } from './technical-review-park-words';
 
 class StaleTechnicalReviewPark extends Error {}
 
 export function admitTechnicalReviewPark(delivery: GitHubDelivery, job: TicketJob, verdict: StageResult, attempt: string): boolean {
     const { store } = delivery;
     if (!handsOff(store) || !needsDecision(verdict, job)) return false;
-    const pickup = store.state.coordination?.pickup?.status || defaultPickupStatus(store.project);
-    if (!pickup) return false;
+    const pickup = effectiveParkPickup(store);
+    if (!pickup.status) return false;
     const reason = `The independent technical review requires a decision about ${verdict.resolution?.kind.replaceAll('-', ' ')}.`;
-    job.parked = { stage: 'review', reason, instruction: `After resolving the decision, move this issue card to ${pickup} to resume review.`,
+    job.parked = { stage: 'review', reason, instruction: reviewParkInstruction(pickup),
         marker: decisionMarker(job), at: store.clock.now().toISOString(), published: false, release: verdict.resolution?.release ?? undefined,
-        technicalReview: { attempt, step: job.steps.length - 1, head: job.head, pickup } };
+        technicalReview: { attempt, step: job.steps.length - 1, head: job.head, pickup: pickup.status, pickupEnabled: pickup.enabled } };
     job.status = 'queued';
     return true;
 }
@@ -45,8 +46,10 @@ export async function publishTechnicalReviewPark(delivery: GitHubDelivery, job: 
     const checkNewWrite = async () => {
         guard();
         const fresh = await reviewInstructionsSnapshot(delivery, job);
+        // A binding saved before pickup was recorded on it compares the lane alone.
+        const pickup = effectiveParkPickup(store);
         if (issued.githubSha256 !== fresh.githubSha256 || issued.humanSha256 !== deliveryInputSha256(store, job.key) ||
-            binding.pickup !== (store.state.coordination?.pickup?.status || defaultPickupStatus(store.project)))
+            binding.pickup !== pickup.status || binding.pickupEnabled !== undefined && binding.pickupEnabled !== pickup.enabled)
             throw new StaleTechnicalReviewPark('The technical review park instructions or pickup lane changed');
         guard();
     };
@@ -82,8 +85,7 @@ export async function publishTechnicalReviewPark(delivery: GitHubDelivery, job: 
             if (commentWasDispatched() || unreadLane) throw error;
             binding.supersededAt = store.clock.now().toISOString();
             job.status = 'blocked';
-            const pickup = store.state.coordination?.pickup?.status || defaultPickupStatus(store.project);
-            job.detail = `Technical review decision superseded before its comment was sent. Return the card to ${pickup} to request a fresh review.`;
+            job.detail = reviewParkSuperseded(effectiveParkPickup(store));
             store.emit('technical-review-park-superseded', `${job.key} · ${job.detail}`, 'pm', job.key);
         });
         return true;
