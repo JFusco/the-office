@@ -2,6 +2,8 @@
 
 A stopped candidate review runs again when a person puts its card back in In review after the stop; one placement answers one stop, and no other stage is rerun this way. [A card return runs a stopped review again](../journal/2026-12-06-card-return-runs-a-stopped-review-again.md)
 
+A technical review the harness declines and leaves blocked records its stop at the decision time, so that card return can rerun it once the cause is fixed. A decision that queues or parks the job records none. [A declined technical review records a stop](../journal/2026-12-11-declined-review-records-a-stop.md)
+
 A candidate review parked for a decision resumes when its card returns to the pickup lane: the resumed start moves the card to In review once, under an Effect keyed to that park return. [A parked review resumes from the pickup lane](../journal/2026-12-07-parked-review-resumes-from-the-pickup-lane.md)
 
 A pull request review parked for a decision resumes the same way; the recorded park return carries its stage, so a return at one review stage grants no move at the other. [A parked pull request review resumes from the pickup lane](../journal/2026-12-07-parked-pr-review-resumes-from-the-pickup-lane.md)
