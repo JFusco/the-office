@@ -151,10 +151,10 @@ export class WorkerRuntime {
         const dir = resolve(this.store.dataRoot, 'sessions', id);
         try {
         mkdirSync(dir, { recursive: true, mode: 0o700 });
-        if (opts.technicalReviewWriter && !binding && opts.artifactsRoot) {
-            const outputs = resolve(opts.artifactsRoot, 'review-writer-' + id);
-            mkdirSync(outputs, { mode: 0o700 });
-            task += `\nFor this assigned writer, save the full output files of required repository checks under ${outputs} and use their exact paths in the structured result. Keep the PR proposal at its separately instructed path.`;
+        const reviewOutputs = opts.technicalReviewWriter && !binding && opts.artifactsRoot ? resolve(opts.artifactsRoot, 'review-writer-' + id) : undefined;
+        if (reviewOutputs) {
+            mkdirSync(reviewOutputs, { mode: 0o700 });
+            task += `\nFor this assigned writer, save the full output files of required repository checks for the returned commit, and the local copy at each expectedReviewInputs path, under ${reviewOutputs} and use their exact paths in the structured result. Keep the PR proposal at its separately instructed path.`;
         }
         let evidence:EvidenceSelection={text:'',selected:[],snapshot:null,technicalStatus:'unavailable'};
         const identityPath = resolve(dir, 'assignment-identity.json');
@@ -244,7 +244,8 @@ export class WorkerRuntime {
                 const issued=assignmentLookups.issue({id,context:this.knowledgeContext,store:this.store,dir,stage:opts.stage||'assignment',subject:assignmentSubject(this.store,opts.requestId,opts.ticket,opts.featureContext?.id),claimId:claim?.id,snapshot:evidence.snapshot,active:()=>this.active.get(role)===controller&&!controller.signal.aborted});
                 lookup=issued;task+=`\n${issued.instructions}\n${opts.technicalReview ? '' : catalogLine(this.store.state.knowledge,lessons)}`;
             }
-            if (binding) task = task.replaceAll('save their full output under ' + opts.artifactsRoot + '.', 'save their full output under ' + binding.outputs + '.');
+            const writerOutputs = binding?.outputs ?? reviewOutputs;
+            if (writerOutputs) task = task.replaceAll('save their full output under ' + opts.artifactsRoot + '.', 'save their full output under ' + writerOutputs + '.');
             if (binding?.route.stage === 'implement') task = task.replace('Write ' + opts.artifactsRoot + '/pr.json as ', 'Write ' + binding.outputs + '/pr.json as ');
             if (binding) task += `\nIMPLEMENTER: Use exactly ${binding.outputs} to store all full check outputs for this run. Work as Alex only on this candidate. Do not launch nested providers or agents. Do not push, publish, change accounts, move the board, or modify Office state. The harness owns external writes. Return your complete structured result in your native response.`;
             const assignment = claude ? `${task}\nIMPLEMENTER: Use the pinned Opus 5.5 model. Do not launch nested agent/model processes or switch models. Follow the same stage gates and scoped authorization. Use native git/Azure CLI and TWG commands as available; unavailable authentication or tools are blockers. Do not treat a provider failure as permission to replay an uncertain write. ${opts.readOnly ? 'This assignment is read-only: do not change files or external services.' : ''}` : task;

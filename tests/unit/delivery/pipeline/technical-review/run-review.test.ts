@@ -1,6 +1,6 @@
 import { ProjectProgress } from '../../../../../server/delivery/board/project-progress';
 import Ajv from 'ajv';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { expect, test } from 'vitest';
@@ -15,6 +15,7 @@ import { storeReviewBytes } from '../../../../../server/delivery/pipeline/techni
 import { checkoutIdentity } from '../../../../../server/delivery/pipeline/technical-review/checkout';
 import { inspectTechnicalReviews } from '../../../../../server/delivery/pipeline/technical-review/inspect-review';
 import { runTechnicalReview } from '../../../../../server/delivery/pipeline/technical-review/run-review';
+import { prepareWriterHandoff } from '../../../../../server/delivery/pipeline/technical-review/writer-handoff';
 import { reviewInstructionsSnapshot } from '../../../../../server/delivery/pipeline/technical-review/instructions';
 import { readReviewAttempt, recordReviewDecision, recordReviewManifest, startReviewAttempt } from '../../../../../server/delivery/pipeline/technical-review/receipt-store';
 import { admitTechnicalReviewPark, publishTechnicalReviewPark } from '../../../../../server/delivery/parking/technical-review-park';
@@ -23,7 +24,10 @@ import { requeueCandidateReview } from '../../../../../server/scheduling/review-
 import { teamReviewedHead } from '../../../../../server/delivery/readiness/team-review';
 import { officePRContent } from '../../../../../server/delivery/publication/pr-body';
 import { claimedDelivery, registerDeliveryFixture } from '../../../../fixtures/delivery-claim';
-import type { AssignedIssue, WorkApproach, WorkTime } from '../../../../../src/shared';
+import { implementInstruction } from '../../../../../server/delivery/harness/stage-instructions';
+import { deliveryInputSha256 } from '../../../../../server/github/github-context';
+import { currentAssignment } from '../../../../../server/workers/assignment-context';
+import type { AssignedIssue, TicketJob, WorkApproach, WorkTime } from '../../../../../src/shared';
 
 test.each([
     'accepted-technical-review', 'review-instructions-superseded', 'checkout-instructions-superseded',
@@ -354,6 +358,101 @@ test('Claude writer JSON uses the exact issued schema and the nullable legacy re
         expect(ResultSchema.parse(persisted.result)).toMatchObject({ paidRuns: null, expectedReviewInputs: writer.expectedReviewInputs });
         const { expectedReviewInputs: _declared, ...legacy } = writer;
         expect(ResultSchema.parse(legacy)).toMatchObject({ paidRuns: null });
+    } finally {
+        store.close();
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test.each([true, false])('an ordinary writer is told one check-output folder, the one the review gate owns (review-checked: %s)', async reviewChecked => {
+    const root = mkdtempSync(resolve(tmpdir(), 'office-writer-folder-'));
+    const store = new Store(':memory:', projectById('brain'), root);
+    try {
+        const artifactsRoot = resolve(root, 'ticket-work', 'job-5');
+        mkdirSync(artifactsRoot, { recursive: true });
+        const job = { worktree: resolve(root, 'worktree'), branch: 'codex/5-folder', candidateBase: 'c'.repeat(40) } as TicketJob;
+        const stage = `Synthetic ticket delivery · implement\n${implementInstruction(store.project, job, 5, artifactsRoot)}`;
+        let input = '';
+        const runner = new Agents(store, async (_program, _args, options) => {
+            input = String(options?.input);
+            throw new Error('captured');
+        });
+        await expect(runner.run('developer', stage, ResultSchema, {
+            stage: 'github-implement', cwd: root, artifactsRoot, ...(reviewChecked ? { technicalReviewWriter: true } : {}),
+        })).rejects.toThrow('captured');
+        const worker = store.state.workLog!.at(-1)!.id;
+        const owned = resolve(artifactsRoot, `review-writer-${worker}`);
+        const writerSentence = `\nFor this assigned writer, save the full output files of required repository checks for the returned commit, and the local copy at each expectedReviewInputs path, under ${owned} and use their exact paths in the structured result. Keep the PR proposal at its separately instructed path.`;
+        expect(input).toContain(`Write ${artifactsRoot}/pr.json as `);
+        if (reviewChecked) {
+            expect(input).toContain(`save their full output under ${owned}.`);
+            expect(input).not.toContain(`save their full output under ${artifactsRoot}.`);
+            expect(input.split(writerSentence)).toHaveLength(2);
+            expect(existsSync(owned)).toBe(true);
+        } else {
+            expect(input).toContain(`save their full output under ${artifactsRoot}.`);
+            expect(input).not.toContain('review-writer-');
+            expect(existsSync(owned)).toBe(false);
+        }
+    } finally {
+        store.close();
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test('an unbound writer’s required checks at the job root are unowned', async () => {
+    const root = mkdtempSync(resolve(tmpdir(), 'office-writer-handoff-'));
+    const project = projectById('cms-field-vocabulary');
+    const store = new Store(':memory:', project, root);
+    try {
+        store.state.coordination = coordination();
+        const head = 'b'.repeat(40), branch = 'codex/5-checks', worktree = resolve(root, 'worktree');
+        mkdirSync(resolve(worktree, '.git'), { recursive: true });
+        const delivery = new GitHubDelivery(store, {} as never, async (program, args) => {
+            expect(program).toBe('git');
+            if (args[0] === 'remote') return `https://github.com/${project.repository}.git`;
+            if (args[0] === 'branch') return branch;
+            if (args[0] === 'rev-parse') return args.includes('--show-toplevel') ? worktree : head;
+            if (args.includes('--porcelain=v2')) return `# branch.oid ${head}\n# branch.head ${branch}\n`;
+            if (args[0] === 'status') return '';
+            throw new Error('Unexpected fixture command');
+        });
+        delivery.enqueue('GH-5');
+        const job = delivery.jobs[0];
+        registerDeliveryFixture(store, job);
+        Object.assign(job, { head, branch, worktree });
+        const artifactsRoot = resolve(root, 'ticket-work', job.id);
+        mkdirSync(artifactsRoot, { recursive: true });
+        const checksPath = resolve(artifactsRoot, 'checks.txt');
+        writeFileSync(checksPath, 'Synthetic check output');
+        const result = ResultSchema.parse({ outcome: 'passed', summary: 'Synthetic writer result', blocker: '', commit: head,
+            branch, worktree, prId: 0, paidRuns: null, previewUrl: '', qaRunDir: '', prerequisites: null, approach: null,
+            resolution: null, findings: [], receipts: [], evidence: [{ id: 'checks', kind: 'checks', summary: 'Synthetic checks',
+                path: checksPath, commit: head, environment: '', url: '', observedAt: '' }] });
+        job.steps.push({ stage: 'implement', result });
+        const originalCandidate = JSON.stringify({ id: job.id, stage: job.stage, head, branch, worktree });
+
+        await claimedDelivery(store, job, async () => {
+            const claimId = currentAssignment()!.claim.id, at = store.clock.now().toISOString();
+            const id = 'writer-1', session = 'writer-session', provider = 'claude';
+            const dir = resolve(root, 'sessions', id);
+            mkdirSync(dir, { recursive: true });
+            const saved = storeReviewBytes(root, resolve(dir, 'result.json'), JSON.stringify({ session, provider, result }));
+            storeReviewBytes(root, resolve(dir, 'execution-completion.json'), JSON.stringify({
+                workerId: id, session, provider, resultSha256: saved.sha256,
+            }));
+            storeReviewBytes(root, resolve(dir, 'assignment.json'), JSON.stringify({ id, claimId }));
+            const worker: WorkTime = { id, claimId, role: 'developer', task: 'Synthetic writer', ticket: job.key,
+                stage: 'github-implement', requestId: job.id, sessionId: session, provider, model: 'fixture', effort: '',
+                status: 'completed', executionStatus: 'completed', startedAt: at, endedAt: at, lastHeartbeatAt: at,
+                elapsedMs: 0, queuedMs: 0, inputTokens: null, outputTokens: null, durationUncertain: false, reportedAt: '' };
+            (store.state.workLog ??= []).push(worker);
+
+            const issued = await prepareWriterHandoff(delivery, job, result, 0, new Set(), deliveryInputSha256(store, job.key), originalCandidate);
+            expect(issued?.binding.inputs).toMatchObject([
+                { locator: checksPath, required: true, producer: null, gap: 'unowned', artifact: null },
+            ]);
+        });
     } finally {
         store.close();
         rmSync(root, { recursive: true, force: true });
