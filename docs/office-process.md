@@ -1212,6 +1212,17 @@ IT's pass and the `reconcile-read-retries` command alike).
   saved move is verified), and after the cards are
   verified it only reads the branch, PR, link and both cards back and adopts them; anything else goes to
   Joe with zero pushes, creates, edits or card moves. No limit is based on a saved draft's age.
+
+  A hands-off `closeout` stopped by a transient read before its result was saved (a 40-hex head and
+  merge commit, no `closeout` step, no `github-closeout` worker for the job), with no unconfirmed
+  receipt, queued or working recovery request, or dispatching or uncertain Effect of the job, its
+  issue or its attempt, is retried too. It is not read-only. At entry a recorded candidate worktree
+  is verified unless closeout already removed it; an adopted PR with no worktree skips the open-PR
+  check, which a merged PR cannot pass, because closeout's own first read verifies the merge and its
+  exact commit. The retry re-runs the model-free closeout and never starts a model worker. A comment
+  or issue close already made is found and adopted, and a verified intent returns its receipt, so
+  nothing sent is sent again. It may make the first sends the stopped run never reached, such as the
+  issue or PR card's move to Done or the candidate's removal.
 - **Published base updates.** A hands-off `update-base` claim can retry one transient issue, PR or
   board read after 30 seconds. The stop identifies the original worker-free claim and its candidate.
   A board read qualifies before the first write, or when reading the PR card after this claim's
