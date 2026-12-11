@@ -126,7 +126,8 @@ incident stays `shipped`, read `release` in `/api/health` first; that is the cur
   you build and deploy that contains it.
 - `release` is `verified` and the incident is still `shipped` after a few minutes: the release
   does not contain the fix commit, or GitHub has not answered. The comparison is made once per
-  release; the next deployment is compared again.
+  release while the service runs; a read that fails is tried again in a later minute, and the
+  next deployment is compared again.
 
 A `release-identity-unknown` event in an incident's history is a record of one moment: that fix,
 compared with the release that ran then. It is not withdrawn when a later release is verified.
@@ -270,7 +271,7 @@ a fix may name:
 | `reconcile-implementation` | a GitHub delivery job | `{ key, head? }`, the ticket key | the original stopped worker's ID; where the job holds a saved prerequisite result, the ID of the latest completed writer of the job's stage (`implement` or `scope-repair`) |
 | `reconcile-validation`, `reconcile-scope-repair` | a GitHub delivery job | `{ key, head? }`, the ticket key | the original stopped worker's ID |
 | `reconcile-preparation`, `reconcile-closeout` | a GitHub delivery job | `{ key, head? }` | the original stopped worker's ID; empty for the saved-result route |
-| `reconcile-review` | a GitHub delivery job | `{ key, head? }` | the continuation's original worker; empty for the saved-review route |
+| `reconcile-review` | a GitHub delivery job | `{ key, head? }` | the run ID of the continuation's latest review, which failed, or of the latest technical review, declined as `review-verdict-declined`; empty for the saved-review route |
 | `reconcile-base-update` | a GitHub delivery job | `{ key, head? }` | the job's head commit for a board preflight; empty for the saved-result route |
 | `review-pr` | a GitHub delivery job stopped at `lead-pr`, at a merge preflight that sent no merge (`merge`), or at post-merge CI recovery (`ci-recovery`) | `{ key }` | none |
 | `review-candidate` | a GitHub delivery job stopped at candidate review (`review`) | `{ key }` | none |
@@ -630,7 +631,7 @@ runs the stage in the ordinary way.
 | `reconcile-preparation` | `prepare-pr`, the stage's own step; `conflict-readback` for a published draft's conflict; none for a completed conflict draft |
 | `reconcile-base-update` | `base-update-readback` for an unpublished candidate; none otherwise |
 | `reconcile-closeout` | `closeout-readback` for the saved closeout, where it reads the closeout's effects back. With a head it saves none itself and queues a separate cleanup request. The job stays at `closeout` either way and ends completed, so declare `record-settled` |
-| `reconcile-review` | `lead-pr`, the stage's own step, for the saved review; `review` for a continuation's saved review |
+| `reconcile-review` | `lead-pr`, the stage's own step, for the saved review; `review` for a continuation's saved review or a technical review declined as `review-verdict-declined` |
 | `review-pr`, `review-candidate` | none; the job is queued again at the stage it stopped at, and the stage's own run saves its step. For a merge preflight declare `stage-left` for `merge` or `record-settled` |
 | `requeue-implement` | none; the job is queued again at `implement`, and the implement run saves its step. Declare `stage-left` for `implement`. Not `stage-result-passed` for `implement`: a passed result the guard rejects again is still saved as a passed step before the job is blocked, so that boundary can read `advanced` while the job is still blocked at `implement` |
 | `release-writer` | none; the job stays stopped until the harness restarts the run, and the restarted stage's run saves its step. Declare `stage-left` for the bound writer stage. For `implement`, not `stage-result-passed`: a passed implement result can be saved just before the approach guard rejects it |
@@ -704,9 +705,11 @@ deployed), and after it becomes `verified` or `recurred`.
 
 - Observation updates the ledger once a minute and not at all while a deployment holds the fence.
   A repair start or a fix binding you record is saved at once. Until the
-  first stop is recorded its tables do not exist and both routes return nothing.
+  first stop is recorded its tables do not exist: the list returns `{"incidents": []}` and a
+  lookup by ID returns 404.
 - The comparison of a `shipped` fix with the running release asks GitHub through the service's own
-  `gh` login, once per release and fix commit. It is skipped while a deployment holds the fence and
+  `gh` login, once per release and fix commit while the service runs; a read that fails is asked
+  again in a later minute. It is skipped while a deployment holds the fence and
   when the service runs with polling off.
 - A paused or draining project shows as one subject. Its stopped work stays open until the project
   runs again and the ledger can see whether it cleared.

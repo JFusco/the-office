@@ -86,9 +86,10 @@ server/
                    investigations, improvement proposals, provider errors, Slack deliveries, outbox
   release/         release builds and identity: exact-commit build, release.json manifest,
                    the release launchd runs; deployment: controller pin and launcher, the
-                   release floor a deploy does not go below, deploy lock and journal, fence
-                   hold, idle wait, stop, store backup and snapshot, plist install, start,
-                   verification, active-release record, rollback, STOP
+                   release floor a deploy does not go below without `--below-floor`,
+                   deploy lock and journal, fence hold, idle wait, stop, store backup and
+                   snapshot, plist install, start, verification, active-release record,
+                   rollback, STOP
 tests/unit/        mirrors server/ (plus ui/ for src/ logic)
 ```
 
@@ -146,8 +147,9 @@ src/
   reset, and nothing is pushed. This re-runs a model stage; it never resends an Effect. A
   `release-writer` repair resume after a verified fix grants that run one restart beyond the
   ordinary allowance, spent in the same write that records it; counters and salvage refs are kept.
-- Only `holds` in the local office config and structured `prerequisites` gate work.
-  Model-written findings are advisory unless the model returns a blocking `outcome`.
+- On a hands-off project, `holds` in the local office config and structured
+  `prerequisites` gate work. There, model-written findings are advisory unless the model
+  returns a blocking `outcome`.
 
 ## Verification
 
@@ -274,14 +276,18 @@ and commit-range checks (`.github/workflows/commitlint.yml`) and runs
 `pnpm run verify:ci` (`.github/workflows/quality.yml`). `--no-verify` is not a routine
 delivery workaround.
 
-Quality classifies the full PR merge result. When a previously successful full
+Quality classifies the full PR merge result. A change only to `docs/`,
+`graphify-out/`, `scripts/wiki/graph/data/graph.json` or Markdown outside
+`skills/`, `.agents/` and `.github/` skips the build and macOS suite with no
+evidence needed. When a previously successful full
 Quality run on the same branch covered an identical tree, or the only changes
 since that run are ordinary edits to the generated wiki graph/connections and
 added or edited PR journal Markdown, Quality can cite that run and skip the build
 and macOS suite. The same comparison applies to the landed merge on main.
 The ordinary PR wiki integrity and commit checks still run.
 Use normal PR checks for those refreshes. Manual Quality dispatch always runs
-the full suite. Missing evidence or other changes select full CI.
+the full suite. Where neither skip applies, missing evidence, a change to
+`quality.yml` or `scripts/ci/reuse-quality.mjs`, or other changes select full CI.
 
 ## Graphify repository workflow
 

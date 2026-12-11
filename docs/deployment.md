@@ -8,7 +8,7 @@ rules are in the Office process, under [Deployment](office-process.md#deployment
 `pnpm office deploy` does not deploy from the checkout it is typed in. It starts the **controller**
 from a pinned release: `.local/controller-pin.json` names a release under `.local/releases/`, and
 that tree's `server/release/controller-entry.ts` runs the whole operation. The target release's own
-code never drives its own activation.
+code never drives its own activation unless the pin names the same commit.
 
 Files, all under the data root (`.local/`):
 
@@ -29,7 +29,7 @@ Files, all under the data root (`.local/`):
 
 ```text
 pnpm office release build [COMMIT]   build .local/releases/<sha> (never activates)
-pnpm office release current          the release launchd runs, verified against its manifest
+pnpm office release current          the release the launchd plist names, verified against its manifest
 pnpm office deploy COMMIT [--idle-minutes N] [--below-floor]
 pnpm office deploy status            pin, lock, STOP record, last operations (reads files only)
 pnpm office deploy resume OPERATION  continue an operation whose controller died
