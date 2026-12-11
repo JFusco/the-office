@@ -30,7 +30,6 @@
   "91": "writer-admission.ts",
   "92": "restart-writer.ts",
   "95": "session-bridge.ts",
-  "96": "cms-handoff/ledger.ts",
   "97": "archive-plan.cjs",
   "100": "cost-ledger.ts",
   "102": "observe-github-merges.ts",
