@@ -25,6 +25,7 @@ import { type CompletionArtifacts, completedReviewResult, issuedMaterialsProblem
 import { reviewInstructionsSnapshot } from './instructions';
 import { readReviewAttempt, recordReviewDecision, type ReviewAttempt } from './receipt-store';
 import { claimOwnsReview } from './writer-handoff';
+import { recordDeclineStop } from './decline-stop';
 
 interface ReviewReturn {
     attempt: string;
@@ -186,6 +187,7 @@ export async function decideTechnicalReview(delivery: GitHubDelivery, job: Ticke
             }
             job.detail = `Technical review ${decision.disposition} (${decision.reason}).`;
             job.updatedAt = decision.at;
+            recordDeclineStop(job, store.state.paused, decision.at);
             if (job.status === 'queued') job.stageEnqueuedAt = decision.at;
             decision.transition = { from: 'review', to: job.stage, status: job.status };
             store.emit('technical-review-decision', `${job.key} · ${job.detail}`, 'lead', job.key);
