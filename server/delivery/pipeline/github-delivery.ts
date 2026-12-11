@@ -93,6 +93,7 @@ import type { BasePreflightBoardRetry } from '../attempts/base-preflight-board';
 import { basePreflightReads, exhaustBasePreflight } from '../attempts/base-preflight-read';
 import { stagePrompt } from './stage-prompts';
 import { deliveryTask } from './delivery-task';
+import { readSuppliedInstructions, runsInPrimaryCheckout, suppliedInstructionsReference, type SuppliedInstructions } from './fresh-instructions';
 import { acceptStageResult } from './accept-stage-result';
 import { runCIRepair } from '../repairs/run-ci-repair';
 import { assertMetadataBinding, metadataAppliesToHead } from '../publication/metadata-context';
@@ -304,8 +305,13 @@ export class GitHubDelivery {
             if(job.implementationContinuation?.sourceConfig&&!job.implementationContinuation.sourceConfig.reviewedSha256&&['repair','technical-review'].includes(job.implementationContinuation.phase)){await runSourceConfiguration(this,job);return;}
             const technicalPhase = !!job.implementationContinuation && job.implementationContinuation.phase !== 'acceptance';
             const recoveredFindingIds = job.savedPrerequisiteHandoff?.findingIds || (job.implementationRecovery?.kind === 'candidate' ? job.candidateRecovery?.findingIds : job.discoveryRecovery?.findingIds);
-            if (['review', 'lead-pr'].includes(job.stage) && !technicalPhase && !(job.stage === 'lead-pr' && currentAttestedRecheck(job)))
+            let suppliedInstructions: SuppliedInstructions | undefined;
+            if (['review', 'lead-pr'].includes(job.stage) && !technicalPhase && !(job.stage === 'lead-pr' && currentAttestedRecheck(job))) {
+                const expectedHead = job.head;
+                if (runsInPrimaryCheckout(job))
+                    suppliedInstructions = await readSuppliedInstructions(this.store, this.execute, job, () => assertDeliveryMayMutate(this.store, this.jobs, job, expectedHead));
                 await new ProjectProgress(this.store, this.execute).reviewStarted(job);
+            }
             const continuation = job.implementationContinuation && (!job.pr || technicalPhase) && ['review', 'scope-repair', 'validate'].includes(job.stage) ? await this.continuationGuard(job) : undefined;
             const reviewStart = job.stage === 'lead-pr' ? await this.verifyPR(job) : undefined;
             if (reviewStart && currentAttestedRecheck(job) && (reviewStart.mergeable === false || reviewStart.head.sha !== job.head))
@@ -379,15 +385,16 @@ export class GitHubDelivery {
                 return;
             }
             if (!result) {
+                suppliedInstructions ??= await readSuppliedInstructions(this.store, this.execute, job, () => assertDeliveryMayMutate(this.store, this.jobs, job, expectedHead));
                 if (recoveredBoard) await recoveredBoard.verify(true);
                 if (retryBoard) await retryBoard.verifyWorker();
                 preflight.guard();
                 if (role === 'developer') recordWait = accountQuotaWait(this.store, job,
                     pickupWriter && (wait => pickupWriter.retainQuotaMove(wait, beforeWorkers)));
                 if (pickupWriter) await pickupWriter.claimWorker();
-                const task = deliveryTask({ store: this.store, project, job, root, issue, instructions, policyInstruction, discoveryNote, technicalPhase, recoveredFindingIds });
+                const task = deliveryTask({ store: this.store, project, job, root, issue, instructions, policyInstruction, discoveryNote, technicalPhase, recoveredFindingIds, suppliedInstructions });
                 workerDispatched = true;
-                result = await this.engine.agents.run(role, task, ResultSchema, { technicalReviewWriter: job.stage === 'implement' && ordinaryWriter(this.store, job), officeQA: job.stage === 'validate', artifactsRoot: root, cwd: job.worktree || project.repo, readOnly: ['review', 'lead-pr'].includes(job.stage), ticket: job.key, stage: `github-${job.stage}`, requestId: job.id, enqueuedAt: job.requestedAt, timeout: qaTimeLimit(job.stage === 'validate', job.approach) ?? 60 * 60 * 1000, inactivityTimeout: STAGE_STALL_LIMIT_MS });
+                result = await this.engine.agents.run(role, task, ResultSchema, { ...(suppliedInstructions && { suppliedInstructions: suppliedInstructionsReference(suppliedInstructions) }), technicalReviewWriter: job.stage === 'implement' && ordinaryWriter(this.store, job), officeQA: job.stage === 'validate', artifactsRoot: root, cwd: job.worktree || project.repo, readOnly: ['review', 'lead-pr'].includes(job.stage), ticket: job.key, stage: `github-${job.stage}`, requestId: job.id, enqueuedAt: job.requestedAt, timeout: qaTimeLimit(job.stage === 'validate', job.approach) ?? 60 * 60 * 1000, inactivityTimeout: STAGE_STALL_LIMIT_MS });
                 recordWait = undefined;
             }
             const origin = originClaim ? refusalOrigin(this.store, job.id, beforeWorkers, originClaim) : undefined;

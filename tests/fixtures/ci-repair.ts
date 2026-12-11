@@ -35,6 +35,8 @@ export function ciFixture(onDisk = false) {
         if (bin === 'pnpm') return '';
         if (bin === 'git') {
             if (args[0] === 'config') return '';
+            // Repository instructions at the fetched target: this repository has no AGENTS.md.
+            if (args[0] === 'fetch' || args[0] === 'ls-tree') return '';
             if (args[0] === 'rev-parse' && args.includes('--git-path')) return resolve(options.cwd, '.githooks');
             if (args[0] === 'clone') { mkdirSync(args.at(-1)!, { recursive: true }); writeFileSync(resolve(args.at(-1)!, 'package.json'), JSON.stringify({ packageManager: 'pnpm@10.33.0', scripts: { 'lint:commit': 'commitlint' } })); return ''; }
             if (args[0] === 'checkout' || args[0] === 'merge-base' || args[0] === 'status') return '';

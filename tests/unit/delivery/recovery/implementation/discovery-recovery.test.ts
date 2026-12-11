@@ -30,7 +30,8 @@ function fixture() {
     const issue = { number: 67, state: 'open', html_url: 'https://github.com/JFusco/brain/issues/67', assignees: [{ login: 'JFusco' }], updated_at: '2026-10-29T22:00:00Z', body: 'Amended official discovery' };
     const native: ReturnType<typeof parseBrainStatus> = { slotDate: '2026-10-29', active: null, completed: null, attempts: 1, retryAfter: null };
     const fetchConfig = { origin: 'https://github.com/JFusco/brain.git', refspec: '+refs/heads/*:refs/remotes/origin/*' };
-    const execute = vi.fn(async (program: string, args: string[]) => program === 'git' ? args[0] === 'remote' ? fetchConfig.origin : fetchConfig.refspec : program === 'node' ? JSON.stringify(native) : args[1].includes('/comments?') ? '[[]]' : JSON.stringify(issue));
+    // Repository instructions at the fetched target (`rev-parse`, `ls-tree`): this repository has no AGENTS.md.
+    const execute = vi.fn(async (program: string, args: string[]) => program === 'git' ? args[0] === 'remote' ? fetchConfig.origin : args[0] === 'rev-parse' ? 'c'.repeat(40) : args[0] === 'ls-tree' ? '' : fetchConfig.refspec :program === 'node' ? JSON.stringify(native) : args[1].includes('/comments?') ? '[[]]' : JSON.stringify(issue));
     const engine = new Engine(store), delivery = new GitHubDelivery(store, engine, execute as any);
     const board = { items: [{ number: 67, repository: 'JFusco/brain', status: 'Ready' }], error: '' };
     vi.spyOn(engine.github, 'board').mockImplementation(async () => structuredClone(board) as any);

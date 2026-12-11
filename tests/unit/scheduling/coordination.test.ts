@@ -568,7 +568,9 @@ test.each(['step', 'reconcile'] as const)('preparation %s defers checks only fro
     for (const scenario of ['pending', 'pending-status', 'failed', 'cancelled', 'failed-status', 'wrong-head', 'missing', 'partial', 'passed', 'unknown-finding']) {
         const { store, engine } = setup();
         const head = 'a'.repeat(40), prUrl = 'https://github.com/JFusco/brain/pull/700';
-        const delivery = new GitHubDelivery(store, engine, async (_bin, args) => {
+        const delivery = new GitHubDelivery(store, engine, async (bin, args) => {
+            // Repository instructions at the fetched target: this repository has no AGENTS.md.
+            if (bin === 'git') return args[0] === 'remote' ? 'https://github.com/JFusco/brain.git' : args[0] === 'rev-parse' ? 'b'.repeat(40) : '';
             expect(args[1]).toContain('/pulls?state=open');
             expect(args).not.toContain('--method');
             return '[[]]';

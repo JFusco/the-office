@@ -17,7 +17,7 @@ export function candidateIdentity(repo: string, issueNumber: number, title: stri
     return { branch: `codex/${name}`, worktree: resolve(dirname(repo), `${basename(repo)}-worktrees`, name) };
 }
 
-function repositoryOf(origin: string): string {
+export function repositoryOf(origin: string): string {
     return origin.trim().replace(/^https:\/\/github\.com\//, '').replace(/^git@github\.com:/, '').replace(/^ssh:\/\/git@github\.com\//, '').replace(/\.git$/, '').toLowerCase();
 }
 
