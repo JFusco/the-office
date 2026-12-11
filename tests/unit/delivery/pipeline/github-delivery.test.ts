@@ -25,7 +25,7 @@ import type { EffectIntent, StageResult } from '../../../../src/shared';
 const roots: string[] = [], stores: Store[] = [];
 afterEach(() => { vi.restoreAllMocks(); cleanupFakes(); stores.splice(0).forEach(s => s.close()); roots.splice(0).forEach(r => rmSync(r, { recursive: true, force: true })); });
 const head = 'a'.repeat(40), url = 'https://github.com/JFusco/brain/issues/999';
-function setup() {
+function setup(repositoryInstructions: string | null = null) {
     pinLegacyRoute(); // The Brain fixture exercises the legacy model-mechanics route.
     const root = mkdtempSync(resolve(tmpdir(), 'office-github-delivery-'));
     roots.push(root);
@@ -40,8 +40,15 @@ function setup() {
     const policyBranch: any = { name: 'main', protected: false };
     const execute = async (_bin: string, args: string[], options?: any) => {
         calls.push(args.join(' '));
+        if (args[0] === 'rev-parse' && args[1] === 'refs/remotes/origin/main') return pr.base.sha;
         if (args[0] === 'rev-parse')
             return head;
+        if (args[0] === 'remote') return 'https://github.com/JFusco/brain.git\n';
+        if (args[0] === 'fetch') return '';
+        if (args[0] === 'ls-tree' && args[1] === pr.base.sha)
+            return repositoryInstructions === null ? '' : `100644 blob ${'e'.repeat(40)}\tAGENTS.md\n`;
+        if (args[0] === 'show' && args[1] === `${pr.base.sha}:AGENTS.md` && repositoryInstructions !== null)
+            return repositoryInstructions;
         if (args[0] === 'pr')
             return JSON.stringify({ closingIssuesReferences: linked ? [{ url }] : [] });
         const path = args[1];
@@ -56,6 +63,7 @@ function setup() {
         if (path === 'graphql' && options?.input && JSON.parse(options.input).query.includes('ProjectV2')) {
             const { query } = JSON.parse(options.input);
             if (query.startsWith('mutation')) {
+                calls.push('board review mutation');
                 lane = 'in-review';
                 return JSON.stringify({ data: { updateProjectV2ItemFieldValue: { projectV2Item: { id: 'item' } } } });
             }
@@ -108,6 +116,58 @@ function setup() {
     const result = (kind = 'checks'): StageResult => ({ outcome: 'passed', summary: 'Synthetic stage', commit: head, evidence: [{ id: '1', kind: kind as any, summary: 'Synthetic', path: artifact, commit: head, environment: 'test', url: '', observedAt: '' }], findings: [], receipts: [], previewUrl: '', worktree: resolve(root, 'worktree'), branch: 'issue-999', prId: 700, qaRunDir: '', paidRuns: 0, blocker: '' });
     return { store, engine, delivery, job, result, pr, calls, policyBranch, setRulesetPages: (v: unknown) => rulesetPages = v, setChildren: (v: any[]) => children = v, setComments: (v: any[]) => comments = v, setIssueState: (v: string) => issueState = v, setCheckConclusion: (v: string) => checkConclusion = v, setUnresolved: (v: boolean) => unresolved = v, setLinked: (v: boolean) => linked = v, setFailComment: (v: boolean) => failComment = v, setRuns: (v: any[]) => runs = v };
 }
+test('a candidate head change during instruction fetch blocks preparation before dispatch', async () => {
+    const a = setup();
+    Object.assign(a.job, { pr: a.pr.number, stage: 'prepare-pr', head });
+    const nextHead = 'c'.repeat(40), execute = a.delivery.execute;
+    a.delivery.execute = async (program, args, options) => {
+        if (program === 'git' && args[0] === 'fetch') a.job.head = nextHead;
+        return execute(program, args, options);
+    };
+    const run = vi.spyOn(a.engine.agents, 'run').mockResolvedValue(a.result());
+
+    await a.delivery.step(a.job);
+
+    expect(a.job).toMatchObject({ head: nextHead, status: 'blocked', detail: 'Error: Candidate head changed before a harness write' });
+    expect(run).not.toHaveBeenCalled();
+    expect(a.store.state.workLog ?? []).toEqual([]);
+});
+
+test.each([false, true])('Primary-checkout Lead review reads instructions before its board move (read fails: %s)', async fails => {
+    const instructions = '# Current review rules\n';
+    const a = setup(instructions);
+    Object.assign(a.job, { pr: a.pr.number, stage: 'lead-pr', head });
+    a.pr.draft = false;
+    const execute = a.delivery.execute;
+    a.delivery.execute = async (program, args, options) => {
+        const value = await execute(program, args, options);
+        if (fails && program === 'git' && args[0] === 'show') throw new Error('Instruction read failed');
+        return value;
+    };
+    const run = vi.spyOn(a.engine.agents, 'run').mockImplementation(async () => {
+        a.calls.push('Lead dispatch');
+        return a.result('review') as never;
+    });
+
+    await a.delivery.step(a.job);
+
+    const sequence = a.calls.filter(call => call.startsWith('show ') || call === 'board review mutation' || call === 'Lead dispatch');
+    const instructionRead = `show ${a.pr.base.sha}:AGENTS.md`;
+    if (fails) {
+        expect(sequence).toEqual([instructionRead]);
+        expect(a.job).toMatchObject({ status: 'blocked', detail: 'Error: Instruction read failed' });
+        expect(run).not.toHaveBeenCalled();
+        expect(a.store.state.workLog ?? []).toEqual([]);
+    } else {
+        expect(sequence).toEqual([instructionRead, 'board review mutation', 'Lead dispatch']);
+        expect(run).toHaveBeenCalledTimes(1);
+        const [role, task, , options] = run.mock.calls[0];
+        expect(role).toBe('lead');
+        expect(task).toContain(instructions);
+        expect(options).toMatchObject({ cwd: a.store.project.repo, suppliedInstructions: `AGENTS.md at origin/main ${a.pr.base.sha}` });
+    }
+});
+
 test('readiness uses complete native policy evidence and avoids unnecessary administration reads', async () => {
     const a = setup();
     a.job.pr = 700;

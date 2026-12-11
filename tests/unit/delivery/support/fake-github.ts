@@ -129,6 +129,9 @@ export function fakeGitHub(issueNumber = 5, options: { onDisk?: boolean; reposit
             if (cmd === 'rev-parse' && rest[0] === '--is-shallow-repository') return 'false\n';
             if (cmd === 'rev-parse') return rest[0] === 'HEAD' ? state.local.head : BASE;
             if (cmd === 'cat-file' && rest[0] === '-e') return '';
+            // Repository instructions at the fetched target, read before a stage that starts in the primary checkout.
+            if (cmd === 'ls-tree' && rest.join(' ') === `${BASE} -- AGENTS.md`) return `100644 blob ${'e'.repeat(40)}\tAGENTS.md\n`;
+            if (cmd === 'show' && rest[0] === `${BASE}:AGENTS.md`) return '# Synthetic repository instructions\n';
             if (cmd === 'branch') { if (rest[0] === '-D') { state.localBranches.delete(rest[1]); return ''; } return state.local.branch; }
             if (cmd === 'status' && rest.includes('--porcelain=v2')) return state.local.status ??
                 `# branch.oid ${state.local.head}\n# branch.head ${state.local.branch}\n${state.local.dirty ? '? changed.txt\n' : ''}`;
