@@ -4,6 +4,7 @@ import { EffectUncertainError } from '../../store/effects';
 import { CommandFailure } from '../../workers/process';
 import { incompleteReadOutput, temporaryReadFailure } from '../../scheduling/temporary-read';
 import { APPROACH_GUARD_REJECTION } from './approach';
+import { OPEN_FINDINGS_STOP } from '../findings/advisory';
 import { SourceClosed } from './source-closed';
 import { ReleaseMarkerRefusal } from '../publication/release-marker-stop';
 
@@ -31,6 +32,10 @@ export function classifyStop(error: unknown, paused = false): StopKind {
     // The approach guard's refusal names uncertain effects among its reasons but reports no write. Only its exact
     // message, bare or as a stage saves it, is excepted; a real unconfirmed write on that job is read from its receipts.
     if (text === APPROACH_GUARD_REJECTION || text === `Error: ${APPROACH_GUARD_REJECTION}`) return 'unclassified';
+    // A passed result vetoed by open findings was accepted past the uncertain-effect check; the finding IDs after
+    // its fixed wording are worker strings, so none of their words may relabel the stop. Only the harness's own
+    // veto carries this cause: a worker's text that merely starts with the same wording keeps every rule below.
+    if (error instanceof Error && error.cause === OPEN_FINDINGS_STOP) return 'unclassified';
     if (UNCERTAIN_WRITE.test(text)) return 'uncertain-effect';
     if (error instanceof CommandFailure && error.category === 'transient-read') return 'transient';
     if (paused) return 'paused';

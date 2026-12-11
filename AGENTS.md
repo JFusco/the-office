@@ -149,7 +149,9 @@ src/
   ordinary allowance, spent in the same write that records it; counters and salvage refs are kept.
 - On a hands-off project, `holds` in the local office config and structured
   `prerequisites` gate work. There, model-written findings are advisory unless the model
-  returns a blocking `outcome`.
+  returns a blocking `outcome`. On any project, implement-stage findings the writer marks
+  advisory do not block its passed result while its approach keeps a technical review, which
+  judges them; with review `none` they block.
 
 ## Verification
 

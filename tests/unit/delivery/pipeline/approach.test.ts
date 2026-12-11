@@ -8,7 +8,7 @@ import { Engine } from '../../../../server/scheduling/engine';
 import { DATA, LEGACY_JIRA_CONNECTION } from '../../../../server/office/config';
 import { projectById } from '../../../../server/office/projects';
 import { publicationEvidenceGap, resultGate } from '../../../../server/jira-azure/workflow';
-import { recordApproach, recordJobApproach, reroute, unresolvedVerification } from '../../../../server/delivery/pipeline/approach';
+import { APPROACH_GUARD_REJECTION, recordApproach, recordJobApproach, reroute, unresolvedVerification } from '../../../../server/delivery/pipeline/approach';
 import type { Evidence, Stage, StageResult, Ticket, WorkApproach } from '../../../../src/shared';
 import { savedState } from '../../store/saved-state-fixture';
 const sha = 'a'.repeat(40), roots: string[] = [], stores: Store[] = [];
@@ -409,6 +409,24 @@ test('a first focused review is not a reduction from an invented full review; sk
     expect(() => recordJobApproach(job, { ...small, review: 'focused', validation: 'independent-checks' }, 'lead', true)).not.toThrow();
     expect(job.approach.review).toBe('focused');
     expect(() => recordJobApproach(job, small, 'lead', true)).toThrow('Reconcile failed');
+});
+test('where findings are not advisory, a passed implement\'s own open findings, advisory ones included, bar a reduction', () => {
+    const noted = output({ findings: [{ id: 'wiki-journal', summary: 'Note', expected: '', actual: '', status: 'open', attempts: 0, advisory: true }] });
+    const full: WorkApproach = { ...small, review: 'focused', validation: 'independent-checks' };
+    expect(() => recordJobApproach({ stage: 'implement', steps: [] } as any, small, 'developer', false, false, noted)).toThrow(APPROACH_GUARD_REJECTION);
+    expect(() => recordJobApproach({ stage: 'implement', steps: [] } as any, full, 'developer', false, false, noted)).not.toThrow();
+    // Each reduction alone is refused, and a finding without the advisory flag counts the same.
+    const reviewed: WorkApproach = { ...small, review: 'full', validation: 'independent-checks' };
+    const defect = output({ findings: [{ id: 'defect', summary: 'Defect', expected: '', actual: '', status: 'open', attempts: 0 }] });
+    expect(() => recordJobApproach({ stage: 'implement', steps: [], approach: reviewed } as any, { ...reviewed, review: 'focused' }, 'developer', false, false, noted)).toThrow(APPROACH_GUARD_REJECTION);
+    expect(() => recordJobApproach({ stage: 'implement', steps: [], approach: reviewed } as any, { ...reviewed, validation: 'developer-checks' }, 'developer', false, false, defect)).toThrow(APPROACH_GUARD_REJECTION);
+    expect(() => recordJobApproach({ stage: 'implement', steps: [], approach: reviewed } as any, reviewed, 'developer', false, false, defect)).not.toThrow();
+    expect(() => recordJobApproach({ stage: 'implement', steps: [] } as any, small, 'developer', false, false, output())).not.toThrow();
+    // Hands-off: a passed outcome decides, as before.
+    expect(() => recordJobApproach({ stage: 'implement', steps: [] } as any, small, 'developer', false, true, noted)).not.toThrow();
+    // Other stages and other incoming outcomes keep the guard they had.
+    expect(() => recordJobApproach({ stage: 'review', steps: [] } as any, small, 'lead', false, false, noted)).not.toThrow();
+    expect(() => recordJobApproach({ stage: 'implement', steps: [] } as any, small, 'developer', false, false, { ...noted, outcome: 'reroute' })).not.toThrow();
 });
 test('a passed implement supersedes only an earlier implement parked on a wait; defects, failures, other stages and uncertain receipts stay guarded', () => {
     const waited = () => ({ stage: 'implement', result: output({ outcome: 'blocked', blocker: 'Upstream stable release missing', resolution: { kind: 'provider-wait', findingIds: [], evidenceIds: [] } } as any) });
