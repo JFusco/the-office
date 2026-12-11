@@ -56,7 +56,7 @@ const SHA = /^[a-f0-9]{40}$/;
  * adopts what it wrote and sends only what it never sent.
  */
 function harnessCloseoutStop(store: RetryStore, job: TicketJob): boolean {
-    return job.stage === 'closeout' && harnessDelivers(store, job) && SHA.test(job.head) && SHA.test(job.mergeCommit ?? '')
+    return job.stage === 'closeout' && SHA.test(job.head) && SHA.test(job.mergeCommit ?? '') && harnessDelivers(store, job)
         && !job.steps.some(step => step.stage === 'closeout')
         && !store.state.workLog?.some(work => work.requestId === job.id && work.stage === 'github-closeout');
 }
