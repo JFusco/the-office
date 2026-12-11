@@ -2,6 +2,7 @@ import { statusRevision } from './status-revision';
 import { assertIssueOwner } from './issue-owner';
 import { projectCards, statusField, type Execute } from '../board/project-graphql';
 import { resolveLane } from '../board/move-lane';
+import { readBackLegacyLane } from '../board/legacy-lane-readback';
 import { priorMove, writeBoard } from './board-write';
 import type { Store } from '../../store/store';
 import type { TicketJob } from '../../../src/shared';
@@ -38,6 +39,7 @@ export async function moveStoppedCard(store: Store, execute: Execute, job: Ticke
     const receipt = priorMove(store, job, card, false)?.receipt as { revision?: string } | null;
     if (returning && !receipt?.revision) throw new Error('The original Block receipt has no Status revision');
     if (current.option !== from || returning && receipt?.revision !== current.revision) return false;
+    if (!returning && allowed()) readBackLegacyLane(store, job, route, current, guard);
     await writeBoard(store, execute, job, card, route, returning, async () => {
         guard();
         await assertIssueOwner(store, execute, job);

@@ -1583,6 +1583,9 @@ settled against its original target. An older uncertain move on the same field,
 a changed board binding or lost issue ownership holds a fresh write for reconciliation.
 Before rolling back to a release without this reader, settle outstanding stopped-card
 requests and restore or account for their cards.
+The job's own earlier move of that card saved without an Effect is verified by read-back
+when the claim finds the card in that move's lane with its Status set at or after the move,
+and the Block write goes ahead; otherwise the move stays uncertain and nothing is resent.
 
 A hands-off job on an adopted pull request can also stop inside the harness after its conflict-only
 readiness assessment was accepted and recorded, before anything was written. Such a job is queued
