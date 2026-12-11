@@ -18,7 +18,7 @@ const oid = (value: unknown): value is string => typeof value === 'string' && /^
 export function anotherTrackerOwnsPR(state: IntakeContext['state'] | undefined, key: string, pr: number): boolean {
     return state?.jobs?.some(row => row.key !== key && row.pr === pr && row.existingPR &&
         row.automaticStatus === 'In progress' && row.admission?.kind === 'linked-pr' &&
-        state.adoptions?.some(record => record.bot === undefined && record.pr === pr && `GH-${record.issue}` === row.key)) ?? false;
+        state.adoptions?.some(record => record.pr === pr && `GH-${record.issue}` === row.key)) ?? false;
 }
 
 export function trackerRecoveryHeld(delivery: GitHubDelivery, key: string, pr: number, stage: string, reason: string): false {

@@ -18,6 +18,7 @@ import { holdAssessmentIntake } from '../features/handoff/intake-routing';
 import { handsOff } from '../delivery/harness/scope';
 import { reconcileMailbox } from '../jira-azure/reconcile-mailbox';
 import { pendingTrackerLink } from '../delivery/intake/dependency-bots/pending-tracker-link';
+import { adoptedTrackerHandoff } from '../delivery/intake/dependency-bots/adopted-tracker';
 import { admitVerifiedCards } from '../delivery/intake/verified-pickup';
 import { reconcileBacklogPromotions } from '../delivery/intake/backlog-promotion';
 import { markObservedPromotions, promotionEffects, rejectStalePromotions } from '../delivery/intake/backlog-promotion-ledger';
@@ -330,7 +331,8 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
                 const linked = new Set<string>();
                 const routeLinked = linkedPickup(this, delivery, assigned, linked);
                 await withGitHubSource('discovery', () => delivery.discover(assigned, inventory, (key, pr, native, evidence) =>
-                    !this.state.triage || this.state.jobs?.some(job => job.key === key && job.status !== 'cancelled')
+                    !this.state.triage || this.state.jobs?.some(job => job.key === key && job.status !== 'cancelled') ||
+                        assigned.some(issue => issue.key === key && adoptedTrackerHandoff(this.store, issue, pr))
                         ? routeLinked(key, pr, native, evidence) : Promise.resolve(false)));
                 if (handsOff(this.store)) {
                     for (const issue of assigned) if (linked.has(issue.key)) issue.linkedPickup = true;
