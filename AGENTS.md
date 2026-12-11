@@ -155,7 +155,11 @@ src/
   CI, before a change is merged.
 - Browser tests (`pnpm test:browser`) use the synthetic fixture server by default.
 - Office harness workers (delivery stages) commit on their owned branch only and never
-  push, open a PR, merge or release; the harness publishes after review.
+  push, open a PR, merge or release; the harness publishes after review. One exception:
+  where the harness does not run draft and prepare-pr itself (a project that is not
+  hands-off, or a legacy-recovery job), the draft worker pushes and opens one draft PR or
+  updates the existing one, and the prepare-pr worker marks that PR ready when its task
+  allows. Neither merges.
 - In the `implement` stage, an Office harness worker meets Git delivery flow step 4
   with `pnpm build` and the unit tests covering its change, saved as its `checks`
   evidence for the returned commit, and leaves the full `pnpm test` to hosted PR
