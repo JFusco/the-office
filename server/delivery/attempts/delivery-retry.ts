@@ -49,6 +49,18 @@ function preWriterImplement(store: RetryStore, job: TicketJob): boolean {
         && !store.state.workLog?.some(work => work.requestId === job.id && work.stage === 'github-implement');
 }
 
+const SHA = /^[a-f0-9]{40}$/;
+/**
+ * A hands-off `closeout` of a merged head that stopped before it saved its result, with no model closeout worker for
+ * the job. Each of its writes is a harness Effect or follows a read that finds it already done, so running it again
+ * adopts what it wrote and sends only what it never sent.
+ */
+function harnessCloseoutStop(store: RetryStore, job: TicketJob): boolean {
+    return job.stage === 'closeout' && harnessDelivers(store, job) && SHA.test(job.head) && SHA.test(job.mergeCommit ?? '')
+        && !job.steps.some(step => step.stage === 'closeout')
+        && !store.state.workLog?.some(work => work.requestId === job.id && work.stage === 'github-closeout');
+}
+
 /** The decision as read for this job now. Read-only: it changes nothing. */
 export function deliveryRetryDecision(store: RetryStore, job: TicketJob, now: Date, read: UnsettledRead = () => unsettledEffects(store)): DeliveryRetryDecision {
     // The ledger is read only once a decision gets as far as needing it: a stop that is not a retry costs no query.
@@ -99,6 +111,14 @@ export function deliveryRetryDecision(store: RetryStore, job: TicketJob, now: Da
         if (!retryable(detail)) return none('The stop is not a transient read');
         if (unsettledFor(store, job, unsettled())) return veto('A write of this job is unsettled in the Effects ledger');
         mode = 'read'; diagnostic = detail; reason = 'implement stop before any developer run';
+    } else if (harnessCloseoutStop(store, job)) {
+        if (job.steps.some(step => hasUncertainEffects(step.stage, step.result))) return veto('A saved result has an unconfirmed write receipt');
+        if (job.stop?.kind === 'uncertain-effect') return veto('A write on this job is unconfirmed');
+        if (job.stop?.kind !== 'transient' || !retryable(detail)) return none('The stop is not a transient read');
+        if (store.state.coordination?.requests?.some(request => request.key === job.key && ['queued', 'working'].includes(request.status)))
+            return veto('A recovery request owns this ticket');
+        if (unsettledFor(store, job, unsettled())) return veto('A write of this job is unsettled in the Effects ledger');
+        mode = 'read'; diagnostic = detail; reason = 'harness closeout stop before its result';
     } else return none('No eligible delivery read on this stage');
     if (bound) {
         if (retry!.binding!.mode !== mode) return { ...base, state: 'ineligible', reason: `The ${retry!.binding!.mode} retry no longer matches this ${mode} stop` };
