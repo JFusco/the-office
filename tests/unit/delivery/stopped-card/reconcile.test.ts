@@ -5,7 +5,7 @@ import { observeHumanMoves } from '../../../../server/delivery/stopped-card/obse
 import { runStoppedCardRequest } from '../../../../server/delivery/stopped-card/reconcile';
 import { requeuePRReview } from '../../../../server/scheduling/review-transitions';
 import { withAssignment } from '../../../../server/workers/assignment-context';
-import { cleanupFakes, fakeGitHub } from '../support/fake-github';
+import { CREATED, cleanupFakes, fakeGitHub } from '../support/fake-github';
 import type { Store } from '../../../../server/store/store';
 import type { GitHubDelivery } from '../../../../server/delivery/pipeline/github-delivery';
 import type { HarnessRequest } from '../../../../src/shared';
@@ -110,10 +110,62 @@ test('an old uncertain update keeps its field intact until it has been reconcile
     const f = stopped();
     f.job.boardUpdates = [{ item: 'issue-card', project: 'project', field: 'status', option: 'review', target: 'In review',
         status: 'uncertain', at: f.job.requestedAt, stage: 'lead-pr', head: f.job.head, detail: 'Reply lost' }];
+    // The card's Status was last set before that move, so reading it proves nothing about the move.
+    f.state.cards[0].editedAt = new Date(Date.parse(f.job.requestedAt) - 1000).toISOString();
     await expect(run(f.store, f.delivery, f.request)).rejects.toThrow('earlier write');
+    expect(f.job.boardUpdates[0]).toMatchObject({ status: 'uncertain', detail: 'Reply lost' });
     expect(f.state.mutations).toEqual([]);
     f.job.boardUpdates[0].status = 'verified';
     await run(f.store, f.delivery, f.request);
+    expect(f.state.cards[0].status).toBe('block');
+});
+
+function legacyMove() {
+    const f = fakeGitHub(5, { onDisk: true });
+    const at = f.store.clock.now().toISOString();
+    const job = f.candidate({ status: 'blocked', stage: 'implement', head: '', detail: 'Board transition needs read-back: gh: HTTP 499',
+        stop: { kind: 'uncertain-effect', at } });
+    job.boardUpdates = [{ stage: 'implement', head: '', project: 'project', item: 'issue-card', field: 'status', option: 'progress',
+        target: 'In progress', at, status: 'uncertain', detail: 'gh: HTTP 499' }];
+    f.state.cards[0].status = 'progress';
+    f.state.cards[0].editedAt = new Date(Date.parse(at) + 1000).toISOString();
+    scheduleStoppedCards(f.store);
+    return { ...f, job, request: f.store.state.coordination!.requests!.at(-1)! };
+}
+
+test('a landed direct move with no Effect is read back at the Block claim, then a Backlog move retires the job', async () => {
+    const f = legacyMove();
+    await run(f.store, f.delivery, f.request);
+    expect(f.job.boardUpdates![0]).toMatchObject({ status: 'verified', detail: 'Original board transition verified by read-back; no mutation repeated.' });
+    expect(f.state.cards[0].status).toBe('block');
+    expect(f.state.mutations.filter(m => m.method === 'GRAPHQL')).toHaveLength(1);
+    expect(f.state.comments).toHaveLength(1);
+    f.state.cards[0].status = 'backlog';
+    const backlog = [{ ...f.store.state.tickets[0], pickupStatus: 'Backlog' }];
+    expect(await retireBacklogged(f.store, f.delivery.execute, f.delivery.jobs, backlog)).toEqual([f.job.key]);
+});
+
+test('a job requeued while the claim reads its card keeps its direct move unread', async () => {
+    const f = legacyMove(), execute = f.delivery.execute;
+    f.delivery.execute = (async (program: string, args: string[], options?: { input?: string }) => {
+        const out = await execute(program, args, options as never);
+        if (args[1] === 'graphql' && JSON.parse(options?.input || '{}').query?.includes('updatedAt optionId')) f.job.status = 'queued';
+        return out;
+    }) as typeof execute;
+    await expect(run(f.store, f.delivery, f.request)).rejects.toThrow();
+    expect(f.job.boardUpdates![0]).toMatchObject({ status: 'uncertain', detail: 'gh: HTTP 499' });
+    expect(f.state.mutations).toEqual([]);
+});
+
+test('the lane return never reads back an earlier direct move', async () => {
+    const f = stopped();
+    await run(f.store, f.delivery, f.request);
+    // Saved before the verified Block edit, so a read-back on the way out would credit it.
+    f.job.boardUpdates = [{ item: 'issue-card', project: 'project', field: 'status', option: 'block', target: 'Block',
+        status: 'uncertain', at: CREATED, stage: 'lead-pr', head: f.job.head, detail: 'Reply lost' }];
+    requeuePRReview(f.store, f.job);
+    await expect(run(f.store, f.delivery, f.request)).rejects.toThrow('earlier write');
+    expect(f.job.boardUpdates[0]).toMatchObject({ status: 'uncertain', detail: 'Reply lost' });
     expect(f.state.cards[0].status).toBe('block');
 });
 
