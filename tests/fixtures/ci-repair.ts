@@ -13,6 +13,9 @@ import { descriptionNode, editDescription } from '../unit/delivery/support/fake-
 
 export const oldHead = 'a'.repeat(40), base = 'b'.repeat(40), newHead = 'c'.repeat(40);
 export const plan = (kind: CIRepairPlan['kind']): CIRepairPlan => ({ kind, summary: 'Correct the evidenced fixture defect', evidence: ['Exact job 10 failed in the fixture log'], messages: [], title: '', body: '', runId: 0 });
+/** A read of the repository instructions at the fetched target (`server/delivery/pipeline/fresh-instructions.ts`). */
+export const instructionRead = (call: { bin: string; args: string[] }) => call.bin === 'git' &&
+    (['remote', 'fetch', 'ls-tree', 'show'].includes(call.args[0]) || call.args[0] === 'rev-parse' && call.args[1] === 'refs/remotes/origin/main');
 export function ciFixture(onDisk = false) {
     const root = mkdtempSync(resolve(tmpdir(), 'office-ci-test-'));
     const database = onDisk ? resolve(root, 'office.sqlite') : ':memory:';

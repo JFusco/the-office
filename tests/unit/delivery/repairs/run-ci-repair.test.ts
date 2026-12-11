@@ -1,6 +1,6 @@
 import { claimedDelivery } from '../../../fixtures/delivery-claim';
 import { test, expect, vi } from 'vitest';
-import { ciFixture, newHead, oldHead, plan } from '../../../fixtures/ci-repair';
+import { ciFixture, instructionRead, newHead, oldHead, plan } from '../../../fixtures/ci-repair';
 import { runCIRepair } from '../../../../server/delivery/repairs/run-ci-repair';
 import { bindMetadata } from '../../../../server/delivery/publication/metadata-context';
 import { publishCIRepair } from '../../../../server/delivery/repairs/ci-publication';
@@ -59,7 +59,7 @@ test('real access blocker stays explicit and never starts a local or provider wr
     const f = ciFixture(); await f.delivery.queueCIRepair(f.job);
     f.engine.agents.run = vi.fn(async () => ({ ...plan('blocked'), summary: 'Joe must restore the expired CI credential' }) as any);
     await claimedDelivery(f.store, f.job, () => f.delivery.step(f.job)); expect(f.job.status).toBe('blocked'); expect(f.job.detail).toContain('credential');
-    expect(f.calls.some(c => c.bin === 'git')).toBe(false);
+    expect(f.calls.some(c => c.bin === 'git' && !instructionRead(c))).toBe(false);
 });
 test('interrupted diagnosis is not automatically repeated', async () => {
     const f = ciFixture(); await f.delivery.queueCIRepair(f.job); const repair = f.job.ciRepairs![0]; repair.diagnosisStarted = true;

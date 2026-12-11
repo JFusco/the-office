@@ -7,20 +7,24 @@ import type { GitHubDelivery } from '../pipeline/github-delivery';
 import type { TicketJob } from '../../../src/shared';
 import type { CIRepair } from '../../../src/contracts/ci-repair';
 
+/** The local ownership, scope and delivery-state part of the CI repair guard, with no provider reads. */
+export function assertCIRepairCurrent(delivery: GitHubDelivery, job: TicketJob, repair: CIRepair) {
+    const { store } = delivery;
+    assertDeliveryMayMutate(store, delivery.jobs, job, repair.head);
+    if (store.state.draining || job.stage !== 'lead-pr' || job.status !== 'working' || job.mergeAttempt ||
+        job.ciRepairs?.at(-1) !== repair || job.prerequisites?.length ||
+        deliveryInputSha256(store, job.key) !== repair.inputSha256 ||
+        job.steps.some(s => hasUncertainEffects(s.stage, s.result)) ||
+        store.activeClaims().some(c => c.work.kind === 'delivery' && c.work.id === job.id && c.id !== currentAssignment()?.claim.id))
+        throw new Error('CI repair ownership, scope or delivery state changed');
+    const merge = store.getEffect(job.mergeIntentId || `merge:${job.id}:${repair.head}`);
+    if (merge && ['dispatching', 'uncertain', 'verified'].includes(merge.status)) throw new Error('Prior merge needs reconciliation before CI repair');
+}
+
 /** Recheck both scope and live ownership before local repair and every provider mutation. */
 export async function guardCIRepair(delivery: GitHubDelivery, job: TicketJob, repair: CIRepair) {
     const { store } = delivery;
-    const assertCurrent = () => {
-        assertDeliveryMayMutate(store, delivery.jobs, job, repair.head);
-        if (store.state.draining || job.stage !== 'lead-pr' || job.status !== 'working' || job.mergeAttempt ||
-            job.ciRepairs?.at(-1) !== repair || job.prerequisites?.length ||
-            deliveryInputSha256(store, job.key) !== repair.inputSha256 ||
-            job.steps.some(s => hasUncertainEffects(s.stage, s.result)) ||
-            store.activeClaims().some(c => c.work.kind === 'delivery' && c.work.id === job.id && c.id !== currentAssignment()?.claim.id))
-            throw new Error('CI repair ownership, scope or delivery state changed');
-        const merge = store.getEffect(job.mergeIntentId || `merge:${job.id}:${repair.head}`);
-        if (merge && ['dispatching', 'uncertain', 'verified'].includes(merge.status)) throw new Error('Prior merge needs reconciliation before CI repair');
-    };
+    const assertCurrent = () => assertCIRepairCurrent(delivery, job, repair);
     assertCurrent();
     const pr = await delivery.verifyPR(job, true), repo = store.project.repository;
     if (pr.head.sha !== repair.head || pr.head.ref !== repair.branch || pr.base.sha !== repair.base ||
