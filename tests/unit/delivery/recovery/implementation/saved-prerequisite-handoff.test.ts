@@ -13,6 +13,7 @@ import {scheduledWork} from '../../../../../server/scheduling/scheduled-work';
 import {observePrerequisites} from '../../../../../server/delivery/pipeline/dependencies';
 import {enqueueRequest,executeRequest} from '../../../../../server/scheduling/requests';
 import {cleanupFixtures,fixture,head,oldHead} from './saved-prerequisite-fixture';
+import {SUPPLIED_AGENTS} from '../../support/instruction-reads';
 afterEach(cleanupFixtures);
 test('actual delivery step atomically retains original saved candidate and prerequisite before open finding blocks; unknown/open waits',async()=>{
  const f=fixture();await f.normal();expect(f.run).toHaveBeenCalledTimes(1);
@@ -168,6 +169,7 @@ test.each(['native','artifact','prerequisite','worktree','proof','provider'])('p
 test('ordinary unpublished implementation can retain its newly created candidate while native assignment stays bound to original repository cwd',async()=>{
  vi.spyOn(harnessScope,'harnessDelivers').mockReturnValue(false);const f=fixture('implement');await f.normal();expect(f.job).toMatchObject({head,stage:'review',status:'queued',worktree:resolve(f.root,'candidate'),branch:'codex/fixture-100',savedPrerequisiteHandoff:{stage:'implement',fromHead:''}});
  expect(f.run).toHaveBeenCalledTimes(1);expect(f.job.steps[0].result.findings[0].status).toBe('open');
+ expect(f.run.mock.calls[0][1]).toContain(`<<<AGENTS.md@${head}\n${SUPPLIED_AGENTS}`);
 });
 
 // The GitHub writer prompts never define paidRuns, so a writer may leave it null: not reported is not a paid run (#598).

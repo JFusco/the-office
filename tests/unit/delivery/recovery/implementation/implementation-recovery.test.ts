@@ -33,6 +33,7 @@ import {ITSpecialist} from '../../../../../server/it/it-specialist';
 import type {StageResult,TicketJob} from '../../../../../src/shared';
 import { savedState } from '../../../store/saved-state-fixture';
 import { unmarkedHistory } from '../../support/marker-repo';
+import { instructionReads, SUPPLIED_AGENTS } from '../../support/instruction-reads';
 const roots:string[]=[],stores:Store[]=[];
 afterEach(()=>{vi.restoreAllMocks();stores.splice(0).forEach(s=>s.close());roots.splice(0).forEach(p=>rmSync(p,{recursive:true,force:true}));});
 function fixture(kind:'candidate'|'preflight'='candidate'){
@@ -98,8 +99,10 @@ test.each([false,true])('a fresh implementation after preflight recovery retains
   evidence:[{id:'checks',kind:'checks',path:proof,commit:head,summary:'Fresh candidate checks',environment:'unit fixture',url:'',observedAt:''}],
   approach:{plan:'none',review:'none',validation:'developer-checks',checks:['Fixture checks'],reason:'Small understood correction'}};
  a.run.mockResolvedValueOnce(response as any);
- a.execute.mockImplementation(async(program,args)=>program==='git'&&args[0]==='rev-parse'?head:JSON.stringify(a.issue));
+ const target='b'.repeat(40),instructions=instructionReads(a.store.project,target);
+ a.execute.mockImplementation(async(program,args)=>instructions(program,args)??(program==='git'&&args[0]==='rev-parse'?head:JSON.stringify(a.issue)));
  await a.delivery.step(a.job);
+ expect(a.run.mock.calls.at(-1)![1]).toContain(`<<<AGENTS.md@${target}\n${SUPPLIED_AGENTS}`);
  expect(a.job).toMatchObject({head,worktree,branch,stage:'review',status:'queued',approach:{review:strong?'full':'focused',validation:strong?'browser':'independent-checks'}});
  expect(a.execute).toHaveBeenCalledWith('git',['rev-parse','HEAD'],expect.objectContaining({cwd:worktree}));
  expect(a.run.mock.calls.at(-1)).toMatchObject(['developer',expect.any(String),expect.anything(),expect.objectContaining({stage:'github-implement',requestId:a.job.id})]);
