@@ -1581,6 +1581,10 @@ update, so a person can still edit between the final read and the mutation. Each
 direction and the comment have separate Effect identities. A lost response is
 settled against its original target. An older uncertain move on the same field,
 a changed board binding or lost issue ownership holds a fresh write for reconciliation.
+While the job's own unverified move of that card holds the Block for the same stop and no Block
+was sent, a refused request is tried again every ten minutes instead of every minute
+(`server/delivery/stopped-card/refusal-wait.ts`); it stays blocked meanwhile, and any change
+returns it to the one-minute retry.
 Before rolling back to a release without this reader, settle outstanding stopped-card
 requests and restore or account for their cards.
 The job's own earlier move of that card saved without an Effect is verified by read-back
