@@ -6,6 +6,7 @@ import { assessDeliveryEligibility } from '../harness/delivery-authority';
 import { shown } from '../parking/metadata-park-words';
 import { recordAdmission } from '../../store/admission-journal';
 import { stoppedAt, stoppedCardEligible } from './eligible';
+import { REFUSAL_RETRY_MS, refusalWait } from './refusal-wait';
 import type { Store } from '../../store/store';
 import type { HarnessRequest, TicketJob } from '../../../src/shared';
 
@@ -39,7 +40,10 @@ export function scheduleStoppedCards(store: Store) {
         if (!card || card.phase === 'released' || card.phase === 'commented' && ['blocked', 'interrupted'].includes(job.status) && !priorMove(store, job, card, true)?.dispatchedAt) continue;
         const existing = requests.find(r => r.action === CARD_ACTION && r.key === job.key && r.head === card.id);
         if (existing?.status === 'working' || existing?.status === 'queued') continue;
-        if (existing?.stop && store.clock.now().getTime() - Date.parse(existing.stop.at) < 60_000) continue;
+        if (existing?.stop) {
+            const waited = store.clock.now().getTime() - Date.parse(existing.stop.at);
+            if (waited < REFUSAL_RETRY_MS || existing.status === 'blocked' && waited < refusalWait(store, job, card)) continue;
+        }
         store.transaction(() => {
             if (existing) { existing.status = 'queued'; delete existing.stop; }
             else {
