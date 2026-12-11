@@ -141,7 +141,9 @@ export function assertRecoveredImplementationApproach(job: TicketJob, next: Work
 
 /** `advisoryFindings`: hands-off projects let a passed outcome decide; open findings on it are not a veto.
  * `incoming`: the result being accepted. A passed implement supersedes an earlier implement that was blocked on a
- * structured wait or decision (`needsDecision`), not a defect; every other earlier result keeps guarding. */
+ * structured wait or decision (`needsDecision`), not a defect; every other earlier result keeps guarding. Where
+ * findings are not advisory, a passed implement's own open findings, advisory ones included, bar a reduction too:
+ * its advisory notes pass the findings gate, never to skip the review that judges them. */
 export function recordJobApproach(job: TicketJob, approach: WorkApproach, role: Role, workerFailure = false, advisoryFindings = false, incoming?: StageResult) {
     const next = ApproachSchema.parse(approach), prior = job.approach;
     if (!(job.repairReason === 'conflicts' && job.approach?.review === 'none' && job.decisions?.some(d => d.stage === 'update-base' && d.role === 'pm' && JSON.stringify(d.approach) === JSON.stringify(job.approach)))) assertFeatureApproach(job, next);
@@ -151,7 +153,8 @@ export function recordJobApproach(job: TicketJob, approach: WorkApproach, role: 
     const waited = job.steps.filter(s => s.stage === 'implement').at(-1)?.result;
     const superseding = job.stage === 'implement' && incoming?.outcome === 'passed' && waited && needsDecision(waited) ? incoming : undefined;
     const latest = [...new Map([...job.steps, ...(superseding ? [{ stage: job.stage, result: superseding }] : [])].map(s => [s.stage, s.result])).values()];
-    if (reducing && (workerFailure || latest.some(r => ['failed', 'blocked'].includes(r.outcome) || !advisoryFindings && r.findings.some(f => f.status !== 'verified')) || [...job.steps.map(s => s.result), ...(superseding ? [superseding] : [])].some(r => r.receipts.some(receipt => receipt.uncertain || !receipt.verified))))
+    const ownOpenFindings = !advisoryFindings && job.stage === 'implement' && incoming?.outcome === 'passed' && incoming.findings.some(f => f.status === 'open');
+    if (reducing && (workerFailure || ownOpenFindings || latest.some(r => ['failed', 'blocked'].includes(r.outcome) || !advisoryFindings && r.findings.some(f => f.status !== 'verified')) || [...job.steps.map(s => s.result), ...(superseding ? [superseding] : [])].some(r => r.receipts.some(receipt => receipt.uncertain || !receipt.verified))))
         throw new Error(APPROACH_GUARD_REJECTION);
     job.approach = next;
     job.decisions ??= [];

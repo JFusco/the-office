@@ -1179,7 +1179,9 @@ each one verified against that head. The `RECOVERED FINDINGS` instruction
 as `open` with the missing evidence and block. When the retained-finding check refuses a result,
 its error names each missing or unresolved ID
 (`server/delivery/recovery/implementation/recovered-finding-gaps.ts`). Recovered implementation
-evidence never stands in for these independent dispositions.
+evidence never stands in for these independent dispositions. An implement writer's own findings
+marked `advisory: true` do not block its passed result on any project while its approach keeps a
+technical review.
 
 ### Transient GitHub stops
 
