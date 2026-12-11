@@ -180,6 +180,19 @@ the PR with `Closes #<issue>`. It puts the issue card In review, adding it when
 missing, and moves the PR's card only when there is one. A closed tracking issue
 blocks adoption until it is reopened.
 
+Under triage the tracker's first placement is Backlog, and GitHub's "Pull request
+linked to issue" workflow usually moves it to In progress as soon as the Office
+links the PR, before triage can see it arrive. The Office's own adoption is then
+the tracker's handoff (`adopted-tracker.ts`). Linked pickup admits a Dependabot or
+pin-courier tracker without a triage promotion when it has exactly one adopted
+record for that issue and PR, an In progress card on the configured board with a
+human assignee, no earlier delivery of the issue or PR, and no triage promotion
+being written or unconfirmed. The PR's sole native closing issue must be the
+tracker, read again before admission with the head discovery saw; the PR must
+still qualify as the bot's own, as at adoption; and the adoption must own no
+unconfirmed write. Pickup sends no assignment. The Pin Courier link repair
+below accepts that In progress card without the In review history.
+
 If Pin Courier rewrites the description before the first delivery starts, the
 ordinary assignment poll can restore the verified closing link for its original
 assigned tracker. It checks pickup eligibility and the current In review card,
