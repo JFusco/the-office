@@ -14,10 +14,11 @@ test('stage and path relevance rank ahead of recency; hypotheses and uninstalled
 test('every eligible pair is either supplied whole or explicitly omitted by its budget', () => {
     const { store, close } = knowledgeStore();
     try {
-        store.state.knowledge!.lessons = Array.from({ length: 30 }, (_, i) => learningLesson(String(i), { statement: 'x'.repeat(1000) }));
+        store.state.knowledge!.lessons = Array.from({ length: 30 }, (_, i) => learningLesson(String(i), { statement: i + 'x'.repeat(1000) }));
         const selection = selectLessons(store, { stage: 'review' });
         expect(selection.text.length).toBeLessThanOrEqual(SECTION_LIMIT);
         expect(selection.selected.length + selection.omitted.length).toBe(30);
+        expect(selection.text).toContain(`Omitted ${selection.omitted.length} of 30`);
         expect(selection.omitted.every(item => item.reason === 'character-limit')).toBe(true);
     } finally { close(); }
 });

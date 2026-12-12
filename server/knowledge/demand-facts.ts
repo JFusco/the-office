@@ -1,4 +1,4 @@
-import type { KnowledgeState, LearningSubject, LessonReference } from '../../src/contracts/knowledge';
+import type { KnowledgeState, LearningSubject, LessonExposure, LessonReference } from '../../src/contracts/knowledge';
 import type { KnowledgeLookupSummary } from '../../src/contracts/knowledge-lookups';
 import type { KnowledgeReference } from '../../src/contracts/knowledge-retrieval';
 import type { MissedQuery } from './lookup/missed-queries';
@@ -18,8 +18,8 @@ export interface DemandSection {
     assignments: number;
     /** `statement` is the lesson's current wording, for recognition; the supplied revision is `revision`. */
     supplied: (LessonReference & { statement: string; assignments: number })[];
-    /** Eligible lessons left out of a prompt by its count or character limit. */
-    omitted: (LessonKey & { reason: 'count-limit' | 'character-limit' })[];
+    /** Eligible lessons left out of a prompt by grouping or its size limits. */
+    omitted: (LessonKey & { reason: LessonExposure['omitted'][number]['reason'] })[];
     cited: (LessonReference & { stage: string })[];
     /** Brain note paths. */
     brain: { supplied: string[]; retrieved: string[]; cited: string[] };
@@ -58,7 +58,9 @@ export function demandFacts(knowledge: KnowledgeState | undefined, subject: Lear
     return {
         assignments: exposures.length,
         supplied: [...supplied.values()].sort((a, b) => b.assignments - a.assignments || key(a).localeCompare(key(b))).slice(0, LESSONS),
-        omitted: [...omitted.values()].slice(0, OMITTED),
+        omitted: [...omitted.values()]
+            .sort((a, b) => Number(a.reason === 'grouped') - Number(b.reason === 'grouped'))
+            .slice(0, OMITTED),
         cited: [...cited.values()].slice(0, LESSONS),
         brain: {
             supplied: notes(exposures.flatMap(exposure => (exposure.evidence || []).map(item => item.reference))),

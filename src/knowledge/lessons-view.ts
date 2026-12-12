@@ -1,26 +1,52 @@
+import { groupRecords, lessonKey, summarize, type Group } from './lesson-groups';
 import type { KnowledgeState, Lesson, OfficeKnowledge, OfficeProposal, PendingRetrospective, RetrospectiveRecord, WeeklyRollup } from '../shared';
 
 export interface LessonsView {
     enabled: boolean;
-    active: Lesson[];
+    active: Group<Lesson>[];
     /** Active but report-only: lesson selection never supplies hypotheses to prompts. */
-    hypotheses: Lesson[];
+    hypotheses: Group<Lesson>[];
     retired: Lesson[];
     agentsSuggestions: Lesson[];
     projectSuggestionsToReview: number;
     reviewCount: number;
     officeProposals: OfficeProposal[];
-    officeLessons: Lesson[];
+    officeLessons: Group<Lesson>[];
     rollups: WeeklyRollup[];
     rollupError: string;
-    recent: RetrospectiveRecord[];
+    recent: Group<RetrospectiveRecord>[];
     pending: PendingRetrospective[];
 }
 const newest = <T extends { id: string }>(at: (item: T) => string) => (a: T, b: T) => at(b).localeCompare(at(a)) || a.id.localeCompare(b.id);
 
+// A report can describe several actions. Fold it only with an equivalent set, or identical text for the same subject.
+function recentReports(records: RetrospectiveRecord[], lessons: Lesson[]) {
+    const actions = new Map<string, Set<string>>();
+    for (const lesson of lessons) {
+        if (!lesson.sourceRetrospectiveId) continue;
+        const keys = actions.get(lesson.sourceRetrospectiveId) ?? new Set<string>();
+        // An edited lesson's current wording cannot stand in for the report's original revision.
+        keys.add(lesson.revision === 1 ? lessonKey(lesson) : JSON.stringify(['revised', lesson.id]));
+        actions.set(lesson.sourceRetrospectiveId, keys);
+    }
+    const ordered = records.slice().sort(newest(record => record.at));
+    return summarize(groupRecords(ordered, record => {
+        const subject = record.source?.kind || record.subject;
+        const keys = actions.get(record.id);
+        if (record.key && keys?.size && record.lessonIds.every(id =>
+            lessons.some(lesson => lesson.id === id && lesson.sourceRetrospectiveId === record.id))) {
+            return JSON.stringify(['actions', record.key, subject, record.trigger, [...keys].sort()]);
+        }
+        const source = record.source?.id || record.jobId;
+        if (keys || !source || !record.summary || record.lessonIds.length) return JSON.stringify(['unresolved', record.id]);
+        return JSON.stringify(['summary', record.key, subject, source, record.trigger, record.summary]);
+    }).slice(0, 10));
+}
+
 /** Display grouping for the Lessons panel. Pure; ordering matches the prompt's newest-first selection. */
 export function lessonsView(knowledge: KnowledgeState | undefined, office?: OfficeKnowledge): LessonsView {
     const lessons = knowledge?.lessons || [];
+    const shared = office?.lessons || knowledge?.officeLessons || [];
     const byCreated = newest<Lesson>(lesson => lesson.createdAt);
     const agentsSuggestions = lessons
         .filter(lesson => lesson.status !== 'retired' && lesson.repositoryInstruction && lesson.repositoryInstruction.status !== 'declined')
@@ -32,17 +58,17 @@ export function lessonsView(knowledge: KnowledgeState | undefined, office?: Offi
     const officeProposals = (office?.proposals || []).filter(proposal => proposal.status === 'proposed').sort(newest(proposal => proposal.createdAt));
     return {
         enabled: knowledge?.enabled ?? false,
-        active: lessons.filter(lesson => lesson.status === 'active' && lesson.tier !== 'hypothesis').sort(byCreated),
-        hypotheses: lessons.filter(lesson => lesson.status === 'active' && lesson.tier === 'hypothesis').sort(newest(lesson => lesson.updatedAt)),
+        active: summarize(groupRecords(lessons.filter(lesson => lesson.status === 'active' && lesson.tier !== 'hypothesis').sort(byCreated), lessonKey)),
+        hypotheses: summarize(groupRecords(lessons.filter(lesson => lesson.status === 'active' && lesson.tier === 'hypothesis').sort(newest(lesson => lesson.updatedAt)), lessonKey)),
         retired: lessons.filter(lesson => lesson.status === 'retired').sort(newest(lesson => lesson.retiredAt || lesson.updatedAt)),
         agentsSuggestions,
         projectSuggestionsToReview,
         reviewCount: projectSuggestionsToReview + officeProposals.length,
         officeProposals,
-        officeLessons: (office?.lessons || knowledge?.officeLessons || []).filter(lesson => lesson.status === 'active').sort(newest(lesson => lesson.createdAt)),
+        officeLessons: summarize(groupRecords(shared.filter(lesson => lesson.status === 'active').sort(byCreated), lessonKey)),
         rollups: (knowledge?.rollups || []).slice().sort(newest(rollup => rollup.weekEnding)).slice(0, 4),
         rollupError: knowledge?.rollupRetry?.lastError || '',
-        recent: (knowledge?.retrospectives || []).slice().sort(newest(record => record.at)).slice(0, 10),
+        recent: recentReports(knowledge?.retrospectives || [], [...lessons, ...shared]),
         pending: (knowledge?.pending || []).slice().sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)),
     };
 }

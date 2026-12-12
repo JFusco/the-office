@@ -203,7 +203,7 @@ export interface LessonExposure {
     evidenceDigest?:string; brainSnapshot?:string|null; suppliedTextSha256?:string;
     id: string; subject?: LearningSubject; stage: string; at: string; dispatchedAt?: string;
     digest: string; eligible: LessonReference[]; selected: LessonReference[];
-    omitted: (LessonReference & { reason: 'count-limit' | 'character-limit' })[];
+    omitted: (LessonReference & { reason: 'count-limit' | 'character-limit' | 'grouped' })[];
 }
 export interface LearningMetrics {
     retrievedLookups?:number; verifiedKnowledgeOutcomes?:number;
