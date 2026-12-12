@@ -13,6 +13,7 @@ import type { IntakeContext } from './admission';
 import { initialBacklogStatus } from './backlog-status';
 import { promotionEffects, promotionIntent, reportPromotionWait, type PromotionBefore, type PromotionTarget } from './backlog-promotion-ledger';
 import { pickupBlocker, pickupOwners } from './pickup-owners';
+import { settleReceiptlessPromotion } from './settle-receiptless-promotion';
 import { refreshBacklogPromotionOutbox } from '../../conversations/current-outbox';
 import { backlogPromotionActionFields } from '../../conversations/outbox';
 
@@ -27,6 +28,7 @@ export async function reconcileBacklogPromotions(store: Store, execute: Execute)
                 await verifyStatusWrite(store, execute, effect.payload, receipt), receipt, requireUnchangedIntent: true };
         }).catch(() => false);
         if (!settled) {
+            await settleReceiptlessPromotion(store, execute, effect.id);
             const current = store.getEffect<PromotionTarget>(effect.id);
             if (current && ['dispatching', 'uncertain'].includes(current.status)) {
                 pending.push(current);

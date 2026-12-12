@@ -82,6 +82,15 @@ to Ready and independently verifies its correlated revision. GitHub's mutation
 can overwrite a simultaneous edit made after the final preflight read.
 An uncertain write waits for its original read-back and appears in Morgan's
 outbox. Morgan also gets one durable event per unresolved Effect, with its reason.
+A triage promotion whose write failed with no response has no receipt to read back.
+A Status write is absolute, so a card still in Backlog at the revision read before
+the write proves the write never landed. From ten minutes after the dispatch, each
+poll reads the card when that revision is from an earlier second than the dispatch
+(`server/delivery/intake/settle-receiptless-promotion.ts`).
+The Effect is settled as not landed and its outbox item closes. Nothing is sent
+again, and the Office does not promote that placement again by itself. A person
+moving the card out of Backlog and back makes a new placement, promoted afresh.
+Any other read, or a failed one, leaves the write uncertain.
 A later inventory must observe the verified Ready revision and human owner
 before automatic assessment or delivery can proceed. If that observation differs,
 Morgan gets one event naming the Effect, observed lane and revision.
