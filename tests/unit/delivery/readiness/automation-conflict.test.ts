@@ -1,58 +1,14 @@
 import { afterEach, expect, test } from 'vitest';
 import { cleanupFakes } from '../support/fake-github';
-import { fakeBotPR, H1, H2, BATCH, WEEKLY, type Bot } from '../support/fake-bot-pr';
+import { fakeBotPR, H1, H2, type Bot } from '../support/fake-bot-pr';
 import { adoptDependencyBot } from '../../../../server/delivery/intake/dependency-bots/adopt';
-import { wikiSync } from '../../../../server/delivery/intake/dependency-bots/wiki-sync';
 import { HOLDS } from '../../../../server/office/config';
 import { redoBase } from '../../../../server/delivery/repairs/bot-redo/ledger';
 
 afterEach(() => { delete HOLDS['GH-5']; delete HOLDS['GH-200']; cleanupFakes(); });
 
-const dispatches = (f: ReturnType<typeof fakeBotPR>) => f.writes().filter(m => m.target.endsWith('/dispatches'));
 const comments = (f: ReturnType<typeof fakeBotPR>) => f.writes().filter(m => /\/issues\/200\/comments$/.test(m.target));
 const merges = (f: ReturnType<typeof fakeBotPR>) => f.writes().filter(m => m.method === 'PUT');
-
-test('a conflicted numbered wiki PR is regenerated once by its workflow, relinked by adoption and merged on the new head', async () => {
-    const f = fakeBotPR('wiki-sync');
-    await f.observe();
-    expect(f.writes()).toEqual([]);
-    expect(f.job).toMatchObject({ stage: 'merge', status: 'queued', head: H1 });
-    expect(f.adoption.redos).toMatchObject([{ sha: H1, bot: 'wiki-sync', issue: 5, branch: 'bot/wiki-sync/138' }]);
-    await f.step();
-    expect(dispatches(f)).toHaveLength(1);
-    expect(dispatches(f)[0].args).toEqual(expect.arrayContaining(['X-GitHub-Api-Version: 2026-03-10', 'ref=main', 'inputs[pr_number]=138']));
-    expect(f.job).toMatchObject({ stage: 'merge', status: 'watching' });
-    expect(f.store.getEffect(f.adoption.redos![0].effectId!)?.status).toBe('verified');
-    await f.observe(); await f.observe();
-    expect(dispatches(f)).toHaveLength(1);
-    // The workflow force-pushes an Actions-authored head and resets the body, so the native link is gone.
-    f.publish(H2, { body: 'Automated, reviewable wiki reconciliation for merged PR #138.\n', checks: 'pass' });
-    await f.observe();
-    expect(f.job).toMatchObject({ status: 'watching', head: H1 });
-    expect(f.job.detail).toContain('native link');
-    await adoptDependencyBot(f.store, f.execute, f.delivery.jobs, f.store.state.coordination!.pickup!, wikiSync);
-    expect(f.pr.body).toContain('Closes #5');
-    await f.observe();
-    expect(f.adoption.redos![0].settled).toMatchObject({ replacement: H2, cause: 'attributed', effectId: f.adoption.redos![0].effectId });
-    expect(f.job).toMatchObject({ stage: 'merge', status: 'queued', head: H2 });
-    await f.step();
-    expect(merges(f)).toHaveLength(1);
-    expect(merges(f)[0].args).toContain(`sha=${H2}`);
-    expect(f.job.mergeCommit).toBe('f'.repeat(40));
-    expect(dispatches(f)).toHaveLength(1);
-    expect(f.pushes()).toEqual([]);
-});
-
-test.each([
-    ['weekly', WEEKLY, 'wiki-issue-sync.yml'],
-    ['batch', BATCH, 'wiki-sync.yml'],
-])('a conflicted %s maintenance PR dispatches %s with no inputs', async (_kind, pair, workflow) => {
-    const f = fakeBotPR('wiki-sync', { branch: 'bot/wiki-maintenance', title: `${pair.title} [skip release]`, body: pair.body });
-    await f.observe(); await f.step();
-    expect(dispatches(f)).toHaveLength(1);
-    expect(dispatches(f)[0].target).toBe(`repos/${f.store.project.repository}/actions/workflows/${workflow}/dispatches`);
-    expect(dispatches(f)[0].args.filter(a => a.startsWith('inputs['))).toEqual([]);
-});
 
 test('Dependabot is asked once with its own rebase command, read back by ID, and its rebased head merges', async () => {
     const f = fakeBotPR('dependabot');
@@ -106,7 +62,7 @@ test('a second conflicted head is a new allowance; the first head is never asked
 });
 
 test.each([['unknown', null], ['draft', false]] as const)('a %s PR admits no redo', async (kind, mergeable) => {
-    const f = fakeBotPR('wiki-sync');
+    const f = fakeBotPR('dependabot');
     f.pr.mergeable = mergeable; if (kind === 'draft') f.pr.draft = true;
     await f.observe();
     expect(f.adoption.redos).toBeUndefined();
@@ -137,13 +93,13 @@ test.each<[string, (f: ReturnType<typeof fakeBotPR>) => void]>([
     ['a pending board update', f => { (f.job.boardUpdates ??= []).push({ status: 'pending' } as never); }],
     ['an unread stage receipt', f => { f.job.steps.push({ stage: 'lead-pr', result: { receipts: [{ uncertain: true, verified: false }] } } as never); }],
 ])('%s during the request preflight sends nothing', async (_kind, change) => {
-    const f = fakeBotPR('wiki-sync');
+    const f = fakeBotPR('dependabot');
     await f.observe();
     let changed = false;
     f.state.fail = (_p, args) => { if (!changed && args.some(a => a.endsWith('/pulls/200/commits?per_page=100')) && f.job.status === 'working' && f.store.getEffect(`bot-redo:${f.store.project.id}:${f.store.project.repository}:200:${H1}`)) { changed = true; change(f); } return false; };
     await f.step();
     expect(changed).toBe(true);
-    expect(dispatches(f)).toEqual([]);
+    expect(comments(f)).toEqual([]);
     expect(f.store.getEffect(`bot-redo:${f.store.project.id}:${f.store.project.repository}:200:${H1}`)?.status).toBe('rejected');
 });
 
@@ -191,7 +147,7 @@ test.each<[string, (pr: any) => void]>([
     expect(f.pr.body).toBe(expected.body);
 });
 
-test.each(['dependabot', 'pin-courier', 'wiki-sync'] as Bot[])('%s: observation of a conflict never writes and never commits to the bot branch', async bot => {
+test.each(['dependabot', 'pin-courier'] as Bot[])('%s: observation of a conflict never writes and never commits to the bot branch', async bot => {
     const f = fakeBotPR(bot);
     for (let i = 0; i < 3; i++) await f.observe();
     expect(f.writes()).toEqual([]);
@@ -231,27 +187,8 @@ test('a recorded conflict that GitHub reports mergeable again before the request
     expect(merges(f)).toHaveLength(1);
 });
 
-test('a default branch other than the configured target dispatches nothing', async () => {
-    const f = fakeBotPR('wiki-sync');
-    f.state.repo.default_branch = 'develop';
-    await f.observe(); await f.step();
-    expect(dispatches(f)).toEqual([]);
-    expect(f.job.status).toBe('blocked');
-    expect(f.job.detail).toContain('live default branch');
-    const blocked = () => f.store.state.events.filter(e => e.kind === 'github-delivery-blocked').length;
-    const repoReads = () => f.state.calls.filter(c => c === `gh api repos/${f.store.project.repository}`).length;
-    expect(blocked()).toBe(1);
-    expect(repoReads()).toBe(1);
-    for (let i = 0; i < 2; i++) {
-        await f.observe();
-        expect(f.job.status).toBe('blocked');
-        expect(blocked()).toBe(1);
-        expect(repoReads()).toBe(1);
-    }
-});
-
 test('an unsent redo waits while merging is disabled and resumes with exact-head approval', async () => {
-    const f = fakeBotPR('wiki-sync');
+    const f = fakeBotPR('dependabot');
     await f.observe();
     expect(f.job.status).toBe('queued');
     f.store.state.coordination!.merges!.enabled = false;
@@ -261,24 +198,10 @@ test('an unsent redo waits while merging is disabled and resumes with exact-head
         await f.observe();
         expect(f.job.status).toBe('blocked');
     }
-    expect(dispatches(f)).toEqual([]);
+    expect(comments(f)).toEqual([]);
     f.job.mergeAuthorization = { head: H1, at: f.store.clock.now().toISOString() };
     await f.observe();
     expect(f.job.status).toBe('queued');
     await f.step();
-    expect(dispatches(f)).toHaveLength(1);
-});
-
-test('an unsent redo can retry after a transient repository read failure', async () => {
-    const f = fakeBotPR('wiki-sync');
-    await f.observe();
-    f.state.fail = (_p, args) => args[1] === `repos/${f.store.project.repository}` ? 'HTTP 502: Bad Gateway' : false;
-    await f.step();
-    expect(f.job.status).toBe('blocked');
-    expect(dispatches(f)).toEqual([]);
-    f.state.fail = () => false;
-    await f.observe();
-    expect(f.job.status).toBe('queued');
-    await f.step();
-    expect(dispatches(f)).toHaveLength(1);
+    expect(comments(f)).toHaveLength(1);
 });

@@ -1,59 +1,52 @@
-name: Merge wiki-sync PRs
+name: Merge wiki PRs
 
-# Merges green, canonical bot/wiki-sync/<n> PRs and asks Sync context wiki to rebuild a
-# conflicting one. It runs trusted main code only and never commits or pushes.
+# Merges green canonical bot/wiki-sync/<n> and bot/wiki-maintenance PRs and asks the workflow
+# that wrote a conflicting one to rebuild it, once per head. It runs default-branch code only and
+# never commits or pushes. The hourly sweep retries PRs whose checks outlasted a run.
 on:
   workflow_run:
-    workflows: ['Sync context wiki']
+    workflows: ["Sync context wiki", "Sync wiki issue state"]
     types: [completed]
+  schedule:
+    - cron: "17 * * * *"
   workflow_dispatch: {}
 
 permissions:
   contents: read
 
+concurrency:
+  group: wiki-sync-merge
+  cancel-in-progress: false
+
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
-  eligible:
+  merge:
     if: >-
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_dispatch' &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) ||
       (github.event_name == 'workflow_run' &&
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.head_repository.full_name == github.repository)
-    permissions: {}
     runs-on: ubuntu-latest
-    outputs:
-      allowed: ${{ steps.trigger.outputs.allowed }}
+    timeout-minutes: 30
     steps:
-      - name: Check trigger eligibility
-        id: trigger
-        run: |
-          if [ "$GITHUB_EVENT_NAME" = workflow_run ] || [ "$GITHUB_REF" = refs/heads/main ]; then
-            echo 'allowed=true' >> "$GITHUB_OUTPUT"
-          fi
-
-  merge:
-    needs: eligible
-    if: needs.eligible.outputs.allowed == 'true'
-    concurrency:
-      group: wiki-sync-merge
-      cancel-in-progress: false
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - name: Checkout latest main
+      - name: Checkout default branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
           persist-credentials: false
       - name: Setup Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: '24.14.0'
-      - name: Merge or rebuild wiki-sync pull requests
+          node-version: "24.14.0"
+      - name: Merge or rebuild wiki pull requests
         env:
           GH_TOKEN: ${{ secrets.BOT_TOKEN }}
+          # The PR check workflows a wiki PR must pass, by name; Wiki integrity must succeed in any case.
+          WIKI_REQUIRED_CHECKS: Quality,Commit message lint,Wiki integrity
+          WIKI_GRAPH_PATH: scripts/wiki/graph/data/graph.json
         run: |
           test -n "$GH_TOKEN" || { echo 'BOT_TOKEN is required'; exit 1; }
-          node scripts/ci/merge-wiki-sync.cjs
+          node scripts/wiki/merge-wiki-sync.cjs

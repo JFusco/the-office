@@ -6,12 +6,14 @@ const board = { owner: 'JFusco', number: 6, url: 'https://github.com/users/JFusc
 const github = (extra: Partial<OfficeProject> = {}): Pick<OfficeProject, 'provider' | 'autoAdopt' | 'githubProject'> => ({ provider: 'github', githubProject: board, ...extra });
 
 test('every supported bot, Dependabot included, is the hands-off GitHub default', () => {
-    expect(AUTO_ADOPT_BOTS).toEqual(['dependabot', 'pin-courier', 'wiki-sync']);
-    expect(effectiveAutoAdopt(github(), true)).toEqual({ bots: ['dependabot', 'pin-courier', 'wiki-sync'], source: 'default' });
+    expect(AUTO_ADOPT_BOTS).toEqual(['dependabot', 'pin-courier']);
+    expect(effectiveAutoAdopt(github(), true)).toEqual({ bots: ['dependabot', 'pin-courier'], source: 'default' });
 });
 
 test('an explicit list wins as written, in its own order, and an empty list adopts none', () => {
-    expect(effectiveAutoAdopt(github({ autoAdopt: ['wiki-sync', 'dependabot'] }), true)).toEqual({ bots: ['wiki-sync', 'dependabot'], source: 'explicit' });
+    expect(effectiveAutoAdopt(github({ autoAdopt: ['pin-courier', 'dependabot'] }), true)).toEqual({ bots: ['pin-courier', 'dependabot'], source: 'explicit' });
+    // A retired bot an older config still lists is accepted at start-up and adopts nothing.
+    expect(effectiveAutoAdopt(github({ autoAdopt: ['wiki-sync', 'dependabot'] }), true)).toEqual({ bots: ['dependabot'], source: 'explicit' });
     expect(effectiveAutoAdopt(github({ autoAdopt: ['pin-courier'] }), true)).toEqual({ bots: ['pin-courier'], source: 'explicit' });
     expect(effectiveAutoAdopt(github({ autoAdopt: [] }), true)).toEqual({ bots: [], source: 'explicit' });
 });
