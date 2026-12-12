@@ -592,6 +592,19 @@ undecided. Reviews made before this receipt format retain their historical
 records. The pilot records the candidate and supplied inputs. Independent
 observations during review belong to the reviewer's result.
 
+The offline comparison in `technical-review/compare-handoffs.ts` keeps the recorded
+verdict separate from any controlled replay. The structured input uses the same
+verified instructions, candidate, claims, writer result and evidence as the original.
+The reader must independently establish read-only permissions and supply a frozen
+inventory for provider reads and knowledge lookups. Unavailable evidence makes the
+comparison incomplete. An empty inventory means verified absence.
+
+Only synthetic cases use the injected comparison runner. It receives copies of
+the evidence and a fixed model and effort. Unknown token counts and run times
+stay unknown. Input bytes measure the prompt alone. Keep private review material
+local. A comparison cannot grant credit, resume work, dispatch an Effect or
+serve as evidence of a fix in another project.
+
 A decision requiring human input queues the existing issue and board operations
 under their separate Effect identities. On a resumed publication pass, the
 Office uses the saved decision and reconciles dispatched writes against their
