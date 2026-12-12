@@ -1179,6 +1179,11 @@ such jobs before a rollback.
 
 ## Recovery and human involvement — shared across roles
 
+The [Overlord observer](./overlord.md) runs outside the service. It reads the verified release,
+current incident subjects and repair ownership. A candidate is a request for diagnosis only.
+An unresolved write still needs read-back. Holds and uncertain ownership prevent selection.
+The observer cannot publish, dispatch a worker, change an incident or resume a job.
+
 ### An issue closed as completed retires its job
 
 Closing an issue as completed is the person's decision that the work is done. On observation the Office
