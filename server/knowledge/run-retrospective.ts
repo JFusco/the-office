@@ -1,10 +1,10 @@
+import { reviewWait, busySubjects, subjectReviewClaimed, terminalForReview } from './review-eligibility';
+import { currentTerminalCandidates, recordTerminalCandidate } from './learning-maintenance';
+import { retrospectiveClaims } from './review-queue';
 import { vendorRetrospective } from './vendor-retrospective';
-import { requiresVendorReadback } from '../maintenance/vendor-readback-action';
-import { vendorReadbackDetail } from '../../src/contracts/vendor-review-readback';
 import type { KnowledgeContext } from './context';
 import { blockingTrigger } from './blocking-trigger';
 import { freezeLearningPacket } from './learning-packet';
-import { recordTrigger } from './record-trigger';
 import { appendLearningFacts } from './learning-facts';
 import { learningDigest } from './learning-events';
 import { easternDay } from '../office/clock';
@@ -21,7 +21,6 @@ import { retrospectiveFacts } from './retrospective-facts';
 import { retrospectivePrompt } from './retrospective-prompt';
 import { RetrospectiveResultSchema } from './retrospective-result';
 import { findSubject } from './retrospective-subject';
-import { terminalCandidates, triggerJobId } from './retrospective-triggers';
 import { otherProjectLessons, withElsewhere } from './other-project-lessons';
 import { demandFacts, withDemand } from './demand-facts';
 import { brainOverlap, brainOverlapQuery, withBrainOverlap } from './brain-overlap';
@@ -58,14 +57,18 @@ export async function runRetrospective(store: Store, run: KnowledgeRunner, id: s
     const knowledge = store.state.knowledge;
     if (!knowledge || !knowledge.enabled || store.state.paused || store.state.draining || knowledge.consumed.includes(id)) return;
     let pending = knowledge.pending.find(entry => entry.id === id);
-    if (!pending) {
-        const candidate = terminalCandidates(knowledge, store.state.coordination?.jobs || [], store.state.tickets, store.state.maintenance?.runs || [], run => requiresVendorReadback(store.state, run) ? vendorReadbackDetail(run) : undefined).find(entry => entry.id === id);
-        if (!candidate) return;
-        recordTrigger(store, { id, at: candidate.at, jobId: candidate.subjectId, key: candidate.key, trigger: candidate.trigger, subject: candidate.subject, event: { stage: candidate.stage, head: candidate.head, steps: candidate.steps, reason: candidate.reason } });
-        pending = knowledge.pending.find(entry => entry.id === id);
+    const candidates = currentTerminalCandidates(store), claimed = retrospectiveClaims(store);
+    const candidate = pending ? terminalForReview(pending, candidates) : candidates.find(entry => entry.id === id);
+    if (candidate) {
+        const source = { kind: candidate.subject, id: candidate.subjectId };
+        if (subjectReviewClaimed(knowledge, source, claimed)) return;
+        recordTerminalCandidate(store, candidate);
+        pending = knowledge.pending.find(entry => entry.id === candidate.id || entry.review?.triggerIds.includes(candidate.id));
         store.save();
-        if (!pending) return;
     }
+    if (!pending || reviewWait(knowledge, pending, claimed) || busySubjects(store).has(pending.source?.id || pending.jobId)) return;
+    id = pending.id;
+    if (pending.nextAt && Date.parse(pending.nextAt) > store.clock.now().getTime()) return;
     const subject = findSubject(store, id);
     const started = store.clock.now();
     if (!subject) {
@@ -96,7 +99,7 @@ export async function runRetrospective(store: Store, run: KnowledgeRunner, id: s
         if (!pending) return;
         const reading = bounded?.pending ?? pending;
         const frozen = freezeLearningPacket(store, pending, folder, () => {
-            const facts = withDemand(appendLearningFacts(retrospectiveFacts(store, subject, reading), reading), demandFacts(store.state.knowledge, subject, summary => missedQueries(store.dataRoot, summary)));
+            const facts = withDemand(appendLearningFacts(retrospectiveFacts(store, subject, reading), reading, store.state.knowledge?.retrospectives), demandFacts(store.state.knowledge, subject, summary => missedQueries(store.dataRoot, summary)));
             const evidence = withBrainOverlap(context ? withElsewhere(facts, otherProjectLessons(context, store.project.id)) : facts, overlap);
             return bounded?.project(evidence) ?? evidence;
         });

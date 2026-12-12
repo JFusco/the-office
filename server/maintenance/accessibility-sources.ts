@@ -331,10 +331,10 @@ export async function sourceHandoff(store: Store, run: MaintenanceRun, assessmen
                 throw new Error(`GH-${finding.issue} did not cite its verified source comparison`);
             return { finding, issue, evidence };
         });
-        for (const { finding, issue, evidence } of bound) {
-            if (evidence && sha(issue.body ?? '') === evidence.bodyHash)
-                observeSourceComparison(store, run, assessment, evidence, finding, baselineLinksMatch(evidence.source, evidence.comparison));
-        }
+        observeSourceComparison(store, run, assessment, bound.flatMap(({ finding, issue, evidence }) =>
+            evidence && sha(issue.body ?? '') === evidence.bodyHash
+                ? [{ evidence, claim: finding, linksMatch: baselineLinksMatch(evidence.source, evidence.comparison) }]
+                : []));
         for (const { finding, issue, evidence } of bound) {
             if (actionable(finding)) assertActionableFinding(finding, evidence);
             if (finding.disposition === 'retain-baseline') {

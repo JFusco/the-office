@@ -74,7 +74,9 @@ test('delivery metrics count the week from Harper\'s trigger log and the jobs it
     const k = store.state.knowledge!;
     k.retrospectives.push({ id: `${done.id}:completed`, jobId: done.id, key: 'GH-1', trigger: 'completed', attemptId: '', summary: '', lessonIds: [], at: '2026-11-04T11:00:00Z', eventAt: '2026-11-04T11:00:00Z' },
         { id: `${parked.id}:parked:1`, jobId: parked.id, key: 'GH-2', trigger: 'parked', attemptId: '', summary: '', lessonIds: [], at: '2026-11-04T13:00:00Z', eventAt: '2026-11-04T12:00:00Z' },
-        { id: 'old:completed', jobId: 'old', key: 'GH-3', trigger: 'completed', attemptId: '', summary: '', lessonIds: [], at: '2026-10-01T00:00:00Z' });
+        { id: 'old:completed', jobId: 'old', key: 'GH-3', trigger: 'completed', attemptId: '', summary: '', lessonIds: [], at: '2026-10-01T00:00:00Z' },
+        { id: 'learning:observation', jobId: done.id, key: done.key, trigger: 'learning', subject: 'job', review: { keys: ['change'], triggerIds: [] },
+            attemptId: '', summary: '', lessonIds: [], at: '2026-11-04T12:00:00Z' });
     const metrics = deliveryMetrics(store, new Date('2026-10-31T04:00:00Z'), new Date('2026-11-07T05:00:00Z'));
     expect(metrics).toMatchObject({ completed: 1, parked: 1, repairAttempts: 3, reroutes: 1, ciRepairs: 1, medianBlockHours: 4, stillParked: 0, retrospectives: 2, medianQueueMinutes: 5 });
 });

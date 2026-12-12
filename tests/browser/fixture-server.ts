@@ -87,11 +87,15 @@ createServer(async(req,res)=>{
         if(data.action==='retire-lesson'&&s.knowledge)s.knowledge={...s.knowledge,lessons:s.knowledge.lessons.map(l=>l.id===data.lessonId?{...l,status:'retired' as const,retiredAt:new Date().toISOString(),retiredBy:'human' as const}:l)};
         const lessons=(map:(l:import('../../src/shared').Lesson)=>import('../../src/shared').Lesson)=>{if(s.knowledge)s.knowledge={...s.knowledge,lessons:s.knowledge.lessons.map(l=>l.id===data.lessonId?map(l):l)};};
         if(data.action==='reactivate-lesson')lessons(l=>l.supersededBy?l:({...l,status:'active',reactivatedAt:new Date().toISOString(),retiredAt:undefined,retiredBy:undefined}));
-        if(data.action==='decline-lesson-issue')lessons(l=>({...l,repositoryInstruction:{status:'declined'}}));
+        if(data.action==='decline-lesson-issue')lessons(l=>({...l,repositoryInstruction:{...l.repositoryInstruction,status:'declined'}}));
         if(data.action==='file-lesson-issue'){
+          const proposed=s.knowledge?.lessons.find(l=>l.id===data.lessonId);
+          if(!proposed||proposed.status!=='active'||proposed.repositoryInstruction?.status!=='proposed')return json(res,{error:'Suggestion is unavailable.'},400);
+          if(!Number.isSafeInteger(data.lessonRevision)||data.lessonRevision<1||proposed.revision!==data.lessonRevision)
+            return json(res,{error:'The suggestion changed. Refresh and review the current revision before filing.'},409);
           const id=crypto.randomUUID(),at=new Date().toISOString();
           lessons(l=>({...l,repositoryInstruction:{status:'filed',issueUrl:'https://github.com/JFusco/brain/issues/999',filedAt:at}}));
-          (c.requests??=[]).push({id,action:'file-lesson-issue',key:'',head:data.lessonId,requestedAt:at,status:'completed',detail:'Issue filed.',lane:'operations'});
+          (c.requests??=[]).push({id,action:'file-lesson-issue',key:'',head:data.lessonId,lessonRevision:data.lessonRevision,requestedAt:at,status:'completed',detail:'Issue filed.',lane:'operations'});
           push(project);
           return json(res,{accepted:true,id},202);
         }

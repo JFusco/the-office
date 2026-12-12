@@ -4,7 +4,7 @@ import type { DeclaredReviewInput, WriterHandoff } from '../../delivery/pipeline
 import { pathWithin, verifyReviewBytes } from '../../delivery/pipeline/technical-review/artifacts';
 import { digest } from '../../store/readback-evidence';
 import type { Store } from '../../store/store';
-import { recordObservedAction, type CheckedMethod, type CheckResult } from './observed';
+import { recordObservedAction, recordObservedActions, type CheckedMethod, type CheckResult } from './observed';
 import { checkUpstreamWindow } from './upstream-window';
 
 const range: CheckedMethod = {
@@ -54,8 +54,8 @@ export function observeComparisonInputs(store: Store, subject: LearningSubject, 
     try { verifyReviewBytes(store.dataRoot, writer.savedResult); }
     catch { return; }
     const inputSha256 = digest([writer.candidate.head, writer.candidate.checkoutSha256, step.result.expectedReviewInputs]);
-    const fact = { subject, eventId, assignmentId, inputSha256, resultSha256: writer.resultSha256,
-        source: 'writer-handoff:' + digest(writer) };
+    const assignment = { subject, eventId, assignmentId, resultSha256: writer.resultSha256 };
+    const source = 'writer-handoff:' + digest(writer);
     const root = resolve(store.dataRoot, 'sessions', writer.attempt);
     let availability: CheckResult = { result: 'confirmed', reason: 'Every declared comparison matched its independently rehashed handoff file.' };
     const windows: (CheckResult & { inputSha256: string })[] = [];
@@ -74,6 +74,6 @@ export function observeComparisonInputs(store: Store, subject: LearningSubject, 
         windows.push({ inputSha256: digest([inputSha256, item.locator, item.expectedSha256]),
             ...checkUpstreamWindow(endpoints[1], endpoints[2], raw) });
     }
-    recordObservedAction(store, handoff, { ...fact, ...availability });
-    for (const window of windows) recordObservedAction(store, range, { ...fact, ...window });
+    recordObservedAction(store, handoff, { ...assignment, inputSha256, source, ...availability });
+    recordObservedActions(store, range, assignment, windows.map(window => ({ ...window, source })));
 }

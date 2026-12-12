@@ -25,26 +25,26 @@ function fixture() {
     const bytes = JSON.stringify({ base_commit: { sha: start }, merge_base_commit: { sha: start }, status: 'ahead',
         ahead_by: 1, behind_by: 0, total_commits: 1, commits: [{ sha: head, parents: [{ sha: start }] }] });
     function accept({ cite = false, missing = false, unrelated = false,
-        gaps = [missing ? 'missing' : null] }: { cite?: boolean; missing?: boolean; unrelated?: boolean;
-        gaps?: (null | 'missing' | 'altered' | 'unowned')[] } = {}) {
+        gaps = [missing ? 'missing' : null], invalidWindows = [] }: { cite?: boolean; missing?: boolean; unrelated?: boolean;
+        gaps?: (null | 'missing' | 'altered' | 'unowned')[]; invalidWindows?: number[] } = {}) {
         const attempt = randomUUID(), root = resolve(store.dataRoot, 'sessions', attempt);
         mkdirSync(root, { recursive: true });
         const save = (name: string, value: string) => storeReviewBytes(store.dataRoot, resolve(root, name), value);
         const selected = selectLessons(store, { stage: 'github-implement' });
         prepareExposure(store, root, attempt, 'github-implement', selected, subject);
         dispatchExposure(store, attempt);
-        const expectedSha256 = sha(bytes);
+        const contents = gaps.map((_, i) => invalidWindows.includes(i) ? bytes.replace('"behind_by":0', '"behind_by":1') : bytes);
         const inputs = gaps.map((_, i) => ({ id: `upstream-${i}`, producer: attempt, path: resolve(store.dataRoot, `output-${i}`),
-            locator: locator.replace('/project/', `/project-${i}/`), expectedSha256, coverage: 'complete' as const }));
+            locator: locator.replace('/project/', `/project-${i}/`), expectedSha256: sha(contents[i]), coverage: 'complete' as const }));
         const output = result('implement', { commit: work.head, expectedReviewInputs: inputs });
         const savedResult = save('accepted.json', JSON.stringify(output));
         const resultSha256 = digest(output);
         work.steps.push({ workerId: attempt, stage: 'implement', result: output });
-        work.technicalReviewWriter = { candidate: { head, branch: 'working', worktree: '/tmp/sample', checkoutSha256: expectedSha256 },
+        work.technicalReviewWriter = { candidate: { head, branch: 'working', worktree: '/tmp/sample', checkoutSha256: sha(bytes) },
             attempt, claim: 'claim', step: work.steps.length - 1, savedResult, resultSha256,
             inputs: inputs.map((input, i) => ({ id: `comparison-${i + 1}:${input.id}`, locator: input.locator, suppliedBy: attempt,
-                producer: attempt, required: true, expectedSha256, gap: gaps[i],
-                artifact: gaps[i] === null || gaps[i] === 'unowned' ? save(`input-${i}`, bytes) : null })) };
+                producer: attempt, required: true, expectedSha256: input.expectedSha256, gap: gaps[i],
+                artifact: gaps[i] === null || gaps[i] === 'unowned' ? save(`input-${i}`, contents[i]) : null })) };
         if (unrelated) work.technicalReviewWriter.inputs.push({ id: 'writer-evidence-1', locator: 'unrelated', suppliedBy: attempt,
             producer: null, required: true, expectedSha256: null, artifact: null, gap: 'unowned' });
         const native = cite ? { assignmentId: attempt, subject, stage: 'implement', resultSha256,
@@ -83,6 +83,23 @@ test.each([false, true])('mixed handoff evidence checks owned siblings independe
     expect(k.observedActions?.[0].reason).toContain('differed from the declared digest');
     expect(k.observedActions?.[1].check).toContain('every parent');
     expect(k.observedActions?.[1].eventId).toBe(k.observedActions?.[0].eventId);
+});
+
+test.each([0, 1])('comparison windows share the pre-curation revision with the contradiction at index %s', invalidWindow => {
+    const { k, accept } = fixture();
+    const { record } = accept({ gaps: [null, null], invalidWindows: [invalidWindow] });
+    record();
+    const before = structuredClone({ lessons: k.lessons, history: k.lessonHistory, observations: k.observedActions });
+    record();
+    expect({ lessons: k.lessons, history: k.lessonHistory, observations: k.observedActions }).toEqual(before);
+    const [, first, second] = k.observedActions!;
+    expect(k.observedActions).toHaveLength(3);
+    expect([first.result, second.result]).toEqual(invalidWindow === 0 ? ['contradicted', 'confirmed'] : ['confirmed', 'contradicted']);
+    expect(first.inputSha256).not.toBe(second.inputSha256);
+    expect(first.lesson).toEqual(second.lesson);
+    expect(first.lesson.revision).toBe(1);
+    expect(k.lessons.find(lesson => lesson.id === first.lesson.id)).toMatchObject({ tier: 'hypothesis', revision: 1 });
+    expect(k.lessonHistory?.map(lesson => lesson.id)).toEqual([k.observedActions![0].lesson.id]);
 });
 
 test('a different accepted input, substituted saved result or missing claim cannot invent support', () => {

@@ -6,11 +6,11 @@ import { appliesAtStage, type LessonSelection } from '../lesson-selection';
 
 const SHOWN = 4, LENGTH = 90;
 /** One line naming knowledge that exists but was not supplied, so a worker knows what a lookup can return. */
-export function catalogLine(knowledge: KnowledgeState | undefined, supplied: Pick<LessonSelection, 'selected'>, stage?: string): string {
+export function catalogLine(knowledge: KnowledgeState | undefined, supplied: Pick<LessonSelection, 'selected'>, stage?: string, project?: string): string {
     const given = new Set(supplied.selected.map(ref => `${ref.scope}:${ref.id}`));
     const available = [...(knowledge?.lessons || []), ...(knowledge?.officeLessons || [])]
         .filter(lesson => lesson.status === 'active' && lesson.tier !== 'hypothesis' && installedLesson(lesson) &&
-            appliesAtStage(knowledge, lesson, stage));
+            appliesAtStage(knowledge, lesson, stage, project));
     const others = groupRecords(available, lesson => lessonKey(visibleLesson(lesson)))
         .filter(group => !group.some(lesson => given.has(`${lesson.scope}:${lesson.id}`)))
         .map(group => group[0]);

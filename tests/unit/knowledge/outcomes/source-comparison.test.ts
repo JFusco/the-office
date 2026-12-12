@@ -85,7 +85,7 @@ test('requires a matching saved worker result and keeps source review isolated f
         save('execution-completion.json', { session, provider, workerId: id, resultSha256: sha(JSON.stringify(saved)) });
         const assignment = (projectId: string) => save('assignment.json', { id, role: 'pm', stage, claimId: null,
             work: { kind: 'maintenance', id: run.id, projectId }, scope: { repository: store.project.repository } });
-        const observe = () => observeSourceComparison(store, run, assessment, evidence, claim, true);
+        const observe = () => observeSourceComparison(store, run, assessment, [{ evidence, claim, linksMatch: true }]);
         assignment('foreign');
         observe();
         expect(k.observedActions).toBeUndefined();

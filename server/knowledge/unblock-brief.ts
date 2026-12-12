@@ -14,10 +14,10 @@ export function clearUnblockBrief(knowledge: KnowledgeState, subject: Pick<Learn
     if (knowledge.unblockBriefs?.[key(subject)]) delete knowledge.unblockBriefs[key(subject)];
 }
 /** The block a resumed assignment reads first. Empty when Harper wrote no brief for this subject. */
-export function unblockBrief(knowledge: KnowledgeState | undefined, subject: Pick<LearningSubject, 'kind' | 'id'> | undefined): string {
+export function unblockBrief(knowledge: KnowledgeState | undefined, subject: Pick<LearningSubject, 'kind' | 'id'> | undefined, project?: string): string {
     const brief = subject && knowledge?.unblockBriefs?.[key(subject)];
     if (!brief || !subject) return '';
-    const observations = knowledge?.observedActions?.filter(row => key(row.subject) === key(subject));
+    const observations = knowledge?.observedActions?.filter(row => key(row.subject) === key(subject) && (!project || row.project === project));
     const latest = observations?.at(-1);
     const event = observations?.filter(row => row.eventId === latest?.eventId);
     const failed = event?.find(row => row.result === 'contradicted') ?? event?.find(row => row.result === 'unknown');

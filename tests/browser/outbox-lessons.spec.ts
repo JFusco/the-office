@@ -31,7 +31,7 @@ test('approval shows its progress in the button across reopening and success onl
     const snapshot = await seed(request);
     let release!: () => void; const holding = new Promise<void>(resolve => { release = resolve; });
     await page.route('**/api/commands?project=brain', async route => {
-        expect(route.request().postDataJSON()).toEqual({ action: 'file-lesson-issue', lessonId: lesson.id });
+        expect(route.request().postDataJSON()).toEqual({ action: 'file-lesson-issue', lessonId: lesson.id, lessonRevision: lesson.revision });
         await holding;
         snapshot.coordination.requests = [{ id: 'one-request', action: 'file-lesson-issue', head: lesson.id, key: '', status: 'queued', lane: 'operations', detail: 'Waiting for scheduler ownership.', requestedAt: new Date().toISOString() }];
         await request.post('/__fixture/snapshot?project=brain', { data: snapshot });

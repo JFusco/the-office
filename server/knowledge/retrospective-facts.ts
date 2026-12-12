@@ -1,4 +1,5 @@
 import { retrospectiveLessons } from './retrospective-lessons';
+import { checkedProjectKey } from './lesson-for-project';
 import type { Lesson, LessonEvidence, PendingRetrospective } from '../../src/shared';
 import { blockingTrigger } from './blocking-trigger';
 import type { Store } from '../store/store';
@@ -12,6 +13,8 @@ const TEXT = 1500, SHORT = 300, ENTRIES = 20;
 const clip = (text: unknown, limit = TEXT) => { const value = typeof text === 'string' ? text : text == null ? '' : String(text); return value.length <= limit ? value : `${value.slice(0, limit)}…`; };
 
 export interface RetrospectivePacket {
+    /** Non-citable history for the combined terminal report. */
+    priorReviews?: { id: string; summary: string; references: number }[];
     trigger: { id: string; kind: PendingRetrospective['trigger']; event: PendingRetrospective['event'] };
     job: { kind: RetrospectiveSubject['kind']; id: string; key: string; status: string; stage: string; issueUrl: string; pr: number; prUrl: string; head: string; detail: string; approach: unknown; reroutes: number; repairAttempts: number };
     steps: unknown[];
@@ -37,6 +40,9 @@ export interface RetrospectivePacket {
 /** Bounded, read-only facts about one finished job, Jira run or maintenance run, frozen for the duration of a retrospective. */
 export function retrospectiveFacts(store: Store, job: RetrospectiveSubject, pending: Pick<PendingRetrospective, 'id' | 'trigger' | 'blockedBy' | 'event' | 'opportunities'>): RetrospectivePacket {
     const { issueUrl, prUrl } = job, link = prUrl || issueUrl;
+    // Keyed history cannot distinguish a released pilot from later assignments to the same ticket.
+    const releasedPilot = job.kind === 'ticket' && (pending.trigger === 'retired' ||
+        store.state.knowledge?.deliveryEvents?.some(event => event.subject === 'ticket' && event.jobId === job.id && event.trigger === 'retired'));
     const catalog: Record<string, LessonEvidence> = Object.create(null);
     catalog[`${job.kind}:${job.id}`] = { kind: ['job', 'ticket', 'maintenance'].includes(job.kind) ? job.kind as 'job' | 'ticket' | 'maintenance' : 'learning', ref: `${job.kind}:${job.id}`, url: issueUrl, detail: clip(`${job.key} · ${job.status} at ${job.stage}`, SHORT) };
     if (job.pr && prUrl) catalog[`pr:${job.id}:${job.pr}`] = { kind: 'pr', ref: `pr:${job.id}:${job.pr}`, url: prUrl, detail: `PR #${job.pr}` };
@@ -55,7 +61,7 @@ export function retrospectiveFacts(store: Store, job: RetrospectiveSubject, pend
     });
     const stages = [pending.event.stage, job.stage, ...job.steps.map(step => step.stage), ...(pending.opportunities || []).map(item => item.stage)];
     if (job.kind === 'maintenance') stages.push('follow-up');
-    const lessons = retrospectiveLessons(store.state.knowledge, store.project.provider, stages, ENTRIES);
+    const lessons = retrospectiveLessons(store.state.knowledge, store.project.provider, stages, ENTRIES, checkedProjectKey(store.project));
     const packet: RetrospectivePacket = {
         trigger: { id: pending.id, kind: blockingTrigger(pending) ?? pending.trigger, event: pending.event },
         job: { kind: job.kind, id: job.id, key: job.key, status: job.status, stage: job.stage, issueUrl, pr: job.pr, prUrl, head: job.head, reroutes: job.reroutes, repairAttempts: job.repairCycle?.attempts || 0, detail: clip(job.detail), approach: job.approach ? { ...job.approach, checks: job.approach.checks.slice(0, ENTRIES).map(check => clip(check, SHORT)), reason: clip(job.approach.reason) } : null },
@@ -63,11 +69,11 @@ export function retrospectiveFacts(store: Store, job: RetrospectiveSubject, pend
         decisions: job.decisions.slice(-10).map(decision => ({ role: decision.role, stage: decision.stage, at: decision.at, plan: decision.approach.plan, review: decision.approach.review, validation: decision.approach.validation, reason: clip(decision.approach.reason, SHORT) })),
         ciRepairs: job.ciRepairs.slice(-5).map(repair => ({ id: repair.id, phase: repair.phase, head: repair.head, kind: repair.plan?.kind || '', summary: clip(repair.plan?.summary, SHORT) })),
         timing: job.timing.slice(-ENTRIES).map(timing => ({ stage: timing.stage, queueMs: timing.queueMs, claimedAt: timing.claimedAt })),
-        conversation: [
+        conversation: releasedPilot ? [] : [
             ...store.state.messages.filter(message => message.ticket === job.key).slice(-ENTRIES).map(message => ({ from: message.from, to: message.to, at: message.createdAt, body: clip(message.body, SHORT) })),
             ...(store.state.outbox || []).filter(item => item.ticket === job.key).slice(-ENTRIES).map(item => ({ outbox: item.title, status: item.status, detail: clip(item.detail, SHORT) })),
         ].slice(-ENTRIES),
-        notes: store.state.projectNotes.filter(note => note.ticket === job.key).slice(-10).map(note => ({ summary: clip(note.summary, SHORT), detail: clip(note.detail, SHORT) })),
+        notes: releasedPilot ? [] : store.state.projectNotes.filter(note => note.ticket === job.key).slice(-10).map(note => ({ summary: clip(note.summary, SHORT), detail: clip(note.detail, SHORT) })),
         activeLessons: lessons.activeLessons,
         ...(job.maintenance ? { maintenance: maintenanceFacts(job, catalog) } : {}),
         omitted: lessons.omitted ? { activeLessons: lessons.omitted } : {},

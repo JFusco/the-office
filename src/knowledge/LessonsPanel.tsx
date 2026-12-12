@@ -74,12 +74,13 @@ export function LessonsPanel({ snapshot, refresh, titled = true }: { snapshot: O
         const issueUrl = instruction?.status === 'filed' ? instruction.issueUrl : undefined;
         return <LessonCard key={lesson.id} lesson={lesson}
           actions={issueUrl || github && proposed
-            ? <LessonReviewActions action="file-lesson-issue" lessonId={lesson.id} statement={lesson.statement} projectId={projectId}
+            ? <LessonReviewActions action="file-lesson-issue" lessonId={lesson.id} lessonRevision={lesson.revision} statement={lesson.statement} projectId={projectId}
                 requests={snapshot.coordination?.requests} disabled={disabled} issueUrl={issueUrl} refresh={refresh}
                 onDecline={button => act(button, 'Suggested changes', 'decline-lesson-issue', lesson.id)} />
             : proposed ? <Button disabled={disabled} onClick={event => act(event.currentTarget, 'Suggested changes', 'decline-lesson-issue', lesson.id)}
                 aria-label={`Decline AGENTS.md suggestion: ${lesson.statement}`}>Decline</Button> : undefined}
-          footer={!github && !issueUrl ? 'Add it to the repository instructions yourself; issues are filed for GitHub projects only.' : undefined} />;
+          footer={[proposed && instruction.review, !github && !issueUrl &&
+            'Add it to the repository instructions yourself; issues are filed for GitHub projects only.'].filter(Boolean).join(' ')} />;
       })}
     {feedback('Suggested changes')}</Section></DrawerTopic>
     <DrawerTopic title="Shared lessons" detail={view.officeProposals.length ? <Tag tone="waiting">{view.officeProposals.length} to review for promotion</Tag> : view.officeLessons.length}><Section data-lessons-office>

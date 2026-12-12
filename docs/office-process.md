@@ -472,7 +472,9 @@ A ticket that changed since it was noted is left for the next poll. The released
 the retired-mailbox state of a ticket that left intake: it is not a pilot, not blocked and no one's
 to read back. Its stopped assignment review is closed as history in the same poll, and the triage
 episode of that pilot's own start ends. The release is recorded as a verified read in the ticket's
-progress updates. The released pilot's runs, events and time stay in history. An investigation of
+progress updates. Harper records the release as the old pilot's retirement in the same transaction,
+combining pending observations for that run without claiming Office delivery. The released pilot's
+runs, events and time stay in history. An investigation of
 one of that pilot's own runs resolves as history; a conversation about the ticket, or a later
 pilot's run, does not. The released pilot's stops are not counted against a later pilot, and a
 result returned to it is never applied to a later one (`server/jira-azure/unrecorded-result.ts`).
@@ -1104,6 +1106,31 @@ remains uncertain until Avery decides the established recovery path. Repeated ob
 keep older receipts and reuse identical evidence. The audit changes only its local receipt
 list. Existing jobs, board state, original receipts and recovery ownership are preserved.
 
+### Selecting a worker for an Office harness repair
+
+The repair policy is separate from normal Office role settings. It leaves GitHub quota
+writers, Codex-only proof and retained QA policy intact. The repair owner supplies the
+allowed providers, the proof requirement and any provider, model or effort pin. A conflict
+stops selection. A health check, known wait or unchanged receipt needs no model.
+
+An investigation prefers GPT-6.2 Sol at medium effort. An isolated edit prefers Opus 5.5 at
+medium effort. Work across stages or a failed validation raises effort to high. Sensitive
+work prefers GPT-6.2 Astra at high effort. Reserve xhigh for an unresolved complex repair.
+Review uses a fresh read-only session at high effort on the other provider. The same
+provider needs explicit permission for a separate session. Recheck the head before
+accepting the review. These choices grant no write or release authority.
+
+The caller must qualify each exact route under the service identity and check its current
+account and holds. Bind dispatch to the qualified executable's physical path and file
+identity. Bind review to the matching new session receipt and prelaunch inventory.
+Only a confirmed prelaunch unavailability permits the other eligible
+provider. The claim owner saves separate attempt IDs together before starting a worker,
+and checks the decision and head in that same transaction. A missing receipt, an uncertain
+or started run, or a refusal after dispatch requires reconciliation of the process, saved
+result, worktree and Effects. Disabling a route affects the next selection only.
+Keep requested settings separate from observed usage. Claude effort remains unknown.
+An unpriced run retains its usage. No route is activated by installing this policy.
+
 ### Claude subscription quota
 
 A first-party Claude developer run can report that its subscription has reached a usage limit.
@@ -1224,6 +1251,21 @@ The [Overlord observer](./overlord.md) runs outside the service. It reads the ve
 current incident subjects and repair ownership. A candidate is a request for diagnosis only.
 An unresolved write still needs read-back. Holds and uncertain ownership prevent selection.
 The observer cannot publish, dispatch a worker, change an incident or resume a job.
+
+The separate decision in `server/overlord/authorize-repair.ts` accepts trusted harness observations
+and returns one proposed step. It has no transport or live switch. A private claim covers one
+cause and the exact open stops. Search Office issues, pull requests and branches before filing.
+Follow other owners and reconcile unsettled Effects first. Only a reproduced display defect with
+the same isolated test failing on main and passing on the candidate, fresh independent approval
+of the complete change and a passing merge result can reach a merge proposal. Sensitive changes
+and incomplete proof go to the operator. The App publisher must independently qualify each write.
+
+Use the ledger's revision and original event ID for an interrupted command. Bind the confirmed
+merge to the original repair once, even after main advances, with one boundary the Office can
+evaluate or an explicit reason per subject. A recorded binding still in `fixing` waits for ledger
+reconciliation. The controller owns deployment. The Office recognizes the release and controls
+each resume. The Overlord reads individual outcomes, preserves recorded verification during an
+admission pause and escalates recurrence without attempting a second resume.
 
 ### An issue closed as completed retires its job
 
@@ -2054,6 +2096,22 @@ Morgan or Joe:
   (`server/it/investigations/follow-up-request.ts`). The stop it is about already has its
   investigation, and a new one per failed follow-up would never end. The follow-up stays failed
   on its own record.
+- Harper keeps later corroboration with the original recommendation. Further proof
+  from a counted incident and evidence-only updates to the same proposed instruction
+  stay private. A recurrence after a provider closes an improvement calls for coverage
+  review. Automatic improvement filing requires the original destination, project grant
+  and independent incidents. Repository guidance requires Joe's approval.
+  Filing binds the displayed revision and repository at submission and before issue creation.
+  A change to either binding or a missing binding needs fresh approval before a new send.
+  An earlier dispatch still follows its original read-back path. Declining keeps the private evidence links.
+  Before a create, the harness checks existing recommendations, installed rules, issues,
+  pull requests, pending writes and verified completed repairs linked to the requested work
+  and its incident. A possible match prompts a coverage review. Reconciliation keeps the
+  original marker, writer, destination and any saved provider receipt. The saved recommendation
+  stays covered after an edit, including when older sends kept only its title and marker.
+  Retirement still allows the original issue to be recorded when the proposed publication matches
+  the saved send. Closure is checked in the original provider and repository so only the
+  owning issue can release improvement capacity.
 - The IT diagnostics a worker prompt or Ellis's chat carries are capped at a fixed character budget
   (`server/it/bounded-diagnostics.ts`). The follow-up the run is about is kept first, whether the
   run is the investigation itself or Harper's follow-up about it, then follow-ups that are not
@@ -2270,6 +2328,8 @@ an explicit record-bound administrative decision, never proof of success or a
 fixed cause.
 
 ## Operations, communication, leadership and learning
+
+Harper groups accepted observations and direct triggers by typed subject before dispatch. Routine progress waits for completion. A changed decision, finding, verified result or new stop after progress can run immediately. One combined report records the terminal outcome, distinguishing cancellation from delivery. Repeated reads do not spend a review. See the [producer inventory and rollback](knowledge-loop.md#when-harper-runs).
 
 The intake listener records each automatic decision. A successful pickup queues its job. Harper receives evidence of holds and ownership decisions, including a later transition from a prior decision to Ready.
 
@@ -2757,6 +2817,24 @@ as the Office GitHub App, never by a model's choice.
   activation checks must not run with an activated route: keep publication paused for a rollback to such a
   build. The workflow-owned `BOT_TOKEN` stays outside this rollout.
 
+#### Overlord repair publisher
+
+The private repair checkpoint needs its own committed App activation for each
+operation. The trusted owner binds the Store, App, bot account ID and login,
+installation, repository, token issuer and current repair claim. The publisher
+checks every mutation's trial and actor-bearing read-back again before dispatch.
+It cannot promote, revoke or fall back to the operator. Rollback holds new sends.
+Read-back uses the original writer. Turning publication off keeps observation on.
+
+The existing manual qualification command covers comments only. Historical
+comment trials in another store grant no repair authority. No command currently
+qualifies and promotes the five repair operations on this checkpoint. Unchecked
+worker paths block promotion for issue creation, push and PR creation across
+projects, and for marking ready under the private project's default policy.
+Merge could qualify with its own trial and independent approval. Until those
+steps have been completed separately, all five operations remain held.
+The repair model has no access to this publisher.
+
 ### Deployment fence and admission journal
 
 A deployment holds the Office-wide deployment fence (`server/office/deployment-fence.ts`) while it
@@ -2825,6 +2903,8 @@ reconfigures the service on its own; the deployment controller below sequences t
   an inventory of sizes, digests and schema. Version 2 also records the controller snapshot at
   `recovery/deployments/controller.sqlite` or reports a gap if it could not be captured. It records the
   journal prefix, release identities and hashes of the required archive prefixes and evidence.
+  The observer uses a separate wake lock. Under that lock the backup captures its SQLite checkpoint
+  and any history prefixes. An overlapping wake or incomplete export leaves a recovery gap.
   The backup receipt binds the inventory digest. The [isolated restore drill](deployment.md#check-a-backup)
   reports missing proof and never writes back to service files. A configured project whose store file does not exist is listed under `absent` with
   the path looked up, and is not copied. Only a lookup that reports no file (`ENOENT`) counts as
@@ -2947,6 +3027,16 @@ If the intended state cannot be established, retain both original representation
 backup and keep all affected writers stopped.
 
 ### Deployment
+
+An unattended repair uses the pinned controller's separate `deploy-repair` verb.
+The caller owns independent review and CI evidence. The controller restricts the first
+rollout to a single reviewed display commit with UI tests, based directly on the
+running release. Under the deploy lock and again before the fence is sent, it checks
+the release floor, both merge parents, the whole tree, all changed paths and file
+modes, current pin and idle source instance. If the running release already contains
+the merge, the caller checks recovery without deploying. Other differences require
+an operator. The ordinary fence, backup, start, verification and rollback steps apply.
+Only an operator can change the controller pin. The repair route has no floor override.
 
 `pnpm office deploy COMMIT` replaces the running release with a verified one. The command only
 launches the controller and reports; the controller (`server/release/deploy.ts`) runs from the

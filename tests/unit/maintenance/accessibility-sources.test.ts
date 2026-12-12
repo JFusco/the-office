@@ -1019,6 +1019,10 @@ test.each([
     await handoff();
     await handoff();
     const observations = k.observedActions!;
+    expect(observations.map(row => row.lesson.revision)).toEqual([1, 1]);
+    const [lesson] = k.lessons.filter(row => row.checkedStage === stage);
+    expect(lesson).toMatchObject({ id: observations[0].lesson.id, revision: 1, status: 'active', tier: 'hypothesis' });
+    expect(k.lessonHistory ?? []).toEqual([]);
     expect(new Set(observations.map(row => row.eventId)).size).toBe(1);
     expect(new Set(observations.map(row => row.inputSha256)).size).toBe(2);
     expect(observations.map(row => row.source).sort()).toEqual([entry.id, evidenceId].map(value => 'source-comparison:' + value).sort());

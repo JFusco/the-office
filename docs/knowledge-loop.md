@@ -27,6 +27,25 @@ EXITS             superseded | graduated | expired | retired by Joe   (project l
 HARPER TEACHES    at dispatch, at a block, and on lookup
 ```
 
+## When Harper runs
+
+Each accepted observation keeps its source reference. A new event ID, a later read time or reworded diagnostic alone cannot spend another review. The decision uses the project, typed subject, run, progress since a stop, stage, result and structured facts that affect the next decision. A maintenance readback shares the stopped run's `maintenanceStopKey`. Work that advances and hits a fresh stop can be reviewed again.
+
+| Producer | Evidence and end condition |
+| --- | --- |
+| GitHub delivery and accepted QA recovery | Stage results accumulate until completion or cancellation. A published park, exhausted repair window, changed finding or reroute can run sooner. |
+| Jira and Azure | Stage results accumulate through verified staging completion. Confirmed pilot take-back retires the original run. A published park or changed decision can run sooner. |
+| Project and Brain maintenance | Each run owns its evidence. A stop gets one unblock review. A verified completion closes the run. |
+| Feature discovery, plan and review | Each accepted discovery or plan decision closes that unit of work. |
+| IT investigation | An accepted diagnosis or verified resolution closes the decision. Existing exclusions for failed follow-ups and provider refusals remain in force. |
+| Admission, conversation and blocker follow-ups | An accepted disposition or verified owner change ends the observation. Repeated IT recovery records remain excluded. |
+
+The scheduler checks the same material identities before claiming a review and again before charging an attempt. The prior daily budget, blocker priority and busy-work checks apply. A claimed or frozen packet remains fixed while later observations collect separately. Acceptance saves covered identities, references, lessons and the report together. Terminal reports can include earlier conclusions as context only. A retired job never establishes Office delivery.
+
+For isolated backlog inspection, `previewReviews(knowledge)` in `server/knowledge/review-eligibility.ts` lists pending subjects, original references, due times and waits from a retained state. It runs no worker and changes no record. Historical packets retain their existing retry dates and evidence bindings. A missing summary is never reconstructed.
+
+For a producer rollback, set `OFFICE_LEGACY_REVIEWS` to a comma-separated list of subject kinds before startup, for example `job,ticket`. Existing material batches drain on their recorded rules. New batches for those producers use the earlier quiet window and phase boundaries. Preserve consumed IDs and pending records across the rollback.
+
 ## A lesson
 
 | Field | Meaning |
@@ -58,7 +77,7 @@ The local store keeps `observedActions` and `lessonHistory` private. Each observ
 
 - Implementation handoff compares each declared file digest with the owned, retained bytes. For a declared GitHub comparison URL with both full commit IDs, the harness also checks the complete linear history from merge base through head. This tests the submitted comparison's internal consistency. Publisher identity requires separate proof.
 - A source reviewer proposing no impact must match the original scan, both reproduced source digests and the complete mapped record set. The harness rehashes each passage in its private comparison packet. Source review keeps its existing read-only access and receives only guidance checked specifically for that stage.
-- Missing or unrelated evidence leaves the method unchanged. A contradictory check suspends that method locally and keeps its prior version for investigation. A corrected method needs fresh evidence. Manual retirements stand.
+- Missing or unrelated evidence leaves the method unchanged. A contradictory check suspends the affected guidance for that repository and stage and keeps its prior version for investigation. A corrected method or a suspended checked lesson Joe retires and reactivates needs fresh confirmation.
 
 The briefing gives the owner the situation, action, check and next authorized step. Existing holds and effect verification remain with the delivery harness.
 

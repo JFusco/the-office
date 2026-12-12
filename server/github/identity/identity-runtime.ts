@@ -37,9 +37,20 @@ const service: GitHubIdentityRuntime = {
 /** The service's own runtime: the start-up config and its lazily built issuer. */
 export const serviceIdentity: GitHubIdentityRuntime = service;
 const bound = new WeakMap<Store, GitHubIdentityRuntime>();
+const privateBindings = new WeakSet<GitHubIdentityRuntime>();
+
+/** A private publisher must never inherit the service configuration or its default issuer. */
+export function privateIdentity(store: Store) {
+    const runtime = bound.get(store);
+    if (!runtime || !privateBindings.has(runtime)) throw Error('Missing private GitHub identity');
+    return runtime;
+}
 
 export const githubIdentity = (store: Store): GitHubIdentityRuntime => bound.get(store) ?? service;
 /** Binds an injected runtime to one store, for fixtures and tools that own their own configuration. */
 export function bindGitHubIdentity(store: Store, runtime: Partial<GitHubIdentityRuntime>): void {
-    bound.set(store, { ...service, tokens: () => undefined, ...runtime });
+    const overrides = { ...runtime };
+    const binding = { ...service, tokens: () => undefined, ...overrides };
+    bound.set(store, binding);
+    if (typeof overrides.tokens === 'function' && typeof overrides.config === 'function') privateBindings.add(binding);
 }

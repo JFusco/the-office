@@ -5,7 +5,7 @@ import { existsSync, readdirSync, readFileSync, lstatSync, unlinkSync } from 'no
 import { resolve } from 'node:path';
 import type { Store } from '../store/store';
 import type { RetrospectivePacket } from './retrospective-facts';
-import { terminalCandidates } from './retrospective-triggers';
+import { terminalCandidates, type TerminalCandidate } from './retrospective-triggers';
 import { recordTrigger } from './record-trigger';
 import { learningDigest } from './learning-events';
 
@@ -22,18 +22,26 @@ function baselined(knowledge: NonNullable<Store['state']['knowledge']>): boolean
     const baselines = knowledge.baselines;
     return !!baselines && new Set(baselines).size === baselines.length && LEARNING_BASELINES.every(baseline => baselines.includes(baseline)) && knowledge.learningStartedAt != null;
 }
+export function currentTerminalCandidates(store: Store) {
+    return terminalCandidates(store.state.knowledge!, store.state.coordination?.jobs || [], store.state.tickets, store.state.maintenance?.runs || [],
+        run => requiresVendorReadback(store.state, run) ? vendorReadbackDetail(run) : undefined);
+}
+
+export function recordTerminalCandidate(store: Store, event: TerminalCandidate) {
+    recordTrigger(store, { id: event.id, at: event.at, jobId: event.subjectId, key: event.key, subject: event.subject,
+        trigger: event.trigger, event: { stage: event.stage, head: event.head, steps: event.steps, reason: event.reason } });
+}
+
 /** Record terminal contributions independently of model success, then coalesce with accepted stages. */
 export function maintainLearning(store: Store): void {
     const knowledge = store.state.knowledge;
     if (!knowledge) return;
-    const candidates = terminalCandidates(knowledge, store.state.coordination?.jobs || [], store.state.tickets, store.state.maintenance?.runs || [], run => requiresVendorReadback(store.state, run) ? vendorReadbackDetail(run) : undefined);
+    const candidates = currentTerminalCandidates(store);
     // Nothing to record and nothing to baseline: the record cannot change, so it is not serialised to find that out.
     if (!candidates.length && baselined(knowledge)) return;
     const before = JSON.stringify(knowledge);
     baselineLearning(store);
-    for (const event of candidates) {
-        recordTrigger(store, { id: event.id, at: event.at, jobId: event.subjectId, key: event.key, subject: event.subject, trigger: event.trigger, event: { stage: event.stage, head: event.head, steps: event.steps, reason: event.reason } });
-    }
+    for (const event of candidates) recordTerminalCandidate(store, event);
     if (JSON.stringify(knowledge) !== before) store.save();
 }
 /** Reads one aged packet's own identities; undefined when its reference status cannot be established. */

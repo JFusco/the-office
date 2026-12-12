@@ -13,6 +13,9 @@ export interface LessonEvidence {
 }
 export interface RepositoryInstruction {
     status: 'proposed' | 'filed' | 'declined';
+    /** Later evidence stays local. A relationship does not confer approval or verify a send. */
+    related?: { source: string; revision: number; evidence: LessonEvidence[] }[];
+    review?: string;
     issueUrl?: string;
     filedAt?: string;
     /** Filed issue whose card still has to reach the pickup lane; absent on issues filed before cards were moved. */
@@ -24,6 +27,8 @@ export type LessonTier = 'hypothesis' | 'guidance' | 'procedure' | 'rule';
 export interface Lesson {
     /** A checked project method is supplied only at the exact observed stage. */
     checkedStage?: string;
+    /** Canonical repository identity for the independent check. */
+    checkedProject?: string;
     originProjectId?:string;
     tier: LessonTier;
     revision: number;
@@ -66,7 +71,15 @@ export interface RetrospectiveEvent {
     steps: number;
     reason: string;
 }
+/** Stable identities describe the covered facts. Trigger ids remain separate for historical readers. */
+export interface ReviewBatch {
+    keys: string[];
+    triggerIds: string[];
+    terminal?: 'completed' | 'retired';
+}
 export interface PendingRetrospective {
+    /** An empty set of keys is routine evidence waiting for a material change or completion. */
+    review?: ReviewBatch;
     source?: LearningSubject;
     opportunities?: LearningOpportunity[];
     eventIds?: string[];
@@ -87,6 +100,7 @@ export interface PendingRetrospective {
     lastError: string;
 }
 export interface RetrospectiveRecord {
+    review?: ReviewBatch;
     delivery?: { repairAttempts: number; reroutes: number; ciRepairs: number; timing: import('../shared').QueueTiming[] };
     source?: LearningSubject;
     eventIds?: string[];
@@ -170,8 +184,19 @@ export interface KnowledgeState {
     observedActions?: import('./knowledge-outcomes').ObservedAction[];
     lessonHistory?: Lesson[];
     /** An ordinary approval can remain useful outside the precise stage that contradicted it. */
-    stageExceptions?: { id: string; revision: number; stage: string }[];
+    stageExceptions?: { id: string; revision: number; stage: string; project?: string }[];
+    /** Raw observations, including repeated reads. Does not establish that Harper reviewed them. */
     learningConsumed?: string[];
+    /** Accepted material identities outlive the bounded display history. */
+    reviewedEvents?: string[];
+    /** Additional direct observations keyed by material identity or historical trigger ID until acceptance. */
+    reviewAliases?: Record<string, string[]>;
+    /** Material identity of a pending historical park, kept outside its frozen input. */
+    historicalParkKeys?: Record<string, string>;
+    /** Later observation references per typed subject, available to its next review. */
+    deferredObservations?: Record<string, string[]>;
+    /** Per typed subject. An accepted advance after a stop permits a fresh stop on the same head. */
+    reviewEpisodes?: Record<string, { number: number; stopped: boolean; progress?: string }>;
     learningAttempts?: Record<string, number>;
     followups?: BlockerFollowup[];
     /** Harper's brief per blocked subject (`kind:id`), shown first when that work is dispatched again. */
@@ -203,9 +228,12 @@ export interface LearningOpportunity {
     id: string; subject: LearningSubject; key: string; stage: string; at: string;
     disposition: string; summary: string; digest: string; evidence: LessonEvidence[];
     origin: 'work' | 'harper'; phaseBoundary: boolean;
+    /** The material identity this accepted excerpt represents in its batch. */
+    reviewKey?: string;
 }
 export interface LessonReference { scope: 'project' | 'office'; id: string; revision: number }
 export interface LessonExposure {
+    project?: string;
     evidence?:{reference:import('./knowledge-retrieval').KnowledgeReference;excerptSha256:string}[];
     evidenceDigest?:string; brainSnapshot?:string|null; suppliedTextSha256?:string;
     id: string; subject?: LearningSubject; stage: string; at: string; dispatchedAt?: string;
@@ -237,6 +265,9 @@ export interface ImprovementGrant {
     projectId: string; enabled: boolean;
 }
 export interface KnowledgeImprovement {
+    /** Additional observations cannot change a reserved grant or its published specification. */
+    corroboration?: { incident: string; evidence: LessonEvidence[] }[];
+    repository?: string;
     id: string; problemKey: string; destination: string; cause: string; change: string;
     regression: string; acceptance: string[]; incidents: string[]; evidence: LessonEvidence[];
     digest: string; origin: 'work' | 'harper'; grant?: string;

@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { z } from 'zod';
 import { migrateSnapshot } from '../../../server/store/migrations';
+import { readSaved, savedText } from '../../../server/store/saved-state';
 import { completedId, terminalCandidates } from '../../../server/knowledge/retrospective-triggers';
 import { maintenanceBlockedId, maintenanceCompletedId } from '../../../server/knowledge/maintenance-triggers';
 import { scheduledRetrospectives } from '../../../server/knowledge/scheduled-retrospectives';
@@ -23,10 +24,12 @@ import { apiRoute } from '../../../server/office/http/api-routes';
 import { Scheduler } from '../../../server/scheduling/scheduler';
 import { scheduledWork, type OfficeEntry } from '../../../server/scheduling/scheduled-work';
 import type { command } from '../../../server/workers/process';
-import type { Lesson, MaintenanceRun } from '../../../src/shared';
+import type { Lesson, MaintenanceRun, OfficeSnapshot } from '../../../src/shared';
 import { job, knowledgeStore, maintenanceResult, maintenanceRun } from './knowledge-fixture';
 import { captureMaintenanceStep } from '../../../server/knowledge/maintenance-learning';
 import { maintainLearning } from '../../../server/knowledge/learning-maintenance';
+import { previewReviews } from '../../../server/knowledge/review-eligibility';
+import { configureKnowledge } from '../../../server/knowledge/lesson-commands';
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {
@@ -333,4 +336,172 @@ test('Harper still requests ticket-scoped ownership for a genuine ticket', async
     expect(await response.json()).toMatchObject({
         project: 'brain', key: done.key, ownership: { status: 'owned', matches: [{ id: 'ticket-owner' }] },
     });
+});
+
+test('eight distinct stopped runs each get one review across reworded readbacks and restart', async () => {
+    const { store } = setup('brain');
+    const runs = Array.from({ length: 8 }, () => seedRun(store, blockedRun()));
+    let calls = 0;
+    const runner = (async () => {
+        calls++;
+        return { summary: 'Source missing', lessons: [], unblock: { known: 'No source', decision: 'Wait', next: 'Check saved receipts' } };
+    }) as KnowledgeRunner;
+    maintainLearning(store);
+    for (const batch of [...store.state.knowledge!.pending]) await runRetrospective(store, runner, batch.id);
+    expect(calls).toBe(8);
+    store.state.knowledge = structuredClone(store.state.knowledge!);
+    for (const run of runs) {
+        run.steps.push({ role: 'pm', stage: 'vendor-review', at: '2026-11-06T10:30:00Z', result: maintenanceResult({ outcome: 'blocked', blocker: 'Another read of the same missing source' }) });
+        run.error = 'A rephrased diagnostic';
+    }
+    const k = store.state.knowledge!;
+    const before = structuredClone(k);
+    expect(scheduledRetrospectives(store, runner)).toEqual([]);
+    expect(k).toEqual(before);
+    maintainLearning(store);
+    expect(scheduledRetrospectives(store, runner)).toHaveLength(0);
+    expect(k.consumed).toEqual(expect.arrayContaining(runs.map(maintenanceBlockedId)));
+    expect(k.retrospectives).toHaveLength(8);
+    expect(Object.values(k.learningAttempts || {})).toEqual([]);
+    expect(calls).toBe(8);
+});
+
+test.each([true, false])('maintenance that completes while Harper is off closes its batch (maintenance first: %s)', async maintenanceFirst => {
+    const { store } = setup('brain');
+    const result = maintenanceResult();
+    const run = seedRun(store, maintenanceRun({ status: 'working', stage: 'follow-up', steps: [
+        { role: 'pm', stage: 'follow-up', at: store.clock.now().toISOString(), result },
+    ] }));
+    captureMaintenanceStep(store, run, result);
+    const k = store.state.knowledge!, [{ id }] = previewReviews(k);
+    expect(previewReviews(k)[0].wait).toMatch(/Collecting/);
+    configureKnowledge(store, { enabled: false });
+    run.status = 'completed';
+    const unrelated = seedRun(store, maintenanceRun({ status: 'completed' }));
+    const terminalId = maintenanceCompletedId(run);
+    if (maintenanceFirst) maintainLearning(store);
+    const runner = vi.fn(async () => ({ summary: 'Reviewed completed maintenance', lessons: [] })) as KnowledgeRunner;
+    const waiting = scheduledRetrospectives(store, runner);
+    expect(waiting.some(slot => slot.claimEligible?.())).toBe(false);
+    for (const slot of waiting) await slot.execute();
+    expect(runner).not.toHaveBeenCalled();
+    configureKnowledge(store, { enabled: true });
+    maintainLearning(store);
+    expect(previewReviews(k)).toMatchObject([{ id, references: 2 }]);
+    expect(previewReviews(k)[0].wait).toBeUndefined();
+    expect(k.pending).toMatchObject([{ id, trigger: 'completed' }]);
+    expect(k.consumed).toContain(maintenanceCompletedId(unrelated));
+    expect(k.consumed).not.toContain(terminalId);
+    const ready = scheduledRetrospectives(store, runner);
+    expect(ready.map(slot => [slot.work.id, slot.eligibility.state, slot.claimEligible?.()])).toEqual([[id, 'runnable', true]]);
+    await ready[0].execute();
+    maintainLearning(store);
+    expect(runner).toHaveBeenCalledTimes(1);
+    expect(k.retrospectives).toMatchObject([{ id, trigger: 'completed', eventIds: [k.learningConsumed![0], terminalId] }]);
+    expect(k.consumed).toContain(terminalId);
+    expect(scheduledRetrospectives(store, runner)).toEqual([]);
+});
+
+test('a verified closing read-back gives a reconciled run one terminal review', async () => {
+    const { store } = setup();
+    const run = seedRun(store, blockedRun()), historical = seedRun(store, blockedRun({ status: 'reconciled' }));
+    const readBack = maintenanceResult({ summary: 'Verified the original receipts', blocker: 'A new run must finish the remaining work' });
+    run.steps.push({ role: 'pm', stage: 'maintenance-readback', at: store.clock.now().toISOString(), result: readBack });
+    captureMaintenanceStep(store, run, readBack, 'Original effects reconciled', true);
+    run.status = 'reconciled';
+    maintainLearning(store);
+
+    let calls = 0;
+    const runner = (async (prompt: string) => {
+        calls++;
+        expect(prompt).toContain(readBack.summary);
+        return { summary: 'Verified read-back', lessons: [] };
+    }) as KnowledgeRunner;
+    const items = scheduledRetrospectives(store, runner);
+    expect(items).toHaveLength(1);
+    expect(items[0].eligibility.state).toBe('runnable');
+    await items[0].execute();
+    maintainLearning(store);
+    expect(calls).toBe(1);
+    expect(store.state.knowledge!.retrospectives).toMatchObject([{ jobId: run.id, summary: 'Verified read-back' }]);
+    expect(previewReviews(store.state.knowledge!)).toEqual([]);
+    expect(store.state.knowledge!.consumed).not.toContain(maintenanceCompletedId(historical));
+});
+
+test('a legacy consumed block covers later blocked read-backs of the same maintenance run', async () => {
+    const { store } = setup('brain');
+    const run = seedRun(store, blockedRun()), knowledge = store.state.knowledge!;
+    const originalId = maintenanceBlockedId(run);
+    const readBack = maintenanceResult({ outcome: 'blocked', blocker: 'Reworded evidence gap' });
+    run.steps.push({ role: 'pm', stage: 'maintenance-readback', at: store.clock.now().toISOString(), result: readBack });
+    const [stale] = scheduledRetrospectives(store, never);
+    expect(stale.claimEligible?.()).toBe(true);
+    knowledge.consumed.push(originalId);
+    expect(knowledge.reviewedEvents).toBeUndefined();
+    expect(stale.claimEligible?.()).toBe(false);
+    captureMaintenanceStep(store, run, readBack);
+    const replacement = seedRun(store, blockedRun());
+    expect(scheduledRetrospectives(store, never).map(slot => [slot.work.id, slot.claimEligible?.()]))
+        .toEqual([[maintenanceBlockedId(replacement), true]]);
+    maintainLearning(store);
+    expect(knowledge.consumed).toEqual(expect.arrayContaining([originalId, maintenanceBlockedId(run)]));
+    expect(knowledge.pending.map(batch => batch.jobId)).toEqual([replacement.id]);
+
+    let calls = 0;
+    const runner = (async () => { calls++; return { summary: 'Reviewed replacement', lessons: [] }; }) as KnowledgeRunner;
+    await runRetrospective(store, runner, maintenanceBlockedId(run));
+    await runRetrospective(store, runner, maintenanceBlockedId(replacement));
+    expect(calls).toBe(1);
+    expect(knowledge.retrospectives).toMatchObject([{ jobId: replacement.id }]);
+});
+
+test.each(['queued', 'frozen retry'])('a historical %s block retains later readbacks in one review', async state => {
+    const { store, advance } = setup('brain');
+    const run = seedRun(store, blockedRun());
+    const originalId = maintenanceBlockedId(run);
+    vi.stubEnv('OFFICE_LEGACY_REVIEWS', 'maintenance');
+    maintainLearning(store);
+    const knowledge = store.state.knowledge!;
+    expect(knowledge.pending).toMatchObject([{ id: originalId, trigger: 'blocked' }]);
+    const [original] = knowledge.pending;
+    expect(original.review).toBeUndefined();
+    if (state === 'frozen retry') Object.assign(original, {
+        frozen: true, attempts: 1, nextAt: new Date(store.clock.now().getTime() + 60_000).toISOString(),
+    });
+    const before = structuredClone(original);
+
+    vi.stubEnv('OFFICE_LEGACY_REVIEWS', '');
+    const readBack = maintenanceResult({ outcome: 'blocked', blocker: 'Reworded evidence gap' });
+    run.steps.push({ role: 'pm', stage: 'maintenance-readback', at: store.clock.now().toISOString(), result: readBack });
+    captureMaintenanceStep(store, run, readBack);
+    maintainLearning(store);
+    const readbackId = maintenanceBlockedId(run);
+    expect(knowledge.pending.map(batch => batch.id)).toEqual([originalId]);
+    expect(original.nextAt).toBe(before.nextAt);
+    if (before.frozen) expect(original).toEqual(before);
+    expect(knowledge.consumed).not.toContain(readbackId);
+
+    const runner = vi.fn(async () => ({ summary: 'Reviewed the original stop', lessons: [] }));
+    expect(scheduledRetrospectives(store, runner as KnowledgeRunner).map(item => item.work.id)).toEqual([originalId]);
+    if (before.frozen) {
+        await runRetrospective(store, runner as KnowledgeRunner, originalId);
+        expect(runner).not.toHaveBeenCalled();
+        advance(60_000);
+    }
+    for (const item of scheduledRetrospectives(store, runner as KnowledgeRunner)) await item.execute();
+    expect(runner).toHaveBeenCalledTimes(1);
+    const saved = JSON.parse(savedText(readSaved(store.db))!) as OfficeSnapshot;
+    store.state.knowledge = saved.knowledge!;
+    maintainLearning(store);
+    expect(store.state.knowledge!.retrospectives).toMatchObject([{ id: originalId, eventIds: expect.arrayContaining([originalId, readbackId]) }]);
+    expect(store.state.knowledge!.consumed).toEqual(expect.arrayContaining([originalId, readbackId]));
+    expect(scheduledRetrospectives(store, runner as KnowledgeRunner)).toEqual([]);
+
+    const replacement = seedRun(store, blockedRun());
+    maintainLearning(store);
+    const [next] = scheduledRetrospectives(store, runner as KnowledgeRunner);
+    expect(next.work.id).toBe(maintenanceBlockedId(replacement));
+    expect(next.eligibility.state).toBe('runnable');
+    await next.execute();
+    expect(runner).toHaveBeenCalledTimes(2);
 });

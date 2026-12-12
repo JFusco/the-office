@@ -2,6 +2,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { z } from 'zod';
 import { selectLessons, SECTION_LIMIT } from '../../../server/knowledge/lesson-selection';
 const knowledgeContext = (store: Parameters<typeof selectLessons>[0], stage?: string) => selectLessons(store, { stage }).text;
+import { checkedProjectKey } from '../../../server/knowledge/lesson-for-project';
 import { retireLesson } from '../../../server/knowledge/lesson-commands';
 import { assignmentKnowledge } from '../../../server/knowledge/assignment-view';
 import * as modelRoutes from '../../../server/telemetry/model-routes';
@@ -83,7 +84,7 @@ test('the actual worker prompt carries lessons for a delivery stage but not for 
 test('dispatch renders current guidance and retains the exact prompt selection after asynchronous probes', async () => {
     const { store } = setup();
     const stage = 'github-lead-pr';
-    const withdrawn = lesson('Suspended checked instruction', ['review'], { checkedStage: stage });
+    const withdrawn = lesson('Suspended checked instruction', ['review'], { checkedStage: stage, checkedProject: checkedProjectKey(store.project) });
     const revised = lesson('Earlier wording', ['review']);
     store.state.knowledge!.lessons = [withdrawn, revised];
     let prompt = '';

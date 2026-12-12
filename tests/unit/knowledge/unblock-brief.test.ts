@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { acceptRetrospective } from '../../../server/knowledge/accept-retrospective';
 import { reconcileBlockerFollowups } from '../../../server/knowledge/blocker-followups';
+import { checkedProjectKey } from '../../../server/knowledge/lesson-for-project';
 import { catalogLine } from '../../../server/knowledge/lookup/catalog-line';
 import { unblockBrief } from '../../../server/knowledge/unblock-brief';
 import { job, knowledgeStore, learningLesson } from './knowledge-fixture';
@@ -63,14 +64,16 @@ test('the catalog counts omitted checked guidance only at its exact stage', () =
     const { store, close } = knowledgeStore();
     try {
         const k = store.state.knowledge!;
+        const project = checkedProjectKey(store.project);
         k.lessons = [
             learningLesson('ordinary', { when: 'Reviewing a lockfile change' }),
-            learningLesson('checked', { when: 'Rehashing comparison files', checkedStage: 'github-implement' }),
+            learningLesson('checked', { when: 'Rehashing comparison files', checkedStage: 'github-implement', checkedProject: project }),
         ];
-        const publish = catalogLine(k, { selected: [] }, 'github-publish');
+        const publish = catalogLine(k, { selected: [] }, 'github-publish', project);
         expect(publish).toContain('1 more lesson, for example: Reviewing a lockfile change');
         expect(publish).not.toContain('Rehashing comparison files');
-        expect(catalogLine(k, { selected: [] }, 'github-implement')).toContain(
+        expect(catalogLine(k, { selected: [] }, 'github-implement', project)).toContain(
             '2 more lessons, for example: Reviewing a lockfile change | Rehashing comparison files');
+        expect(catalogLine(k, { selected: [] }, 'github-implement', 'github:sample/replacement')).not.toContain('Rehashing comparison files');
     } finally { close(); }
 });

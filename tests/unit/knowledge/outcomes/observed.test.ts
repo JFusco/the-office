@@ -5,6 +5,8 @@ import { expect, test } from 'vitest';
 import { digest } from '../../../../server/knowledge/digest';
 import { knowledgeSnapshot } from '../../../../server/knowledge/knowledge-snapshot';
 import { dispatchExposure, prepareExposure } from '../../../../server/knowledge/lesson-exposure';
+import { checkedProjectKey } from '../../../../server/knowledge/lesson-for-project';
+import { retrospectiveLessons } from '../../../../server/knowledge/retrospective-lessons';
 import { selectLessons } from '../../../../server/knowledge/lesson-selection';
 import { lookupJournal } from '../../../../server/knowledge/lookup/receipts';
 import { recordAcceptedKnowledge } from '../../../../server/knowledge/outcomes/accepted';
@@ -102,8 +104,57 @@ test.each([true, false])('an ordinary approval survives outside the contradicted
         const context = { stores: new Map([[store.project.id, store]]) } as KnowledgeContext;
         expect(officeSearch(context, store.project.id, 'Rehash', 5, method.stage)).toEqual([]);
         expect(officeSearch(context, store.project.id, 'Rehash', 5, 'github-publish')).toHaveLength(1);
-        expect(catalogLine(k, { selected: [] }, method.stage)).not.toContain(method.when);
-        expect(catalogLine(k, { selected: [] }, 'github-publish')).toContain(method.when);
+        const project = checkedProjectKey(store.project);
+        expect(catalogLine(k, { selected: [] }, method.stage, project)).not.toContain(method.when);
+        expect(catalogLine(k, { selected: [] }, 'github-publish', project)).toContain(method.when);
+    } finally { close(); }
+});
+
+test.each(['citation', 'dispatch', 'lookup'] as const)('uses the ordinary approval identified by %s before the retired checked record', source => {
+    const { store, close } = knowledgeStore();
+    try {
+        const k = store.state.knowledge!;
+        k.enabled = true;
+        k.lessons = [];
+        recordObservedAction(store, method, fact);
+        const [checked] = k.lessons;
+        retireLesson(store, checked.id);
+        const retired = structuredClone(checked);
+        const approved = learningLesson('approved', { when: method.when, statement: method.statement,
+            check: method.check, stages: ['implement'] });
+        k.lessons.push(approved);
+        const assignmentId = randomUUID(), dir = resolve(store.dataRoot, 'sessions', assignmentId);
+        mkdirSync(dir, { recursive: true });
+        const selected = selectLessons(store, { stage: method.stage });
+        const [reference] = selected.selected;
+        prepareExposure(store, dir, assignmentId, method.stage,
+            source === 'lookup' ? { text: '', selected: [], eligible: [], omitted: [] } : selected, subject);
+        dispatchExposure(store, assignmentId);
+        if (source === 'lookup') {
+            const journal = lookupJournal(store, dir, assignmentId, method.stage, subject);
+            journal.append('lookup', { assignment: assignmentId, index: 1, at: '', outcome: 'served', text: 'Supplied approval',
+                textSha256: digest('Supplied approval'), snapshot: null, technicalStatus: 'unavailable', selected: [{
+                    reference: { id: 'lesson:project:approved', kind: 'lesson', lesson: reference, contentSha256: digest(approved.statement) },
+                    excerptSha256: digest(approved.statement),
+                }] });
+            journal.finish();
+        }
+        if (source === 'citation') {
+            recordAcceptedKnowledge(store, subject, 'implement', fact.eventId, { outcome: 'passed' }, {
+                assignmentId, subject, stage: 'implement', resultSha256: fact.resultSha256,
+                citations: [{ reference: lessonCitation(reference), reason: 'Applied this wording.' }],
+            });
+        }
+        const failure = { ...fact, assignmentId, result: 'contradicted' as const };
+        recordObservedAction(store, method, failure);
+        recordObservedAction(store, method, failure);
+        expect(k.observedActions).toHaveLength(2);
+        expect(k.observedActions?.at(-1)).toMatchObject({
+            lesson: { id: approved.id, revision: approved.revision }, offered: source !== 'lookup', cited: source === 'citation',
+        });
+        expect(selectLessons(store, { stage: method.stage }).selected).toEqual([]);
+        expect(selectLessons(store, { stage: 'github-publish' }).selected).toEqual([reference]);
+        expect(checked).toEqual(retired);
     } finally { close(); }
 });
 
@@ -168,6 +219,68 @@ test.each([
         expect(k.exposures?.[0].selected).toEqual(scenario.supplied ? first.selected : []);
         expect(lesson).toMatchObject({ tier: scenario.tier, revision: scenario.tier === 'hypothesis' ? 5 : 4 });
         expect(k.outcomes?.[0]?.lessons[0]?.revision).toBe(scenario.attributed ? scenario.cited : undefined);
+    } finally { close(); }
+});
+
+test('reactivation requires a fresh confirmation and a same-tick contradiction still suspends guidance', () => {
+    const { store, close } = knowledgeStore();
+    try {
+        const k = store.state.knowledge!;
+        k.enabled = true;
+        k.lessons = [];
+        const observe = (assignmentId: string, result: 'confirmed' | 'contradicted') =>
+            recordObservedAction(store, method, { ...fact, assignmentId, result });
+        const selection = () => selectLessons(store, { stage: method.stage }).selected;
+        observe('confirmed', 'confirmed');
+        const [lesson] = k.lessons;
+        observe('contradicted', 'contradicted');
+        observe('retry', 'confirmed');
+        expect(selection()).toEqual([]);
+        retireLesson(store, lesson.id);
+        reactivateLesson(store, lesson.id);
+        observe('retry', 'confirmed');
+        expect(selection()).toEqual([]);
+        observe('fresh', 'confirmed');
+        expect(selection()).toEqual([{ scope: 'project', id: lesson.id, revision: 6 }]);
+        observe('same-tick-contradiction', 'contradicted');
+        observe('still-suspended', 'confirmed');
+        expect(selection()).toEqual([]);
+        expect(k.lessonHistory?.map(row => row.revision)).toEqual([1, 2, 3, 4, 5, 6]);
+        expect(new Set(k.observedActions!.map(row => row.at)).size).toBe(1);
+    } finally { close(); }
+});
+
+test('checked methods and ordinary stage exceptions follow their canonical repository', () => {
+    const { store, close } = knowledgeStore();
+    try {
+        const knowledge = store.state.knowledge!, original = store.project.repository;
+        knowledge.enabled = true;
+        knowledge.lessons = [];
+        const selected = () => selectLessons(store, { stage: method.stage }).selected.map(ref => ref.id);
+        const retrospective = () => retrospectiveLessons(knowledge, 'github', ['implement'], 10, checkedProjectKey(store.project))
+            .activeLessons.map(lesson => lesson.id);
+        recordObservedAction(store, method, fact);
+        const [checked] = knowledge.lessons;
+        expect(selected()).toEqual([checked.id]);
+        expect(retrospective()).toEqual([checked.id]);
+        store.project = { ...store.project, repository: 'sample/replacement' };
+        expect(selected()).toEqual([]);
+        expect(retrospective()).toEqual([]);
+        recordObservedAction(store, method, fact);
+        expect(knowledge.observedActions).toHaveLength(1);
+        recordObservedAction(store, method, { ...fact, assignmentId: 'replacement-check', result: 'contradicted' });
+        expect(knowledge.lessons[1]).toMatchObject({ tier: 'hypothesis', checkedProject: 'github:sample/replacement' });
+        expect(knowledge.lessons[1].id).not.toBe(checked.id);
+        const approved = learningLesson('approved', { when: method.when, statement: method.statement,
+            check: method.check, stages: ['implement'] });
+        knowledge.lessons.push(approved);
+        recordObservedAction(store, method, { ...fact, assignmentId: 'replacement', result: 'contradicted' });
+        expect(selected()).toEqual([]);
+        store.project = { ...store.project, repository: `  ${original.toUpperCase()}.git  ` };
+        expect(selected()).toEqual(expect.arrayContaining([checked.id, approved.id]));
+        expect(selected()).toHaveLength(2);
+        expect(retrospective()).toEqual(expect.arrayContaining([checked.id, approved.id]));
+        expect(checked).toMatchObject({ tier: 'guidance', revision: 2 });
     } finally { close(); }
 });
 

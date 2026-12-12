@@ -37,6 +37,10 @@ test('a fresh stage cannot attribute its writer session or claim to its independ
             claimId:claim.id,scope:{repository,worktree:job.worktree,artifacts:dir},profile:'reader'});
         put('assignment-identity.json',{attemptId:reviewer.id,requestId:job.id,projectId,repository,role:'lead',threadId:reviewer.sessionId});
         put('capabilities.json',workerProfile('github-review',true));
+        // An eligible repair reader cannot substitute for the Codex-only quota writer proof.
+        reviewer.provider='claude';
+        expect(() => quotaWriterReview(store,job,result,before)).toThrow('fresh independent lead');
+        reviewer.provider='codex';
         expect(quotaWriterReview(store,job,result,before)).toEqual({workerId:reviewer.id,nativeResultSha256:digest(result)});
         expect(() => quotaWriterReview(store,job,{...result,summary:'changed'},before)).toThrow('review result changed');
     });

@@ -4,6 +4,7 @@ import { runController, type ControllerMachine } from '../../../server/release/c
 import { deployPaths } from '../../../server/release/deploy-paths';
 import { PIN, TO } from './deploy-world';
 import { make, OP } from './step-fixture';
+import { repair } from './repair-fixture';
 
 function machine(w: ReturnType<typeof make>, request: typeof fetch = (async () => { throw new Error('ECONNREFUSED'); }) as any) {
     const lines: string[] = [];
@@ -17,6 +18,18 @@ test.each([[[]], [['deploy', TO]], [['deploy', TO, '--operation', OP]], [['end',
     expect(await runController(args, m)).toBe(2);
     expect(lines).toEqual([expect.stringContaining('controller: deploy COMMIT')]);
     expect(readdirSync(deployPaths(w.dataRoot).directory)).toEqual(before);
+});
+
+test('a malformed unattended deployment runs nothing and a valid one checks the repair pin', async () => {
+    const w = make(), { m, lines } = machine(w), execute = m.execute;
+    const args = ['deploy-repair', TO, '--operation', OP, '--controller', PIN];
+    m.execute = async () => { throw Error('unexpected execution'); };
+    expect(await runController([...args, '{}'], m)).toBe(2);
+    expect(lines).toEqual(['Invalid repair request']);
+    m.execute = execute;
+    expect(await runController([...args, JSON.stringify(repair)], m)).toBe(0);
+    expect(JSON.parse(lines.at(-1)!)).toMatchObject({ status: 'refused', operation: OP, reason: expect.stringContaining('pin') });
+    expect(w.calls).toEqual([]);
 });
 
 test('the outcome is the last line printed and the exit code is zero whatever the outcome is', async () => {

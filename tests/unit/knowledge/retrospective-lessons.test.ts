@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { checkedProjectKey } from '../../../server/knowledge/lesson-for-project';
 import { retrospectiveLessons } from '../../../server/knowledge/retrospective-lessons';
 import { jobSubject } from '../../../server/knowledge/retrospective-subject';
 import { retrospectiveFacts, PACKET_LIMIT } from '../../../server/knowledge/retrospective-facts';
@@ -10,11 +11,25 @@ test('reserve the checked lesson only at its exact worker stage, before grouping
     try {
         const state = store.state.knowledge!;
         const ordinary = learningLesson('ordinary', { stages: ['implement'] });
-        state.lessons = [ordinary, { ...ordinary, checkedStage: 'github-implement', id: 'checked', updatedAt: '2026-11-01' }];
-        const one = (stage: string) => retrospectiveLessons(state, 'github', [stage], 1).activeLessons;
+        const project = checkedProjectKey(store.project);
+        state.lessons = [ordinary, { ...ordinary, checkedStage: 'github-implement', checkedProject: project, id: 'checked', updatedAt: '2026-11-01' }];
+        const one = (stage: string) => retrospectiveLessons(state, 'github', [stage], 1, project).activeLessons;
         expect(one('publish')).toMatchObject([{ id: 'ordinary' }]);
         expect(one('github-publish')).toMatchObject([{ id: 'ordinary' }]);
         expect(one('implement')).toMatchObject([{ id: 'checked', checkedStage: 'github-implement' }]);
+    } finally { close(); }
+});
+
+test('a mixed-stage retrospective reserves guidance applicable at a stage without an exception', () => {
+    const { store, close } = knowledgeStore();
+    try {
+        const state = store.state.knowledge!, project = checkedProjectKey(store.project);
+        const implement = learningLesson('implement', { stages: ['implement'], updatedAt: '2026-11-01' });
+        state.lessons = [implement, learningLesson('review', { stages: ['review'] })];
+        state.stageExceptions = [{ id: implement.id, revision: implement.revision, stage: 'github-implement', project }];
+        const one = (...stages: string[]) => retrospectiveLessons(state, 'github', stages, 1, project).activeLessons;
+        expect(one('implement', 'review')).toMatchObject([{ id: 'review' }]);
+        expect(one('publish')).toMatchObject([{ id: 'implement' }]);
     } finally { close(); }
 });
 

@@ -10,7 +10,11 @@ test('unverified rewrites cannot remove approved advice or inherit its tier', ()
     try {
         const knowledge = f.store.state.knowledge!;
         const approved = learningLesson('prior');
-        knowledge.lessons = [approved];
+        knowledge.lessons = [approved, learningLesson('receipt', { statement: 'Keep the receipt' })];
+        const before = structuredClone(knowledge.lessons);
+        expect(curateLesson(knowledge, learningLesson('x', { statement: 'Keep  the   receipt' }), 'update',
+            'receipt', new Set(), 'now')).toBe('skipped');
+        expect(knowledge.lessons).toEqual(before);
         for (const action of ['update', 'supersede'] as const) {
             expect(curateLesson(knowledge, learningLesson(action), action, approved.id, new Set(), 'now')).toBe('added');
             expect(knowledge.lessons.at(-1)?.tier).toBe('hypothesis');

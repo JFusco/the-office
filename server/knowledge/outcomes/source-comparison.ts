@@ -6,7 +6,8 @@ import { readOwnedSessionArtifact } from '../../store/owned-artifact';
 import { digest, sha } from '../../store/readback-evidence';
 import type { Store } from '../../store/store';
 import { completedResult } from '../../workers/worker-completion';
-import { recordObservedAction, type CheckedMethod, type CheckResult } from './observed';
+import { checkedProjectKey } from '../lesson-for-project';
+import { recordObservedActions, type CheckedMethod, type CheckResult } from './observed';
 
 const baseline: CheckedMethod = {
     stage: 'source-review', purpose: 'maintenance',
@@ -59,9 +60,12 @@ export function checkSourceComparison(evidence: CheckedSourceIssue, claim: Basel
 
 /** Called with the exact scanner issue and private packet already matched by sourceHandoff. */
 export function observeSourceComparison(store: Store, run: MaintenanceRun, assessment: MaintenanceResult,
-    evidence: CheckedSourceIssue, claim: BaselineClaim, linksMatch: boolean): void {
-    if (!store.state.knowledge?.enabled || claim.disposition !== 'baseline-update' || !run.sourceComparison ||
+    comparisons: { evidence: CheckedSourceIssue; claim: BaselineClaim; linksMatch: boolean }[]): void {
+    const project = checkedProjectKey(store.project);
+    const baselines = comparisons.filter(({ claim }) => claim.disposition === 'baseline-update');
+    if (!store.state.knowledge?.enabled || !project || !baselines.length || !run.sourceComparison ||
         !run.steps.some(step => step.stage === baseline.stage && step.result === assessment)) return;
+    const packetSha256 = run.sourceComparison.sha256;
     const workers = (store.state.workLog || []).filter(work => work.requestId === run.id && work.stage === baseline.stage &&
         work.role === 'pm' && work.status === 'completed' && work.executionStatus === 'completed');
     if (workers.length !== 1) return;
@@ -73,13 +77,16 @@ export function observeSourceComparison(store: Store, run: MaintenanceRun, asses
         const binding = JSON.parse(assignment.text), saved = JSON.parse(receipt.bytes.toString('utf8'));
         if (binding.id !== worker.id || binding.stage !== baseline.stage || binding.role !== worker.role ||
             binding.claimId !== (worker.claimId ?? null) || binding.work?.projectId !== store.project.id ||
-            binding.work?.kind !== 'maintenance' || binding.work.id !== run.id || binding.scope?.repository !== store.project.repository ||
+            binding.work?.kind !== 'maintenance' || binding.work.id !== run.id || typeof binding.scope?.repository !== 'string' ||
+            checkedProjectKey({ provider: 'github', repository: binding.scope.repository }) !== project ||
             saved.provider !== worker.provider || saved.session !== worker.sessionId || !isDeepStrictEqual(saved.result, assessment)) return;
     } catch { return; }
     const resultSha256 = digest(assessment);
-    recordObservedAction(store, baseline, {
-        subject: { kind: 'maintenance', id: run.id }, eventId: 'source-comparison:' + digest([worker.id, resultSha256]), assignmentId: worker.id,
-        resultSha256, inputSha256: digest([run.sourceComparison.sha256, evidence.id]),
-        source: 'source-comparison:' + evidence.id, ...checkSourceComparison(evidence, claim, linksMatch),
-    });
+    recordObservedActions(store, baseline, {
+        subject: { kind: 'maintenance', id: run.id }, eventId: 'source-comparison:' + digest([worker.id, resultSha256]),
+        assignmentId: worker.id, resultSha256,
+    }, baselines.map(({ evidence, claim, linksMatch }) => ({
+        inputSha256: digest([packetSha256, evidence.id]), source: 'source-comparison:' + evidence.id,
+        ...checkSourceComparison(evidence, claim, linksMatch),
+    })));
 }

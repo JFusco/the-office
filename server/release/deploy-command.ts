@@ -1,4 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { DATA, ROOT } from '../office/config';
 import { command } from '../workers/process';
 import { readControllerPin, writeControllerPin } from './controller-pin';
@@ -11,7 +12,8 @@ import { newOperationId, operationTime } from './operation-id';
 import { readDeployStop, standingStop } from './deploy-stop';
 import { launchController } from './launch-controller';
 import { RELEASE_FLOOR, readReleaseFloor } from './release-floor';
-import { assertCommit } from './release-paths';
+import { assertCommit, releaseDirectory } from './release-paths';
+import { RepairBinding } from './repair-binding';
 
 const BELOW_FLOOR = '--below-floor';
 const USAGE = `pnpm office deploy COMMIT [--idle-minutes N] [${BELOW_FLOOR}] | deploy status | deploy resume OPERATION | deploy end OPERATION | deploy pin COMMIT`;
@@ -101,6 +103,19 @@ export async function deployCommand(args: string[], options: DeployCommandOption
             const controller = controllerOf(dataRoot, subject);
             if (!controller) return refuse(`Deployment ${subject} has no journal to resume`);
             return report(log, await launchController({ dataRoot, operation: subject, controller, args: ['resume', subject, '--idle-minutes', String(idle)], timeoutMs, execute, now, log }));
+        }
+        if (verb === 'repair') {
+            if (args.length !== 2) return refuse('repair requires a single reviewed binding');
+            const proof = RepairBinding.omit({ repo: true }).parse(JSON.parse(subject));
+            const repair = RepairBinding.parse({ ...proof, repo });
+            const pin = readControllerPin(dataRoot);
+            if (!pin) return refuse('No controller is pinned');
+            if (!existsSync(resolve(releaseDirectory(dataRoot, pin.commit), 'server/release/check-repair-target.ts')))
+                return refuse(`Pinned controller ${pin.commit} does not support deploy-repair. An operator must pin a release that does.`);
+            const operation = newOperationId('deploy', now());
+            return report(log, await launchController({ dataRoot, operation, controller: pin.commit,
+                args: ['deploy-repair', repair.merge, '--operation', operation, '--controller', pin.commit, JSON.stringify(repair)],
+                timeoutMs, execute, now, log }));
         }
         const target = assertCommit(verb), pin = readControllerPin(dataRoot);
         if (!pin) return refuse('No controller is pinned. The first pin is set by hand after the bootstrap deploy: pnpm office deploy pin COMMIT');

@@ -10,18 +10,17 @@ import { knowledgeStore, opportunity } from './knowledge-fixture';
 afterEach(cleanupFakes);
 const idle = (async () => { throw Error('not called'); }) as KnowledgeRunner;
 const eligibility = (store: Parameters<typeof scheduledRetrospectives>[0], id: string) => scheduledRetrospectives(store, idle).find(item => item.work.id === id)!.eligibility;
-test('ordinary accepted stages wait 30 quiet minutes; a closeout boundary is due at once and stays due', () => {
+test('ordinary accepted stages wait through quiet periods until a material change or completion', () => {
     const { store, close, advance } = knowledgeStore();
     try {
         for (const stage of ['implement', 'review', 'validate']) { captureLearning(store, { kind: 'job', id: 'job-1' }, 'GH-12', stage, stage, { stage }, `${stage} accepted`); advance(5 * 60000); }
         advance(-5 * 60000);
         const batch = store.state.knowledge!.pending.filter(item => item.trigger === 'learning');
         expect(batch).toHaveLength(1); expect(batch[0].frozen).toBeFalsy(); expect(batch[0].eventIds).toHaveLength(3);
-        expect(batch[0].nextAt).toBe(new Date(store.clock.now().getTime() + 30 * 60000).toISOString());
-        advance(30 * 60000 - 1);
-        expect(eligibility(store, batch[0].id)).toMatchObject({ state: 'waiting', nextCheckAt: batch[0].nextAt });
-        advance(1);
-        expect(eligibility(store, batch[0].id).state).toBe('runnable');
+        expect(batch[0].nextAt).toBe('');
+        advance(3 * 86400000);
+        expect(eligibility(store, batch[0].id)).toMatchObject({ state: 'waiting', reason: expect.stringContaining('Collecting evidence') });
+        expect(scheduledRetrospectives(store, idle)[0].claimEligible!()).toBe(false);
         captureLearning(store, { kind: 'job', id: 'job-2' }, 'GH-13', 'review', 'one', {}, 'Review accepted');
         const second = store.state.knowledge!.pending.find(item => item.source?.id === 'job-2')!;
         expect(eligibility(store, second.id).state).toBe('waiting');

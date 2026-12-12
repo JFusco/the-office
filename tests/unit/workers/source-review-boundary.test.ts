@@ -4,6 +4,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { z } from 'zod';
 import { assignmentKnowledge } from '../../../server/knowledge/assignment-view';
 import { digest } from '../../../server/knowledge/digest';
+import { checkedProjectKey } from '../../../server/knowledge/lesson-for-project';
 import { dispatchExposure } from '../../../server/knowledge/lesson-exposure';
 import { SourceReviewSchema } from '../../../server/maintenance/maintenance';
 import { Agents } from '../../../server/workers/agents';
@@ -39,7 +40,9 @@ function fixture(issueCount?: number) {
 
 test('selected launch uses the named read-only profile and local evidence', async () => {
     const f = fixture();
-    const lesson = learningLesson('checked', { checkedStage: 'source-review', stages: ['maintenance'] });
+    const lesson = learningLesson('checked', {
+        checkedStage: 'source-review', checkedProject: checkedProjectKey(f.store.project), stages: ['maintenance'],
+    });
     f.store.state.knowledge!.lessons.push(lesson);
     const brain = vi.fn(async (): Promise<never> => { throw new Error('Source review cannot look up knowledge'); });
     const context = { stores: new Map([[f.store.project.id, f.store]]), brain: { snapshot: brain, search: brain, read: brain } };

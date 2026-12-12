@@ -1,6 +1,7 @@
 import type { DeliveryRepairCycle, KnowledgeState, MaintenanceRun, RetrospectiveSubjectKind, RetrospectiveTrigger, Ticket, TicketJob } from '../../src/shared';
 import type { CIRepair } from '../../src/contracts/ci-repair';
 import { maintenanceCandidates } from './maintenance-triggers';
+import { pendingTriggerIds } from './review-queue';
 
 type JobRef = Pick<TicketJob, 'id' | 'steps'>;
 
@@ -41,7 +42,7 @@ export interface TerminalCandidate { id: string; trigger: RetrospectiveTrigger; 
 
 /** Stable terminal states are derived rather than hooked: completed or cancelled jobs, completed Jira runs, blocked or completed maintenance runs. */
 export function terminalCandidates(knowledge: KnowledgeState, jobs: TicketJob[], tickets: Ticket[] = [], maintenanceRuns: MaintenanceRun[] = [], reason?: (run: MaintenanceRun) => string | undefined): TerminalCandidate[] {
-    const known = new Set([...knowledge.consumed, ...knowledge.pending.map(entry => entry.id)]);
+    const known = new Set([...knowledge.consumed, ...pendingTriggerIds(knowledge)]);
     const fromJobs = jobs.flatMap(job => {
         const signal = job.status === 'completed' ? { id: completedId(job), trigger: 'completed' as const } : job.status === 'cancelled' ? { id: retiredId(job), trigger: 'retired' as const } : null;
         return signal && !known.has(signal.id) ? [{ ...signal, subject: 'job' as const, subjectId: job.id, key: job.key, stage: job.stage, head: job.mergeCommit || job.head || '', steps: job.steps?.length || 0, reason: (job.detail || '').slice(0, 500), at: job.updatedAt || job.requestedAt || '' }] : [];

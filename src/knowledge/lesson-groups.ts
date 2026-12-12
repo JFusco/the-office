@@ -8,13 +8,14 @@ export function lessonIdentity(lesson: Lesson): string {
         lesson.when, lesson.statement, lesson.check, lesson.detail,
         // Keep existing reviewed digests stable when there is no additional stage restriction.
         ...(lesson.checkedStage ? [lesson.checkedStage] : []),
+        ...(lesson.checkedProject ? [lesson.checkedProject] : []),
     ]);
 }
 
 /** The server can add a reviewed grouping to a read-only projection. Original records remain individually addressable. */
 export type VisibleLesson = Lesson & { reviewedGroup?: string };
 export const lessonKey = (lesson: VisibleLesson) => lesson.reviewedGroup
-    ? JSON.stringify([lesson.scope, lesson.originProjectId, lesson.tier, lesson.kind, lesson.validUntil, [...lesson.paths].sort(), lesson.reviewedGroup, lesson.checkedStage])
+    ? JSON.stringify([lesson.scope, lesson.originProjectId, lesson.tier, lesson.kind, lesson.validUntil, [...lesson.paths].sort(), lesson.reviewedGroup, lesson.checkedStage, ...(lesson.checkedProject ? [lesson.checkedProject] : [])])
     : lessonIdentity(lesson);
 
 /** Expand only from the current project's filtered snapshot, and only while the hit still identifies the same revision. */
