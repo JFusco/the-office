@@ -227,7 +227,8 @@ test('a saved conflict assessment with an open PR metadata finding carries no me
     f.result.evidence = [{ id: 'conflict', kind: 'provider', commit: oldHead, path: '', url: f.pr.html_url, summary: 'GitHub reports a conflict with main', environment: 'fixture', observedAt: '' }];
     f.result.resolution = { kind: 'conflict-repair', findingIds: ['main-integration-conflict', 'pr-metadata'], evidenceIds: ['conflict'], release: null };
     expect(requeue(f)).toEqual([f.job.key]);
-    await expect(claimedDelivery(f.store, f.job, () => redispatchSavedAssessment(f.delivery, f.job, f.artifactRoot, 0))).rejects.toThrow('Unadmitted reserved PR metadata');
+    await expect(claimedDelivery(f.store, f.job, () => redispatchSavedAssessment(f.delivery, f.job, f.artifactRoot, 0))).rejects.toThrow(
+        'Unadmitted reserved PR metadata finding requires reconciliation; no source or CI repair\n(a later dispatch of the saved assessment, which carries no admission decision)');
     expect(f.job.parked).toBeUndefined();
     expect(f.calls.some(call => call.args.includes('-f') || call.args[0] === 'clone' || String(call.options?.input).includes('mutation'))).toBe(false);
 });

@@ -1570,7 +1570,11 @@ the previous body, so a person's edit after that last read can still race the wr
 dispatched is only read back. A fresh Lead readiness review of the same head must then verify
 `pr-metadata`. A historical job admitted from an existing PR without a saved owner list keeps its original exemption. New jobs follow the owners they recorded at admission.
 A refused or unprovable attribution is the ordinary human edit below; changes during the reads make the
-decision ineligible.
+decision ineligible. When an open `pr-metadata` finding reaches dispatch with an ineligible decision, the
+job stops and the stop gives the admission's own reason on a second line; a later dispatch of a saved
+assessment, which carries no decision, says so there
+(`server/delivery/pipeline/dispatch-lead-assessment.ts`). The first line is unchanged, so the stop keeps
+its kind and its incident cause.
 
 A later metadata finding can bind a new repair after the prior publication and independent review
 are verified. The whole earlier record stays in history. Each exact job head can consume the handoff

@@ -5,6 +5,16 @@ import { harnessDelivers } from '../harness/scope';
 import type { GitHubDelivery } from './github-delivery';
 import type { StageResult, TicketJob } from '../../../src/shared';
 
+/** The stop's fixed wording and its whole first line: an incident's cause identity reads that line. */
+const UNADMITTED_METADATA = 'Unadmitted reserved PR metadata finding requires reconciliation; no source or CI repair';
+
+/** Why nothing took the finding, for the stop's second line. A reason is the admission's own fixed wording, never pull request text. */
+function unadmitted(metadata: MetadataDecision | undefined): string {
+    if (!metadata) return 'a later dispatch of the saved assessment, which carries no admission decision';
+    if (metadata.route === 'ineligible') return `metadata admission refused: ${metadata.reason}`;
+    return metadata.route === 'human-edit' ? 'the harness does not deliver this job' : `admission decision ${metadata.route}`;
+}
+
 /**
  * Acts on a readiness assessment the harness accepted: a CI repair, a source or conflict repair, or the
  * ordinary close of the review. One place, so the first dispatch and a later one of the same saved
@@ -15,7 +25,7 @@ import type { StageResult, TicketJob } from '../../../src/shared';
 export async function dispatchLeadAssessment(delivery: GitHubDelivery, job: TicketJob, result: StageResult, root: string, metadata?: MetadataDecision): Promise<boolean> {
     if (result.findings.some(f => f.id === METADATA_FINDING && f.status === 'open')) {
         if (metadata?.route !== 'human-edit' || !harnessDelivers(delivery.store, job))
-            throw new Error('Unadmitted reserved PR metadata finding requires reconciliation; no source or CI repair');
+            throw new Error(`${UNADMITTED_METADATA}\n(${unadmitted(metadata)})`);
         await parkUnadmittedMetadata(delivery, job, result, metadata);
         return false;
     }

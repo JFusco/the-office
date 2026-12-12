@@ -611,7 +611,9 @@ test.each(['edited during the lint', 'edited during the review', 'lint tool erro
     // What the review read is its own copy of the pull request, not the live object.
     const reviewStart = { ...structuredClone(f.pr), ...(kind === 'edited during the review' ? { title: 'What Sam read' } : {}) };
     const run = acceptLead(f, humanEditReview(f, false), reviewStart);
-    await expect(run).rejects.toThrow(kind === 'lint tool error' ? 'missing helper' : 'Unadmitted reserved PR metadata');
+    const refused = { 'edited during the lint': 'the pull request changed while its content was read', 'edited during the review': 'the pull request changed after the review started', 'not a harness delivery': 'not a harness delivery' };
+    await expect(run).rejects.toThrow(kind === 'lint tool error' ? 'missing helper'
+        : `Unadmitted reserved PR metadata finding requires reconciliation; no source or CI repair\n(metadata admission refused: ${refused[kind]})`);
     expect(f.job.parked).toBeUndefined(); expect(f.state.comments).toEqual([]); expect(f.moves).toEqual([]); expect(f.parkEffects()).toEqual([]);
     expect(f.state.cards.map(card => card.status)).toEqual(['review', 'review']);
     expect(model).not.toHaveBeenCalled(); expect(f.writes.patches).toBe(0);
