@@ -3,7 +3,8 @@ import { Store } from '../../../server/store/store';
 import { coordination } from '../../../server/scheduling/coordination';
 import { captureTime, timeLedger, TimeLedger } from '../../../server/time/time-ledger';
 import { projectById } from '../../../server/office/projects';
-import type { WorkTime } from '../../../src/shared';
+import { runnableTickets } from '../../../server/triage/work-authority';
+import type { TicketJob, WorkTime } from '../../../src/shared';
 const stores: Store[] = [];
 afterEach(() => stores.splice(0).forEach(s => s.close()));
 function setup(project = 'brain') { const store = new Store(':memory:', projectById(project)); stores.push(store); store.state.coordination = coordination(); timeLedger(store).activatedAt = '2026-10-28T00:00:00Z'; return store; }
@@ -68,4 +69,34 @@ test('uncertain hours reconcile by read-back and never repeat a write', async ()
     await ledger.sync('GH-999');
     expect(l.entries[0].status).toBe('uncertain');
     expect(l.entries[0].detail).toContain('differ');
+});
+test.each([true, false])('GitHub hours are captured only for tickets with a job the project may run (runtime-only triage: %s)', runtimeOnly => {
+    const store = setup(), c = store.state.coordination!;
+    c.jobs = [{ id: 'admitted', key: 'GH-999', triageEffect: 'synthetic-triage-effect' }, { id: 'dormant', key: 'GH-998', admission: { kind: 'pickup', reference: 'synthetic' } }] as any;
+    if (runtimeOnly) Object.assign(c, { triage: { enabled: true, generation: 1, assignee: 'fixture-owner' }, backgroundActivatedAt: null });
+    store.state.workLog = [work('1', '2026-10-28T14:00:00Z', 60000), work('2', '2026-10-28T15:00:00Z', 60000, { ticket: 'GH-998' }), work('3', '2026-10-28T16:00:00Z', 60000, { ticket: 'GH-997' })];
+    captureTime(store, runnableTickets(c));
+    expect(timeLedger(store).entries.map(entry => entry.key)).toEqual(runtimeOnly ? ['GH-999'] : ['GH-999', 'GH-998', 'GH-997']);
+});
+
+test('direct time capture rebuilds a dormant GitHub ticket under runtime-only triage', () => {
+    const store = setup(), c = store.state.coordination!;
+    const measurement = work('dormant-run', '2026-10-28T14:00:00Z', 60000, { stage: 'readback', effortKind: 'substantive' });
+    c.jobs = [{ id: 'dormant', key: measurement.ticket } as TicketJob];
+    store.state.workLog = [measurement];
+    captureTime(store);
+
+    const [entry] = timeLedger(store).entries;
+    const { seconds, sourceIds } = entry;
+    expect(seconds).toBeGreaterThan(0);
+    Object.assign(c, { triage: { enabled: true, generation: 1, assignee: 'fixture-owner' }, backgroundActivatedAt: null });
+    expect(runnableTickets(c)?.has(measurement.ticket)).toBe(false);
+
+    // Classification relabels the measurement and clears the affected total before recapture.
+    measurement.effortKind = 'administrative';
+    entry.seconds = 0;
+    entry.sourceIds = [];
+    captureTime(store);
+
+    expect(entry).toMatchObject({ seconds, sourceIds });
 });

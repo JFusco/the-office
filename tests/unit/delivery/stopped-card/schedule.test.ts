@@ -85,3 +85,18 @@ test.each([
     expect(job.stoppedCard).toBe(previous);
     expect(store.state.coordination!.requests).toEqual([]);
 });
+
+test.each([true, false])('a stopped job is carded only when the project may run it (runtime-only triage: %s)', runtimeOnly => {
+    const { store, candidate } = fakeGitHub();
+    const admitted = candidate({ status: 'blocked', stage: 'lead-pr', detail: 'Lead review needs a decision.', stop: { kind: 'unclassified', at: STOPPED }, triageEffect: 'synthetic-triage-effect' });
+    const dormant = { ...structuredClone(admitted), id: 'dormant', key: 'GH-6', triageEffect: undefined, admission: { ...admitted.admission!, jobId: 'dormant', key: 'GH-6' } };
+    const c = store.state.coordination!;
+    c.jobs!.push(dormant);
+    if (runtimeOnly) Object.assign(c, { triage: { enabled: true, generation: 1, assignee: 'fixture-owner' }, backgroundActivatedAt: null });
+    expect([admitted, dormant].map(job => stoppedCardEligible(store, job))).toEqual([true, true]);
+
+    scheduleStoppedCards(store);
+    expect(admitted.stoppedCard).toMatchObject({ phase: 'pending', stage: 'lead-pr' });
+    expect(!!dormant.stoppedCard).toBe(!runtimeOnly);
+    expect(c.requests!.filter(request => request.action === 'reconcile-stopped-card').map(request => request.key)).toEqual(runtimeOnly ? [admitted.key] : [admitted.key, 'GH-6']);
+});

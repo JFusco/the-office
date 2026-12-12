@@ -7,6 +7,7 @@ import { shown } from '../parking/metadata-park-words';
 import { recordAdmission } from '../../store/admission-journal';
 import { stoppedAt, stoppedCardEligible } from './eligible';
 import { REFUSAL_RETRY_MS, refusalWait } from './refusal-wait';
+import { jobMayRun } from '../../triage/work-authority';
 import type { Store } from '../../store/store';
 import type { HarnessRequest, TicketJob } from '../../../src/shared';
 
@@ -21,7 +22,8 @@ export function scheduleStoppedCards(store: Store) {
     const requests = coordination.requests ??= [];
     for (const job of coordination.jobs || []) {
         // A retired delivery owns no fresh work on a ticket that may already have been picked up again.
-        if (job.status === 'cancelled' || protectedAlertOriginal(store,job)) continue;
+        // Under runtime-only triage a job the project may not run gets no card (jobMayRun allows every job otherwise).
+        if (job.status === 'cancelled' || !jobMayRun(coordination, job) || protectedAlertOriginal(store,job)) continue;
         const previous = job.stoppedCard;
         if (currentAttestedRecheck(job) && previous?.phase === 'released') continue;
         if ((!previous || previous.phase === 'released') && stoppedCardEligible(store, job)) {

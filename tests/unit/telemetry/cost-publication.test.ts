@@ -398,3 +398,16 @@ test('cost uncertainty never touches hours publications or their resend allowanc
     expect(timeLedger(store).publications).toEqual([]);
     expect(timeLedger(store).entries.every(e => e.status !== 'uncertain')).toBe(true);
 });
+
+test.each([true, false])('cost is captured and retried only for tickets with a job the project may run (runtime-only triage: %s)', runtimeOnly => {
+    const store = setup(), c = store.state.coordination!;
+    c.jobs = [{ id: 'admitted', key: 'GH-7', triageEffect: 'synthetic-triage-effect' }, { id: 'dormant', key: 'GH-8', admission: { kind: 'pickup', reference: 'synthetic' } }, { id: 'admitted-retry', key: 'GH-10', triageEffect: 'synthetic-triage-effect' }] as any;
+    if (runtimeOnly) Object.assign(c, { triage: { enabled: true, generation: 1, assignee: 'fixture-owner' }, backgroundActivatedAt: null });
+    store.state.workLog = [run('a', '2026-11-02T10:00:00Z', { accounting: accounting('complete', 1_000_000) }), run('b', '2026-11-02T11:00:00Z', { ticket: 'GH-8', accounting: accounting('complete', 2_000_000) })];
+    // Two saved failures with the backoff already over: one on a ticket with no job at all, one on an admitted ticket.
+    for (const key of ['GH-9', 'GH-10'])
+        costLedger(store)!.entries.push({ key, revision: 1, microUsd: 1, pricedRuns: 1, partialRuns: 0, unpricedRuns: 0, coverageDigest: 'saved', status: 'blocked', retryAt: '2026-11-07T11:00:00Z', detail: '', effectId: null, attempt: 0, intendedUsd: null, updatedAt: '' });
+    captureCost(store);
+    expect(costLedger(store)!.entries.map(entry => [entry.key, entry.status])).toEqual(runtimeOnly
+        ? [['GH-9', 'blocked'], ['GH-10', 'pending'], ['GH-7', 'pending']] : [['GH-9', 'pending'], ['GH-10', 'pending'], ['GH-7', 'pending'], ['GH-8', 'pending']]);
+});
