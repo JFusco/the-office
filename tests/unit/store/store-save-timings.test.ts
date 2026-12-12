@@ -138,7 +138,7 @@ test.each(['serialise', 'redact'])('a failed %s step writes nothing, and the nex
     (store.state as unknown as Record<string, unknown>).probe = probe;
     const fail = () => { throw failure; };
     if (step === 'serialise') probe.toJSON.mockImplementationOnce(fail);
-    else vi.spyOn(security, 'sanitizeObject').mockImplementationOnce(fail);
+    else vi.spyOn(security, 'redactedText').mockImplementationOnce(fail);
 
     expect(() => store.save()).toThrow(failure);
     const after = report();

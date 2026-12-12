@@ -7,6 +7,15 @@ const SECRET = 'see postgres://user:pw@db.internal/app for details';
 const whole = (value: unknown) => JSON.stringify(sanitizeObject(JSON.parse(JSON.stringify(value))));
 const run = (value: unknown, before?: ReadonlyMap<string, RedactedEntry>) => redactEntries(value, JSON.stringify(value), before);
 
+test('entry comparison requires complete boundaries including escaped names and ignored values', () => {
+    const value = { 'x",}': 3, absent: undefined, '': ['}', SECRET, ',"'], tail: 22 };
+    const raw = JSON.stringify(value);
+    expect(redactEntries(value, raw)?.redacted).toBe(whole(value));
+    for (const malformed of [raw.slice(1), raw.slice(0, -1), raw + '}', raw.replace('3,', '3 '),
+        raw.replace('22}', '220}'), raw.replace('22}', '21}'), raw.replace('3,', '3,,')])
+        expect(redactEntries(value, malformed), malformed).toBeUndefined();
+});
+
 /** A small seeded generator, so a failure names a state that can be built again. */
 function generator(seed: number) {
     let state = seed;
