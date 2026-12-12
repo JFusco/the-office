@@ -5,11 +5,12 @@ import type { Store } from '../store/store';
 import type { TimeEntry } from '../../src/shared';
 /** A new ledger starts on the current scope; existing ledgers are migrated to `legacy` until corrected. */
 export function timeLedger(store: Store) { return store.state.coordination!.time ??= { enabled: true, githubField: true, activatedAt: store.clock.now().toISOString(), entries: [], baselines: {}, scopePolicy: CURRENT_SCOPE_POLICY }; }
-export function captureTime(store: Store) {
+export function captureTime(store: Store, only?: ReadonlySet<string>) {
     const ledger = timeLedger(store);
     if (!ledger.enabled)
         return;
-    const groups = ticketDayTotals(store, ledger, scopeSelector(ledger.scopePolicy));
+    const scope = scopeSelector(ledger.scopePolicy);
+    const groups = ticketDayTotals(store, ledger, work => scope(work) && (!only || only.has(work.ticket)));
     for (const [id, g] of groups) {
         const seconds = g.seconds;
         const old = ledger.entries.find(e => e.id === id);

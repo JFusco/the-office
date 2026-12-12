@@ -17,6 +17,41 @@ The project settings control new automatic intake. GitHub establishes a baseline
 
 For candidate acceptance, run `pnpm exec tsx tests/fixtures/triage.ts --candidate <reviewed-sha>` in a clean candidate checkout. The fixture displays the exact ticket, lane, owners and persistent handoff IDs. It uses isolated stores and synthetic provider responses.
 
+### Runtime-only triage
+
+A project first enabled by automatic triage has no background authority until a person activates
+its daily checkpoints. Until then it is runtime-only (`runtimeOnly` in
+`server/triage/work-authority.ts`): it runs only the jobs triage or a person admitted (`jobMayRun`).
+
+For a job the project may run, and for no other job, each coordinator tick
+(`server/scheduling/coordination-tick.ts`):
+
+- refreshes its prerequisite observations;
+- admits its stopped card when it stops, by the same rules as on any project, and the card's return
+  when it resumes (`server/delivery/stopped-card/schedule.ts`);
+- captures hours and estimated cost on a GitHub project (`server/time/time-accounting.ts`,
+  `server/telemetry/cost-entries.ts`). Capture is per ticket: a ticket counts when it has a job the
+  project may run.
+
+The runtime-only tick leaves these out for every job, admitted or not:
+
+- planning of automatic retries of a temporary stop (`reconcileReadRetries`). The IT specialist's
+  pass still plans them, in every mode and for every job (`server/it/delivery-recoveries.ts`);
+- Jira hours: a Jira ticket has no job record to narrow capture by;
+- maintenance continuations, reconciliation of completed checkpoints and the daily checkpoint.
+  These are project background work and wait for background authority;
+- the rest of the background tick.
+
+PR observation (`server/delivery/pipeline/observe-prs.ts`) leaves these out for every job under
+runtime-only triage: `retireBotClosedPRs`, `retireInactiveDeliveries`, `retireExternalDeliveries`,
+`settleOwnerMergedStopped`, `resumeProviderReviews`, `observeMetadataParks`, `restartStoppedWriters`
+and `refreshStoppedConflicts`. Retirement of a job whose issue was closed as completed does run.
+
+A stopped card waits while a writer restart is still due
+(`server/delivery/stopped-card/eligible.ts`). `restartStoppedWriters` does not run under runtime-only
+triage, so on a hands-off project a job whose writer run died with a restart left is not restarted.
+It gets no card either, unless the run is a quota refusal the Office can never replay.
+
 ## Whole Office
 
 Solid arrows move work; dotted arrows supply advice or evidence. The scheduler

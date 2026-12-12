@@ -4,7 +4,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { jiraTriageFixture } from '../../fixtures/jira-mailbox';
-import { scheduledAuthority } from '../../../server/triage/work-authority';
+import { runnableTickets, scheduledAuthority } from '../../../server/triage/work-authority';
+import { coordination } from '../../../server/scheduling/coordination';
 import { reconcileAndResumeParked } from '../../../server/jira-azure/parking/resume-parked';
 import { cleanupFakes } from '../delivery/support/fake-github';
 import { noticeState } from '../../../server/conversations/notifications';
@@ -310,4 +311,16 @@ test('a returned GitHub card resumes only the exact admitted job on the runtime-
     expect(admitted.parked).toBeUndefined();
     expect(historical).toMatchObject({ status: 'blocked', parked: park });
     expect(office.store.state.events.filter(event => event.kind === 'delivery-resumed').map(event => event.ticket)).toEqual(['GH-101']);
+});
+
+test('runnable tickets are the admitted jobs’ under runtime-only triage and unrestricted otherwise', () => {
+    const jobs = [
+        { id: 'triaged', key: 'GH-1', triageEffect: 'synthetic-triage-effect' },
+        { id: 'manual', key: 'GH-2', admission: { kind: 'manual', reference: 'synthetic' } },
+        { id: 'dormant', key: 'GH-3', admission: { kind: 'pickup', reference: 'synthetic' } },
+    ] as any;
+    const state = { ...coordination(), triage: { enabled: true, generation: 1, assignee: 'fixture-owner' }, backgroundActivatedAt: null, jobs };
+    expect([...runnableTickets(state)!]).toEqual(['GH-1', 'GH-2']);
+    expect(runnableTickets({ ...state, backgroundActivatedAt: '2026-10-31T00:00:00Z' })).toBeUndefined();
+    expect(runnableTickets({ ...state, triage: undefined })).toBeUndefined();
 });

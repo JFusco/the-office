@@ -3,6 +3,7 @@ import type { Store } from '../store/store';
 import { ticketCosts } from './cost-totals';
 import { RECONCILE_GRACE_MS } from './run-accounting';
 import { validTicket } from '../office/projects';
+import { runnableTickets } from '../triage/work-authority';
 
 export function costLedger(store: Store): CostLedgerState | null {
     const time = store.state.coordination?.time;
@@ -24,12 +25,14 @@ export function captureCost(store: Store): void {
     if (!time || !ledger || store.project.provider !== 'github' || !time.enabled || time.scopePolicy !== 'model-work-v1') return;
     const now = store.clock.now().toISOString(), at = Date.parse(now);
     let changed = false;
+    // Under runtime-only triage only a ticket with a job the project may run has its cost captured or retried.
+    const runnable = runnableTickets(store.state.coordination!);
     // A failure that was never dispatched retries on its own once its backoff passes.
     for (const entry of ledger.entries)
-        if (entry.status === 'blocked' && entry.retryAt && at >= Date.parse(entry.retryAt)) { Object.assign(entry, { status: 'pending', retryAt: undefined, detail: 'Retrying after a failure that was never dispatched.', updatedAt: now }); changed = true; }
+        if (entry.status === 'blocked' && entry.retryAt && at >= Date.parse(entry.retryAt) && (!runnable || runnable.has(entry.key))) { Object.assign(entry, { status: 'pending', retryAt: undefined, detail: 'Retrying after a failure that was never dispatched.', updatedAt: now }); changed = true; }
     const context = { captureStartedAt: store.state.telemetryCaptureStartedAt, now: at, graceMs: RECONCILE_GRACE_MS };
     for (const total of ticketCosts(store.state.workLog || [], time, context).values()) {
-        if (!validTicket(store.project, total.key)) continue;
+        if (!validTicket(store.project, total.key) || runnable && !runnable.has(total.key)) continue;
         if (!total.pricedRuns && !total.partialRuns) continue;
         const entry = ledger.entries.find(item => item.key === total.key);
         // Frozen while an attempt is unsettled or waiting on Joe's decision; recomputed afterwards.

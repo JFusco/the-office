@@ -9,6 +9,11 @@ export function jobMayRun(state: Coordination, job: TicketJob) {
         job.admission.jobId === job.id && job.admission.key === job.key && job.admission.reference === job.prUrl;
 }
 
+/** The tickets a runtime-only project may act on: those with a job it may run. Undefined with background authority, where every ticket qualifies. */
+export function runnableTickets(state: Coordination): Set<string> | undefined {
+    return runtimeOnly(state) ? new Set((state.jobs ?? []).filter(job => jobMayRun(state, job)).map(job => job.key)) : undefined;
+}
+
 export function jiraPilotAdmission(snapshot: OfficeSnapshot, ticket: Ticket) {
     if (!ticket.pilot || !ticket.runId) return;
     return snapshot.deliveryQueue?.find(request => request.action === 'start-pilot' && request.key === ticket.key &&
