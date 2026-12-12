@@ -13,6 +13,9 @@ export interface LessonEvidence {
 }
 export interface RepositoryInstruction {
     status: 'proposed' | 'filed' | 'declined';
+    /** Later evidence stays local. A relationship does not confer approval or verify a send. */
+    related?: { source: string; revision: number; evidence: LessonEvidence[] }[];
+    review?: string;
     issueUrl?: string;
     filedAt?: string;
     /** Filed issue whose card still has to reach the pickup lane; absent on issues filed before cards were moved. */
@@ -252,6 +255,9 @@ export interface ImprovementGrant {
     projectId: string; enabled: boolean;
 }
 export interface KnowledgeImprovement {
+    /** Additional observations cannot change a reserved grant or its published specification. */
+    corroboration?: { incident: string; evidence: LessonEvidence[] }[];
+    repository?: string;
     id: string; problemKey: string; destination: string; cause: string; change: string;
     regression: string; acceptance: string[]; incidents: string[]; evidence: LessonEvidence[];
     digest: string; origin: 'work' | 'harper'; grant?: string;

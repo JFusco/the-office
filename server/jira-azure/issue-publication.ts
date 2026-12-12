@@ -16,6 +16,17 @@ import type { FeaturePublisher, PublicationReceipt } from '../features/publicati
 /** A create/update payload, whose space is this project's Jira key. */
 const contentSchema = (space: string) => z.object({ space: z.literal(space), type: z.string().min(1), summary: z.string().min(1), description: z.string().min(1), labels: z.array(z.string().regex(/^[a-zA-Z0-9_-]+$/)) }).strict();
 const Assignment = z.object({ assignee: z.string().min(1) }).strict();
+const coverageNode = z.object({ type: z.string().min(1), text: z.string().optional(), content: z.array(z.unknown()).optional() });
+function readableCoverageNode(input: unknown): boolean {
+    const node = coverageNode.safeParse(input);
+    if (!node.success) return false;
+    return node.data.type === 'text' ? typeof node.data.text === 'string' && node.data.content === undefined
+        : (node.data.content ?? []).every(readableCoverageNode);
+}
+const coverageFields = z.object({
+    summary: z.string().trim().min(1),
+    description: z.union([z.string(), z.object({ type: z.literal('doc'), version: z.literal(1), content: z.array(z.unknown()).refine(nodes => nodes.every(readableCoverageNode)) })]).nullable(),
+});
 const Transition = z.object({ id: z.string().min(1), status: z.string().min(1) }).strict();
 export const jiraText = (value: any): string => typeof value === 'string' ? value : value?.type === 'text' ? value.text : value?.type === 'hardBreak' ? '\n' : Array.isArray(value?.content) ? value.content.map(jiraText).join(value.type === 'doc' ? '\n' : '') : '';
 export class JiraIssuePublisher implements FeaturePublisher {
@@ -57,7 +68,14 @@ export class JiraIssuePublisher implements FeaturePublisher {
     }
     async closed(key: string): Promise<boolean> { const issue = await this.issue(key); return issue.key === key && (issue.fields || issue).status?.statusCategory?.key === 'done'; }
     async openItems(): Promise<{ key: string; text: string; url: string }[]> {
-        return (await this.query(`project = ${this.projectKey} AND statusCategory != Done`)).map((issue: any) => ({ key: issue.key, text: JSON.stringify(this.content(issue)), url: this.receipt(issue).url }));
+        return (await this.query(`project = ${this.projectKey} AND statusCategory != Done`)).map((issue: any) => {
+            const fields = issue?.fields ?? issue;
+            const coverage = coverageFields.safeParse(fields);
+            if (!coverage.success) throw Error('Jira inventory is incomplete. Wait for a fresh read.');
+            const { summary, description } = coverage.data;
+            const text = [summary, jiraText(description), ...(fields.labels || [])].join('\n');
+            return { key: issue.key, text, url: this.receipt(issue).url };
+        });
     }
     async context() {
         const types = await this.types(), preferred = types.find(t => t.name === 'Build Task') || types[0];

@@ -8,6 +8,8 @@ import { curateLesson } from './curate-lesson';
 import { saveUnblockBrief } from './unblock-brief';
 import { acceptReview } from './review-queue';
 import { blockingTrigger } from './blocking-trigger';
+import { linkInstruction, recordInstructionEvidence } from './instruction-coverage';
+import { instructionKey } from './recommendation-match';
 
 
 export const RETROSPECTIVE_HISTORY = 100;
@@ -30,8 +32,9 @@ export function acceptRetrospective(store: Store, pending: Pick<PendingRetrospec
         const accepted = acceptReview(knowledge, pending);
         if (accepted === false) return [];
         const now = store.clock.now().toISOString(), changed: string[] = [], shared: Shared[] = [];
-        // An exact restatement of a project lesson (retired ones included) or an office lesson is never added again.
+        // Ordinary lessons deduplicate by statement. Repository recommendations also carry an applicable scope.
         const seen = new Set([...knowledge.lessons, ...(knowledge.officeLessons || [])].map(lesson => normalizeStatement(lesson.statement)));
+        const plainLessons = () => [...knowledge.lessons.filter(lesson => !lesson.repositoryInstruction), ...(knowledge.officeLessons || [])];
         const github = store.project.provider === 'github';
         for (const proposal of result.lessons) {
             const statement = proposal.statement.trim(), key = normalizeStatement(statement);
@@ -39,9 +42,24 @@ export function acceptRetrospective(store: Store, pending: Pick<PendingRetrospec
             const action = proposal.action || 'add';
             // Promotion: a confirmed hypothesis may be superseded at guidance with its wording unchanged.
             const promotes = action === 'supersede' && (proposal.tier || 'guidance') === 'guidance' && knowledge.lessons.some(lesson => lesson.id === proposal.targetId && lesson.status === 'active' && lesson.tier === 'hypothesis' && normalizeStatement(lesson.statement) === key);
-            if (!statement || !evidence.length || action !== 'update' && seen.has(key) && !promotes) continue;
+            if (!statement || !evidence.length) continue;
             const lesson: Lesson = { id: randomUUID(), scope: 'project', tier: proposal.tier || 'guidance', revision: 1, kind: proposal.kind, when: proposal.when.trim(), statement, check: proposal.check.trim(), detail: proposal.detail.trim(), stages: proposal.stages.length ? [...new Set(proposal.stages)] : ['any'], paths: proposal.paths.map(path => path.trim()).filter(Boolean), status: 'active', evidence: evidence.map(item => ({ ...item })), sourceSubject: pending.source || { kind: pending.subject || 'job', id: pending.jobId }, sourceRetrospectiveId: pending.id,
                 ...(github && proposal.repositoryInstruction ? { repositoryInstruction: { status: 'proposed' as const } } : {}), ...(proposal.validUntil ? { validUntil: proposal.validUntil } : {}), createdAt: now, updatedAt: now };
+            const repository = store.project.repository;
+            if (action === 'add' && lesson.repositoryInstruction) {
+                if (linkInstruction(store, lesson) === 'same' || plainLessons().some(other => normalizeStatement(other.statement) === key)) continue;
+            } else if (action !== 'update' && seen.has(key) && !promotes) continue;
+            // Whether later evidence can appear in an issue depends on the target, even if the update omits the flag.
+            if (action === 'update' && github) {
+                const target = knowledge.lessons.find(item => item.id === proposal.targetId && item.status === 'active');
+                if (target?.repositoryInstruction?.status === 'proposed' && target.kind === lesson.kind && target.detail === lesson.detail &&
+                    instructionKey(repository, target) === instructionKey(repository, lesson)) {
+                    lesson.evidence = evidence.filter(proof => !target.evidence.some(original => original.ref === proof.ref &&
+                        original.kind === proof.kind && original.url === proof.url && original.detail === proof.detail));
+                    if (lesson.evidence.length) recordInstructionEvidence(target, lesson);
+                    continue;
+                }
+            }
             const outcome = curateLesson(knowledge, lesson, action, proposal.targetId || '', elsewhere, now);
             if (outcome === 'skipped') continue;
             seen.add(key);

@@ -28,6 +28,16 @@ test('selecting a lesson shows the situation, rationale and direct decisions ins
     for (const text of ['Before publishing', 'No private path in the diff', 'The archive contained a private path.', 'Approve — file issue', 'Decline', 'it does not apply a repository change']) expect(html).toContain(text);
     expect(html).not.toContain('Message Morgan'); expect(html).not.toContain('Suggested reply');
 });
+test('comparison guidance is visible before approval and keeps later proof private', () => {
+    const snapshot = fixture(), instruction = snapshot.knowledge!.lessons[0].repositoryInstruction!;
+    instruction.review = 'Compare with the earlier recommendation before filing.';
+    instruction.related = [{ source: 'another-retrospective', revision: 1,
+        evidence: [{ kind: 'job', ref: 'private', detail: 'Private corroboration text', url: '' }] }];
+    const html = render(snapshot);
+    expect(html).toContain(instruction.review);
+    expect(html).toContain('Approve — file issue');
+    expect(html).not.toContain(instruction.related[0].evidence[0].detail);
+});
 test('an admitted filing request shows its progress in the approve button and locks Decline, as in Lessons', () => {
     const s = fixture();
     for (const [status, pending] of [['queued', 'Queued to file issue…'], ['working', 'Filing issue…'], ['completed', 'Waiting for the issue link…']] as const) {
