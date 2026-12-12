@@ -3,8 +3,8 @@ title: Preview deployment backups without changing them
 date: 2026-12-12
 topics: [releases-and-incidents]
 plans: [2026-12-12-office-recovery-and-learning-adabda9ea5.md]
-issue: 'https://github.com/JFusco/the-office/issues/1693'
-issues: ['https://github.com/JFusco/the-office/issues/1693']
+issue: 'https://github.com/jfusco/the-office/issues/1693'
+issues: ['https://github.com/jfusco/the-office/issues/1693']
 ---
 
 A successful deployment can be the last copy of a project the current configuration no longer knows about. Age alone cannot identify backups the Office can safely give up.
