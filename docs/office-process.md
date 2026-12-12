@@ -2693,6 +2693,24 @@ as the Office GitHub App, never by a model's choice.
   activation checks must not run with an activated route: keep publication paused for a rollback to such a
   build. The workflow-owned `BOT_TOKEN` stays outside this rollout.
 
+#### Overlord repair publisher
+
+The private repair checkpoint needs its own committed App activation for each
+operation. The trusted owner binds the Store, App, bot account ID and login,
+installation, repository, token issuer and current repair claim. The publisher
+checks every mutation's trial and actor-bearing read-back again before dispatch.
+It cannot promote, revoke or fall back to the operator. Rollback holds new sends.
+Read-back uses the original writer. Turning publication off keeps observation on.
+
+The existing manual qualification command covers comments only. Historical
+comment trials in another store grant no repair authority. No command currently
+qualifies and promotes the five repair operations on this checkpoint. Unchecked
+worker paths block promotion for issue creation, push and PR creation across
+projects, and for marking ready under the private project's default policy.
+Merge could qualify with its own trial and independent approval. Until those
+steps have been completed separately, all five operations remain held.
+The repair model has no access to this publisher.
+
 ### Deployment fence and admission journal
 
 A deployment holds the Office-wide deployment fence (`server/office/deployment-fence.ts`) while it
