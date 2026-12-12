@@ -35,13 +35,14 @@ export const closeId = (issue: number, job = JOB) => `harness:${job.id}:issue-cl
  * A temporary file-backed Brain store with an injected `githubApp` config, a fake token issuer and a counted
  * provider that tells App mutations from operator mutations by the child credential each one runs under.
  */
-export function routeFixture() {
+export function routeFixture(project = projectById('brain')) {
     const folder = realpathSync(mkdtempSync(join(tmpdir(), 'route-fixture-'))), path = join(folder, 'office.sqlite');
     let now = Date.parse('2026-11-26T12:00:00.000Z'), config: GitHubAppConfig | undefined;
     const clock = { now: () => new Date(now), monotonic: () => now };
     const issues = new Map<number, { closed: boolean; by?: string }>();
     const provider = { mutations: [] as { issue: number; principal: string; token: boolean }[], readBacks: [] as string[], tokenRequests: 0, keyReads: 0, unavailable: false, operatorLogin: 'JFusco' };
     const tokens = {
+        forApp: (id: number) => id === APP.appId,
         token: async (request: { installationId: number; repositoryId: number }) => {
             provider.tokenRequests++;
             if (provider.unavailable) throw new Error('issuer offline');
@@ -51,13 +52,13 @@ export function routeFixture() {
     } as unknown as InstallationTokens;
     const connections: DatabaseSync[] = [];
     const open = () => {
-        const store = new Store(path, projectById('brain'), folder, clock);
+        const store = new Store(path, project, folder, clock);
         bindGitHubIdentity(store, { config: () => config, tokens: () => tokens, operatorLogin: async () => provider.operatorLogin });
         return store;
     };
     let store = open();
     const fixture = {
-        path, provider, issues,
+        path, provider, issues, tokens,
         get store() { return store; },
         setConfig(next: GitHubAppConfig | undefined) { config = next; },
         config: () => config,
