@@ -246,14 +246,6 @@ export class WorkerRuntime {
             if (binding?.route.stage === 'implement') task = task.replace('Write ' + opts.artifactsRoot + '/pr.json as ', 'Write ' + binding.outputs + '/pr.json as ');
             if (binding) task += `\nIMPLEMENTER: Use exactly ${binding.outputs} to store all full check outputs for this run. Work as Alex only on this candidate. Do not launch nested providers or agents. Do not push, publish, change accounts, move the board, or modify Office state. The harness owns external writes. Return your complete structured result in your native response.`;
             const environment = candidateWorkspaceEnvironment(this.store.dataRoot, this.store.state.coordination?.jobs?.find(job => job.id === opts.requestId), opts.cwd || ROOT);
-            const launchPolicy = workerLaunchPolicy(profile, opts.stage || 'assignment', !!opts.slackSend, handsOff(this.store));
-            if (!retainLaunchPolicy(dir, { version: 1, workerId: id, stage: opts.stage || 'assignment', program: claude ? 'claude' : 'codex', profile: { name: profile.name, readOnly: profile.readOnly }, effective: launchPolicy, ...(desktopArguments.length || binding ? { desktopToolsDisabled: true as const } : {}), workspaceRoot: environment?.NPM_CONFIG_WORKSPACE_DIR, at: this.store.clock.now().toISOString() }))
-                this.store.emit('worker-diagnostic-unavailable', 'Worker launch-policy diagnostic could not be retained; execution policy unchanged.', role, opts.ticket);
-            if (selected) await recheckAccount(selected,this.quota!,this.store,this.execute,opts.cwd!);
-            if (binding) await checkBoundWriter(this.store,role,opts,profile.name,binding,id,this.execute,selected?.hold);
-            if (registeredJob) requireDeliveryAuthority(this.store, registeredJob);
-            guardPendingWriter();
-            if (selected) requireCurrentQuota(selected,this.quota!,this.store);
             // Technical review verifies its checkout asynchronously. Select and seal lessons only after that probe.
             const renderPrompt = () => {
                 const lessons = selectLessons(this.store, { stage: opts.stage, paths: opts.featureContext?.baseline.scope });
@@ -273,6 +265,14 @@ export class WorkerRuntime {
 EXECUTION: Filesystem remains read-only. The sole permitted external mutation is the exact one Slack message authorized above, using the connected Slack send tool. No other writes, retries, or configuration changes.` : sourceBoundary ? `${assignment}\n${sourceBoundary.execution}` : opts.readOnly && !claude ? `${assignment}
 READ-ONLY EXECUTION: Keep filesystem writes prohibited. Native TWG reads may require network access outside the default sandbox. Use the normal per-command approval request for the exact read command and endpoint; automatic review handles that request. Do not change sandbox/configuration, enable unrestricted access, write files, or request a mutation during this read-only assignment. A rejected approval remains a blocker. Do not repeat denied provider operations or request broader permissions. ${opts.stage === 'github-lead-pr' ? 'For GitHub readiness, use the verified native policy packet in this handoff. When it proves the target is unprotected and no rulesets exist, an earlier connector denial for the unused administrative protection endpoint is retained as a diagnostic; it does not invalidate the successful permitted policy reads. Missing required policy evidence still blocks.' : 'A provider permission denial remains a blocker.'}` : assignment;
             };
+            const launchPolicy = workerLaunchPolicy(profile, opts.stage || 'assignment', !!opts.slackSend, handsOff(this.store));
+            if (!retainLaunchPolicy(dir, { version: 1, workerId: id, stage: opts.stage || 'assignment', program: claude ? 'claude' : 'codex', profile: { name: profile.name, readOnly: profile.readOnly }, effective: launchPolicy, ...(desktopArguments.length || binding ? { desktopToolsDisabled: true as const } : {}), workspaceRoot: environment?.NPM_CONFIG_WORKSPACE_DIR, at: this.store.clock.now().toISOString() }))
+                this.store.emit('worker-diagnostic-unavailable', 'Worker launch-policy diagnostic could not be retained; execution policy unchanged.', role, opts.ticket);
+            if (selected) await recheckAccount(selected,this.quota!,this.store,this.execute,opts.cwd!);
+            if (binding) await checkBoundWriter(this.store,role,opts,profile.name,binding,id,this.execute,selected?.hold);
+            if (registeredJob) requireDeliveryAuthority(this.store, registeredJob);
+            guardPendingWriter();
+            if (selected) requireCurrentQuota(selected,this.quota!,this.store);
             const cliInput = opts.technicalReview ? await opts.technicalReview.issue({ attempt: id, dir, prompt: renderPrompt, schemaPath }) : renderPrompt();
             const program = claude ? 'claude' : 'codex', cwd = opts.cwd || ROOT;
             if (sourceBoundary) assertSourceReviewCommand(program, args, { ...launchPolicy, cwd }, sourceBoundary, schemaPath, route);
