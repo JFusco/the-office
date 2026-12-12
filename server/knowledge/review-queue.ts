@@ -30,7 +30,7 @@ export const writableReview = (batch: PendingRetrospective, claimed: ReadonlySet
 
 export function pendingTriggerIds(knowledge: KnowledgeState): Set<string> {
     return new Set([
-        ...knowledge.pending.flatMap(entry => [entry.id, ...(entry.review?.triggerIds ?? entry.eventIds ?? [])]),
+        ...knowledge.pending.flatMap(entry => [entry.id, ...(entry.review?.triggerIds ?? (Array.isArray(entry.eventIds) ? entry.eventIds : []))]),
         ...Object.values(knowledge.reviewAliases ?? {}).flat(),
     ]);
 }

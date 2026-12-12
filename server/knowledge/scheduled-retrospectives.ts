@@ -27,7 +27,7 @@ export function scheduledRetrospectives(store: Store, run: KnowledgeRunner, now 
     const entries = [
         ...knowledge.pending.map(entry => ({ id: entry.id, source: reviewSubject(entry), at: entry.createdAt,
             nextAt: entry.nextAt, attempts: entry.attempts, blocked: !!blockingTrigger(entry),
-            wait: terminalForReview(entry, candidates) ? waitForTerminal : reviewWait(knowledge, entry, claimed) })),
+            wait: terminalForReview(entry, candidates) ? waitForTerminal : reviewWait(knowledge, entry, claimed, store) })),
         ...candidates.map(candidate => {
             const source = { kind: candidate.subject, id: candidate.subjectId };
             return { id: candidate.id, source, at: candidate.at, nextAt: '', attempts: 0, blocked: isBlocking(candidate.trigger),
@@ -41,7 +41,7 @@ export function scheduledRetrospectives(store: Store, run: KnowledgeRunner, now 
         const candidate = candidates.find(event => event.id === id);
         if (!current.enabled || current.consumed.includes(id) || !entry && !candidate) return false;
         const source = entry ? reviewSubject(entry) : { kind: candidate!.subject, id: candidate!.subjectId };
-        if (entry ? terminalForReview(entry, candidates) || reviewWait(current, entry, claimed) : subjectReviewClaimed(current, source, claimed)) return false;
+        if (entry ? terminalForReview(entry, candidates) || reviewWait(current, entry, claimed, store) : subjectReviewClaimed(current, source, claimed)) return false;
         const blocked = entry ? blockingTrigger(entry) : isBlocking(candidate!.trigger);
         if (busySubjects(store).has(source.id) || !blocked && atCap(current)) return false;
         return !entry?.nextAt || Date.parse(entry.nextAt) <= store.clock.now().getTime();

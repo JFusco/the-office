@@ -182,6 +182,8 @@ export interface KnowledgeState {
     reviewedEvents?: string[];
     /** Additional direct observations keyed by material identity or historical trigger ID until acceptance. */
     reviewAliases?: Record<string, string[]>;
+    /** Historical recoveries covered by a later direct review. Keep the input and its exact acceptance link. */
+    recoveryCoverage?: { batch: PendingRetrospective; reportId: string; attemptId: string; reason: 'same-retirement' | 'same-maintenance-stop' }[];
     /** Material identity of a pending historical park, kept outside its frozen input. */
     historicalParkKeys?: Record<string, string>;
     /** Later observation references per typed subject, available to its next review. */
