@@ -36,6 +36,32 @@ test('different histories, actors, scopes and clock ambiguity are retained as un
     f.after.edits[1].deletedAt = f.next.editedAt;
     expect(f.compare()).toBe('deleted-edit');
 });
+test('the pinned bot is matched by numeric id, then by login in either form; anything else is refused', () => {
+    const f = evidence(), bot = { id: 'BOT', type: 'Bot', databaseId: 3 };
+    const by = (editor: unknown, pinned = writer) => {
+        f.next.editor = editor as PatchEdit['editor'];
+        return comparePatchHistory(f.record, pinned);
+    };
+    // GraphQL gives the bare login; REST and the configured writer carry `[bot]`.
+    expect(by({ ...bot, login: 'office' })).toBe('app-edit-request-window-unknown');
+    expect(by({ ...bot, login: 'office[bot]' })).toBe('app-edit-request-window-unknown');
+    for (const editor of [
+        { ...bot, databaseId: 4, login: 'office' }, { ...bot, databaseId: 4, login: 'office[bot]' },
+        { ...bot, login: 'other' }, { ...bot, login: 'other[bot]' }, { ...bot, login: 'office[bot][bot]' }, { ...bot, login: 'Office' },
+        { ...bot, type: 'User', login: 'office' }, { ...bot, type: 'User', login: 'office[bot]' }, { ...bot, type: 'Mannequin', login: 'office' },
+    ]) expect(by(editor), JSON.stringify(editor)).toBe('different-editor');
+    for (const editor of [
+        null, undefined, { id: 'BOT', databaseId: 3, login: 'office' },
+        { ...bot, id: null, login: 'office' }, { ...bot, id: '', login: 'office' }, { ...bot, id: 5, login: 'office' }, { ...bot, id: {}, login: 'office' },
+        { ...bot, login: '' }, { ...bot }, { ...bot, login: 3 },
+        { ...bot, databaseId: null, login: 'office' }, { ...bot, databaseId: 0, login: 'office' }, { ...bot, databaseId: -3, login: 'office' },
+        { ...bot, databaseId: '3', login: 'office' }, { id: 'BOT', type: 'Bot', login: 'office' },
+    ]) expect(by(editor), JSON.stringify(editor)).toBe('editor-unavailable');
+    // A writer with no pinned id never matches, and the suffix is added to the editor only, never removed from the writer.
+    expect(by({ ...bot, login: 'office' }, { login: 'office[bot]' } as EffectWriter)).toBe('editor-unavailable');
+    expect(by({ ...bot, login: 'office' }, { botId: 3, login: 'office' } as EffectWriter)).toBe('different-editor');
+    expect(by({ ...bot, login: 'office[bot]' }, { botId: 3, login: 'office' } as EffectWriter)).toBe('different-editor');
+});
 test('provider timestamps with unknown precision or clock offset do not order the local request', () => {
     const f = evidence();
     f.record.invokedAt = '2026-11-26T12:01:00.250Z';
