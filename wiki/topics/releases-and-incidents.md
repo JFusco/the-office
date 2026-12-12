@@ -1,5 +1,7 @@
 # Releases and incident recovery
 
+The [deployment backup preview](../journal/2026-12-12-preview-deployment-backups.md) keeps both sides of a schema or membership change, including the last successful backup of a retired store. Any cleanup still needs a verified restore and a first operator review of the exact list and policy.
+
 The Overseer, a repair runner outside the Office service, is removed with everything built only for it: the runner, its launcher and guest VM, the sandbox runtime dependency, the Office's runner routes, incident notices and stale-state settlement. It only ever observed. The incident ledger, repair waits, resume after a fix and the deploy controller stay as they were, and the Office again has one runtime with no exception. [The Overseer is removed](../journal/2026-12-10-overseer-removed.md)
 
 An investigation of a leftover helper process that closed because its work finished stays closed on later passes; the rule waits only while the investigation is queued or being worked. [A closed leftover-helper investigation stays closed](../journal/2026-12-07-closed-leftover-helper-investigation-stays-closed.md)
