@@ -472,7 +472,9 @@ A ticket that changed since it was noted is left for the next poll. The released
 the retired-mailbox state of a ticket that left intake: it is not a pilot, not blocked and no one's
 to read back. Its stopped assignment review is closed as history in the same poll, and the triage
 episode of that pilot's own start ends. The release is recorded as a verified read in the ticket's
-progress updates. The released pilot's runs, events and time stay in history. An investigation of
+progress updates. Harper records the release as the old pilot's retirement in the same transaction,
+combining pending observations for that run without claiming Office delivery. The released pilot's
+runs, events and time stay in history. An investigation of
 one of that pilot's own runs resolves as history; a conversation about the ticket, or a later
 pilot's run, does not. The released pilot's stops are not counted against a later pilot, and a
 result returned to it is never applied to a later one (`server/jira-azure/unrecorded-result.ts`).
@@ -2229,6 +2231,8 @@ an explicit record-bound administrative decision, never proof of success or a
 fixed cause.
 
 ## Operations, communication, leadership and learning
+
+Harper groups accepted observations and direct triggers by typed subject before dispatch. Routine progress waits for completion. A changed decision, finding, verified result or new stop after progress can run immediately. One combined report records the terminal outcome, distinguishing cancellation from delivery. Repeated reads do not spend a review. See the [producer inventory and rollback](knowledge-loop.md#when-harper-runs).
 
 The intake listener records each automatic decision. A successful pickup queues its job. Harper receives evidence of holds and ownership decisions, including a later transition from a prior decision to Ready.
 

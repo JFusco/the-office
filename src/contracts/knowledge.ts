@@ -64,7 +64,15 @@ export interface RetrospectiveEvent {
     steps: number;
     reason: string;
 }
+/** Stable identities describe the covered facts. Trigger ids remain separate for historical readers. */
+export interface ReviewBatch {
+    keys: string[];
+    triggerIds: string[];
+    terminal?: 'completed' | 'retired';
+}
 export interface PendingRetrospective {
+    /** An empty set of keys is routine evidence waiting for a material change or completion. */
+    review?: ReviewBatch;
     source?: LearningSubject;
     opportunities?: LearningOpportunity[];
     eventIds?: string[];
@@ -85,6 +93,7 @@ export interface PendingRetrospective {
     lastError: string;
 }
 export interface RetrospectiveRecord {
+    review?: ReviewBatch;
     delivery?: { repairAttempts: number; reroutes: number; ciRepairs: number; timing: import('../shared').QueueTiming[] };
     source?: LearningSubject;
     eventIds?: string[];
@@ -164,7 +173,18 @@ export interface KnowledgeState {
     exposures?: LessonExposure[];
     lookups?: import('./knowledge-lookups').KnowledgeLookupSummary[];
     outcomes?: import('./knowledge-outcomes').KnowledgeOutcome[];
+    /** Raw observations, including repeated reads. Does not establish that Harper reviewed them. */
     learningConsumed?: string[];
+    /** Accepted material identities outlive the bounded display history. */
+    reviewedEvents?: string[];
+    /** Additional direct observations keyed by material identity or historical trigger ID until acceptance. */
+    reviewAliases?: Record<string, string[]>;
+    /** Material identity of a pending historical park, kept outside its frozen input. */
+    historicalParkKeys?: Record<string, string>;
+    /** Later observation references per typed subject, available to its next review. */
+    deferredObservations?: Record<string, string[]>;
+    /** Per typed subject. An accepted advance after a stop permits a fresh stop on the same head. */
+    reviewEpisodes?: Record<string, { number: number; stopped: boolean; progress?: string }>;
     learningAttempts?: Record<string, number>;
     followups?: BlockerFollowup[];
     /** Harper's brief per blocked subject (`kind:id`), shown first when that work is dispatched again. */
@@ -196,6 +216,8 @@ export interface LearningOpportunity {
     id: string; subject: LearningSubject; key: string; stage: string; at: string;
     disposition: string; summary: string; digest: string; evidence: LessonEvidence[];
     origin: 'work' | 'harper'; phaseBoundary: boolean;
+    /** The material identity this accepted excerpt represents in its batch. */
+    reviewKey?: string;
 }
 export interface LessonReference { scope: 'project' | 'office'; id: string; revision: number }
 export interface LessonExposure {

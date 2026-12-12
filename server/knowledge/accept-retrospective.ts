@@ -6,6 +6,7 @@ import type { RetrospectivePacket } from './retrospective-facts';
 import type { RetrospectiveResult } from './retrospective-result';
 import { curateLesson } from './curate-lesson';
 import { saveUnblockBrief } from './unblock-brief';
+import { acceptReview } from './review-queue';
 import { blockingTrigger } from './blocking-trigger';
 
 
@@ -20,12 +21,14 @@ type Shared = Accepted['lessons'][number] & { evidence: LessonEvidence[] };
  * Lenient, idempotent acceptance in one transaction. Duplicates and unsupported proposals are skipped,
  * never fatal: the retrospective completes and its trigger is consumed even with zero new lessons.
  */
-export function acceptRetrospective(store: Store, pending: Pick<PendingRetrospective, 'id' | 'jobId' | 'key' | 'trigger'> & Partial<Pick<PendingRetrospective, 'subject' | 'createdAt' | 'source' | 'eventIds'>>, packet: Pick<RetrospectivePacket, 'catalog' | 'elsewhere'>, result: Accepted, attemptId: string, share?: (lessons: Shared[]) => void): string[] {
+export function acceptRetrospective(store: Store, pending: Pick<PendingRetrospective, 'id' | 'jobId' | 'key' | 'trigger'> & Partial<Pick<PendingRetrospective, 'subject' | 'createdAt' | 'source' | 'eventIds' | 'review'>>, packet: Pick<RetrospectivePacket, 'catalog' | 'elsewhere'>, result: Accepted, attemptId: string, share?: (lessons: Shared[]) => void): string[] {
     const catalog = Object.fromEntries(Object.entries(packet.catalog).map(([id, proof]) => [id, { ...proof }]));
     const elsewhere = new Set((packet.elsewhere || []).map(lesson => lesson.id));
     return store.transaction(() => {
         const knowledge = store.state.knowledge!;
         if (knowledge.consumed.includes(pending.id)) return [];
+        const accepted = acceptReview(knowledge, pending);
+        if (accepted === false) return [];
         const now = store.clock.now().toISOString(), changed: string[] = [], shared: Shared[] = [];
         // An exact restatement of a project lesson (retired ones included) or an office lesson is never added again.
         const seen = new Set([...knowledge.lessons, ...(knowledge.officeLessons || [])].map(lesson => normalizeStatement(lesson.statement)));
@@ -49,7 +52,7 @@ export function acceptRetrospective(store: Store, pending: Pick<PendingRetrospec
         proposeImprovements(store, pending.source || { kind: pending.subject || 'job', id: pending.jobId }, result.improvements || [], catalog);
         // Filed before completion: a failed filing rolls this acceptance back to retry, and Office proposals deduplicate.
         if (shared.length) share?.(shared);
-        knowledge.retrospectives.push({ source: pending.source, eventIds: pending.eventIds, id: pending.id, jobId: pending.jobId, key: pending.key, trigger: pending.trigger, subject: pending.subject || 'job', eventAt: pending.createdAt, attemptId, summary: result.summary.trim(), lessonIds: changed, at: now });
+        knowledge.retrospectives.push({ ...accepted, source: pending.source, id: pending.id, jobId: pending.jobId, key: pending.key, trigger: pending.trigger, subject: pending.subject || 'job', eventAt: pending.createdAt, attemptId, summary: result.summary.trim(), lessonIds: changed, at: now });
         knowledge.retrospectives = knowledge.retrospectives.slice(-RETROSPECTIVE_HISTORY);
         knowledge.consumed.push(pending.id);
         knowledge.pending = knowledge.pending.filter(entry => entry.id !== pending.id);

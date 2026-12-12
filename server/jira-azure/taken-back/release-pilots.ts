@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { MISSING_INTAKE } from '../reconcile-mailbox';
 import { ownWork } from './own-work';
 import { RELEASE_RECEIPT } from './released';
+import { recordTrigger } from '../../knowledge/record-trigger';
 import type { Store } from '../../store/store';
 import type { Ticket } from '../../../src/shared';
 
@@ -42,6 +43,9 @@ export function releaseTakenBackPilots(store: Store, pilots: readonly Releasable
             (ticket.progressUpdates ??= []).push({ stage: 'mailbox', target: ticket.status, at, result: { outcome: 'passed', summary, blocker: '', commit: '', evidence: [], findings: [],
                 receipts: [{ id: RELEASE_RECEIPT + runId, action: 'jira-read-only', target: key, verified: true, uncertain: false, detail: 'Harness read of the tickets that left the Office' }],
                 previewUrl: '', worktree: '', branch: '', prId: 0, qaRunDir: '', paidRuns: 0 } });
+            // The receipt ends this pilot only. Preserve its identity before a later assignment can reuse the key.
+            recordTrigger(store, { id: RELEASE_RECEIPT + runId, jobId: runId, key, subject: 'ticket', trigger: 'retired', at,
+                event: { stage, head: ticket.commit, steps: Object.keys(ticket.results).length, reason: summary } });
             Object.assign(ticket, { pilot: false, stage: 'mailbox', activity: 'idle', blocker: MISSING_INTAKE, runId: '', results: {} });
             delete ticket.stop; delete ticket.triageAssignee;
             // Jira confirmed the departure, so the triage episode of this pilot's own start is over; a later assignment is a new one.
