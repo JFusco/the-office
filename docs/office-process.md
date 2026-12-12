@@ -249,6 +249,28 @@ there existing-PR discovery, the authorized harness merge on current-head checks
 with native issue linkage, the bot-owned conflict redo below, and the tracking
 issue's verified Done-card closeout deliver the PR.
 
+A bot may close its own adopted PR without merging it, for example when another update already
+covered it. PR observation settles its tracker first, before the other retirements
+(`server/delivery/intake/dependency-bots/retire-bot-closed-pr.ts`). All of these must hold:
+
+- the PR is closed and not merged;
+- GitHub shows a single close event for the PR, within five seconds of its close time (GitHub can
+  stamp the event a second later); its actor is the adopted bot's own account and no reopen
+  follows it;
+- the job is not queued or working and has no merge attempt, merge intent or merge commit;
+- the job has no claim, queued or working request, running worker, hold, unsettled Effect or
+  unconfirmed saved write.
+
+The harness then closes the tracking issue as not planned through an Effect. Just before it sends,
+it reads the same bot close event and an open tracker again. The close verifies only when the
+tracker reads back closed as not planned; an unverified close is read back on later polls, even if
+the PR reopens, and never sent again. A tracker already closed gets no write. Once the PR closure
+and a closed tracker are read again and every Effect of the job is settled, the harness cancels
+the job, keeping its history, and marks the adoption withdrawn. A close prepared but never sent is
+rejected unsent once its grounds are gone. A PR a person closed, a merged PR and a reopened PR are
+left as they are. So is a PR with a bot redo that no replacement head has settled; its closure is
+the redo's own stop below.
+
 On a hands-off GitHub project the harness also reads the repository's open Dependabot alerts each
 poll (`server/delivery/intake/dependabot/track-alerts.ts`). An alert open for more than a day with
 no open Dependabot pull request naming its package gets one issue, created through Effects and
