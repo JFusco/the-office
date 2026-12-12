@@ -101,6 +101,8 @@ test.each([
     const hold = await github.bind(() => engine.observe());
     expect(hold).toEqual({ until: new Date(RESET_AT).toISOString() });
     expect(pulls.calls.map(call => call.kind)).toEqual(['root']);
+    // The REST issue list follows a completed inventory only, so a held one sends none.
+    expect(calls.some(call => call.includes('issues?'))).toBe(false);
     expect(store.state.github).toEqual(last);
     expect(calls.some(call => call?.includes('workflows'))).toBe(false);
     expect(store.state.pipelines?.observedAt).toBe('2026-11-26T12:50:00.000Z');
@@ -115,6 +117,7 @@ test.each([
     expect(pulls.calls.map(call => call.kind)).toEqual(Array(rootPages + 1).fill('root'));
     expect(store.state.github).toMatchObject({ status: 'idle', error: '' });
     expect(store.state.github!.prs.map(pr => pr.number)).toEqual(prs.map(pr => pr.node.number));
+    expect(calls.filter(call => call.includes('issues?'))).toHaveLength(1);
     expect(calls.some(call => call?.includes('workflows'))).toBe(true);
 });
 

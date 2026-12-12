@@ -5,6 +5,7 @@ import { command } from '../workers/process';
 import type { Store } from '../store/store';
 import type { GitHubBoard, GitHubPR, GitHubState, Ticket } from '../../src/shared';
 import { withGitHubSource } from './call-scope';
+import { listedOpenIssues } from './open-issue-list';
 import { readOpenPRs } from './pr-observation-graphql';
 import { graphqlPR } from './pr-observation-shape';
 import { terminalPRs } from './pr-transitions';
@@ -92,12 +93,18 @@ export class GitHubMonitor {
     try{
       // The open PRs come from one complete GraphQL inventory (./pr-observation-graphql.ts); a PR it no longer lists
       // gets its terminal REST read (./pr-transitions.ts). A missing or failed page blocks the observation instead of replacing it.
+      // The open issues ride the inventory's first page (./open-issue-list.ts). Only a page that cannot prove its list
+      // complete is followed, once both reads have succeeded and the open PRs are projected, by the checked REST list;
+      // the two are never mixed.
+      let listed:ReturnType<typeof listedOpenIssues>;
       const results=await Promise.allSettled([
-        this.api('issues?state=open&per_page=100',true),readOpenPRs(this.store,this.execute,check),this.api('actions/runs?per_page=100'),
+        readOpenPRs(this.store,this.execute,check,repository=>{listed=listedOpenIssues(repository,this.store.project.repository);}),this.api('actions/runs?per_page=100'),
       ]);
       for(const r of results)if(r.status==='rejected')throw r.reason;
-      const [issues,open,runs]=results.map(r=>(r as PromiseFulfilledResult<any>).value);
-      const prs:GitHubPR[]=[...open.map(graphqlPR),...await terminalPRs(prior.prs,new Set(open.map((p:any)=>p.node.number)),(path,paginate)=>this.api(path,paginate),check)];
+      const [open,runs]=results.map(r=>(r as PromiseFulfilledResult<any>).value);
+      const openPRs:GitHubPR[]=open.map(graphqlPR);
+      const issues:any[]=listed??(check(),await this.api('issues?state=open&per_page=100',true));
+      const prs:GitHubPR[]=[...openPRs,...await terminalPRs(prior.prs,new Set(open.map((p:any)=>p.node.number)),(path,paginate)=>this.api(path,paginate),check)];
       const observedAt=new Date().toISOString();
       const allIssues=issues.filter((i:any)=>!i.pull_request);
       for(const old of prior.issues)if(old.state==='open'&&!allIssues.some((i:any)=>i.number===old.number)){check();allIssues.push(await this.api(`issues/${old.number}`));}

@@ -6,9 +6,10 @@ import { Store } from '../../../server/store/store';
 import { projectById } from '../../../server/office/projects';
 import { currentGitHubOperation } from '../../../server/github/call-scope';
 import { readOpenPRs } from '../../../server/github/pr-observation-graphql';
-import { HEAD_QUERY, REVIEWS_QUERY, ROOT_QUERY, RUNS_QUERY, SUITE_PAGE, SUITES_QUERY } from '../../../server/github/pr-observation-query';
+import { listedOpenIssues } from '../../../server/github/open-issue-list';
+import { HEAD_QUERY, REVIEWS_QUERY, ROOT_QUERY, ROOT_WITH_ISSUES_QUERY, RUNS_QUERY, SUITE_PAGE, SUITES_QUERY } from '../../../server/github/pr-observation-query';
 import { QuotaHeld } from '../../../server/github/quota-hold';
-import { generatedPR, graphqlPulls, included, pr22, status, type Answer, type GraphqlPR } from './support/pull-fixtures';
+import { generatedPR, graphqlPulls, included, pr22, REPOSITORY, status, type Answer, type GraphqlPR } from './support/pull-fixtures';
 
 const cleanup: (() => void)[] = [];
 afterEach(() => cleanup.splice(0).forEach(fn => fn()));
@@ -18,20 +19,20 @@ function store() {
     cleanup.push(() => { value.close(); rmSync(root, { recursive: true, force: true }); });
     return value;
 }
-const QUERY_KIND = new Map([[ROOT_QUERY, 'root'], [REVIEWS_QUERY, 'reviews'], [HEAD_QUERY, 'head'], [SUITES_QUERY, 'suites'], [RUNS_QUERY, 'runs']]);
+const QUERY_KIND = new Map([[ROOT_QUERY, 'root'], [ROOT_WITH_ISSUES_QUERY, 'root'], [REVIEWS_QUERY, 'reviews'], [HEAD_QUERY, 'head'], [SUITES_QUERY, 'suites'], [RUNS_QUERY, 'runs']]);
 /** The reader over a simulated `gh api graphql --input - --include`; each call records the real query sent, its variables and operation marker. */
-function reader(prs: GraphqlPR[], answer?: Answer) {
-    const pulls = graphqlPulls(() => prs, { answer }), sent: { kind: string; variables: any; mark?: string }[] = [], argv: string[][] = [];
+function reader(prs: GraphqlPR[], answer?: Answer, beside?: { issues?: () => unknown; firstRepository: (repository: unknown) => void }) {
+    const pulls = graphqlPulls(() => prs, { answer, issues: beside?.issues }), sent: { kind: string; query: string; variables: any; mark?: string }[] = [], argv: string[][] = [];
     const execute = async (program: string, args: string[], options: any) => {
         expect(program).toBe('gh'); expect(options.readOnly).toBe(true);
         const { query, variables } = JSON.parse(options.input);
-        sent.push({ kind: QUERY_KIND.get(query) ?? 'unknown', variables, mark: currentGitHubOperation() });
+        sent.push({ kind: QUERY_KIND.get(query) ?? 'unknown', query, variables, mark: currentGitHubOperation() });
         argv.push(args);
         return included(pulls.respond(options.input));
     };
     let checks = 0, holdAt = Infinity;
     const check = () => { if (++checks >= holdAt) throw new QuotaHeld({ until: '2026-11-26T14:00:00.000Z' }); };
-    return { pulls, sent, argv, read: () => readOpenPRs(store(), execute as any, check), checks: () => checks, holdOn: (n: number) => { holdAt = n; } };
+    return { pulls, sent, argv, read: () => readOpenPRs(store(), execute as any, check, beside?.firstRepository), checks: () => checks, holdOn: (n: number) => { holdAt = n; } };
 }
 const kinds = (r: ReturnType<typeof reader>) => r.sent.map(call => call.kind);
 const ids = (observed: { checkRuns: any[] }) => observed.checkRuns.map(run => run.databaseId);
@@ -56,6 +57,47 @@ test('a large affordable inventory completes across root, review, suite and run 
     expect(r.sent.filter(call => call.kind === 'suites').map(call => call.variables)).toEqual([{ owner: 'JFusco', name: 'brain', oid: prs[12].node.headRefOid, suiteAfter: `suite|${prs[12].node.headRefOid}|10` }]);
     expect(r.sent.filter(call => call.kind === 'root').map(call => call.variables)).toEqual([{ owner: 'JFusco', name: 'brain' }, { owner: 'JFusco', name: 'brain', after: 'pr|root|10' }, { owner: 'JFusco', name: 'brain', after: 'pr|root|20' }]);
     expect(r.checks()).toBe(8);
+    expect(r.sent.filter(call => call.kind === 'root').map(call => call.query)).toEqual([ROOT_QUERY, ROOT_QUERY, ROOT_QUERY]);
+});
+
+const issue = (number: number) => ({ id: `I_${number}`, number, title: `Issue ${number}`, url: `https://github.com/${REPOSITORY}/issues/${number}`, state: 'OPEN', updatedAt: '2026-11-26T12:00:00Z' });
+const issuePage = (numbers: number[]) => ({ totalCount: numbers.length, pageInfo: { hasNextPage: false, endCursor: null }, nodes: numbers.map(issue) });
+
+test('with a first-repository callback only the first root page asks for the issue list, and nothing else about the read changes', async () => {
+    const prs = Array.from({ length: 25 }, (_, i) => generatedPR(100 - i));
+    prs[3] = generatedPR(97, { reviews: 75 });
+    prs[12] = generatedPR(88, { suites: [120, ...Array(10).fill(1)] });
+    const plain = reader(prs), expected = await plain.read();
+    const seen: any[] = [];
+    const r = reader(prs, undefined, { issues: () => issuePage([7, 3]), firstRepository: repository => seen.push(repository) });
+    expect(await r.read()).toEqual(expected);
+    expect(r.sent.filter(call => call.kind === 'root').map(call => call.query)).toEqual([ROOT_WITH_ISSUES_QUERY, ROOT_QUERY, ROOT_QUERY]);
+    // Kinds, child queries, variables, markers, arguments and quota checks are those of the read without the callback.
+    const shape = (x: typeof r) => x.sent.map(({ kind, query, variables, mark }) => ({ kind, query: kind === 'root' ? 'root' : query, variables, mark }));
+    expect(shape(r)).toEqual(shape(plain));
+    expect(r.argv).toEqual(plain.argv);
+    expect(r.checks()).toBe(plain.checks());
+    // Once, with the verified first page's repository: the issue list beside the page's PRs.
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ nameWithOwner: REPOSITORY, issues: issuePage([7, 3]) });
+    expect(seen[0].pullRequests.nodes).toHaveLength(10);
+    expect(listedOpenIssues(seen[0], REPOSITORY)!.map(row => row.number)).toEqual([7, 3]);
+});
+
+test('the callback is not given a first page that answered for another repository', async () => {
+    const seen: unknown[] = [];
+    const r = reader([generatedPR(9)], (kind, body) => kind === 'root' ? (body.data.repository.nameWithOwner = 'JFusco/other', body) : body, { issues: () => issuePage([7]), firstRepository: repository => seen.push(repository) });
+    await expect(r.read()).rejects.toThrow(/another repository/);
+    expect(r.sent.map(call => call.query)).toEqual([ROOT_WITH_ISSUES_QUERY]);
+    expect(seen).toEqual([]);
+});
+
+test('a first page without the issue selection answered still reaches the callback, which finds no list', async () => {
+    const seen: unknown[] = [];
+    const r = reader([generatedPR(9)], undefined, { firstRepository: repository => seen.push(repository) });
+    expect((await r.read()).map(pr => pr.node.number)).toEqual([9]);
+    expect(seen).toHaveLength(1);
+    expect(listedOpenIssues(seen[0], REPOSITORY)).toBeUndefined();
 });
 
 test('a hold raised before a later request discards what was read and dispatches nothing more', async () => {

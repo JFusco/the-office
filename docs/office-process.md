@@ -2385,7 +2385,10 @@ Counting refuses and reorders nothing; the quota hold below reads its samples an
   totals less those. A PR's terminal REST read (`server/github/pr-transitions.ts`) is counted as
   `pull-terminal`, `pull-reviews-terminal`, `check-runs-terminal` and `statuses-terminal`, so recurring
   `pull`, `pull-reviews`, `check-runs` and `statuses` under `monitor` should stay at zero. No argument,
-  path, header, body, field or credential is kept.
+  path, header, body, field or credential is kept. The first root page of a refresh also carries the
+  repository's open-issue list, in the same request and family. `issues` under `monitor` therefore counts
+  only the REST list read after a page that could not prove its list complete; `issue` stays the read of
+  one issue by number.
 - **Rate limits.** One `gh api rate_limit` sample serves every project, at most once a minute while the
   Office has a GitHub project, and none while the fence is held or polling is off; GitHub does not count that
   endpoint against the REST limit. It reads core and GraphQL `limit`, `used`, `remaining` and `reset` with
@@ -2463,6 +2466,21 @@ an answer that cannot have changed.
   decision reads it. A check or review value that is not a GraphQL enum, an unknown PR state, mergeability or
   status state, a missing actor, an unavailable review commit or an invalid run ID fails the read. The
   monitor no longer reads the open-pulls list or a PR's detail, reviews, check runs or statuses each refresh.
+- **Open issues on the inventory's first page.** The first root request of a refresh also selects the
+  repository's open issues (`server/github/open-issue-list.ts`): one page of up to 100, newest created
+  first, as the REST list orders them. The monitor uses the page only when it proves the list complete: it
+  is the last page, its count equals the nodes it holds, and every node is a distinct open issue of the
+  configured repository with a title and an update time in REST's form. A complete empty page is an empty
+  list. Any other page gives no list, never part of one. Then, once the inventory and the Actions runs read
+  have both succeeded, the monitor asks the quota check and reads the REST list (`issues?state=open`, every
+  page) as it did on every refresh before; a repository with more than 100 open issues always does. Rows
+  from the two sources are never mixed, later root pages are unchanged, and nothing is kept between
+  refreshes. A row from the page can only say open: an issue that left the list is still settled by its own
+  read by number, and a failed read fails the observation. A provider error for the issue selection fails
+  the whole inventory request, where the two reads used to fail independently: the observation is blocked
+  with that error, with no retry without the selection and no REST list, and the pipelines read waits for
+  the next published observation. The REST list is not sent after a failed or held inventory or a failed
+  Actions runs read, so that failure or deferral stands in place of a list failure.
 - **Current-head check evidence.** A complete selection with failed checks names the effective blockers.
   For a qualified Pin Courier or Dependabot merge, the ordinary PR observer can read one failed Quality
   job's exact current attempt and bounded install log. A verified pnpm age violation names the package
