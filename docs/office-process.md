@@ -494,6 +494,34 @@ scope. Changed requirements use the existing revision and approval policy.
 
 ## Development, review and QA
 
+### Worker request compatibility
+
+The worker checks the emitted object schema for its adapter. Codex keeps its strict required
+fields and union checks and rejects URI formats locally. Immediately before dispatch the Office
+compares the schema file or Claude argument to the validated bytes and checks the full Codex
+input against its character limit. This grants no model, retry or write authority.
+
+A confirmed provider schema refusal records the stage, provider, requested model, available CLI
+version, schema digest, dispatch state and evidence reference. The incident collector groups
+matching defects across projects. The record contains no prompt, schema content, path or raw
+provider response. An unavailable version stays unknown. A changed schema, executable or model
+gets its own check. Authentication, capacity, malformed output, missing ownership and unsettled
+writes keep their own handling. Shared failure details cite the contract reference. The provider's
+original diagnostic stays in the private worker artifact. A stopped writer's uncertainty survives a
+schema diagnosis.
+
+A failed IT investigation worker with a recorded local contract stop and no process ID can use its
+remaining attempts after the existing backoff. A Jira read stopped at that gate records that it never
+dispatched when the ticket has no earlier unresolved write. It grants no automatic Jira resume.
+
+Setting `OFFICE_WORKER_CONTRACT_CHECKS=0` disables the additional checks while retaining
+the existing Codex strict validation and all evidence. This switch schedules no work. An
+independently authorized run during rollback can demonstrate compatibility by returning a
+direct, schema-valid response for the same contract in the recording project. Codex must return
+a completed agent message. Claude must return one coherent terminal result for the assigned session.
+A corrected response or recovered checkpoint cannot establish compatibility. Compatibility neither accepts a job outcome
+nor settles any Effect.
+
 Morgan proposes the approach and Alex confirms it after source inspection.
 Planning can be none, brief or reviewed; code review can be none, focused or
 full; validation can be developer checks, independent checks or browser QA.

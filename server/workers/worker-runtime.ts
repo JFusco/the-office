@@ -22,7 +22,8 @@ import { assignmentDiagnostics } from '../it/assignment-diagnostics';
 import { boundedDiagnostics } from '../it/bounded-diagnostics';
 import { concernsInvestigation } from '../it/investigations/follow-up-request';
 import { shortSummary } from '../../src/work/work-summary';
-import { assertStrictOutputSchema, completedOutputWithProof, TIMED_OUT_WRITER } from './structured-output';
+import { workerContract } from './request-contract';
+import { completedOutputWithProof, TIMED_OUT_WRITER } from './structured-output';
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import {createHash} from 'node:crypto';
 import { dirname, resolve } from 'node:path';
@@ -145,8 +146,7 @@ export class WorkerRuntime {
         const claude = role === 'developer' && !binding;
         const requestedModel = binding?.route.model ?? (claude ? DEVELOPER_MODEL : null);
         const requestedEffort = binding?.route.effort ?? (claude ? DEVELOPER_EFFORT : null);
-        if (!claude)
-            assertStrictOutputSchema(jsonSchema);
+        const contract = workerContract(this.store, claude ? 'claude' : 'codex', opts.stage || 'assignment', jsonSchema, id, requestedModel, this.knowledgeContext?.stores);
         const controller = new AbortController();
         opts.technicalReview?.start(id, claim);
         this.active.set(role, controller);
@@ -193,7 +193,8 @@ export class WorkerRuntime {
         this.timing.set(role, { id, started, timer: heartbeat });
         let reviewCompletion: ReviewCompletion | undefined;
         let workStatus: 'completed' | 'failed' | 'blocked' | 'interrupted' = 'failed';
-        let final = '', actionsInFlight = 0, checkpointSha256: string | undefined;
+        let final = '', completedCodexMessage = false, actionsInFlight = 0, checkpointSha256: string | undefined;
+        let contractRefusal: CommandFailure | undefined;
         let session = '';
         let lastActivity = 0;
         let lastSummary = '';
@@ -268,6 +269,7 @@ READ-ONLY EXECUTION: Keep filesystem writes prohibited. Native TWG reads may req
             const cliInput = opts.technicalReview ? await opts.technicalReview.issue({ attempt: id, dir, prompt: completedPrompt, schemaPath }) : completedPrompt;
             const program = claude ? 'claude' : 'codex', cwd = opts.cwd || ROOT;
             if (sourceBoundary) assertSourceReviewCommand(program, args, { ...launchPolicy, cwd }, sourceBoundary, schemaPath, route);
+            contract.before(args, cliInput, schemaPath);
             const raw = await this.execute(program, args, { ...launchPolicy, ...(environment ? { env: environment } : {}), cwd, input: cliInput, timeout: opts.timeout ?? 45 * 60 * 1000, inactivityTimeout: opts.inactivityTimeout, interruptFirst: claude, signal: controller.signal, onLifecycle: diagnostic => { if (!retainLifecycle(dir, diagnostic)) this.store.emit('worker-diagnostic-unavailable', 'Worker lifecycle diagnostic could not be retained; execution outcome unchanged.', role, opts.ticket); }, onStragglersTerminated: group => this.store.emit('activity', `Stopped leftover helper processes (group ${group}) after a clean exit.`, role, opts.ticket), onSpawn: pid => { this.store.checkpointWork(id, this.store.clock.monotonic() - started, { processId: pid }); }, onLine: line => {
                     try {
                         const e = JSON.parse(line);
@@ -287,8 +289,10 @@ READ-ONLY EXECUTION: Keep filesystem writes prohibited. Native TWG reads may req
                             this.store.checkpointWork(id, this.store.clock.monotonic() - started, { sessionId: session });
                         }
                         const item = e.item;
-                        if (e.type === 'item.completed' && item?.type === 'agent_message')
+                        if (e.type === 'item.completed' && item?.type === 'agent_message') {
                             final = item.text;
+                            completedCodexMessage = true;
+                        }
                         if (e.type === 'turn.completed' && e.usage) {
                             this.store.checkpointWork(id, this.store.clock.monotonic() - started, { inputTokens: e.usage.input_tokens ?? null, outputTokens: e.usage.output_tokens ?? null });
                             this.store.emit('usage', `${role} used ${e.usage.input_tokens ?? 0} input / ${e.usage.output_tokens ?? 0} output tokens · ${e.usage.cached_input_tokens ?? 0} cached input`, role, opts.ticket);
@@ -300,6 +304,8 @@ READ-ONLY EXECUTION: Keep filesystem writes prohibited. Native TWG reads may req
                     }
                     catch { if (claude && line.trim()) stream.rejectQuotaStream(); }
                 } }).catch(error => {
+                contractRefusal = contract.refused(error) || undefined;
+                if (contractRefusal) throw error;
                 const recovered = !claude && !binding && !opts.readOnly && !(TIMED_OUT_WRITER.test(String(error)) && actionsInFlight > 0) ? completedOutputWithProof(dir, error, schema) : undefined;
                 if (recovered === undefined)
                     throw error;
@@ -309,16 +315,20 @@ READ-ONLY EXECUTION: Keep filesystem writes prohibited. Native TWG reads may req
                 this.store.emit('worker-output-recovered', 'Saved completed result recovered after an output or time limit; no work replayed.', role, opts.ticket);
                 return '';
             });
-            let payload: unknown;
+            let payload: unknown, directResponse: boolean;
             if (claude) {
-                if (!stream.result)
+                const streamedResult = !!stream.result;
+                if (!streamedResult)
                     for (const line of raw.split('\n'))
                         try {
-                            stream.consume(JSON.parse(line));
+                            if (line.trim()) stream.consume(JSON.parse(line));
                         }
-                        catch { }
+                        catch { stream.rejectQuotaStream(); }
                 retainClaudeCompletion();
                 const completed = stream.finish(id);
+                // onLine sees newline-terminated events. A trailing fragment after a streamed result can contradict it.
+                directResponse = stream.quotaTerminal(id)?.session_id === id &&
+                    (!streamedResult || !raw.slice(raw.lastIndexOf('\n') + 1).trim());
                 session = id;
                 payload = completed.data;
                 this.store.agent(role, { observedModel: completed.model });
@@ -330,13 +340,16 @@ READ-ONLY EXECUTION: Keep filesystem writes prohibited. Native TWG reads may req
                     for (const line of raw.split('\n'))
                         try {
                             const e = JSON.parse(line);
-                        if (e.type === 'turn.started' || e.type === 'assistant') dispatchExposure(this.store, id);
-                            if (e.item?.type === 'agent_message')
+                            if (e.type === 'turn.started' || e.type === 'assistant') dispatchExposure(this.store, id);
+                            if (e.item?.type === 'agent_message') {
                                 final = e.item.text;
+                                completedCodexMessage = e.type === 'item.completed';
+                            }
                         }
                         catch { }
                 }
                 payload = binding ? boundCodexResult(raw,session) : final;
+                directResponse = !!binding || completedCodexMessage;
             }
             const { result, normalization } = parseWorkerResult(payload, schema, !claude);
             if (binding?.route.stage === 'implement' && (result as StageResult)?.prerequisites?.length) {
@@ -360,6 +373,7 @@ READ-ONLY EXECUTION: Keep filesystem writes prohibited. Native TWG reads may req
             const completion = { session, provider: claude ? 'claude' as const : 'codex' as const,
                 resultSha256: createHash('sha256').update(readFileSync(resolve(dir, 'result.json'))).digest('hex') };
             writeFileSync(resolve(dir, 'execution-completion.json'), JSON.stringify({ workerId: id, ...completion, checkpointSha256 }), { mode: 0o600, flag: 'wx' });
+            if (directResponse && !normalization && !checkpointSha256) contract.compatible();
             if (opts.technicalReview) reviewCompletion = completion;
             const outcome = (result as any)?.outcome;
             workStatus = outcome === 'failed' ? 'failed' : outcome === 'blocked' ? 'blocked' : 'completed';
@@ -372,14 +386,14 @@ READ-ONLY EXECUTION: Keep filesystem writes prohibited. Native TWG reads may req
         catch (error) {
             if (claude && selected?.login && this.quota)
                 retainQuotaRefusal(this.quota,selected.login,this.store,id,opts.cwd!,stream.quotaTerminal(id),error,controller.signal.aborted);
-            recordWorkerFailure(this.store, id, error);
+            recordWorkerFailure(this.store, id, contractRefusal ?? error);
             // A result the CLI printed in answer to the runner's own interrupt is not a provider completion of the assignment.
             try { if (!(error instanceof CommandFailure && error.interrupted)) retainClaudeCompletion(); } catch (persistenceError) { error = new Error(`${sanitize(String(error))}; provider completion persistence failed: ${sanitize(String(persistenceError))}`); }
             if (controller.signal.aborted)
                 workStatus = 'interrupted';
-            this.store.agent(role, { lastOutcome: { ticket: opts.ticket || '', summary: opts.technicalReview ? 'Technical review stopped before an accepted verdict.' : shortSummary(String(error)), status: workStatus, at: new Date().toISOString() } });
+            this.store.agent(role, { lastOutcome: { ticket: opts.ticket || '', summary: contractRefusal?.message ?? (opts.technicalReview ? 'Technical review stopped before an accepted verdict.' : shortSummary(String(error))), status: workStatus, at: new Date().toISOString() } });
             writeFileSync(resolve(dir, 'error.json'), JSON.stringify({ session: session || (claude ? id : ''), provider: claude ? 'claude' : 'codex', model: claude ? DEVELOPER_MODEL : null, error: sanitize(String(error)), at: new Date().toISOString() }, null, 2), { mode: 0o600 });
-            throw error;
+            throw contractRefusal ?? error;
         }
         finally {
             try { lookup?.close(); } catch { this.store.emit('knowledge-recording-unavailable','Knowledge lookup summary could not be retained. Exact private receipts are preserved.',role,opts.ticket); }

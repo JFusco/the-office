@@ -27,7 +27,7 @@ import { consecutiveSetupStops, isSetupStop } from './qa/setup-stop-cap';
 import { STAGE_ROLE, STAGE_LABELS, type Stage, type StageResult } from '../../src/shared';
 import type { Engine } from '../scheduling/engine';
 import { stopReason } from '../delivery/pipeline/stop-reason';
-import { readOnlyFailure, readOnlyStopBlocker, readOnlyStopReason } from './read-only-stop';
+import { localReadContractStop, readOnlyFailure, readOnlyStopBlocker, readOnlyStopReason } from './read-only-stop';
 
 const QA_STAGES: Stage[] = ['qa', 'retest', 'staging-qa'];
 
@@ -134,10 +134,12 @@ export async function run(this: Engine, key: string) {
                 const refused = refusedQA(stage, e);
                 const worker = this.store.state.workLog?.filter(w => w.ticket === key && w.stage === stage && !beforeWorkers.has(w.id)).at(-1);
                 const readOnly = !refused && !repairDiagnosis && readOnlyFailure(e, worker);
-                t.blocker = refused ? refusedQABlocker(stage, e) : readOnly ? readOnlyStopBlocker(stage, e) : `Interrupted stage; external effects require reconciliation. ${String(e)}`;
-                // Otherwise the harness's own verdict: the worker returned no verified result, so its writes are unknown.
-                if (!refused) t.stop = readOnly ? readOnlyStopReason(e, this.store.state.paused, this.store.clock.now()) : { kind: 'uncertain-effect', at: this.store.clock.now().toISOString() };
-                result = { outcome: 'blocked', summary: t.blocker, commit: t.commit, evidence: [], findings: [], receipts: [{ id: attemptId, action: stage, target: key, verified: false, uncertain: !refused && !readOnly, detail: refused ? REFUSED_RECEIPT : 'Worker did not return a verified final result' }], previewUrl: t.previewUrl, worktree: t.worktree, branch: t.branch, prId: t.prId, qaRunDir: '', paidRuns: refused ? refused.paidRuns : null, blocker: t.blocker };
+                const localStop = !refused && !repairDiagnosis && localReadContractStop(this.store, t, e, worker);
+                t.blocker = refused ? refusedQABlocker(stage, e) : readOnly ? readOnlyStopBlocker(stage, e) :
+                    localStop ? `The ${stage} worker stopped before dispatch. ${String(e)}` : `Interrupted stage; external effects require reconciliation. ${String(e)}`;
+                if (!refused) t.stop = readOnly ? readOnlyStopReason(e, this.store.state.paused, this.store.clock.now()) :
+                    { kind: localStop ? 'unclassified' : 'uncertain-effect', at: this.store.clock.now().toISOString() };
+                result = { outcome: 'blocked', summary: t.blocker, commit: t.commit, evidence: [], findings: [], receipts: [{ id: attemptId, action: stage, target: key, verified: false, uncertain: !refused && !readOnly && !localStop, detail: refused ? REFUSED_RECEIPT : 'Worker did not return a verified final result' }], previewUrl: t.previewUrl, worktree: t.worktree, branch: t.branch, prId: t.prId, qaRunDir: '', paidRuns: refused ? refused.paidRuns : null, blocker: t.blocker };
                 t.results[stage] = result;
                 this.store.finish(attemptId, result);
                 this.store.emit('stage-blocked', t.blocker, role, key);
