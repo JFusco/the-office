@@ -42,15 +42,38 @@ The runtime-only tick leaves these out for every job, admitted or not:
   These are project background work and wait for background authority;
 - the rest of the background tick.
 
-PR observation (`server/delivery/pipeline/observe-prs.ts`) leaves these out for every job under
-runtime-only triage: `retireBotClosedPRs`, `retireInactiveDeliveries`, `retireExternalDeliveries`,
-`settleOwnerMergedStopped`, `resumeProviderReviews`, `observeMetadataParks`, `restartStoppedWriters`
-and `refreshStoppedConflicts`. Retirement of a job whose issue was closed as completed does run.
+For a job the project may run, PR observation (`server/delivery/pipeline/observe-prs.ts`) also runs
+the steps below. Each takes its jobs from `observableJobs`, so no other job is restarted, retired,
+settled or read:
 
-A stopped card waits while a writer restart is still due
-(`server/delivery/stopped-card/eligible.ts`). `restartStoppedWriters` does not run under runtime-only
-triage, so on a hands-off project a job whose writer run died with a restart left is not restarted.
-It gets no card either, unless the run is a quota refusal the Office can never replay.
+- the restart of a writer run that died (`restartStoppedWriters`), by the same rules as on any
+  project. A stopped card waits while a restart is still due, unless the run is a quota refusal the
+  Office can never replay (`server/delivery/stopped-card/eligible.ts`). So the job is restarted
+  first, and once its restarts are spent and it is blocked again it gets its card by the usual
+  rules. The restart of a quota refusal looks through the repository's open pull requests for one
+  that closes the job's own issue, as it does on any project;
+- settlement of a job that has a pull request, from what a person did there: a handoff of an
+  existing pull request that was merged outside the Office, with its issue closed as completed, is
+  retired (`retireExternalDeliveries`), and the owner's merge of a pull request the Office
+  published is handed to the ordinary merged-PR observation (`settleOwnerMergedStopped`);
+- retirement of a job with no pull request whose issue was closed as completed
+  (`retireCompletedIssues`).
+
+PR observation leaves these out for every job under runtime-only triage, admitted or not, until
+background authority is activated:
+
+- `retireInactiveDeliveries`: the route that retires an unstarted record on any closure of its
+  issue, or on the merge of its linked pull request alone. It keeps none of the holds the
+  completed-closure rule keeps (`retirement-hold.ts`): a hold on the ticket, a job that waits on
+  this one, a stopped card in mid-move. The routes above still settle an unstarted record they
+  cover, and a job is still retired this way when it comes up to run and its issue is found
+  closed (`GitHubDelivery.step`);
+- `retireBotClosedPRs`: an adopted Dependabot or pin-courier pull request its bot closed is not
+  settled, and its tracker issue is not closed;
+- `resumeProviderReviews`: an old provider wait is not returned to review;
+- `observeMetadataParks`: the writes of an unfinished metadata park are not read back;
+- `refreshStoppedConflicts`: a conflict that develops after the readiness review stopped starts no
+  base update.
 
 ## Whole Office
 

@@ -413,3 +413,15 @@ test("the poll hands the settlement the coordinator's current dependency stores"
     c.dependencyStores = () => own;
     expect(supplied!()).toBe(own);
 });
+
+test.each([[true, true], [true, false], [false, true], [false, false]])("observation settles the owner's merge only where the project may run the job (runtime-only triage: %s, admitted: %s)", async (runtimeOnly, admitted) => {
+    const { f, job } = stopped();
+    if (runtimeOnly) Object.assign(f.store.state.coordination!, { triage: { enabled: true, generation: 1, assignee: 'fixture-owner' }, backgroundActivatedAt: null });
+    if (admitted) job.triageEffect = 'synthetic-triage-effect';
+    const before = structuredClone(job);
+    await f.delivery.observe();
+    if (!runtimeOnly || admitted) return expect(job).toMatchObject({ stage: 'closeout', status: 'queued', mergeCommit: SQUASH });
+    // The job the project may not run is neither read nor changed.
+    expect(job).toEqual(before);
+    expect(f.state.calls.filter(call => call.includes('pulls/200'))).toEqual([]);
+});

@@ -1,7 +1,10 @@
 import { afterEach, expect, test } from 'vitest';
+import { mkdirSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { cleanupFakes, fakeGitHub, HEAD } from '../support/fake-github';
 import { salvageGit } from '../support/salvage-git';
 import { restartStoppedWriters } from '../../../../server/delivery/attempts/restart-stopped-writers';
+import { scheduleStoppedCards } from '../../../../server/delivery/stopped-card/schedule';
 import { HOLDS } from '../../../../server/office/config';
 import { markAwaitingRepair, unmark } from '../../incidents/repair/mark-fixture';
 import { savedState } from '../../store/saved-state-fixture';
@@ -442,4 +445,59 @@ test('a pass whose worktree or branch was replaced, or that became ineligible, a
         expect(x.job).toMatchObject({ status: 'queued', writerRestarts: [...x.earlier, expect.objectContaining({ workId: 'run-1', abandoned: PARTIAL, ref: x.ref })] });
         expect(x.git.writes.filter(write => write.startsWith('reset'))).toHaveLength(1);
     }
+});
+
+const RUNTIME_ONLY = { triage: { enabled: true, generation: 1, assignee: 'fixture-owner' }, backgroundActivatedAt: null };
+
+test.each([true, false])('observation restarts a dead writer run only where the project may run the job (runtime-only triage: %s)', async runtimeOnly => {
+    const { f, job, git } = stopped(), c = f.store.state.coordination!;
+    job.triageEffect = 'synthetic-triage-effect';
+    // A second dead writer run, on a job triage did not admit: its own issue, branch, worktree and Git, and no PR.
+    const worktree = resolve(f.root, 'dormant-worktree'), branch = 'codex/6-dormant';
+    mkdirSync(worktree);
+    const dormant: TicketJob = { ...structuredClone(job), id: 'dormant', key: 'GH-6', pr: 0, prUrl: '', branch, worktree, triageEffect: undefined, admission: { ...job.admission!, jobId: 'dormant', key: 'GH-6' } };
+    c.jobs!.push(dormant);
+    f.state.issues[6] = { ...f.state.issue, number: 6, html_url: `https://github.com/${f.store.project.repository}/issues/6` };
+    f.store.state.workLog!.push({ ...f.store.state.workLog![0], id: 'run-2', requestId: dormant.id });
+    const other = salvageGit({ head: PARTIAL, branch }), first = f.delivery.execute;
+    f.delivery.execute = async (program, args, options) => (options?.cwd === worktree ? other.answer(program, args) : undefined) ?? first(program, args, options);
+    if (runtimeOnly) Object.assign(c, RUNTIME_ONLY);
+    const before = structuredClone(dormant);
+
+    await f.delivery.observe();
+
+    expect(job).toMatchObject({ status: 'queued', writerRestarts: [{ workId: 'run-1' }] });
+    expect(git.head).toBe(HEAD);
+    if (!runtimeOnly) {
+        expect(dormant).toMatchObject({ status: 'queued', writerRestarts: [{ workId: 'run-2' }] });
+        expect(other.git.head).toBe(HEAD);
+        return;
+    }
+    // Nothing is read or written for the job the project may not run.
+    expect(dormant).toEqual(before);
+    expect(other.git.writes).toEqual([]);
+    expect(f.state.calls.filter(call => /issues\/6\b|codex\/6-dormant/.test(call))).toEqual([]);
+});
+
+test('under runtime-only triage an admitted job is restarted while a restart is due and, blocked again with its restarts spent, gets its stopped card', async () => {
+    const { f, job, writes } = stopped(), c = f.store.state.coordination!, stop = { kind: 'unclassified' as const, at: '2026-11-16T12:00:00.000Z' };
+    Object.assign(job, { triageEffect: 'synthetic-triage-effect', stop });
+    Object.assign(c, RUNTIME_ONLY);
+    // While a restart is due the card waits for it, and observation makes the restart.
+    scheduleStoppedCards(f.store);
+    expect(job.stoppedCard).toBeUndefined();
+    await f.delivery.observe();
+    expect(job).toMatchObject({ status: 'queued', writerRestarts: [{ workId: 'run-1' }] });
+    // The restarted run dies as well, and it was the last of the three.
+    const sent = writes.length;
+    job.writerRestarts!.push(...[2, 3].map(n => ({ ...job.writerRestarts![0], workId: `old-${n}` })));
+    f.store.state.workLog!.push({ ...f.store.state.workLog![0], id: 'run-2' });
+    Object.assign(job, { status: 'blocked', stop });
+
+    await f.delivery.observe();
+    scheduleStoppedCards(f.store);
+
+    expect(job).toMatchObject({ status: 'blocked', stoppedCard: { phase: 'pending', stage: 'update-base' } });
+    expect(job.writerRestarts).toHaveLength(3);
+    expect(writes).toHaveLength(sent);
 });

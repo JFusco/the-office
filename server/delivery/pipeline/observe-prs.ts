@@ -27,20 +27,21 @@ import type { DependencyStores } from './dependencies';
 
 export async function observe(this: GitHubDelivery, dependencyStores?: () => DependencyStores) {
     const background = !runtimeOnly(this.store.state.coordination!);
+    // A step outside `background` reads only the jobs this project may run (`observableJobs`), so it also serves a
+    // project in runtime-only triage. docs/office-process.md ("Runtime-only triage") lists the ones that stay out.
     if (background) {
         await retireBotClosedPRs(this);
         await retireInactiveDeliveries(this);
-        await retireExternalDeliveries(this);
-        await settleOwnerMergedStopped(this, dependencyStores);
+    }
+    await retireExternalDeliveries(this);
+    await settleOwnerMergedStopped(this, dependencyStores);
+    if (background) {
         await resumeProviderReviews(this);
         await observeMetadataParks(this);
     }
-    // Reads only the jobs this project may run, so it also serves a project in runtime-only triage.
     await retireCompletedIssues(this, dependencyStores);
-    if (background) {
-        await restartStoppedWriters(this);
-        await refreshStoppedConflicts(this);
-    }
+    await restartStoppedWriters(this);
+    if (background) await refreshStoppedConflicts(this);
     let supplementalHold: QuotaHold | undefined;
     for (const job of this.observableJobs().filter(j => j.status === 'watching' || j.stage === 'merge' && ['blocked', 'interrupted'].includes(j.status))) {
         const { detail: priorDetail, failedCheckDiagnosis: priorDiagnosis } = job;

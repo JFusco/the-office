@@ -34,7 +34,7 @@ test('a release is granted once, spent by exactly one more harness restart, and 
     const earlierRefs = spent.map(({ ref, abandoned }) => [ref, abandoned] as const);
     for (const [ref, object] of earlierRefs) git.refs.set(ref, object);
     const delivery = {
-        store: w.store, get jobs() { return w.store.state.coordination!.jobs!; },
+        store: w.store, get jobs() { return w.store.state.coordination!.jobs!; }, observableJobs: () => w.store.state.coordination!.jobs!,
         // An unpublished candidate: no remote branch and no pull request to read.
         execute: async (program: string, args: string[], options?: { readOnly?: boolean }) => {
             if (program === 'gh' && args[0] === 'api' && args[1] === `repos/${w.store.project.repository}/issues/1`) {
