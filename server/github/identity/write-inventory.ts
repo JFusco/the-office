@@ -49,6 +49,7 @@ export const WRITE_INVENTORY: readonly InventoryEntry[] = [
     direct('github-issue-assign', 'rest-add-assignees', 'server/github/assign-unowned-issue.ts'),
     harness('github-issue-close', 'rest-close-issue', 'server/delivery/closeout/closeout.ts'),
     harness('github-issue-close', 'rest-close-issue', 'server/delivery/intake/dependabot/alert-issue.ts'),
+    harness('github-issue-close', 'rest-close-issue', 'server/delivery/intake/dependency-bots/retire-bot-closed-pr.ts'),
     direct('github-native-closeout-state', 'rest-close-issue', 'server/github/github-operations.ts'),
     harness('github-issue-comment', 'rest-issue-comment', 'server/delivery/closeout/closeout.ts'),
     harness('github-issue-comment', 'rest-issue-comment', 'server/delivery/closeout/proof-comment.ts'),
