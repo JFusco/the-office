@@ -80,9 +80,9 @@ export function checkRestore({ directory }: { directory: string }): RestoreRepor
                 if (proof.sha256 !== dep.sha256 || proof.records !== dep.records || proof.idsSha256 !== dep.idsSha256)
                     throw Error('Digest mismatch');
                 if (packet) packets.set(dep.path, packet);
-                if (dep.kind === 'controller') {
-                    if (!target || !dep.schema) throw Error('Missing controller schema');
-                    verifyDatabase(target, dep.owner, dep.schema, sourceRoot);
+                if (dep.kind === 'controller' || dep.kind === 'overlord') {
+                    if (!target || !dep.schema) throw Error('Missing private store schema');
+                    verifyDatabase(target, dep.owner, dep.schema, dep.kind === 'overlord' ? resolve(sourceRoot, 'overlord') : sourceRoot);
                 }
             } catch { failures.push(dep.owner + ': missing or damaged ' + dep.kind + ' ' + dep.path); }
         }

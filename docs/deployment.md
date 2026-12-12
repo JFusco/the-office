@@ -223,6 +223,15 @@ remove a backup, replay an action, or start a service on restored data.
   The drill compares outstanding writes and lesson references after both starts.
   No scheduler or provider adapter runs. A verified backup can contain an uncertain
   write. Its original intent and receipt still govern any later read-back.
+- The Overlord wake lock under `overlord/` is independent of the deployment
+  lock. Without an observer directory the backup leaves the original version 2
+  layout alone. Under the wake lock it records an empty installation as absent,
+  or uses SQLite backup to capture the private Store at
+  `recovery/overlord/checkpoint.sqlite` and hashes any monthly history prefixes.
+  A busy writer, orphan SQLite sidecar or failed export leaves a gap. The drill
+  reads only the isolated database and checks the decision, claims, admissions
+  and Effect receipts across both restarts. This does not wake the observer or
+  restore its LaunchAgent, owner configuration or pause setting.
 - Version 1 has no proof of the controller snapshot or archive prefixes and stays
   unverified even when every SQLite copy passes. Absent project files, unsupported
   evidence outside owned storage, and a separately running Overlord writer without

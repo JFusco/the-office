@@ -2850,6 +2850,8 @@ reconfigures the service on its own; the deployment controller below sequences t
   an inventory of sizes, digests and schema. Version 2 also records the controller snapshot at
   `recovery/deployments/controller.sqlite` or reports a gap if it could not be captured. It records the
   journal prefix, release identities and hashes of the required archive prefixes and evidence.
+  The observer uses a separate wake lock. Under that lock the backup captures its SQLite checkpoint
+  and any history prefixes. An overlapping wake or incomplete export leaves a recovery gap.
   The backup receipt binds the inventory digest. The [isolated restore drill](deployment.md#check-a-backup)
   reports missing proof and never writes back to service files. A configured project whose store file does not exist is listed under `absent` with
   the path looked up, and is not copied. Only a lookup that reports no file (`ENOENT`) counts as

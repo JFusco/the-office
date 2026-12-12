@@ -2,6 +2,8 @@ import { basename, dirname, isAbsolute, relative, resolve } from 'node:path';
 import { z } from 'zod';
 import { type RecoveryDependency } from './backup-dependencies';
 import historicalProject from '../../src/contracts/historical-project.json' with { type: 'json' };
+import { project as observer } from '../overlord/read-checkpoint';
+import { observerPath } from './observer-proof';
 import { ownedEvidencePath } from './restore-artifacts';
 
 const Name = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
@@ -36,19 +38,26 @@ export function restoreInventory(bytes: Buffer, directory: string, gaps: string[
         || new Set(entries.map(entry => entry.source)).size !== entries.length || !databases.some(entry => entry.name === 'office-control'))
         throw Error('Missing control store, duplicate identity or invalid filename');
     gaps.push(...inventory.gaps);
-    if (absent?.length) gaps.push(...absent.map(entry => entry.name + ': no saved database'));
+    const privateFile = resolve(sourceRoot, observerPath);
+    const observerAbsent = absent?.find(entry => basic.version === 2 && entry.name === observer.id && entry.source === privateFile);
+    for (const entry of absent ?? []) if (entry !== observerAbsent) gaps.push(entry.name + ': no saved database');
     if (basic.version === 1) return inventory;
+    const exported = dependencies.find(dep => dep.kind === 'overlord');
+    if (entries.some(entry => entry !== observerAbsent && (entry.name === observer.id || entry.source === privateFile))
+        || exported && observerAbsent) throw Error('Ambiguous Overlord checkpoint');
     const projectRoots = new Map<string, string>();
     for (const { name, source } of databases) {
         if (name === 'office-control') continue;
         const root = name === historicalProject.id ? sourceRoot : resolve(sourceRoot, 'projects', name);
         if (source === resolve(root, 'office.sqlite')) projectRoots.set(name, root);
     }
+    if (exported) projectRoots.set(observer.id, dirname(privateFile));
     const paths = new Set<string>();
     for (const dep of dependencies) {
         const copied = !['archive', 'evidence'].includes(dep.kind);
         if (paths.has(dep.path) || (copied ? dep.copy !== 'recovery/' + dep.path : dep.copy !== undefined)
-            || (copied && dep.owner !== 'office-deploy'))
+            || (dep.kind === 'overlord' ? dep.owner !== observer.id || dep.path !== observerPath || !dep.schema
+                : copied && (dep.owner !== 'office-deploy' || dep.path.startsWith('overlord/'))))
             throw Error('Unexpected dependency binding');
         paths.add(dep.path);
         if (!copied) {
@@ -56,15 +65,15 @@ export function restoreInventory(bytes: Buffer, directory: string, gaps: string[
             if (!projectRoot || relative(sourceRoot, path) !== dep.path)
                 throw Error('Unexpected external dependency path');
             const archive = archives.find(archive => archive.directory === resolve(projectRoot, 'archive'));
-            const owned = dep.kind === 'evidence' ? ownedEvidencePath(relative(projectRoot, path))
+            const owned = dep.kind === 'evidence' ? dep.owner !== observer.id && ownedEvidencePath(relative(projectRoot, path))
                 : !!archive && dirname(path) === archive.directory && archive.files.some(file => file.name === basename(path) && file.bytes === dep.bytes);
             if (!owned) throw Error('External dependency outside owner storage');
         }
         if (dep.kind === 'archive' && (dep.records === undefined || !dep.idsSha256)) throw Error('Missing archive record identities');
-        if (dep.kind === 'overlord') gaps.push('Unrecognized Overlord snapshot contract');
     }
     for (const { directory: root, files } of archives) {
-        const owner = entries.find(entry => dirname(entry.source) === dirname(root))?.name;
+        const owner = exported && root === resolve(dirname(privateFile), 'archive')
+            ? observer.id : entries.find(entry => dirname(entry.source) === dirname(root))?.name;
         for (const file of files) {
             const path = relative(sourceRoot, resolve(root, file.name));
             if (!dependencies.some(dep => dep.kind === 'archive' && dep.owner === owner && dep.path === path && dep.bytes === file.bytes))
