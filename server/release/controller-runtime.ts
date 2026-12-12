@@ -12,6 +12,7 @@ import { endHeldDeployment } from './end-held-deployment';
 import { launchDomain } from './launchctl';
 import { officeClient } from './service-http';
 import { servicePlistPath } from './service-plist';
+import { repairInvocation } from './repair-binding';
 
 /** The machine a controller acts on. The default is the real one; tests supply their own. */
 export interface ControllerMachine {
@@ -43,7 +44,10 @@ const USAGE = 'controller: deploy COMMIT --operation ID --controller COMMIT | re
  */
 export async function runController(args: string[], machine: ControllerMachine = realMachine()): Promise<number> {
     const [verb, subject] = args, operation = option(args, '--operation'), controller = option(args, '--controller');
-    const known = verb === 'deploy' ? !!(subject && operation && controller) : verb === 'resume' ? !!subject : verb === 'end' ? !!(subject && operation) : false;
+    let repair;
+    try { if (verb === 'deploy-repair') repair = repairInvocation(args); }
+    catch { machine.log('Invalid repair request'); return 2; }
+    const known = verb === 'deploy' || repair ? !!(subject && operation && controller) : verb === 'resume' ? !!subject : verb === 'end' ? !!(subject && operation) : false;
     if (!known) { machine.log(USAGE); return 2; }
     const { dataRoot, execute, plistPath } = machine, idleMinutes = Number(option(args, '--idle-minutes'));
     const plist = JSON.parse(await execute('plutil', ['-convert', 'json', '-o', '-', plistPath], { readOnly: true, timeout: 30_000 }));
@@ -57,7 +61,7 @@ export async function runController(args: string[], machine: ControllerMachine =
             now: () => new Date(), sleep: ms => sleep(ms).then(() => undefined), alive,
             observe: event => machine.log(JSON.stringify({ at: new Date().toISOString(), ...event })),
         };
-        const outcome: DeployOutcome = verb === 'deploy' ? await deploy(ctx, { operation: operation!, target: subject, controller: controller! })
+        const outcome: DeployOutcome = verb === 'deploy' || repair ? await deploy(ctx, { operation: operation!, target: subject, controller: controller!, repair })
             : verb === 'resume' ? await resumeDeploy(ctx, subject) : await endHeldDeployment(ctx, { operation: operation!, owner: subject });
         machine.log(JSON.stringify(outcome));
         return 0;
