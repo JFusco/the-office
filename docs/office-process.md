@@ -2880,6 +2880,16 @@ backup and keep all affected writers stopped.
 
 ### Deployment
 
+An unattended repair uses the pinned controller's separate `deploy-repair` verb.
+The caller owns independent review and CI evidence. The controller restricts the first
+rollout to a single reviewed display commit with UI tests, based directly on the
+running release. Under the deploy lock and again before the fence is sent, it checks
+the release floor, both merge parents, the whole tree, all changed paths and file
+modes, current pin and idle source instance. If the running release already contains
+the merge, the caller checks recovery without deploying. Other differences require
+an operator. The ordinary fence, backup, start, verification and rollback steps apply.
+Only an operator can change the controller pin. The repair route has no floor override.
+
 `pnpm office deploy COMMIT` replaces the running release with a verified one. The command only
 launches the controller and reports; the controller (`server/release/deploy.ts`) runs from the
 release named by the controller pin (`controller-pin.json` in the data root), never from the

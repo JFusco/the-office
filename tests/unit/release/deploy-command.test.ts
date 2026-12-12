@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { writeControllerPin } from '../../../server/release/controller-pin';
 import { deployCommand } from '../../../server/release/deploy-command';
+import { repairInvocation } from '../../../server/release/repair-binding';
+import { repair } from './repair-fixture';
 import { recordDeployStep, startDeployJournal } from '../../../server/release/deploy-journal';
 import { concludeOperation } from '../../../server/release/deploy-outcome';
 import { deployPaths, operationPaths } from '../../../server/release/deploy-paths';
@@ -40,6 +42,38 @@ const command = async (root: string, args: string[], answer: (call: Call) => str
     const code = await deployCommand(args, { execute, dataRoot: root, repo: REPO, log: line => lines.push(line), now: () => new Date('2026-11-20T03:00:00.000Z') });
     return { code, calls: calls.filter(call => call.program !== 'git'), checks, log, git, text: lines.join('\n') };
 };
+
+test('repair binds the local repository and refuses overrides before launching the controller', async () => {
+    const root = dataRoot(), { repo, ...proof } = repair;
+    writeFileSync(resolve(releaseDirectory(root, PIN), 'server/release/check-repair-target.ts'), 'export {};\n');
+    buildFakeRelease(root, PIN);
+    writeControllerPin(root, PIN);
+    const args = ['repair', JSON.stringify(proof)];
+    const launched = await command(root, args, call => outcome('deployed', call.args[call.args.indexOf('--operation') + 1]));
+    expect(launched.code).toBe(0);
+    expect(launched.calls).toHaveLength(1);
+    const invocation = launched.calls[0].args.slice(3);
+    expect(invocation[0]).toBe('deploy-repair');
+    expect(repairInvocation(invocation)).toEqual({ ...proof, repo: REPO });
+    expect(await command(root, ['repair', JSON.stringify({ ...proof, repo })])).toMatchObject({ calls: [], code: 1 });
+    expect(await command(root, [...args, '--below-floor'])).toMatchObject({ calls: [], code: 1 });
+});
+
+test('a controller without repair support refuses repair before launch and can still deploy manually', async () => {
+    const root = dataRoot(), { repo, ...proof } = repair;
+    writeControllerPin(root, PIN);
+    const refused = await command(root, ['repair', JSON.stringify(proof)], echoed);
+    expect(refused).toMatchObject({ code: 1, calls: [], checks: [] });
+    expect(JSON.parse(refused.text)).toMatchObject({
+        status: 'refused', reason: expect.stringContaining(`Pinned controller ${PIN} does not support deploy-repair`),
+    });
+    expect(existsSync(deployPaths(root).directory)).toBe(false);
+
+    const manual = await command(root, [TARGET], echoed);
+    expect(manual.code).toBe(0);
+    expect(manual.calls).toHaveLength(1);
+    expect(manual.calls[0].args.slice(3, 5)).toEqual(['deploy', TARGET]);
+});
 
 test('deploy COMMIT launches the pinned controller, even when the target carries newer controller code', async () => {
     const root = dataRoot();
