@@ -30,7 +30,6 @@
   "187": "validate_pr_body.cjs",
   "188": "claude-session-inventory.ts",
   "192": "extract-worker.mjs",
-  "196": "unit-test-scope.mjs",
   "202": "routing.js",
   "203": "qa-plan-retry.ts",
   "204": "routing.js",
