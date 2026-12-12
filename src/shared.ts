@@ -1195,6 +1195,7 @@ export interface OfficeConfigSummary {
     holds: { key: string; reason: string }[];
 }
 export interface OfficeSnapshot {
+    workerContracts?: import('./contracts/work').WorkerContractFailure[];
     preferences?: OfficePreferences;
     features?: import('./contracts/features').Feature[];
     featureQuestions?: import('./contracts/features').FeatureQuestionProjection[];

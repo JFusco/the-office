@@ -1,4 +1,5 @@
 import { processGroupAlive } from '../../workers/process';
+import { stoppedAtContractGate } from '../../workers/record-failure';
 import { investigationReady } from './readiness';
 import { runInvestigation, INVESTIGATION_ATTEMPTS, type InvestigationRunner } from './run';
 import type { Store } from '../../store/store';
@@ -8,7 +9,7 @@ import type { WorkEligibility } from '../../../src/shared';
 /** Pure queue projection plus a synchronous source/process fence immediately before claim. */
 export function scheduledInvestigations(store: Store, run: InvestigationRunner, now = store.clock.now(), alive = processGroupAlive): ScheduledWork[] {
     return (store.state.it?.investigations || []).filter(entry => !entry.retirement).map(entry => {
-        const ready = () => investigationReady(store, entry, alive) && !(store.state.workLog || []).some(work => work.requestId === entry.id && (!work.processId || ['running', 'stopping'].includes(work.status) || alive(work.processId)));
+        const ready = () => investigationReady(store, entry, alive) && !(store.state.workLog || []).some(work => work.requestId === entry.id && !stoppedAtContractGate(work) && (!work.processId || ['running', 'stopping'].includes(work.status) || alive(work.processId)));
         const due = () => ['queued', 'working'].includes(entry.status) && entry.attempts < INVESTIGATION_ATTEMPTS && (!entry.nextAt || Date.parse(entry.nextAt) <= store.clock.now().getTime()) && ready();
         const exhausted = entry.attempts >= INVESTIGATION_ATTEMPTS && (entry.status !== 'working' || !!entry.nextAt && Date.parse(entry.nextAt) <= now.getTime());
         const state: WorkEligibility['state'] = entry.status === 'resolved' ? 'terminal' : !['queued', 'working'].includes(entry.status) || exhausted ? 'blocked' : store.state.paused || store.state.draining || !ready() || !!entry.nextAt && Date.parse(entry.nextAt) > now.getTime() ? 'waiting' : 'runnable';

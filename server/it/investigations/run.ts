@@ -6,6 +6,7 @@ import { sanitize } from '../../office/security';
 import { investigationEvidence, investigationEvidenceDigests } from './evidence';
 import { investigationReady } from './readiness';
 import { processGroupAlive } from '../../workers/process';
+import { stoppedAtContractGate } from '../../workers/record-failure';
 import { syncInvestigations } from './ledger';
 import type { Store } from '../../store/store';
 import { INVESTIGATION_TIMEOUT, INVESTIGATION_ATTEMPTS } from './budget';
@@ -22,7 +23,7 @@ export async function runInvestigation(store: Store, id: string, run: Investigat
     const entry = store.state.it?.investigations?.find(entry => entry.id === id), now = store.clock.now();
     if (!entry || entry.retirement || !['queued', 'working'].includes(entry.status) || entry.attempts >= INVESTIGATION_ATTEMPTS || entry.nextAt && Date.parse(entry.nextAt) > now.getTime() || !investigationReady(store, entry, alive)) return;
     const ownWorkers = store.state.workLog?.filter(work => work.requestId === id) || [];
-    if (ownWorkers.some(work => !work.processId || ['running', 'stopping'].includes(work.status) || alive(work.processId))) return;
+    if (ownWorkers.some(work => !stoppedAtContractGate(work) && (!work.processId || ['running', 'stopping'].includes(work.status) || alive(work.processId)))) return;
     entry.attempts++; entry.status = 'working'; entry.updatedAt = now.toISOString();
     entry.nextAt = new Date(now.getTime() + INVESTIGATION_TIMEOUT + 30000).toISOString();
     store.save();

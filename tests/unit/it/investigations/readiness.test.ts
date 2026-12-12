@@ -11,6 +11,11 @@ test('the original group, worker state, active claim and project controls all fe
         expect(investigationReady(f.store, entry, () => true)).toBe(false);
         for (const pid of [undefined, 0, -1, NaN]) { f.worker.processId = pid; expect(investigationReady(f.store, entry, dead)).toBe(false); }
         f.worker.processId = 2147483600; f.worker.status = 'stopping'; expect(investigationReady(f.store, entry, dead)).toBe(false); f.worker.status = 'failed';
+        const local = { ...f.worker, id: 'local-stop', processId: undefined,
+            failure: { category: 'other' as const, dispatched: false, contractId: 'contract', detail: 'Contract stopped before dispatch' } };
+        f.store.state.workLog!.push(local);
+        expect(investigationReady(f.store, entry, dead)).toBe(true);
+        local.status = 'running'; expect(investigationReady(f.store, entry, dead)).toBe(false); local.status = 'failed';
         const claim = f.store.claimWork({ projectId: 'brain', kind: 'notice', id: 'notice' }, 'owner', 'send')!;
         expect(investigationReady(f.store, entry, dead)).toBe(false); f.store.finishClaim(claim.id, 'completed');
         f.store.state.paused = true; expect(investigationReady(f.store, entry, dead)).toBe(false); f.store.state.paused = false;
