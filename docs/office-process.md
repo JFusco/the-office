@@ -1040,6 +1040,31 @@ remains uncertain until Avery decides the established recovery path. Repeated ob
 keep older receipts and reuse identical evidence. The audit changes only its local receipt
 list. Existing jobs, board state, original receipts and recovery ownership are preserved.
 
+### Selecting a worker for an Office harness repair
+
+The repair policy is separate from normal Office role settings. It leaves GitHub quota
+writers, Codex-only proof and retained QA policy intact. The repair owner supplies the
+allowed providers, the proof requirement and any provider, model or effort pin. A conflict
+stops selection. A health check, known wait or unchanged receipt needs no model.
+
+An investigation prefers GPT-6.2 Sol at medium effort. An isolated edit prefers Opus 5.5 at
+medium effort. Work across stages or a failed validation raises effort to high. Sensitive
+work prefers GPT-6.2 Astra at high effort. Reserve xhigh for an unresolved complex repair.
+Review uses a fresh read-only session at high effort on the other provider. The same
+provider needs explicit permission for a separate session. Recheck the head before
+accepting the review. These choices grant no write or release authority.
+
+The caller must qualify each exact route under the service identity and check its current
+account and holds. Bind dispatch to the qualified executable's physical path and file
+identity. Bind review to the matching new session receipt and prelaunch inventory.
+Only a confirmed prelaunch unavailability permits the other eligible
+provider. The claim owner saves separate attempt IDs together before starting a worker,
+and checks the decision and head in that same transaction. A missing receipt, an uncertain
+or started run, or a refusal after dispatch requires reconciliation of the process, saved
+result, worktree and Effects. Disabling a route affects the next selection only.
+Keep requested settings separate from observed usage. Claude effort remains unknown.
+An unpriced run retains its usage. No route is activated by installing this policy.
+
 ### Claude subscription quota
 
 A first-party Claude developer run can report that its subscription has reached a usage limit.
