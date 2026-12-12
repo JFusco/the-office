@@ -1,7 +1,6 @@
 {
   "8": "OfficeSnapshot",
   "12": "officeTime",
-  "16": "App.tsx",
   "22": "stopped-record.ts",
   "24": "delivery-retry.ts",
   "25": "metadata-recheck-cards.ts",
@@ -27,9 +26,7 @@
   "142": "session-context-file.ts",
   "146": "session-scope.ts",
   "148": "recorded-gh-command.ts",
-  "149": "preferences-store.ts",
   "150": "plans.cjs",
-  "166": "cms-handoff/ledger.ts",
   "170": "reconcile-merges.cjs",
   "172": "refresh-issue-state.cjs",
   "173": "release-marker-policy.ts",
