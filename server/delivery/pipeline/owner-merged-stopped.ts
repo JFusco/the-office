@@ -114,7 +114,7 @@ async function settle(delivery: GitHubDelivery, job: TicketJob, stores: () => De
  */
 export async function settleOwnerMergedStopped(delivery: GitHubDelivery,
     stores: () => DependencyStores = () => new Map([[delivery.store.project.id, delivery.store]])): Promise<void> {
-    for (const job of delivery.jobs.filter(job => eligible(delivery, job))) {
+    for (const job of delivery.observableJobs().filter(job => eligible(delivery, job))) {
         try { await settle(delivery, job, stores); }
         catch { /* The stop stays for read-back. */ }
     }

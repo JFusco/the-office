@@ -75,3 +75,15 @@ test.each(['running', 'unterminated', 'writer', 'wrong-work', 'wrong-claim', 'wr
         expect(a.job.status).toBe('blocked');
         expect(a.execute).not.toHaveBeenCalled();
     });
+
+test.each([[true, true], [true, false], [false, true], [false, false]])('observation retires an externally completed handoff only where the project may run the job (runtime-only triage: %s, admitted: %s)', async (runtimeOnly, admitted) => {
+    const a = fixture();
+    if (runtimeOnly) Object.assign(a.store.state.coordination!, { triage: { enabled: true, generation: 1, assignee: 'fixture-owner' }, backgroundActivatedAt: null });
+    if (admitted) a.job.triageEffect = 'synthetic-triage-effect';
+    const before = structuredClone(a.job);
+    await a.delivery.observe();
+    if (!runtimeOnly || admitted) return expect(a.job).toMatchObject({ status: 'cancelled', detail: expect.stringContaining('Retired the read-only handoff') });
+    // The job the project may not run is neither read nor changed.
+    expect(a.job).toEqual(before);
+    expect(a.execute).not.toHaveBeenCalled();
+});

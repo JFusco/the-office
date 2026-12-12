@@ -39,7 +39,8 @@ async function unchangedSinceAccepted(delivery: GitHubDelivery, job: TicketJob, 
  */
 export async function restartStoppedWriters(delivery: GitHubDelivery) {
     const { store } = delivery;
-    for (const job of [...delivery.jobs]) {
+    // Under runtime-only triage only the jobs the project may run; every job otherwise.
+    for (const job of [...delivery.observableJobs()]) {
         const quotaGuard = await quotaRestartGuard(delivery,job);
         if (quotaGuard === false) continue;
         const candidate = writerRestartCandidate(store, job, store.clock.now());

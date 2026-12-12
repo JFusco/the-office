@@ -56,7 +56,7 @@ function ownerSettles(delivery: GitHubDelivery, job: TicketJob): boolean {
 
 /** Retire the Office handoff, not its evidence; no completion, CI or publication claim. */
 export async function retireExternalDeliveries(delivery: GitHubDelivery): Promise<void> {
-    for (const job of delivery.jobs.filter(job => eligible(delivery, job) || ownerSettles(delivery, job))) {
+    for (const job of delivery.observableJobs().filter(job => eligible(delivery, job) || ownerSettles(delivery, job))) {
         try {
             const prior = structuredClone(job), { store } = delivery;
             const issueUrl = `https://github.com/${store.project.repository}/issues/${Number(job.key.slice(3))}`;
