@@ -37,7 +37,7 @@ const holds: [string, (fixture: Fixture) => void, string][] = [
     ['a queued recovery request', ({ f, job }) => { (f.store.state.coordination!.requests ??= []).push({ id: 'request', key: job.key, status: 'queued' } as never); }, 'owns this ticket'],
     ['a queued investigation', ({ f, job }) => { ((f.store.state.it ??= {} as never).investigations ??= []).push({ status: 'queued', source: { requestId: job.id } } as never); }, 'owns this ticket'],
     ['a tracked Dependabot alert', ({ f }) => { (f.store.state.coordination!.alertIssues ??= []).push({ id: 'dependabot-alert-3', alert: 3, issue: 5 } as never); }, 'Dependabot alert closeout'],
-    ['a park', ({ job }) => { job.parked = { stage: 'implement', reason: 'Decision needed', instruction: '', at: job.stop!.at, published: true } as never; }, 'still needs settlement'],
+    ['a published park', ({ job }) => { job.parked = { stage: 'implement', reason: 'Decision needed', instruction: '', at: job.stop!.at, published: true } as never; }, 'still needs settlement'],
     ['a Block-lane move in progress', ({ job }) => { job.stoppedCard = { id: 'card', stop: job.stop!.at, stage: 'implement', reason: '', repository: '', phase: 'moved' }; }, 'still needs settlement'],
     ['a pending cleanup', ({ job }) => { job.candidateCleanup = { status: 'pending', detail: '', at: job.stop!.at }; }, 'still needs settlement'],
     ['a parent waiting on this CI repair', ({ f, job }) => { f.delivery.jobs.push(other(job, { status: 'watching', ciFollowupKey: job.key })); }, 'waits on this one'],
@@ -52,6 +52,18 @@ test.each(holds)('%s holds the job', (_name, arrange, reason) => {
     const fixture = closedVerdict();
     arrange(fixture);
     expect(retirementHold(fixture.f.delivery, fixture.job, own(fixture))).toContain(reason);
+});
+
+test('a park that never published is no hold, and a write it left unsettled still is', () => {
+    const fixture = closedVerdict(), { f, job } = fixture;
+    job.parked = { stage: 'implement', reason: 'Decision needed', at: job.stop!.at, published: false };
+    expect(retirementHold(f.delivery, job, own(fixture))).toBe('');
+    job.boardUpdates = [{ status: 'uncertain' } as never];
+    expect(retirementHold(f.delivery, job, own(fixture))).toContain('needs read-back');
+    delete job.boardUpdates;
+    f.store.putEffect({ id: `harness:${job.id}:park-comment:1`, work: { projectId: f.store.project.id, kind: 'delivery', id: job.id }, attemptId: job.id, operation: 'github-issue-comment', target: f.issueUrl,
+        authorization: 'office-harness', payload: {}, expectedState: {}, status: 'uncertain', createdAt: job.stop!.at, dispatchedAt: job.stop!.at, verifiedAt: '', receipt: null, error: '', elapsedMs: null } as EffectIntent);
+    expect(retirementHold(f.delivery, job, own(fixture))).toContain('Missing settled Effect');
 });
 
 test('a job in another project that waits on this one holds it', () => {
