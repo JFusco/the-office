@@ -1540,8 +1540,14 @@ and unedited since.
   on its own Effect. The winning dispatch claim saves the pre-write description history. The first
   attempted read-back records its source, the PR response, the outcome of content and link checks,
   and the post-write history or the reason it was unavailable. Reconciliation can verify content
-  later while preserving the first observation. An outside publisher using the same App can set
-  the selected text immediately before the Office request. GitHub can report the same edit in
+  later while preserving the first observation. The observation labels the one new edit by its
+  editor (`compare-patch-history.ts`). An editor of a type other than `Bot` is a different editor.
+  No editor, one with no type, or a bot without a node id, a login or a numeric id is left
+  unavailable. Only then are the pinned writer's numeric id and, last, the login compared. GitHub's
+  GraphQL API gives a bot's login bare, and the configured writer login ends in `[bot]`; either form
+  names the pinned bot, and another id or login is a different editor. The label is supplemental: no
+  ownership, qualification or park decision reads it. An outside publisher using the same App can
+  set the selected text immediately before the Office request. GitHub can report the same edit in
   both executions. The receipt therefore records authorship as unproved. Qualification and live
   certification remain under #629.
 - With no Office write recorded, a completed maintenance run proves a never-edited description it

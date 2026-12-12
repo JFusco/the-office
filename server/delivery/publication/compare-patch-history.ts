@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { PatchObservation, PatchSnapshot, PatchTarget } from '../../../src/contracts/pr-metadata';
 import type { EffectWriter } from '../../../src/contracts/write-identity';
+import { restLogin } from '../../github/pr-observation-shape';
 
 export function matchesPatchTarget(h: Pick<PatchSnapshot, 'repository' | 'number' | 'url' | 'state' | 'base' | 'branch' | 'head'>, t: PatchTarget): boolean {
     return h.repository === t.repository && h.number === t.number && h.url === t.url && h.state === 'OPEN' &&
@@ -25,9 +26,13 @@ export function comparePatchHistory(record: PatchObservation, writer: EffectWrit
     if (added.length !== 1) return 'multiple-new-edits';
     const [edit] = added, edited = Date.parse(edit.editedAt);
     if (b.revision.lastEditId !== edit.id || a.edits.some(e => Date.parse(e.editedAt) >= edited)) return 'ambiguous-latest-edit';
-    if (edit.editor?.type && edit.editor.type !== 'Bot') return 'different-editor';
-    if (!writer.botId || !edit.editor?.type || !edit.editor.id || !edit.editor.databaseId) return 'editor-unavailable';
-    if (edit.editor.databaseId !== writer.botId || edit.editor.login !== writer.login) return 'different-editor';
+    const editor = edit.editor;
+    if (editor?.type && editor.type !== 'Bot') return 'different-editor';
+    if (!writer.botId || !editor?.type || typeof editor.id !== 'string' || !editor.id || typeof editor.login !== 'string' || !editor.login ||
+        !(typeof editor.databaseId === 'number' && editor.databaseId > 0)) return 'editor-unavailable';
+    // GraphQL gives a bot's login bare and REST adds `[bot]`; the pinned writer login is the REST form. The numeric id decides first.
+    if (editor.databaseId !== writer.botId || restLogin({ __typename: editor.type, login: editor.login }, 'description editor') !== writer.login)
+        return 'different-editor';
     // No bound on provider clock offset or edit timestamp precision establishes an ordering with the local request.
     return 'app-edit-request-window-unknown';
 }

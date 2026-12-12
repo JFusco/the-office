@@ -47,7 +47,8 @@ async function fixture(kind: 'delivery' | 'ci') {
 const app = 'app:' + APP.installationId;
 const isHistory = (args: string[], input?: string) => args[1] === 'graphql' && input?.includes('... on Bot{databaseId}');
 const oldAt = '2026-11-24T10:00:00Z', editAt = '2026-11-24T10:01:00Z';
-const editor = { type: 'Bot', id: 'BOT_fixture', databaseId: APP.botId, login: APP.botLogin };
+// GraphQL names a bot without the `[bot]` suffix the pinned writer login carries.
+const editor = { type: 'Bot', id: 'BOT_fixture', databaseId: APP.botId, login: APP.botLogin.replace('[bot]', '') };
 const oldEdit = { id: 'earlier', createdAt: oldAt, editedAt: oldAt, deletedAt: null, editor };
 const newEdit = { id: 'new', createdAt: editAt, editedAt: editAt, deletedAt: null, editor };
 
@@ -254,6 +255,41 @@ test.each(['ci', 'delivery'] as const)('%s records an intervening same-App edit 
     await reopened.publish();
     expect(reopened.store.getEffect(f.id)?.patchObservation).toStrictEqual(observation);
     expect(historyPrincipals).toEqual([app, app]);
+    expect(patches).toBe(1);
+});
+
+test.each([['ci', 'alone'], ['ci', 'beside the bot'], ['delivery', 'alone'], ['delivery', 'beside the bot']] as const)('%s labels identical text a person set during the dispatch (%s) as not the bot\'s one edit', async (kind, how) => {
+    const f = await fixture(kind); usePatchApp(f.store);
+    recordEdits(f.pr, oldEdit);
+    const personEdit = { ...newEdit, id: 'person', editor: { type: 'User', id: 'USER_fixture', login: 'a-person' } } as unknown as typeof oldEdit;
+    const execute = f.delivery.execute;
+    let patches = 0;
+    f.delivery.execute = async (program, args, options) => {
+        if (args.includes('PATCH')) {
+            const row = f.store.getEffect(f.id)!;
+            expect(row).toMatchObject({ status: 'dispatching', dispatchedAt: expect.any(String),
+                patchObservation: { before: { history: { edits: [oldEdit] } } } });
+            expect(row.patchObservation).not.toHaveProperty('firstRead');
+            expect(JSON.parse(options!.input!)).toStrictEqual(f.selected);
+            patches++;
+            // The person's edit lands first, so the claimed request finds the selected text already there.
+            Object.assign(f.pr, f.selected);
+            if (how === 'alone') recordEdits(f.pr, personEdit, oldEdit);
+            else recordEdits(f.pr, { ...newEdit, editedAt: '2026-11-24T10:01:01Z' }, personEdit, oldEdit);
+            return '{}';
+        }
+        return execute(program, args, options);
+    };
+    await f.publish();
+    const settled = f.store.getEffect(f.id)!;
+    expect(settled.status).toBe('verified');
+    expect(settled.receipt).toStrictEqual(receiptOf(f, kind));
+    expect(settled.qualification).toBeUndefined();
+    expect(settled.patchObservation).toMatchObject({ authorship: 'unproved', returnedAt: expect.any(String),
+        firstRead: { source: 'dispatch', status: 'observed', content: { outcome: 'matched' },
+            comparison: how === 'alone' ? 'different-editor' : 'multiple-new-edits' } });
+    const h = await readDescriptionHistory(f.store, f.delivery.execute, f.pr.number);
+    expect(ownDescription(f.store, f.job, h).owned).toBe(false);
     expect(patches).toBe(1);
 });
 

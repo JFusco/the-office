@@ -458,9 +458,14 @@ async function completeCIMetadataRepair(f: ReturnType<typeof metadataFixture>) {
     return `harness:${f.job.id}:ci-repair:prior-ci-metadata`;
 }
 
-test.each(['delivery', 'ci'] as const)('a verified %s App PATCH still requires a human edit on the next head after restart', async publisher => {
+// GraphQL names a bot without the `[bot]` suffix the pinned writer login carries.
+const BOT_EDITOR = { __typename: 'Bot', id: 'BOT_fixture', login: APP.botLogin.replace('[bot]', ''), databaseId: APP.botId };
+const PERSON_EDITOR = { __typename: 'User', id: 'USER_fixture', login: 'a-person' };
+
+test.each([['delivery', 'bot'], ['delivery', 'person'], ['ci', 'bot'], ['ci', 'person']] as const)('a verified %s App PATCH whose observed edit is the %s\'s still requires a human edit on the next head after restart', async (publisher, by) => {
     const f = metadataFixture(publisher === 'delivery', { onDisk: true });
     usePatchApp(f.store);
+    const editor = by === 'bot' ? BOT_EDITOR : PERSON_EDITOR;
     const boundBody = f.pr.body;
     editDescription(f.pr, `${boundBody}\nEarlier description edit.\n`);
     editDescription(f.pr, boundBody);
@@ -472,11 +477,14 @@ test.each(['delivery', 'ci'] as const)('a verified %s App PATCH still requires a
             return JSON.stringify({ total_count: 1, check_runs: [{ id: 10, head_sha: f.pr.head.sha, name: 'unit', status: 'completed', conclusion: 'success' }] });
         if (program === 'gh' && args[1]?.endsWith('/status'))
             return JSON.stringify({ sha: f.pr.head.sha, total_count: 0, statuses: [], state: 'success' });
-        const response = await execute(program, args, options);
-        if (program === 'gh' && args.includes('PATCH')) {
-            descriptionNode(f.pr).userContentEdits.nodes[0].editor =
-                { __typename: 'Bot', id: 'BOT_fixture', login: APP.botLogin, databaseId: APP.botId };
+        const patch = program === 'gh' && args.includes('PATCH');
+        // A person sets the selected text while the claimed request is in flight, so the request itself changes nothing.
+        if (patch && by === 'person') {
+            editDescription(f.pr, JSON.parse(options!.input!).body);
+            descriptionNode(f.pr).userContentEdits.nodes[0].editor = editor;
         }
+        const response = await execute(program, args, options);
+        if (patch && by === 'bot') descriptionNode(f.pr).userContentEdits.nodes[0].editor = editor;
         return response;
     });
     f.delivery.execute = provider;
@@ -488,9 +496,9 @@ test.each(['delivery', 'ci'] as const)('a verified %s App PATCH still requires a
         patchObservation: {
             authorship: 'unproved', before: { history: { head: f.job.head, edits: baselineEdits } },
             firstRead: {
-                status: 'observed', comparison: 'app-edit-request-window-unknown',
+                source: 'dispatch', status: 'observed', comparison: by === 'bot' ? 'app-edit-request-window-unknown' : 'different-editor',
                 after: { history: { head: f.job.head, edits: [
-                    expect.objectContaining({ editor: expect.objectContaining({ type: 'Bot', login: APP.botLogin, databaseId: APP.botId }) }),
+                    expect.objectContaining({ editor: expect.objectContaining({ type: editor.__typename, login: editor.login }) }),
                     ...baselineEdits,
                 ] } },
             },
