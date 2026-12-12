@@ -1,14 +1,16 @@
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { runRetrospective, retryDelay, RETROSPECTIVE_TIMEOUT, type KnowledgeRunner } from '../../../server/knowledge/run-retrospective';
 import { scheduledRetrospectives } from '../../../server/knowledge/scheduled-retrospectives';
 import { acceptRetrospective } from '../../../server/knowledge/accept-retrospective';
 import { retrospectiveFacts, PACKET_LIMIT, type RetrospectivePacket } from '../../../server/knowledge/retrospective-facts';
 import { jobSubject } from '../../../server/knowledge/retrospective-subject';
-import { completedId } from '../../../server/knowledge/retrospective-triggers';
+import { completedId, retiredId } from '../../../server/knowledge/retrospective-triggers';
 import type { RetrospectiveResult } from '../../../server/knowledge/retrospective-result';
 import { job, knowledgeStore, learningLesson, result } from './knowledge-fixture';
 import { captureLearning } from '../../../server/knowledge/learning-events';
+import { configureKnowledge } from '../../../server/knowledge/lesson-commands';
 import { maintainLearning } from '../../../server/knowledge/learning-maintenance';
+import { previewReviews } from '../../../server/knowledge/review-eligibility';
 
 const cleanup: (() => void)[] = [];
 afterEach(() => cleanup.splice(0).forEach(fn => fn()));
@@ -161,4 +163,114 @@ test('a retrospective for a job that is no longer retained completes without a m
     expect(calls).toBe(0);
     expect(store.state.knowledge!.consumed).toContain('gone-job:parked:1');
     expect(id).toBeTruthy();
+});
+
+test('acceptance rollback retains frozen proof and the next event, and replay consumes only the claimed batch', async () => {
+    const { store, advance } = setup();
+    const source = { kind: 'investigation' as const, id: 'case' };
+    const capture = (cause: string) => captureLearning(store, source, '', 'it-investigation', cause, { cause }, 'Diagnosis');
+    capture('first');
+    const first = store.state.knowledge!.pending[0];
+    let attempts = 0;
+    const runner = (async () => {
+        attempts++;
+        if (attempts === 1) {
+            capture('second');
+            expect(() => store.transaction(() => {
+                acceptRetrospective(store, first, { catalog: {} }, { summary: 'Incomplete', lessons: [] }, 'rolled-back');
+                throw Error('Crash before commit');
+            })).toThrow('Crash before commit');
+            throw Error('Interrupted');
+        }
+        return { lessons: [], summary: 'Recorded' };
+    }) as KnowledgeRunner;
+    await runRetrospective(store, runner, first.id);
+    expect(store.state.knowledge!.retrospectives).toHaveLength(0);
+    expect(store.state.knowledge!.reviewedEvents || []).toHaveLength(0);
+    expect(store.state.knowledge!.pending).toHaveLength(2);
+    advance(86400000);
+    await runRetrospective(store, runner, first.id);
+    store.state.knowledge = structuredClone(store.state.knowledge!);
+    await runRetrospective(store, runner, first.id);
+    expect(attempts).toBe(2);
+    expect(store.state.knowledge!.pending).toHaveLength(1);
+    expect(store.state.knowledge!.retrospectives[0].eventIds).toEqual(first.eventIds);
+    expect(store.state.knowledge!.reviewedEvents).toEqual(first.review!.keys);
+});
+
+test('re-enabling preserves a pending completion through failed acceptance and suppresses work finished while off', async () => {
+    const { store, advance, done, id } = setup();
+    captureLearning(store, { kind: 'job', id: done.id }, done.key, 'review', 'observation', {}, 'Reviewed');
+    maintainLearning(store);
+    const batch = store.state.knowledge!.pending[0];
+    expect(batch.id).not.toBe(id);
+    expect(batch.review?.triggerIds).toContain(id);
+
+    configureKnowledge(store, { enabled: false });
+    const suppressed = job({ status: 'completed' });
+    store.state.coordination!.jobs!.push(suppressed);
+    configureKnowledge(store, { enabled: true });
+    expect(store.state.knowledge!.consumed).toContain(completedId(suppressed));
+    expect(store.state.knowledge!.consumed).not.toContain(id);
+
+    const runner = (async () => ({ summary: 'Reviewed', lessons: [] })) as KnowledgeRunner;
+    await runRetrospective(store, (async () => {
+        expect(() => store.transaction(() => {
+            acceptRetrospective(store, batch, { catalog: {} }, { summary: 'Rolled back', lessons: [] }, 'test');
+            throw new Error('Acceptance rolled back');
+        })).toThrow('Acceptance rolled back');
+        throw new Error('Acceptance rolled back');
+    }) as KnowledgeRunner, batch.id);
+    const waiting = store.state.knowledge!;
+    expect(waiting.consumed).not.toContain(id);
+    expect(waiting.pending).toMatchObject([{ id: batch.id, lastError: 'Acceptance rolled back' }]);
+    expect(waiting.retrospectives).toEqual([]);
+
+    advance(retryDelay(1));
+    await runRetrospective(store, runner, batch.id);
+    maintainLearning(store);
+    expect(store.state.knowledge!.consumed).toContain(id);
+    expect(store.state.knowledge!.retrospectives).toMatchObject([{ id: batch.id, trigger: 'completed' }]);
+    expect(store.state.knowledge!.pending).toEqual([]);
+});
+
+test.each([
+    ['completed', true], ['completed', false], ['cancelled', true], ['cancelled', false],
+] as const)('a job that is %s while Harper is off closes its batch (maintenance first: %s)', async (status, maintenanceFirst) => {
+    const { store, close } = knowledgeStore();
+    cleanup.push(close);
+    const item = job(), k = store.state.knowledge!;
+    store.state.coordination!.jobs!.push(item);
+    captureLearning(store, { kind: 'job', id: item.id }, item.key, 'review', 'one', { outcome: 'passed' }, 'Ordinary progress');
+    const [{ id }] = previewReviews(k);
+    const reference = k.learningConsumed![0];
+    expect(previewReviews(k)[0].wait).toMatch(/Collecting/);
+
+    configureKnowledge(store, { enabled: false });
+    item.status = status;
+    const trigger = status === 'completed' ? 'completed' : 'retired';
+    const terminalId = status === 'completed' ? completedId(item) : retiredId(item);
+    const runner = vi.fn(async () => ({ summary: 'Combined report', lessons: [] }));
+    const run = runner as KnowledgeRunner;
+    if (maintenanceFirst) maintainLearning(store);
+    const waiting = scheduledRetrospectives(store, run);
+    expect(waiting.every(slot => slot.eligibility.state === 'waiting' && !slot.claimEligible?.())).toBe(true);
+    for (const slot of waiting) await slot.execute();
+    expect(runner).not.toHaveBeenCalled();
+
+    configureKnowledge(store, { enabled: true });
+    maintainLearning(store);
+    expect(previewReviews(k)).toMatchObject([{ id, references: 2 }]);
+    expect(previewReviews(k)[0].wait).toBeUndefined();
+    expect(k.pending).toMatchObject([{ id, trigger, review: { triggerIds: [terminalId] } }]);
+    expect(k.consumed).not.toContain(terminalId);
+    const ready = scheduledRetrospectives(store, run);
+    expect(ready.map(slot => [slot.work.id, slot.eligibility.state, slot.claimEligible?.()])).toEqual([[id, 'runnable', true]]);
+    await ready[0].execute();
+    maintainLearning(store);
+    await ready[0].execute();
+    expect(runner).toHaveBeenCalledTimes(1);
+    expect(k.retrospectives).toMatchObject([{ id, trigger, eventIds: [reference, terminalId] }]);
+    expect(k.consumed).toContain(terminalId);
+    expect(scheduledRetrospectives(store, run)).toEqual([]);
 });

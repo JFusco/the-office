@@ -18,7 +18,9 @@ export function deliveryMetrics(store: Store, from: Date, to: Date, scoped=store
     const knowledge = scoped, all = (knowledge?.retrospectives || []).filter(record => within(record.eventAt || record.at));
     // CMS maintenance runs are not deliveries; they count only toward retrospectives.
     // The durable delivery contribution wins over a same-ID retrospective summary, which carries no counters.
-    const records = [...new Map([...all, ...(knowledge?.deliveryEvents || [])].filter(record => within(record.eventAt || record.at)).map(record => [record.id, record])).values()].filter(record => (!record.subject || ['job', 'ticket'].includes(record.subject)) && record.trigger !== 'learning');
+    // A combined review keeps its batch id, while its durable trigger has a different id.
+    // Only legacy summaries can be the sole record of a delivery transition.
+    const records = [...new Map([...all.filter(record => !record.review), ...(knowledge?.deliveryEvents || [])].filter(record => within(record.eventAt || record.at)).map(record => [record.id, record])).values()].filter(record => (!record.subject || ['job', 'ticket'].includes(record.subject)) && record.trigger !== 'learning');
     const count = (trigger: string) => records.filter(record => record.trigger === trigger).length;
     let repairAttempts = 0, reroutes = 0, ciRepairs = 0, stillParked = 0;
     for (const record of records.filter(record => record.trigger === 'completed' || record.trigger === 'retired')) {
@@ -40,7 +42,7 @@ export function deliveryMetrics(store: Store, from: Date, to: Date, scoped=store
         completed: count('completed'), retired: count('retired'), parked: count('parked'), repairBudgets: count('repair-budget'),
         repairAttempts, reroutes, ciRepairs,
         medianQueueMinutes: round(median(queue)), medianBlockHours: round(median(dwell)), stillParked,
-        retrospectives: all.filter(record => record.trigger !== 'learning' && (!record.subject || ['job', 'ticket', 'maintenance'].includes(record.subject))).length,
+        retrospectives: all.filter(record => (record.trigger !== 'learning' || record.review?.triggerIds.length) && (!record.subject || ['job', 'ticket', 'maintenance'].includes(record.subject))).length,
         lessonsAdded: lessons.filter(lesson => within(lesson.createdAt)).length,
         lessonsRetired: lessons.filter(lesson => within(lesson.retiredAt)).length,
     };

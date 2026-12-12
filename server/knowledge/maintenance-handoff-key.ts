@@ -1,4 +1,4 @@
-import { learningDigest } from './learning-events';
+import { learningDigest } from './digest';
 import type { BlockerFollowup, MaintenanceRun } from '../../src/shared';
 
 /** Marks a key as a maintenance run's stop; a key saved before stop keys is a bare digest of the follow-up's text. */

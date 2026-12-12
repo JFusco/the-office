@@ -1,4 +1,8 @@
-import { baselineLearning } from './learning-maintenance';
+import { baselineLearning, currentTerminalCandidates } from './learning-maintenance';
+import { visibleMaintenanceTriggerIds } from './maintenance-triggers';
+import { closesPendingReview } from './record-trigger';
+import { harperSource } from './review-material';
+import { pendingTriggerIds } from './review-queue';
 import type { Store } from '../store/store';
 import { visibleTicketTriggerIds, visibleTriggerIds } from './retrospective-triggers';
 
@@ -14,7 +18,7 @@ export function retireLesson(store: Store, lessonId: unknown): void {
     }, 'knowledge');
 }
 
-/** Turning retrospectives off stops new runs; turning them back on does not replay what finished meanwhile. */
+/** Pausing stops dispatch. Re-enabling skips work finished while off except terminals that close queued evidence. */
 export function configureKnowledge(store: Store, input: unknown): void {
     const improvementsEnabled = (input as { improvementsEnabled?: unknown } | null)?.improvementsEnabled;
     if (improvementsEnabled !== undefined && typeof improvementsEnabled !== 'boolean') throw new Error('Invalid improvement setting');
@@ -25,8 +29,14 @@ export function configureKnowledge(store: Store, input: unknown): void {
     if (knowledge.enabled === enabled && (improvementsEnabled === undefined || improvementsEnabled === knowledge.improvementGrant?.enabled)) return;
     store.transition('knowledge-configured', enabled ? 'Harper retrospectives turned on.' : 'Harper retrospectives turned off; queued retrospectives wait.', () => {
         if (enabled) {
-            const pending = new Set(knowledge.pending.map(entry => entry.id));
-            knowledge.consumed = [...new Set([...knowledge.consumed, ...[...visibleTriggerIds(store.state.coordination?.jobs || []), ...visibleTicketTriggerIds(store.state.tickets)].filter(id => !pending.has(id))])];
+            const pending = pendingTriggerIds(knowledge);
+            for (const candidate of currentTerminalCandidates(store)) {
+                const subject = { kind: candidate.subject, id: candidate.subjectId };
+                if (closesPendingReview(store, subject, candidate.trigger) && !harperSource(store, subject, candidate.key)) pending.add(candidate.id);
+            }
+            const visible = [...visibleTriggerIds(store.state.coordination?.jobs || []), ...visibleTicketTriggerIds(store.state.tickets)];
+            if (!knowledge.enabled) visible.push(...visibleMaintenanceTriggerIds(store.state.maintenance?.runs || []));
+            knowledge.consumed = [...new Set([...knowledge.consumed, ...visible.filter(id => !pending.has(id))])];
         }
         baselineLearning(store);
         knowledge.enabled = enabled;

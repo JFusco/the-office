@@ -2,10 +2,16 @@ import type { MaintenanceRun, RetrospectiveTrigger } from '../../src/shared';
 
 /**
  * Stable trigger identities for CMS maintenance runs. A run id is a bare UUID, so `triggerJobId`
- * (text before the first colon) resolves it like a job id. A blocked run that is reconciled and
- * continues gains steps, so a later block is a new trigger.
+ * (text before the first colon) resolves it like a job id. The historical raw trigger includes
+ * the step count, which can increase during read-back of the same stop.
  */
 export const maintenanceBlockedId = (run: Pick<MaintenanceRun, 'id' | 'steps'>) => `${run.id}:blocked:${run.steps.length}`;
+/** An earlier raw trigger can cover the same run's only stop. */
+export function coveredMaintenanceStop(consumed: string[], runId: string, steps: number): boolean {
+    const prefix = runId + ':blocked:';
+    return consumed.some(id => id.startsWith(prefix) && /^\d+$/.test(id.slice(prefix.length)) && Number(id.slice(prefix.length)) <= steps);
+}
+
 export const maintenanceCompletedId = (run: Pick<MaintenanceRun, 'id'>) => `${run.id}:completed`;
 /** Display key; a run has no ticket. */
 export const maintenanceKey = (run: Pick<MaintenanceRun, 'weekly'>) => run.weekly ? 'CMS maintenance (weekly)' : 'CMS maintenance';
