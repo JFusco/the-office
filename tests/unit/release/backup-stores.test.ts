@@ -34,7 +34,7 @@ test('every database is copied, and the inventory digests, sizes and schema matc
     // Checked before this test opens a copy: the backup itself leaves no SQLite sidecar files.
     expect(readdirSync(directory).sort()).toEqual(['cec.sqlite', INVENTORY_FILE, 'office-control.sqlite'].sort());
     expect(JSON.parse(readFileSync(resolve(directory, INVENTORY_FILE), 'utf8'))).toEqual(inventory);
-    expect(inventory).toMatchObject({ version: 1, operation: OP, at: '2026-11-20T01:00:00.000Z', archives: [{ directory: archive, files: [{ name: 'reports.jsonl', bytes: 3 }] }] });
+    expect(inventory).toMatchObject({ version: 2, operation: OP, at: '2026-11-20T01:00:00.000Z', archives: [{ directory: archive, files: [{ name: 'reports.jsonl', bytes: 3 }] }] });
     for (const [i, entry] of inventory.databases.entries()) {
         const copy = resolve(directory, entry.file), bytes = readFileSync(copy);
         expect(entry).toMatchObject({ name: databases[i].name, source: databases[i].path, sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length, userVersion: 7 });
@@ -60,9 +60,15 @@ test('staging left by a crashed attempt is cleared, and an archive lists files o
     mkdirSync(resolve(dataRoot, 'backups', `.staging-${OP}`), { recursive: true });
     writeFileSync(resolve(dataRoot, 'backups', `.staging-${OP}`, 'partial.sqlite'), 'partial');
     mkdirSync(resolve(archive, 'nested'), { recursive: true }); writeFileSync(resolve(archive, 'ci.jsonl'), '{}\n');
+    symlinkSync(resolve(archive, 'ci.jsonl'), resolve(archive, 'ci-2026-11.jsonl'));
+    mkdirSync(resolve(archive, 'ci-2026-12.jsonl'));
     const { directory, inventory } = await backupStores({ dataRoot, operation: OP, databases, archives: [archive] });
     expect(readdirSync(directory)).not.toContain('partial.sqlite');
     expect(inventory.archives).toEqual([{ directory: archive, files: [{ name: 'ci.jsonl', bytes: 3 }] }]);
+    expect(inventory.gaps.filter(gap => gap.includes('Unsupported monthly history entry')).sort()).toEqual([
+        'Unsupported monthly history entry ' + resolve(archive, 'ci-2026-11.jsonl'),
+        'Unsupported monthly history entry ' + resolve(archive, 'ci-2026-12.jsonl'),
+    ]);
     expect(readdirSync(resolve(dataRoot, 'backups'))).toEqual([OP]);
 });
 

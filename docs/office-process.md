@@ -2725,8 +2725,11 @@ reconfigures the service on its own; the deployment controller below sequences t
   held by another token, unreadable health, or the deadline each end the wait with a named refusal
   and no idle receipt.
 - **Store backup** (`backup-stores.ts`). Copies each store database into `backups/<operation>/` with
-  an inventory of sizes, digests and schema, and lists the archive files beside the stores without
-  copying them. A configured project whose store file does not exist is listed under `absent` with
+  an inventory of sizes, digests and schema. Version 2 also records the controller snapshot at
+  `recovery/deployments/controller.sqlite` or reports a gap if it could not be captured. It records the
+  journal prefix, release identities and hashes of the required archive prefixes and evidence.
+  The backup receipt binds the inventory digest. The [isolated restore drill](deployment.md#check-a-backup)
+  reports missing proof and never writes back to service files. A configured project whose store file does not exist is listed under `absent` with
   the path looked up, and is not copied. Only a lookup that reports no file (`ENOENT`) counts as
   absent; any other lookup error, or a file that cannot be opened, fails the backup. A missing
   control store (`office-control.sqlite`) always fails it. A missing configured path can also be a
@@ -2789,9 +2792,10 @@ names and not by the service.
   store. To go below the floor on purpose:
   1. Stop every writer of each affected database: the service for the project stores, and any controller
      process for `deployments/controller.sqlite`.
-  2. Take a consistent copy of each (`sqlite3 <db> ".backup <copy>"`). The controller's backup under
-     `backups/<operation>/` holds the project stores and `office-control.sqlite`, not the controller's own
-     store, and copies each as it is: one taken after the row was removed has no row.
+  2. Take a current consistent copy of each (`sqlite3 <db> ".backup <copy>"`). Legacy deployment
+     backups contain the project stores and `office-control.sqlite`. Version 2 also captures the
+     controller store at `recovery/deployments/controller.sqlite` or records a gap if it is unavailable.
+     Each snapshot preserves the saved state at capture. A copy taken after the row was removed has no row.
   3. Have the last release that writes the row open and save each database once, with no work admitted
      (the service under the deployment fence for the project stores; that release's controller for its
      own store), and stop it.
