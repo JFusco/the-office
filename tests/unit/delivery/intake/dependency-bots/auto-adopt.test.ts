@@ -7,7 +7,6 @@ import { adoptDependencyBot } from '../../../../../server/delivery/intake/depend
 import { autoAdopts, waitsQuietly } from '../../../../../server/delivery/intake/dependency-bots/auto-adopt';
 import type { AutoAdoptBot } from '../../../../../server/delivery/intake/dependency-bots/effective-auto-adopt';
 import { pinCourier } from '../../../../../server/delivery/intake/dependency-bots/pin-courier';
-import { wikiSync } from '../../../../../server/delivery/intake/dependency-bots/wiki-sync';
 import { adoptDependabot } from '../../../../../server/delivery/intake/dependabot/adopt';
 import { localBindings } from '../../../../../server/office/local-config';
 import { projectOutbox } from '../../../../../server/conversations/outbox';
@@ -40,7 +39,8 @@ test('a bot is adopted automatically only when it is in the effective list', () 
     const board = { githubProject: { owner: 'JFusco', number: 6, url: 'https://github.com/users/JFusco/projects/6' } };
     expect(autoAdopts({ provider: 'github', ...board, autoAdopt: ['pin-courier'] }, 'pin-courier', true)).toBe(true);
     expect(autoAdopts({ provider: 'github', ...board, autoAdopt: ['pin-courier'] }, 'dependabot', true)).toBe(false);
-    expect(['dependabot', 'pin-courier', 'wiki-sync'].map(bot => autoAdopts({ provider: 'github', ...board }, bot, true))).toEqual([true, true, true]);
+    expect(['dependabot', 'pin-courier', 'wiki-sync'].map(bot => autoAdopts({ provider: 'github', ...board }, bot, true))).toEqual([true, true, false]);
+    expect(autoAdopts({ provider: 'github', ...board, autoAdopt: ['wiki-sync'] }, 'wiki-sync', true)).toBe(false);
     expect(autoAdopts({ provider: 'github', ...board }, 'pin-courier', false)).toBe(false);
     expect(autoAdopts({ provider: 'github', ...board }, 'renovate', true)).toBe(false);
     expect(waitsQuietly('it is a draft')).toBe(true);
@@ -81,7 +81,6 @@ test('["pin-courier"] selects only pin-courier: a Dependabot PR in Backlog and a
     // In the poll's order.
     await adoptDependabot(f.store, execute, f.delivery.jobs, pickup);
     await adoptDependencyBot(f.store, execute, f.delivery.jobs, pickup, pinCourier);
-    await adoptDependencyBot(f.store, execute, f.delivery.jobs, pickup, wikiSync);
     expect(f.store.state.coordination!.adoptions).toEqual([expect.objectContaining({ bot: 'pin-courier', pr: 314, status: 'adopted' })]);
     expect(f.state.prs.filter(p => p.number !== 314).map(p => p.body)).toEqual(['Updates `eslint`', 'Automated, reviewable wiki reconciliation for merged PR #139.']);
     expect(f.state.cards.filter(c => c.number !== 314 && c.kind === 'PullRequest').map(c => c.status)).toEqual(['backlog', 'review']);
