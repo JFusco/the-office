@@ -1,13 +1,10 @@
 import { assessDeliveryEligibility } from '../harness/delivery-authority';
-import { observeSupersededClose } from '../closeout/superseded-wiki-pr';
 import { adoptionFor, botOf, redoOf } from '../repairs/bot-redo/ledger';
 import { observeRedos } from '../repairs/bot-redo/reconcile';
 import { nativeLinked } from '../repairs/bot-redo/recovery-reader';
 import { automationMergePolicy } from './automation-merge';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
 import type { BotRedo, TicketJob } from '../../../src/shared';
-
-const VERB = { dependabot: 'rebase it', 'pin-courier': 'rebase it', 'wiki-sync': 'regenerate it' } as Record<string, string>;
 
 /**
  * Conflict handling for an adopted bot PR during observation: reads and local transitions only, never a provider
@@ -16,7 +13,6 @@ const VERB = { dependabot: 'rebase it', 'pin-courier': 'rebase it', 'wiki-sync':
 export async function observeAutomationConflict(delivery: GitHubDelivery, job: TicketJob, pr: any): Promise<boolean | null> {
     const { store } = delivery, record = adoptionFor(store, job);
     if (!record) return null;
-    if (job.supersededWikiClose) return observeSupersededClose(delivery, job, pr);
     const { stage, status, key, pr: number, head, branch } = job, adoptedBot = botOf(record);
     const current = () => job.stage === stage && job.status === status &&
         (status === 'watching' || stage === 'merge' && ['blocked', 'interrupted'].includes(status)) &&
@@ -39,7 +35,7 @@ export async function observeAutomationConflict(delivery: GitHubDelivery, job: T
     job.head = sha; job.branch = pr.head.ref;
     delete job.reviewContext; delete job.reviewInputSha256; delete job.stop;
     job.stage = 'merge'; job.status = 'queued';
-    job.detail = `${bot} PR #${job.pr} conflicts with ${store.project.target} at ${sha.slice(0, 7)}; the merge stage asks ${bot} to ${VERB[bot]}, once for this head${heads > 1 ? ` (conflicted head ${heads} of this PR)` : ''}.`;
+    job.detail = `${bot} PR #${job.pr} conflicts with ${store.project.target} at ${sha.slice(0, 7)}; the merge stage asks ${bot} to rebase it, once for this head${heads > 1 ? ` (conflicted head ${heads} of this PR)` : ''}.`;
     store.emit('bot-redo-conflict', `${job.key}: ${job.detail}`, 'pm', job.key);
     return true;
 }

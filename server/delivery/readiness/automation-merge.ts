@@ -1,6 +1,5 @@
 import { refusal as dependabotRefusal } from '../intake/dependabot/qualify';
 import { pinCourier } from '../intake/dependency-bots/pin-courier';
-import { wikiSync } from '../intake/dependency-bots/wiki-sync';
 import { adoptionFor } from '../repairs/bot-redo/ledger';
 import { digest } from '../../store/readback-evidence';
 import { nativeLinked } from '../repairs/bot-redo/recovery-reader';
@@ -20,12 +19,11 @@ export async function automationMergePolicy(delivery: GitHubDelivery, job: Ticke
     const records = store.state.coordination?.adoptions?.filter(a => a.pr === job.pr && `GH-${a.issue}` === job.key && a.status === 'adopted') || [];
     if (records.length !== 1 || !job.existingPR) return null;
     const bot = records[0].bot || 'dependabot';
-    if (!['dependabot', 'pin-courier', 'wiki-sync'].includes(bot)) return null;
+    if (!['dependabot', 'pin-courier'].includes(bot)) return null;
     if (pr.number !== job.pr || !/^[a-f0-9]{40}$/.test(pr.head?.sha || '') || pr.head.sha !== job.head || pr.base?.ref !== store.project.target || pr.base?.repo?.full_name !== store.project.repository)
         throw Error('Automation PR head or target changed');
     if (bot === 'dependabot' && pr.user?.login !== 'dependabot[bot]') throw Error('Dependabot author changed');
-    const refusal = await (bot === 'dependabot' ? dependabotRefusal(store, delivery.execute, pr)
-        : bot === 'pin-courier' ? pinCourier.refusal(store, delivery.execute, pr) : wikiSync.refusal(store, delivery.execute, pr));
+    const refusal = await (bot === 'dependabot' ? dependabotRefusal(store, delivery.execute, pr) : pinCourier.refusal(store, delivery.execute, pr));
     if (refusal) throw Error(`Automation merge is blocked: ${refusal}`);
     return bot;
 }

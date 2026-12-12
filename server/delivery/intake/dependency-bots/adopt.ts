@@ -7,21 +7,17 @@ import { autoAdoptable, autoAdopts, waitsQuietly } from './auto-adopt';
 import type { PendingTrackerLink } from './pending-tracker-link';
 import { relinkPinCourier } from './relink-pin-courier';
 import { MISSING_NATIVE_LINK } from './resume-linked-delivery';
-import { refusalStands, type RefusalMemo } from './refusal-memo';
 import type { Execute } from '../../board/project-graphql';
 import type { PullInventory } from '../shared-pr-inventory';
 import type { Store } from '../../../store/store';
 import type { DependabotAdoption, PickupPolicy, TicketJob } from '../../../../src/shared';
 
 export interface DependencyBot {
-    id: 'dependabot' | 'pin-courier' | 'wiki-sync';
+    id: 'dependabot' | 'pin-courier';
     label: string;
-    autoAdoptLanes?: readonly string[];
     /** The bot's own open PRs, from the poll's shared inventory when one is given. */
     openPulls: (store: Store, execute: Execute, inventory?: PullInventory) => Promise<any[]>;
     refusal: (store: Store, execute: Execute, pull: any) => Promise<string>;
-    /** A bot whose refusal of an unchanged PR may be reused for a while (wiki-sync only). */
-    refusalMemo?: RefusalMemo;
 }
 type Guard = () => void;
 type PendingLink = (record: DependabotAdoption) => Promise<PendingTrackerLink>;
@@ -49,7 +45,7 @@ export async function adoptDependencyBot(store: Store, execute: Execute, jobs: T
     if (pickup.enabled && (!underWay || records.some(underWay))) {
         let ready: any[] = [];
         const auto = autoAdopts(store.project, bot.id, handsOffProject);
-        try { ready = auto ? await autoAdoptable(store, execute, pulls, pickup.status, bot.autoAdoptLanes) : await inPickupLane(store, execute, pulls, pickup.status); }
+        try { ready = auto ? await autoAdoptable(store, execute, pulls, pickup.status) : await inPickupLane(store, execute, pulls, pickup.status); }
         catch (error) { store.emit(`${bot.id}-unavailable`, `${bot.label} PR cards could not be read; adoption skipped this poll: ${String(error)}`, 'pm', ''); }
         for (const p of ready.filter(taken))
             await adoptOne(store, execute, records, p, pickup, guard, bot, auto, inventory);
@@ -68,10 +64,6 @@ async function adoptOne(store: Store, execute: Execute, records: DependabotAdopt
     let record = records.find(r => r.pr === pr.number);
     if (record?.status === 'adopted' || holdReason(store.project, `GH-${pr.number}`))
         return;
-    // A refused PR whose row is unchanged is not qualified again until its memo expires (./refusal-memo.ts).
-    const memoKey = bot.refusalMemo?.key(store, p);
-    if (memoKey && refusalStands(record, memoKey, store.clock.now()))
-        return;
     if (auto && !record) {
         // A failed read leaves no record: this PR is qualified again next poll, and the other PRs and bots still run.
         let refused: string;
@@ -84,12 +76,9 @@ async function adoptOne(store: Store, execute: Execute, records: DependabotAdopt
         records.push(record = { id: crypto.randomUUID(), pr: pr.number, url: pr.url, title: pr.title, issue: 0, status: 'adopting', detail: `${bot.label} PR #${pr.number} adoption started.`, at: new Date().toISOString(), ...(bot.id !== 'dependabot' ? { bot: bot.id } : {}) });
     if (!store.state.coordination!.adoptions!.includes(record)) store.state.coordination!.adoptions!.push(record);
     try {
-        delete record.refusalMemo;
         const refused = await bot.refusal(store, execute, p);
         if (refused) {
             settle(store, record, 'refused', auto ? `${bot.label} PR #${pr.number} was not adopted automatically: ${refused}. Handle it manually.` : `${bot.label} PR #${pr.number} was not adopted: ${refused}. Move its card out of ${pickup.status} or handle it manually.`, `${bot.id}-refused`);
-            // Dated on every qualification, even when it is worded as before; a refusal for missing evidence is never kept.
-            if (memoKey && bot.refusalMemo!.reusable(refused)) record.refusalMemo = { key: memoKey, checkedAt: store.clock.now().toISOString() };
             return;
         }
         const writeGuard = headGuard(store, execute, p, bot, guard);

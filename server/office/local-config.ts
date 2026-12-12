@@ -1,7 +1,7 @@
 import historicalProject from '../../src/contracts/historical-project.json' with { type: 'json' };
 import { assertAlertAssessors, type AlertAssessor } from './alert-assessors';
 import { assertQuotaSettings, type QuotaSetting } from '../workers/quota/routes';
-import { AUTO_ADOPT_BOTS } from '../delivery/intake/dependency-bots/effective-auto-adopt';
+import { AUTO_ADOPT_BOTS, RETIRED_AUTO_ADOPT_BOTS } from '../delivery/intake/dependency-bots/effective-auto-adopt';
 import { projectListScope } from '../jira-azure/intake-scope';
 import { assertFeaturePlanningConfig, type FeaturePlanningBindings } from '../features/progression/policy';
 import { existsSync, readFileSync } from 'node:fs';
@@ -80,7 +80,7 @@ export function localBindings(dataRoot: string): LocalBindings {
         if (project.checks !== undefined && (!Array.isArray(project.checks) || !project.checks.length || project.checks.length > 8 || project.checks.some(check => !check || typeof check.name !== 'string' || !/^[\w:.-]{1,60}$/.test(check.name) || !Array.isArray(check.command) || !check.command.length || check.command.some(part => typeof part !== 'string' || !part) || check.timeoutMs !== undefined && (!Number.isInteger(check.timeoutMs) || check.timeoutMs < 1000 || check.timeoutMs > 60 * 60000))))
             throw new Error('Project checks must be named argv commands with an optional timeout');
     for (const project of config.projects || [])
-        if (project.autoAdopt !== undefined && (project.provider !== 'github' || !Array.isArray(project.autoAdopt) || project.autoAdopt.some(bot => !(AUTO_ADOPT_BOTS as readonly string[]).includes(bot)) || new Set(project.autoAdopt).size !== project.autoAdopt.length))
+        if (project.autoAdopt !== undefined && (project.provider !== 'github' || !Array.isArray(project.autoAdopt) || project.autoAdopt.some(bot => ![...AUTO_ADOPT_BOTS, ...RETIRED_AUTO_ADOPT_BOTS].includes(bot as never)) || new Set(project.autoAdopt).size !== project.autoAdopt.length))
             throw new Error('Project autoAdopt must list unique supported dependency bots on a GitHub project');
     // Always assigned, so a raw `bindingBlocks` key in the file can never bypass validation.
     // A block this build cannot honor stops start-up; it is never ignored or saved.

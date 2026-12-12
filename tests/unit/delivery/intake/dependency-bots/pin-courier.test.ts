@@ -291,3 +291,41 @@ test.each(['bot', 'human-editor', 'human-move', 'uncertain'] as const)(
         expect(delivery.jobs[0]).toMatchObject({ key: 'GH-5', pr: 314, existingPR: true, automaticStatus: 'In progress', admission: { kind: 'linked-pr' } });
         expect(f.state.cards.find(card => card.kind === 'Issue')!.status).toBe('progress');
     });
+
+test('under triage a tracker GitHub moved to In progress gets its link restored and is admitted on its adoption', async () => {
+    const { f, pr, execute, adopt } = fixture();
+    await adopt();
+    const state = f.store.state.coordination!;
+    state.triage = { enabled: true, generation: 1, assignee: 'JFusco' };
+    const card = f.state.cards.find(c => c.kind === 'Issue')!;
+    card.status = 'progress';
+    const issue = { key: 'GH-5', url: f.issueUrl, pickupStatus: 'In progress', assignee: 'JFusco', assignees: ['JFusco'],
+        pickupBoard: { project: 'project', item: card.id, field: 'status', option: 'progress', revision: '["value","2026-10-31T12:00:00Z"]' } } as AssignedIssue;
+    const context = { store: f.store, state, pickup: state.pickup!, dependencyStores: () => new Map([[f.store.project.id, f.store]]) };
+    // Every GraphQL document the relink and pickup send is seen here, so a history read would be caught.
+    const queries: string[] = [];
+    const provider: typeof execute = async (program, args, options) => {
+        const query = args[1] === 'graphql' && options?.input ? JSON.parse(options.input).query : '';
+        if (query) queries.push(query);
+        const result = await execute(program, args, options);
+        if (!query.includes('OfficePickupClosingIssues')) return result;
+        const response = JSON.parse(result);
+        Object.assign(response.data.repository.pullRequest, {
+            state: 'OPEN', headRefOid: pr.head.sha, baseRefOid: pr.base.sha, headRefName: pr.head.ref, baseRefName: pr.base.ref,
+        });
+        return JSON.stringify(response);
+    };
+    const delivery = new GitHubDelivery(f.store, f.engine, provider);
+    pr.body = 'Bot refreshed its description';
+    const inventory = sharedPullInventory({ store: f.store, execute: provider as any });
+    await adoptDependencyBot(f.store, provider, delivery.jobs, state.pickup!, pinCourier, inventory, undefined,
+        current => pendingTrackerLink(context, delivery, [issue], current));
+    expect(pr.body).toBe('Closes #5\n\nBot refreshed its description');
+    expect(delivery.jobs).toHaveLength(0);
+    await delivery.discover([issue], inventory);
+    expect(delivery.jobs).toHaveLength(1);
+    expect(delivery.jobs[0]).toMatchObject({ key: 'GH-5', pr: 314, existingPR: true, automaticStatus: 'In progress', admission: { kind: 'linked-pr' } });
+    expect(queries.some(query => query.includes('pullRequest(number:$number)'))).toBe(true);
+    expect(queries.filter(query => query.includes('RelinkedTrackerLane'))).toEqual([]);
+    expect(card.status).toBe('progress');
+});

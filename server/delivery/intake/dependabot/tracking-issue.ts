@@ -76,16 +76,15 @@ export async function findTrackingIssue(store: Store, execute: Execute, pr: numb
     return receipt(found[0]);
 }
 
-export const trackingIssueTitle = (pr: DependabotPR) => pr.bot === 'wiki-sync' ? `[Task] Merge wiki-sync PR #${pr.number}` : `[Task] Merge ${pr.bot === 'pin-courier' ? 'pin-courier' : 'Dependabot'} update #${pr.number}`;
+export const trackingIssueTitle = (pr: DependabotPR) => `[Task] Merge ${pr.bot === 'pin-courier' ? 'pin-courier' : 'Dependabot'} update #${pr.number}`;
 
 export function trackingIssueBody(pr: DependabotPR): string {
-    const wiki = pr.bot === 'wiki-sync';
     return [
-        '## Summary', '', wiki ? `wiki-sync opened #${pr.number} (\`${pr.title}\`), a wiki reconciliation adopted under the project's automation policy.` : `${pr.bot === 'pin-courier' ? 'pin-courier' : 'Dependabot'} opened #${pr.number} (\`${pr.title}\`), a dependency update the Office adopted for delivery.`, '',
-        '## Context', '', wiki ? 'The wiki PR already contains the reconciliation; this issue tracks its checks and delivery.' : 'The dependency PR already contains the implementation; this issue tracks its checks and delivery.', '',
+        '## Summary', '', `${pr.bot === 'pin-courier' ? 'pin-courier' : 'Dependabot'} opened #${pr.number} (\`${pr.title}\`), a dependency update the Office adopted for delivery.`, '',
+        '## Context', '', 'The dependency PR already contains the implementation; this issue tracks its checks and delivery.', '',
         '## Details', '', `The Office adopts the existing PR instead of developing a duplicate: the guarded merge runs once the exact head passes its required GitHub checks and repository rules, without an added review or QA cycle. Merging #${pr.number} closes this issue.`, '',
-        '## Expected Outcome', '', wiki ? 'The existing wiki reconciliation is delivered through the Office.' : 'The existing dependency update is delivered through the Office.', '',
-        '**Acceptance Criteria**', '', wiki ? '- Required GitHub checks pass for the exact wiki head; no additional Office review or QA cycle.' : '- Required GitHub checks pass for the exact dependency head; no additional Office review or QA cycle.', '- Merge only the verified current head under the project merge policy.', '- Verify issue closure, board closeout and the configured Slack notification.', '',
+        '## Expected Outcome', '', 'The existing dependency update is delivered through the Office.', '',
+        '**Acceptance Criteria**', '', '- Required GitHub checks pass for the exact dependency head; no additional Office review or QA cycle.', '- Merge only the verified current head under the project merge policy.', '- Verify issue closure, board closeout and the configured Slack notification.', '',
         '## Additional Notes', '', `Existing PR: ${pr.url}. No duplicate implementation is requested.`, '',
         trackingMarker(pr.number, pr.bot), '',
     ].join('\n');

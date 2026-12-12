@@ -5,19 +5,17 @@ import { assessDeliveryEligibility } from '../../harness/delivery-authority';
 import { readRepo } from '../../intake/dependabot/qualify';
 import { MISSING_NATIVE_LINK } from '../../intake/dependency-bots/resume-linked-delivery';
 import { automationMergePolicy } from '../../readiness/automation-merge';
-import { adoptionFor, matchesRedo, redoFor, redoEffects, restoreRedos, retirePreparation, type RedoPayload } from './ledger';
+import { adoptionFor, matchesRedo, redoEffects, restoreRedos, retirePreparation, type RedoPayload } from './ledger';
 import { readBackRedo } from './read-back';
 import { nativeLinked } from './recovery-reader';
-import { reportContainmentStop, reportStop, UNAVAILABLE, waitingDetail, waitOnBot } from './report';
-import { dispatchedRun, type WikiRun } from './wiki-regenerate';
+import { reportStop, UNAVAILABLE, waitingDetail, waitOnBot } from './report';
 import type { GitHubDelivery } from '../../pipeline/github-delivery';
 import type { BotRedo, DependabotAdoption, TicketJob } from '../../../../src/shared';
 
 const HOUR = 3_600_000;
 /** Reporting clocks only: an overdue bot is reported once, and polling for a later qualifying head continues. */
-const OVERDUE = { wiki: 6 * HOUR, dependabot: 24 * HOUR, renovate: 13 * HOUR, weekly: 8 * 24 * HOUR };
+const OVERDUE = { dependabot: 24 * HOUR, renovate: 13 * HOUR };
 const BOT_LOGIN: Partial<Record<BotRedo['bot'], string>> = { dependabot: 'dependabot[bot]', 'pin-courier': 'pin-courier[bot]' };
-const wiki = (redo: BotRedo) => redo.route === 'wiki-sync.yml' || redo.route === 'wiki-issue-sync.yml';
 const short = (sha: string) => sha.slice(0, 7);
 
 /** An executor still running this PR's delivery finishes before observation reads its request back. */
@@ -35,17 +33,13 @@ export async function readBackRequests(delivery: GitHubDelivery, record: Dependa
         const effect = delivery.store.getEffect<RedoPayload>(redo.effectId!);
         if (!effect || !matchesRedo(delivery.store, record, redo, effect) || !['dispatching', 'uncertain'].includes(effect.status)) continue;
         redo.failure ||= effect.error || 'Request dispatch was interrupted';
-        let observedRun: WikiRun | undefined;
         try {
             await reconcileGitHubWrite(delivery.store, effect.id, async intent => {
                 const evidence = await readBackRedo(delivery, intent.payload as RedoPayload, intent.receipt, intent.dispatchedAt, savedAuthor(intent));
-                if (evidence && 'conclusion' in evidence) observedRun = evidence;
                 return { verified: !!evidence && !executorActive(delivery, record.pr, claimId), receipt: intent.receipt ?? evidence };
             });
         }
         catch { /* An unreadable provider keeps the request uncertain until a later read or a settled outcome. */ }
-        const verified = delivery.store.getEffect<RedoPayload>(effect.id);
-        if (verified?.status === 'verified' && observedRun) redo.run = observedRun;
     }
 }
 
@@ -91,50 +85,17 @@ async function awaitOutcome(delivery: GitHubDelivery, job: TicketJob, pr: any, r
             if (!executorActive(delivery, job.pr)) retirePreparation(store, record, redo, effect, 'Redo preparation retired: the head no longer conflicts');
             return false;
         }
-        if (job.status !== 'blocked' || redo.dispatchRefRefusal?.jobId !== job.id || redo.dispatchRefRefusal.detail !== job.detail)
-            requeue(delivery, job, redo, `PR #${job.pr} still conflicts at ${short(redo.sha)}; the merge stage asks ${redo.bot} once for this head.`);
+        requeue(delivery, job, redo, `PR #${job.pr} still conflicts at ${short(redo.sha)}; the merge stage asks ${redo.bot} once for this head.`);
         return true;
     }
-    const sentAt = Date.parse(redo.bot === 'pin-courier' ? redo.firstSeenAt : effect.dispatchedAt), limit = wiki(redo) ? OVERDUE.wiki : redo.bot === 'dependabot' ? OVERDUE.dependabot : OVERDUE.renovate;
+    const sentAt = Date.parse(redo.bot === 'pin-courier' ? redo.firstSeenAt : effect.dispatchedAt), limit = redo.bot === 'dependabot' ? OVERDUE.dependabot : OVERDUE.renovate;
     if (effect.status !== 'verified') {
         // The step's own stop names the unread request; this adds the bot's clock once, never a resend.
         if (now - sentAt > limit) reportStop(store, job, redo, `The ${redo.bot} redo request for PR #${job.pr} at ${short(redo.sha)} has no verified receipt after ${Math.round(limit / HOUR)} hours: ${redo.failure || effect.error}. It will not be resent.`);
         return true;
     }
-    if (!wiki(redo)) {
-        if (now - sentAt > limit) reportStop(store, job, redo, `${redo.bot} has not replaced PR #${job.pr} at ${short(redo.sha)} within ${Math.round(limit / HOUR)} hours of its verified request; still observing for its new head.`);
-        else waitOnBot(job, waitingDetail(job, redo));
-        return true;
-    }
-    const numbered = redo.route === 'wiki-sync.yml' && job.branch.startsWith('bot/wiki-sync/');
-    const status = job.status;
-    const run = await dispatchedRun(delivery, effect.payload, effect.receipt, effect.dispatchedAt);
-    if (numbered && (job.stage !== 'merge' || job.status !== status || !['watching', 'blocked', 'interrupted'].includes(status) ||
-        !delivery.jobs.includes(job) || adoptionFor(store, job) !== record || redoFor(record, job.pr, job.head) !== redo ||
-        effect.work.id !== job.id || !matchesRedo(store, record, redo, effect) || redo.settled || redo.closed ||
-        redo.sameHead?.inventoryWait || job.mergeCommit || job.mergeAttempt || job.supersededWikiClose)) return true;
-    if (!run) { reportStop(store, job, redo, `The wiki run for PR #${job.pr} no longer reads back as the dispatched run; its request receipt is kept.`); return true; }
-    const selected = redo.sameHead?.kind === 'numbered' && redo.run;
-    if (numbered && (selected && selected.attempt && (run.id !== selected.id || run.attempt !== selected.attempt) ||
-        run.status === 'completed' && run.conclusion === 'success' && !run.attempt)) {
-        waitOnBot(job, `Wiki PR #${job.pr} waits for the workflow run attempt to be confirmed.`);
-        return true;
-    }
-    redo.run = { ...run, attempt: run.attempt ?? redo.run?.attempt };
-    if (run.status !== 'completed') {
-        if (now - sentAt > OVERDUE.wiki) reportStop(store, job, redo, `Wiki run ${run.url} for PR #${job.pr} has not finished within 6 hours; still observing.`);
-        else waitOnBot(job, waitingDetail(job, redo));
-        return true;
-    }
-    if (run.conclusion !== 'success') { reportStop(store, job, redo, `Wiki run ${run.url} for PR #${job.pr} ended ${run.conclusion || 'without a conclusion'}; the head stays ${short(redo.sha)} and no second run is requested.`); return true; }
-    redo.sameHead ??= { kind: numbered ? 'numbered' : 'maintenance', at: run.completedAt || store.clock.now().toISOString() };
-    if (redo.sameHead.kind === 'maintenance') {
-        if (now - Date.parse(redo.sameHead.at) > OVERDUE.weekly) reportStop(store, job, redo, `Wiki maintenance PR #${job.pr} is still at ${short(redo.sha)} eight days after run ${run.url}; the weekly refresh has not replaced it.`);
-        else waitOnBot(job, `Wiki run ${run.url} left maintenance PR #${job.pr} at ${short(redo.sha)}; it stays open for the next weekly refresh to replace.`);
-        return true;
-    }
-    if (redo.sameHead.proof && redo.sameHead.proof !== 'contained') reportContainmentStop(store, job, redo, redo.sameHead.proof);
-    else if (!redo.sameHead.proof) requeue(delivery, job, redo, `Wiki run ${run.url} left numbered PR #${job.pr} at ${short(redo.sha)}; the Office checks whether ${store.project.target} already contains it.`);
+    if (now - sentAt > limit) reportStop(store, job, redo, `${redo.bot} has not replaced PR #${job.pr} at ${short(redo.sha)} within ${Math.round(limit / HOUR)} hours of its verified request; still observing for its new head.`);
+    else waitOnBot(job, waitingDetail(job, redo));
     return true;
 }
 
@@ -151,8 +112,7 @@ async function replacement(delivery: GitHubDelivery, job: TicketJob, pr: any, re
     const bot = await automationMergePolicy(delivery, { ...job, head: pr.head.sha }, pr);
     const sameCandidate = (p: any) => p.number === pr.number && p.html_url === pr.html_url && p.state === 'open' && !p.draft &&
         !p.merged_at && !p.merged && p.head?.sha === pr.head.sha && p.head.ref === pr.head.ref &&
-        p.head.repo?.full_name === pr.head.repo?.full_name && p.base?.ref === store.project.target && p.base.repo?.full_name === store.project.repository &&
-        (bot !== 'wiki-sync' || p.title === pr.title && p.body === pr.body);
+        p.head.repo?.full_name === pr.head.repo?.full_name && p.base?.ref === store.project.target && p.base.repo?.full_name === store.project.repository;
     const current = await delivery.verifyPR(job, true);
     if (!sameCandidate(current) || !nativeLinked(current) || !sameCandidate(await delivery.api(`pulls/${job.pr}`))) return true;
     if (executorActive(delivery, job.pr)) return true;

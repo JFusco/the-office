@@ -12,26 +12,21 @@ import { checkboxArgs, renovateControl } from './pin-courier-rebase';
 import { readBackRedo } from './read-back';
 import { readBackRequests } from './reconcile';
 import { reportStop, UNAVAILABLE, waitingDetail, waitOnBot } from './report';
-import { dispatchArgs, dispatchRef, wikiWorkflow, WikiDispatchRefMismatch, type WikiRun } from './wiki-regenerate';
 import type { GitHubDelivery } from '../../pipeline/github-delivery';
 import type { Store } from '../../../store/store';
 import type { EffectIntent, TicketJob } from '../../../../src/shared';
 
-const OPERATION = { 'wiki-sync.yml': 'github-workflow-dispatch', 'wiki-issue-sync.yml': 'github-workflow-dispatch', 'dependabot-rebase': 'github-pr-comment', 'renovate-checkbox': 'github-pr-body' } as const;
+const OPERATION = { 'dependabot-rebase': 'github-pr-comment', 'renovate-checkbox': 'github-pr-body' } as const;
 type Sent = keyof typeof OPERATION;
 type Route = { route: Sent; args: string[] } | { route: 'renovate-requested' | 'renovate-unavailable' };
 const attempted = (e?: EffectIntent) => !!e && (!!e.dispatchedAt || ['dispatching', 'uncertain', 'verified'].includes(e.status));
 
 /** The bot's own way back for this conflicted head: exact provider arguments, or a passive Renovate wait. */
-function selectRoute(repository: string, pr: any, bot: string, target: string): Route {
+function selectRoute(repository: string, pr: any, bot: string): Route {
     if (bot === 'dependabot') return { route: 'dependabot-rebase', args: rebaseArgs(repository, pr.number) };
-    if (bot === 'pin-courier') {
-        const control = renovateControl(pr.body);
-        return control.route === 'renovate-checkbox' ? { route: control.route, args: checkboxArgs(repository, pr.number, control.body) } : control;
-    }
-    const workflow = wikiWorkflow(pr);
-    if (typeof workflow === 'string') throw new Error(`No wiki workflow regenerates PR #${pr.number}: ${workflow}`);
-    return { route: workflow.route, args: dispatchArgs(repository, workflow.route, target, workflow.inputs) };
+    if (bot !== 'pin-courier') throw new Error(`No bot-owned redo exists for ${bot} PR #${pr.number}`);
+    const control = renovateControl(pr.body);
+    return control.route === 'renovate-checkbox' ? { route: control.route, args: checkboxArgs(repository, pr.number, control.body) } : control;
 }
 
 const stillConflicted = (pr: any, sent: RedoPayload) => pr.number === sent.pr && pr.state === 'open' && !pr.draft &&
@@ -39,7 +34,7 @@ const stillConflicted = (pr: any, sent: RedoPayload) => pr.number === sent.pr &&
     pr.head.repo?.full_name === sent.repository && pr.base?.ref === sent.target && pr.base.repo?.full_name === sent.repository;
 
 function assertRedoRoute(pr: any, sent: RedoPayload): void {
-    const route = selectRoute(sent.repository, pr, sent.bot, sent.target);
+    const route = selectRoute(sent.repository, pr, sent.bot);
     if (!('args' in route) || route.route !== sent.route || JSON.stringify(route.args) !== JSON.stringify(sent.args))
         throw new Error('The bot’s own redo control changed before the request');
 }
@@ -82,15 +77,8 @@ export async function requestBotRedo(delivery: GitHubDelivery, job: TicketJob, p
     if (pr.head.ref !== job.branch || pr.head.ref !== redo.branch || redo.issue !== record.issue || redo.issueUrl !== `https://github.com/${store.project.repository}/issues/${record.issue}`)
         throw new Error('Conflicted bot PR branch or issue binding changed');
     const adoption = record.id;
-    const wikiRef = async (snapshot: any) => {
-        try { return await dispatchRef(delivery, snapshot); }
-        catch (error) {
-            if (error instanceof WikiDispatchRefMismatch) redo.dispatchRefRefusal = { jobId: job.id, detail: String(error) };
-            throw error;
-        }
-    };
-    const target = bot === 'wiki-sync' ? await wikiRef(pr) : store.project.target;
-    const route = selectRoute(store.project.repository, pr, bot, target);
+    const target = store.project.target;
+    const route = selectRoute(store.project.repository, pr, bot);
     if (!('args' in route)) {
         if (redo.effectId) {
             retirePreparation(store, record, redo, store.getEffect<RedoPayload>(redo.effectId), 'Obsolete redo preparation retired before dispatch');
@@ -116,7 +104,6 @@ export async function requestBotRedo(delivery: GitHubDelivery, job: TicketJob, p
     const intent = attempt.reuse, sent = intent?.payload ?? payload;
     redo.route = sent.route; redo.effectId = attempt.id; store.save();
     let dispatchedAt = '';
-    let observedRun: WikiRun | undefined;
     try {
         await executeGitHubWrite<RedoPayload, unknown>(store, {
             id: attempt.id, work: intent?.work ?? { projectId: store.project.id, kind: 'delivery', id: job.id }, attemptId: intent?.attemptId ?? job.id,
@@ -127,12 +114,10 @@ export async function requestBotRedo(delivery: GitHubDelivery, job: TicketJob, p
                 if (!stillConflicted(live, sent))
                     throw new Error('The conflicted bot PR changed before its redo request');
                 if (await automationMergePolicy(delivery, job, live) !== sent.bot) throw new Error('Bot qualification changed before its redo request');
-                if (sent.bot === 'wiki-sync' && await wikiRef(live) !== sent.target) throw new Error('The wiki dispatch ref changed before the request');
                 assertRedoRoute(live, sent);
                 if ((await findTrackingIssue(store, execute, sent.pr, sent.issue, sent.bot))?.number !== sent.issue) throw new Error('The bot PR’s own tracking issue no longer matches');
                 const last = await delivery.api(`pulls/${sent.pr}`);
-                if (!stillConflicted(last, sent) || last.user?.login !== live.user?.login || last.user?.id !== live.user?.id ||
-                    sent.bot === 'wiki-sync' && (last.title !== live.title || last.body !== live.body))
+                if (!stillConflicted(last, sent) || last.user?.login !== live.user?.login || last.user?.id !== live.user?.id)
                     throw new Error('The conflicted bot PR changed before its redo request');
                 assertRedoRoute(last, sent);
                 assertAutomationAuthority(store, delivery.jobs, job, sent.sha, sent);
@@ -145,13 +130,8 @@ export async function requestBotRedo(delivery: GitHubDelivery, job: TicketJob, p
                 const out = await execute('gh', value.args, { cwd: store.project.repo, timeout: 60000 });
                 return out.trim() ? JSON.parse(out) : null;
             },
-            verify: async (value, saved) => {
-                const evidence = await readBackRedo(delivery, saved, value, dispatchedAt, savedAuthor(store.getEffect(attempt.id)));
-                if (evidence && 'conclusion' in evidence) observedRun = evidence;
-                return !!evidence;
-            },
+            verify: async (value, saved) => !!await readBackRedo(delivery, saved, value, dispatchedAt, savedAuthor(store.getEffect(attempt.id))),
         });
-        if (observedRun) redo.run = observedRun;
     }
     catch (error) {
         if (!redo.failure && store.getEffect(attempt.id)?.dispatchedAt) redo.failure = String(error);
