@@ -15,7 +15,16 @@ test('under a harness policy the review is told the Office merges and that a rep
     expect(note).toContain('A configured hold, a required human approval on the pull request and a failed requirement still are.');
 });
 
-test('with merges switched off the review is told a merge also needs an exact-head approval', () => {
+test('with merges switched off a project that is not hands-off is told only the routes that exist, never an exact-head approval', () => {
+    const f = fakeGitHub(), office = { project: { ...f.store.project, id: 'unowned-fixture', repository: 'JFusco/unowned-fixture' } as any, state: f.store.state };
+    f.store.state.coordination!.merges = { enabled: false, authorizedAt: '' } as any;
+    const note = mergeAuthorityNote(office);
+    expect(note).toContain('merge=harness, and merges are not enabled, so a person merges or Joe enables the merge switch; the switch being off is not a readiness blocker.');
+    // `approveMerge` admits only a job an earlier approval flagged, so a first approval is not a route to name.
+    expect(note).not.toContain('exact-head');
+});
+
+test('with merges switched off a hands-off project keeps its wording', () => {
     const f = fakeGitHub();
     f.store.state.coordination!.merges = { enabled: false, authorizedAt: '' } as any;
     expect(mergeAuthorityNote(f.store)).toContain('merges are not enabled, so a merge also needs an exact-head approval');

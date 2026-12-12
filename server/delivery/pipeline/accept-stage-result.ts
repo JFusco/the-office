@@ -22,7 +22,8 @@ import { conflictOnlyAssessment } from '../repairs/conflict-repair';
 import { holdReason } from '../../office/project-holds';
 import { handsOff, harnessDelivers } from '../harness/scope';
 import { approachApplies } from './approach-applies';
-import { findingsBlock } from '../findings/advisory';
+import { findingsBlock, OPEN_FINDINGS_STOP } from '../findings/advisory';
+import { unownedFinding } from '../findings/unowned-findings';
 import { withoutReviewAdvisories } from '../findings/review-advisories';
 import { needsDecision, park } from '../parking/park';
 import { repairDispositions, revisedRepair, retainRepairEvidence } from '../repairs/delivery-repairs';
@@ -64,6 +65,8 @@ export interface StageContext { officeQA?: boolean; job: TicketJob; result: Stag
     writerCheckout?: WriterCheckout;
     /** Set for the implement result the harness derived from a verified release-marker correction. */
     markerCorrection?: CorrectionAcceptance; recoveredKnowledge?: WorkerKnowledgeLink }
+/** A passed result vetoed by open findings names them, never its success summary; the cause marks the harness's own wording. */
+const openFindingsStop = (blocking: StageResult['findings']) => new Error(`${OPEN_FINDINGS_STOP}: ${blocking.map(f => f.id).join(', ')}`, { cause: OPEN_FINDINGS_STOP });
 /** Validates and applies one stage result: identity fences, proofs, parking, repairs, gates and the next stage. */
 export async function acceptStageResult(this: GitHubDelivery, context: StageContext): Promise<void | 'observed' | 'retained'> {
     const { job, result, project, root, issue, role, continuation, reviewStart, inputSha256, beforeWorkers, candidateAtStart, technicalPhase } = context;
@@ -279,8 +282,9 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
         if (p.state !== 'open' || p.head.sha !== job.head)
             throw new Error('Prepared PR state or exact head is unverified');
         const checksPending = await this.preparationChecksPending(job, result);
-        if (findingsBlock(this.store, result.findings, f => f.status === 'open' && !pendingPreparationCheck(f, checksPending)))
-            throw new Error(result.blocker || result.summary || 'PR preparation findings require reconciliation');
+        const preparationBlocks = (f: StageResult['findings'][number]) => f.status === 'open' && !pendingPreparationCheck(f, checksPending) && !unownedFinding(this.store, job, result, f);
+        if (findingsBlock(this.store, result.findings, preparationBlocks))
+            throw openFindingsStop(result.findings.filter(preparationBlocks));
         const childPages = JSON.parse(await this.execute('gh', ['api', `repos/${project.repository}/pulls?state=open&base=${encodeURIComponent(p.head.ref)}&per_page=100`, '--paginate', '--slurp'], { cwd: project.repo, timeout: 60000 }));
         if (!Array.isArray(childPages) || childPages.flat().some((child: any) => child.base?.ref === p.head.ref))
             throw new Error('Dependent PR bases must be retargeted before merge or branch cleanup');
@@ -334,12 +338,16 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
     if (job.repairCycle && job.repairCycle.phase !== 'diagnosis' && ['update-base', 'review', 'validate'].includes(job.stage) && !repairDispositions(job.repairCycle, result, job.stage === 'validate', handsOff(this.store)))
         throw new Error('Repair must retain every original finding and its explicit current-head disposition');
     if(result.outcome==='passed')assertScopeRepairResumeFindings(this.store,job,job.stage,result);
-    const openBlocks = (f: StageResult['findings'][number]) => f.status === 'open' && !(['update-base', 'draft'].includes(job.stage) && f.id === 'draft-blocks-merge');
+    const openBlocks = (f: StageResult['findings'][number]) => f.status === 'open' && !(['update-base', 'draft'].includes(job.stage) && f.id === 'draft-blocks-merge') && !(job.stage === 'implement' && f.advisory === true && job.approach?.review !== 'none') && !unownedFinding(this.store, job, result, f);
     // Verdict stages are advisory for hands-off projects; a draft publication's findings describe its technical state.
+    // An implement writer's own advisory notes do not veto its passed result while the approach keeps a technical review
+    // to judge them; with review=none they block as any open finding does. On a project that is not hands-off, a finding
+    // another stage settles does not veto either.
     if (result.outcome !== 'passed' || (job.stage === 'draft' ? result.findings.some(openBlocks) : findingsBlock(this.store, result.findings, openBlocks)))
     {
         const published=job.stage==='draft'?publishedDraftConflictCandidate(this.store,job,true):undefined;
         if(published){await reconcilePublishedDraftConflict(this,job,published.work.id);return;}
+        if (result.outcome === 'passed') throw openFindingsStop(result.findings.filter(openBlocks));
         throw new Error(result.blocker || result.summary || 'Stage did not pass');
     }
     if (!/^[a-f0-9]{40}$/i.test(result.commit))

@@ -4,6 +4,7 @@ import type { GitHubDelivery } from '../../pipeline/github-delivery';
 import type { IntakeContext } from '../admission';
 import { relinkedTrackerLane } from './relinked-tracker-lane';
 import { pickupBlocker } from '../pickup-owners';
+import { adoptedTrackerHandoff } from './adopted-tracker';
 
 /** Only the ordinary assignment poll supplies current pickup evidence for a tracker that has never had a job. */
 export async function pendingTrackerLink(context: IntakeContext, delivery: GitHubDelivery, assigned: AssignedIssue[], record: DependabotAdoption) {
@@ -18,7 +19,8 @@ export async function pendingTrackerLink(context: IntakeContext, delivery: GitHu
         state.adoptions?.filter(a => a.pr === record.pr || a.issue === record.issue).length === 1 &&
         !state.jobs?.some(job => job.key === key || job.pr === record.pr) && !pendingIssueAssignment(store, record.issue) &&
         !pickupBlocker(context, issue, record.pr, progress);
-    const laneVerified = () => !progress || relinkedTrackerLane(store, delivery.execute, record);
+    // Under triage the adoption is the tracker's handoff in In progress; the In review history proof is for the legacy lane.
+    const laneVerified = () => !progress || adoptedTrackerHandoff(store, issue, record.pr) || relinkedTrackerLane(store, delivery.execute, record);
     if (!eligible() || !await laneVerified() || !eligible()) return;
     return {
         eligible,

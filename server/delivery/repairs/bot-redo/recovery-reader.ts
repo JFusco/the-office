@@ -9,10 +9,9 @@ const linkState = new WeakMap<object, boolean>();
 /** False only when the recovery reader returned this PR without its native issue link; otherwise it was read strictly. */
 export const nativeLinked = (pr: object) => linkState.get(pr) !== false;
 
-/** An idle merge job whose adopted PR has a recorded redo or a superseded wiki close. */
+/** An idle merge job whose adopted PR has a recorded redo. */
 function recovering(store: Store, job: TicketJob): boolean {
     if (job.stage !== 'merge' || ['queued', 'working'].includes(job.status)) return false;
-    if (job.supersededWikiClose) return true;
     const adoption = adoptionFor(store, job);
     if (!adoption) return false;
     if (!adoption.redos?.length) restoreRedos(store, adoption);

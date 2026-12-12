@@ -63,7 +63,9 @@ export function planDeliveryRetry(job: TicketJob, decision: DeliveryRetryDecisio
         delete r.quota;
         r.limit = policy.limit;
         r.nextAt = iso(now.getTime() + policy.delays[r.attempts]);
-        return `${decision.mode === 'base-preflight' ? 'base-update preflight read' : decision.mode === 'read' ? (decision.stage === 'implement' ? 'read' : 'read-only review') : decision.mode === 'board' ? 'card read-back' : 'publication'} retry ${r.attempts + 1}/${r.limit} scheduled for ${officeTime(r.nextAt, 'second')}`;
+        // A closeout retry is not read-only: it adopts its own writes and sends only those not yet sent.
+        const closeout = decision.mode === 'read' && decision.stage === 'closeout';
+        return `${decision.mode === 'base-preflight' ? 'base-update preflight read' : decision.mode === 'read' ? (decision.stage === 'implement' || closeout ? 'read' : 'read-only review') : decision.mode === 'board' ? 'card read-back' : 'publication'} retry ${r.attempts + 1}/${r.limit} scheduled for ${officeTime(r.nextAt, 'second')}${closeout ? '; it adopts what closeout already wrote and sends only writes not yet sent' : ''}`;
     }
     if (now.getTime() < Date.parse(r.nextAt)) return;
     const quota = policy.kind === 'quota';

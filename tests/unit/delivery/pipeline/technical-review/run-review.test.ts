@@ -158,6 +158,8 @@ test.each([
             inputs => JSON.stringify(inputs), 10000, 10000));
         expect(job.stage).toBe(accepted ? 'draft' : 'review');
         expect(job.status).toBe(accepted || stale ? 'queued' : 'blocked');
+        // A blocked decline records its stop at the decision time; a decision that queues the job records none.
+        expect(job.stop).toEqual(accepted || stale ? undefined : { kind: 'unclassified', at: job.updatedAt });
         expect(!!job.technicalReviewCredit).toBe(accepted);
         expect(!!teamReviewedHead(store, job)).toBe(accepted);
         expect(officePRContent(job, 5, 'Fixture').body.includes('Independent review passed on')).toBe(accepted);
@@ -186,7 +188,7 @@ test.each([
     }
 });
 
-test.each([false, true, 'before-block', 'in-human-lane', 'during-board-read', 'pickup-changed'])('recovers a stale review park after restart (comment dispatched: %s)', async dispatched => {
+test.each([false, true, 'before-block', 'in-human-lane', 'during-board-read', 'pickup-changed', 'pickup-off'])('recovers a stale review park after restart (comment dispatched: %s)', async dispatched => {
     const beforeBlock = typeof dispatched === 'string';
     const root = mkdtempSync(resolve(tmpdir(), 'office-review-park-'));
     const path = resolve(root, 'office.sqlite'), project = projectById('brain');
@@ -279,6 +281,8 @@ test.each([false, true, 'before-block', 'in-human-lane', 'during-board-read', 'p
         interrupt = false;
         if (dispatched === 'during-board-read') changeDuringBoardRead = true;
         else if (dispatched === 'pickup-changed') store.state.coordination!.pickup = { enabled: true, status: 'Backlog' };
+        // The same lane with pickup turned off: the saved instruction would promise a card move that resumes nothing.
+        else if (dispatched === 'pickup-off') store.state.coordination!.pickup = { enabled: false, status: 'Ready' };
         else issueBody = 'Newer synthetic instructions';
         if (dispatched === 'in-human-lane') lane = 'done';
         const restarted = new GitHubDelivery(store, {} as never, execute), current = restarted.jobs[0];
@@ -293,6 +297,10 @@ test.each([false, true, 'before-block', 'in-human-lane', 'during-board-read', 'p
         } else {
             expect(current.parked).toMatchObject({ published: false, technicalReview: { supersededAt: expect.any(String) } });
             expect(store.getEffect(effect)).toBeUndefined();
+            if (dispatched === 'pickup-off') {
+                expect(current.detail).toBe('Technical review decision superseded before its comment was sent. Automatic pickup is turned off, so a card move does not request a fresh review.');
+                store.state.coordination!.pickup = { enabled: true, status: 'Ready' };
+            }
             expect(() => requeueCandidateReview(current, store)).toThrow('authorized pickup lane');
             store.close();
             store = new Store(path, project, root);

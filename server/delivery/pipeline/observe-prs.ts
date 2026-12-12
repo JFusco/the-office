@@ -1,5 +1,4 @@
 import { runtimeOnly } from '../../triage/work-authority';
-import { observeInventoryWait } from '../repairs/bot-redo/observe-inventory-wait';
 import { observeHumanMoves } from '../stopped-card/observe-human-move';
 import { observeAutomationMerge } from '../readiness/automation-merge';
 import { CurrentChecksFailed } from '../readiness/current-checks-failed';
@@ -11,6 +10,7 @@ import { returnDraftToPromotion } from '../publication/maintenance-verified-draf
 import { retireCompletedIssues } from '../recovery/owner-completion/observe';
 import { retireInactiveDeliveries } from '../recovery/retire-unstarted-delivery';
 import { retireExternalDeliveries } from '../recovery/retire-external-delivery';
+import { retireBotClosedPRs } from '../intake/dependency-bots/retire-bot-closed-pr';
 import { settleOwnerMergedStopped } from './owner-merged-stopped';
 import { conflictOnlyAssessment } from '../repairs/conflict-repair';
 import { refreshConflicted, refreshEligible } from '../repairs/refresh-conflicted';
@@ -28,6 +28,7 @@ import type { DependencyStores } from './dependencies';
 export async function observe(this: GitHubDelivery, dependencyStores?: () => DependencyStores) {
     const background = !runtimeOnly(this.store.state.coordination!);
     if (background) {
+        await retireBotClosedPRs(this);
         await retireInactiveDeliveries(this);
         await retireExternalDeliveries(this);
         await settleOwnerMergedStopped(this, dependencyStores);
@@ -42,13 +43,9 @@ export async function observe(this: GitHubDelivery, dependencyStores?: () => Dep
     }
     let supplementalHold: QuotaHold | undefined;
     for (const job of this.observableJobs().filter(j => j.status === 'watching' || j.stage === 'merge' && ['blocked', 'interrupted'].includes(j.status))) {
-        const initialWait = observeInventoryWait(this, job);
-        let waiting = initialWait;
         const { detail: priorDetail, failedCheckDiagnosis: priorDiagnosis } = job;
         try {
             const p = await this.verifyPR(job);
-            if (waiting && await waiting(p)) continue;
-            waiting = undefined;
             if (p.merged_at) {
                 job.status = 'watching';
                 job.mergeCommit = p.merge_commit_sha;
@@ -159,7 +156,6 @@ export async function observe(this: GitHubDelivery, dependencyStores?: () => Dep
             }
         }
         catch (error) {
-            if (waiting || !initialWait && observeInventoryWait(this, job)) continue;
             if (error instanceof CurrentChecksFailed) {
                 const hold = await observeFailedMergeChecks(this, job, error, !supplementalHold);
                 supplementalHold ??= hold;

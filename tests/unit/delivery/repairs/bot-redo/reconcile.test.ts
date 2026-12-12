@@ -16,7 +16,7 @@ function clock(f: Fixture) {
 }
 const stops = (f: Fixture) => f.store.state.events.filter(e => e.kind === 'bot-redo-stopped').length;
 
-test.each<[Bot, number]>([['wiki-sync', 6], ['dependabot', 24], ['pin-courier', 13]])('%s: a verified request with no result is reported once after %i hours, then observation continues', async (bot, hours) => {
+test.each<[Bot, number]>([['dependabot', 24], ['pin-courier', 13]])('%s: a verified request with no result is reported once after %i hours, then observation continues', async (bot, hours) => {
     const f = fakeBotPR(bot), advance = clock(f);
     await f.observe(); await f.step();
     advance(hours - 0.5); await f.observe();
@@ -30,64 +30,6 @@ test.each<[Bot, number]>([['wiki-sync', 6], ['dependabot', 24], ['pin-courier', 
     await f.observe();
     expect(f.adoption.redos![0].settled?.replacement).toBe(H2);
     expect(f.job).toMatchObject({ status: 'queued', head: H2 });
-});
-
-test('a failed wiki run is one stop and no second run', async () => {
-    const f = fakeBotPR('wiki-sync');
-    await f.observe(); await f.step();
-    Object.assign(f.state.runs[0], { status: 'completed', conclusion: 'failure' });
-    await f.observe(); await f.observe();
-    expect(f.job.status).toBe('blocked');
-    expect(f.job.detail).toContain('ended failure');
-    expect(stops(f)).toBe(1);
-    await f.step();
-    expect(f.writes().filter(m => m.target.endsWith('/dispatches'))).toHaveLength(1);
-});
-
-test('wiki redo records the observed attempt without a second dispatch', async () => {
-    const f = fakeBotPR('wiki-sync');
-    f.state.onDispatch = (_workflow, _inputs, run) => { run.run_attempt = 2; };
-    await f.observe(); await f.step();
-    const { id, html_url: url } = f.state.runs[0], redo = f.adoption.redos![0];
-    expect(redo.run).toMatchObject({ id, url, attempt: 2 });
-    await f.observe();
-    expect(redo.run).toMatchObject({ id, url, attempt: 2 });
-    expect(f.writes().filter(m => m.target.endsWith('/dispatches'))).toHaveLength(1);
-});
-
-test.each<[string, (f: Fixture) => void]>([
-    ['a run from another workflow', f => { f.state.runs[0].path = '.github/workflows/other.yml'; }],
-    ['a run on another ref', f => { f.state.runs[0].head_branch = 'feature'; }],
-    ['a run started before the dispatch', f => { f.state.runs[0].created_at = '2026-01-01T00:00:00Z'; }],
-    ['a push-triggered run', f => { f.state.runs[0].event = 'push'; }],
-])('%s does not verify the dispatch', async (_kind, change) => {
-    const f = fakeBotPR('wiki-sync');
-    await f.observe();
-    f.state.onDispatch = () => change(f);
-    await f.step();
-    const row = f.store.getEffect(redoBase(f.store, 200, H1))!;
-    expect(row.status).toBe('uncertain');
-    expect((row.receipt as any)?.workflow_run_id).toBe(f.state.runs[0].id);
-    await f.observe();
-    expect(f.store.getEffect(row.id)?.status).toBe('uncertain');
-    expect(f.writes().filter(m => m.target.endsWith('/dispatches'))).toHaveLength(1);
-});
-
-test.each(['observation', 'a direct merge claim'])('a saved run ID whose read was denied is verified by %s, keeping the first failure', async route => {
-    const f = fakeBotPR('wiki-sync');
-    await f.observe();
-    let denied = true;
-    f.state.fail = (_p, args) => denied && args.some(a => /actions\/runs\/\d+$/.test(a)) ? 'HTTP 403: Resource not accessible' : false;
-    await f.step();
-    const id = redoBase(f.store, 200, H1);
-    expect(f.store.getEffect(id)?.status).toBe('uncertain');
-    denied = false;
-    if (route === 'observation') await f.observe();
-    else { f.job.status = 'queued'; await f.step(); }
-    expect(f.store.getEffect(id)?.status).toBe('verified');
-    expect(f.adoption.redos![0].failure).toContain('Resource not accessible');
-    expect(f.adoption.redos![0].run?.id).toBe(f.state.runs[0].id);
-    expect(f.writes().filter(m => m.target.endsWith('/dispatches'))).toHaveLength(1);
 });
 
 test.each([

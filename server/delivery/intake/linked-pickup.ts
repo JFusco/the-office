@@ -12,6 +12,10 @@ import { holdReason } from '../../office/project-holds';
 import { handsOff } from '../harness/scope';
 import { issueAssignees } from '../../github/identity/issue-assignees';
 import { hasTriagePromotion, promotionWait } from './backlog-promotion-ledger';
+import { settledTrackerLink } from './dependency-bots/adopted-tracker';
+import { closingIssues } from './closing-issues';
+import { DEPENDABOT, refusal } from './dependabot/qualify';
+import { pinCourier } from './dependency-bots/pin-courier';
 
 /** Resolve the already discovered PR against this pass's issue evidence. A missing verification suppresses ordinary admission too. */
 export function linkedPickup(context: IntakeContext, delivery: GitHubDelivery, issues: AssignedIssue[], linked: Set<string>) {
@@ -39,7 +43,11 @@ export function linkedPickup(context: IntakeContext, delivery: GitHubDelivery, i
         if (!(state.triage?.enabled ?? context.pickup.enabled) || !native && (job || !adopted)) return false;
         let issue = issues.find(row => row.key === key);
         let recovery: (() => boolean) | undefined;
-        if (state.triage && !job && (!issue || !native || !hasTriagePromotion(store, issue))) return false;
+        // Without a triage promotion, only the Office's own adoption of this exact bot PR hands its tracker over.
+        let links = discovery?.nativeLinks;
+        const adoptedHandoff = () => !!issue && settledTrackerLink(store, issue, pr, links);
+        const triageHandoff = !!issue && hasTriagePromotion(store, issue);
+        if (state.triage && !job && (!issue || !native || !triageHandoff && !adoptedHandoff())) return false;
         if (adopted && !state.triage) {
             // A specialist may have created and assigned its issue after the inventory was read.
             const firstDependabot = native && !job && adopted.bot === undefined;
@@ -80,13 +88,25 @@ export function linkedPickup(context: IntakeContext, delivery: GitHubDelivery, i
                 const pull = await delivery.api(`pulls/${pr}`);
                 if (pull.number !== pr || pull.html_url !== `https://github.com/${store.project.repository}/pull/${pr}` ||
                     pull.base?.repo?.full_name !== store.project.repository || !pull.head?.sha || pull.state !== 'open' || pull.merged_at) return false;
-                progress = !!adopted && observed.pickupStatus === 'In progress' && await relinkedTrackerLane(store, delivery.execute, adopted);
+                // The adoption handoff rests on the closing link, which a bot push or description edit can drop: read it again.
+                // The PR must also still qualify as the bot's own, as at adoption; a refusal waits here and the adoption stands.
+                if (state.triage && !job && !triageHandoff) {
+                    if (!adopted || pull.head.sha !== discovery?.head) return false;
+                    if (adopted.bot !== 'pin-courier' && pull.user?.login !== DEPENDABOT) return false;
+                    links = await closingIssues(store, delivery.execute, pr, {
+                        head: pull.head.sha, base: pull.base.sha, headRef: pull.head.ref, baseRef: pull.base.ref,
+                    });
+                    if (!adoptedHandoff() || await (adopted.bot === 'pin-courier' ? pinCourier.refusal : refusal)(store, delivery.execute, pull)) return false;
+                }
+                // The adoption handoff needs no In review history; that read proves only the legacy lane.
+                progress = !!adopted && observed.pickupStatus === 'In progress' && !adoptedHandoff() && await relinkedTrackerLane(store, delivery.execute, adopted);
             }
             const verified = recovery ? { owners: observed.assignees ?? [], lane: 'In progress', prerequisites: [] } : await pickupOwners(context, delivery, observed, pr, progress);
             if (!verified?.owners.length) return false;
             return store.transaction(() => {
                 if (recovery && !recovery()) return trackerRecoveryHeld(delivery, key, pr, 'Admission', 'Ownership, controls, or the original receipts changed during read-back.');
                 if (anotherTrackerOwnsPR(state, key, pr) || pickupBlocker(context, observed, pr, progress) || pendingIssueAssignment(store, Number(key.slice(3)))) return false;
+                if (state.triage && !job && !triageHandoff && !adoptedHandoff()) return false;
                 if (job) {
                     if (!linkedOwnershipApplies(job, pr)) return false;
                     job.admittedAssignees = [...verified.owners];

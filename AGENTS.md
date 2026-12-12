@@ -149,7 +149,13 @@ src/
   ordinary allowance, spent in the same write that records it; counters and salvage refs are kept.
 - On a hands-off project, `holds` in the local office config and structured
   `prerequisites` gate work. There, model-written findings are advisory unless the model
-  returns a blocking `outcome`.
+  returns a blocking `outcome`. On any project, implement-stage findings the writer marks
+  advisory do not block its passed result while its approach keeps a technical review, which
+  judges them; with review `none` they block. On a project that is not hands-off, a passed
+  result is also not blocked by a finding another stage settles: a draft's advisory notes, as
+  the draft and then preparation return them for the readiness review to judge, and what the
+  last readiness review left open, as a base update returns it
+  (`server/delivery/findings/unowned-findings.ts`).
 
 ## Verification
 
@@ -305,9 +311,11 @@ Keep `graphify-out/memory/` empty and review background graph changes before sta
 Do not install Graphify agent tool hooks. The
 [Graphify refresh workflow](.github/workflows/graphify-refresh.yml) publishes
 the shared map through a checked map-only PR after mapped source reaches `main`.
-The [wiki-sync merge workflow](.github/workflows/wiki-sync-merge.yml) merges each
-canonical, green, mergeable `bot/wiki-sync/<n>` PR after a wiki sync and asks the
-sync to rebuild a conflicting one once per head; it never commits or pushes.
+The wiki skill's [Merge wiki PRs workflow](.github/workflows/wiki-sync-merge.yml)
+(`scripts/wiki/merge-wiki-sync.cjs`) merges each canonical, green, mergeable
+`bot/wiki-sync/<n>` or `bot/wiki-maintenance` PR after a wiki sync and hourly, and
+asks the workflow that wrote a conflicting one to rebuild it once per head; it never
+commits or pushes.
 
 <!-- wiki-skill:start -->
 ## Context wiki

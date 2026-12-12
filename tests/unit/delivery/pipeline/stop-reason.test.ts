@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { APPROACH_GUARD_REJECTION, recordJobApproach } from '../../../../server/delivery/pipeline/approach';
 import { classifyStop, stopReason } from '../../../../server/delivery/pipeline/stop-reason';
+import { OPEN_FINDINGS_STOP } from '../../../../server/delivery/findings/advisory';
 import type { TicketJob } from '../../../../src/shared';
 import { SourceClosed } from '../../../../server/delivery/pipeline/source-closed';
 import { CurrentChecksWait } from '../../../../server/delivery/readiness/github-check-selection';
@@ -49,6 +50,25 @@ describe('classifyStop', () => {
         expect(classifyStop(new Error('Prior publication cannot be resent'))).toBe('uncertain-effect');
         // A type says more than the words it carries.
         expect(classifyStop(new EffectUncertainError('merge:1', APPROACH_GUARD_REJECTION))).toBe('uncertain-effect');
+    });
+
+    it('leaves the harness\'s own veto of a passed result unclassified whatever words its finding IDs carry', () => {
+        const vetoed = `${OPEN_FINDINGS_STOP}: uncertain-merge, gh-HTTP-502-timeout, GH-5 is held: x`;
+        const veto = new Error(vetoed, { cause: OPEN_FINDINGS_STOP });
+        expect(classifyStop(veto)).toBe('unclassified');
+        expect(classifyStop(veto, true)).toBe('unclassified');
+        expect(stopReason(veto, false, new Date('2026-12-11T12:00:00Z'))).toEqual({ kind: 'unclassified', at: '2026-12-11T12:00:00.000Z' });
+        // The same words without the harness's cause, from a worker's summary or anywhere else, keep their ordinary reading.
+        expect(classifyStop(new Error(vetoed))).toBe('uncertain-effect');
+        expect(classifyStop(new Error(`${OPEN_FINDINGS_STOP}: the push needs read-back`))).toBe('uncertain-effect');
+        expect(classifyStop(new CommandFailure(`${OPEN_FINDINGS_STOP}: note`, 'transient-read', false))).toBe('transient');
+        expect(classifyStop(new Error(`${OPEN_FINDINGS_STOP}: read timed out`))).toBe('transient');
+        expect(classifyStop(new Error(`${OPEN_FINDINGS_STOP}: read timed out`, { cause: OPEN_FINDINGS_STOP }))).toBe('unclassified');
+        // A type says more than the words it carries.
+        expect(classifyStop(new EffectUncertainError('merge:1', vetoed))).toBe('uncertain-effect');
+        // A success summary saved as the stop could read as a temporary read; the veto that replaces it does not.
+        expect(classifyStop(new Error('Implemented the pending branch; the first hosted check read timed out and passed on rerun'))).toBe('transient');
+        expect(classifyStop(new Error(`${OPEN_FINDINGS_STOP}: read-timeout`, { cause: OPEN_FINDINGS_STOP }))).toBe('unclassified');
     });
 
     it('labels a pause only when nothing more specific is known, and leaves the rest unclassified', () => {

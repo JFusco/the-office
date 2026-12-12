@@ -1,5 +1,4 @@
 import { AttestedCloseoutWait } from '../closeout/attested-closeout-cards';
-import { WikiInventoryClaimDisplaced } from '../closeout/wiki-inventory-claim';
 import { completedBoardContinuation } from '../recovery/board-block-history';
 import { restoreBlockedDecision } from '../recovery/board-block-disposition';
 import { writerAdmission } from '../intake/dependabot/writer-admission';
@@ -23,7 +22,6 @@ import { qaTimeLimit } from '../../qa/time-limit';
 import { STAGE_STALL_LIMIT_MS } from '../../workers/stall-limit';
 import { routeAutomationMerge } from '../readiness/automation-merge';
 import { withRecoveryReader } from '../repairs/bot-redo/recovery-reader';
-import { continueSupersededWikiPR } from '../closeout/superseded-wiki-pr';
 import { FreshMergeReview } from '../readiness/refresh-merge-review';
 import { assertFeatureGate } from '../../features/enrollment-gate';
 import { bindDelivery } from '../../features/delivery-binding';
@@ -201,7 +199,6 @@ export class GitHubDelivery {
             if(job.savedPrerequisiteHandoff&&!await requireSavedPrerequisites(this,job)){
                 job.status='queued';job.detail='Independent review waits for fresh verified prerequisite merge';return;
             }
-            if (await continueSupersededWikiPR(this, job, root)) return;
             if (await routeAutomationMerge(this, job)) return;
             await inspectMetadataPark(this, job);
             if (recoveredBoard) await recoveredBoard.verify();
@@ -419,10 +416,6 @@ export class GitHubDelivery {
             retireRefusedQA(job);
         }
         catch (error) {
-            if (error instanceof WikiInventoryClaimDisplaced) {
-                preserveDisposition = true;
-                return;
-            }
             if (error instanceof ConflictingRefusal) { preserveDisposition = true; throw error; }
             const parkFailure = error instanceof RefusalPickupParkFailure ? error : undefined;
             if (parkFailure ? !pickupClaim || !parkFailure.ownsBlockedJob(this.store, job, pickupClaim) : pickupDisplaced()) {

@@ -82,6 +82,15 @@ to Ready and independently verifies its correlated revision. GitHub's mutation
 can overwrite a simultaneous edit made after the final preflight read.
 An uncertain write waits for its original read-back and appears in Morgan's
 outbox. Morgan also gets one durable event per unresolved Effect, with its reason.
+A triage promotion whose write failed with no response has no receipt to read back.
+A Status write is absolute, so a card still in Backlog at the revision read before
+the write proves the write never landed. From ten minutes after the dispatch, each
+poll reads the card when that revision is from an earlier second than the dispatch
+(`server/delivery/intake/settle-receiptless-promotion.ts`).
+The Effect is settled as not landed and its outbox item closes. Nothing is sent
+again, and the Office does not promote that placement again by itself. A person
+moving the card out of Backlog and back makes a new placement, promoted afresh.
+Any other read, or a failed one, leaves the write uncertain.
 A later inventory must observe the verified Ready revision and human owner
 before automatic assessment or delivery can proceed. If that observation differs,
 Morgan gets one event naming the Effect, observed lane and revision.
@@ -149,27 +158,27 @@ writer and manual intake.
 
 An issue is not admitted merely because it appears in a chat or search result.
 Existing PRs are reconciled before any development is created. Exact bot identity
-and content qualification allow routine Dependabot, Renovate and canonical wiki
+and content qualification allow routine Dependabot and Renovate
 PRs to use current-head provider checks and repository rules without an added
 model review or local QA cycle.
 
 Dependency bot PRs enter that existing-PR flow through adoption
 (`server/delivery/intake/dependency-bots/`). A hands-off GitHub project with a
-configured GitHub Project board adopts Dependabot, pin-courier and wiki-sync PRs
-without a person moving a card. An explicit `autoAdopt` list replaces that default
+configured GitHub Project board adopts Dependabot and pin-courier PRs
+without a person moving a card. Wiki-sync PRs are merged by each wiki
+repository's own `Merge wiki PRs` workflow (the wiki skill); the Office adopts none, and a `"wiki-sync"` entry in `autoAdopt` is accepted and changes nothing. An explicit `autoAdopt` list replaces that default
 exactly: `["pin-courier"]` adopts only pin-courier, and `[]` adopts none. A
 project that is not hands-off, or is Jira/Azure, adopts no bot PR. Settings shows
 each GitHub project's effective list and whether it is the default, explicit or
-inactive (`effective-auto-adopt.ts`). A bot left off the list is still adopted
-when a person moves its PR card to the pickup lane.
+inactive (`effective-auto-adopt.ts`). A Dependabot or pin-courier PR
+left off the list is still adopted when a person moves its PR card to the pickup lane.
 
 Adoption runs only after the poll's board read succeeds; a failed read stops it
 for that poll. A PR may lack its own card. A PR with no card, a card with no
-Status, or a card in Backlog or the pickup lane is eligible; wiki-sync also takes
-In review. Any other lane, or a Status option the board no longer lists, is left
+Status, or a card in Backlog or the pickup lane is eligible. Any other lane, or a Status option the board no longer lists, is left
 alone. Pause, drain, disabled pickup and a hold on the PR stop adoption, and a
 GitHub quota hold lets only adoptions already under way finish. In automatic
-mode a new draft, or a new pin-courier or wiki-sync PR for another base, waits
+mode a new draft, or a new pin-courier PR for another base, waits
 quietly for a later poll. Every other refusal is recorded once with its reason
 and reaches the outbox.
 That includes a Dependabot PR on another branch (`it targets release, not main`)
@@ -179,6 +188,19 @@ still run. Adoption reuses or creates one tracking issue through Effects and lin
 the PR with `Closes #<issue>`. It puts the issue card In review, adding it when
 missing, and moves the PR's card only when there is one. A closed tracking issue
 blocks adoption until it is reopened.
+
+Under triage the tracker's first placement is Backlog, and GitHub's "Pull request
+linked to issue" workflow usually moves it to In progress as soon as the Office
+links the PR, before triage can see it arrive. The Office's own adoption is then
+the tracker's handoff (`adopted-tracker.ts`). Linked pickup admits a Dependabot or
+pin-courier tracker without a triage promotion when it has exactly one adopted
+record for that issue and PR, an In progress card on the configured board with a
+human assignee, no earlier delivery of the issue or PR, and no triage promotion
+being written or unconfirmed. The PR's sole native closing issue must be the
+tracker, read again before admission with the head discovery saw; the PR must
+still qualify as the bot's own, as at adoption; and the adoption must own no
+unconfirmed write. Pickup sends no assignment. The Pin Courier link repair
+below accepts that In progress card without the In review history.
 
 If Pin Courier rewrites the description before the first delivery starts, the
 ordinary assignment poll can restore the verified closing link for its original
@@ -221,11 +243,33 @@ provider reads precede the local transaction, which rechecks receipts, ownership
 and current controls before enqueue.
 
 Dependabot qualifies at intake, while its delivery is live and on the guarded
-merge path; its adoption writes check only pause and drain. Pin-courier and
-wiki-sync reread the PR head and requalify before each adoption write. From
+merge path; its adoption writes check only pause and drain. Pin-courier
+rereads the PR head and requalifies before each adoption write. From
 there existing-PR discovery, the authorized harness merge on current-head checks
 with native issue linkage, the bot-owned conflict redo below, and the tracking
 issue's verified Done-card closeout deliver the PR.
+
+A bot may close its own adopted PR without merging it, for example when another update already
+covered it. PR observation settles its tracker first, before the other retirements
+(`server/delivery/intake/dependency-bots/retire-bot-closed-pr.ts`). All of these must hold:
+
+- the PR is closed and not merged;
+- GitHub shows a single close event for the PR, within five seconds of its close time (GitHub can
+  stamp the event a second later); its actor is the adopted bot's own account and no reopen
+  follows it;
+- the job is not queued or working and has no merge attempt, merge intent or merge commit;
+- the job has no claim, queued or working request, running worker, hold, unsettled Effect or
+  unconfirmed saved write.
+
+The harness then closes the tracking issue as not planned through an Effect. Just before it sends,
+it reads the same bot close event and an open tracker again. The close verifies only when the
+tracker reads back closed as not planned; an unverified close is read back on later polls, even if
+the PR reopens, and never sent again. A tracker already closed gets no write. Once the PR closure
+and a closed tracker are read again and every Effect of the job is settled, the harness cancels
+the job, keeping its history, and marks the adoption withdrawn. A close prepared but never sent is
+rejected unsent once its grounds are gone. A PR a person closed, a merged PR and a reopened PR are
+left as they are. So is a PR with a bot redo that no replacement head has settled; its closure is
+the redo's own stop below.
 
 On a hands-off GitHub project the harness also reads the repository's open Dependabot alerts each
 poll (`server/delivery/intake/dependabot/track-alerts.ts`). An alert open for more than a day with
@@ -560,9 +604,8 @@ must be observed from the relevant provider; a merge is not proof of release.
 An adopted bot PR that GitHub reports as conflicting is recovered by its own bot, never by an
 Office commit (`server/delivery/repairs/bot-redo/`). Observation only reads: it records the
 conflicted head on the adoption and queues the merge stage. Under the merge claim the harness
-asks the bot once per conflicted head, across delivery jobs and restarts. The request is a wiki
-workflow dispatch (`docs/wiki-sync-adoption.md`), `@dependabot rebase`, or a check of Renovate's
-own rebase box on a Pin Courier PR. A box already checked is waited on. A PR with no single box is
+asks the bot once per conflicted head, across delivery jobs and restarts. The request is
+`@dependabot rebase`, or a check of Renovate's own rebase box on a Pin Courier PR. A box already checked is waited on. A PR with no single box is
 a recorded producer prerequisite, because the Office cannot read Pin Courier's effective
 configuration. Each request is an Effect with read-back and is never resent.
 
@@ -571,25 +614,15 @@ when it passes the original qualifier and has its native issue link. This retire
 preparation and preserves the original receipt and error for an uncertain request. Observation
 can recover an earlier head's request from its saved intent even if the adoption lost the wait.
 The replacement then goes through the ordinary current-head checks and guarded merge. A new
-conflict on it is a new allowance. The reporting clocks are six hours from a wiki dispatch, 24 hours from a Dependabot
-request, 13 hours from Pin Courier's first observation, and eight days for a maintenance wiki PR
-waiting on its weekly refresh. They only report, and observation goes on. A PR closed without merge
+conflict on it is a new allowance. The reporting clocks are 24 hours from a Dependabot
+request and 13 hours from Pin Courier's first observation. They only report, and observation goes on. A PR closed without merge
 while its redo is open is one stop. The closer is named only when GitHub's close event identifies
-the bot, and the tracking issue and cards are left for reconciliation. A numbered wiki PR whose
-successful run left its head unchanged is closed as superseded only on a containment proof
-(`server/delivery/closeout/superseded-wiki-pr.ts`). Nothing else merges or closes on this path.
-When the numbered PR’s file inventory is stable at a different base from the target tip,
-the claimed check records both commits against the original job, adoption, head and
-verified workflow attempt. The job watches for matching commits. A fresh observation
-under current merge authority admits one full containment check. Restart recovery
-may restore this wait for its exact interrupted read-only claim after verifying the
-original ownership and Effect ledger. A hold on the tracking issue or PR stops a resumed proof.
-After release, the observer checks the specific hold, completed claim and settled
-Effects before the job can resume its wait or run another proof.
+the bot, and the tracking issue and cards are left for reconciliation. Nothing else merges or closes
+on this path.
 
 Rolling back to a release without this path needs active recoveries finished first, or the affected
-work held or paused until a compatible reader reconciles it. The adoption's redo records, their
-Effects and any partial close record are kept. The older reader looks up Effects only for the
+work held or paused until a compatible reader reconciles it. The adoption's redo records and their
+Effects are kept. The older reader looks up Effects only for the
 current job, so a replacement job would not see its predecessor's request. It also treats a
 verified request still awaiting its outcome as settled.
 
@@ -630,7 +663,10 @@ A person putting the card back in In review asks for a stopped candidate review 
 stopped at `review`. In review is the lane the review's own board move expects, so the rerun finds
 the card where an operator's requeue would. A move to Backlog follows the retirement rule above.
 The card's Status must have been set after the recorded stop, so the lane it was already in does not
-count, and a stop with no recorded time is left to an operator. The rule itself skips a parked job,
+count, and a stop with no recorded time is left to an operator. A technical review the harness
+declines and leaves blocked records its stop at the decision time
+(`server/delivery/pipeline/technical-review/decline-stop.ts`), so a return can rerun it once the
+cause is fixed. The rule itself skips a parked job,
 which resumes from the pickup lane, a held job, and one with a live worker, a queued request or an
 active claim. The existing candidate
 review transition then refuses a review with an uncertain effect. One placement answers one stop.
@@ -792,7 +828,10 @@ fresh review start. Only the records of a real legacy
 recovery keep a job on the older model-performed contracts, including the conflict step an
 initial draft conflict recovery wrote for the worker it adopted. The review is told who merges on the project: the Office's project policy and its
 merge switch decide that, not a repository document, so a line in a repository's `AGENTS.md` about
-agents stopping before a merge is not a blocker (`server/delivery/readiness/merge-authority-note.ts`). On a
+agents stopping before a merge is not a blocker (`server/delivery/readiness/merge-authority-note.ts`).
+With the switch off, on a project that is not hands-off, it is told that a person merges or Joe
+enables the switch, and that the switch being off is not a readiness blocker; it names no exact-head
+approval, which can only follow an earlier approval of another head. On a
 hands-off project the review also gives any acceptance the repository reserves for a maintainer
 before merge, such as of a reviewed source observation, on the cited evidence; a configured hold or
 a required approval on the pull request still binds
@@ -1179,7 +1218,31 @@ each one verified against that head. The `RECOVERED FINDINGS` instruction
 as `open` with the missing evidence and block. When the retained-finding check refuses a result,
 its error names each missing or unresolved ID
 (`server/delivery/recovery/implementation/recovered-finding-gaps.ts`). Recovered implementation
-evidence never stands in for these independent dispositions.
+evidence never stands in for these independent dispositions. An implement writer's own findings
+marked `advisory: true` do not block its passed result on any project while its approach keeps a
+technical review.
+
+### Findings another stage settles
+
+Every worker is told to preserve each unresolved finding, so a stage returns findings it cannot
+settle. On a project that is not hands-off, those do not stop its passed result
+(`server/delivery/findings/unowned-findings.ts`); everything else open still does:
+
+- **Draft.** A note the draft worker marked `advisory: true` does not stop the publication, so the
+  pull request is recorded. Preparation returning that note still open and advisory, on the head
+  the draft published, is not stopped by it either, at the stage or through
+  `reconcile-preparation`; the reserved `checks` finding stays with the provider read that decides
+  it. The readiness review that always follows sees the note and judges it; an open finding in that
+  review's own result keeps the pull request from merging. A draft whose open findings classify as
+  an integration conflict keeps the published-draft conflict route.
+- **Base update.** A finding that the last readiness review before the base update left open on the
+  head the base update started from, such as required checks still running, does not stop the
+  base update, at the stage or through `reconcile-base-update`. The job goes on to the stages its
+  approach selects for the new head, each with its own finding gate. While a repair still has
+  findings pending, and in a conflict repair, every finding stops it, as does any finding the base
+  update raises itself.
+
+Hands-off projects keep their own rules, and the implement rule above is unchanged.
 
 ### Transient GitHub stops
 
@@ -1210,6 +1273,17 @@ IT's pass and the `reconcile-read-retries` command alike).
   saved move is verified), and after the cards are
   verified it only reads the branch, PR, link and both cards back and adopts them; anything else goes to
   Joe with zero pushes, creates, edits or card moves. No limit is based on a saved draft's age.
+
+  A hands-off `closeout` stopped by a transient read before its result was saved (a 40-hex head and
+  merge commit, no `closeout` step, no `github-closeout` worker for the job), with no unconfirmed
+  receipt, queued or working recovery request, or dispatching or uncertain Effect of the job, its
+  issue or its attempt, is retried too. It is not read-only. At entry a recorded candidate worktree
+  is verified unless closeout already removed it; an adopted PR with no worktree skips the open-PR
+  check, which a merged PR cannot pass, because closeout's own first read verifies the merge and its
+  exact commit. The retry re-runs the model-free closeout and never starts a model worker. A comment
+  or issue close already made is found and adopted, and a verified intent returns its receipt, so
+  nothing sent is sent again. It may make the first sends the stopped run never reached, such as the
+  issue or PR card's move to Done or the candidate's removal.
 - **Published base updates.** A hands-off `update-base` claim can retry one transient issue, PR or
   board read after 30 seconds. The stop identifies the original worker-free claim and its candidate.
   A board read qualifies before the first write, or when reading the PR card after this claim's
@@ -2313,7 +2387,7 @@ an answer that cannot have changed.
   Effect read-back keep their own live reads; none reads the observation.
 
 - **One open-PR inventory per poll.** `server/delivery/intake/shared-pr-inventory.ts` reads the complete
-  open-PR list on first use and shares it with the poll's bot adoptions (Dependabot, Pin Courier, wiki-sync),
+  open-PR list on first use and shares it with the poll's bot adoptions (Dependabot, Pin Courier),
   alert tracking, discovery, dependency refresh and merge notices; each keeps its own author, branch,
   hands-off and pause rules. A write-free poll makes one `--paginate --slurp` traversal, counted under the
   first source that needs it (usually `bot-adoption`); the labels are unchanged. A failed or incomplete read
@@ -2342,21 +2416,6 @@ an answer that cannot have changed.
   discarded and the merge is read again. Linkage failures, malformed identity and provider errors record
   nothing and are read on the next poll. Slack delivery keeps its own read-backs. Jobs saved before the
   marker take the ordinary read, and an older release ignores it.
-- **Wiki refusal memo.** A `refused` wiki-sync adoption keeps `refusalMemo` (`{ key, checkedAt }`,
-  `server/delivery/intake/dependency-bots/refusal-memo.ts`): a digest of the project repository and target
-  and every row field qualification reads (PR number and node, state, author login and ID, draft, head and
-  base repository, ref and SHA, title, body, commit and file counts). While the key holds the PR is not
-  qualified again for five minutes; after that, or on any change, it is, so parent and tracking-issue
-  evidence is read again. Each qualification that refuses dates the memo, even when its wording repeats.
-  A head that disagrees, incomplete commit or file coverage and a read error are never kept and are
-  qualified on the next pass. The write-boundary head guard and the live-delivery reverification always
-  qualify. Records saved before the memo qualify live, and an older release ignores it.
-
-### GitHub quota hold
-
-One governor per Office instance (`server/github/quota-governor.ts`) holds background GitHub observation
-for every project while the account's quota is low. Decisions, reconciliation and delivery never ask it.
-
 - **When.** A resource at or below 10% of its limit holds the background work that asks for it until that
   reading's reset. Work that reads GraphQL, or depends on a step that does, asks for core and GraphQL
   (`GRAPHQL_WORK`); core-only work asks for core and continues on its own budget while only GraphQL is low.
@@ -3773,7 +3832,7 @@ The Accessibility Standards project's private Office registration sets
 `policy.checkpoint.hour` to `16` and `policy.checkpoint.weekends` to `true` for a
 daily 4 p.m. America/New_York checkpoint. It sets `policy.handsOff` to `true`
 and `policy.merge` to `harness`, and selects Pin Courier and wiki PRs for
-adoption. The operator read back the saved registration and resolved policy.
+adoption; wiki PRs are no longer adopted (`docs/wiki-sync-adoption.md`). The operator read back the saved registration and resolved policy.
 Live service readback and observation of the scheduled checkpoint follow merge.
 
 The checkpoint requires the latest main-branch freshness workflow run to be a

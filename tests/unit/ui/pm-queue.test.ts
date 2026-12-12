@@ -94,6 +94,30 @@ test('a structured upstream wait stays in PM and team updates with a dated block
     s.coordination.jobs[0].steps[0].result.resolution.kind = 'human-hold';
     expect(projectOutbox(s).filter(a => a.status === 'open')).toHaveLength(1);
 });
+test('an upstream wait names the effective pickup lane in PM, team updates and the timeline; a saved card move is Joe’s', () => {
+    const snapshot = (instruction?: string, pickup?: { enabled: boolean; status: string }) => {
+        const s = { ...initialSnapshot(), ...state([], [job('GH-113', 'blocked', { stage: 'implement', detail: 'Decision needed: Waiting for stable SDK',
+            parked: { published: true, stage: 'implement', at: '2026-10-31T16:17:18Z', reason: 'Waiting for stable SDK', instruction },
+            steps: [{ stage: 'implement', result: { outcome: 'blocked', resolution: { kind: 'provider-wait' } } }] })]),
+            coordination: { ...coordination(), ...(pickup && { pickup }) } };
+        s.project = { id: 'brain', provider: 'github' };
+        s.coordination.jobs = [s.teamQueue[0].job];
+        return s;
+    };
+    const lane = (name: string) => `The card stays in Block until deliberately moved to ${name};`;
+    for (const [pickup, name] of [[undefined, 'Ready'], [{ enabled: true, status: 'In progress' }, 'In progress']] as const) {
+        const s = snapshot(undefined, pickup);
+        expect(pmQueueItems(s)[0].next).toContain(lane(name));
+        expect(ticketUpdates(s)[0].next).toBe(`Next: Morgan rechecks current upstream evidence. ${lane(name)} no approval or reply is requested.`);
+        expect(ticketProgress(s, 'brain', 'GH-113')).toMatchObject({ owner: 'Morgan', next: expect.stringContaining(lane(name)) });
+    }
+    const off = snapshot(undefined, { enabled: false, status: 'Ready' });
+    expect(pmQueueItems(off)[0].next).toBe('Morgan rechecks current upstream evidence. The card stays in Block; no approval or reply is requested.');
+    expect(ticketUpdates(off)[0].next).not.toMatch(/moved to/);
+    const saved = 'Move the card back to Ready when the vendor approves.';
+    expect(ticketUpdates(snapshot(saved))[0].next).toBe(`Next: Joe · ${saved}`);
+    expect(ticketProgress(snapshot(saved), 'brain', 'GH-113')).toMatchObject({ owner: 'Joe', next: saved });
+});
 test('a stopped delivery shows its cause once, never in the Next slot, when the scheduler keeps a cut copy (GH-268)', () => {
     const detail = 'Error: A [skip release] commit could not be shown to leave the npm package unchanged: incomplete coverage: the remote boundary ' + 'b11350821899bbba8497ef76025fc834a3d8335f' + ' is not in this repository; nothing is fetched to decide. Nothing was pushed; a person decides.';
     const s = state([], [job('GH-268', 'blocked', { stage: 'draft', detail })]);
@@ -125,7 +149,7 @@ test.each(['blocked', 'interrupted'])('a %s base repair offers only the next own
     s.coordination.jobs[0].implementationContinuation = { phase: 'repair', sourceConfig: { reservation: { claimId: 'saved-claim' } } };
     expect(pmQueueItems(s)[0].next).toContain('Original offline worker/reservation requires provider and effect readback');
 });
-test('a published park folds the wrapped scheduler cause and shows its instruction on Next', () => {
+test('a published park folds the wrapped scheduler cause and names Joe, not the scheduler owner, on a card-move Next', () => {
     const reason = 'Vendor approval is missing.';
     const instruction = 'Move the card back to Ready when the vendor approves.';
     const s = github([job('GH-12', 'blocked', { detail: 'Decision needed: ' + reason, parked: { published: true, reason, instruction } })]);
@@ -134,9 +158,12 @@ test('a published park folds the wrapped scheduler cause and shows its instructi
     for (const markup of progressMarkup(s, 'GH-12')) {
         expect(count(markup, reason)).toBe(1);
         expect(count(markup, instruction)).toBe(1);
-        expect(markup).toContain('Next: Morgan · ' + instruction);
+        expect(markup).toContain('Next: Joe · ' + instruction);
+        expect(markup).not.toContain('Morgan · ' + instruction);
         expect(markup).not.toContain('Decision needed:');
     }
+    const row = pmQueueItems(s)[0];
+    expect(ticketProgress(s, 'brain', 'GH-12', row)).toMatchObject({ owner: 'Joe', next: instruction });
 });
 test('a writer recovery cause is scrubbed and labels removed in the row and the timeline', () => {
     const writer = { phase: 'Stopped · ordinary restart window expired', detail: `Original stop. Error: Push refused at ${sha}.`, next: 'Morgan reads back the original job.', owner: 'Morgan' };

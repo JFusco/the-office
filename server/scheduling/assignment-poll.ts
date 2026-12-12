@@ -18,6 +18,7 @@ import { holdAssessmentIntake } from '../features/handoff/intake-routing';
 import { handsOff } from '../delivery/harness/scope';
 import { reconcileMailbox } from '../jira-azure/reconcile-mailbox';
 import { pendingTrackerLink } from '../delivery/intake/dependency-bots/pending-tracker-link';
+import { adoptedTrackerHandoff } from '../delivery/intake/dependency-bots/adopted-tracker';
 import { admitVerifiedCards } from '../delivery/intake/verified-pickup';
 import { reconcileBacklogPromotions } from '../delivery/intake/backlog-promotion';
 import { markObservedPromotions, promotionEffects, rejectStalePromotions } from '../delivery/intake/backlog-promotion-ledger';
@@ -37,7 +38,6 @@ import { adoptDependencyBot } from '../delivery/intake/dependency-bots/adopt';
 import { unparkReleasedWaits } from '../delivery/parking/release-unpark';
 import { unparkSignedIn } from '../delivery/parking/sign-in-unpark';
 import { pinCourier } from '../delivery/intake/dependency-bots/pin-courier';
-import { wikiSync } from '../delivery/intake/dependency-bots/wiki-sync';
 import { sharedPullInventory } from '../delivery/intake/shared-pr-inventory';
 import { observeGitHubMergeNotices } from '../conversations/observe-github-merges';
 import { jiraBinding } from '../office/project-bindings';
@@ -316,11 +316,11 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
                     }
                 }
                 // Adoption creates the tracking issue; discovery routes the linked PR once the issue is assigned.
+                // Wiki-sync PRs are not adopted: each wiki repository merges its own (docs/wiki-sync-adoption.md).
                 await withGitHubSource('bot-adoption', async () => {
                     await adoptDependabot(this.store, this.execute, this.state.jobs ??= [], this.pickup, inventory);
                     await adoptDependencyBot(this.store, this.execute, this.state.jobs!, this.pickup, pinCourier, inventory, undefined,
                         record => pendingTrackerLink(this, delivery, assigned, record));
-                    await adoptDependencyBot(this.store, this.execute, this.state.jobs!, this.pickup, wikiSync, inventory);
                 });
                 // An alert Dependabot left without a pull request becomes an issue; admission below picks it up like any other.
                 const retired = await withGitHubSource('alerts', () =>
@@ -330,7 +330,8 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
                 const linked = new Set<string>();
                 const routeLinked = linkedPickup(this, delivery, assigned, linked);
                 await withGitHubSource('discovery', () => delivery.discover(assigned, inventory, (key, pr, native, evidence) =>
-                    !this.state.triage || this.state.jobs?.some(job => job.key === key && job.status !== 'cancelled')
+                    !this.state.triage || this.state.jobs?.some(job => job.key === key && job.status !== 'cancelled') ||
+                        assigned.some(issue => issue.key === key && adoptedTrackerHandoff(this.store, issue, pr))
                         ? routeLinked(key, pr, native, evidence) : Promise.resolve(false)));
                 if (handsOff(this.store)) {
                     for (const issue of assigned) if (linked.has(issue.key)) issue.linkedPickup = true;

@@ -9,6 +9,7 @@ import { deliveryLabel, readinessWait, maintenanceIssue, parkedProviderWait } fr
 import { readableBlocker, readableCause, readablePreview } from './readable-blocker';
 import { deliveryAction, intakeAction, maintenanceAction } from './recorded-action';
 import { localJiraStop } from './jira-stop-announcement';
+import { parkPickup } from './park-pickup';
 export function prerequisiteKeys(review: AssignmentReview) {
     const targets = new Map((review.prerequisites || []).map(dependency => [`${dependency.target.kind}:${dependency.target.id}`, dependency.target]));
     const labels = [...targets.values()].map(target => target.kind === 'issue' && /^\d+$/.test(target.id) ? `GH-${target.id}` : target.kind === 'pr' && /^\d+$/.test(target.id) ? `PR #${target.id}` : subjectLabel(target.id, target.kind));
@@ -48,11 +49,13 @@ export function pmQueueItems(snapshot: OfficeSnapshot) {
     const queueDetail = (job: TicketJob, repository: string | undefined, project: string) =>
         failedCheckDetail(job, repository ?? (project === snapshot.project?.id ? snapshot.project.repository : undefined), ownerCompletionDetail(job));
     const paused = (project: string) => !!snapshot.projects?.find(p => p.id === project)?.paused;
+    // Only the current project's pickup is in the snapshot; another project's lane is not named.
+    const pickupOf = (project: string) => project === snapshot.project?.id ? parkPickup(snapshot) : undefined;
     for (const [identity, { project, projectName, repository, job }] of jobs) {
         if (job.status === 'completed')
             continue;
         const retry = job.retry?.nextAt, wait = job.status === 'watching' && !job.mergeCommit ? readinessWait(job) : undefined;
-        const next = deliveryAction(job);
+        const next = deliveryAction(job, undefined, pickupOf(project));
         const unmet = job.prerequisites?.some(dependency => !(snapshot.teamQueue || []).some(row =>
             row.project === dependency.target.projectId && (row.job.id === dependency.target.id || row.job.key === dependency.target.id) && row.job.status === 'completed'));
         rows.push({ id: `delivery:${job.id}`, project, projectName, key: job.key, title: reviews.get(identity)?.review.summary || (project === snapshot.project?.id ? snapshot.tickets.find(t => t.key === job.key)?.summary : '') || `PR #${job.pr} delivery`, phase: wait ? wait.phase : retry ? 'Read retry scheduled' : deliveryLabel(job), detail: wait ? readableCause([wait.summary], 240, wait.next) : job.status === 'working' ? `The team is working on ${deliveryLabel(job).replace(/^Working on /, '')}.` : readablePreview(queueDetail(job, repository, project), 480, next), next, at: job.requestedAt || '', pr: job.pr, prUrl: job.prUrl, paused: paused(project), blockedBy: job.ciFollowupKey ? [job.ciFollowupKey] : job.dependsOnPR ? [(snapshot.teamQueue || []).find(row => row.project === project && row.job.pr === job.dependsOnPR)?.job.key || ''].filter(Boolean) : [], waitingOnPrerequisite: !!(job.dependsOnPR || unmet), group: unmet ? 'waiting' : wait ? 'stopped' : retry ? 'queued' : ['working', 'watching'].includes(job.status) ? 'active' : job.status === 'queued' ? 'queued' : 'stopped' });
@@ -90,7 +93,7 @@ export function pmQueueItems(snapshot: OfficeSnapshot) {
         const delivery = deliveryRow?.job;
         if (delivery && parkedProviderWait(delivery)) {
             row.phase = 'Blocked on board · upstream wait';
-            row.next = deliveryAction(delivery);
+            row.next = deliveryAction(delivery, undefined, pickupOf(row.project));
             row.detail = `Saved blocker (${officeTime(delivery.parked!.at, 'second')}): ${readableCause([delivery.parked!.reason], 480, row.next)}`;
             row.group = 'stopped';
             continue;

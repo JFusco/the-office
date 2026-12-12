@@ -23,6 +23,7 @@ import { closeNativeRefresh } from '../maintenance/brain/brain-refresh-closeout'
 import { recoverDiscovery } from '../delivery/recovery/implementation/discovery-recovery';
 import { recoverImplementation } from '../delivery/recovery/implementation/implementation-recovery';
 import { observePrerequisites } from '../delivery/pipeline/dependencies';
+import { jobMayRun } from '../triage/work-authority';
 import type { HarnessRequest } from '../../src/shared';
 import {CloseoutSupervisionProofRef,readCloseoutSupervisionProof} from '../delivery/recovery/closeout/closeout-supervision-proof';
 import {isDeepStrictEqual} from 'node:util';
@@ -165,7 +166,8 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
                 break;
             case 'observe-dependencies':
                 await withGitHubSource('dependency-refresh', () => observePrerequisites(
-                    [...coordinator.state.listener.reviews.flatMap(review => review.prerequisites || []), ...(coordinator.state.jobs || []).flatMap(job => job.prerequisites || [])],
+                    // Under runtime-only triage a dormant job's prerequisite is not read (jobMayRun allows every job otherwise).
+                    [...coordinator.state.listener.reviews.flatMap(review => review.prerequisites || []), ...(coordinator.state.jobs || []).filter(job => jobMayRun(coordinator.state, job)).flatMap(job => job.prerequisites || [])],
                     coordinator.dependencyStores(),
                 ));
                 break;
