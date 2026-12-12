@@ -18,7 +18,7 @@ export function adoptionFor(store: Store, job: TicketJob): DependabotAdoption | 
     return records.length === 1 && job.existingPR ? records[0] : null;
 }
 
-export const botOf = (record: DependabotAdoption): BotRedo['bot'] => record.bot || 'dependabot';
+export const botOf = (record: DependabotAdoption): NonNullable<DependabotAdoption['bot']> | 'dependabot' => record.bot || 'dependabot';
 export const redoFor = (record: DependabotAdoption, pr: number, sha: string) => record.redos?.find(r => r.pr === pr && r.sha === sha);
 
 function belongsTo(store: Store, record: DependabotAdoption, effect: EffectIntent<RedoPayload>): boolean {

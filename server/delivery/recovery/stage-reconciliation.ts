@@ -2,6 +2,7 @@ import { readBoundRecovery } from '../attempts/bound-result';
 import {reconcileContinuationReview} from './implementation/continuation-review-readback';
 import { handsOff } from '../harness/scope';
 import { findingsBlock } from '../findings/advisory';
+import { unownedFinding } from '../findings/unowned-findings';
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { reconcileTechnicalReviewRepair } from './technical-review/reconcile';
 import { resolve } from 'node:path';
@@ -47,7 +48,7 @@ export async function reconcilePreparation(this: GitHubDelivery, key: string) {
     if (p.state !== 'open' || p.head.sha !== job.head)
         throw new Error('Prepared PR state or exact head changed');
     const checksPending = await this.preparationChecksPending(job, result);
-    if (findingsBlock(this.store, result.findings, f => f.status === 'open' && !pendingPreparationCheck(f, checksPending)))
+    if (findingsBlock(this.store, result.findings, f => f.status === 'open' && !pendingPreparationCheck(f, checksPending) && !unownedFinding(this.store, job, result!, f)))
         throw new Error('Saved preparation findings require reconciliation');
     const pages = JSON.parse(await this.execute('gh', ['api', `repos/${this.store.project.repository}/pulls?state=open&base=${encodeURIComponent(p.head.ref)}&per_page=100`, '--paginate', '--slurp'], { cwd: this.store.project.repo, timeout: 60000 }));
     if (!Array.isArray(pages) || pages.flat().length)
@@ -98,7 +99,7 @@ export async function reconcileBaseUpdate(this: GitHubDelivery, key: string) {
     if (job?.pr) {
         const step = job.steps.filter(s => s.stage === 'update-base').at(-1);
         const result = step?.result;
-        if (!result || result.outcome !== 'passed' || result.worktree !== job.worktree || result.branch !== job.branch || result.prId !== job.pr || hasUncertainEffects('update-base', result) || result.findings.some(f => f.status === 'open' && f.id !== 'draft-blocks-merge') || this.store.state.workLog?.some(w => w.requestId === job.id && w.status === 'running'))
+        if (!result || result.outcome !== 'passed' || result.worktree !== job.worktree || result.branch !== job.branch || result.prId !== job.pr || hasUncertainEffects('update-base', result) || result.findings.some(f => f.status === 'open' && f.id !== 'draft-blocks-merge' && !unownedFinding(this.store, job, result, f)) || this.store.state.workLog?.some(w => w.requestId === job.id && w.status === 'running'))
             throw new Error('A completed, certain published-PR repair is required');
         const current = await this.verifyPR(job, true);
         if (current.state !== 'open' || current.head.sha !== job.head || current.head.ref !== job.branch)

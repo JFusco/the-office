@@ -14,12 +14,12 @@ export const waitsQuietly = (refusal: string) => NOT_YET.has(refusal);
 
 /**
  * Open PRs automatic mode may adopt: those with no board card, a card with no Status, or a card still in Backlog or
- * the pickup lane. Source-specific additional lanes may opt in (wiki-sync includes In review). Other lanes stay
+ * the pickup lane. Other lanes stay
  * untouched, and so does a card whose Status names an option the board no longer lists; the next poll reads it again.
  */
-export async function autoAdoptable(store: Store, execute: Execute, pulls: any[], pickupLane: string, additionalLanes: readonly string[] = []): Promise<any[]> {
+export async function autoAdoptable(store: Store, execute: Execute, pulls: any[], pickupLane: string): Promise<any[]> {
     if (!pulls.length || !store.project.githubProject) return pulls;
-    const field = await statusField(store, execute), open = new Set(['backlog', pickupLane.trim().toLowerCase(), ...additionalLanes.map(lane => lane.trim().toLowerCase())]);
+    const field = await statusField(store, execute), open = new Set(['backlog', pickupLane.trim().toLowerCase()]);
     const cards = await projectCards(store, execute, field.projectId, pulls.map(p => ({ kind: 'PullRequest' as const, number: p.number })));
     const adoptable: any[] = [];
     for (const p of pulls) {

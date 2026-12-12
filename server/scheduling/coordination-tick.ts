@@ -1,4 +1,4 @@
-import { runtimeOnly } from '../triage/work-authority';
+import { jobMayRun, runtimeOnly } from '../triage/work-authority';
 import { dailyCheckpointRoute } from '../office/daily-checkpoint-route';
 import { scheduleStoppedCards } from '../delivery/stopped-card/schedule';
 import { pruneCompletedReads } from '../operations/request-retention';
@@ -30,7 +30,12 @@ export async function tick(this: Coordinator, now = new Date()) {
         this.pollTimings?.scheduled(request, due);
     }
     reconcileNoticeConfirmations(this.store);
-    if (runtimeOnly(c)) return;
+    if (runtimeOnly(c)) {
+        // A job the project may run still needs fresh prerequisite observations: dependencies.ts treats one over 150 s old as stale.
+        if (c.jobs?.some(j => !['completed', 'cancelled'].includes(j.status) && j.prerequisites?.length && jobMayRun(c, j)))
+            enqueueRequest(this.store, 'observe-dependencies');
+        return;
+    }
     reconcileReadRetries(this.store, now);
     scheduleStoppedCards(this.store);
     reconcileContinuations(this.store);

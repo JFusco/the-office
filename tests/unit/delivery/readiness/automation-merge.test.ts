@@ -7,8 +7,6 @@ vi.mock('../../../../server/delivery/intake/dependabot/qualify', async original 
     ...await original<typeof import('../../../../server/delivery/intake/dependabot/qualify')>(), refusal: async () => facts.refusal }));
 vi.mock('../../../../server/delivery/intake/dependency-bots/pin-courier', async original => ({
     ...await original<typeof import('../../../../server/delivery/intake/dependency-bots/pin-courier')>(), pinCourier: { refusal: async () => facts.refusal } }));
-vi.mock('../../../../server/delivery/intake/dependency-bots/wiki-sync', async original => ({
-    ...await original<typeof import('../../../../server/delivery/intake/dependency-bots/wiki-sync')>(), wikiSync: { refusal: async () => facts.refusal } }));
 afterEach(() => { facts.refusal = ''; cleanupFakes(); });
 function fixture(bot: 'dependabot' | 'pin-courier' | 'wiki-sync') {
     const f = fakeGitHub(), job = f.candidate({ existingPR: true, pr: 200, stage: 'lead-pr', status: 'working' });
@@ -20,10 +18,13 @@ function fixture(bot: 'dependabot' | 'pin-courier' | 'wiki-sync') {
     const claim = f.store.claimWork({ projectId: f.store.project.id, kind: 'delivery', id: job.id }, 'owner', 'lead-pr')!;
     return { ...f, job, pr, claim, run: () => withAssignment(claim, 'delivery', () => routeAutomationMerge(f.delivery, job)) };
 }
-test.each(['dependabot', 'pin-courier', 'wiki-sync'] as const)('%s routes directly to hosted-check merge without a review or QA result', async bot => {
+test.each(['dependabot', 'pin-courier'] as const)('%s routes directly to hosted-check merge without a review or QA result', async bot => {
     const f = fixture(bot); expect(await f.run()).toBe(true);
     expect(f.job.stage).toBe('merge'); expect(f.job.status).toBe('queued'); expect(f.job.steps).toEqual([]);
     expect(f.store.state.workLog || []).toEqual([]);
+});
+test('a historical wiki-sync adoption has no automation merge policy', async () => {
+    const f = fixture('wiki-sync'); expect(await automationMergePolicy(f.delivery, f.job, f.pr)).toBeNull();
 });
 test.each(['foreign-commits', 'target', 'author'])('%s cannot inherit automation merge permission', async kind => {
     const f = fixture('dependabot');

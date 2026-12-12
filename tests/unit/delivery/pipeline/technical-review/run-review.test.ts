@@ -158,6 +158,8 @@ test.each([
             inputs => JSON.stringify(inputs), 10000, 10000));
         expect(job.stage).toBe(accepted ? 'draft' : 'review');
         expect(job.status).toBe(accepted || stale ? 'queued' : 'blocked');
+        // A blocked decline records its stop at the decision time; a decision that queues the job records none.
+        expect(job.stop).toEqual(accepted || stale ? undefined : { kind: 'unclassified', at: job.updatedAt });
         expect(!!job.technicalReviewCredit).toBe(accepted);
         expect(!!teamReviewedHead(store, job)).toBe(accepted);
         expect(officePRContent(job, 5, 'Fixture').body.includes('Independent review passed on')).toBe(accepted);

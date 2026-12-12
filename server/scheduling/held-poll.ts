@@ -9,7 +9,6 @@ import { adoptDependabot } from '../delivery/intake/dependabot/adopt';
 import { trackDependabotAlerts } from '../delivery/intake/dependabot/track-alerts';
 import { adoptDependencyBot } from '../delivery/intake/dependency-bots/adopt';
 import { pinCourier } from '../delivery/intake/dependency-bots/pin-courier';
-import { wikiSync } from '../delivery/intake/dependency-bots/wiki-sync';
 import { intakeUnderWay } from '../delivery/intake/intake-under-way';
 import { sharedPullInventory } from '../delivery/intake/shared-pr-inventory';
 import { unparkReleasedWaits } from '../delivery/parking/release-unpark';
@@ -37,7 +36,6 @@ export async function pollWhileHeld(coordinator: Coordinator, held: QuotaHold, n
         await withGitHubSource('bot-adoption', async () => {
             if (underWay.bot('dependabot')) await adoptDependabot(store, execute, jobs, pickup, inventory, underWay.adoption);
             if (underWay.bot('pin-courier')) await adoptDependencyBot(store, execute, jobs, pickup, pinCourier, inventory, underWay.adoption);
-            if (underWay.bot('wiki-sync')) await adoptDependencyBot(store, execute, jobs, pickup, wikiSync, inventory, underWay.adoption);
         });
         if (underWay.alerts()) await withGitHubSource('alerts', () => trackDependabotAlerts(store, execute, jobs, pickup, undefined, inventory, underWay.alert, {delivery,stores:() => coordinator.dependencyStores()}));
         if (handsOff(store)) {

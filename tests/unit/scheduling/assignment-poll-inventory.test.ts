@@ -680,3 +680,19 @@ test.each([false, true])('maintenance owns an unbound issue until handoff, inclu
     expect(x.c.state.jobs![0].pr).toBe(linked ? 119 : 0);
     expect(x.calls.filter(c => c.line.includes('/issues/5/assignees --method POST'))).toHaveLength(1);
 });
+
+test('a canonical wiki-sync PR is left to its repository merger: no tracking issue, link or adoption', async () => {
+    const x = cardless();
+    delete x.f.store.project.autoAdopt;
+    const actions = { login: 'github-actions[bot]', id: 41898282 };
+    x.f.state.prs.splice(0, x.f.state.prs.length, pull(314, { user: { login: 'JFusco', id: 486049 }, title: 'docs(wiki): reconcile PR #139', commits: 1, changed_files: 2,
+        body: 'Automated, reviewable wiki reconciliation for merged PR #139.', head: { sha: HEAD, ref: 'bot/wiki-sync/139', repo: { full_name: REPOSITORY } } }),
+    pull(139, { state: 'closed', merged: true, merged_at: '2026-10-31T11:00:00Z', head: { sha: BASE, ref: 'codex/139-change', repo: { full_name: REPOSITORY } } }));
+    x.f.state.prFiles[314] = ['wiki/journal/2026-10-31-pr-139.md', 'scripts/wiki/graph/data/graph.json'];
+    x.f.state.prCommits[314] = [{ sha: HEAD, author: actions, committer: actions }];
+    await x.c.poll(new Date('2026-10-31T12:01:00Z'));
+    expect(x.c.state.listener.error).toBe('');
+    expect(x.c.state.adoptions ?? []).toEqual([]);
+    expect(x.f.state.mutations).toEqual([]);
+    expect(x.f.state.prs[0].body).toBe('Automated, reviewable wiki reconciliation for merged PR #139.');
+});

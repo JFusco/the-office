@@ -1,5 +1,6 @@
 import { readTriageReady } from '../../triage/ready-readback';
 import { hasTriagePromotion } from './backlog-promotion-ledger';
+import { adoptedTrackerHandoff } from './dependency-bots/adopted-tracker';
 import { dashboardBlock } from './dependency-bots/dashboard-identity';
 import type { AssignedIssue, Prerequisite, TicketJob } from '../../../src/shared';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
@@ -27,10 +28,11 @@ export function pickupBlocker(context: IntakeContext, issue: AssignedIssue, pr =
     const specialist = !!pr && state.adoptions?.some(a => a.status === 'adopted' && a.pr === pr && `GH-${a.issue}` === issue.key);
     if (relinkedProgress && state.jobs?.some(row => row.key === issue.key || row.pr === pr)) return 'Prior delivery owns the relinked tracker';
     const initial = firstBacklog(context, issue);
-    if (state.triage && !promoting && !job && !hasTriagePromotion(store, issue)) return 'Issue has no current triage handoff';
+    const adoptedHandoff = !promoting && !job && adoptedTrackerHandoff(store, issue, pr);
+    if (state.triage && !promoting && !job && !hasTriagePromotion(store, issue) && !adoptedHandoff) return 'Issue has no current triage handoff';
     if (promoting ? !initial || !store.project.githubProject : !automaticLane(context, issue) && !(pr && initial) &&
         !(linked && ['Backlog','Ready','In progress','In review'].includes(issue.pickupStatus || '')) &&
-        !(specialist && (issue.pickupStatus === 'In review' || relinkedProgress && !job && issue.pickupStatus === 'In progress'))) return 'Issue is outside its pickup lane';
+        !(specialist && (issue.pickupStatus === 'In review' || (relinkedProgress || adoptedHandoff) && !job && issue.pickupStatus === 'In progress'))) return 'Issue is outside its pickup lane';
     if (latest?.prerequisiteError || latest && (stoppedReview.has(latest.status) || latest.status === 'owned' && !linked)) return 'Intake is stopped or already owned';
     if (promoting && latest?.status === 'held' && !latest.workRequested &&
         latest.detail.endsWith('or an explicit Start; no team work is queued. Earlier intake is retained in session and retry history.'))
@@ -56,6 +58,12 @@ export async function pickupOwners(context: IntakeContext, delivery: GitHubDeliv
         const owners = await assignUnownedIssue(store, delivery.execute, number, guard, undefined,
             promotion.assignee, undefined, promotion.preflight, promotion.placement);
         return { owners, prerequisites: [], lane: issue.pickupStatus || '' };
+    }
+    if (state.triage && !hasTriagePromotion(store, issue) && adoptedTrackerHandoff(store, issue, pr)) {
+        // The adoption is the handoff: its current human owners are admitted as they stand, with no assignment write.
+        guard();
+        const review = state.listener.reviews.slice().reverse().find(row => row.key === issue.key);
+        return { owners: issue.assignees!.filter(Boolean), prerequisites: review?.prerequisites || [], lane: 'In progress' };
     }
     if (state.triage && (!pr || !state.jobs?.some(job => job.key === issue.key && job.status !== 'cancelled'))) {
         const owners = await readTriageReady(delivery, issue);

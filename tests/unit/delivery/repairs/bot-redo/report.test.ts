@@ -21,17 +21,18 @@ function controlClock(f: Fixture) {
     return (minutes = 1) => { now += minutes * 60_000; };
 }
 
-async function stoppedWikiRedo(onDisk = false) {
-    const f = fakeBotPR('wiki-sync', { onDisk });
+/** A Pin Courier PR with no rebase control: its redo stops at once (`report.ts` UNAVAILABLE). */
+async function stoppedRedo(onDisk = false) {
+    const f = fakeBotPR('pin-courier', { body: 'Update vite without a rebase control.\n', onDisk });
     const advance = controlClock(f);
     await f.observe();
     await f.step();
-    Object.assign(f.state.runs[0], { status: 'completed', conclusion: 'failure' });
     advance();
     await f.observe();
     expect(f.job.status).toBe('blocked');
     return { ...f, advance, redo: f.adoption.redos![0] };
 }
+const OTHER_CAUSE = 'Pin Courier PR #200 needs its producer for another reason.';
 
 function admitCards(store: Store) {
     scheduleStoppedCards(store);
@@ -91,7 +92,7 @@ test('a temporary PR read failure preserves the same stopped card across recover
 test.each(['current', 'historical', 'drifted historical'] as const)(
     'polling a %s bot stop after card release and restart preserves the recorded timestamp',
     async version => {
-        const f = await stoppedWikiRedo(true);
+        const f = await stoppedRedo(true);
         if (version !== 'current') delete f.job.stop!.botRedo;
         const [first] = admitCards(f.store);
         await releaseCard(f, first);
@@ -131,17 +132,16 @@ test.each(['current', 'historical', 'drifted historical'] as const)(
 );
 
 test('a changed cause in the same clock tick has a new card and the same observed time', async () => {
-    const f = await stoppedWikiRedo();
+    const f = await stoppedRedo();
     const [first] = admitCards(f.store);
     const initial = stoppedAt(f.job);
     await releaseCard(f, first);
     await f.observe();
     expect(admitCards(f.store)).toHaveLength(1);
 
-    f.state.runs[0].conclusion = 'cancelled';
-    await f.observe();
+    reportStop(f.store, f.job, f.redo, OTHER_CAUSE);
 
-    expect(f.job.detail).toContain('ended cancelled');
+    expect(f.job.detail).toBe(OTHER_CAUSE);
     expect(stoppedAt(f.job)).not.toBe(initial);
     expect(f.job.stop?.at).toBe(f.store.clock.now().toISOString());
     expect(admitCards(f.store)).toHaveLength(2);
@@ -149,7 +149,7 @@ test('a changed cause in the same clock tick has a new card and the same observe
 });
 
 test('a changed cause at the same time as a historical stop gets a new persisted identity', async () => {
-    const f = await stoppedWikiRedo(true);
+    const f = await stoppedRedo(true);
     delete f.job.stop!.botRedo;
     const [first] = admitCards(f.store);
     const initial = stoppedAt(f.job), clock = f.store.clock;
@@ -157,11 +157,11 @@ test('a changed cause at the same time as a historical stop gets a new persisted
     f.store.save();
     const { store, delivery } = f.reopen();
     store.clock = clock;
-    f.state.runs[0].conclusion = 'cancelled';
-
-    await delivery.observe();
-
     const job = delivery.jobs[0];
+
+    reportStop(store, job, store.state.coordination!.adoptions![0].redos![0], OTHER_CAUSE);
+    store.save();
+
     expect(stoppedAt(job)).not.toBe(initial);
     expect(job.stop?.at).toBe(clock.now().toISOString());
     expect(admitCards(store)).toHaveLength(2);
@@ -195,7 +195,7 @@ test('a resumed Pin Courier stop has a new card and the same observed time', asy
 });
 
 test('a retained stop cannot be continued by a job that left Blocked', async () => {
-    const f = await stoppedWikiRedo();
+    const f = await stoppedRedo();
     const initial = stoppedAt(f.job);
     f.job.status = 'working';
 
@@ -206,7 +206,7 @@ test('a retained stop cannot be continued by a job that left Blocked', async () 
 });
 
 test.each(['job', 'redo'] as const)('a different full %s head with the same prefix has its own bot stop', async changed => {
-    const f = await stoppedWikiRedo();
+    const f = await stoppedRedo();
     const [first] = admitCards(f.store);
     const id = f.job.stop?.botRedo?.episode;
     expect(id).toBeTruthy();
@@ -224,7 +224,7 @@ test.each(['job', 'redo'] as const)('a different full %s head with the same pref
 });
 
 test('an update-base card keeps the exact key read by historical ownership recovery', async () => {
-    const f = await stoppedWikiRedo();
+    const f = await stoppedRedo();
     admitCards(f.store);
     const reason = 'Error: Complete fresh clear original-issue ownership is required';
     const at = f.job.stop!.at;
