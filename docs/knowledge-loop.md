@@ -73,6 +73,10 @@ There is no age-based retirement and no recurrence review. Joe can reactivate an
 - `SOURCE EVIDENCE`: bounded excerpts from Brain notes. A note contributes its "What to do" section when it has one.
 - The lookup instruction and one `ALSO AVAILABLE BY LOOKUP` line naming what was not supplied.
 
+**At a retirement** (`retrospective-prompt.ts`)
+
+A cancelled job's retrospective, including one whose retirement joined an open learning batch, carries a retirement focus: Harper reports the issue's state and the job's cancellation separately, names the cancelled job, the stage it was retired at and what its detail says was kept or removed, and claims Office implementation, review or CI only where that job's own accepted evidence in the catalog supports it. An issue closed as completed, a resolved outbox item or a merge outside the Office is not evidence of Office delivery, just as the harness's retirement records claim no Office completion (`server/delivery/recovery/owner-completion/observe.ts`, `server/delivery/recovery/retire-external-delivery.ts`).
+
 **At a block** (`unblock-brief.ts`, `blocker-followups.ts`)
 
 The retrospective a park, block or exhausted repair budget already triggers may save an unblock brief for that subject: what is known, the decision, the next step. It is kept only when Harper returns one. A block that arrives while an open learning batch exists for the same subject is merged into that batch, which is then marked as blocked and owes the brief (`record-trigger.ts`, `blocking-trigger.ts`). Blocked retrospectives run ahead of routine ones and are neither held by nor counted against the limit of 8 retrospectives per project per day (`scheduled-retrospectives.ts`, `run-retrospective.ts`). It shows on the blocker follow-up and sits immediately after the assignment line when the work resumes. It is cleared once the follow-up confirms resolution.
