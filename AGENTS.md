@@ -168,12 +168,6 @@ src/
   hands-off, or a legacy-recovery job), the draft worker pushes and opens one draft PR or
   updates the existing one, and the prepare-pr worker marks that PR ready when its task
   allows. Neither merges.
-- In the `implement` stage, an Office harness worker meets Git delivery flow step 4
-  with `pnpm build` and the unit tests covering its change, saved as its `checks`
-  evidence for the returned commit, and leaves the full `pnpm test` to hosted PR
-  Quality. If an acceptance criterion requires the full suite locally, the worker runs
-  it in the foreground, never as a background command, and reports a timeout as
-  incomplete verification.
 - Interactive sessions Joe drives in this repository hold a standing grant (2026-10-31)
   to commit, push, open and merge PRs through the Git delivery flow below: keep
   `pnpm test` and `pnpm build` green, put a review on record, merge once checks pass,
@@ -238,14 +232,7 @@ For repository changes that include delivery, complete this sequence:
 2. Create one actionable GitHub issue with the repository's labels, including an
    `area:` label, using the `github-issue-creator` workflow (or reuse the issue the
    request names), and read the saved issue back before creating downstream
-   artifacts. When this session will deliver the issue itself, move its project
-   card to `In progress` once GitHub shows it in `Backlog`, and read the card
-   back; do not wait for a card that is already elsewhere or never appears.
-   The Office picks up only a `Backlog` or `Ready` card, so this keeps it from
-   starting the same work, but the move can lose to a poll already in flight.
-   If the card or the issue's timeline shows `Ready`, or the Office has a job
-   for it, stop and tell Joe; the move does not cancel work the Office already
-   admitted.
+   artifacts.
 3. Create `codex/<issue-number>-<short-slug>` from that updated `main`.
 4. Implement only the issue scope. Before pushing, run the type-check and the
    test suites the change touches. Run the full `pnpm run verify:ci` (`pnpm build`
@@ -268,12 +255,12 @@ For repository changes that include delivery, complete this sequence:
 7. Put a review on record, watch CI and fix failures. Once every check passes,
    merge the PR with `gh pr merge --merge` and synchronize local `main`. Leave
    failed PRs open; never merge failed checks or bypass branch protections.
-8. Once a PR merges, by the Office, an agent or Joe, clean up what the
-   delivery created: delete the remote branch if GitHub kept it, the local
-   branch and any worktree used for it, and remove scratch or temporary files
-   the delivery left outside the repository. Delete only when the PR merged
-   and the branch tip is the merged head; ask before removing a worktree with
-   uncommitted changes. Never delete an unmerged branch.
+8. Once a PR merges, clean up what the delivery created: delete the remote
+   branch if GitHub kept it, the local branch and any worktree used for it,
+   and remove scratch or temporary files the delivery left outside the
+   repository. Delete only when the PR merged and the branch tip is the
+   merged head; ask before removing a worktree with uncommitted changes.
+   Never delete an unmerged branch.
 
 Keep the Husky hooks enabled. `commit-msg` runs `pnpm run lint:commit` against the
 shared `commitlint.config.cjs`; `pre-push` rejects any update targeting `main`,
