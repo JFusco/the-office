@@ -6,7 +6,7 @@ import { verifyRelease, type ReleaseVerification } from './release-manifest';
 import { readServicePlist, runningRelease, type RunningRelease, type ServiceConfiguration } from './service-plist';
 
 type Execute = typeof command;
-const USAGE = 'pnpm office release build [COMMIT] [--repo PATH] | pnpm office release current';
+const USAGE = 'pnpm office release build [COMMIT] [--repo PATH] | pnpm office release current | pnpm office release check-restore DIRECTORY';
 
 /**
  * `pnpm office release …`: builds a release or reports the one launchd runs. Activates nothing. Returns the exit code.
@@ -15,6 +15,12 @@ const USAGE = 'pnpm office release build [COMMIT] [--repo PATH] | pnpm office re
  */
 export async function releaseCommand(args: string[], execute: Execute = command, dataRoot = DATA, log = console.log): Promise<number> {
     const [verb, ...rest] = args;
+    if (verb === 'check-restore' && rest.length === 1 && rest[0]) {
+        const { checkRestore } = await import('./check-restore');
+        const report = checkRestore({ directory: rest[0] });
+        log(JSON.stringify(report, null, 2));
+        return report.status === 'verified' ? 0 : 1;
+    }
     if (verb === 'current') {
         let service: ServiceConfiguration | null = null, running: RunningRelease | null = null, verification: ReleaseVerification | null = null;
         try {
