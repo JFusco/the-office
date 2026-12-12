@@ -632,7 +632,10 @@ A person putting the card back in In review asks for a stopped candidate review 
 stopped at `review`. In review is the lane the review's own board move expects, so the rerun finds
 the card where an operator's requeue would. A move to Backlog follows the retirement rule above.
 The card's Status must have been set after the recorded stop, so the lane it was already in does not
-count, and a stop with no recorded time is left to an operator. The rule itself skips a parked job,
+count, and a stop with no recorded time is left to an operator. A technical review the harness
+declines and leaves blocked records its stop at the decision time
+(`server/delivery/pipeline/technical-review/decline-stop.ts`), so a return can rerun it once the
+cause is fixed. The rule itself skips a parked job,
 which resumes from the pickup lane, a held job, and one with a live worker, a queued request or an
 active claim. The existing candidate
 review transition then refuses a review with an uncertain effect. One placement answers one stop.
