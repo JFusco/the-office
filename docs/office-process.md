@@ -4013,6 +4013,15 @@ The existing supersession rule can resolve an earlier outbox item when a later
 review completes, including a review that records a wait. Earlier packets,
 blocked results and ownership observations remain in their original runs.
 
+The Office keeps each private source comparison file at or below 32 MiB.
+Smaller comparisons keep their single version 1 JSON file and digest. For a
+larger comparison, the same path holds a version 2 index bound to the run.
+Read its sibling parts in order without separators to recover the original
+JSON. The Office checks each private file, its position, length and SHA-256,
+then the complete byte count, digest, run identity and issue count. A missing
+or changed part blocks use of the whole comparison. A comparison larger than
+128 MiB stops before publication. No passage is shortened to fit.
+
 The PM reads the private comparison and cites its exact evidence ID and affected
 scope for each trusted open scanner issue. The next scheduler claim verifies
 the saved packet before admitting any new write. It checks issue authorship by
