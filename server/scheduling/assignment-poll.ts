@@ -1,3 +1,4 @@
+import type { ReadAttempt } from './read-observation';
 import { releaseTakenBackPilots, stoppedPilots, unlistedPilots } from '../jira-azure/taken-back/release-pilots';
 import { jiraAssignmentOwners, readJiraAssignments } from '../triage/jira-assignments';
 import { reconcileTriageAssignments } from '../triage/reconcile-assignment';
@@ -163,7 +164,7 @@ export async function readGoneTickets(this: Coordinator, keys: string[]): Promis
     }
 }
 /** Returns the GitHub quota hold that deferred this poll's background reads; otherwise nothing. */
-export async function poll(this: Coordinator, now = new Date(), trace = this.pollTimings?.begin()): Promise<QuotaHold | undefined> {
+export async function poll(this: Coordinator, now = new Date(), trace = this.pollTimings?.begin(), attempt?: ReadAttempt): Promise<QuotaHold | undefined> {
     const evidence = this.recoveryReadEvidence;
     const proof = evidence && trace ? this.pollTimings?.takeScheduledClaim(trace) : undefined;
     if (!this.state.enabled || this.store.state.paused || this.polling) {
@@ -183,7 +184,9 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
         // assignment read and everything that consumes it depend on the GraphQL board, so both resources count.
         const quotaHold = backgroundHold(this.store.project, this.engine.quota, GRAPHQL_WORK);
         if (quotaHold) {
+            if (attempt) attempt.read = 'deferred';
             await pollWhileHeld(this, quotaHold, now);
+            if (attempt) attempt.publication = 'returned';
             outcome = 'held';
             return quotaHold;
         }
@@ -195,8 +198,10 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
         catch (error) {
             // A hold reached during the reads defers the poll just as a hold at entry does.
             const hold = heldBy(error);
-            if (!hold) throw error;
+            if (!hold) { if (attempt) attempt.read = 'failed'; throw error; }
+            if (attempt) attempt.read = 'deferred';
             await pollWhileHeld(this, hold, now);
+            if (attempt) attempt.publication = 'returned';
             outcome = 'held';
             return hold;
         }
@@ -204,6 +209,7 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
         const background = hasBackgroundAuthority(this.state);
         // Date the completed provider read, before downstream delivery work can make it older.
         const observedAt = this.store.clock.now().toISOString();
+        if (attempt) { attempt.read = 'fresh'; attempt.observedAt = observedAt; }
         trace?.readComplete();
         if (background) await readBackRepairAssignments(this.store, this.engine, this.execute, assigned);
         const triageInventory = assigned;
@@ -322,11 +328,13 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
                 }
                 // Adoption creates the tracking issue; discovery routes the linked PR once the issue is assigned.
                 // Wiki-sync PRs are not adopted: each wiki repository merges its own (docs/wiki-sync-adoption.md).
+                if (attempt) attempt.adoptions = 'started';
                 await withGitHubSource('bot-adoption', async () => {
                     await adoptDependabot(this.store, this.execute, this.state.jobs ??= [], this.pickup, inventory);
                     await adoptDependencyBot(this.store, this.execute, this.state.jobs!, this.pickup, pinCourier, inventory, undefined,
                         record => pendingTrackerLink(this, delivery, assigned, record));
                 });
+                if (attempt) attempt.adoptions = 'returned';
                 // An alert Dependabot left without a pull request becomes an issue; admission below picks it up like any other.
                 const retired = await withGitHubSource('alerts', () =>
                     trackDependabotAlerts(this.store, this.execute, this.state.jobs!, this.pickup, undefined, inventory, undefined,
@@ -361,6 +369,7 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
             const stopped = delivery.observableJobs(), cards = ownedAssignments(stopped);
             await retireBacklogged(this.store, this.execute, stopped, cards);
             await withGitHubSource('dependency-refresh', () => delivery.refreshDependencies(inventory));
+            if (attempt) attempt.publication = 'started';
             await withGitHubSource('pr-observation', () => {
                 if (evidence && proof) {
                     try {
@@ -373,6 +382,7 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
                 }
                 return withRecoveryReadPass(recoveryReadPass, () => delivery.observe(() => this.dependencyStores()));
             });
+            if (attempt) attempt.publication = 'returned';
             if (background) await withGitHubSource('merge-notices', () => observeGitHubMergeNotices(delivery, inventory, this.mergeNoticeEvidence));
         }
         for (const review of listener.reviews) if (review.status === 'queued') {

@@ -269,7 +269,19 @@ export interface RepairResume {
      */
     stood?: { steps: number; stage: string; event: number; ticketAttemptsCounted?: true; run?: string };
 }
+export type ReadOutcome = 'fresh' | 'partial' | 'deferred' | 'failed' | 'unknown';
+type PollCoverage = 'not-run' | 'returned' | 'interrupted' | 'unknown';
+export interface ReadObservation {
+    request: string;
+    claim: string | null;
+    outcome: ReadOutcome;
+    prior: string | null;
+    observedAt: string | null;
+    coverage?: { intake: ReadOutcome; adoptions: PollCoverage; publication: PollCoverage };
+}
 export interface HarnessRequest {
+    /** Missing on historical reads. Completion alone is no observation. */
+    observation?: ReadObservation;
     /** Identity of a stopped board write, distinct from a base writer's result recovery. */
     boardPreflightId?: string;
     /** The original stop this completed read-back admitted, retained independently of the job proof. */

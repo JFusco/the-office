@@ -1,3 +1,4 @@
+import type { ReadAttempt } from '../scheduling/read-observation';
 import { azureBinding } from '../office/project-bindings';
 import type { AzureBinding } from '../office/project-bindings-config';
 import { command } from '../workers/process';
@@ -23,7 +24,7 @@ export function correlatedBuild(pr:AzurePR,builds:AzureBuild[]) {
 export class AzureMonitor {
   busy=false;
   constructor(private store:Store){}
-  async poll() {
+  async poll(attempt?:ReadAttempt) {
     if(this.busy)return;this.busy=true;this.store.state.azure.status='working';this.store.save();
     try{
       const project=this.store.project,azure=azureBinding(project),deployment=azure.deployment;
@@ -79,7 +80,8 @@ export class AzureMonitor {
       const stateOf=(b:AzureBuild)=>({...b,observedAt:undefined,queueMs:undefined,durationMs:undefined,stages:b.stages.map(s=>({...s,durationMs:undefined}))});
       const changed=JSON.stringify(prs)!==JSON.stringify(previous.prs)||JSON.stringify(builds.map(stateOf))!==JSON.stringify(previous.builds.map(stateOf));
       if(changed)this.store.emit('azure-update','Azure PR, build and deployment observations updated');else this.store.save();
-    }catch(e){const error=sanitize(String(e));const changed=this.store.state.azure.error!==error;this.store.state.azure.status='blocked';this.store.state.azure.error=error;this.store.save();if(changed)this.store.emit('azure-blocked','Azure connection needs attention. Previous observations are retained.');}
+      if(attempt){attempt.read=deploymentError||builds.some(build=>build.timingError)?'partial':'fresh';attempt.observedAt=observedAt;}
+    }catch(e){if(attempt)attempt.read='failed';const error=sanitize(String(e));const changed=this.store.state.azure.error!==error;this.store.state.azure.status='blocked';this.store.state.azure.error=error;this.store.save();if(changed)this.store.emit('azure-blocked','Azure connection needs attention. Previous observations are retained.');}
     finally{this.busy=false;}
   }
 }

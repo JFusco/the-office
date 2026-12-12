@@ -41,6 +41,7 @@ test('one incident is returned with its event history; an unknown or malformed I
     expect(response!.status).toBe(200);
     const body = await response!.json() as { incident: { id: string }; events: { kind: string }[] };
     expect(body.incident.id).toBe(id);
+    expect(body).toMatchObject({ recovery: { automaticRecoveries: 0, subjects: [expect.objectContaining({ recovered: false })] } });
     expect(body.events.map(e => e.kind)).toEqual(['incident-observed', 'subject-observed', 'research-promoted', 'subject-cleared', 'research-withdrawn']);
     expect((await call(context, '/api/incidents/inc-ffffffffffffffff'))!.status).toBe(404);
     expect((await call(context, '/api/incidents/..%2Fhealth'))!.status).toBe(404);
