@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -6,7 +6,7 @@ import { checkRestore } from '../../../../server/release/check-restore';
 import { deployLockPath } from '../../../../server/release/deploy-lock';
 import { reviewRetention } from '../../../../server/release/retention/review';
 import { rotateBackups } from '../../../../server/release/retention/rotate';
-import { RotationJournal } from '../../../../server/release/retention/rotation-receipt';
+import { RotationJournal, type RotationReceipt } from '../../../../server/release/retention/rotation-receipt';
 import { reviewFixture } from './review-fixture';
 
 afterEach(() => { vi.restoreAllMocks(); });
@@ -28,6 +28,63 @@ test('an exact approval removes the intended local sets once and the protected s
     expect(existsSync(manual)).toBe(true);
     expect(apply()).toEqual(result);
     expect(existsSync(deployLockPath(root))).toBe(false);
+}, 90000);
+
+test.each(['STOP', 'incident hold', 'same-size survivor corruption'])('%s after removal intent preserves the approved copy', async fault => {
+    const { root, now, control, sets } = await reviewFixture(6);
+    const review = reviewRetention(root, now);
+    expect(review.candidates).toHaveLength(1);
+    const [{ target, survivor }] = review.candidates;
+    const save = RotationJournal.prototype.save;
+    const injected = vi.fn(() => {
+        if (fault === 'STOP') writeFileSync(join(root, 'deployments/STOP.json'), '{}');
+        if (fault === 'incident hold') {
+            const db = new DatabaseSync(control);
+            try { db.prepare('INSERT INTO incidents(id,body) VALUES(?,?)').run('hold', JSON.stringify({ operation: target.operation })); }
+            finally { db.close(); }
+        }
+        if (fault === 'same-size survivor corruption') {
+            const path = join(root, 'backups', survivor.operation, 'office-control.sqlite'), bytes = readFileSync(path);
+            bytes[0] ^= 1;
+            writeFileSync(path, bytes);
+        }
+    });
+    vi.spyOn(RotationJournal.prototype, 'save').mockImplementation(function (this: RotationJournal, row: RotationReceipt) {
+        save.call(this, row);
+        if (row.removing) injected();
+    });
+    const apply = () => rotateBackups(root, review, review.reviewSha256, now);
+    expect(apply).toThrow();
+    expect(injected).toHaveBeenCalledOnce();
+    expect(sets.every(set => existsSync(set.file))).toBe(true);
+    expect(checkRestore({ directory: join(root, 'backups', target.operation) }).status).toBe('verified');
+    const receipt = JSON.parse(readFileSync(join(root, 'backup-rotation', review.reviewSha256 + '.json'), 'utf8'));
+    expect(receipt).toMatchObject({ status: 'restored', removing: null, removed: [], restored: [target.operation] });
+    expect(apply()).toEqual(receipt);
+}, 90000);
+
+test.each(['unrelated replacement', 'same bytes at a new inode', 'missing'])('a %s pending receipt stops rotation before removal', async fault => {
+    const { root, now } = await reviewFixture(6);
+    const review = reviewRetention(root, now);
+    expect(review.candidates).toHaveLength(1);
+    const [{ target }] = review.candidates;
+    const directory = join(root, 'backup-rotation'), pending = join(directory, 'pending.json');
+    const stage = RotationJournal.prototype.stage;
+    let replacement: Buffer | undefined;
+    const replace = vi.spyOn(RotationJournal.prototype, 'stage').mockImplementation(function (this: RotationJournal, op) {
+        stage.call(this, op);
+        if (fault === 'missing') { unlinkSync(pending); return; }
+        replacement = fault === 'unrelated replacement' ? Buffer.from('unrelated') : readFileSync(pending);
+        writeFileSync(pending + '.replacement', replacement);
+        renameSync(pending + '.replacement', pending);
+    });
+    expect(() => rotateBackups(root, review, review.reviewSha256, now)).toThrow(/Pending rotation receipt changed/);
+    expect(replace).toHaveBeenCalledOnce();
+    expect(existsSync(join(root, 'backups', target.operation))).toBe(false);
+    expect(checkRestore({ directory: join(directory, target.operation) }).status).toBe('verified');
+    if (replacement) expect(readFileSync(pending)).toEqual(replacement);
+    else expect(existsSync(pending)).toBe(false);
+    expect(existsSync(join(directory, review.reviewSha256 + '.json'))).toBe(false);
 }, 90000);
 
 test('a held or changed target cannot pass by reusing the previous approval', async () => {

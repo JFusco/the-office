@@ -70,13 +70,26 @@ export function rotateBackups(root: string, input: unknown, approvedSha256: stri
             }
             for (const pair of pairs) verifyPair(pair);
             for (const pair of pairs) {
-                verifyPair(pair);
-                removeStaged(root, pair.target, lock, () => {
-                    check();
-                    pending.removing = pair.target.operation;
-                    journal.save(pending);
-                    lock.check(root);
-                });
+                let canCancelRemoval = false;
+                try {
+                    removeStaged(root, pair.target, lock, () => {
+                        check();
+                        pending.removing = pair.target.operation;
+                        journal.save(pending);
+                        canCancelRemoval = true;
+                        verifyPair(pair);
+                        check();
+                    }, () => {
+                        journal.checkPending();
+                        canCancelRemoval = false;
+                    });
+                } catch (error) {
+                    if (canCancelRemoval) {
+                        pending.removing = null;
+                        journal.save(pending);
+                    }
+                    throw error;
+                }
                 pending.removed.push(pair.target.operation);
                 pending.removing = null;
                 journal.save(pending);
