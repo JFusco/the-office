@@ -10,6 +10,10 @@ if(cmd==='verify-cms-source-handoff'){
     process.exitCode=await cmsHandoffCommand(`http://127.0.0.1:${PORT}`,rawArgs);
   } catch { console.error('The CMS source handoff command could not reach Office.');process.exitCode=1; }
 }
+else if(cmd==='backup-rotate'||cmd==='backup-recover'){
+  const [{DATA},{rotationCommand}]=await Promise.all([import('./office/config'),import('./release/retention/rotation-command')]);
+  process.exitCode=rotationCommand(DATA,cmd,rawArgs);
+}
 else if(cmd==='backup-preview'||cmd==='backup-review'){
   if(rawArgs.length){console.error('Usage: pnpm office '+cmd);process.exitCode=2;}
   else try{
@@ -107,6 +111,6 @@ try{
       }
     }
   }
-  else {console.log('The Office · add --project cms-field-vocabulary to select CMS\n\n  pnpm office projects\n  pnpm office maintenance --project cms-field-vocabulary --scheduled --wait\n  pnpm office status\n  pnpm office baseline [--json]\n  pnpm office release build [COMMIT] | current\n  pnpm office backup-preview\n  pnpm office backup-review\n  pnpm office deploy COMMIT | status | resume OPERATION | end OPERATION | pin COMMIT\n  pnpm office app-trial check|run --project PROJECT --file PACKET.json\n  pnpm office incident status INCIDENT | start-repair INCIDENT --issue N --revision R | bind-fix INCIDENT COMMIT|PR --revision R (--bindings FILE | --no-route REASON)\n  pnpm office outbox\n  pnpm office audit-lessons [--project brain]\n  pnpm office time [PROJECT-123]\n  pnpm office chat --file message.txt [--ticket PROJECT-123] --wait\n  pnpm office reply ITEM_ID --file reply.txt --recheck --wait\n  pnpm office intake\n  pnpm office pilot PROJECT-123\n  pnpm office continue PROJECT-123\n  pnpm office pause | resume | azure\n\nStart the service first: pnpm start');process.exitCode=cmd?1:0;}
+  else {console.log('The Office · add --project cms-field-vocabulary to select CMS\n\n  pnpm office projects\n  pnpm office maintenance --project cms-field-vocabulary --scheduled --wait\n  pnpm office status\n  pnpm office baseline [--json]\n  pnpm office release build [COMMIT] | current\n  pnpm office backup-preview\n  pnpm office backup-review\n  pnpm office backup-rotate --review FILE --approved-sha256 DIGEST\n  pnpm office backup-recover\n  pnpm office deploy COMMIT | status | resume OPERATION | end OPERATION | pin COMMIT\n  pnpm office app-trial check|run --project PROJECT --file PACKET.json\n  pnpm office incident status INCIDENT | start-repair INCIDENT --issue N --revision R | bind-fix INCIDENT COMMIT|PR --revision R (--bindings FILE | --no-route REASON)\n  pnpm office outbox\n  pnpm office audit-lessons [--project brain]\n  pnpm office time [PROJECT-123]\n  pnpm office chat --file message.txt [--ticket PROJECT-123] --wait\n  pnpm office reply ITEM_ID --file reply.txt --recheck --wait\n  pnpm office intake\n  pnpm office pilot PROJECT-123\n  pnpm office continue PROJECT-123\n  pnpm office pause | resume | azure\n\nStart the service first: pnpm start');process.exitCode=cmd?1:0;}
 }catch(e){console.error(`Office request failed at ${base}: ${String(e)}`);process.exitCode=1;}
 }

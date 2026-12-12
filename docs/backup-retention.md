@@ -17,3 +17,14 @@ Run `pnpm office backup-review` locally and save the JSON outside the backup dir
 Review `holds` first. Missing deployment or incident evidence stops the review. An incident reference, controller work or rollback protects its affected operation. Each candidate must have a completed deployment, its own verified restore and a newer protected restore with the same project and private database layout. The first verified example remains protected even if several newer backups fail verification. Old inventories and relocated sets stay in place.
 
 Joe must approve the exact review list and policy before the first cleanup. Keep the approved `reviewSha256` separately from the saved JSON. The digest identifies that review and cannot grant approval by itself. The guard checks the supplied digest, policy and data root, then intersects the approved pairs of targets and retained copies with a fresh local review. New entries, changed receipts and altered recovery evidence cannot inherit approval. This review command does not move or remove anything.
+
+## Rotate a reviewed list
+
+Joe must approve the saved review and its policy before the first cleanup. Keep his approved digest independently. Reading a digest from a file and automatically feeding it back into the command bypasses human review. No schedule or unattended cleanup is enabled.
+
+1. Confirm the intended Office data root and check for any outstanding receipt in `backup-rotation/pending.json`.
+2. Only after approval, run `pnpm office backup-rotate --review FILE --approved-sha256 DIGEST`. Supply the saved review and the digest Joe approved. The command takes the deployment lock, regenerates the review, and can only narrow the decision. A hold or a failure to verify any remaining pair stops the operation.
+3. The command writes its pending receipt before staging directories under `backup-rotation/`. It checks each staged copy and its protected survivor before removal. **Removal is irreversible once the files are unlinked.** A failure before removal restores the staged copies. The command never recursively deletes a directory or removes an unlisted file.
+4. Inspect `backup-rotation/DIGEST.json` for the operation IDs, retained proofs and outcome. A repeated approval cannot remove another set. A changed policy needs a fresh review.
+
+After interruption, stop other cleanup attempts. Check the pending receipt, deployment lock and staged files. Use `pnpm office backup-recover` to undo outstanding moves. Recovery never resumes removal. A completed deletion stays recorded. A conflicting destination or an interrupted deletion remains pending for manual inspection. Preserve both copies and the receipt. A `partial` receipt lists the completed removals and what was restored. Recheck restored material with the isolated restore drill.

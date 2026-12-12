@@ -5,10 +5,11 @@ import { deployLockPath } from '../deploy-lock';
 import { deployPaths } from '../deploy-paths';
 import { releasePaths } from '../release-paths';
 import { deploymentName, fingerprint, readInventory, readManifestBytes } from './read-inventory';
+import type { RotationLock } from './rotation-lock';
 import { keepPeriods, policy } from './keep-periods';
 
 /** A planning ceiling, never an approval list. No database is opened or lock acquired. */
-export function previewRetention(root: string, now: Date) {
+export function previewRetention(root: string, now: Date, rotation?: RotationLock) {
     const { backups } = releasePaths(root), paths = deployPaths(root);
     if (!lstatSync(backups).isDirectory() || !lstatSync(paths.directory).isDirectory()) throw Error('Expected backup and deployment directories');
     const unknown: string[] = [], incomplete: string[] = [], holds: string[] = [];
@@ -31,7 +32,8 @@ export function previewRetention(root: string, now: Date) {
     if (incomplete.length) holds.push('incomplete-deployment-inventory');
     if (lstatSync(paths.stop, { throwIfNoEntry: false })) holds.push('deployment-stop');
     const lock = deployLockPath(root);
-    if ([lock, lock + '.reclaim'].some(file => lstatSync(file, { throwIfNoEntry: false }))) holds.push('deployment-lock');
+    if (rotation) rotation.check(root);
+    else if ([lock, lock + '.reclaim'].some(file => lstatSync(file, { throwIfNoEntry: false }))) holds.push('deployment-lock');
     const activeFile = lstatSync(releasePaths(root).active, { throwIfNoEntry: false });
     const active = activeFile?.isFile() && activeFile.nlink === 1 ? readActiveRelease(root) : null;
     if (!active || !listed.some(set => set.operation === active.operation && set.deployed)) holds.push('unknown-active-release');
