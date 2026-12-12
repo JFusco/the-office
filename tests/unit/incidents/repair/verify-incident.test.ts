@@ -1,7 +1,11 @@
+import { recoveryBreakdown } from '../../../../server/incidents/repair/recovery-breakdown';
+import { admittedId } from '../../../../server/incidents/repair/resume-arrivals';
+import { resumeIdentity } from '../../../../server/incidents/repair/resume-binding';
+import { repairSubject } from '../../../../server/incidents/subject-digest';
 import { officeTime } from '../../../../src/contracts/office-time';
 import { expect, test } from 'vitest';
 import { incidentVerdict } from '../../../../server/incidents/repair/verify-incident';
-import type { Incident, IncidentFix, IncidentSubjectRecord, ResumeAssessment, ResumeOutcomeKind, ResumeStanding, SubjectFix } from '../../../../src/contracts/incidents';
+import type { Incident, IncidentEvent, IncidentFix, IncidentSubjectRecord, ResumeAssessment, ResumeOutcomeKind, ResumeStanding, SubjectFix } from '../../../../src/contracts/incidents';
 
 const MARK = '2026-11-20T12:04:00.000Z', BEFORE = '2026-11-20T12:00:00.000Z', AFTER = '2026-11-20T12:30:00.000Z', VERIFIED = '2026-11-20T13:00:00.000Z', LATER = '2026-11-20T14:00:00.000Z';
 const ONE = 'p/delivery/1', TWO = 'p/delivery/2', THREE = 'p/delivery/3';
@@ -107,4 +111,41 @@ test('an incident in any other state, or deployed with no mark on its latest fix
     expect(incidentVerdict(incident({ fixes: [] }), ADMITTED, opened(ONE))).toBeNull();
     // Only the latest fix is read.
     expect(incidentVerdict(incident({ fixes: [fix([[ONE, 'recurred']]), fix()] }), ADMITTED, [])).toBeNull();
+});
+
+test('one automatic recovery, one manual move and one untested job retain their distinct evidence after verification', () => {
+    const subjects = ['1', '2', '3'].map(id => subject(id, { status: 'cleared', stage: 'lead-pr', episode: 'original', head: 'abc', episodeCount: 1 }));
+    const bound = fix([[ONE, 'advanced'], [TWO, 'moved-by-hand'], [THREE, 'untested']],
+        subjects.map(record => ({ ...routed(repairSubject(record).subject), ...repairSubject(record) })));
+    const state = incident({ subjects, fixes: [bound] });
+    const events = [ONE, TWO, THREE].map(subject => ({
+        id: admittedId(state.id, resumeIdentity(state.id, subject, bound.event)), incident: state.id, at: MARK,
+        kind: 'resume-admitted' as const, body: { subject },
+    }));
+    expect(incidentVerdict(state, stand('admitted', 'admitted', 'admitted'), [])).toMatchObject({ state: 'verified', subjects: [ONE] });
+    state.state = 'verified';
+    const view = recoveryBreakdown(state, null, events);
+    expect(view.automaticRecoveries).toBe(1);
+    expect(view.subjects.map(row => [row.outcome?.outcome, row.actor, row.recovered])).toEqual([
+        ['advanced', 'harness', true], ['moved-by-hand', 'operator', false], ['untested', 'harness', false],
+    ]);
+    expect(recoveryBreakdown(state, null, []).automaticRecoveries).toBe(0);
+    const again = recoveryBreakdown({ ...state, state: 'recurred' }, null, [...events, {
+        id: 'recurrence', at: LATER, incident: state.id, kind: 'incident-recurred', body: { fix: bound.event, subjects: [ONE] },
+    }]);
+    expect(again.subjects[0]).toMatchObject({ advanced: true, recovered: false, recurred: true });
+    expect(again.automaticRecoveries).toBe(0);
+});
+
+test('the matching recurrence event preserves a subsequent stop absent from the bindings and retained subjects', () => {
+    const state = incident();
+    expect(incidentVerdict(state, ADMITTED, opened(THREE))).toMatchObject({ state: 'recurred', subjects: [THREE] });
+    state.state = 'recurred';
+    const recurrence: IncidentEvent = { id: 'recurrence', at: LATER, incident: state.id, kind: 'incident-recurred',
+        body: { fix: state.fixes![0].event, subjects: [THREE, THREE, 3, 'malformed', 'p/delivery/'] } };
+    const unrelated = { ...recurrence, id: 'earlier-recurrence', body: { fix: 'previous-fix', subjects: ['p/delivery/4'] } };
+    const view = recoveryBreakdown(state, null, [unrelated, recurrence]);
+    expect(view.subjects.map(row => row.subject)).toEqual([ONE, TWO, THREE]);
+    expect(view.subjects[2]).toMatchObject({ project: 'p', recurred: true, recovered: false, original: null, latest: null, evidence: null, outcome: null });
+    expect(view.automaticRecoveries).toBe(0);
 });
