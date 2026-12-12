@@ -1138,8 +1138,9 @@ The job stays as it is while any of these hold (`retirement-hold.ts`):
 - A claim, running worker, queued request, intake review or IT investigation owns the ticket, or another
   live job shares its ticket, worktree or branch.
 - It is a Dependabot alert's job. Alert intake and the covered-alert closeout settle those.
-- It is parked, depends on another pull request, belongs to a feature, has a cleanup pending, has a
-  Block-lane move or comment in progress, or was requeued and its card has not returned.
+- It has a published park, depends on another pull request, belongs to a feature, has a cleanup pending,
+  has a Block-lane move or comment in progress, or was requeued and its card has not returned. A park that
+  never published does not hold the job; a write it left unsettled does, as any unsettled write does.
 - Another live job waits on it as a prerequisite or as its CI repair.
 - A board update, a saved result's receipt or an Effect that names the ticket is unsettled, or the Office
   sent a push, a commit-message rewrite, a pull request creation or a merge for it.

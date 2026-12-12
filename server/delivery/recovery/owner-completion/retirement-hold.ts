@@ -16,7 +16,8 @@ const live = (job: TicketJob) => !['completed', 'cancelled'].includes(job.status
 /**
  * Why this job stays as it is although its issue may be closed, or '' when nothing local holds its
  * retirement. Reads the stores only. An ended worker run whose result was never accepted is no hold:
- * retirement sends nothing and keeps the run's session, worktree and branch.
+ * retirement sends nothing and keeps the run's session, worktree and branch. A park that never published
+ * is no hold either; a write it left unsettled holds the job as a write.
  */
 export function retirementHold(delivery: GitHubDelivery, job: TicketJob, stores: () => DependencyStores): string {
     const { store } = delivery, now = store.clock.now(), state = store.state.coordination;
@@ -36,7 +37,7 @@ export function retirementHold(delivery: GitHubDelivery, job: TicketJob, stores:
     if (pendingCoveredBinding(store, job) || job.dependabotWriterBinding || job.dependabotWriterObservation || job.dependabotWriterWait ||
         state?.alertIssues?.some(row => job.key === 'GH-' + row.issue))
         return 'Dependabot alert closeout owns this job.';
-    if (job.parked || job.dependsOnPR || job.featureBinding || job.candidateCleanup?.status === 'pending' ||
+    if (job.parked?.published || job.dependsOnPR || job.featureBinding || job.candidateCleanup?.status === 'pending' ||
         job.stoppedCard && !['commented', 'released'].includes(job.stoppedCard.phase) || waitingForCard(job))
         return 'A park, board move, cleanup or feature still needs settlement.';
     if (delivery.jobs.some(other => live(other) && other.ciFollowupKey === job.key) ||

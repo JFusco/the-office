@@ -47,6 +47,22 @@ test('an ended writer whose result was never accepted retires with its checkout,
     expect(f.state.mutations).toEqual([]);
 });
 
+test('a job whose park never published retires with the park kept, once the comment it sent is settled', async () => {
+    const { f, job } = closedVerdict();
+    job.parked = { stage: 'implement', reason: 'Decision needed', at: job.stop!.at, published: false };
+    const comment = { id: `harness:${job.id}:park-comment:1`, work: { projectId: f.store.project.id, kind: 'delivery', id: job.id }, attemptId: job.id, operation: 'github-issue-comment', target: f.issueUrl,
+        authorization: 'office-harness', payload: {}, expectedState: {}, status: 'uncertain', createdAt: job.stop!.at, dispatchedAt: job.stop!.at, verifiedAt: '', receipt: null, error: '', elapsedMs: null } as EffectIntent;
+    f.store.putEffect(comment);
+    const parked = structuredClone(job.parked);
+    await retireCompletedIssues(f.delivery);
+    expect(job.status).toBe('blocked');
+    f.store.putEffect({ ...comment, status: 'verified', verifiedAt: job.stop!.at });
+    await retireCompletedIssues(f.delivery);
+    expect(job.status).toBe('cancelled');
+    expect(job.parked).toEqual(parked);
+    expect(f.state.mutations).toEqual([]);
+});
+
 test('a project in runtime-only triage retires the job triage admitted and leaves one it may not run', async () => {
     const { f, job } = closedVerdict();
     Object.assign(f.store.state.coordination!, { triage: { enabled: true, generation: 1, assignee: 'JFusco' }, backgroundActivatedAt: null });
