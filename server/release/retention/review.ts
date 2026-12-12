@@ -5,7 +5,8 @@ import { canonical } from '../../incidents/canonical-json';
 import { checkRestore } from '../check-restore';
 import { releasePaths } from '../release-paths';
 import { previewRetention } from './preview';
-import { fingerprint } from './read-inventory';
+import { fingerprint, type readInventory } from './read-inventory';
+import type { RotationLock } from './rotation-lock';
 import { completedDeployment, reviewDependencies } from './review-dependencies';
 
 export interface VerifiedSet {
@@ -17,13 +18,13 @@ export interface VerifiedSet {
     bytes: number;
 }
 
-type Listed = ReturnType<typeof previewRetention>['sets'][number];
-
-function prove(root: string, set: Listed): VerifiedSet | null {
+export function prove(root: string, set: ReturnType<typeof readInventory>,
+    directory = join(releasePaths(root).backups, set.operation)): VerifiedSet | null {
+    if (!set.local || !set.deployed || set.gaps !== 0) return null;
     const { operation, inventorySha256, layout, at, bytes } = set;
     try {
         const deploymentSha256 = completedDeployment(root, operation, inventorySha256);
-        const result = checkRestore({ directory: join(releasePaths(root).backups, operation) });
+        const result = checkRestore({ directory });
         if (result.status === 'verified' && result.operation === operation && result.inventorySha256 === inventorySha256)
             return { operation, inventorySha256, deploymentSha256, layout, at, bytes };
     } catch { /* A missing or unrecognizable input excludes this set. */ }
@@ -31,8 +32,8 @@ function prove(root: string, set: Listed): VerifiedSet | null {
 }
 
 /** A read-only review. Keep the newest verified example of each layout even if the latest deployments cannot be restored. */
-export function reviewRetention(root: string, now: Date) {
-    const preview = previewRetention(root, now);
+export function reviewRetention(root: string, now: Date, rotation?: RotationLock) {
+    const preview = previewRetention(root, now, rotation);
     const { policy, previewSha256 } = preview;
     const holds = [...preview.holds];
     const kept: { operation: string; reasons: string[] }[] = [];
@@ -69,7 +70,7 @@ export function reviewRetention(root: string, now: Date) {
     }
     if (candidates.length) {
         try {
-            if (previewRetention(root, now).previewSha256 !== previewSha256 || !isDeepStrictEqual(dependencies, reviewDependencies(root)))
+            if (previewRetention(root, now, rotation).previewSha256 !== previewSha256 || !isDeepStrictEqual(dependencies, reviewDependencies(root)))
                 holds.push('inputs-changed');
         } catch { holds.push('dependencies-unavailable'); }
         if (holds.length) for (const { target } of candidates.splice(0)) kept.push({ operation: target.operation, reasons: ['review-held'] });

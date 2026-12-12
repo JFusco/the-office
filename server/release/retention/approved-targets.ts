@@ -32,11 +32,17 @@ function checked(input: unknown) {
     return { ...review, reviewSha256 };
 }
 
+export function approvedReview(input: unknown, approvedSha256: string) {
+    const reviewed = checked(input);
+    if (reviewed.reviewSha256 !== approvedSha256 || reviewed.holds.length)
+        throw Error('Approval does not match this backup review');
+    return reviewed;
+}
+
 /** The operator supplies the approved digest separately. The caller must generate the current review locally. */
 export function approvedTargets(input: unknown, approvedSha256: string, current: RetentionReview) {
-    const reviewed = checked(input), fresh = checked(current);
-    if (reviewed.reviewSha256 !== approvedSha256 || reviewed.rootSha256 !== fresh.rootSha256 || reviewed.holds.length)
-        throw Error('Approval does not match this backup review');
+    const reviewed = approvedReview(input, approvedSha256), fresh = checked(current);
+    if (reviewed.rootSha256 !== fresh.rootSha256) throw Error('Approval belongs to another backup root');
     if (fresh.holds.length) return [];
     const approved = new Map(reviewed.candidates.map(entry => [entry.target.operation, entry]));
     return fresh.candidates.filter(entry => isDeepStrictEqual(approved.get(entry.target.operation), entry));
