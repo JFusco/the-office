@@ -55,6 +55,7 @@ test('a failed run waits with capped backoff instead of blocking, then a later s
 
 test('other projects\' lessons are trimmed to the packet budget instead of keeping the retrospective from Harper', async () => {
     const { store, done } = setup(), other = knowledgeStore('cec'); cleanup.push(other.close);
+    other.store.state.knowledge!.lessons.push(learningLesson('private-check', { checkedStage: 'implement', createdAt: '2026-11-01' }));
     for (let i = 0; i < 30; i++) other.store.state.knowledge!.lessons.push(learningLesson(`other-${i}`, { when: 'w'.repeat(300), statement: `${i} ${'s'.repeat(296)}`, createdAt: `2026-10-${String(i + 1).padStart(2, '0')}T00:00:00Z` }));
     for (let i = 0; i < 20; i++) store.state.messages.push({ from: 'pm', to: 'developer', ticket: done.key, createdAt: '', body: 'm'.repeat(300) } as never);
     captureLearning(store, { kind: 'job', id: done.id }, done.key, 'review', '0', done.steps[0].result, 'Accepted negative review', 'work', true);
@@ -87,7 +88,7 @@ test('Harper sees what the work was supplied and looked up, and which active les
     expect(packet.demand).toMatchObject({ assignments: 1, supplied: [{ id: 'supplied', statement: 'Regenerate the catalog', assignments: 1 }], lookups: { made: 1, served: 1, unanswered: 0 }, unanswered: [] });
     expect(packet.activeLessons.find(entry => entry.id === 'unproven')).toMatchObject({ tier: 'hypothesis' });
     expect(prompt).toContain('It is history, not a score');
-    expect(prompt).toContain('supersede it with tier guidance');
+    expect(prompt).toContain('the harness independently checks the action');
     expect(prompt.length - prompt.indexOf('RETROSPECTIVE FACTS: ')).toBeLessThanOrEqual(PACKET_LIMIT + 'RETROSPECTIVE FACTS: '.length);
 });
 
@@ -101,7 +102,7 @@ test('a subject with no briefed assignment gets no demand section or demand inst
     expect(prompt).not.toContain('It is history, not a score');
 });
 
-test('a confirmed hypothesis is promoted by superseding it at guidance, even with its wording unchanged', () => {
+test('a model verdict and a cited job cannot promote a hypothesis or replace guidance', () => {
     const { store, id, done } = setup(), knowledge = store.state.knowledge!;
     knowledge.lessons.push(learningLesson('unproven', { tier: 'hypothesis', statement: 'Regenerate the catalog before review' }), learningLesson('settled', { statement: 'Keep the receipt' }));
     const proof = { [`job:${done.id}`]: { kind: 'job' as const, ref: `job:${done.id}`, url: '', detail: '' } };
@@ -109,8 +110,8 @@ test('a confirmed hypothesis is promoted by superseding it at guidance, even wit
         { ...lesson('Regenerate the catalog before review', [`job:${done.id}`]), action: 'supersede', targetId: 'unproven' },
         { ...lesson('Keep the receipt', [`job:${done.id}`]), action: 'supersede', targetId: 'settled' },
     ] }, 'attempt');
-    expect(knowledge.lessons.find(entry => entry.id === 'unproven')).toMatchObject({ status: 'retired', retiredBy: 'harper' });
-    expect(knowledge.lessons.find(entry => entry.supersedes === 'unproven')).toMatchObject({ tier: 'guidance', status: 'active' });
+    expect(knowledge.lessons.find(entry => entry.id === 'unproven')).toMatchObject({ status: 'active', tier: 'hypothesis' });
+    expect(knowledge.lessons.find(entry => entry.supersedes === 'unproven')).toBeUndefined();
     expect(knowledge.lessons.find(entry => entry.id === 'settled')).toMatchObject({ status: 'active' }); // restating guidance is still skipped
 });
 

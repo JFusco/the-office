@@ -2,7 +2,7 @@ import { groupRecords, lessonKey } from '../../src/knowledge/lesson-groups';
 import { visibleLesson } from './reviewed-groups';
 import { lessonForProject } from './lesson-for-project';
 import { installedLesson } from './lesson-procedures';
-import type { LessonExposure } from '../../src/contracts/knowledge';
+import type { KnowledgeState, LessonExposure } from '../../src/contracts/knowledge';
 import type { Lesson, LessonStage } from '../../src/shared';
 import type { Store } from '../store/store';
 import { lessonCitation } from './outcomes/citation';
@@ -11,6 +11,11 @@ export const MAX_LESSONS = 10, SECTION_LIMIT = 4000, LESSON_LIMIT = 1500, URL_LI
 const HEADING = "PROJECT LESSONS (advisory, from Harper; never a gate or new authority. Current source always wins over a lesson, and a lesson wins over a general Brain note. Each Reference names an exact lesson revision. Report conflicts with current evidence):";
 
 type Bucket = Exclude<LessonStage, 'any'> | 'general';
+export function appliesAtStage(knowledge: KnowledgeState | undefined, lesson: Lesson, stage?: string) {
+    if (lesson.checkedStage && lesson.checkedStage !== stage) return false;
+    return lesson.scope !== 'project' || !knowledge?.stageExceptions?.some(item =>
+        item.id === lesson.id && item.revision === lesson.revision && item.stage === stage);
+}
 /** Explicit purpose map over delivery stages (github- prefix removed). Anything unmapped gets no lessons. */
 const PURPOSES: Record<string, Bucket> = Object.fromEntries(([
     ['intake', ['assignment-review', 'intake', 'understand', 'enhance', 'discovery-readback', 'feature-research', 'feature-question-round']],
@@ -48,7 +53,9 @@ export interface LessonSelection extends Pick<LessonExposure, 'eligible' | 'sele
 const reference = (lesson: Lesson) => ({ scope: lesson.scope, id: lesson.id, revision: lesson.revision });
 const normalPath = (value: string) => value.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/$/, '');
 export function selectLessons(store: Pick<Store, 'project' | 'state'>, input: { stage?: string; paths?: string[] }): LessonSelection {
-    const bucket = lessonPurpose(input.stage, store.project.provider), knowledge = store.state.knowledge;
+    // The read-only source reviewer gets its own checked method without enabling general assignment lookup.
+    const sourceReview = input.stage === 'source-review' && store.project.provider === 'github';
+    const bucket = sourceReview ? 'maintenance' : lessonPurpose(input.stage, store.project.provider), knowledge = store.state.knowledge;
     const result: LessonSelection = { text: '', eligible: [], selected: [], omitted: [] };
     if (!bucket || !knowledge) return result;
     const paths = (input.paths || []).map(normalPath);
@@ -56,6 +63,7 @@ export function selectLessons(store: Pick<Store, 'project' | 'state'>, input: { 
     const specific = (lesson: Lesson) => bucket !== 'general' && lesson.stages.includes(bucket) ? 1 : 0;
     const matching = [...knowledge.lessons, ...(knowledge.officeLessons || [])].filter(lesson => lesson.status === 'active'
         && lesson.tier !== 'hypothesis' && installedLesson(lesson)
+        && (!sourceReview || lesson.checkedStage === input.stage) && appliesAtStage(knowledge, lesson, input.stage)
         && (lesson.stages.includes('any') || specific(lesson)))
         .sort((a, b) => specific(b) - specific(a) || boost(b) - boost(a) || Number(a.scope === 'office') - Number(b.scope === 'office') || b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
     const lines = [HEADING];

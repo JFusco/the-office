@@ -53,8 +53,24 @@ test('the catalog line names lessons that were not supplied and stays quiet abou
         const k = store.state.knowledge!;
         k.lessons = [learningLesson('given', { when: 'Supplied situation' }), learningLesson('other', { when: 'Reviewing a lockfile change' }), learningLesson('idea', { tier: 'hypothesis', when: 'Unverified idea' }), learningLesson('old', { status: 'retired', when: 'Retired situation' })];
         const line = catalogLine(k, { selected: [{ scope: 'project', id: 'given', revision: 1 }] });
-        expect(line).toContain('1 more lesson for other stages, for example: Reviewing a lockfile change');
+        expect(line).toContain('1 more lesson, for example: Reviewing a lockfile change');
         for (const absent of ['Supplied situation', 'Unverified idea', 'Retired situation']) expect(line).not.toContain(absent);
         expect(catalogLine(undefined, { selected: [] })).toBe('ALSO AVAILABLE BY LOOKUP: Brain technology notes (frameworks and CMS platforms).');
+    } finally { close(); }
+});
+
+test('the catalog counts omitted checked guidance only at its exact stage', () => {
+    const { store, close } = knowledgeStore();
+    try {
+        const k = store.state.knowledge!;
+        k.lessons = [
+            learningLesson('ordinary', { when: 'Reviewing a lockfile change' }),
+            learningLesson('checked', { when: 'Rehashing comparison files', checkedStage: 'github-implement' }),
+        ];
+        const publish = catalogLine(k, { selected: [] }, 'github-publish');
+        expect(publish).toContain('1 more lesson, for example: Reviewing a lockfile change');
+        expect(publish).not.toContain('Rehashing comparison files');
+        expect(catalogLine(k, { selected: [] }, 'github-implement')).toContain(
+            '2 more lessons, for example: Reviewing a lockfile change | Rehashing comparison files');
     } finally { close(); }
 });

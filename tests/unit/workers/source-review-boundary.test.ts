@@ -2,11 +2,15 @@ import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { z } from 'zod';
+import { assignmentKnowledge } from '../../../server/knowledge/assignment-view';
+import { digest } from '../../../server/knowledge/digest';
+import { dispatchExposure } from '../../../server/knowledge/lesson-exposure';
 import { SourceReviewSchema } from '../../../server/maintenance/maintenance';
 import { Agents } from '../../../server/workers/agents';
 import * as codex from '../../../server/workers/codex';
 import * as codexNotify from '../../../server/workers/codex-notify';
 import { assertSourceReviewCommand, qualifySourceReview } from '../../../server/workers/source-review-boundary';
+import { learningLesson } from '../knowledge/knowledge-fixture';
 import { captureSourceReview, createSourceReviewFixture, QualifiedSourceReviewAgents, type SourceReviewCapture } from './source-review-fixture';
 
 const guard = vi.hoisted(() => vi.fn(() => { throw new Error('Unexpected command outside the injected executor'); }));
@@ -35,6 +39,11 @@ function fixture(issueCount?: number) {
 
 test('selected launch uses the named read-only profile and local evidence', async () => {
     const f = fixture();
+    const lesson = learningLesson('checked', { checkedStage: 'source-review', stages: ['maintenance'] });
+    f.store.state.knowledge!.lessons.push(lesson);
+    const brain = vi.fn(async (): Promise<never> => { throw new Error('Source review cannot look up knowledge'); });
+    const context = { stores: new Map([[f.store.project.id, f.store]]), brain: { snapshot: brain, search: brain, read: brain } };
+    f.agents.knowledgeContext = context;
     await f.runSelected();
     expect(f.captures).toHaveLength(1);
     const capture = f.captures[0];
@@ -53,6 +62,15 @@ test('selected launch uses the named read-only profile and local evidence', asyn
     expect(capture.input).toContain('inventory replaces the project context instruction to re-read them');
     expect(capture.input).toContain('Writes and escalation are unavailable');
     expect(capture.input).not.toMatch(/\/api\/sessions|Missing\/expired coverage blocks|normal per-command approval request/);
+    expect(brain).not.toHaveBeenCalled();
+    expect(capture.input).not.toContain('/api/knowledge/lookup');
+    const [exposure] = f.store.state.knowledge!.exposures!;
+    dispatchExposure(f.store, exposure.id);
+    const supplied = assignmentKnowledge(context, f.store.project.id, exposure.id)?.supplied;
+    expect(supplied?.lessonText).toContain(lesson.statement);
+    expect(capture.input).toContain(supplied!.lessonText);
+    expect(exposure.evidenceDigest).toBe(digest(''));
+    expect(exposure.suppliedTextSha256).toBe(digest(supplied!.lessonText));
 
     const boundary = { cwd: capture.cwd, denied: f.decision.protectedDirectory, schema: f.decision.expectedSchema };
     const route = { provider: 'codex', model: 'fixture-model', effort: 'high', source: 'default' } as const;

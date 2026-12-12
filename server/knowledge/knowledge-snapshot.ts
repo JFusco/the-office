@@ -7,7 +7,8 @@ export function knowledgeSnapshot(project:string,knowledge:KnowledgeState|undefi
     if(!knowledge)return;
     const lessons=[...knowledge.lessons,...(knowledge.officeLessons||[])],held=(r:{id:string;scope:string})=>lessons.some(l=>l.id===r.id&&l.scope===r.scope);
     const heldReference=(r:import('../../src/contracts/knowledge-retrieval').KnowledgeReference)=>r.kind!=='lesson'||!!r.lesson&&held(r.lesson);
-    return {...knowledge,lessons:knowledge.lessons.map(l=>visibleLesson(lessonForProject(project,l))),officeLessons:knowledge.officeLessons?.map(l=>visibleLesson(lessonForProject(project,l))),
+    const { observedActions: _observed, lessonHistory: _history, ...visible } = knowledge;
+    return {...visible,lessons:knowledge.lessons.map(l=>visibleLesson(lessonForProject(project,l))),officeLessons:knowledge.officeLessons?.map(l=>visibleLesson(lessonForProject(project,l))),
         lookups:knowledge.lookups?.filter(s=>s.records.every(r=>r.selected.every(({reference})=>heldReference(reference)))),
         outcomes:knowledge.outcomes?.filter(o=>o.lessons.every(held)&&o.evidence.every(heldReference)),
         exposures:knowledge.exposures?.filter(e=>e.selected.every(held)).map(e=>({...e,eligible:e.eligible.filter(held),omitted:e.omitted.filter(held)})),

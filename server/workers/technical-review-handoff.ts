@@ -3,6 +3,6 @@ import type { ReviewCompletion } from '../delivery/pipeline/technical-review/ass
 
 export interface TechnicalReviewRuntime {
     start(attempt: string, claim: WorkClaim | undefined): void;
-    issue(input: { attempt: string; dir: string; prompt: string; schemaPath: string }): Promise<string>;
+    issue(input: { attempt: string; dir: string; prompt: () => string; schemaPath: string }): Promise<string>;
     complete(completion: ReviewCompletion): void;
 }

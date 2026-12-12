@@ -2,17 +2,18 @@ import { groupRecords, lessonKey } from '../../../src/knowledge/lesson-groups';
 import { visibleLesson } from '../reviewed-groups';
 import { installedLesson } from '../lesson-procedures';
 import type { KnowledgeState } from '../../../src/shared';
-import type { LessonSelection } from '../lesson-selection';
+import { appliesAtStage, type LessonSelection } from '../lesson-selection';
 
 const SHOWN = 4, LENGTH = 90;
 /** One line naming knowledge that exists but was not supplied, so a worker knows what a lookup can return. */
-export function catalogLine(knowledge: KnowledgeState | undefined, supplied: Pick<LessonSelection, 'selected'>): string {
+export function catalogLine(knowledge: KnowledgeState | undefined, supplied: Pick<LessonSelection, 'selected'>, stage?: string): string {
     const given = new Set(supplied.selected.map(ref => `${ref.scope}:${ref.id}`));
     const available = [...(knowledge?.lessons || []), ...(knowledge?.officeLessons || [])]
-        .filter(lesson => lesson.status === 'active' && lesson.tier !== 'hypothesis' && installedLesson(lesson));
+        .filter(lesson => lesson.status === 'active' && lesson.tier !== 'hypothesis' && installedLesson(lesson) &&
+            appliesAtStage(knowledge, lesson, stage));
     const others = groupRecords(available, lesson => lessonKey(visibleLesson(lesson)))
         .filter(group => !group.some(lesson => given.has(`${lesson.scope}:${lesson.id}`)))
         .map(group => group[0]);
     const topics = others.slice(-SHOWN).map(lesson => (lesson.when || lesson.statement).slice(0, LENGTH));
-    return `ALSO AVAILABLE BY LOOKUP: Brain technology notes (frameworks and CMS platforms)${others.length ? `, and ${others.length} more ${others.length === 1 ? 'lesson' : 'lessons'} for other stages, for example: ${topics.join(' | ')}` : ''}.`;
+    return `ALSO AVAILABLE BY LOOKUP: Brain technology notes (frameworks and CMS platforms)${others.length ? `, and ${others.length} more ${others.length === 1 ? 'lesson' : 'lessons'}, for example: ${topics.join(' | ')}` : ''}.`;
 }

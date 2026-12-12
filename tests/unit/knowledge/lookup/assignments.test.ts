@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { AssignmentLookups } from '../../../../server/knowledge/lookup/assignments';
 import { decodeLookupJournal } from '../../../../server/knowledge/lookup/receipts';
+import { officeSearch } from '../../../../server/knowledge/retrieval';
 const readLookupJournal=(dir:string,summary:Parameters<typeof decodeLookupJournal>[1])=>decodeLookupJournal(readFileSync(resolve(dir,'lookups.jsonl'),'utf8'),summary);
 import { digest } from '../../../../server/knowledge/digest';
 import type { WorkTime } from '../../../../src/shared';
@@ -15,7 +16,7 @@ function fixture(service=new AssignmentLookups()) {
     let live=true,snapshots=0;const pins:string[]=[];
     const context={stores:new Map([['brain',f.store]]),brain:{snapshot:async()=>{snapshots++;return 'b'.repeat(40);},search:async(pin:string)=>{pins.push(pin);return [];},read:async()=>({text:'',contentSha256:''})}};
     const input={id,context,store:f.store,dir,stage:'implement',snapshot:'a'.repeat(40),active:()=>live};
-    const issue=(snapshot:string|null=input.snapshot)=>service.issue({...input,snapshot});
+    const issue=(snapshot:string|null=input.snapshot,stage=input.stage)=>service.issue({...input,snapshot,stage});
     const request=(instructions:string,q='schema',extra='')=>{const token=/X-Office-Knowledge: ([\w-]+)/.exec(instructions)![1],url=new URL(`http://localhost/api/knowledge/lookup?assignment=${id}&q=${encodeURIComponent(q)}${extra}`);return {url,req:new Request(url,{headers:{'X-Office-Knowledge':token}})};};
     const call=(instructions:string,q='schema',extra='')=>{const {req,url}=request(instructions,q,extra);return service.route(req,url);};
     return {...f,id,dir,text,context,input,issue,service,call,request,pins,snapshots:()=>snapshots,expire:()=>{live=false;}};
@@ -28,3 +29,20 @@ test('failed receipt persistence returns no unrecorded evidence and invalidates 
 test('historical receipt hashes detect tampering without rewriting the original exposure',async()=>{const f=fixture();try{const cap=f.issue();await f.call(cap.instructions);cap.close();const summary=f.store.state.knowledge!.lookups![0];expect(readLookupJournal(f.dir,summary)).toHaveLength(1);appendFileSync(resolve(f.dir,'lookups.jsonl'),'{}\n');expect(()=>readLookupJournal(f.dir,summary)).toThrow('unavailable');}finally{f.close();}});
 
 test('a store persistence failure cannot count the unserved response as retrieved',async()=>{const f=fixture();const save=vi.spyOn(f.store,'save');try{const cap=f.issue();save.mockImplementationOnce(()=>{throw Error('Synthetic metadata persistence failure');});const response=await f.call(cap.instructions);expect(response.status).toBe(503);expect(await response.text()).not.toContain(f.text);expect(f.store.state.knowledge!.lookups||[]).toEqual([]);save.mockRestore();cap.close();const summary=f.store.state.knowledge!.lookups![0];expect(summary).toMatchObject({count:0,records:[],recordingUnavailable:true});expect(readFileSync(resolve(f.dir,'lookups.jsonl'),'utf8')).toContain(f.text);expect((await f.call(cap.instructions)).status).toBe(404);}finally{save.mockRestore();f.close();}});
+
+test.each(['github-publish', 'github-implement'])('checked lookup results follow the issued stage %s', async stage => {
+    const f = fixture();
+    try {
+        const checked = learningLesson('checked', { statement: 'Use checked schema guidance', checkedStage: 'github-implement' });
+        f.store.state.knowledge!.lessons.push(checked);
+        expect(officeSearch(f.context, f.store.project.id, 'schema', 1)).toHaveLength(1);
+        const cap = f.issue(null, stage);
+        const response = await f.call(cap.instructions, 'schema', '&stage=github-implement');
+        expect(response.status).toBe(200);
+        const body = await response.json();
+        expect(body.text).toContain(f.text);
+        expect(body.selected.some((row: { reference: { lesson?: { id: string } } }) => row.reference.lesson?.id === checked.id))
+            .toBe(stage === checked.checkedStage);
+        cap.close();
+    } finally { f.close(); }
+});

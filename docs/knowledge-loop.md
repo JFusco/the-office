@@ -37,7 +37,7 @@ HARPER TEACHES    at dispatch, at a block, and on lookup
 | `detail` | Why, in a sentence |
 | `stages`, `paths` | Where it applies; stages filter, paths only rank; never wording |
 | `validUntil` | Only for a lesson tied to a ticket, version or temporary condition |
-| `tier`, `revision` | `hypothesis`, `guidance`, `procedure` or `rule`; curation, tier and status changes raise the revision; repository-issue state does not. A hypothesis is never supplied; Harper promotes one by superseding it at `guidance`, and an update keeps its tier |
+| `tier`, `revision` | Curation, tier and status changes raise the revision. A hypothesis stays out of assignments. An independent check can establish project guidance. Procedures and rules require reviewed code. |
 
 A lesson states a rule and a check. It does not narrate an incident, name a teammate or cite a run-specific path.
 
@@ -45,10 +45,22 @@ A lesson states a rule and a check. It does not narrate an incident, name a team
 
 Harper's retrospective result names one action per proposed lesson (`server/knowledge/retrospective-result.ts`). The harness applies it (`accept-retrospective.ts`):
 
-- **add**: a new project lesson.
-- **update**: edit an active project lesson in place; new evidence joins the old.
-- **supersede**: retire the old lesson and add its replacement in one transaction, so two versions are never both active.
-- **share**: the lesson already exists in another project. Nothing is added; an office-wide proposal is filed for Joe.
+- **Add** a project hypothesis.
+- **Update** an active hypothesis in place, retaining the previous revision and its evidence.
+- **Supersede** a hypothesis by retiring it and recording its replacement together.
+- **Share** by filing an Office proposal for Joe.
+
+If Harper proposes replacing approved guidance, preserve it and record the new wording as a separate hypothesis. A proposed tier, citation, approval of a pull request or merge cannot verify a method.
+
+## Checking a local method
+
+The local store keeps `observedActions` and `lessonHistory` private. Each observation names the canonical repository, subject, assignment, accepted input, source, exact method revision, conditions, check and independent result. Offered and cited are separate facts. Reopening an accepted assignment with the same inputs contributes one observation. Only the bounded action and check verified by the harness may become guidance for that stage. Unverified wording stays with Harper.
+
+- Implementation handoff compares each declared file digest with the owned, retained bytes. For a declared GitHub comparison URL with both full commit IDs, the harness also checks the complete linear history from merge base through head. This tests the submitted comparison's internal consistency. Publisher identity requires separate proof.
+- A source reviewer proposing no impact must match the original scan, both reproduced source digests and the complete mapped record set. The harness rehashes each passage in its private comparison packet. Source review keeps its existing read-only access and receives only guidance checked specifically for that stage.
+- Missing or unrelated evidence leaves the method unchanged. A contradictory check suspends that method locally and keeps its prior version for investigation. A corrected method needs fresh evidence. Manual retirements stand.
+
+The briefing gives the owner the situation, action, check and next authorized step. Existing holds and effect verification remain with the delivery harness.
 
 Office lessons change only through Joe. Harper proposes them (from a `share` or the weekly roll-up); Joe accepts or declines in the Lessons panel, or promotes a reviewed note (`promote-note-lesson.ts`). Outside curation, the harness also adds hand-written project and office seed lessons, approved by Joe, once by ID (`seeded-lessons.ts`, `seeded-office-lessons.ts`).
 

@@ -5,6 +5,19 @@ import { retrospectiveFacts, PACKET_LIMIT } from '../../../server/knowledge/retr
 import { appendLearningFacts } from '../../../server/knowledge/learning-facts';
 import { job, knowledgeStore, learningLesson, opportunity, result } from './knowledge-fixture';
 
+test('reserve the checked lesson only at its exact worker stage, before grouping', () => {
+    const { store, close } = knowledgeStore();
+    try {
+        const state = store.state.knowledge!;
+        const ordinary = learningLesson('ordinary', { stages: ['implement'] });
+        state.lessons = [ordinary, { ...ordinary, checkedStage: 'github-implement', id: 'checked', updatedAt: '2026-11-01' }];
+        const one = (stage: string) => retrospectiveLessons(state, 'github', [stage], 1).activeLessons;
+        expect(one('publish')).toMatchObject([{ id: 'ordinary' }]);
+        expect(one('github-publish')).toMatchObject([{ id: 'ordinary' }]);
+        expect(one('implement')).toMatchObject([{ id: 'checked', checkedStage: 'github-implement' }]);
+    } finally { close(); }
+});
+
 test('Harper retains project guidance and hypotheses ahead of a full shared list, through both packet trims', () => {
     const { store, close } = knowledgeStore();
     try {

@@ -16,5 +16,14 @@ export function clearUnblockBrief(knowledge: KnowledgeState, subject: Pick<Learn
 /** The block a resumed assignment reads first. Empty when Harper wrote no brief for this subject. */
 export function unblockBrief(knowledge: KnowledgeState | undefined, subject: Pick<LearningSubject, 'kind' | 'id'> | undefined): string {
     const brief = subject && knowledge?.unblockBriefs?.[key(subject)];
-    return brief ? `UNBLOCK BRIEF (from Harper after this work blocked on ${brief.at.slice(0, 10)}; advisory, verify against current evidence):\nKnown: ${brief.known}\nDecision: ${brief.decision}\nNext: ${brief.next}` : '';
+    if (!brief || !subject) return '';
+    const observations = knowledge?.observedActions?.filter(row => key(row.subject) === key(subject));
+    const latest = observations?.at(-1);
+    const event = observations?.filter(row => row.eventId === latest?.eventId);
+    const failed = event?.find(row => row.result === 'contradicted') ?? event?.find(row => row.result === 'unknown');
+    const evidence = failed
+        ? `\nIndependent check ${failed.result}: ${failed.reason} Verify before relying on this suggestion. ${failed.check}`
+        : !latest && knowledge?.outcomes?.some(row => key(row.subject) === key(subject) && row.lessons.length)
+            ? '\nAn accepted result cited guidance. Verify the expected result independently before relying on it.' : '';
+    return `UNBLOCK BRIEF (from Harper after this work blocked on ${brief.at.slice(0, 10)}; advisory, verify against current evidence):\nKnown: ${brief.known}${evidence}\nDecision: ${brief.decision}\nNext: ${brief.next}\nStay within the current assignment. Existing holds and uncertain writes require the normal harness checks.`;
 }

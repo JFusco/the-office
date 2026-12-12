@@ -120,8 +120,6 @@ export class WorkerRuntime {
             (!deliverySubject.request || deliverySubject.request.action === 'reconcile-pr-metadata') ? deliverySubject.job : undefined;
         const registeredDelivery = registeredJob && assessDeliveryAuthority(this.store, registeredJob).authorized;
         task += `\nEFFECT RECEIPTS: Preserve schema validation and approval rejections proven to occur before execution in diagnostic evidence. They are not unverified writes. A transport failure after dispatch is an uncertain mutation and remains blocked until independently reconciled. Never infer non-execution from a negative search.\nCURRENT IT DIAGNOSTICS (advisory observations scoped to this assignment; history and retry budgets are retained evidence, not present faults or authority. Preserve actual ownership, provider, hold and effect gates; stale IT history alone is not a dispatch blocker or permission for a new IT check): ${boundedDiagnostics(assignmentDiagnostics(this.store, { role, ticket: opts.ticket, requestId: opts.requestId }), id => concernsInvestigation(this.store.state, opts.requestId, id))}\n${registeredDelivery ? 'DELIVERY OWNERSHIP: The harness verified this assignment against its registered delivery claim and current holds. Optional chat context may be unavailable; that does not require exhaustive chat inspection or a claim of complete visibility. Preserve actual known competing writers, human holds, private candidate identity, exact source/head and provider fences. Do not probe native Codex runtimes, create a daemon, change provider configuration or infer source acceptance from this assignment. The harness alone authorizes and records publication, merges and recovery effects.' : sourceBoundary?.ownership ?? sessionInventoryGuidance(this.store.project, opts, process.env.OFFICE_PORT || '4318')}`;
-        const lessons = selectLessons(this.store, { stage: opts.stage, paths: opts.featureContext?.baseline.scope });
-        if (lessons.text) task += `\n${lessons.text}`;
         task += `\n${personaContext(role)}`;
         const profile = workerProfile(opts.stage || 'assignment', !!opts.readOnly, opts.slackSend);
         opts = { ...opts, cwd: opts.cwd || this.store.project.repo, readOnly: profile.readOnly };
@@ -198,7 +196,7 @@ export class WorkerRuntime {
         let session = '';
         let lastActivity = 0;
         let lastSummary = '';
-        let lookup: {close():void}|undefined;
+        const lookup: { active?: { close(): void } } = {};
         const progress = (tool: {
             name?: string;
             command?: string;
@@ -214,12 +212,10 @@ export class WorkerRuntime {
         };
         try {
             writeFileSync(resolve(dir, 'capabilities.json'), JSON.stringify(profile), { mode: 0o600 });
-            if(lessonPurpose(opts.stage,this.store.project.provider)) {
-                if(this.knowledgeContext)evidence=await taskBriefing(this.knowledgeContext,this.store.project.id,opts.stage||'assignment',publicTask,opts.featureContext?.baseline.scope);
-                if(this.knowledgeContext)assertBriefingScope(this.knowledgeContext,this.store.project.id,lessons);
-                if(evidence.text)task+=`\n${evidence.text}`;
-                prepareExposure(this.store,dir,id,opts.stage||'assignment',lessons,assignmentSubject(this.store,opts.requestId,opts.ticket,opts.featureContext?.id),evidence);
-            }
+            const briefing = lessonPurpose(opts.stage, this.store.project.provider);
+            const stage = opts.stage || 'assignment';
+            if (this.knowledgeContext && briefing)
+                evidence = await taskBriefing(this.knowledgeContext, this.store.project.id, stage, publicTask, opts.featureContext?.baseline.scope);
             const route = binding?.route ?? (claude ? null : await resolveModelRoute(role, LOCAL_BINDINGS.models, () => command('python3', [`${SKILLS.qa}/scripts/qa_harness.py`, 'model-policy']), !opts.officeQA));
             if (route) {
                 this.store.agent(role, { model: route.model, effort: route.effort });
@@ -244,29 +240,39 @@ export class WorkerRuntime {
                 args.push(...suppliedInstructionsCodexArguments(opts.suppliedInstructions), '-');
             if (!claude && !binding && !opts.readOnly)
                 task += `\nCOMPLETION CHECKPOINT: After all authorized work and read-backs are finished, save the exact complete JSON response matching the provided output schema at ${resolve(dir, 'completed-output.json')}, then return that same compact JSON. This lets the Office recover a final response output limit without repeating any actions. Do not save an incomplete or unverified result.`;
-            if(this.knowledgeContext&&lessonPurpose(opts.stage,this.store.project.provider)) {
-                const issued=assignmentLookups.issue({id,context:this.knowledgeContext,store:this.store,dir,stage:opts.stage||'assignment',subject:assignmentSubject(this.store,opts.requestId,opts.ticket,opts.featureContext?.id),claimId:claim?.id,snapshot:evidence.snapshot,active:()=>this.active.get(role)===controller&&!controller.signal.aborted});
-                lookup=issued;task+=`\n${issued.instructions}\n${opts.technicalReview ? '' : catalogLine(this.store.state.knowledge,lessons)}`;
-            }
             const writerOutputs = binding?.outputs ?? reviewOutputs;
             if (writerOutputs) task = task.replaceAll('save their full output under ' + opts.artifactsRoot + '.', 'save their full output under ' + writerOutputs + '.');
             if (binding?.route.stage === 'implement') task = task.replace('Write ' + opts.artifactsRoot + '/pr.json as ', 'Write ' + binding.outputs + '/pr.json as ');
             if (binding) task += `\nIMPLEMENTER: Use exactly ${binding.outputs} to store all full check outputs for this run. Work as Alex only on this candidate. Do not launch nested providers or agents. Do not push, publish, change accounts, move the board, or modify Office state. The harness owns external writes. Return your complete structured result in your native response.`;
-            const assignment = claude ? `${task}\nIMPLEMENTER: Use the pinned Opus 5.5 model. Do not launch nested agent/model processes or switch models. Follow the same stage gates and scoped authorization. Use native git/Azure CLI and TWG commands as available; unavailable authentication or tools are blockers. Do not treat a provider failure as permission to replay an uncertain write. ${opts.readOnly ? 'This assignment is read-only: do not change files or external services.' : ''}` : task;
             const environment = candidateWorkspaceEnvironment(this.store.dataRoot, this.store.state.coordination?.jobs?.find(job => job.id === opts.requestId), opts.cwd || ROOT);
             const launchPolicy = workerLaunchPolicy(profile, opts.stage || 'assignment', !!opts.slackSend, handsOff(this.store));
             if (!retainLaunchPolicy(dir, { version: 1, workerId: id, stage: opts.stage || 'assignment', program: claude ? 'claude' : 'codex', profile: { name: profile.name, readOnly: profile.readOnly }, effective: launchPolicy, ...(desktopArguments.length || binding ? { desktopToolsDisabled: true as const } : {}), workspaceRoot: environment?.NPM_CONFIG_WORKSPACE_DIR, at: this.store.clock.now().toISOString() }))
                 this.store.emit('worker-diagnostic-unavailable', 'Worker launch-policy diagnostic could not be retained; execution policy unchanged.', role, opts.ticket);
-            if(this.knowledgeContext)assertBriefingScope(this.knowledgeContext,this.store.project.id,lessons);
             if (selected) await recheckAccount(selected,this.quota!,this.store,this.execute,opts.cwd!);
             if (binding) await checkBoundWriter(this.store,role,opts,profile.name,binding,id,this.execute,selected?.hold);
             if (registeredJob) requireDeliveryAuthority(this.store, registeredJob);
             guardPendingWriter();
             if (selected) requireCurrentQuota(selected,this.quota!,this.store);
-            const completedPrompt = opts.slackSend ? `${assignment}
+            // Technical review verifies its checkout asynchronously. Select and seal lessons only after that probe.
+            const renderPrompt = () => {
+                const lessons = selectLessons(this.store, { stage: opts.stage, paths: opts.featureContext?.baseline.scope });
+                if (this.knowledgeContext) assertBriefingScope(this.knowledgeContext, this.store.project.id, lessons);
+                if (lessons.text) task += `\n${lessons.text}`;
+                if (evidence.text) task += `\n${evidence.text}`;
+                const subject = assignmentSubject(this.store, opts.requestId, opts.ticket, opts.featureContext?.id);
+                if (briefing || lessons.selected.length) prepareExposure(this.store, dir, id, stage, lessons, subject, evidence);
+                if (this.knowledgeContext && briefing) {
+                    const issued = assignmentLookups.issue({ id, context: this.knowledgeContext, store: this.store, dir, stage, subject,
+                        claimId: claim?.id, snapshot: evidence.snapshot, active: () => this.active.get(role) === controller && !controller.signal.aborted });
+                    lookup.active = issued;
+                    task += `\n${issued.instructions}\n${opts.technicalReview ? '' : catalogLine(this.store.state.knowledge, lessons, stage)}`;
+                }
+                const assignment = claude ? `${task}\nIMPLEMENTER: Use the pinned Opus 5.5 model. Do not launch nested agent/model processes or switch models. Follow the same stage gates and scoped authorization. Use native git/Azure CLI and TWG commands as available; unavailable authentication or tools are blockers. Do not treat a provider failure as permission to replay an uncertain write. ${opts.readOnly ? 'This assignment is read-only: do not change files or external services.' : ''}` : task;
+                return opts.slackSend ? `${assignment}
 EXECUTION: Filesystem remains read-only. The sole permitted external mutation is the exact one Slack message authorized above, using the connected Slack send tool. No other writes, retries, or configuration changes.` : sourceBoundary ? `${assignment}\n${sourceBoundary.execution}` : opts.readOnly && !claude ? `${assignment}
 READ-ONLY EXECUTION: Keep filesystem writes prohibited. Native TWG reads may require network access outside the default sandbox. Use the normal per-command approval request for the exact read command and endpoint; automatic review handles that request. Do not change sandbox/configuration, enable unrestricted access, write files, or request a mutation during this read-only assignment. A rejected approval remains a blocker. Do not repeat denied provider operations or request broader permissions. ${opts.stage === 'github-lead-pr' ? 'For GitHub readiness, use the verified native policy packet in this handoff. When it proves the target is unprotected and no rulesets exist, an earlier connector denial for the unused administrative protection endpoint is retained as a diagnostic; it does not invalidate the successful permitted policy reads. Missing required policy evidence still blocks.' : 'A provider permission denial remains a blocker.'}` : assignment;
-            const cliInput = opts.technicalReview ? await opts.technicalReview.issue({ attempt: id, dir, prompt: completedPrompt, schemaPath }) : completedPrompt;
+            };
+            const cliInput = opts.technicalReview ? await opts.technicalReview.issue({ attempt: id, dir, prompt: renderPrompt, schemaPath }) : renderPrompt();
             const program = claude ? 'claude' : 'codex', cwd = opts.cwd || ROOT;
             if (sourceBoundary) assertSourceReviewCommand(program, args, { ...launchPolicy, cwd }, sourceBoundary, schemaPath, route);
             contract.before(args, cliInput, schemaPath);
@@ -396,7 +402,7 @@ READ-ONLY EXECUTION: Keep filesystem writes prohibited. Native TWG reads may req
             throw contractRefusal ?? error;
         }
         finally {
-            try { lookup?.close(); } catch { this.store.emit('knowledge-recording-unavailable','Knowledge lookup summary could not be retained. Exact private receipts are preserved.',role,opts.ticket); }
+            try { lookup.active?.close(); } catch { this.store.emit('knowledge-recording-unavailable','Knowledge lookup summary could not be retained. Exact private receipts are preserved.',role,opts.ticket); }
             clearInterval(heartbeat);
             this.timing.delete(role);
             const finish = () => this.store.finishWork(id, workStatus, this.store.clock.monotonic() - started);

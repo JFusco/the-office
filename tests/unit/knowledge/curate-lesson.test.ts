@@ -11,11 +11,11 @@ function accept(store: ReturnType<typeof knowledgeStore>['store'], id: string, l
     return acceptRetrospective(store, { id, jobId: id, key: 'GH-1', trigger: 'completed' }, { catalog, elsewhere: [{ project: 'cec', id: 'cec-lesson', when: 'There', statement: 'Same thing elsewhere' }] }, { summary: 'Done', lessons }, 'claim', share);
 }
 
-test('update edits the lesson in place and supersede never leaves two versions active', () => {
+test('update and supersede preserve the old hypothesis and never silently grant guidance', () => {
     const { store, close } = knowledgeStore();
     try {
         const k = store.state.knowledge!;
-        k.lessons = [learningLesson('keep', { statement: 'Old wording', evidence: [{ kind: 'pr', ref: 'pr:1', url: '', detail: 'PR' }] }), learningLesson('wrong', { statement: 'Outdated rule' })];
+        k.lessons = [learningLesson('keep', { tier: 'hypothesis', statement: 'Old wording', evidence: [{ kind: 'pr', ref: 'pr:1', url: '', detail: 'PR' }] }), learningLesson('wrong', { tier: 'hypothesis', statement: 'Outdated rule' })];
         expect(accept(store, 'r1', [proposal('update', 'keep', 'Sharper wording')])).toEqual(['keep']);
         expect(k.lessons[0]).toMatchObject({ id: 'keep', statement: 'Sharper wording', when: 'New situation', check: 'New check', revision: 2, status: 'active' });
         expect(k.lessons[0].evidence.map(proof => proof.ref)).toEqual(['pr:1', 'now']);
@@ -24,7 +24,8 @@ test('update edits the lesson in place and supersede never leaves two versions a
         expect(k.lessons.find(lesson => lesson.id === 'wrong')).toMatchObject({ status: 'retired', retiredBy: 'harper', supersededBy: replacement });
         expect(k.lessons.find(lesson => lesson.id === replacement)).toMatchObject({ status: 'active', supersedes: 'wrong', statement: 'Corrected rule' });
         const prompt = selectLessons(store, { stage: 'github-review' }).text;
-        expect(prompt).toContain('Corrected rule'); expect(prompt).not.toContain('Outdated rule');
+        expect(prompt).not.toContain('Corrected rule'); expect(prompt).not.toContain('Outdated rule');
+        expect(k.lessonHistory?.map(row => row.statement)).toEqual(['Old wording', 'Outdated rule']);
     } finally { close(); }
 });
 
@@ -52,7 +53,7 @@ test('an update does not repeat a proof it already holds', () => {
     const { store, close } = knowledgeStore();
     try {
         const k = store.state.knowledge!;
-        k.lessons = [learningLesson('keep', { evidence: [{ kind: 'job', ref: 'job:1', url: '', detail: 'Job' }] })];
+        k.lessons = [learningLesson('keep', { tier: 'hypothesis', evidence: [{ kind: 'job', ref: 'job:1', url: '', detail: 'Job' }] })];
         const result = { summary: 'Done', lessons: [{ ...proposal('update', 'keep', 'Sharper wording'), evidenceIds: ['job:1'] }] };
         expect(acceptRetrospective(store, { id: 'r1', jobId: 'r1', key: 'GH-1', trigger: 'completed' }, { catalog: { 'job:1': { kind: 'job', ref: 'job:1', url: '', detail: 'Job, restated' } } }, result, 'claim')).toEqual(['keep']);
         const [lesson] = k.lessons;

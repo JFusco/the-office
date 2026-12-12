@@ -18,6 +18,18 @@ const fingerprint = (lesson: ReturnType<typeof learningLesson>) => digest(lesson
 const records = [variants('Inspect', 7), variants('Assign', 5)];
 const groups = records.map(group => group.map(fingerprint));
 
+test('a checked stage narrows the action without invalidating historical grouping digests', () => {
+    const original = learningLesson('general', { stages: ['implement'] });
+    const checked = { ...original, id: 'checked', checkedStage: 'github-implement' };
+    expect(lessonIdentity(original)).toBe(JSON.stringify([
+        'project', null, 'guidance', 'process', null, [], ['implement'], null,
+        original.when, original.statement, original.check, original.detail,
+    ]));
+    expect(lessonIdentity(original)).not.toBe(lessonIdentity(checked));
+    const visible = [original, checked].map(item => ({ ...item, reviewedGroup: 'same wording' }));
+    expect(matchingSources(visible, { id: original.id, scope: 'project', revision: original.revision })).toEqual([]);
+});
+
 test('a reviewed map folds twelve variants into two actions across search, expansion, prompts and the lookup catalog', async () => {
     const { store, close } = knowledgeStore();
     try {

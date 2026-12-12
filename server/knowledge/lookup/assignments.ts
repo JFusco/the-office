@@ -10,7 +10,7 @@ import { lookupJournal,type LookupJournal } from './receipts';
 import { lookupInstructions } from './instructions';
 
 interface Binding {
-    id:string; tokenHash:Buffer; context:KnowledgeContext; store:Store; claimId?:string;
+    id:string; stage:string; tokenHash:Buffer; context:KnowledgeContext; store:Store; claimId?:string;
     snapshot:string|null; active:()=>boolean; journal:LookupJournal; count:number; closed:boolean;
 }
 export class AssignmentLookups {
@@ -42,7 +42,7 @@ export class AssignmentLookups {
             // A missing initial snapshot stays unavailable; lookups must never silently repin to HEAD.
             const unavailable=async():Promise<never>=>{throw Error('No pinned snapshot');};
             const context=binding.snapshot?binding.context:{...binding.context,brain:{snapshot:unavailable,search:unavailable,read:unavailable}};
-            const evidence=boundEvidence(await retrieve(context,project,query,{snapshot:binding.snapshot||undefined}));
+            const evidence=boundEvidence(await retrieve(context,project,query,{snapshot:binding.snapshot||undefined,stage:binding.stage}));
             if(!this.live(binding))return json({error:'Knowledge lookup expired'},404);
             if(evidence.selected.every(s=>referenceVisible(binding.context,project,s.reference)))response={...response,...evidence,outcome:evidence.selected.length?'served':'unavailable'};
         } catch { /* Fail closed without exposing provider or filesystem diagnostics. */ }

@@ -15,3 +15,24 @@ export interface KnowledgeOutcome {
     lessons:LessonReference[]; evidence:KnowledgeReference[];
     citations?: KnowledgeCitation[];
 }
+
+/** Project-private. An observed operation and an independent check, never inferred from a citation. */
+export interface ObservedAction extends WorkerKnowledgeLink {
+    id: string;
+    project: string;
+    subject: LearningSubject;
+    stage: string;
+    eventId: string;
+    at: string;
+    inputSha256: string;
+    lesson: LessonReference;
+    method: string;
+    conditions: string;
+    action: string;
+    check: string;
+    offered: boolean;
+    cited: boolean;
+    result: 'confirmed' | 'contradicted' | 'unknown';
+    reason: string;
+    source: string;
+}

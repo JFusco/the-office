@@ -22,6 +22,8 @@ export interface RepositoryInstruction {
 }
 export type LessonTier = 'hypothesis' | 'guidance' | 'procedure' | 'rule';
 export interface Lesson {
+    /** A checked project method is supplied only at the exact observed stage. */
+    checkedStage?: string;
     originProjectId?:string;
     tier: LessonTier;
     revision: number;
@@ -164,6 +166,11 @@ export interface KnowledgeState {
     exposures?: LessonExposure[];
     lookups?: import('./knowledge-lookups').KnowledgeLookupSummary[];
     outcomes?: import('./knowledge-outcomes').KnowledgeOutcome[];
+    /** Local audit records. Never included in Office mirrors or public snapshots. */
+    observedActions?: import('./knowledge-outcomes').ObservedAction[];
+    lessonHistory?: Lesson[];
+    /** An ordinary approval can remain useful outside the precise stage that contradicted it. */
+    stageExceptions?: { id: string; revision: number; stage: string }[];
     learningConsumed?: string[];
     learningAttempts?: Record<string, number>;
     followups?: BlockerFollowup[];
