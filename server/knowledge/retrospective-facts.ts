@@ -1,3 +1,4 @@
+import { retrospectiveLessons } from './retrospective-lessons';
 import type { Lesson, LessonEvidence, PendingRetrospective } from '../../src/shared';
 import { blockingTrigger } from './blocking-trigger';
 import type { Store } from '../store/store';
@@ -34,7 +35,7 @@ export interface RetrospectivePacket {
 }
 
 /** Bounded, read-only facts about one finished job, Jira run or maintenance run, frozen for the duration of a retrospective. */
-export function retrospectiveFacts(store: Store, job: RetrospectiveSubject, pending: Pick<PendingRetrospective, 'id' | 'trigger' | 'blockedBy' | 'event'>): RetrospectivePacket {
+export function retrospectiveFacts(store: Store, job: RetrospectiveSubject, pending: Pick<PendingRetrospective, 'id' | 'trigger' | 'blockedBy' | 'event' | 'opportunities'>): RetrospectivePacket {
     const { issueUrl, prUrl } = job, link = prUrl || issueUrl;
     const catalog: Record<string, LessonEvidence> = Object.create(null);
     catalog[`${job.kind}:${job.id}`] = { kind: ['job', 'ticket', 'maintenance'].includes(job.kind) ? job.kind as 'job' | 'ticket' | 'maintenance' : 'learning', ref: `${job.kind}:${job.id}`, url: issueUrl, detail: clip(`${job.key} · ${job.status} at ${job.stage}`, SHORT) };
@@ -52,6 +53,9 @@ export function retrospectiveFacts(store: Store, job: RetrospectiveSubject, pend
         });
         return { ref, index, stage: step.stage, outcome: result.outcome, summary: clip(result.summary), blocker: clip(result.blocker), commit: result.commit, resolution: result.resolution ? { kind: result.resolution.kind, findingIds: result.resolution.findingIds.slice(0, ENTRIES) } : null, findings, receipts: (result.receipts || []).length, evidence: (result.evidence || []).length };
     });
+    const stages = [pending.event.stage, job.stage, ...job.steps.map(step => step.stage), ...(pending.opportunities || []).map(item => item.stage)];
+    if (job.kind === 'maintenance') stages.push('follow-up');
+    const lessons = retrospectiveLessons(store.state.knowledge, store.project.provider, stages, ENTRIES);
     const packet: RetrospectivePacket = {
         trigger: { id: pending.id, kind: blockingTrigger(pending) ?? pending.trigger, event: pending.event },
         job: { kind: job.kind, id: job.id, key: job.key, status: job.status, stage: job.stage, issueUrl, pr: job.pr, prUrl, head: job.head, reroutes: job.reroutes, repairAttempts: job.repairCycle?.attempts || 0, detail: clip(job.detail), approach: job.approach ? { ...job.approach, checks: job.approach.checks.slice(0, ENTRIES).map(check => clip(check, SHORT)), reason: clip(job.approach.reason) } : null },
@@ -64,15 +68,17 @@ export function retrospectiveFacts(store: Store, job: RetrospectiveSubject, pend
             ...(store.state.outbox || []).filter(item => item.ticket === job.key).slice(-ENTRIES).map(item => ({ outbox: item.title, status: item.status, detail: clip(item.detail, SHORT) })),
         ].slice(-ENTRIES),
         notes: store.state.projectNotes.filter(note => note.ticket === job.key).slice(-10).map(note => ({ summary: clip(note.summary, SHORT), detail: clip(note.detail, SHORT) })),
-        activeLessons: [...(store.state.knowledge?.lessons || []), ...(store.state.knowledge?.officeLessons || [])].filter(lesson => lesson.status === 'active').slice(-ENTRIES).map(lesson => ({ scope: lesson.scope, tier: lesson.tier, revision: lesson.revision, id: lesson.id, when: lesson.when, statement: lesson.statement, check: lesson.check, stages: lesson.stages })),
+        activeLessons: lessons.activeLessons,
         ...(job.maintenance ? { maintenance: maintenanceFacts(job, catalog) } : {}),
-        omitted: {},
+        omitted: lessons.omitted ? { activeLessons: lessons.omitted } : {},
         catalog,
     };
     // Drop the least useful optional history first; the trigger, job identity and triggering step stay.
-    const drop: (keyof Pick<RetrospectivePacket, 'conversation' | 'timing' | 'notes' | 'activeLessons' | 'decisions' | 'ciRepairs' | 'steps'>)[] = ['conversation', 'timing', 'notes', 'activeLessons', 'decisions', 'ciRepairs', 'steps'];
-    for (const section of drop)
-        while (JSON.stringify(packet).length > PACKET_LIMIT && packet[section].length > (section === 'steps' ? 1 : 0)) {
+    // Reserve only populated priority slots. Extra advice should never displace the job's evidence.
+    const drop = [['conversation', 0], ['timing', 0], ['notes', 0], ['activeLessons', lessons.reserved],
+        ['decisions', 0], ['ciRepairs', 0], ['steps', 1], ['activeLessons', 0]] as const;
+    for (const [section, keep] of drop)
+        while (JSON.stringify(packet).length > PACKET_LIMIT && packet[section].length > keep) {
             const index = section === 'steps' ? packet.steps.findIndex(step => (step as { index: number }).index !== trigger) : 0;
             if (index < 0) break;
             const [removed] = (packet[section] as unknown[]).splice(index, 1);

@@ -39,3 +39,16 @@ test('groups AGENTS.md suggestions, office knowledge and the latest four roll-up
     expect(view.rollups.map(r => r.weekEnding)).toEqual(['2026-11-06', '2026-10-30', '2026-10-23', '2026-10-16']);
     expect(view.rollupError).toBe('overloaded');
 });
+
+test('identical summaries with incomplete links or changed historical wording stay separate', () => {
+    const reports = ['first', 'second', 'missing', 'changed'].map(id => ({
+        id, jobId: 'run', key: 'one', trigger: 'learning' as const, attemptId: id, summary: 'Same error', lessonIds: [id], at: '2026-10-01',
+    }));
+    const lessons = reports.filter(report => report.id !== 'missing').map(report => ({
+        ...lesson(report.id, 'active', report.at), statement: 'Inspect receipts', revision: report.id === 'changed' ? 2 : 1,
+        sourceRetrospectiveId: report.id,
+    }));
+    const view = lessonsView({ enabled: true, consumed: [], pending: [], retrospectives: reports, lessons });
+    expect(view.recent.map(group => group.id)).toEqual(['changed', 'first', 'missing']);
+    expect(view.recent[1].related.map(record => record.id)).toEqual(['second']);
+});
