@@ -8,6 +8,8 @@ import {shortSummary,readinessWait,parkedProviderWait} from './work-summary';
 import {maintenanceUpdate} from './maintenance-update';
 import {joinSentences,nextLine,readableCause,readablePreview} from './readable-blocker';
 import {deliveryAction,intakeAction} from './recorded-action';
+import {parkPickup} from './park-pickup';
+import {actionOwner} from './card-move-owner';
 import {displayAgentTask} from '../scene/agent-activity';
 import {Tag,cx,interactive} from '../ui';
 const phases:Record<TicketJob['stage'],string>={'ci-recovery':'Recovering failed merge checks','scope-repair':'Alex repairs the saved candidate', 'update-base':'Updating candidate base',implement:'Building the fix',review:'Independent review',validate:'Verifying the fix',draft:'Publishing the PR','lead-pr':'Checking PR readiness','prepare-pr':'Preparing PR dependencies',merge:'Merging verified PR',closeout:'Closing out merged work'};
@@ -33,14 +35,14 @@ export function ticketUpdates(snapshot:OfficeSnapshot){
   const workerName=agent?ROLE_NAMES[agent.id]:'';
   const repair=deliveryRepairProjection(j);
   const wait=j.status==='watching'&&!j.mergeCommit?readinessWait(j):undefined;
-  const writer=writerOf(snapshot,j),action=deliveryAction(j,writer);
+  const writer=writerOf(snapshot,j),action=deliveryAction(j,writer,parkPickup(snapshot));
   const queuedWriter=j.status==='queued'&&!j.ciFollowupKey&&!j.retry?.nextAt&&!j.dependsOnPR&&writer?.queuedWait?writer:undefined;
   rows.set(j.key,{key:j.key,title:snapshot.tickets.find(t=>t.key===j.key)?.summary||snapshot.github?.issues.find(t=>t.key===j.key)?.title||rows.get(j.key)?.title||'Issue delivery',workerActive,status:j.ciFollowupKey?'waiting':wait?wait.blocked?'blocked':'waiting':j.retry?.nextAt?'retrying':j.dependsOnPR?'waiting':j.status,phase:reconciling?`Delivery blocked · ${workerName} ${workerActive?'reconciles saved work':'last confirmed'}`:j.ciFollowupKey?`Waiting for CI repair ${j.ciFollowupKey}`:wait?wait.phase:j.status==='completed'?'Delivery complete':j.status==='watching'&&j.mergeCommit?'Watching merge Actions':queuedWriter?.phase||repair?.phase||phases[j.stage],
    summary:queuedWriter?readablePreview(queuedWriter.detail,160,queuedWriter.next):agent?`${workerName}: ${shortSummary(displayAgentTask(agent,snapshot).split(' · ').slice(1).join(' · '),160)}`:j.ciFollowupKey?readablePreview(j.detail,240):wait?readableCause([wait.summary],240,wait.next):agent?shortSummary(displayAgentTask(agent,snapshot).split(' · ').slice(1).join(' · '),160):active?j.status==='watching'?'Waiting for GitHub verification; this ticket is still with the team.':`${phases[j.stage]}${j.pr?` · PR #${j.pr}`:''}.`:readablePreview(j.detail,160,stopped(j)?action:''),
-   next:reconciling?`Delivery awaits ${workerName}’s reconciliation result; Morgan coordinates the next stage.`:j.ciFollowupKey?`The team owns ${j.ciFollowupKey}; original failed runs remain recorded.`:wait?wait.next:j.retry?.nextAt?retryNext(j.retry,at=>officeTime(at, 'second')):j.dependsOnPR?`Waiting for parent PR #${j.dependsOnPR}.`:j.status==='completed'?'Closed out; the next eligible ticket can start.':stopped(j)?nextLine(writer?.owner||ROLE_NAMES.pm,action):queuedWriter?nextLine(queuedWriter.owner,queuedWriter.next):repair?`Delivery owner: ${repair.owner}. ${repair.next||following[j.stage]}`:following[j.stage],at:work?.lastHeartbeatAt||snapshot.events?.filter(e=>e.ticket===j.key&&e.kind==='github-delivery-stage'&&e.message===`${j.key} · ${j.stage}`).map(e=>e.at).sort().at(-1)||j.updatedAt||j.requestedAt});
+   next:reconciling?`Delivery awaits ${workerName}’s reconciliation result; Morgan coordinates the next stage.`:j.ciFollowupKey?`The team owns ${j.ciFollowupKey}; original failed runs remain recorded.`:wait?wait.next:j.retry?.nextAt?retryNext(j.retry,at=>officeTime(at, 'second')):j.dependsOnPR?`Waiting for parent PR #${j.dependsOnPR}.`:j.status==='completed'?'Closed out; the next eligible ticket can start.':stopped(j)?nextLine(writer?.owner||actionOwner(action,ROLE_NAMES.pm),action):queuedWriter?nextLine(queuedWriter.owner,queuedWriter.next):repair?`Delivery owner: ${repair.owner}. ${repair.next||following[j.stage]}`:following[j.stage],at:work?.lastHeartbeatAt||snapshot.events?.filter(e=>e.ticket===j.key&&e.kind==='github-delivery-stage'&&e.message===`${j.key} · ${j.stage}`).map(e=>e.at).sort().at(-1)||j.updatedAt||j.requestedAt});
  }
  for(const j of snapshot.coordination?.jobs||[])if(parkedProviderWait(j)){
-  const row=rows.get(j.key);if(row){row.phase='Blocked on board · upstream wait';const action=deliveryAction(j);row.summary=`Saved blocker (${officeTime(j.parked!.at, 'second')}): ${readablePreview(j.parked!.reason,160,action)}`;row.next=nextLine(ROLE_NAMES.pm,action);}
+  const row=rows.get(j.key);if(row){row.phase='Blocked on board · upstream wait';const action=deliveryAction(j,undefined,parkPickup(snapshot));row.summary=`Saved blocker (${officeTime(j.parked!.at, 'second')}): ${readablePreview(j.parked!.reason,160,action)}`;row.next=nextLine(actionOwner(action,ROLE_NAMES.pm),action);}
  }
  const maintenance=maintenanceUpdate(snapshot);
  // A completed run's issue key can be one it only commented on, so its outcome sits beside that ticket's row rather than replacing it.
@@ -54,8 +56,8 @@ export function deliveryChanges(before:OfficeSnapshot,after:OfficeSnapshot){
  return (after.coordination?.jobs||[]).flatMap(j=>{
   const old=prior.get(j.id);if(!old||old.status===j.status&&old.stage===j.stage)return [];
   if(j.status==='cancelled')return [];
-  const writer=writerOf(after,j),action=deliveryAction(j,writer),wait=j.status==='watching'&&!j.mergeCommit?readinessWait(j):undefined;
-  const message=j.status==='completed'?'Delivery complete; issue and board closeout verified.':stopped(j)?joinSentences([`Stopped: ${readablePreview(j.detail,140,action)}`,nextLine(writer?.owner||ROLE_NAMES.pm,action)]):wait?`${wait.phase}: ${joinSentences([readableCause([wait.summary],240,wait.next),nextLine(ROLE_NAMES.pm,wait.next)])}`:j.status==='watching'?'PR merged; watching Actions before closeout.':j.status==='working'?`${phases[j.stage]}. ${following[j.stage]}`:j.status==='queued'&&old.stage!==j.stage?`${phases[j.stage]} queued next.`:'';
+  const writer=writerOf(after,j),action=deliveryAction(j,writer,parkPickup(after)),wait=j.status==='watching'&&!j.mergeCommit?readinessWait(j):undefined;
+  const message=j.status==='completed'?'Delivery complete; issue and board closeout verified.':stopped(j)?joinSentences([`Stopped: ${readablePreview(j.detail,140,action)}`,nextLine(writer?.owner||actionOwner(action,ROLE_NAMES.pm),action)]):wait?`${wait.phase}: ${joinSentences([readableCause([wait.summary],240,wait.next),nextLine(ROLE_NAMES.pm,wait.next)])}`:j.status==='watching'?'PR merged; watching Actions before closeout.':j.status==='working'?`${phases[j.stage]}. ${following[j.stage]}`:j.status==='queued'&&old.stage!==j.stage?`${phases[j.stage]} queued next.`:'';
   return message?[`${j.key}${j.pr?` · PR #${j.pr}`:''}: ${message}`]:[];
  });
 }

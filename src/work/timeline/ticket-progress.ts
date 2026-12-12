@@ -10,6 +10,8 @@ import { pmQueueItems, type PMQueueItem } from '../pm-queue';
 import { deliveryLabel, readinessWait } from '../work-summary';
 import { readableCause, recordedAction } from '../readable-blocker';
 import { deliveryAction, intakeAction } from '../recorded-action';
+import { actionOwner } from '../card-move-owner';
+import { parkPickup } from '../park-pickup';
 import { jiraProgress } from './jira-progress';
 
 const following: Record<TicketJob['stage'], string> = {
@@ -53,7 +55,7 @@ export function ticketProgress(snapshot: OfficeSnapshot, project: string, key: s
         !row?.blockedBy?.length && !row?.waitingOnPrerequisite &&
         (!eligibility || eligibility.state === 'waiting' && eligibility.reason === 'Work is watching');
     if (row && (row.group === 'stopped' || row.group === 'waiting') && !ordinaryWatch)
-        return {phase: row.phase, owner: eligibility?.owner || ROLE_NAMES.pm,
+        return {phase: row.phase, owner: actionOwner(recordedAction(row.next)) || eligibility?.owner || ROLE_NAMES.pm,
             next: recordedAction(row.next), cause: row.detail,
             state: row.group === 'stopped' ? 'blocked' : 'waiting', visit};
     if (job) {
@@ -70,8 +72,8 @@ export function ticketProgress(snapshot: OfficeSnapshot, project: string, key: s
         }
         if (job.retry?.nextAt || job.status === 'blocked' || job.status === 'interrupted') {
             const retry = !!job.retry?.nextAt;
-            const next = recordedAction(row?.next ?? deliveryAction(job));
-            return {phase: retry ? 'Read retry scheduled' : deliveryLabel(job), owner: eligibility?.owner || ROLE_NAMES.pm,
+            const next = recordedAction(row?.next ?? deliveryAction(job, undefined, local ? parkPickup(snapshot) : undefined));
+            return {phase: retry ? 'Read retry scheduled' : deliveryLabel(job), owner: actionOwner(next) || eligibility?.owner || ROLE_NAMES.pm,
                 state: retry ? 'waiting' : 'blocked', visit, next,
                 // The same saved text the PM queue reads: a withdrawn failed-check diagnosis never reappears here.
                 cause: row?.detail ?? readableCause([failedCheckDetail(job, local ? snapshot.project?.repository : undefined, ownerCompletionDetail(job))], 480, next)};
@@ -88,7 +90,7 @@ export function ticketProgress(snapshot: OfficeSnapshot, project: string, key: s
     if (row) {
         const next = recordedAction(row.next);
         const ordinaryIntake = row.id.startsWith('intake:') && !next;
-        return {phase: row.phase, owner: eligibility?.owner || ROLE_NAMES.pm,
+        return {phase: row.phase, owner: actionOwner(next) || eligibility?.owner || ROLE_NAMES.pm,
             ...ordinaryIntake ? {next: 'Check ownership and select the delivery route'} : {next, cause: row.detail},
             state: row.group === 'active' ? 'working' : 'queued', visit};
     }
