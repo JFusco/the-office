@@ -54,5 +54,7 @@ export function declineLessonIssue(store: Store, lessonId: unknown): void {
     const lesson = store.state.knowledge?.lessons.find(item => item.id === lessonId);
     if (!lesson?.repositoryInstruction) throw new Error('No AGENTS.md suggestion for this lesson');
     if (lesson.repositoryInstruction.status !== 'proposed') return;
-    store.transition('lesson-issue-declined', `AGENTS.md suggestion declined: ${lesson.statement}`, () => { lesson.repositoryInstruction = { status: 'declined' }; }, 'knowledge');
+    store.transition('lesson-issue-declined', `AGENTS.md suggestion declined: ${lesson.statement}`, () => {
+        lesson.repositoryInstruction!.status = 'declined';
+    }, 'knowledge');
 }

@@ -34,13 +34,14 @@ export function OutboxLessonDecision({ snapshot, actionId, refresh }: { snapshot
     const canApprove = decision.kind === 'office' || snapshot.project?.provider === 'github';
     const actions = issueUrl || (decision.proposed && canApprove)
         ? <LessonReviewActions action={decision.approve} label={decision.kind === 'repository' ? 'Approve — file issue' : 'Accept for all projects'}
+            lessonRevision={decision.kind === 'repository' ? decision.lesson?.revision : undefined}
             lessonId={decision.id} statement={item.statement} projectId={projectId} requests={requests} disabled={disabled || anotherAcceptancePending}
             issueUrl={issueUrl} refresh={refresh} onDecline={decline} />
         : decision.proposed ? <Button disabled={disabled || !!lessonIssueFeedback(requests, decision.id).pending} onClick={decline}
             aria-label={`Decline AGENTS.md suggestion: ${item.statement}`}>Decline</Button> : undefined;
     return <div className="grid gap-3" data-outbox-lesson-decision>
         <p className={mutedCopy}>{decision.kind === 'repository' ? 'Approval files an improvement issue; it does not apply a repository change. Declining keeps the saved lesson.' : 'Your decision: accept this guidance for every Office project, or decline the proposal.'}</p>
-        {decision.kind === 'repository' ? <LessonCard lesson={decision.lesson!} actions={actions} /> : <article className="grid gap-3"><LessonShape lesson={decision.proposal!} />{item.detail ? <p className={mutedCopy}>{item.detail}</p> : null}<p className={mutedCopy}>Proposed from {decision.proposal!.projectId}</p><div className="flex flex-wrap gap-2">{actions}</div></article>}
+        {decision.kind === 'repository' ? <LessonCard lesson={decision.lesson!} actions={actions} footer={decision.proposed ? decision.lesson?.repositoryInstruction?.review : undefined} /> : <article className="grid gap-3"><LessonShape lesson={decision.proposal!} />{item.detail ? <p className={mutedCopy}>{item.detail}</p> : null}<p className={mutedCopy}>Proposed from {decision.proposal!.projectId}</p><div className="flex flex-wrap gap-2">{actions}</div></article>}
         <div role={issueUrl ? undefined : 'status'} aria-live={issueUrl ? undefined : 'polite'}>
             {decision.status === 'filed' && decision.kind === 'repository' ? <p>Issue filed and verified.</p>
             : decision.status === 'declined' ? <p>Suggestion declined. No new issue or shared guidance was requested by this decision.</p>

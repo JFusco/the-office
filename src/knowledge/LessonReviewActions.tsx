@@ -14,12 +14,13 @@ const LABELS = {
 };
 
 export function LessonReviewActions({
-  action, label, lessonId, statement, projectId, disabled, requests = [], issueUrl, refresh, onDecline,
+  action, label, lessonId, lessonRevision, statement, projectId, disabled, requests = [], issueUrl, refresh, onDecline,
 }: {
   action: LessonReviewAction;
   /** Replaces the ready and accessible label; the pending text stays shared. */
   label?: string;
   lessonId: string;
+  lessonRevision?: number;
   statement: string;
   projectId: string;
   disabled: boolean;
@@ -56,7 +57,7 @@ export function LessonReviewActions({
     const button = event.currentTarget;
     const section = button.closest('section');
     try {
-      const result = await saveProjectSetting(fetch, projectId, action, { lessonId });
+      const result = await saveProjectSetting(fetch, projectId, action, isFiling ? { lessonId, lessonRevision } : { lessonId });
       if (!result || typeof result !== 'object' || !('accepted' in result) || result.accepted !== true) {
         throw new Error('The Office did not confirm the request.');
       }

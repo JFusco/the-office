@@ -142,8 +142,12 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
             case 'reactivate-lesson': reactivateLesson(store, lessonId); break;
             case 'decline-lesson-issue': declineLessonIssue(store, lessonId); break;
             case 'file-lesson-issue': {
-                if (typeof lessonId !== 'string' || !store.state.knowledge?.lessons.some(lesson => lesson.id === lessonId && lesson.repositoryInstruction?.status === 'proposed')) return json({ error: 'Only a proposed AGENTS.md suggestion can be filed' }, 400);
-                return json({ accepted: true, id: enqueueRequest(store, 'file-lesson-issue', '', lessonId).id }, 202);
+                const proposed = store.state.knowledge?.lessons.find(lesson => lesson.id === lessonId);
+                if (!proposed || proposed.status !== 'active' || proposed.repositoryInstruction?.status !== 'proposed')
+                    return json({ error: 'Only a proposed AGENTS.md suggestion can be filed' }, 400);
+                if (!Number.isSafeInteger(parsed.lessonRevision) || parsed.lessonRevision < 1 || proposed.revision !== parsed.lessonRevision)
+                    return json({ error: 'The suggestion changed. Refresh and review the current revision before filing.' }, 409);
+                return json({ accepted: true, id: enqueueRequest(store, action, '', lessonId, 'operations', undefined, undefined, parsed.lessonRevision).id }, 202);
             }
             case 'accept-office-lesson':
             case 'decline-office-lesson':

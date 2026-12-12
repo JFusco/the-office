@@ -29,7 +29,7 @@ function fakeGitHub(options: { addAfterReads?: number; firstLane?: string; failM
         if (program !== 'gh') throw new Error(`unexpected ${program}`);
         const repoIssues = 'repos/JFusco/brain/issues';
         const raw = (issue: typeof issues[number]) => ({ ...issue, number: Number(issue.url.split('/').at(-1)), html_url: issue.url,
-            state: 'open', user: { login: 'JFusco' } });
+            title: 'Team learning', state: 'open', user: { login: 'JFusco' } });
         if (args[0] === 'api' && args[1].startsWith(repoIssues + '?')) return JSON.stringify([issues.map(raw)]);
         if (args[0] === 'api' && args[1].startsWith(repoIssues + '/')) {
             const issue = issues.find(row => String(raw(row).number) === args[1].split('/')[4]);
@@ -93,7 +93,7 @@ const preparedMove: EffectIntent = {
 
 test('a promoted lesson issue is assigned to Joe and its automation-added card is moved from Backlog to Ready once', async () => {
     const { store } = setup(), instruction = promoted(store), gh = fakeGitHub({ addAfterReads: 2 });
-    await fileLessonIssue(store, gh.execute, 'L-ready', noWait);
+    await fileLessonIssue(store, gh.execute, 'L-ready', 1, noWait);
     expect(gh.issues[0].assignees).toEqual([{ login: 'JFusco' }]);
     expect(gh.moves).toEqual(['opt-ready']);
     expect(gh.card()?.option).toBe('opt-ready');
@@ -107,7 +107,7 @@ test('a promoted lesson issue is assigned to Joe and its automation-added card i
 test('a filed lesson on a triage board leaves its automation card in Backlog', async () => {
     const { store } = setup(), instruction = promoted(store), gh = fakeGitHub({ present: true });
     (store.state.coordination ??= coordination()).triage = { enabled: true, generation: 1, assignee: 'JFusco' };
-    await fileLessonIssue(store, gh.execute, 'L-ready', noWait);
+    await fileLessonIssue(store, gh.execute, 'L-ready', 1, noWait);
     expect(instruction()).toMatchObject({ status: 'filed', issueUrl: URL });
     expect(instruction().lanePending).toBeUndefined();
     expect(gh.card()?.option).toBe('opt-backlog');
@@ -117,15 +117,15 @@ test('a filed lesson on a triage board leaves its automation card in Backlog', a
 
 test('an issue GitHub does not read back as assigned to Joe is never filed, recreated or moved', async () => {
     const { store } = setup(), instruction = promoted(store), gh = fakeGitHub({ dropAssignee: true });
-    await expect(fileLessonIssue(store, gh.execute, 'L-ready', noWait)).rejects.toThrow();
-    await expect(fileLessonIssue(store, gh.execute, 'L-ready', noWait)).rejects.toThrow('awaiting read-back');
+    await expect(fileLessonIssue(store, gh.execute, 'L-ready', 1, noWait)).rejects.toThrow();
+    await expect(fileLessonIssue(store, gh.execute, 'L-ready', 1, noWait)).rejects.toThrow('awaiting read-back');
     expect(instruction().status).toBe('proposed');
     expect(store.getEffect('lesson-issue:L-ready')?.status).toBe('verified');
     expect(store.getEffect('assign-unowned:JFusco/brain:500')?.status).toBe('uncertain');
     expect(gh.creates).toHaveLength(1);
     expect(gh.moves).toEqual([]);
     gh.issues[0].assignees = [{ login: 'JFusco' }];
-    expect(await fileLessonIssue(store, gh.execute, 'L-ready', noWait)).toBe(gh.issues[0].url);
+    expect(await fileLessonIssue(store, gh.execute, 'L-ready', 1, noWait)).toBe(gh.issues[0].url);
     expect(gh.creates).toHaveLength(1);
     expect(instruction().status).toBe('filed');
 });
@@ -133,7 +133,7 @@ test('an issue GitHub does not read back as assigned to Joe is never filed, recr
 test('an existing unassigned issue carrying the marker is neither adopted nor filed again', async () => {
     const { store } = setup(), instruction = promoted(store), gh = fakeGitHub();
     gh.issues.push({ url: URL, body: 'Office lesson L-ready · proposed by Harper', assignees: [] });
-    await expect(fileLessonIssue(store, gh.execute, 'L-ready', noWait)).rejects.toThrow('not assigned to JFusco');
+    await expect(fileLessonIssue(store, gh.execute, 'L-ready', 1, noWait)).rejects.toThrow('not assigned to JFusco');
     expect(gh.creates).toEqual([]);
     expect(instruction().status).toBe('proposed');
 });
@@ -174,7 +174,7 @@ test('a pending issue from another repository does not move a same-number card',
 test('the pickup setting must match the board option exactly before filing moves the card', async () => {
     const { store } = setup(), instruction = promoted(store), gh = fakeGitHub({ present: true });
     store.state.coordination!.pickup = { enabled: true, status: 'ready' };
-    await fileLessonIssue(store, gh.execute, 'L-ready', noWait);
+    await fileLessonIssue(store, gh.execute, 'L-ready', 1, noWait);
     expect(gh.moves).toEqual([]);
     expect(gh.card()?.option).toBe('opt-backlog');
     expect(instruction()).toMatchObject({ status: 'filed', lanePending: true });
@@ -188,7 +188,7 @@ test('the pickup setting must match the board option exactly before filing moves
 
 test('a card that has not appeared yet leaves the filing done and the lane pending for the daily check', async () => {
     const { store } = setup(), instruction = promoted(store), gh = fakeGitHub({ addAfterReads: 100 });
-    await fileLessonIssue(store, gh.execute, 'L-ready', noWait);
+    await fileLessonIssue(store, gh.execute, 'L-ready', 1, noWait);
     expect(instruction()).toMatchObject({ status: 'filed', lanePending: true });
     expect(gh.issues).toHaveLength(1);
     expect(effect(store)).toBeUndefined();
@@ -203,7 +203,7 @@ test('a card that has not appeared yet leaves the filing done and the lane pendi
 
 test('an uncertain move is settled by read-back and never sent twice', async () => {
     const { store } = setup(), instruction = promoted(store), gh = fakeGitHub({ failMove: 'after' });
-    await fileLessonIssue(store, gh.execute, 'L-ready', noWait);
+    await fileLessonIssue(store, gh.execute, 'L-ready', 1, noWait);
     expect(effect(store)?.status).toBe('uncertain');
     expect(instruction().lanePending).toBe(true);
     await readyPendingLessonIssues(store, gh.execute, noWait);
@@ -214,7 +214,7 @@ test('an uncertain move is settled by read-back and never sent twice', async () 
 
 test('a saved move still requires its exact lane read-back after the board binding is removed', async () => {
     const { store } = setup(), instruction = promoted(store), gh = fakeGitHub({ failMove: 'after' });
-    await fileLessonIssue(store, gh.execute, 'L-ready', noWait);
+    await fileLessonIssue(store, gh.execute, 'L-ready', 1, noWait);
     expect(effect(store)?.status).toBe('uncertain');
     store.project = { ...store.project, githubProject: undefined };
 
@@ -233,7 +233,7 @@ test('a saved move still requires its exact lane read-back after the board bindi
 
 test('an uncertain move is read back against its saved card and lane, not today\'s pickup setting', async () => {
     const { store } = setup(), instruction = promoted(store), gh = fakeGitHub({ failMove: 'before' });
-    await fileLessonIssue(store, gh.execute, 'L-ready', noWait);
+    await fileLessonIssue(store, gh.execute, 'L-ready', 1, noWait);
     store.state.coordination!.pickup = { enabled: true, status: 'Backlog' };
     await readyPendingLessonIssues(store, gh.execute, noWait);
     expect(effect(store)?.status).toBe('uncertain');
@@ -249,7 +249,7 @@ test('an uncertain move is read back against its saved card and lane, not today\
 test('a move refused before sending, such as an Office pause, stays pending and is tried once more afresh', async () => {
     const { store } = setup(), instruction = promoted(store);
     const gh = fakeGitHub({ onStatusRead: read => { if (read === 1) store.state.paused = true; } });
-    await fileLessonIssue(store, gh.execute, 'L-ready', noWait);
+    await fileLessonIssue(store, gh.execute, 'L-ready', 1, noWait);
     expect(gh.creates).toHaveLength(1);
     expect(gh.moves).toEqual([]);
     expect(effect(store)).toMatchObject({ status: 'rejected', dispatchedAt: '' });

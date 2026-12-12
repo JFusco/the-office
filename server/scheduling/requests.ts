@@ -47,7 +47,7 @@ import { itRecoveryRequest } from '../it/recovery-request';
 import { ReleaseMarkerRefusal } from '../delivery/publication/release-marker-stop';
 const actions = new Set(['admit-improvement', 'apply-time-scope', 'reconcile-activation', 'repair-pr-conflicts', 'reconcile-scope-repair', 'cleanup-merged-candidate', 'reconcile-validation', 'resume-discovery', 'correct-recovery-time', 'reconcile-implementation', 'refresh', 'poll', 'observe-dependencies', 'check-it', 'reconcile-time', 'reconcile-cost', 'retry-checkpoint', 'reconcile-maintenance', 'reconcile-preparation', 'approve-merge', 'reconcile-review', 'reconcile-base-update', 'reconcile-closeout', 'reconcile-pr-link', 'defer-non-ready', 'reconcile-native-refresh', 'reconcile-native-delivery', 'reconcile-native-checkpoint', 'check-lesson-issues', 'file-lesson-issue']);
 export const deterministicActions = new Set([ 'retire-incomplete-history', 'admit-improvement', 'apply-time-scope', 'correct-recovery-time', 'refresh', 'poll', 'observe-dependencies', 'reconcile-time', 'reconcile-cost', 'check-lesson-issues', 'file-lesson-issue']);
-export function enqueueRequest(store: Store, action: string, key = '', head = '', lane: HarnessRequest['lane'] = 'delivery', admittedAssignees?: string[], expectedBoardId?: string): HarnessRequest {
+export function enqueueRequest(store: Store, action: string, key = '', head = '', lane: HarnessRequest['lane'] = 'delivery', admittedAssignees?: string[], expectedBoardId?: string, lessonRevision?: number): HarnessRequest {
     if (!actions.has(action))
         throw new Error('Unknown harness operation');
     if (deterministicActions.has(action))
@@ -68,11 +68,14 @@ export function enqueueRequest(store: Store, action: string, key = '', head = ''
     const pendingCleanup = store.state.coordination?.jobs?.some(job => job.key === key && job.closeoutRecovery?.status === 'cleanup-pending');
     const completedDiagnosis = action === 'reconcile-review' && !!head && store.state.coordination?.jobs?.some(job => job.key === key && job.diagnosisReadback?.original === head && job.diagnosisReadback.verdict === 'confirmed');
     const completedIsDuplicate = completedDiagnosis || action === 'reconcile-implementation' && !!head && !!store.state.coordination?.jobs?.some(job=>job.key===key&&job.savedPrerequisiteHandoff?.originalWorkId===head) || action === 'reconcile-activation' || action === 'reconcile-validation' || !!head && (['reconcile-preparation','reconcile-scope-repair'].includes(action) || action === 'reconcile-closeout' && !pendingCleanup);
+    const lessonRepository = action === 'file-lesson-issue' ? store.project.repository : undefined;
     const old = requests.find(request => request.action === action && request.key === key && request.head === head &&
+        (action !== 'file-lesson-issue' || request.lessonRevision === lessonRevision && request.lessonRepository === lessonRepository) &&
         request.boardPreflightId === board?.id && (['queued', 'working'].includes(request.status) || completedIsDuplicate && request.status === 'completed'));
     if (old)
         return old;
     const request: HarnessRequest = { id: crypto.randomUUID(), action, key, head, lane,
+        ...(action === 'file-lesson-issue' ? { lessonRevision, lessonRepository } : {}),
         ...(board ? { boardPreflightId: board.id } : {}),
         ...(action === 'reconcile-native-refresh' && admittedAssignees ? { admittedAssignees: [...admittedAssignees] } : {}), requestedAt: store.clock.now().toISOString(), status: 'queued', detail: 'Waiting for scheduler ownership.' };
     // One transaction: the request, its admission row and the event commit together (emit already opened one).
@@ -132,7 +135,7 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
             case 'correct-recovery-time': correctRecoveryClassification(store, request); break;
             case 'apply-time-scope': applyTimeScope(store, request); break;
             case 'admit-improvement': await admitImprovement(store, request.head); break;
-            case 'file-lesson-issue': await fileLessonIssue(store, command, request.head); break;
+            case 'file-lesson-issue': await fileLessonIssue(store, command, request.head, request.lessonRevision, undefined, { repository: request.lessonRepository }); break;
             case 'check-lesson-issues':
                 await readyPendingLessonIssues(store, command);
                 if (store.state.knowledge?.enabled) await graduateLessons(store, command);

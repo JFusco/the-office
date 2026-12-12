@@ -17,6 +17,7 @@ const Assign = z.object({ assignees: z.array(z.string()).min(1) }).strict();
 const Board = z.object({ action: z.enum(['add', 'status']), projectId: z.string().min(1), fieldId: z.string().min(1), optionId: z.string(), name: z.string() }).strict();
 const number = (key: string) => { if (!/^GH-[1-9][0-9]*$/.test(key)) throw new Error('Invalid GitHub feature ticket'); return key.slice(3); };
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+export const hasIssueBody = (issue: { body?: unknown } | null | undefined) => issue?.body === null || typeof issue?.body === 'string';
 export class GitHubIssuePublisher implements FeaturePublisher {
     constructor(private store: Store, private provenance: { id: string; sourceTicket?: string; marker(itemId: string): string }, private execute: typeof command = command) {}
     private async api(path: string, method = 'GET', body?: unknown) {
@@ -28,8 +29,10 @@ export class GitHubIssuePublisher implements FeaturePublisher {
     async closed(key: string): Promise<boolean> { const issue = await this.issue(key); return issue.number === Number(number(key)) && issue.state === 'closed'; }
     async openItems(): Promise<{ key: string; text: string; url: string }[]> {
         const pages = JSON.parse(await this.execute('gh', ['api', 'repos/' + this.store.project.repository + '/issues?state=open&per_page=100', '--paginate', '--slurp'], { readOnly: true, timeout: 60000 }));
-        if (!Array.isArray(pages) || pages.some(page => !Array.isArray(page))) throw new Error('Incomplete GitHub duplicate coverage');
-        return pages.flat().map((issue: any) => ({ key: 'GH-' + issue.number, text: String(issue.title) + '\n' + String(issue.body), url: issue.html_url }));
+        if (!Array.isArray(pages) || !pages.length || pages.some(page => !Array.isArray(page) ||
+            page.some(issue => !Number.isSafeInteger(issue?.number) || !issue.html_url || typeof issue.title !== 'string' || !hasIssueBody(issue))))
+            throw new Error('Incomplete GitHub duplicate coverage');
+        return pages.flat().map((issue: any) => ({ key: 'GH-' + issue.number, text: issue.title + '\n' + (issue.body ?? ''), url: issue.html_url }));
     }
     async context() {
         const field = this.store.project.githubProject ? await statusField(this.store, this.execute) : null;
@@ -166,8 +169,13 @@ export class GitHubIssuePublisher implements FeaturePublisher {
             }, mode);
         let key = payload.key;
         if (payload.operation.kind === 'create') {
-            const matches = (await this.allIssues()).filter(i => String(i.body).split(/\r?\n/).some(line => line.trim() === payload.marker));
+            const improvement = intent.operation === 'improvement-create';
+            const issues = await this.allIssues(improvement);
             const saved = intent.receipt as PublicationReceipt | null;
+            if (improvement && issues.some(issue => !hasIssueBody(issue)))
+                return { verified: false, receipt: saved ?? { key: '', url: '' } };
+            const matches = issues.filter(issue => (!improvement || !issue.pull_request) &&
+                String(issue.body).split(/\r?\n/).some(line => line.trim() === payload.marker));
             if (matches.length !== 1) return { verified: false, receipt: { key: '', url: '' } };
             key = 'GH-' + matches[0].number;
             if (saved && (saved.key !== key || saved.url !== matches[0].html_url) || matches[0].user?.login !== savedAuthor(intent)) return { verified: false, receipt: saved ?? { key: '', url: '' } };

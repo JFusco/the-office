@@ -2079,6 +2079,22 @@ Morgan or Joe:
   (`server/it/investigations/follow-up-request.ts`). The stop it is about already has its
   investigation, and a new one per failed follow-up would never end. The follow-up stays failed
   on its own record.
+- Harper keeps later corroboration with the original recommendation. Further proof
+  from a counted incident and evidence-only updates to the same proposed instruction
+  stay private. A recurrence after a provider closes an improvement calls for coverage
+  review. Automatic improvement filing requires the original destination, project grant
+  and independent incidents. Repository guidance requires Joe's approval.
+  Filing binds the displayed revision and repository at submission and before issue creation.
+  A change to either binding or a missing binding needs fresh approval before a new send.
+  An earlier dispatch still follows its original read-back path. Declining keeps the private evidence links.
+  Before a create, the harness checks existing recommendations, installed rules, issues,
+  pull requests, pending writes and verified completed repairs linked to the requested work
+  and its incident. A possible match prompts a coverage review. Reconciliation keeps the
+  original marker, writer, destination and any saved provider receipt. The saved recommendation
+  stays covered after an edit, including when older sends kept only its title and marker.
+  Retirement still allows the original issue to be recorded when the proposed publication matches
+  the saved send. Closure is checked in the original provider and repository so only the
+  owning issue can release improvement capacity.
 - The IT diagnostics a worker prompt or Ellis's chat carries are capped at a fixed character budget
   (`server/it/bounded-diagnostics.ts`). The follow-up the run is about is kept first, whether the
   run is the investigation itself or Harper's follow-up about it, then follow-ups that are not
