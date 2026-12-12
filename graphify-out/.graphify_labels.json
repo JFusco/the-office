@@ -27,7 +27,6 @@
   "148": "recorded-gh-command.ts",
   "150": "plans.cjs",
   "170": "reconcile-merges.cjs",
-  "172": "refresh-issue-state.cjs",
   "173": "release-marker-policy.ts",
   "187": "validate_pr_body.cjs",
   "188": "claude-session-inventory.ts",
