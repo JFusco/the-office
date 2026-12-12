@@ -1,8 +1,13 @@
 import { pilotReleasedAt } from './taken-back/released';
 import { classifyStop } from '../delivery/pipeline/stop-reason';
+import { unsettledEffects } from '../operations/unsettled-effects';
+import type { Store } from '../store/store';
 import { CommandFailure } from '../workers/process';
+import { stoppedAtContractGate } from '../workers/record-failure';
+import { workerProfile } from '../workers/worker-profiles';
+import { ownReceipts } from './superseded-receipts';
 import type { Stage, Ticket, WorkTime } from '../../src/shared';
-import type { StopReason } from '../../src/contracts/work';
+import { workKey, type StopReason } from '../../src/contracts/work';
 
 /** What the stage runner writes on the receipt of the result it makes itself when a stage's worker returned nothing (`ticket-stage-runner.ts`). */
 export const NO_RESULT_RECEIPT = 'Worker did not return a verified final result';
@@ -27,6 +32,25 @@ export function stoppedReadFailure(run: Run | undefined) {
 /** Match the thrown error to the failure recorded by the stage worker in this attempt. */
 export function readOnlyFailure(error: unknown, run: Run | undefined): error is CommandFailure {
     return error instanceof CommandFailure && wroteNothing(error) && stoppedReadFailure(run)?.category === error.category;
+}
+
+/** A local contract refusal can account for this read only, with no new retry eligibility. */
+export function localReadContractStop(store: Store, ticket: Ticket, error: unknown, run: WorkTime | undefined): boolean {
+    if (!(error instanceof CommandFailure) || error.dispatched !== false || !error.contractId ||
+        !run?.failure || !stoppedAtContractGate(run) || run.executionStatus === 'completed' || run.completionAccepted ||
+        run.failure.contractId !== error.contractId || run.failure.category !== error.category ||
+        workerProfile(run.stage, false).name !== 'reader') return false;
+    const priorFailure = store.state.workLog?.some(prior => prior.ticket === ticket.key && !prior.completionAccepted &&
+        (prior.failure?.category === 'uncertain-effect' ||
+            prior.stage === 'transition' && prior.failure?.category === 'cancelled' && prior.failure.dispatched));
+    const unverifiedTransition = ticket.progressUpdates?.some(update => update.result.receipts.some(receipt =>
+        receipt.action === 'jira-transition' && (!receipt.verified || receipt.uncertain)));
+    const uncertainReceipt = Object.values(ticket.results).some(result =>
+        result && ownReceipts(ticket, result.receipts).some(receipt => receipt.uncertain));
+    if (priorFailure || unverifiedTransition || uncertainReceipt) return false;
+
+    const { workKeys } = unsettledEffects(store);
+    return ![ticket.key, 'ticket:' + ticket.key].some(id => workKeys.has(workKey({ projectId: store.project.id, kind: 'delivery', id })));
 }
 
 /** A confirmed read's diagnostic cannot label its own stop as an unknown write. */

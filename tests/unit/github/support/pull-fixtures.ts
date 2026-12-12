@@ -1,4 +1,4 @@
-import { CHILD_PAGE, HEAD_QUERY, PR_PAGE, REVIEW_PAGE, REVIEWS_QUERY, ROOT_QUERY, RUN_PAGE, RUNS_QUERY, SUITE_PAGE, SUITES_QUERY } from '../../../../server/github/pr-observation-query';
+import { CHILD_PAGE, HEAD_QUERY, PR_PAGE, REVIEW_PAGE, REVIEWS_QUERY, ROOT_QUERY, ROOT_WITH_ISSUES_QUERY, RUN_PAGE, RUNS_QUERY, SUITE_PAGE, SUITES_QUERY } from '../../../../server/github/pr-observation-query';
 
 export const REPOSITORY = 'JFusco/brain';
 const url = (number: number) => `https://github.com/${REPOSITORY}/pull/${number}`;
@@ -91,9 +91,11 @@ export type Kind = Parameters<Answer>[0];
  * pages embedded, review continuations by PR number, the head by OID, suite continuations by OID and run continuations
  * by suite ID. Only a selection that asks for LATEST runs gets LATEST runs. A cursor is bound to its connection and
  * parent: one sent for another PR, head or suite is refused, as GitHub refuses a cursor that is not its own. `answer`
- * may change a response before it is sent; `cost` gives each response's rateLimit.
+ * may change a response before it is sent; `cost` gives each response's rateLimit. The first root page asked with the
+ * open-issue list beside the PRs carries `issues()` as that connection; without `issues` it carries none, as a provider
+ * that does not answer the selection would, so the monitor falls back to its REST list.
  */
-export function graphqlPulls(prs: () => GraphqlPR[], { answer = (_kind, body) => body, cost = () => rate() }: { answer?: Answer; cost?: (kind: Kind) => any } = {}) {
+export function graphqlPulls(prs: () => GraphqlPR[], { answer = (_kind, body) => body, cost = () => rate(), issues }: { answer?: Answer; cost?: (kind: Kind) => any; issues?: () => unknown } = {}) {
     const calls: { kind: Kind; variables: any }[] = [];
     const offset = (value: string | undefined, kind: string, parent: string) => {
         if (!value) return 0;
@@ -115,9 +117,9 @@ export function graphqlPulls(prs: () => GraphqlPR[], { answer = (_kind, body) =>
         const refuse = (kind: Kind, error: unknown) => answer(kind, { data: null, errors: [{ message: String(error instanceof Error ? error.message : error) }] }, variables);
         const send = (kind: Kind, build: () => any) => { calls.push({ kind, variables }); try { return answer(kind, { data: { rateLimit: cost(kind), ...build() } }, variables); } catch (error) { return refuse(kind, error); } };
         const all = prs(), byHead = (oid: string) => all.find(pr => pr.node.headRefOid === oid);
-        if (query === ROOT_QUERY) return send('root', () => {
+        if (query === ROOT_QUERY || query === ROOT_WITH_ISSUES_QUERY) return send('root', () => {
             const page = connection(all, offset(variables.after, 'pr', 'root'), PR_PAGE, 'pr', 'root');
-            return { repository: { nameWithOwner: REPOSITORY, pullRequests: { ...page, nodes: page.nodes.map((pr: GraphqlPR) => ({ ...pr.node, reviews: connection(pr.reviews, 0, REVIEW_PAGE, 'review', String(pr.node.number)),
+            return { repository: { nameWithOwner: REPOSITORY, ...(query === ROOT_WITH_ISSUES_QUERY && issues ? { issues: issues() } : {}), pullRequests: { ...page, nodes: page.nodes.map((pr: GraphqlPR) => ({ ...pr.node, reviews: connection(pr.reviews, 0, REVIEW_PAGE, 'review', String(pr.node.number)),
                 commits: { nodes: pr.commit === null ? [] : [{ commit: pr.commit && pr.commit !== pr.node.headRefOid ? { oid: pr.commit, ...(pr.decoy ?? { status: null, checkSuites: { totalCount: 0, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } }) } : head(pr, SUITE_PAGE) }] } })) } } };
         });
         if (query === REVIEWS_QUERY) return send('reviews', () => {
@@ -142,7 +144,7 @@ export function graphqlPulls(prs: () => GraphqlPR[], { answer = (_kind, body) =>
 }
 
 /** Whether a `gh api graphql --input -` call is the monitor's open-PR inventory (root or child). */
-export const isInventoryQuery = (options: any) => typeof options?.input === 'string' && [ROOT_QUERY, REVIEWS_QUERY, HEAD_QUERY, SUITES_QUERY, RUNS_QUERY].includes(JSON.parse(options.input).query);
+export const isInventoryQuery = (options: any) => typeof options?.input === 'string' && [ROOT_QUERY, ROOT_WITH_ISSUES_QUERY, REVIEWS_QUERY, HEAD_QUERY, SUITES_QUERY, RUNS_QUERY].includes(JSON.parse(options.input).query);
 /** A repository with no open PR, as `gh api graphql --include` prints the inventory's one root page. */
 export const noOpenPRs = (repository: string, cost = 1) => included({ data: { rateLimit: rate(4990, cost), repository: { nameWithOwner: repository, pullRequests: { totalCount: 0, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } } } });
 /** An open PR on its own head with `reviews` reviews and one suite per entry of `suites`, holding that many passing LATEST runs. */

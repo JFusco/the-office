@@ -1,20 +1,8 @@
 import { lstatSync } from 'node:fs';
-import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { OFFICE_REPOSITORY } from '../incidents/office-repository';
 import { Store } from '../store/store';
-import type { Observation } from './read-office';
-
-export const project = { id: 'office-overlord', name: 'Office observer', provider: 'github',
-    repo: '/nonexistent/office-overlord', repository: OFFICE_REPOSITORY, target: 'main' } as const;
-const database = (dir: string) => join(dir, 'checkpoint.sqlite');
-export type Checkpoint = {
-    version: 1; observedAt: string; nextAt: string; failures: number; observation: Observation;
-    outageEscalatedAt?: string;
-};
-const pending = (db: DatabaseSync) => !!db.prepare(
-    "SELECT 1 FROM work_claims WHERE status IN ('running','stopping') UNION ALL SELECT 1 FROM effects WHERE status IN ('prepared','dispatching','uncertain') LIMIT 1"
-).get();
+import { database, pending, project, readCheckpoint, type Checkpoint } from './read-checkpoint';
+export { project, type Checkpoint } from './read-checkpoint';
 
 /** A status read must not create, migrate or restart a Store. */
 export function checkpoint(dir: string) {
@@ -23,12 +11,7 @@ export function checkpoint(dir: string) {
     if (!file.isFile() || file.nlink !== 1) throw Error('Invalid checkpoint path');
     const db = new DatabaseSync(path, { readOnly: true });
     try {
-        const table = db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='overlord_checkpoint'").get();
-        const row = table && db.prepare('SELECT body FROM overlord_checkpoint WHERE id=1').get();
-        const last: Checkpoint | null = row ? JSON.parse(String(row.body)) : null;
-        if (last && (last.version !== 1 || !last.observation || !Number.isFinite(Date.parse(last.nextAt))))
-            throw Error('Unrecognized checkpoint');
-        return { last, pending: pending(db) };
+        return readCheckpoint(db);
     } finally { db.close(); }
 }
 

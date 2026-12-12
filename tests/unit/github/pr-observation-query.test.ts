@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import { CHILD_PAGE, HEAD_QUERY, MAX_SUITES, NODE_LIMIT, PR_PAGE, REVIEW_PAGE, REVIEWS_QUERY, ROOT_QUERY, rootNodes, RUN_PAGE, RUNS_QUERY, SUITE_PAGE, SUITES_QUERY } from '../../../server/github/pr-observation-query';
+import { ISSUE_PAGE } from '../../../server/github/open-issue-list';
+import { CHILD_PAGE, HEAD_QUERY, MAX_SUITES, NODE_LIMIT, PR_PAGE, REVIEW_PAGE, REVIEWS_QUERY, ROOT_QUERY, ROOT_WITH_ISSUES_QUERY, rootNodes, RUN_PAGE, RUNS_QUERY, SUITE_PAGE, SUITES_QUERY } from '../../../server/github/pr-observation-query';
 
 const QUERIES = [ROOT_QUERY, REVIEWS_QUERY, HEAD_QUERY, SUITES_QUERY, RUNS_QUERY];
 const LATEST_RUNS = /checkRuns\(first:\d+(?:,after:\$runAfter)?,filterBy:\{checkType:LATEST\}\)\{totalCount pageInfo\{hasNextPage endCursor\} nodes\{id databaseId name status conclusion permalink\}\}/g;
@@ -40,4 +41,20 @@ test('child requests are bound to their parent: a PR by number, a head by OID, a
     expect([HEAD_QUERY, SUITES_QUERY].every(query => !/ref|pullRequest/.test(query))).toBe(true);
     // The run continuation names no repository variable: its suite is found by node ID and checked by its own repository.
     expect(RUNS_QUERY).toMatch(/^query\(\$id:ID!,\$runAfter:String\)/);
+});
+
+// Written out here, not built from the module's parts: the root page as it was before the issue list could ride on it.
+const ROOT_LITERAL = 'query($owner:String!,$name:String!,$after:String){rateLimit{cost limit used remaining resetAt} repository(owner:$owner,name:$name){nameWithOwner pullRequests(states:[OPEN],first:10,after:$after,orderBy:{field:CREATED_AT,direction:DESC}){totalCount pageInfo{hasNextPage endCursor} nodes{id number title url state isDraft body mergeable headRefOid baseRefName mergedAt author{__typename login} baseRepository{nameWithOwner} reviews(first:10){totalCount pageInfo{hasNextPage endCursor} nodes{id state author{__typename login} commit{oid}}} commits(last:1){nodes{commit{oid status{contexts{id context state targetUrl createdAt}} checkSuites(first:10){totalCount pageInfo{hasNextPage endCursor} nodes{id commit{oid} checkRuns(first:50,filterBy:{checkType:LATEST}){totalCount pageInfo{hasNextPage endCursor} nodes{id databaseId name status conclusion permalink}}}}}}}}}}}';
+const ISSUE_LIST = 'issues(states:[OPEN],first:100,orderBy:{field:CREATED_AT,direction:DESC}){totalCount pageInfo{hasNextPage endCursor} nodes{id number title url state updatedAt}}';
+
+test('the ordinary root page is unchanged, and the first page with issues is that page with the issue list inserted once', () => {
+    expect(ROOT_QUERY).toBe(ROOT_LITERAL);
+    const [before, after, ...more] = ROOT_LITERAL.split('nameWithOwner pullRequests(');
+    expect(more).toEqual([]);
+    expect(ROOT_WITH_ISSUES_QUERY).toBe(`${before}nameWithOwner ${ISSUE_LIST} pullRequests(${after}`);
+    expect(ROOT_WITH_ISSUES_QUERY.split(ISSUE_LIST)).toHaveLength(2);
+    expect(ROOT_WITH_ISSUES_QUERY).toContain('rateLimit{cost limit used remaining resetAt}');
+    // One more connection of up to 100 nodes on the page, far inside the node limit.
+    expect(rootNodes + ISSUE_PAGE).toBe(5320);
+    expect(rootNodes + ISSUE_PAGE).toBeLessThanOrEqual(NODE_LIMIT);
 });

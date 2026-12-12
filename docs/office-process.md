@@ -517,6 +517,34 @@ scope. Changed requirements use the existing revision and approval policy.
 
 ## Development, review and QA
 
+### Worker request compatibility
+
+The worker checks the emitted object schema for its adapter. Codex keeps its strict required
+fields and union checks and rejects URI formats locally. Immediately before dispatch the Office
+compares the schema file or Claude argument to the validated bytes and checks the full Codex
+input against its character limit. This grants no model, retry or write authority.
+
+A confirmed provider schema refusal records the stage, provider, requested model, available CLI
+version, schema digest, dispatch state and evidence reference. The incident collector groups
+matching defects across projects. The record contains no prompt, schema content, path or raw
+provider response. An unavailable version stays unknown. A changed schema, executable or model
+gets its own check. Authentication, capacity, malformed output, missing ownership and unsettled
+writes keep their own handling. Shared failure details cite the contract reference. The provider's
+original diagnostic stays in the private worker artifact. A stopped writer's uncertainty survives a
+schema diagnosis.
+
+A failed IT investigation worker with a recorded local contract stop and no process ID can use its
+remaining attempts after the existing backoff. A Jira read stopped at that gate records that it never
+dispatched when the ticket has no earlier unresolved write. It grants no automatic Jira resume.
+
+Setting `OFFICE_WORKER_CONTRACT_CHECKS=0` disables the additional checks while retaining
+the existing Codex strict validation and all evidence. This switch schedules no work. An
+independently authorized run during rollback can demonstrate compatibility by returning a
+direct, schema-valid response for the same contract in the recording project. Codex must return
+a completed agent message. Claude must return one coherent terminal result for the assigned session.
+A corrected response or recovered checkpoint cannot establish compatibility. Compatibility neither accepts a job outcome
+nor settles any Effect.
+
 Morgan proposes the approach and Alex confirms it after source inspection.
 Planning can be none, brief or reviewed; code review can be none, focused or
 full; validation can be developer checks, independent checks or browser QA.
@@ -591,6 +619,19 @@ integrity. A completed attempt with no decision remains inspectable as
 undecided. Reviews made before this receipt format retain their historical
 records. The pilot records the candidate and supplied inputs. Independent
 observations during review belong to the reviewer's result.
+
+The offline comparison in `technical-review/compare-handoffs.ts` keeps the recorded
+verdict separate from any controlled replay. The structured input uses the same
+verified instructions, candidate, claims, writer result and evidence as the original.
+The reader must independently establish read-only permissions and supply a frozen
+inventory for provider reads and knowledge lookups. Unavailable evidence makes the
+comparison incomplete. An empty inventory means verified absence.
+
+Only synthetic cases use the injected comparison runner. It receives copies of
+the evidence and a fixed model and effort. Unknown token counts and run times
+stay unknown. Input bytes measure the prompt alone. Keep private review material
+local. A comparison cannot grant credit, resume work, dispatch an Effect or
+serve as evidence of a fix in another project.
 
 A decision requiring human input queues the existing issue and board operations
 under their separate Effect identities. On a resumed publication pass, the
@@ -1062,6 +1103,31 @@ attempt. A verified empty archive records its actual inventory. The original eff
 remains uncertain until Avery decides the established recovery path. Repeated observations
 keep older receipts and reuse identical evidence. The audit changes only its local receipt
 list. Existing jobs, board state, original receipts and recovery ownership are preserved.
+
+### Selecting a worker for an Office harness repair
+
+The repair policy is separate from normal Office role settings. It leaves GitHub quota
+writers, Codex-only proof and retained QA policy intact. The repair owner supplies the
+allowed providers, the proof requirement and any provider, model or effort pin. A conflict
+stops selection. A health check, known wait or unchanged receipt needs no model.
+
+An investigation prefers GPT-6.2 Sol at medium effort. An isolated edit prefers Opus 5.5 at
+medium effort. Work across stages or a failed validation raises effort to high. Sensitive
+work prefers GPT-6.2 Astra at high effort. Reserve xhigh for an unresolved complex repair.
+Review uses a fresh read-only session at high effort on the other provider. The same
+provider needs explicit permission for a separate session. Recheck the head before
+accepting the review. These choices grant no write or release authority.
+
+The caller must qualify each exact route under the service identity and check its current
+account and holds. Bind dispatch to the qualified executable's physical path and file
+identity. Bind review to the matching new session receipt and prelaunch inventory.
+Only a confirmed prelaunch unavailability permits the other eligible
+provider. The claim owner saves separate attempt IDs together before starting a worker,
+and checks the decision and head in that same transaction. A missing receipt, an uncertain
+or started run, or a refusal after dispatch requires reconciliation of the process, saved
+result, worktree and Effects. Disabling a route affects the next selection only.
+Keep requested settings separate from observed usage. Claude effort remains unknown.
+An unpriced run retains its usage. No route is activated by installing this policy.
 
 ### Claude subscription quota
 
@@ -2385,7 +2451,10 @@ Counting refuses and reorders nothing; the quota hold below reads its samples an
   totals less those. A PR's terminal REST read (`server/github/pr-transitions.ts`) is counted as
   `pull-terminal`, `pull-reviews-terminal`, `check-runs-terminal` and `statuses-terminal`, so recurring
   `pull`, `pull-reviews`, `check-runs` and `statuses` under `monitor` should stay at zero. No argument,
-  path, header, body, field or credential is kept.
+  path, header, body, field or credential is kept. The first root page of a refresh also carries the
+  repository's open-issue list, in the same request and family. `issues` under `monitor` therefore counts
+  only the REST list read after a page that could not prove its list complete; `issue` stays the read of
+  one issue by number.
 - **Rate limits.** One `gh api rate_limit` sample serves every project, at most once a minute while the
   Office has a GitHub project, and none while the fence is held or polling is off; GitHub does not count that
   endpoint against the REST limit. It reads core and GraphQL `limit`, `used`, `remaining` and `reset` with
@@ -2463,6 +2532,21 @@ an answer that cannot have changed.
   decision reads it. A check or review value that is not a GraphQL enum, an unknown PR state, mergeability or
   status state, a missing actor, an unavailable review commit or an invalid run ID fails the read. The
   monitor no longer reads the open-pulls list or a PR's detail, reviews, check runs or statuses each refresh.
+- **Open issues on the inventory's first page.** The first root request of a refresh also selects the
+  repository's open issues (`server/github/open-issue-list.ts`): one page of up to 100, newest created
+  first, as the REST list orders them. The monitor uses the page only when it proves the list complete: it
+  is the last page, its count equals the nodes it holds, and every node is a distinct open issue of the
+  configured repository with a title and an update time in REST's form. A complete empty page is an empty
+  list. Any other page gives no list, never part of one. Then, once the inventory and the Actions runs read
+  have both succeeded, the monitor asks the quota check and reads the REST list (`issues?state=open`, every
+  page) as it did on every refresh before; a repository with more than 100 open issues always does. Rows
+  from the two sources are never mixed, later root pages are unchanged, and nothing is kept between
+  refreshes. A row from the page can only say open: an issue that left the list is still settled by its own
+  read by number, and a failed read fails the observation. A provider error for the issue selection fails
+  the whole inventory request, where the two reads used to fail independently: the observation is blocked
+  with that error, with no retry without the selection and no REST list, and the pipelines read waits for
+  the next published observation. The REST list is not sent after a failed or held inventory or a failed
+  Actions runs read, so that failure or deferral stands in place of a list failure.
 - **Current-head check evidence.** A complete selection with failed checks names the effective blockers.
   For a qualified Pin Courier or Dependabot merge, the ordinary PR observer can read one failed Quality
   job's exact current attempt and bounded install log. A verified pnpm age violation names the package
@@ -2698,6 +2782,24 @@ as the Office GitHub App, never by a model's choice.
   activation checks must not run with an activated route: keep publication paused for a rollback to such a
   build. The workflow-owned `BOT_TOKEN` stays outside this rollout.
 
+#### Overlord repair publisher
+
+The private repair checkpoint needs its own committed App activation for each
+operation. The trusted owner binds the Store, App, bot account ID and login,
+installation, repository, token issuer and current repair claim. The publisher
+checks every mutation's trial and actor-bearing read-back again before dispatch.
+It cannot promote, revoke or fall back to the operator. Rollback holds new sends.
+Read-back uses the original writer. Turning publication off keeps observation on.
+
+The existing manual qualification command covers comments only. Historical
+comment trials in another store grant no repair authority. No command currently
+qualifies and promotes the five repair operations on this checkpoint. Unchecked
+worker paths block promotion for issue creation, push and PR creation across
+projects, and for marking ready under the private project's default policy.
+Merge could qualify with its own trial and independent approval. Until those
+steps have been completed separately, all five operations remain held.
+The repair model has no access to this publisher.
+
 ### Deployment fence and admission journal
 
 A deployment holds the Office-wide deployment fence (`server/office/deployment-fence.ts`) while it
@@ -2766,6 +2868,8 @@ reconfigures the service on its own; the deployment controller below sequences t
   an inventory of sizes, digests and schema. Version 2 also records the controller snapshot at
   `recovery/deployments/controller.sqlite` or reports a gap if it could not be captured. It records the
   journal prefix, release identities and hashes of the required archive prefixes and evidence.
+  The observer uses a separate wake lock. Under that lock the backup captures its SQLite checkpoint
+  and any history prefixes. An overlapping wake or incomplete export leaves a recovery gap.
   The backup receipt binds the inventory digest. The [isolated restore drill](deployment.md#check-a-backup)
   reports missing proof and never writes back to service files. A configured project whose store file does not exist is listed under `absent` with
   the path looked up, and is not copied. Only a lookup that reports no file (`ENOENT`) counts as
@@ -4021,6 +4125,15 @@ an archive alone neither completes an Office review nor resolves an outbox item.
 The existing supersession rule can resolve an earlier outbox item when a later
 review completes, including a review that records a wait. Earlier packets,
 blocked results and ownership observations remain in their original runs.
+
+The Office keeps each private source comparison file at or below 32 MiB.
+Smaller comparisons keep their single version 1 JSON file and digest. For a
+larger comparison, the same path holds a version 2 index bound to the run.
+Read its sibling parts in order without separators to recover the original
+JSON. The Office checks each private file, its position, length and SHA-256,
+then the complete byte count, digest, run identity and issue count. A missing
+or changed part blocks use of the whole comparison. A comparison larger than
+128 MiB stops before publication. No passage is shortened to fit.
 
 The PM reads the private comparison and cites its exact evidence ID and affected
 scope for each trusted open scanner issue. The next scheduler claim verifies

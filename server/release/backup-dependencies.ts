@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { backupObserver } from './backup-observer';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
 import type { BackupInput, BackupInventory, StoreSchema } from './backup-stores';
@@ -69,6 +70,6 @@ export async function backupDependencies(input: BackupInput, staging: string, in
             record('manifest', 'office-deploy', 'releases/' + identity.commit + '/release.json');
         } catch { gaps.push('Unreadable release identity: ' + filename); }
     }
-    // A separately running writer must supply its own frozen checkpoint. Do not pretend to snapshot it.
-    if (existsSync(resolve(dataRoot, 'overlord'))) gaps.push('Overlord checkpoint requires a coordinated export');
+    try { await backupObserver(dataRoot, staging, inventory, schemaOf); }
+    catch { gaps.push('Overlord checkpoint export incomplete'); }
 }

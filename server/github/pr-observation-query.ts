@@ -5,8 +5,11 @@
  * the head's statuses and its first `SUITE_PAGE` check suites with up to `RUN_PAGE` LATEST runs each. A child request
  * reads one head by OID (its statuses and first suite page), continues one head's suites by OID `SUITE_PAGE` at a time,
  * or continues one PR's reviews or one suite's LATEST runs by suite ID, `CHILD_PAGE` at a time. Every query selects `rateLimit`, so each response
- * states its own cost and balance. GitHub's node limit is 500,000 per query.
+ * states its own cost and balance. GitHub's node limit is 500,000 per query. The first root page can also carry the
+ * repository's open-issue list (`./open-issue-list.ts`).
  */
+import { OPEN_ISSUES } from './open-issue-list';
+
 export const PR_PAGE = 10, REVIEW_PAGE = 10, SUITE_PAGE = 10, RUN_PAGE = 50, CHILD_PAGE = 50;
 export const NODE_LIMIT = 500_000;
 /** REST's ref-level check runs cover a head's most recent 1,000 suites; past that no equivalent cursor slice is known. */
@@ -21,7 +24,10 @@ const STATUS = 'status{contexts{id context state targetUrl createdAt}}';
 /** A suite page: each suite's own commit and the first page of its LATEST runs, the selection REST's `filter=latest` makes. */
 const suites = (first: number, after = '') => `checkSuites(first:${first}${after}){totalCount pageInfo{hasNextPage endCursor} nodes{id commit{oid} checkRuns(first:${RUN_PAGE},filterBy:{checkType:LATEST}){${RUNS}}}}`;
 
-export const ROOT_QUERY = `query($owner:String!,$name:String!,$after:String){${RATE} repository(owner:$owner,name:$name){nameWithOwner pullRequests(states:[OPEN],first:${PR_PAGE},after:$after,orderBy:{field:CREATED_AT,direction:DESC}){totalCount pageInfo{hasNextPage endCursor} nodes{id number title url state isDraft body mergeable headRefOid baseRefName mergedAt author{__typename login} baseRepository{nameWithOwner} reviews(first:${REVIEW_PAGE}){${REVIEWS}} commits(last:1){nodes{commit{oid ${STATUS} ${suites(SUITE_PAGE)}}}}}}}}`;
+const root = (beside = '') => `query($owner:String!,$name:String!,$after:String){${RATE} repository(owner:$owner,name:$name){nameWithOwner ${beside}pullRequests(states:[OPEN],first:${PR_PAGE},after:$after,orderBy:{field:CREATED_AT,direction:DESC}){totalCount pageInfo{hasNextPage endCursor} nodes{id number title url state isDraft body mergeable headRefOid baseRefName mergedAt author{__typename login} baseRepository{nameWithOwner} reviews(first:${REVIEW_PAGE}){${REVIEWS}} commits(last:1){nodes{commit{oid ${STATUS} ${suites(SUITE_PAGE)}}}}}}}}`;
+export const ROOT_QUERY = root();
+/** The first root page with the repository's open-issue list beside its PRs: one more connection, of up to `ISSUE_PAGE` nodes. */
+export const ROOT_WITH_ISSUES_QUERY = root(`${OPEN_ISSUES} `);
 export const REVIEWS_QUERY = `query($owner:String!,$name:String!,$number:Int!,$after:String!){${RATE} repository(owner:$owner,name:$name){nameWithOwner pullRequest(number:$number){number headRefOid reviews(first:${CHILD_PAGE},after:$after){${REVIEWS}}}}}`;
 /** The head read by its captured OID when the root page lists no commit, or another one: a fork's or a deleted ref's head included. */
 export const HEAD_QUERY = `query($owner:String!,$name:String!,$oid:GitObjectID!){${RATE} repository(owner:$owner,name:$name){nameWithOwner object(oid:$oid){__typename ... on Commit{oid ${STATUS} ${suites(SUITE_PAGE)}}}}}`;

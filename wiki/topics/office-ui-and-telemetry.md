@@ -16,7 +16,9 @@ field holds an absolute total. A second miss and any other board value stay unce
 
 GitHub calls are counted per source and family in `/api/health`. Observation reads stay within the account's hourly
 quota. The monitor reads each project's open pull requests as
-[one GraphQL inventory](../journal/2026-11-26-batched-pr-observation.md) instead of four REST reads per PR. Background
+[one GraphQL inventory](../journal/2026-11-26-batched-pr-observation.md) instead of four REST reads per PR. The
+inventory's first page also carries the repository's open issues, and the REST issue list is read only when that page
+[cannot prove the list complete](../journal/2026-12-12-monitor-open-issues-on-the-inventory-page.md). Background
 GraphQL work holds while any live reset window of the quota is at or below its 10% reserve. A board read GitHub refused
 [stays visible as the monitor's error through the hold](../journal/2026-11-26-board-refusal-diagnostic.md). Its advice
 [says to wait for the rate limit to clear](../journal/2026-11-26-board-refusal-advice.md), not to refresh auth.

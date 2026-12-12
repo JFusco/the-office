@@ -3,6 +3,8 @@ import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
 import type { OfficeKnowledge, OfficeSnapshot } from '../../src/shared';
+import { project as observer } from '../overlord/read-checkpoint';
+import { observerProof } from './observer-proof';
 import { ControlStore } from '../store/control-store';
 import { readSaved, savedText } from '../store/saved-state';
 import { Store } from '../store/store';
@@ -36,6 +38,7 @@ export function restoreDatabase(input: RestoreDatabase, gaps: string[]) {
             throw Error('Unsupported SQLite header or user version');
     } finally { closeSync(fd); }
 
+    let checkpoint: string | undefined;
     let state: OfficeSnapshot | undefined, original = '', revisions: Map<string, number> | undefined;
     const db = new DatabaseSync(file, { readOnly: true, allowExtension: false });
     try {
@@ -61,6 +64,7 @@ export function restoreDatabase(input: RestoreDatabase, gaps: string[]) {
                 if (dep) checkArtifact(ref, dep, packets.get(ref.path), gaps);
                 else gaps.push(owner + ': missing evidence binding ' + ref.path);
             }
+            if (owner === observer.id) checkpoint = observerProof(db);
             original = restoreReferences(db, owner, state, gaps, officeLessons);
         }
     } finally { db.close(); }
@@ -79,6 +83,8 @@ export function restoreDatabase(input: RestoreDatabase, gaps: string[]) {
         const restored = new Store(file, state.project, dirname(file));
         try {
             const saved = JSON.parse(savedText(readSaved(restored.db))!) as OfficeSnapshot;
+            if (checkpoint && observerProof(restored.db) !== checkpoint)
+                throw Error('Observer decision, claims or receipts changed on restart ' + pass);
             if (restoreReferences(restored.db, owner, saved, gaps, officeLessons) !== original)
                 throw Error('Outstanding intents or lesson references changed on restart ' + pass);
         } finally { restored.close(); }

@@ -1,5 +1,8 @@
 import { expect, test, vi } from 'vitest';
 import { Engine } from '../../../server/scheduling/engine';
+import { CurrentResultSchema } from '../../../server/workers/stage-result-schema';
+import { WorkerRuntime } from '../../../server/workers/worker-runtime';
+import { retryReadOnlyStops } from '../../../server/jira-azure/retry-read-only-stop';
 import { CommandFailure } from '../../../server/workers/process';
 import { exitFailure } from '../../../server/workers/exit-failure';
 import { readFileSync } from 'node:fs';
@@ -113,7 +116,9 @@ async function runFailing(error: Error, category: FailureCategory | undefined,
     engine.jira.verifyStatus = async (_ticket, _target, update) => update;
     engine.agents.transition = vi.fn(async () => moved());
     engine.agents.stage = vi.fn(async () => {
-        if (category) store.state.workLog!.push({ ...work, executionStatus, endedAt: store.clock.now().toISOString(), failure: { category, dispatched, detail: error.message } });
+        const contractId = error instanceof CommandFailure ? error.contractId : undefined;
+        if (category) store.state.workLog!.push({ ...work, executionStatus, endedAt: store.clock.now().toISOString(),
+            failure: { category, dispatched, detail: error.message, contractId } });
         throw error;
     });
     await engine.run(t.key);
@@ -146,9 +151,11 @@ test('a failed revised-approach assessment keeps reconciliation while ordinary c
     expect(resumeStep(ordinary.store, ordinary.t)).toBe('run-stage');
 });
 
-test('a continuation refused before launch keeps the earlier writer timeout unresolved', async () => {
-    const error = new CommandFailure('Provider quota wait', 'provider-limit', false);
-    const { store, t } = await runFailing(error, 'provider-limit', {
+test.each([
+    new CommandFailure('Provider quota wait', 'provider-limit', false),
+    Object.assign(new CommandFailure('Provider refused this worker schema', 'other', false), { contractId: 'contract' }),
+])('a continuation refused before launch keeps the earlier writer timeout unresolved (%s)', async error => {
+    const { store, t } = await runFailing(error, error.category, {
         stage: 'implement', dispatched: false,
         previous: { category: 'uncertain-effect', dispatched: true, detail: 'Writer timed out' },
     });
@@ -157,6 +164,46 @@ test('a continuation refused before launch keeps the earlier writer timeout unre
     expect(readOnlyStop(t, store.state.workLog!)).toBeUndefined();
     expect(resumeStep(store, t)).toBe('reconstruct');
 });
+
+test.each(['fresh', 'prior writer failure', 'prior transition', 'prior unsettled Effect'])(
+    'a local worker stop preserves the actual Jira effect evidence (%s)', async prior => {
+        const { store, clock, t, work } = stoppedRead();
+        Object.assign(t, { activity: 'waiting', blocker: '', results: {} });
+        delete t.stop;
+        store.state.workLog = prior === 'prior writer failure'
+            ? [{ ...work, id: 'prior-writer', stage: 'implement', failure: { category: 'uncertain-effect', dispatched: true, detail: 'Writer timed out' } }]
+            : [];
+        if (prior === 'prior transition') t.progressUpdates = [{
+            stage: 'understand', target: 'In Progress', at: clock.now().toISOString(),
+            result: decision('', { receipts: [{ ...moved().receipts[0], verified: false, uncertain: true }] }),
+        }];
+        if (prior === 'prior unsettled Effect') store.putEffect({
+            id: 'prior-effect', work: { projectId: store.project.id, kind: 'delivery', id: 'ticket:' + t.key },
+            attemptId: 'prior-writer', operation: 'jira-transition', target: t.key, authorization: t.runId,
+            payload: {}, expectedState: {}, status: 'uncertain', createdAt: '', dispatchedAt: '', verifiedAt: '',
+            receipt: null, error: '', elapsedMs: null,
+        });
+        const execute = vi.fn(async () => { throw new Error('Unexpected dispatch'); });
+        const worker = new WorkerRuntime(store, execute), engine = new Engine(store);
+        engine.jira.verifyStatus = async (_ticket, _target, update) => update;
+        engine.agents.transition = vi.fn(async () => moved());
+        engine.agents.stage = (ticket, stage, role) => worker.run(role, 'X'.repeat(1_049_424), CurrentResultSchema, { ticket: ticket.key, stage });
+        await engine.run(t.key);
+
+        expect(execute).not.toHaveBeenCalled();
+        expect(store.state.workLog!.at(-1)!.failure).toMatchObject({
+            dispatched: false, contractId: store.state.workerContracts![0].id,
+        });
+        expect(t.results.understand!.receipts[0].uncertain).toBe(prior !== 'fresh');
+        expect(t.stop).toMatchObject({ kind: prior === 'fresh' ? 'unclassified' : 'uncertain-effect' });
+        expect(resumeStep(store, t)).toBe(prior === 'fresh' ? 'run-stage' : 'reconstruct');
+        if (prior === 'fresh') expect(t.blocker).toContain('stopped before dispatch');
+        clock.advance(300_000);
+        const resume = vi.fn(), status = vi.fn(async () => moved());
+        expect(await retryReadOnlyStops(store, resume, status)).toEqual([]);
+        expect(resume).not.toHaveBeenCalled();
+        expect(status).not.toHaveBeenCalled();
+    });
 
 test('the stage runner keeps the worker layer\'s typing: a read-only worker\'s death is not saved as an unknown write', async () => {
     const { store, t } = await runFailing(exitFailure('codex', DEATH, true), 'other');

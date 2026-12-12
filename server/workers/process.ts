@@ -32,6 +32,9 @@ export class CommandFailure extends Error {
     interrupted = false;
     /** Nonzero exit observed without a signal, runner stop, or surviving process group. */
     declare nativeExitCode?: number;
+    /** Only from a terminal provider protocol refusal at a clean nonzero exit. */
+    declare schemaRefused?: true;
+    declare contractId?: string;
     /** Set for a `provider-limit` (`exit-failure.ts`). */
     retryAt?: string;
     constructor(message: string, public category: import('../../src/shared').FailureCategory, public dispatched: boolean, public code?: 'surviving-subprocesses') { super(message); }

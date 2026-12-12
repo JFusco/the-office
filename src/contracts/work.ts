@@ -119,7 +119,23 @@ export interface AssignmentResult {
     observedAt: string;
 }
 export type FailureCategory = 'transient-read' | 'authentication' | 'permission' | 'ownership' | 'uncertain-effect' | 'cancelled' | 'timeout' | 'invalid-output' | 'provider-limit' | 'other';
+/** A rejected worker contract. No prompt, provider response, schema content or local path. */
+export interface WorkerContractFailure {
+    id: string;
+    category: 'invalid-schema' | 'input-limit' | 'schema-refused';
+    provider: 'claude' | 'codex';
+    cliVersion: string | null;
+    model: string | null;
+    stage: string;
+    schemaSha256: string;
+    dispatched: boolean;
+    at: string;
+    evidence: string;
+    compatible?: { at: string; worker: string };
+}
 export interface WorkFailure {
+    /** Reference to a recorded contract defect. With dispatched:false, the worker stopped at the local contract gate. */
+    contractId?: string;
     /** Harness-classified shutdown warning; never inferred from model prose. */
     code?: 'surviving-subprocesses';
     category: FailureCategory;

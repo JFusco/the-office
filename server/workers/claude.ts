@@ -1,14 +1,24 @@
+import type { RepairRoute } from '../telemetry/repair-routes';
+
 export const DEVELOPER_MODEL='claude-opus-5-5';
 export const DEVELOPER_EFFORT='medium';
 export function claudeArguments(schema:object,sessionId:string,readOnly:boolean,dirs:string[],resumeSession='') {
-  const args=['--print','--model',DEVELOPER_MODEL,'--effort',DEVELOPER_EFFORT,'--output-format','stream-json','--verbose','--json-schema',JSON.stringify(schema),'--session-id',sessionId,
-    '--safe-mode','--restricted','--strict-mcp-config','--no-chrome','--settings','{"disableAllHooks":true}',
-    '--tools','Read,Glob,Grep,Bash,Edit,Write,WebSearch,WebFetch','--permission-mode',readOnly?'plan':'auto','--permission-prompts','none'];
+  const args=invocation(schema,sessionId,readOnly,DEVELOPER_EFFORT,'Read,Glob,Grep,Bash,Edit,Write,WebSearch,WebFetch');
   for(const dir of new Set(dirs))args.push('--add-dir',dir);
   // Continue a stopped session's conversation under this run's own session ID; the original transcript stays as it was.
   if(resumeSession)args.push('--resume',resumeSession,'--fork-session');
-  // Deliberately no fallback model or automatic retry of a writer session.
   return args;
+}
+
+/** A fresh session in the authorized checkout. Readers cannot ask for shell or editor tools. */
+export function claudeRepairArguments(route: RepairRoute, schema: object, attemptId: string) {
+  if(route.provider!=='claude'||route.model!==DEVELOPER_MODEL) throw new Error('Unexpected Claude repair model');
+  return invocation(schema,attemptId,route.readOnly,route.effort,route.readOnly?'Read,Glob,Grep':'Read,Glob,Grep,Bash,Edit,Write');
+}
+function invocation(schema:object,sessionId:string,readOnly:boolean,effort:string,tools:string) {
+  return ['--print','--model',DEVELOPER_MODEL,'--effort',effort,'--output-format','stream-json','--verbose','--json-schema',JSON.stringify(schema),'--session-id',sessionId,
+    '--safe-mode','--restricted','--strict-mcp-config','--no-chrome','--settings','{"disableAllHooks":true}',
+    '--tools',tools,'--permission-mode',readOnly?'plan':'auto','--permission-prompts','none'];
 }
 export class ClaudeStream {
   session='';models=new Set<string>();result:Record<string,any>|null=null;

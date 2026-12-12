@@ -6,7 +6,7 @@ import {z} from 'zod';
 import {ReplySchema} from '../../../server/conversations/conversations';
 import {ResultSchema} from '../../../server/workers/agents';
 import {MaintenanceSchema} from '../../../server/maintenance/maintenance';
-import {assertStrictOutputSchema,completedOutput} from '../../../server/workers/structured-output';
+import {assertWorkerSchema,assertStrictOutputSchema,completedOutput} from '../../../server/workers/structured-output';
 import {workerFailure,command} from '../../../server/workers/process';
 test('every conversation reply field is required, including nullable pickupChange, at every schema depth',()=>{
  for(const schema of [ReplySchema,ResultSchema,MaintenanceSchema])expect(()=>assertStrictOutputSchema(z.toJSONSchema(schema,{target:'draft-7'}))).not.toThrow();
@@ -53,4 +53,19 @@ test('Claude authentication and structured failures retain the actionable messag
  expect(workerFailure('claude',1,JSON.stringify(auth),'')).toContain('Not logged in · Please run /login');
  expect(workerFailure('claude',1,JSON.stringify({type:'result',subtype:'error_during_execution',is_error:true,errors:['Usage limit reached']}),'')).toContain('Usage limit reached');
  expect(workerFailure('claude',1,'','')).toContain('No provider diagnostic was returned');
+});
+
+
+test('validate the actual schema produced for each adapter and preserve strict Codex checks on rollback', () => {
+    const emitted = (schema: z.ZodType) => z.toJSONSchema(schema, { target: 'draft-7' });
+    for (const provider of ['claude', 'codex'] as const) {
+        expect(() => assertWorkerSchema(provider, emitted(ReplySchema))).not.toThrow();
+        expect(() => assertWorkerSchema(provider, emitted(z.array(z.string())))).toThrow('root object');
+    }
+    const url = emitted(z.strictObject({ nested: z.array(z.strictObject({ link: z.url() })) }));
+    expect(() => assertWorkerSchema('codex', url)).toThrow('URI format');
+    expect(() => assertWorkerSchema('claude', url)).not.toThrow();
+    const optional = emitted(z.strictObject({ key: z.string().optional() }));
+    expect(() => assertWorkerSchema('claude', optional)).not.toThrow();
+    expect(() => assertWorkerSchema('codex', optional, false)).toThrow('required must include key');
 });

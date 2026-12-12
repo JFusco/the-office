@@ -19,6 +19,22 @@ export function assertStrictOutputSchema(schema:unknown,path='schema'):void{
  }
 }
 
+// Check the adapter's actual draft-7 output, after conversion. Both Office result readers
+// consume objects. Only Codex requires all fields and rejects strict oneOf and URI formats.
+export function assertWorkerSchema(provider: 'codex' | 'claude', schema: unknown, enabled = true): void {
+    if (provider === 'codex') assertStrictOutputSchema(schema);
+    if (!enabled) return;
+    if (!schema || typeof schema !== 'object' || !('type' in schema) || schema.type !== 'object')
+        throw new Error('Invalid Office response schema: expected a root object for ' + provider);
+    if (provider === 'codex') assertCodexFormats(schema);
+}
+
+function assertCodexFormats(node: unknown): void {
+    if (!node || typeof node !== 'object') return;
+    if ('format' in node && node.format === 'uri') throw new Error('Invalid Office response schema: Codex strict output cannot use URI format');
+    for (const value of Object.values(node)) assertCodexFormats(value);
+}
+
 /** The runner's own message when a writable worker reaches its total time limit. */
 export const TIMED_OUT_WRITER=/\bcodex timed out; previous action outcome must be reconciled$/;
 

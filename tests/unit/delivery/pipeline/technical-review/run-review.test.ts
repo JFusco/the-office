@@ -15,6 +15,7 @@ import { storeReviewBytes } from '../../../../../server/delivery/pipeline/techni
 import { checkoutIdentity } from '../../../../../server/delivery/pipeline/technical-review/checkout';
 import { inspectTechnicalReviews } from '../../../../../server/delivery/pipeline/technical-review/inspect-review';
 import { runTechnicalReview } from '../../../../../server/delivery/pipeline/technical-review/run-review';
+import { compareHandoffs } from '../../../../../server/delivery/pipeline/technical-review/compare-handoffs';
 import { prepareWriterHandoff } from '../../../../../server/delivery/pipeline/technical-review/writer-handoff';
 import { reviewInstructionsSnapshot } from '../../../../../server/delivery/pipeline/technical-review/instructions';
 import { readReviewAttempt, recordReviewDecision, recordReviewManifest, startReviewAttempt } from '../../../../../server/delivery/pipeline/technical-review/receipt-store';
@@ -177,6 +178,21 @@ test.each([
         expect(JSON.stringify(receipt)).not.toContain('Original synthetic instructions');
         if (hasManifest) {
             const attempt = store.state.workLog!.at(-1)!.id;
+            if (accepted) {
+                const saved = readReviewAttempt(store.db, project.id, attempt)!;
+                const issued = JSON.parse(readFileSync(saved.manifest!.path, 'utf8'));
+                const observed = saved.decision!.observed!;
+                const replay = compareHandoffs({
+                    attempt: saved, repository: project.repository, candidate: { head, branch, worktree, checkoutSha256: checkoutIdentity(worktree) },
+                    writer: { id: 'writer', claim: 'writer-claim' }, reviewer: { id: attempt, claim: saved.claim, readOnly: true },
+                    humanSha256: observed.humanSha256, githubSha256: observed.githubSha256,
+                    providerReads: null, lookups: [], read: ref => readFileSync(ref.path),
+                }, { recorded: { outcome: saved.decision!.verdict, citations: saved.decision!.citedInputIds,
+                    inputTokens: null, outputTokens: null, elapsedMs: null } });
+                expect(issued.version).toBe(1);
+                expect(replay).toMatchObject({ compared: false, changed: null, gaps: ['provider-inventory'], lost: [] });
+                expect(readReviewAttempt(store.db, project.id, attempt)).toEqual(saved);
+            }
             expect(inspectTechnicalReviews(root, project.id, job.id, attempt, true)).toMatchObject({ attempts: [{
                 integrity: { schema: 'verified', prompt: 'verified' },
                 privateInputs: { prompt: expect.stringContaining('Original synthetic instructions') },
