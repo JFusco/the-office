@@ -5,7 +5,10 @@ import { claimedDelivery } from '../../../fixtures/delivery-claim';
 import { test, expect, vi } from 'vitest';
 import { mkdirSync, writeFileSync, readFileSync, openSync, closeSync, writeSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { ciFixture, newHead } from '../../../fixtures/ci-repair';
+import { ciFixture, instructionRead, newHead, oldHead } from '../../../fixtures/ci-repair';
+
+/** Provider and local commands other than the read-only repository instruction read. */
+const otherCalls = (calls: { bin: string; args: string[] }[]) => calls.filter(call => !instructionRead(call));
 import { workerProfile } from '../../../../server/workers/worker-profiles';
 import * as processes from '../../../../server/workers/process';
 import * as completion from '../../../../server/workers/worker-completion';
@@ -50,14 +53,41 @@ test('a completed no-write diagnosis is audited once with actual native and work
     const f = setup(); expect(await claimedDelivery(f.store, f.job, () => reconcileCIDiagnosis(f.delivery, f.job, f.roots))).toBe(true);
     expect(f.job.ciRecoveryAttemptAt).toBe('2026-11-09T08:00:00Z'); expect(f.job.ciRecoveryNoWriteProof?.originalWorkerId).toBe(f.original.id);
     expect(await claimedDelivery(f.store, f.job, () => reconcileCIDiagnosis(f.delivery, f.job, f.roots))).toBe(true); expect(f.runs()).toBe(1);
-    expect(f.calls).toHaveLength(0);
+    expect(otherCalls(f.calls)).toHaveLength(0);
+    // Only the one audit dispatch read the instructions; the saved proof is reused with no read.
+    expect(f.calls.filter(c => c.args[0] === 'fetch')).toHaveLength(1);
+});
+test('the read-back carries AGENTS.md from the fetched target and names that copy at launch', async () => {
+    const f = setup(), execute = f.delivery.execute, audit = f.engine.agents.run;
+    f.delivery.execute = (async (program: string, args: string[], options?: any) => {
+        if (program === 'git' && args[0] === 'ls-tree') return `100644 blob ${'e'.repeat(40)}\tAGENTS.md\n`;
+        if (program === 'git' && args[0] === 'show') return '# Brain rules\n';
+        return execute(program, args, options);
+    }) as typeof execute;
+    let launch: { task: string; options: any } | undefined;
+    f.engine.agents.run = (async (role, task, schema, options) => { launch = { task, options }; return audit(role, task, schema, options); }) as typeof audit;
+    expect(await claimedDelivery(f.store, f.job, () => reconcileCIDiagnosis(f.delivery, f.job, f.roots))).toBe(true);
+    const sha = oldHead; // The fixture's fetched target.
+    expect(launch!.task).toContain(`<<<AGENTS.md@${sha}\n# Brain rules\n`);
+    expect(launch!.options).toMatchObject({ cwd: f.store.project.repo, suppliedInstructions: `AGENTS.md at origin/main ${sha}`, stage: 'ci-recovery-original-readback' });
+});
+test('a failed instruction read stops the read-back before dispatch, with nothing saved or sent', async () => {
+    const f = setup(), execute = f.delivery.execute;
+    f.delivery.execute = (async (program: string, args: string[], options?: any) => {
+        if (program === 'git' && args[0] === 'fetch') throw new Error('synthetic fetch failure');
+        return execute(program, args, options);
+    }) as typeof execute;
+    await expect(claimedDelivery(f.store, f.job, () => reconcileCIDiagnosis(f.delivery, f.job, f.roots))).rejects.toThrow('synthetic fetch failure');
+    expect(f.runs()).toBe(0); expect(f.job.ciRecoveryNoWriteProof).toBeUndefined();
+    expect(f.store.state.workLog?.some(w => w.stage === 'ci-recovery-original-readback')).toBe(false);
+    expect(otherCalls(f.calls)).toEqual([]);
 });
 test.each(['external', 'blocked'])('a bound %s audit leaves ordinary read-back available without clearing the attempt', async kind => {
     const f = setup();
     if (kind === 'external') f.audit.calls[0].classification = 'external';
     if (kind === 'blocked') f.audit.outcome = 'blocked';
     expect(await claimedDelivery(f.store, f.job, () => reconcileCIDiagnosis(f.delivery, f.job, f.roots))).toBe(false);
-    expect(f.job.ciRecoveryNoWriteProof).toBeUndefined(); expect(f.job.stage).toBe('ci-recovery'); expect(f.calls).toHaveLength(0);
+    expect(f.job.ciRecoveryNoWriteProof).toBeUndefined(); expect(f.job.stage).toBe('ci-recovery'); expect(otherCalls(f.calls)).toHaveLength(0);
 });
 test.each(['incomplete', 'wrong-input'])('an audit with %s coverage remains a hard evidence failure', async kind => {
     const f = setup();
@@ -89,14 +119,14 @@ test('potential cache facts stay bound to the full audit and are rechecked befor
     const saved = JSON.parse(readFileSync(f.job.ciRecoveryNoWriteProof!.evidencePath, 'utf8')); expect(saved.localLogCaches).toEqual([cache]);
     cache.sha256 = 'b'.repeat(64);
     await expect(claimedDelivery(f.store, f.job, () => reconcileCIDiagnosis(f.delivery, f.job, f.roots, read))).rejects.toThrow('log-cache evidence changed');
-    expect(f.runs()).toBe(1); expect(f.calls).toHaveLength(0);
+    expect(f.runs()).toBe(1); expect(otherCalls(f.calls)).toHaveLength(0);
 });
 test('cache drift during a full audit never saves affirmative proof or settles the original attempt', async () => {
     const f = setup(); let reads = 0;
     const cache = { path: '/registered/gh/run-log-123-456.zip', sha256: 'a'.repeat(64), size: 64, runId: 123, createdAt: '2026-11-09T08:00:01Z', modifiedAt: '2026-11-09T08:00:01Z' };
     const read = () => [{ ...cache, sha256: ++reads === 1 ? 'a'.repeat(64) : 'b'.repeat(64) }];
     await expect(claimedDelivery(f.store, f.job, () => reconcileCIDiagnosis(f.delivery, f.job, f.roots, read))).rejects.toThrow('log-cache evidence changed during audit');
-    expect(f.job.ciRecoveryNoWriteProof).toBeUndefined(); expect(f.job.ciRecoveryAttemptAt).toBe('2026-11-09T08:00:00Z'); expect(f.calls).toHaveLength(0);
+    expect(f.job.ciRecoveryNoWriteProof).toBeUndefined(); expect(f.job.ciRecoveryAttemptAt).toBe('2026-11-09T08:00:00Z'); expect(otherCalls(f.calls)).toHaveLength(0);
 });
 
 test.each(['opaque worker shell','prospective refusal','prelaunch executable refusal','missing archive','changed archive','zero calls','unpaired output'])('reconciles %s under the original assignment and full native audit', async mode => {
@@ -165,7 +195,7 @@ test.each(['opaque worker shell','prospective refusal','prelaunch executable ref
         await expect(claimedDelivery(f.store, f.job, () => f.delivery.recoverMergeCI(f.job))).rejects.toThrow(contradictory ? 'paired offline' : 'fixture provider read-back');
         expect(stages).toEqual(contradictory ? [] : ['ci-recovery-original-readback', 'ci-recovery']);
         expect(f.job.ciRecoveryAttemptAt).toBe(marker);
-        expect(f.calls).toEqual([]);
+        expect(otherCalls(f.calls)).toEqual([]);
     } else {
         expect(await claimedDelivery(f.store, f.job, () => reconcileCIDiagnosis(f.delivery, f.job, f.roots, cacheReader))).toBe(false);
     }

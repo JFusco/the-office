@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { GitHubDelivery } from '../../../../../server/delivery/pipeline/github-delivery';
 import { Engine } from '../../../../../server/scheduling/engine';
 import { claimedDelivery } from '../../../../fixtures/delivery-claim';
+import { instructionRead } from '../../../../fixtures/ci-repair';
 import { Store } from '../../../../../server/store/store';
 import { digest } from '../../../../../server/store/readback-evidence';
 import { currentAssignment } from '../../../../../server/workers/assignment-context';
@@ -68,7 +69,7 @@ test.skipIf(process.platform !== 'darwin')('retains a pre-dispatch inherited ACL
     expect(lstatSync(dir).mode & 0o777).toBe(0o700);
     expect(execFileSync('/bin/ls', ['-lde', dir], { encoding: 'utf8', timeout: 2000 })).toContain('inherited allow');
     expect(readdirSync(dir)).toEqual([]);
-    expect(execute).not.toHaveBeenCalled(); expect(f.gets).toEqual([]);
+    expect(execute.mock.calls.filter(([bin, args]) => !instructionRead({ bin, args }))).toEqual([]); expect(f.gets).toEqual([]);
     expect(f.prompts).toHaveLength(1); expect(f.prompts[0]).toContain('gap, unsafe-destination');
     expect(claim).toBeTruthy();
     expect(f.job.ciDiagnosticAssignment).toMatchObject({ claim, at: f.job.ciRecoveryAttemptAt,
@@ -104,7 +105,7 @@ test.each(['EACCES', 'ETIMEDOUT', 'malformed'] as const)('a %s directory ACL obs
     expect(mode & 0o777).toBe(0o700);
     expect(read).toHaveBeenCalledWith(expect.arrayContaining([{ path: realpathSync(dir), dev, ino }]));
     expect(readdirSync(dir)).toEqual([]);
-    expect(execute).not.toHaveBeenCalled();
+    expect(execute.mock.calls.filter(([bin, args]) => !instructionRead({ bin, args }))).toEqual([]);
     expect(f.gets).toEqual([]);
     expect(f.prompts).toEqual([]);
     expect(f.job.ciRecoveryAttemptAt).toBeUndefined();

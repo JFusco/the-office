@@ -927,9 +927,32 @@ test('a prior CI recovery attempt can only be read back, never create a second r
     a.pr.merged_at = '2026-10-28T15:00Z';
     a.pr.merge_commit_sha = a.job.mergeCommit;
     a.job.ciRecoveryAttemptAt = 'earlier';
+    Object.assign(a.job, { stage: 'ci-recovery', status: 'working' });
     a.engine.agents.run = async (role, task, _schema, options) => { expect(role).toBe('pm'); expect(options?.readOnly).toBe(true); expect(task).toContain('READ-BACK ONLY'); return { outcome: 'needs-human', issue: 0, summary: 'The original issue creation is uncertain; inspect the saved receipt.', receipts: [] } as any; };
     await expect(a.delivery.recoverMergeCI(a.job)).rejects.toThrow('uncertain');
     expect(a.job.ciFollowupKey).toBeUndefined();
+});
+test('a first legacy CI recovery reads AGENTS.md at the fetched target before its attempt marker', async () => {
+    for (const fail of [false, true]) {
+        const a = setup('# Brain rules\n');
+        Object.assign(a.job, { pr: 700, head, mergeCommit: 'c'.repeat(40), stage: 'ci-recovery', status: 'working' });
+        a.pr.merged_at = '2026-10-28T15:00Z'; a.pr.merge_commit_sha = a.job.mergeCommit;
+        const execute = a.delivery.execute;
+        a.delivery.execute = async (program, args, options) => {
+            if (fail && program === 'git' && args[0] === 'fetch') throw new Error('synthetic fetch failure');
+            return execute(program, args, options);
+        };
+        const tasks: string[] = [], options: any[] = [];
+        a.engine.agents.run = async (_role, task, _schema, opts) => { tasks.push(task); options.push(opts); return { outcome: 'needs-human', issue: 0, summary: 'Joe must restore runner access.', receipts: [] } as any; };
+        await expect(a.delivery.recoverMergeCI(a.job)).rejects.toThrow(fail ? 'synthetic fetch failure' : 'runner access');
+        if (fail) {
+            expect(tasks).toEqual([]); expect(a.job.ciRecoveryAttemptAt).toBeUndefined(); expect(a.job.ciRecoveryAssignee).toBeUndefined();
+        } else {
+            expect(tasks[0]).toContain(`<<<AGENTS.md@${a.pr.base.sha}\n# Brain rules\n`);
+            expect(options[0].suppliedInstructions).toBe(`AGENTS.md at origin/main ${a.pr.base.sha}`);
+            expect(a.job.ciRecoveryAttemptAt).toBeTruthy();
+        }
+    }
 });
 test('a published draft finding hands off to automatic preparation without replaying publication', async () => {
     const a = setup();

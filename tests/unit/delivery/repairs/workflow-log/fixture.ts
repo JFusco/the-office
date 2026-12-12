@@ -2,7 +2,7 @@ import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, 
 import { join } from 'node:path';
 import { vi } from 'vitest';
 import type { WorkflowLogOwner } from '../../../../../src/contracts/workflow-log-input';
-import { ciFixture, newHead } from '../../../../fixtures/ci-repair';
+import { ciFixture, instructionRead, newHead } from '../../../../fixtures/ci-repair';
 import { claimedDelivery } from '../../../../fixtures/delivery-claim';
 import { logDestination } from '../../../../../server/delivery/repairs/workflow-log/destination';
 import * as profiles from '../../../../../server/delivery/repairs/workflow-log/launch-profile';
@@ -47,7 +47,10 @@ export function logFixture() {
     };
     f.delivery.verifyPR = async () => f.pr;
     const archive = zipWithName('verify/3_Unit tests.txt', Buffer.from('begin\n##[error]Unique failed-step line from ZIP\nend'));
+    const ciExecute = f.delivery.execute;
     f.delivery.execute = async (program, args, opts = {}) => {
+        // The PM starts in the primary checkout, so the Office first reads AGENTS.md at the fetched target.
+        if (program === 'git' && instructionRead({ bin: program, args })) return ciExecute(program, args, opts);
         if (program !== binary || !opts.readOnly || opts.probeGitHubQuota !== false) throw Error('Unexpected fixture command');
         const env = { ...service, ...opts.env };
         events.beforeLaunch(args[0],env);
