@@ -56,6 +56,13 @@ export async function reconcileStoppedCard(delivery: GitHubDelivery, job: Ticket
     const shouldBlock = () => card.stop === stoppedAt(job) && stoppedCardEligible(store, job);
     guard();
     if (card.phase === 'pending') {
+        // No lane saved, no move sent and no person's move recorded: drop it rather than release it, so a later
+        // schedule can admit this stop again. A released card would suppress that admission for good.
+        if (!card.route && !card.humanMoved && !priorMove(store, job, card, false) && !shouldBlock()) {
+            delete job.stoppedCard;
+            store.save();
+            return;
+        }
         const moved = await moveStoppedCard(store, execute, job, card, false, guard, shouldBlock);
         guard();
         card.phase = moved ? 'moved' : 'released';

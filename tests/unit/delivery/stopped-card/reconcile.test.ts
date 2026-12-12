@@ -6,6 +6,8 @@ import { runStoppedCardRequest } from '../../../../server/delivery/stopped-card/
 import { requeuePRReview } from '../../../../server/scheduling/review-transitions';
 import { withAssignment } from '../../../../server/workers/assignment-context';
 import { CREATED, cleanupFakes, fakeGitHub } from '../support/fake-github';
+import { markAwaitingRepair, unmark } from '../../incidents/repair/mark-fixture';
+import { stoppedCardEligible } from '../../../../server/delivery/stopped-card/eligible';
 import type { Store } from '../../../../server/store/store';
 import type { GitHubDelivery } from '../../../../server/delivery/pipeline/github-delivery';
 import type { HarnessRequest } from '../../../../src/shared';
@@ -281,4 +283,87 @@ test('moving a stopped candidate to Backlog retires the episode across subsequen
     expect(f.store.state.coordination!.requests).toHaveLength(1);
     expect(f.state.mutations).toHaveLength(count);
     expect(f.candidate().id).not.toBe(f.job.id);
+});
+
+function markRepairWait(f: ReturnType<typeof stopped>) {
+    const at = f.store.clock.now().toISOString();
+    markAwaitingRepair(f.store.state, f.store.project.id, { kind: 'delivery', id: f.job.id }, f.job.stage, { since: at, progressAt: at });
+    expect(stoppedCardEligible(f.store, f.job)).toBe(false);
+}
+
+test('a repair wait admitted before the claimed handler leaves the same stop free for a second admission once it ends', async () => {
+    const f = stopped(), first = f.job.stoppedCard!;
+    markRepairWait(f);
+    await run(f.store, f.delivery, f.request);
+    expect(f.job.stoppedCard).toBeUndefined();
+    expect(f.state.mutations).toEqual([]);
+    // While the wait holds, no poll admits the stop again: a drop cannot start an admit-and-drop loop.
+    for (let poll = 0; poll < 3; poll++) scheduleStoppedCards(f.store);
+    expect(f.job.stoppedCard).toBeUndefined();
+    expect(f.store.state.coordination!.requests).toHaveLength(1);
+    unmark(f.store.state);
+    scheduleStoppedCards(f.store);
+    const second = f.store.state.coordination!.requests!.at(-1)!;
+    expect(second.id).not.toBe(f.request.id);
+    expect(f.job.stoppedCard).toMatchObject({ stop: first.stop, phase: 'pending' });
+    expect(f.job.stoppedCard!.id).not.toBe(first.id);
+    await run(f.store, f.delivery, second);
+    expect(f.state.cards[0].status).toBe('block');
+    expect(f.state.comments).toHaveLength(1);
+});
+
+test('a card with a saved route is still released when its stop is no longer eligible', async () => {
+    const f = stopped(), card = f.job.stoppedCard!;
+    card.route = { project: 'project', field: 'status', item: 'issue-card', source: 'review', block: 'block' };
+    markRepairWait(f);
+    await run(f.store, f.delivery, f.request);
+    expect(f.job.stoppedCard).toBe(card);
+    expect(card.phase).toBe('released');
+    unmark(f.store.state);
+    scheduleStoppedCards(f.store);
+    expect(f.store.state.coordination!.requests).toHaveLength(1);
+    expect(f.state.mutations).toEqual([]);
+});
+
+test('a card with a dispatched Block move is kept and never admitted again for its stop', async () => {
+    const f = stopped(), card = f.job.stoppedCard!;
+    await run(f.store, f.delivery, f.request);
+    const writes = f.state.mutations.length;
+    // A restart that lost the phase write: the move was dispatched, so the card stays, whatever eligibility says now.
+    card.phase = 'pending';
+    markRepairWait(f);
+    await run(f.store, f.delivery, f.request);
+    expect(f.job.stoppedCard).toBe(card);
+    expect(card.phase).toBe('commented');
+    expect(f.state.mutations).toHaveLength(writes);
+    unmark(f.store.state);
+    scheduleStoppedCards(f.store);
+    expect(f.store.state.coordination!.requests).toHaveLength(1);
+});
+
+test('a card with a dispatched Block move and no saved route is never dropped', async () => {
+    const f = stopped(), card = f.job.stoppedCard!;
+    await run(f.store, f.delivery, f.request);
+    const writes = f.state.mutations.length;
+    // A record from before routes were saved: the move alone keeps the card, and its read-back still needs the lane.
+    card.phase = 'pending';
+    delete card.route;
+    markRepairWait(f);
+    await expect(run(f.store, f.delivery, f.request)).rejects.toThrow(/no saved lane/);
+    expect(f.job.stoppedCard).toBe(card);
+    expect(card.phase).toBe('pending');
+    expect(f.state.mutations).toHaveLength(writes);
+});
+
+test('a card a person already moved keeps its release, so its stop is not admitted again', async () => {
+    const f = stopped(), card = f.job.stoppedCard!;
+    card.humanMoved = true;
+    markRepairWait(f);
+    await run(f.store, f.delivery, f.request);
+    expect(f.job.stoppedCard).toBe(card);
+    expect(card).toMatchObject({ phase: 'released', humanMoved: true });
+    unmark(f.store.state);
+    scheduleStoppedCards(f.store);
+    expect(f.store.state.coordination!.requests).toHaveLength(1);
+    expect(f.state.mutations).toEqual([]);
 });

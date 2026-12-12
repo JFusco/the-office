@@ -95,7 +95,7 @@ test('a refusal that cannot be replayed is not carded while a repair wait holds 
     expect(cardRequests(x)).toHaveLength(1);
 });
 
-test('the claimed handler gives the same answer: a repair wait admitted after scheduling releases the card without a move or comment', async () => {
+test('the claimed handler gives the same answer: a repair wait admitted after scheduling drops the unmoved card without a move or comment', async () => {
     const x = refused(false);
     x.job.stop = { kind: 'unclassified', at: x.job.stop!.at };
     scheduleStoppedCards(x.f.store);
@@ -103,7 +103,7 @@ test('the claimed handler gives the same answer: a repair wait admitted after sc
     const at = x.f.store.clock.now().toISOString();
     markAwaitingRepair(x.f.store.state, x.f.store.project.id, { kind: 'delivery', id: x.job.id }, 'implement', { since: at, progressAt: at });
     await run(x, request);
-    expect(x.job.stoppedCard!.phase).toBe('released');
+    expect(x.job.stoppedCard).toBeUndefined();
     expect(x.f.state.cards[0].status).toBe('progress');
     expect(x.f.state.comments).toEqual([]);
     expect(x.f.state.mutations).toEqual([]);

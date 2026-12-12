@@ -19,6 +19,7 @@ import { Store } from '../../../../../server/store/store';
 import { withAssignment } from '../../../../../server/workers/assignment-context';
 import type { HarnessRequest } from '../../../../../src/shared';
 import { claimedDelivery } from '../../../../fixtures/delivery-claim';
+import { markAwaitingRepair, unmark } from '../../../incidents/repair/mark-fixture';
 import { reviewFixture } from './fixture';
 
 type Fixture = Awaited<ReturnType<typeof reviewFixture>>;
@@ -232,6 +233,47 @@ test('a second stop on the recovered head returns its own card and keeps the ori
         expect(remote.lane).toBe(job.stoppedCard?.route?.source);
         expect(remote.writes).toBe(3);
         expect(store.getEffect(returned.id)).toEqual(returned);
+        expect(technicalReviewRepairInput(store, job)?.findings).toEqual(negative.findings);
+
+        store.putEffect({ ...returned, target: 'board:other-card', payload: { ...returned.payload, item: 'other-card' },
+            receipt: { ...(returned.receipt as object), item: 'other-card' } });
+        expect(() => technicalReviewRepairInput(store, job)).toThrow(/verified Effect receipt/);
+    } finally { world.close(); }
+});
+
+test('a later stop whose unmoved card was dropped still proves the original card return for the repair', async () => {
+    const world = await reviewFixture({ stoppedCard: true });
+    try {
+        const { store, job, remote, negative } = world;
+        const request = submitReview(world);
+        await runScheduledRequest(world, request);
+        expect(request.status, request.detail).toBe('completed');
+        const original = job.stoppedCard!;
+        const runCardRequest = async () => {
+            scheduleStoppedCards(store);
+            const cardRequest = store.state.coordination!.requests!.find(item => item.action === 'reconcile-stopped-card' &&
+                item.head === job.stoppedCard?.id)!;
+            await runScheduledRequest(world, cardRequest);
+            expect(cardRequest.status, cardRequest.detail).toBe('completed');
+        };
+        await runCardRequest();
+        expect(original.phase).toBe('released');
+        const returned = store.getEffect<{ item: string }>(`harness:${job.id}:stopped-card:${original.id}:return`)!;
+
+        job.status = 'blocked';
+        job.detail = 'The repair stopped again before changing the candidate.';
+        scheduleStoppedCards(store);
+        expect(job.stoppedCard).toMatchObject({ stage: 'update-base', phase: 'pending' });
+        expect(job.stoppedCard!.id).not.toBe(original.id);
+        // A repair wait admitted before the claimed handler: the later card is dropped with nothing sent.
+        const at = store.clock.now().toISOString();
+        markAwaitingRepair(store.state, store.project.id, { kind: 'delivery', id: job.id }, job.stage, { since: at, progressAt: at });
+        await runCardRequest();
+        expect(job.stoppedCard).toBeUndefined();
+        expect(remote.writes).toBe(1);
+
+        unmark(store.state);
+        job.status = 'queued';
         expect(technicalReviewRepairInput(store, job)?.findings).toEqual(negative.findings);
 
         store.putEffect({ ...returned, target: 'board:other-card', payload: { ...returned.payload, item: 'other-card' },
