@@ -53,3 +53,18 @@ test.each(['size', 'link', 'path', 'extra', 'future version', 'operation'])('rej
     writeFileSync(file, JSON.stringify(data));
     expect(() => readInventory(root, dir, operation)).toThrow();
 });
+
+test('private checkpoint and controller schema changes count as layout boundaries', () => {
+    const { root, add, hash } = fixture(), { dir, operation, file, data } = add(1);
+    const read = (kind: string, version: number, sourceRoot = root) => {
+        const dep = { kind, owner: 'private', path: 'private.sqlite', bytes: 1, sha256: hash,
+            schema: { userVersion: version, schemaDigest: hash } };
+        writeFileSync(file, JSON.stringify({ ...data, version: 2, sourceRoot, dependencies: [dep], gaps: [] }));
+        return readInventory(root, dir, operation);
+    };
+    const first = read('overlord', 0);
+    expect(first.local).toBe(true);
+    expect(first.layout).not.toBe(read('overlord', 1).layout);
+    expect(first.layout).not.toBe(read('controller', 0).layout);
+    expect(read('overlord', 0, '/elsewhere').local).toBe(false);
+});
