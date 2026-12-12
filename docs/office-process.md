@@ -1184,6 +1184,21 @@ current incident subjects and repair ownership. A candidate is a request for dia
 An unresolved write still needs read-back. Holds and uncertain ownership prevent selection.
 The observer cannot publish, dispatch a worker, change an incident or resume a job.
 
+The separate decision in `server/overlord/authorize-repair.ts` accepts trusted harness observations
+and returns one proposed step. It has no transport or live switch. A private claim covers one
+cause and the exact open stops. Search Office issues, pull requests and branches before filing.
+Follow other owners and reconcile unsettled Effects first. Only a reproduced display defect with
+the same isolated test failing on main and passing on the candidate, fresh independent approval
+of the complete change and a passing merge result can reach a merge proposal. Sensitive changes
+and incomplete proof go to the operator. The App publisher must independently qualify each write.
+
+Use the ledger's revision and original event ID for an interrupted command. Bind the confirmed
+merge to the original repair once, even after main advances, with one boundary the Office can
+evaluate or an explicit reason per subject. A recorded binding still in `fixing` waits for ledger
+reconciliation. The controller owns deployment. The Office recognizes the release and controls
+each resume. The Overlord reads individual outcomes, preserves recorded verification during an
+admission pause and escalates recurrence without attempting a second resume.
+
 ### An issue closed as completed retires its job
 
 Closing an issue as completed is the person's decision that the work is done. On observation the Office
