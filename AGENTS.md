@@ -151,7 +151,11 @@ src/
   `prerequisites` gate work. There, model-written findings are advisory unless the model
   returns a blocking `outcome`. On any project, implement-stage findings the writer marks
   advisory do not block its passed result while its approach keeps a technical review, which
-  judges them; with review `none` they block.
+  judges them; with review `none` they block. On a project that is not hands-off, a passed
+  result is also not blocked by a finding another stage settles: a draft's advisory notes, as
+  the draft and then preparation return them for the readiness review to judge, and what the
+  last readiness review left open, as a base update returns it
+  (`server/delivery/findings/unowned-findings.ts`).
 
 ## Verification
 
