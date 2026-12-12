@@ -660,8 +660,17 @@ a new placement (out of Backlog and back) is promoted again.
 
 A person putting the card back in In review asks for a stopped candidate review to run again
 (`server/delivery/parking/requeue-returned.ts`). The same poll applies this, in every mode, to a job
-stopped at `review`. In review is the lane the review's own board move expects, so the rerun finds
-the card where an operator's requeue would. A move to Backlog follows the retirement rule above.
+stopped at `review`. The decision needs only the completed assignment read (the issue list and the
+board) and local job state, so the poll makes it once that read is complete, before triage, bot
+adoption, alerts, discovery and Backlog retirement. A later step that fails still ends the poll and
+records its error, and it no longer holds back a return the Office has already read. Only the
+repair-assignment read-back (`server/maintenance/brain/repair-assignment-readback.ts`) reads GitHub
+between that read and the decision. A read of its own that fails does not end the poll; a GitHub quota
+hold it passes on would, and that poll requeues nothing. A failed assignment read requeues nothing
+either, nor does a poll that a quota hold defers. The base-update return below is decided at the same
+point.
+In review is the lane the review's own board move expects, so the rerun finds the card where an
+operator's requeue would. A move to Backlog follows the retirement rule above.
 The card's Status must have been set after the recorded stop, so the lane it was already in does not
 count, and a stop with no recorded time is left to an operator. A technical review the harness
 declines and leaves blocked records its stop at the decision time

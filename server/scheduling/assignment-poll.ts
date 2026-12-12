@@ -296,13 +296,18 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
         }
         if (this.store.project.provider === 'github') {
             const delivery = new GitHubDelivery(this.store, this.engine, this.execute, this.sessionBridge);
-            const inventory = sharedPullInventory(delivery);
-            if (this.state.triage) await triageGitHub(this, delivery, triageInventory, inventory, now);
             const ownedAssignments = (jobs: NonNullable<typeof this.state.jobs>) => assigned.filter(issue => {
                 if (dashboardBlock(this.store.project.repository, issue.key, issue.dashboardDisposition)) return false;
                 const job = jobs.find(row => row.key === issue.key && row.status !== 'cancelled');
                 return !job || !!matchingOwner(job, (issue.assignees ?? [issue.assignee]).map(login => ({ login })));
             });
+            // A card put back in In review asks for a stopped candidate review to run again; a card put back in the lane
+            // a spent base-update preflight stopped it from asks for that update-base to run again. It needs only the
+            // completed assignment read and local job state, so it runs before any provider step below can end the poll.
+            const returned = delivery.observableJobs();
+            requeueReturned(this.store, returned, ownedAssignments(returned));
+            const inventory = sharedPullInventory(delivery);
+            if (this.state.triage) await triageGitHub(this, delivery, triageInventory, inventory, now);
             if (background) {
                 // One complete open-PR list serves this pass's readers; a PR-body PATCH makes the next reader read it again.
                 for (const issue of assigned) {
@@ -355,9 +360,6 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
             // A move to Backlog can retire a stopped job the Office may act on in any mode.
             const stopped = delivery.observableJobs(), cards = ownedAssignments(stopped);
             await retireBacklogged(this.store, this.execute, stopped, cards);
-            // A card put back in In review asks for a stopped candidate review to run again; a card put back in the lane
-            // a spent base-update preflight stopped it from asks for that update-base to run again.
-            requeueReturned(this.store, stopped, cards);
             await withGitHubSource('dependency-refresh', () => delivery.refreshDependencies(inventory));
             await withGitHubSource('pr-observation', () => {
                 if (evidence && proof) {
