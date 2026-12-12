@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
 import { workKey } from '../../../src/contracts/work';
 import { readBoundedBytesNoFollowSync } from '../../store/owned-artifact';
+import { DEPLOY_PROJECT } from '../controller-effects';
 import { DEPLOY_STEPS, DeployOutcome, RollbackFacts } from '../deploy-facts';
 import { deployJournalPath, readDeployJournal } from '../deploy-journal';
 import { deployPaths, operationPaths } from '../deploy-paths';
@@ -59,7 +60,7 @@ export function reviewDependencies(root: string) {
             const rows = db.prepare(`SELECT id, work_key, status, body FROM ${table} WHERE status NOT IN (${settled}) OR json_extract(body,'$.status') IS NOT status`);
             for (const row of rows.iterate()) {
                 const { id, work, status } = JSON.parse(String(row.body));
-                if (id !== row.id || status !== row.status || work.projectId !== 'office-deploy' || workKey(work) !== row.work_key
+                if (id !== row.id || status !== row.status || work.projectId !== DEPLOY_PROJECT.id || workKey(work) !== row.work_key
                     || !deploymentName.test(work.id)) throw Error('Unidentified controller work');
                 held.add(work.id);
             }
