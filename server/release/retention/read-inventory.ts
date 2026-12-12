@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { z } from 'zod';
 import { INVENTORY_FILE } from '../backup-stores';
 import { DeployOutcome } from '../deploy-facts';
@@ -79,8 +79,11 @@ export function readInventory(root: string, directory: string, operation: string
         const end = DeployOutcome.parse(JSON.parse(raw.toString('utf8')));
         deployed = end.operation === operation && end.status === 'deployed';
     } catch { /* Missing or unrecognized outcome. Preserve the set and its timeline position. */ }
-    return { operation, at: data.at, bytes, deployed, layout: fingerprint(JSON.stringify([layout,
-        (data.absent || []).map(db => db.name).sort()])), inventorySha256: fingerprint(raw),
+    const privateStores = dependencies.filter(dep => dep.kind === 'controller' || dep.kind === 'overlord')
+        .map(dep => JSON.stringify([dep.kind, dep.owner, dep.path, dep.schema?.userVersion, dep.schema?.schemaDigest])).sort();
+    return { operation, at: data.at, bytes, deployed, local: data.version === 2 && data.sourceRoot === resolve(root),
+        layout: fingerprint(JSON.stringify([layout, (data.absent || []).map(db => db.name).sort(), privateStores])),
+        inventorySha256: fingerprint(raw),
         databases: data.databases.map(({ name, bytes, sha256 }) => ({ name, bytes, sha256 })),
         dependencies: dependencies.map(({ kind, owner, bytes, sha256, copy }) => ({ kind, owner, bytes, sha256, copied: !!copy })),
         gaps: data.version === 2 ? data.gaps.length : null,
