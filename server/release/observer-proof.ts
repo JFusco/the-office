@@ -35,5 +35,9 @@ export function observerProof(db: DatabaseSync) {
             digest.update(JSON.stringify(row) + '\n');
         }
     }
+    // A restored qualification must still point to the same live or revoked activation.
+    if (db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='github_write_routes'").get())
+        for (const row of db.prepare('SELECT * FROM github_write_routes ORDER BY project_id,operation').iterate())
+            digest.update('github_write_routes:' + JSON.stringify(row) + '\n');
     return digest.digest('hex');
 }

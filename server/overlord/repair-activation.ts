@@ -8,10 +8,12 @@ import { entryDigest, rollbackDigest } from '../github/identity/route-entry';
 import { changeDigest } from '../github/identity/write-boundary';
 import { resolveWrite, routeEntry } from '../github/identity/write-identity';
 import { sharedPublishers } from '../github/identity/write-inventory';
+import { checkpointPublisher } from '../github/identity/checkpoint-publisher';
 import { routeMutations } from '../github/identity/write-operations';
 import type { GitHubAppConfig } from '../github/identity/app-config';
 import { projectPolicy } from '../office/project-policy';
 import { repairAction } from './repair-action';
+import { trialState } from './trial-proof';
 
 export interface Bot { appId: number; botId: number; botLogin: string; installationId: number; repositoryId: number }
 type Action = ReturnType<typeof repairAction>;
@@ -28,14 +30,12 @@ function principal(store: Store, bot: Bot, action: Action) {
 }
 
 /** Never reuse another Store's trials. Rebuild the original entry, including its target, change and pre-state. */
-function checkTrial(store: Store, proof: EffectIntent, bot: Bot, route: Action, predecessor: string | null) {
+export function checkTrialBinding(store: Store, proof: Readonly<EffectIntent>, bot: Bot, route: Action, predecessor: string | null) {
     const action = repairAction(proof.payload as Action['payload']);
-    const beforeDigest = proof.writer?.binding.beforeDigest, actor = proof.qualification?.actor;
-    requireProof(proof.status === 'verified' && proof.dispatchedAt && proof.verifiedAt && proof.work.projectId === store.project.id &&
+    const beforeDigest = proof.writer?.binding.beforeDigest;
+    requireProof(proof.work.projectId === store.project.id &&
         action.operation === route.operation && action.operation === proof.operation && action.target === proof.target &&
-        isDeepStrictEqual(action.payload, proof.payload) && beforeDigest && /^[a-f0-9]{64}$/.test(beforeDigest) &&
-        actor?.login === bot.botLogin && actor.id === bot.botId && proof.qualification?.target === proof.target &&
-        proof.qualification.record && proof.qualification.transition);
+        isDeepStrictEqual(action.payload, proof.payload) && beforeDigest && /^[a-f0-9]{64}$/.test(beforeDigest));
     const binding = { adapter: proof.operation, target: proof.target, beforeDigest, expectedDigest: changeDigest(proof) };
     const revokes = predecessor ? { revokes: predecessor } : {};
     const digest = entryDigest({ mode: 'qualify', effectId: proof.id, installationId: bot.installationId,
@@ -47,6 +47,9 @@ function checkTrial(store: Store, proof: EffectIntent, bot: Bot, route: Action, 
 /** Historical read-back may follow a rollback. A fresh write requires the current, explicitly active grant. */
 export function repairWriter(store: Store, bot: Bot, config: GitHubAppConfig, action: Action, id: string, historical?: EffectWriter): EffectWriter {
     const op = action.route.operation, state = routeState(store, op);
+    requireProof(config.appId === bot.appId && config.botId === bot.botId && config.botLogin === bot.botLogin &&
+        config.installationId === bot.installationId && config.repositories[store.project.id]?.repositoryId === bot.repositoryId &&
+        config.repositories[store.project.id].repository === OFFICE_REPOSITORY);
     requireProof(state.kind === 'active' || state.kind === 'revoked');
     const binding = { adapter: action.operation, target: action.target, expectedDigest: changeDigest({ ...action, id }) };
     const seen = new Set<string>(), used = new Set<string>();
@@ -67,7 +70,16 @@ export function repairWriter(store: Store, bot: Bot, config: GitHubAppConfig, ac
             const proof = store.getEffect(key);
             requireProof(proof && proof.id === key && !used.has(key) && (!!proof.activation === (key === owner)));
             used.add(key);
-            checkTrial(store, proof, bot, action, marker.predecessor);
+            checkTrialBinding(store, proof, bot, action, marker.predecessor);
+            const actor = proof.qualification?.actor;
+            requireProof(proof.status === 'verified' && proof.dispatchedAt && proof.verifiedAt &&
+                actor?.login === bot.botLogin && actor.id === bot.botId && proof.qualification?.target === proof.target &&
+                proof.qualification.record && proof.qualification.transition);
+            if (checkpointPublisher(store, op)) {
+                const hook = marker.revocation ? (proof.expectedState as { pushHook?: string } | null)?.pushHook :
+                    config.repositories[store.project.id].pushHooks?.[0];
+                trialState(bot, proof, proof.payload as Action['payload'], hook);
+            }
         }
         if (owner === desired) found = true;
         owner = marker.predecessor;
@@ -84,7 +96,7 @@ export function repairWriter(store: Store, bot: Bot, config: GitHubAppConfig, ac
     else {
         const entry = routeEntry(store, config, op);
         requireProof(state.kind === 'active' && entry && entry !== 'operator' && entry.mode === 'office-app' && ids(entry.proofEffectIds) &&
-            !sharedPublishers(store.project, projectPolicy(store.project).handsOff, op).length);
+            (checkpointPublisher(store, op) || !sharedPublishers(store.project, projectPolicy(store.project).handsOff, op).length));
         const decision = resolveWrite(store, config, { effectId: id, operation: op, binding }, { apply: false });
         requireProof(decision.kind === 'app' && isDeepStrictEqual(decision.grant, writer.grant));
     }

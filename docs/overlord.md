@@ -62,6 +62,6 @@ install -m 600 observer.plist "$plist"
 
 From the prior installation, run `node --import tsx server/overlord/main.ts resume "$data"` only if observation was enabled before the temporary rollback pause. Leave an intentional pause in place. Run `node --import tsx server/overlord/main.ts status "$data"` there and confirm `paused` matches the original state.
 
-## Future repair authority
+## Supervised publication and future repair authority
 
-Before enabling any repair, verify a coordinated backup of the private store and an isolated end-to-end recovery. Future publication requires a separate Office-only App binding and a qualified route for each operation. A comment receipt grants no permission to push, create a PR or merge. No fallback to the operator is authorized for autonomous publishing.
+Before enabling any repair, verify a coordinated backup of the private store and an isolated end-to-end recovery. Use the [supervised App procedure](./overlord-app.md) for the separate Office-only binding and a verified route for each operation. A comment receipt grants no permission to push, create a PR or merge. No fallback to the operator is authorized for autonomous publishing.

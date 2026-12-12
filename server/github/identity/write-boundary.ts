@@ -214,7 +214,7 @@ export async function reconcileGitHubWrite<R>(store: Store, id: string, readBack
         const authenticate = (current: Readonly<EffectIntent>) => {
             if (!isDeepStrictEqual(current, intent)) throw new WriteHeld(route.operation, 'the original intent changed');
             strict.authenticate(current);
-            requireIssuer(store, strict.issuer, intent.writer!);
+            requireIssuer(store, strict.issuer, intent.writer!, strict.checkpointTrial);
         };
         authenticate(intent);
         const token = await appToken(githubIdentity(store), route, intent.writer.installationId!, intent.writer.repositoryId!, strict.issuer);

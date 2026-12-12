@@ -24,6 +24,12 @@ const journal = (mutation: WriteMutation, module: string): InventoryEntry => ({ 
 const worker = (mutation: WriteMutation, module: string, scope: 'all' | 'non-hands-off'): InventoryEntry => ({ adapter: '', mutation, module, publisher: 'worker', scope });
 
 export const WRITE_INVENTORY: readonly InventoryEntry[] = [
+    // The separate repair checkpoint uses these fixed adapters for both supervised trials and activated writes.
+    direct('github-issue-create', 'rest-create-issue', 'server/overlord/repair-action.ts'),
+    direct('git-push', 'git-push', 'server/overlord/repair-action.ts'),
+    direct('github-pr-create', 'rest-create-pull', 'server/overlord/repair-action.ts'),
+    direct('github-pr-ready', 'cli-pr-ready', 'server/overlord/repair-action.ts'),
+    direct('github-merge', 'rest-merge-pull', 'server/overlord/repair-action.ts'),
     harness('git-push', 'git-push', 'server/delivery/publication/publish-pr.ts'),
     harness('ci-commit-messages', 'git-force-push', 'server/delivery/repairs/ci-publication.ts'),
     harness('git-remote-branch-delete', 'rest-delete-ref', 'server/delivery/candidate/remove-candidate.ts'),

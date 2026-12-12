@@ -2806,14 +2806,16 @@ checks every mutation's trial and actor-bearing read-back again before dispatch.
 It cannot promote, revoke or fall back to the operator. Rollback holds new sends.
 Read-back uses the original writer. Turning publication off keeps observation on.
 
-The existing manual qualification command covers comments only. Historical
-comment trials in another store grant no repair authority. No command currently
-qualifies and promotes the five repair operations on this checkpoint. Unchecked
-worker paths block promotion for issue creation, push and PR creation across
-projects, and for marking ready under the private project's default policy.
-Merge could qualify with its own trial and independent approval. Until those
-steps have been completed separately, all five operations remain held.
-The repair model has no access to this publisher.
+Use the [supervised trial command](./overlord-app.md) to qualify and promote
+one operation at a time on one approved Office change. Each operation requires
+its own approval, durable Effect ID and verified bot record in the private
+checkpoint. A confirmed revocation can retire an unsent prepared trial. An
+attempted write still requires read-back. Earlier comment trials in other stores
+grant no repair authority. The publisher inventory distinguishes the specific
+private Store and its bound runtime from service projects, where direct worker
+publication and journal writers still prevent promotion of shared routes.
+No trial runs on a timer. Promotion grants neither worker access nor permission
+to start, merge or deploy a repair. The observer remains read-only.
 
 ### Deployment fence and admission journal
 

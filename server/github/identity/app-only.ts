@@ -6,6 +6,7 @@ import { Effects } from '../../store/effects';
 import type { Store } from '../../store/store';
 import type { InstallationTokens } from './installation-token';
 import { privateIdentity } from './identity-runtime';
+import { checkpointPublisher } from './checkpoint-publisher';
 import { withWriteCredential } from './write-credential-scope';
 import type { SelectedWriter } from './write-boundary';
 import { WriteHeld } from './write-refusals';
@@ -20,10 +21,12 @@ export interface OriginalApp {
     issuer: InstallationTokens;
     original: EffectIntent;
     authenticate(intent: Readonly<EffectIntent>): void;
+    checkpointTrial?: true;
 }
 
-export function requireIssuer(store: Store, issuer: InstallationTokens, writer: EffectWriter) {
-    if (writer.principal !== 'app' || writer.grant.kind !== 'activation' || !writer.appId ||
+export function requireIssuer(store: Store, issuer: InstallationTokens, writer: EffectWriter, checkpointTrial = false) {
+    if (writer.principal !== 'app' || writer.grant.kind !== (checkpointTrial ? 'trial' : 'activation') || !writer.appId ||
+        checkpointTrial && !checkpointPublisher(store, writer.operation) ||
         !issuer.forApp(writer.appId) || privateIdentity(store).tokens() !== issuer)
         throw new WriteHeld(writer.operation, 'the original installation issuer is unavailable');
 }

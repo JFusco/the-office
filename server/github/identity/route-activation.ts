@@ -6,6 +6,7 @@ import { projectPolicy } from '../../office/project-policy';
 import type { ActiveEntry, GitHubAppConfig, RollbackEntry } from './app-config';
 import { normalizedProofs, rollbackDigest } from './route-entry';
 import { routeOf, sharedPublishers } from './write-inventory';
+import { checkpointPublisher } from './checkpoint-publisher';
 import { MUTATIONS, routeMutations, type WriteOperation } from './write-operations';
 
 /**
@@ -116,7 +117,8 @@ export function promoteRoute(store: Store, config: GitHubAppConfig, operation: W
         if (missing.length) return { ok: false, reason: `no verified trial proves ${missing.join(', ')}` };
         if (routeMutations(operation).some(mutation => MUTATIONS[mutation].permissions === null)) return { ok: false, reason: 'no installation grant is established for this route' };
         const shared = sharedPublishers(store.project, projectPolicy(store.project).handsOff, operation);
-        if (shared.length) return { ok: false, reason: `${shared[0].module} can still publish this route without the checked claim` };
+        if (shared.length && !(checkpointPublisher(store, operation) && intents.length === 1 && intents[0]?.authorization === 'overlord-app-trial'))
+            return { ok: false, reason: `${shared[0].module} can still publish this route without the checked claim` };
         const boards = new Set(intents.map(proof => proof!.writer!.binding.board)), fields = new Set(intents.map(proof => proof!.writer!.binding.field));
         if (boards.size !== 1 || fields.size !== 1) return { ok: false, reason: 'the proofs bind different boards or fields' };
         const binding: RouteBinding = { ...configuredBinding(store, config, operation)!, adapters };
