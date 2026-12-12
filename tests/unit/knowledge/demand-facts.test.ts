@@ -54,6 +54,14 @@ test('a subject with no dispatched assignment has no demand section', () => {
     expect(demandFacts(undefined, subject)).toBeUndefined();
 });
 
+test('size-limit omissions take priority within the ten-entry demand cap', () => {
+    const grouped = Array.from({ length: 10 }, (_, i) => ({ ...ref(`G${i}`), reason: 'grouped' as const }));
+    const limited = { ...ref('L2'), reason: 'count-limit' as const };
+    const knowledge = state({ exposures: [exposure('1', { omitted: [...grouped, limited] })] });
+    const demand = demandFacts(knowledge, subject)!;
+    expect(demand.omitted).toEqual([limited, ...grouped.slice(0, 9)].map(({ scope, id, reason }) => ({ scope, id, reason })));
+});
+
 test('every list is bounded, keeping the newest assignments', () => {
     const many = Array.from({ length: 30 }, (_, i) => String(i + 1));
     const knowledge = state({

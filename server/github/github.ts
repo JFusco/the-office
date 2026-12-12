@@ -1,3 +1,4 @@
+import type { ReadAttempt } from '../scheduling/read-observation';
 import { projectOwnerQuery } from '../triage/github-cutoff';
 import { boardStatusIdentity, issueBoardValue } from './issue-board-value';
 import { command } from '../workers/process';
@@ -77,12 +78,12 @@ export class GitHubMonitor {
    * both resources on entry, before each GraphQL page and before publishing. A hold is returned with the prior
    * observation, time, status and error intact.
    */
-  async poll():Promise<QuotaHold|undefined>{
+  async poll(attempt?:ReadAttempt):Promise<QuotaHold|undefined>{
     const held=this.quota?.hold(GRAPHQL_WORK);if(held)return held;
-    try{await withGitHubSource('monitor',()=>this.observe(),{project:this.store.project.id});}
+    try{await withGitHubSource('monitor',()=>this.observe(attempt),{project:this.store.project.id});}
     catch(e){const hold=heldBy(e);if(hold)return hold;throw e;}
   }
-  private async observe(){
+  private async observe(attempt?:ReadAttempt){
     if(this.polling)return;this.polling=true;
     const standing=this.store.state.github&&{status:this.store.state.github.status,error:this.store.state.github.error};
     const prior=this.store.state.github??={status:'idle',observedAt:'',error:'',issues:[],prs:[],runs:[]};
@@ -119,9 +120,11 @@ export class GitHubMonitor {
         this.store.state.tickets.push({key:issue.key,summary:issue.title,type:'GitHub issue',status:issue.state,statusId:'',assignee:'',subtask:false,boardMember:true,url:issue.url,updated:issue.updatedAt,stage:'mailbox',activity:'waiting',blocker:'',runId:'',attempt:0,commit:'',branch:'',worktree:'',previewUrl:'',prId:0,results:{},findings:[],evidence:[],pilot:false,observedAt} satisfies Ticket);
       }
       this.store.emit('github-observed',`GitHub: ${state.issues.filter(i=>i.state==='open').length} open issues, ${prs.filter(p=>p.state==='open').length} open PRs; Actions tied to observed commits.`,'pm');
+      if(attempt){attempt.read=board?.error?'partial':'fresh';attempt.observedAt=observedAt;}
     }catch(e){
       // A hold met mid-read is a deferral: the status and error before the read stand, and a first observation stays absent.
       if(heldBy(e)){if(standing)Object.assign(prior,standing);else delete this.store.state.github;throw e;}
+      if(attempt)attempt.read='failed';
       prior.status='blocked';prior.error=String(e);
       if(e instanceof PRInventoryError)prior.observationFailure='pr-inventory';else delete prior.observationFailure;
       this.store.state.github=prior;this.store.emit('github-blocked',prior.error,'pm');

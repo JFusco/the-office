@@ -22,7 +22,7 @@ Files, all under the data root (`.local/`):
 | `deployments/<operation>.launch.json`, `.outcome.json` | That the controller was launched, and how it ended |
 | `deployments/controller.sqlite` | The controller's Effects: one record per mutation |
 | `deployments/STOP.json` | Present when a deployment needs a person |
-| `backups/<operation>/` | Store copies and `inventory.json`, for recovery by hand. A configured project with no store file yet is listed under `absent`, not copied |
+| `backups/<operation>/` | Store copies, `inventory.json` and, for version 2, `recovery/` for the controller and release records. A configured project with no store file yet is listed under `absent`, not copied |
 | `active-release.json` | The receipt of the last verified activation |
 
 ## Commands
@@ -55,7 +55,9 @@ none of its own. It reads commits as they were made (no replacement refs or graf
 nothing. A shallow clone, a target or a floor that checkout does not have, and a git failure are
 refused as well: the floor holds only on proof from a complete history. `--below-floor` skips the check and prints that
 it did. It is a person's decision, for stores that still hold the whole state row, such as a backup
-from before the row was dropped. `resume`, `end`, `pin` and `status` are not checked, and a release
+from before the row was dropped. Before going below the floor, stop each affected database's
+writers and take a current consistent copy as described in the [Office process](office-process.md#saved-state-in-parts-and-the-rollback-floor).
+`resume`, `end`, `pin` and `status` are not checked, and a release
 activated by hand never passes through the command.
 
 ## Outcomes
@@ -182,3 +184,48 @@ deployment.
 - Pause, drain or resume a project.
 - Switch controller code in the middle of an operation.
 - Release a fence another deployment holds.
+
+## Check a backup
+
+From a checkout with the restore checker, run
+`pnpm office release check-restore .local/backups/<operation>`. Use the original directory
+or a private copy preserving the data root layout. Keep the deployment journal, the
+project evidence and the monthly archives available at their original relative paths.
+Leave the running Office and the backup files untouched.
+
+The command prints JSON with the operation, inventory SHA-256, status and gaps.
+Only `verified` exits zero. Keep every `unverified` or `failed` set and its report.
+A failed check calls for better coverage and a new drill. It grants no permission to
+remove a backup, replay an action, or start a service on restored data.
+
+- The **pinned controller** must include the version 2 writer to produce new evidence.
+  With the service stopped and the deployment lock held, SQLite's backup API captures
+  committed database content including the WAL. This includes a separate copy of the
+  controller's database at `recovery/deployments/controller.sqlite` while its own backup step waits.
+  The inventory records a gap if that snapshot could not be captured. The frozen journal ends at
+  that step's intent. Its later receipt binds the inventory bytes. Release manifests,
+  the active record and the controller pin are saved separately. They identify the
+  binaries needed for recovery. Keep those release trees available.
+- Evidence files and monthly history remain external dependencies. Each saved range
+  starts at zero and ends before `bytes`. The whole range is hashed. For archives the
+  checker also verifies the count and ordered digest of JSON record IDs, including
+  repeated IDs. An append after the saved range is safe. A missing, rewritten or
+  torn prefix invalidates proof. The checker never trims an archive.
+- Every database is copied to a fresh private directory. The drill checks its size,
+  hash, SQLite header, schema, integrity and foreign keys. It reads the saved row and
+  parts with the normal conflict checks, then opens, upgrades and closes the private
+  stores twice. It checks claim and admission links, delivery owners including bot
+  adoptions, open outbox sources, time records, lesson citations and bound evidence.
+  Harper’s acceptance ledger preserves source IDs beyond the 100 displayed retrospectives.
+  Earlier lessons retain inline evidence. Lessons with a saved source subject depend on
+  the matching frozen packet unless a retired lesson has a recorded expiry. Pending
+  packet digests must match. Azure goal documents are checked against their saved text.
+  The drill compares outstanding writes and lesson references after both starts.
+  No scheduler or provider adapter runs. A verified backup can contain an uncertain
+  write. Its original intent and receipt still govern any later read-back.
+- Version 1 has no proof of the controller snapshot or archive prefixes and stays
+  unverified even when every SQLite copy passes. Absent project files, unsupported
+  evidence outside owned storage, and a separately running Overlord writer without
+  a coordinated checkpoint also prevent verification. A drill checks the recorded
+  material only. It cannot validate live provider state or substitute for a controlled
+  restoration by an operator.

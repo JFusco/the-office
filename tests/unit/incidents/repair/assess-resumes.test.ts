@@ -1,3 +1,4 @@
+import { recoveryBreakdown } from '../../../../server/incidents/repair/recovery-breakdown';
 import { expect, test } from 'vitest';
 import { groupCandidates } from '../../../../server/incidents/candidates';
 import { planSync } from '../../../../server/incidents/plan-sync';
@@ -158,4 +159,29 @@ test('with the Office\'s own inventory a checkpoint\'s native read-back is held 
     // A row's reason is the inventory's to give: without one, the generic reason stands.
     const plain: Record<string, ResumeRoute> = { 'retry-checkpoint': { subject: 'checkpoint', keyed: 'record', head: null, dispatch: 'none' } };
     expect(assessResumes({ ...bound, fixes: [{ ...bound.fixes![0], bindings: [bindings[1]] }] }, ENABLED, plain)!.subjects).toEqual([{ subject: 'brain/checkpoint/cp-2', standing: 'no-route', reason: 'This release cannot dispatch retry-checkpoint.', action: 'retry-checkpoint' }]);
+});
+
+test('changed heads and later episodes are separate from the stop the route covered', () => {
+    const bound = incident(subjects => subjects.map(subject => routed(subject)));
+    bound.subjects[0].head = 'b'.repeat(40);
+    bound.subjects[1].episode = 'e2';
+    const breakdown = recoveryBreakdown(bound, assessResumes(bound, ENABLED, ROUTES), []);
+    for (const row of breakdown.subjects.slice(0, 2)) {
+        expect(row).toMatchObject({ changed: true, recovered: false, standing: { standing: 'gone' }, original: { details: null } });
+        expect(row.original?.digest).not.toBe(row.latest?.digest);
+    }
+    expect(breakdown.subjects[2]).toMatchObject({ project: 'brain', changed: false, standing: { standing: 'due' },
+        original: { details: { episode: 'e1', stage: 'review' } }, nextAction: 'reconcile-review' });
+});
+
+test('the next action for a pending admitted resume reflects whether its boundary was declared', () => {
+    const bound = incident(([declared, undeclared]) => [
+        routed(declared),
+        { ...undeclared, disposition: 'undeclared-boundary', route: review, reason: 'Nothing observable' },
+    ]);
+    const resumes = assessResumes(bound, ENABLED, ROUTES, () => true);
+    expect(recoveryBreakdown(bound, resumes, []).subjects.slice(0, 2)).toMatchObject([
+        { standing: { standing: 'admitted' }, outcome: null, boundary: { kind: 'stage-left' }, nextAction: 'Observe the declared recovery boundary' },
+        { standing: { standing: 'admitted' }, outcome: null, boundary: null, nextAction: 'No recovery boundary was declared' },
+    ]);
 });

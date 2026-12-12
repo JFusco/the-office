@@ -1,5 +1,5 @@
 import type { DatabaseSync, StatementSync } from 'node:sqlite';
-import { sanitizeObject } from '../office/security';
+import { redactedText } from '../office/security';
 import type { StoreTimings } from './store-timings';
 import { LARGE_KEY_CHARS, redactEntries, type RedactedEntry } from './redact-entries';
 import { joinParts, readSaved, type PartRow } from './saved-state';
@@ -61,7 +61,7 @@ export class StateParts {
         return Object.fromEntries(saved.rows.map(({ key, position, body }) => {
             const value: unknown = JSON.parse(body);
             // A stored value becomes live again on load, and redacting it again can change its text.
-            const raw = JSON.stringify(sanitizeObject(value)) === body ? body : undefined;
+            const raw = redactedText(value) === body ? body : undefined;
             this.written.set(key, { position, raw, redacted: body });
             return [key, value];
         }));
@@ -120,7 +120,7 @@ export class StateParts {
                 if (before?.raw === raw) redacted = before.redacted;
                 else {
                     const byEntry = raw.length >= LARGE_KEY_CHARS ? redactEntries(value, raw, entries) : undefined;
-                    redacted = byEntry?.redacted ?? JSON.stringify(sanitizeObject(JSON.parse(raw)));
+                    redacted = byEntry?.redacted ?? redactedText(JSON.parse(raw));
                     entries = byEntry?.entries;
                     chars += byEntry?.chars ?? redacted.length;
                 }

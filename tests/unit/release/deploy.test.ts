@@ -139,7 +139,7 @@ test.each<[NonNullable<Behaviour['bootstrap']>, RegExp]>([
     expect(existsSync(operationPaths(w.dataRoot, OP).token)).toBe(true);
     // The target's plist is left in place and no backup was read back into a store.
     expect(w.plist().WorkingDirectory).toBe(releaseDirectory(w.dataRoot, TO));
-    expect(readdirSync(backup).sort()).toEqual(['brain.sqlite', 'inventory.json', 'office-control.sqlite']);
+    expect(readdirSync(backup).sort()).toEqual(['brain.sqlite', 'inventory.json', 'office-control.sqlite', 'recovery']);
     expect(readDeployStop(w.dataRoot)).toMatchObject({ operation: OP, step: `${rollbackOperation(OP)}:eligibility`, instruction: expect.stringContaining(`deploy end ${OP}`) });
     expect(existsSync(deployLockPath(w.dataRoot))).toBe(false);
 });
@@ -272,7 +272,7 @@ test('a configured project with no store yet deploys, and the backup lists that 
     const directory = resolve(releasePaths(w.dataRoot).backups, OP), inventory = JSON.parse(readFileSync(resolve(directory, 'inventory.json'), 'utf8'));
     expect(inventory.absent).toEqual([{ name: 'brain', source: w.projectDb }]);
     expect(inventory.databases.map((entry: { name: string }) => entry.name)).toEqual(['office-control']);
-    expect(readdirSync(directory).sort()).toEqual(['inventory.json', 'office-control.sqlite']);
+    expect(readdirSync(directory).sort()).toEqual(['inventory.json', 'office-control.sqlite', 'recovery']);
     const { receipts } = readDeployJournal(w.dataRoot, OP);
     expect(receipts.snapshot.admissions).toEqual([{ name: 'brain', cursor: null, absent: true, reason: expect.stringContaining('does not exist') }]);
     expect(receipts.snapshot.fingerprints).toContainEqual({ name: 'brain', digest: null, absent: true, reason: expect.stringContaining('does not exist') });

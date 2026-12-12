@@ -1,5 +1,8 @@
+import { groupRecords, lessonKey } from '../../src/knowledge/lesson-groups';
+import { visibleLesson } from './reviewed-groups';
 import { lessonForProject } from './lesson-for-project';
 import { installedLesson } from './lesson-procedures';
+import type { LessonExposure } from '../../src/contracts/knowledge';
 import type { Lesson, LessonStage } from '../../src/shared';
 import type { Store } from '../store/store';
 import { lessonCitation } from './outcomes/citation';
@@ -39,10 +42,8 @@ function render(lesson: Lesson): string {
     return (line.length <= limit ? line : `${line.slice(0, limit - 1)}…`) + citation;
 }
 
-export interface LessonSelection {
-    text: string; eligible: import('../../src/contracts/knowledge').LessonReference[];
-    selected: import('../../src/contracts/knowledge').LessonReference[];
-    omitted: (import('../../src/contracts/knowledge').LessonReference & { reason: 'count-limit' | 'character-limit' })[];
+export interface LessonSelection extends Pick<LessonExposure, 'eligible' | 'selected' | 'omitted'> {
+    text: string;
 }
 const reference = (lesson: Lesson) => ({ scope: lesson.scope, id: lesson.id, revision: lesson.revision });
 const normalPath = (value: string) => value.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/$/, '');
@@ -58,13 +59,19 @@ export function selectLessons(store: Pick<Store, 'project' | 'state'>, input: { 
         && (lesson.stages.includes('any') || specific(lesson)))
         .sort((a, b) => specific(b) - specific(a) || boost(b) - boost(a) || Number(a.scope === 'office') - Number(b.scope === 'office') || b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
     const lines = [HEADING];
-    for (const lesson of matching) {
-        const ref = reference(lesson), line = render(lessonForProject(store.project.id,lesson));
-        result.eligible.push(ref);
-        const reason = result.selected.length >= MAX_LESSONS ? 'count-limit' : [...lines, line].join('\n').length > SECTION_LIMIT ? 'character-limit' : undefined;
+    result.eligible = matching.map(reference);
+    const groups = groupRecords(matching, lesson => lessonKey(visibleLesson(lesson)));
+    const notice = (count: number) => `Omitted ${count} of ${matching.length} eligible lessons after grouping and size limits.`;
+    for (const [lesson, ...related] of groups) {
+        for (const item of related) result.omitted.push({ ...reference(item), reason: 'grouped' });
+        const ref = reference(lesson), line = render(lessonForProject(store.project.id, lesson));
+        const remaining = matching.length - result.selected.length - 1;
+        const candidate = remaining ? [...lines, line, notice(remaining)] : [...lines, line];
+        const reason = result.selected.length >= MAX_LESSONS ? 'count-limit' : candidate.join('\n').length > SECTION_LIMIT ? 'character-limit' : undefined;
         if (reason) result.omitted.push({ ...ref, reason });
         else { result.selected.push(ref); lines.push(line); }
     }
+    if (result.omitted.length) lines[0] += ' ' + notice(result.omitted.length);
     result.text = result.selected.length ? lines.join('\n') : '';
     return result;
 }

@@ -1,3 +1,10 @@
+import { observe } from '../incidents/incident-fixture';
+import { providerErrors } from '../../../server/incidents/sources/provider-errors';
+import { withAssignment } from '../../../server/workers/assignment-context';
+import * as processTools from '../../../server/workers/process';
+import { GitHubDelivery } from '../../../server/delivery/pipeline/github-delivery';
+import { azureBinding } from '../../../server/office/project-bindings';
+import { noOpenPRs, isInventoryQuery } from '../github/support/pull-fixtures';
 import { markAwaitingRepair, unmark } from '../incidents/repair/mark-fixture';
 import {registerDeliveryFixture} from '../../fixtures/delivery-claim';
 import {TimeLedger} from '../../../server/time/time-ledger';
@@ -10,7 +17,7 @@ import {holdAssessmentIntake} from '../../../server/features/handoff/intake-rout
 import {closeIntakeEpisode} from '../../../server/features/handoff/intake-disposition';
 import { Coordinator } from '../../../server/scheduling/coordination';
 import { initializeLanes } from '../../fixtures/scheduler';
-import { enqueueRequest } from '../../../server/scheduling/requests';
+import { enqueueRequest, executeRequest } from '../../../server/scheduling/requests';
 import { SessionBridge } from '../../../server/workers/session-bridge';
 import { afterEach, expect, test, vi } from 'vitest';
 import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
@@ -505,3 +512,137 @@ test('a malformed saved question round leaves other questions, snapshots and dis
 });
 import {retainStoppingClaim} from '../../../server/scheduling/stopping-claims';
 import {createFeature} from '../../../server/features/commands';
+
+test('the monitor can return normally on timeout, hold or concurrent polling without producing a successful refresh', async () => {
+    const s = store('cms-field-vocabulary'), prior = '2020-01-01T00:00:00.000Z';
+    s.state.github = { status: 'idle', observedAt: prior, error: '', issues: [], prs: [], runs: [] };
+    let timeout = true, held = false;
+    const engine = new Engine(s, undefined, undefined, undefined, undefined, async (_program, args, options) => {
+        if (timeout) throw new Error('Monitor timeout');
+        if (isInventoryQuery(options)) return noOpenPRs(s.project.repository);
+        if (args[1].includes('issues?')) return '[[]]';
+        if (args[1].includes('actions/runs')) return '{"workflow_runs":[]}';
+        if (args[1].includes('actions/workflows')) return '{"workflows":[]}';
+        throw new Error('Unexpected read');
+    }, { hold: () => held ? { until: '2027-01-01T00:00:00Z' } : undefined });
+    const coordinator = new Coordinator(s, engine, engine.execute);
+    vi.spyOn(engine.github, 'board').mockResolvedValue(undefined);
+    const read = async () => {
+        const request = enqueueRequest(s, 'refresh');
+        const claim = s.claimWork({ projectId: s.project.id, kind: 'reconciliation', id: request.id }, 'scheduler', 'refresh', 'operations')!;
+        await withAssignment(claim, 'operations', () => executeRequest(s, engine, coordinator, request));
+        s.finishClaim(claim.id, 'completed');
+        expect(request.status).toBe('completed');
+        expect(request.observation).toMatchObject({ request: request.id, claim: claim.id, prior });
+        return request.observation;
+    };
+    expect(await read()).toMatchObject({ outcome: 'failed', observedAt: null });
+    expect(s.state.github).toMatchObject({ status: 'blocked', observedAt: prior, error: expect.stringContaining('timeout') });
+    held = true;
+    expect(await read()).toMatchObject({ outcome: 'deferred', observedAt: null });
+    held = false;
+    engine.github.polling = true;
+    expect(await read()).toMatchObject({ outcome: 'unknown', observedAt: null });
+    expect(providerErrors(observe(s)).some(row => row.subject.id === 'github')).toBe(true);
+    engine.github.polling = timeout = false;
+    expect(await read()).toMatchObject({ outcome: 'fresh', observedAt: s.state.github.observedAt });
+    expect(providerErrors(observe(s)).some(row => row.subject.id === 'github')).toBe(false);
+});
+
+test('a swallowed assignment failure completes the poll without covering adoptions or publication', async () => {
+    const s = store('cms-field-vocabulary'), engine = new Engine(s);
+    const coordinator = new Coordinator(s, engine, async () => { throw new Error('Unexpected provider call'); });
+    coordinator.state.enabled = true;
+    coordinator.readAssignments = async () => { throw new Error('Assignments unavailable'); };
+    const request = enqueueRequest(s, 'poll');
+    const claim = s.claimWork({ projectId: s.project.id, kind: 'reconciliation', id: request.id }, 'scheduler', 'poll', 'operations')!;
+    await withAssignment(claim, 'operations', () => executeRequest(s, engine, coordinator, request));
+    s.finishClaim(claim.id, 'completed');
+    expect(request.status).toBe('completed');
+    expect(request.observation?.coverage).toEqual({ intake: 'failed', adoptions: 'not-run', publication: 'not-run' });
+    expect(coordinator.state.listener.error).toContain('Assignments unavailable');
+});
+
+test.each([
+    { holdAt: 'entry', observationThrows: false },
+    { holdAt: 'entry', observationThrows: true },
+    { holdAt: 'during read', observationThrows: false },
+    { holdAt: 'during read', observationThrows: true },
+])('a claimed poll records coverage with a hold at $holdAt and PR observation throwing=$observationThrows', async ({ holdAt, observationThrows }) => {
+    const s = store('cms-field-vocabulary');
+    const hold = { until: '2027-01-01T00:00:00Z' };
+    let held = holdAt === 'entry';
+    const unexpected = vi.fn(async () => { throw new Error('Unexpected provider call'); });
+    const engine = new Engine(s, undefined, undefined, undefined, undefined, unexpected, { hold: () => held ? hold : undefined });
+    const coordinator = new Coordinator(s, engine, unexpected);
+    coordinator.state.enabled = true;
+    const assignments = vi.spyOn(coordinator, 'readAssignments').mockImplementation(async check => {
+        held = true;
+        check?.();
+        return [];
+    });
+    const publication = vi.spyOn(GitHubDelivery.prototype, 'observe').mockImplementation(async () => {
+        if (observationThrows) throw new Error('PR observation interrupted');
+    });
+    const request = enqueueRequest(s, 'poll');
+    const claim = s.claimWork({ projectId: s.project.id, kind: 'reconciliation', id: request.id }, 'scheduler', 'poll', 'operations')!;
+    await withAssignment(claim, 'operations', () => executeRequest(s, engine, coordinator, request));
+    s.finishClaim(claim.id, 'completed');
+
+    expect(assignments).toHaveBeenCalledTimes(holdAt === 'entry' ? 0 : 1);
+    expect(publication).toHaveBeenCalledOnce();
+    expect(unexpected).not.toHaveBeenCalled();
+    expect(request.status).toBe('completed');
+    expect(request.observation).toMatchObject({
+        request: request.id, claim: claim.id, outcome: 'deferred', observedAt: null,
+        coverage: { intake: 'deferred', adoptions: 'unknown', publication: observationThrows ? 'unknown' : 'returned' },
+    });
+    expect(coordinator.state.listener.error).toBe(observationThrows ? 'Error: PR observation interrupted' : '');
+});
+
+test('an Azure refresh with a failed build timeline reports partial and retains cached stages', async () => {
+    const s = store('cec'), engine = new Engine(s), coordinator = new Coordinator(s, engine);
+    engine.busy = true; // Keep follow-up delivery work outside this read fixture.
+    const { container } = azureBinding(s.project).deployment;
+    let stage = 'cached';
+    vi.spyOn(processTools, 'command').mockImplementation(async (program, args) => {
+        if (program === 'az') {
+            if (args[0] === 'repos' || args[0] === 'pipelines' && args[1] === 'list') return '[]';
+            if (args[0] === 'pipelines' && args[1] === 'build') return JSON.stringify([{ id: 41, status: 'inProgress' }]);
+            if (args[0] === 'devops' && args.includes('timeline')) {
+                if (stage === '') throw new Error('Timeline unavailable');
+                return JSON.stringify({ records: [{ id: stage, type: 'Stage' }] });
+            }
+            if (args[0] === 'containerapp' && args[1] === 'show')
+                return JSON.stringify({ revision: 'ready', fqdn: 'app.example', traffic: [{ weight: 100, revisionName: 'ready' }] });
+            if (args[0] === 'containerapp' && args[1] === 'revision')
+                return JSON.stringify({ containers: [{ name: container, image: 'image:no-build' }] });
+        }
+        throw new Error('Unexpected provider command');
+    });
+    vi.stubGlobal('fetch', async () => Response.json({ status: 'ok', persistence: { ok: true }, dbos: { ok: true } }));
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+        const refresh = async (at: string, outcome: 'fresh' | 'partial') => {
+            vi.setSystemTime(new Date(at));
+            const request = enqueueRequest(s, 'refresh');
+            const claim = s.claimWork({ projectId: s.project.id, kind: 'reconciliation', id: request.id }, 'scheduler', 'refresh', 'operations')!;
+            await withAssignment(claim, 'operations', () => executeRequest(s, engine, coordinator, request));
+            s.finishClaim(claim.id, 'completed');
+            expect(request).toMatchObject({ status: 'completed', observation: { outcome, observedAt: at } });
+            expect(s.state.azure).toMatchObject({ observedAt: at, deployed: [{ healthy: true }] });
+        };
+        await refresh('2026-12-12T18:33:00.000Z', 'fresh');
+        const cached = s.state.azure.builds[0].stages;
+        expect(cached).toMatchObject([{ id: 'cached' }]);
+        stage = '';
+        await refresh('2026-12-12T18:36:00.000Z', 'partial');
+        expect(s.state.azure.builds[0]).toMatchObject({ stages: cached, timingError: expect.stringContaining('Timeline unavailable') });
+        stage = 'new';
+        await refresh('2026-12-12T18:39:00.000Z', 'fresh');
+        expect(s.state.azure.builds[0]).toMatchObject({ stages: [{ id: 'new' }], timingError: '' });
+    } finally {
+        vi.useRealTimers();
+        vi.unstubAllGlobals();
+    }
+});

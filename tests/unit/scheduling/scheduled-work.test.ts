@@ -337,3 +337,14 @@ test('a settled duplicate is terminal beside an unsettled write of its ticket\'s
     claim(store,{projectId:'brain',kind:'conversation',id:'older'},'conversation:pm');
     expect(find('older').state).toBe('running');
 });
+
+test('completed refreshes keep the earlier stopped request visible even after a later read', () => {
+    const { store, project } = fixture(), requestedAt = store.clock.now().toISOString();
+    const failed = { id: 'original', action: 'refresh', key: '', head: '', lane: 'operations' as const, requestedAt, status: 'blocked' as const, detail: 'Read failed' };
+    store.state.coordination!.requests = [failed, { ...failed, id: 'legacy', status: 'completed' }];
+    for (const outcome of ['unknown', 'failed', 'deferred', 'fresh'] as const) {
+        store.state.coordination!.requests.push({ ...failed, id: outcome, status: 'completed',
+            observation: { request: outcome, claim: 'claim', outcome, prior: requestedAt, observedAt: outcome === 'fresh' ? '2026-10-29T22:01:00Z' : null } });
+        expect(project('operations').find(item => item.work.id === failed.id)?.eligibility.state).toBe('blocked');
+    }
+});

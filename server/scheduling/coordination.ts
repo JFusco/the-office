@@ -1,3 +1,4 @@
+import type { ReadAttempt } from './read-observation';
 import { localVendorReadback } from '../maintenance/vendor-readback-action';
 import type { RecoveryReadEvidence } from '../github/recovery-read-evidence';
 import type { MergeNoticeEvidence } from '../conversations/merge-notice-evidence';
@@ -92,7 +93,7 @@ export class Coordinator {
     /** `check` is the background poll's quota check; dispatch-time callers read without one. */
     async readAssignments(check?: QuotaCheck, trace?: PollTrace, pollInventory = false): Promise<AssignedIssue[]>  { return withGitHubSource('assignments', () => readAssignments.call(this, check, trace, pollInventory), { project: this.store.project.id }); }
     async readGoneTickets(keys: string[]): Promise<Set<string>> { return readGoneTickets.call(this, keys); }
-    async poll(now = new Date(), trace?: PollTrace) { return withGitHubSource('assignments', () => poll.call(this, now, trace), { project: this.store.project.id }); }
+    async poll(now = new Date(), trace?: PollTrace, attempt?: ReadAttempt) { return withGitHubSource('assignments', () => poll.call(this, now, trace, attempt), { project: this.store.project.id }); }
     async tick(now = new Date()) { return tick.call(this, now); }
     async resumeRepairedMaintenance(now = new Date()) { return resumeRepairedMaintenance.call(this, now); }
     queueCheckpointRetry(checkpoint: import('../../src/shared').DailyCheckpoint, original: import('../../src/shared').MaintenanceRun, gate: { retryAfter?: string | null }, now = new Date()) { return queueCheckpointRetry.call(this, checkpoint, original, gate, now); }

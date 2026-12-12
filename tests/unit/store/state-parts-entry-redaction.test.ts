@@ -22,6 +22,35 @@ const whole = (value: unknown) => JSON.stringify(security.sanitizeObject(JSON.pa
 /** A key large enough to be redacted by entry: finished history that never changes, and a stamp that does. */
 const large = (stamp: string, note = SECRET) => ({ jobs: Array.from({ length: 40 }, (_, id) => ({ id, note, steps: 'x'.repeat(LARGE_KEY_CHARS / 20) })), time: { publications: [SECRET] }, lastTickAt: stamp });
 
+test('a changing toJSON accessor cannot swap the key emitted by the original serialization', () => {
+    const { db, stored } = writer();
+    const payload = { record: 'x'.repeat(LARGE_KEY_CHARS) + SECRET };
+    let reads = 0;
+    const history = { get toJSON() { return ++reads % 2 ? () => payload : undefined; } };
+    stored.save({ history }, false);
+    expect(reads).toBe(1);
+    expect(body(db, 'history')).toBe(whole(payload));
+});
+
+test('reloading noncanonical JSON and changing a large entry preserves whole-value redaction exactly', () => {
+    const { db, stored } = writer();
+    const entry = { ...large('initial'), escaped: ['"', '\\', '\nBearer abc.def', -0, '\ud800'] };
+    const state = { history: entry, short: [SECRET] };
+    stored.save(state, false);
+    const literal = JSON.stringify(entry, null, 2);
+    db.prepare("UPDATE state_parts SET body=? WHERE key='history'").run(literal);
+    const again = new StateParts(db, statementCache(db), storeTimings());
+    const loaded = again.load() as typeof state;
+    again.save(loaded, false);
+    expect(body(db, 'history')).toBe(whole(entry));
+    loaded.history.escaped.push('password: test-value');
+    loaded.short.push('Bearer example');
+    again.save(loaded, false);
+    expect(body(db, 'history')).toBe(whole(loaded.history));
+    expect(body(db, 'short')).toBe(whole(loaded.short));
+    expect(body(db, 'history')).not.toContain('test-value');
+});
+
 test('a change to one entry of a large key redacts that entry only, and stores what whole redaction stores', () => {
     const { db, stored, redacted } = writer();
     const state = { coordination: large('one'), paused: false };
