@@ -1,6 +1,8 @@
+import { backupDependencies, type RecoveryDependency } from './backup-dependencies';
+import { restoreArtifacts, type ArtifactReference } from './restore-artifacts';
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { resolve, sep } from 'node:path';
+import { dirname, resolve, sep } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { releasePaths } from './release-paths';
 
@@ -20,13 +22,14 @@ export function storeMissing(path: string): boolean {
 
 export interface BackupEntry { name: string; source: string; file: string; bytes: number; sha256: string; userVersion: number; schemaDigest: string }
 /** `databases` lists the copies. `absent` lists the databases that may be missing and were, present only when there is one. */
-export interface BackupInventory { version: 1; operation: string; at: string; databases: BackupEntry[]; absent?: { name: string; source: string }[]; archives: { directory: string; files: { name: string; bytes: number }[] }[] }
+export interface BackupInventory { version: 2; sourceRoot: string; dependencies: RecoveryDependency[]; gaps: string[]; operation: string; at: string; databases: BackupEntry[]; absent?: { name: string; source: string }[]; archives: { directory: string; files: { name: string; bytes: number }[] }[] }
 
 const NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 export const INVENTORY_FILE = 'inventory.json';
 
 /** Version and shape of a database as its own schema states them, for a later compatibility decision. */
-function schemaOf(db: DatabaseSync): { userVersion: number; schemaDigest: string } {
+export interface StoreSchema { userVersion: number; schemaDigest: string }
+export function schemaOf(db: DatabaseSync): StoreSchema {
     const { user_version } = db.prepare('PRAGMA user_version').get() as { user_version: number };
     const rows = db.prepare("SELECT type,name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY type,name").all();
     return { userVersion: Number(user_version), schemaDigest: createHash('sha256').update(JSON.stringify(rows)).digest('hex') };
@@ -48,7 +51,7 @@ export interface BackupInput {
  * A database named in `mayBeMissing` that does not exist is listed as absent, not copied. The copy is
  * staged beside its target and renamed in, so a failure leaves no partial backup; staging
  * a crash left behind is cleared only when it contains no declared source. Sources are opened
- * read-only and the copies are never opened, so a backup holds exactly the databases and inventory.
+ * read-only. The controller and mutable identity records are copied separately under recovery/.
  */
 export async function backupStores(input: BackupInput): Promise<{ directory: string; inventory: BackupInventory }> {
     const { dataRoot, operation, databases, archives = [], mayBeMissing = [], copy = (source, destination) => backup(source, destination), now = () => new Date() } = input;
@@ -69,6 +72,7 @@ export async function backupStores(input: BackupInput): Promise<{ directory: str
     rmSync(staging, { recursive: true, force: true });
     mkdirSync(staging, { mode: 0o700 });
     try {
+        const artifacts: ArtifactReference[] = [], gaps: string[] = [];
         const entries: BackupEntry[] = [], absent: { name: string; source: string }[] = [], optional = new Set(mayBeMissing);
         for (const { name, path } of databases) {
             if (storeMissing(path)) {
@@ -78,14 +82,29 @@ export async function backupStores(input: BackupInput): Promise<{ directory: str
             }
             const file = `${name}.sqlite`, target = resolve(staging, file), source = new DatabaseSync(path, { readOnly: true });
             let schema: ReturnType<typeof schemaOf>;
-            try { schema = schemaOf(source); await copy(source, target); } finally { source.close(); }
+            try {
+                schema = schemaOf(source);
+                await copy(source, target);
+                try { artifacts.push(...restoreArtifacts(source, name, dataRoot, dirname(path), gaps)); }
+                catch { gaps.push(name + ': cannot enumerate saved evidence'); }
+            } finally { source.close(); }
             const sha256 = createHash('sha256').update(readFileSync(target)).digest('hex');
             entries.push({ name, source: path, file, bytes: statSync(target).size, sha256, ...schema });
         }
         const inventory: BackupInventory = {
-            version: 1, operation, at: now().toISOString(), databases: entries, ...(absent.length ? { absent } : {}),
-            archives: archives.filter(existsSync).map(archive => ({ directory: archive, files: readdirSync(archive, { withFileTypes: true }).filter(entry => entry.isFile()).map(entry => entry.name).sort().map(name => ({ name, bytes: statSync(resolve(archive, name)).size })) })),
+            version: 2, sourceRoot: resolve(dataRoot), dependencies: [], gaps, operation, at: now().toISOString(), databases: entries, ...(absent.length ? { absent } : {}),
+            archives: archives.filter(existsSync).map(directory => {
+                const entries = readdirSync(directory, { withFileTypes: true });
+                for (const entry of entries) {
+                    if (!entry.isFile() && /^[a-z-]+-\d{4}-\d{2}\.jsonl$/.test(entry.name))
+                        gaps.push('Unsupported monthly history entry ' + resolve(directory, entry.name));
+                }
+                const files = entries.filter(entry => entry.isFile()).map(entry => entry.name).sort()
+                    .map(name => ({ name, bytes: statSync(resolve(directory, name)).size }));
+                return { directory, files };
+            }),
         };
+        await backupDependencies(input, staging, inventory, artifacts, schemaOf);
         writeFileSync(resolve(staging, INVENTORY_FILE), `${JSON.stringify(inventory, null, 2)}\n`, { mode: 0o600 });
         renameSync(staging, directory);
         return { directory, inventory };

@@ -1,3 +1,4 @@
+import { LessonGroup } from './LessonGroup';
 import { officeTime } from '../contracts/office-time';
 import { DrawerTopic } from '../office/drawer/DrawerTopic';
 import { subjectLabel, withoutIdentifiers } from '../office/without-identifiers';
@@ -7,7 +8,7 @@ import { useLessonReviewState } from './LessonReviewState';
 import { BlockerFollowups } from './BlockerFollowups';
 import { LearningCoverage } from './LearningCoverage';
 import { useId, useState } from 'react';
-import type { OfficeSnapshot } from '../shared';
+import type { OfficeSnapshot, RetrospectiveRecord } from '../shared';
 import { Button, Card, CheckField, Count, Section, SectionTitle, Tag, cx, eyebrow, interactive, mutedCopy } from '../ui';
 import { SaveFeedback } from '../office/SaveFeedback';
 import { useProjectSetting } from '../office/settings/useProjectSetting';
@@ -15,6 +16,8 @@ import { lessonsView, ROLLUP_ROWS, TRIGGER_LABEL } from './lessons-view';
 
 const when = (at: string) => at ? officeTime(at) : '';
 const row = 'border-b border-row-rule py-2 text-11 leading-relaxed';
+
+const report = (record: RetrospectiveRecord) => <p key={record.id} className={row}><span className={cx(eyebrow, 'block text-9')}>{subjectLabel(record.key, record.source?.kind || record.subject)} · {TRIGGER_LABEL[record.trigger]} · {when(record.at)}</span>{withoutIdentifiers(record.summary)}<small className="block text-10 text-card-detail">{record.lessonIds.length} {record.lessonIds.length === 1 ? 'lesson' : 'lessons'} added or changed</small></p>;
 
 /** Harper's lessons for the selected project. Lessons are advisory history; retiring removes one from future prompts. */
 export function LessonsPanel({ snapshot, refresh, titled = true }: { snapshot: OfficeSnapshot; refresh?: () => Promise<void>; titled?: boolean }) {
@@ -27,7 +30,7 @@ export function LessonsPanel({ snapshot, refresh, titled = true }: { snapshot: O
   const projectId = snapshot.project?.id || '';
   const reviews = useLessonReviewState();
   const attemptedProposal = reviews.attemptedAcceptance(projectId);
-  const accepted = view.officeLessons.some(lesson => lesson.id === attemptedProposal);
+  const accepted = view.officeLessons.some(lesson => lesson.id === attemptedProposal || lesson.related.some(other => other.id === attemptedProposal));
   const decision = (snapshot.officeKnowledge?.proposals || snapshot.knowledge?.officeProposals)?.find(proposal => proposal.id === attemptedProposal);
   const acceptanceFeedback = accepted ? 'Shared lesson accepted and available to every project.'
     : decision?.status === 'declined' ? 'This shared lesson was already declined.'
@@ -54,13 +57,12 @@ export function LessonsPanel({ snapshot, refresh, titled = true }: { snapshot: O
     <DrawerTopic title="Active lessons" detail={view.active.length}><Section>
       <SectionTitle id={headingId} tabIndex={-1} className="mb-2">Active lessons <Count>{view.active.length}</Count></SectionTitle>
       <p className={cx(mutedCopy, 'mb-2')}>Active guidance for {project}. Retire a lesson when it no longer applies.</p>
-      {view.active.length ? view.active.map(lesson => <LessonCard key={lesson.id} lesson={lesson} actions={<>
-        <Button disabled={disabled} onClick={event => act(event.currentTarget, 'Active lessons', 'retire-lesson', lesson.id)} aria-label={`Retire lesson: ${lesson.statement}`}>Retire</Button></>} />) : <p className={mutedCopy}>No lessons yet. They appear after {harper}'s first retrospective.</p>}
+      {view.active.length ? view.active.map(group => <LessonGroup key={group.id} lesson={group} actions={lesson => <Button disabled={disabled} onClick={event => act(event.currentTarget, 'Active lessons', 'retire-lesson', lesson.id)} aria-label={`Retire lesson: ${lesson.statement}`}>Retire</Button>} />) : <p className={mutedCopy}>No lessons yet. They appear after {harper}'s first retrospective.</p>}
     {feedback('Active lessons')}</Section></DrawerTopic>
     <DrawerTopic available={view.hypotheses.length > 0} title="Observations" detail={view.hypotheses.length}><Section data-lessons-hypotheses>
       <SectionTitle tabIndex={-1} className="mb-2">Observations to review <Count>{view.hypotheses.length}</Count></SectionTitle>
       <p className={mutedCopy}>These observations appear in reports. They are still awaiting confirmation.</p>
-      {view.hypotheses.map(lesson => <LessonCard key={lesson.id} lesson={lesson} actions={<Button disabled={disabled} onClick={event => act(event.currentTarget, 'Observations', 'retire-lesson', lesson.id)} aria-label={`Retire lesson: ${lesson.statement}`}>Retire</Button>} />)}
+      {view.hypotheses.map(group => <LessonGroup key={group.id} lesson={group} actions={lesson => <Button disabled={disabled} onClick={event => act(event.currentTarget, 'Observations', 'retire-lesson', lesson.id)} aria-label={`Retire lesson: ${lesson.statement}`}>Retire</Button>} />)}
     {feedback('Observations')}</Section></DrawerTopic>
     <DrawerTopic available={view.agentsSuggestions.length > 0} title="Suggested changes"
       detail={view.projectSuggestionsToReview ? <Tag tone="waiting">{view.projectSuggestionsToReview} to review</Tag> : '0 to review'}><Section data-lessons-agents>
@@ -94,7 +96,7 @@ export function LessonsPanel({ snapshot, refresh, titled = true }: { snapshot: O
             onDecline={button => act(button, 'Shared lessons', 'decline-office-lesson', proposal.id)} />
         </div>
       </Card>)}
-      {view.officeLessons.map(lesson => <LessonCard key={lesson.id} lesson={lesson} actions={<Button disabled={disabled} onClick={event => act(event.currentTarget, 'Shared lessons', 'retire-office-lesson', lesson.id)} aria-label={`Retire office-wide lesson: ${lesson.statement}`}>Retire</Button>} />)}
+      {view.officeLessons.map(group => <LessonGroup key={group.id} lesson={group} actions={lesson => <Button disabled={disabled} onClick={event => act(event.currentTarget, 'Shared lessons', 'retire-office-lesson', lesson.id)} aria-label={`Retire office-wide lesson: ${lesson.statement}`}>Retire</Button>} />)}
       {!view.officeProposals.length && !view.officeLessons.length ? <p className={mutedCopy}>None yet.</p> : null}
     {feedback('Shared lessons')}</Section></DrawerTopic>
     <BlockerFollowups knowledge={snapshot.knowledge} />
@@ -116,7 +118,13 @@ export function LessonsPanel({ snapshot, refresh, titled = true }: { snapshot: O
     </Section></DrawerTopic>
     <DrawerTopic title="Retrospectives"><Section>
       <SectionTitle tabIndex={-1} className="mb-2">Recent retrospectives</SectionTitle>
-      {view.recent.length ? view.recent.map(record => <p key={record.id} className={row}><span className={cx(eyebrow, 'block text-9')}>{subjectLabel(record.key, record.source?.kind || record.subject)} · {TRIGGER_LABEL[record.trigger]} · {when(record.at)}</span>{withoutIdentifiers(record.summary)}<small className="block text-10 text-card-detail">{record.lessonIds.length} {record.lessonIds.length === 1 ? 'lesson' : 'lessons'} added or changed</small></p>) : <p className={mutedCopy}>None yet.</p>}
+      {view.recent.length ? view.recent.map(record => <div key={record.id}>
+        {report(record)}
+        {record.related.length > 0 && <details>
+          <summary className={cx('cursor-pointer text-11 font-semibold', interactive)}>Related reports ({record.related.length})</summary>
+          {record.related.map(report)}
+        </details>}
+      </div>) : <p className={mutedCopy}>None yet.</p>}
       {view.retired.length ? <details className="my-4"><summary className={cx('cursor-pointer text-13 font-semibold', interactive)}>Retired lessons ({view.retired.length})</summary>{view.retired.map(lesson => <LessonCard key={lesson.id} lesson={lesson} footer={`Retired ${when(lesson.retiredAt || lesson.updatedAt)}`}
         actions={lesson.supersededBy ? undefined : <Button disabled={disabled} onClick={event => act(event.currentTarget, 'Retrospectives', 'reactivate-lesson', lesson.id)} aria-label={`Reactivate lesson: ${lesson.statement}`}>Reactivate</Button>} />)}</details> : null}
     {feedback('Retrospectives')}</Section></DrawerTopic>
