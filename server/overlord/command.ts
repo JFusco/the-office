@@ -7,6 +7,7 @@ import { checkpoint } from './checkpoint';
 import { observe, paused } from './observe';
 import { localRead } from './read-office';
 import { readOwners } from './read-owners';
+import { savedDecision } from './status';
 import { launchAgent } from './launch-agent';
 
 export interface ObserverIO {
@@ -22,7 +23,10 @@ export async function observerCommand(args: string[], io: ObserverIO) {
     const dir = join(data, 'overlord'), marker = join(dir, 'PAUSE');
     if (exists(dir) && !lstatSync(dir).isDirectory()) throw Error('Invalid observer directory');
     if (args.length === 2) {
-        if (verb === 'status') return { mode: 'observe', model: null, paused: paused(dir), ...checkpoint(dir) };
+        if (verb === 'status') {
+            const saved = checkpoint(dir);
+            return { mode: 'observe', model: null, paused: paused(dir), ...saved, decision: savedDecision(saved.last) };
+        }
         if (verb === 'pause' || verb === 'resume') {
             mkdirSync(dir, { recursive: true, mode: 0o700 });
             if (verb === 'pause' && !paused(dir)) writeFileSync(marker, 'paused\n', { flag: 'wx', mode: 0o600 });

@@ -1,3 +1,4 @@
+import { actionFacts, type ActionStores } from './action-facts';
 import { recoveryBreakdown } from './repair/recovery-breakdown';
 import { z } from 'zod';
 import type { Incident } from '../../src/contracts/incidents';
@@ -20,7 +21,7 @@ import { sanitizeObject } from '../office/security';
 
 export interface IncidentsRouteContext {
     /** `resumes`: the switch for automatic repair resumes; a context without one reads as never enabled and accepts no change. */
-    offices: { incidents: IncidentLedger; resumes?: ResumeControl };
+    offices: { incidents: IncidentLedger; resumes?: ResumeControl; stores?(): ActionStores };
     /** The code this service loaded at start-up: its hash and every file's hash. */
     loadedRevision?: { hash: string; manifest: readonly { path: string; hash: string }[] };
     /** The release identity as it reads now; the service's own records when not given. */
@@ -109,7 +110,12 @@ export async function incidentsRoute(req: Request, url: URL, context: IncidentsR
     const { incidents } = context.offices;
     if (url.pathname === '/api/incidents') {
         const open = url.searchParams.get('open') === '1', research = url.searchParams.get('research') === '1';
-        return json(sanitizeObject({ incidents: incidents.list().filter(incident => (!open || incident.subjects.some(subject => subject.status === 'open')) && (!research || (incident.research.eligible && incident.state !== 'dismissed'))) }));
+        const records = open ? incidents.current().sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0) : incidents.list();
+        const listed = records.filter(incident => !research || (incident.research.eligible && incident.state !== 'dismissed'));
+        const stores = open && context.offices.stores?.();
+        if (!stores) return json(sanitizeObject({ incidents: listed }));
+        const now = (context.now ?? (() => new Date()))();
+        return json(sanitizeObject({ incidents: listed.map(incident => ({ ...incident, actionFacts: actionFacts(incident, stores, now) })) }));
     }
     const evidence = /^\/api\/incidents\/(inc-[0-9a-f]{16})\/evidence$/.exec(url.pathname);
     if (evidence) {

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { checkIncidents, type ObservedIncident } from '../../../server/overlord/check-incidents';
-import { issue, subject } from './fixture';
+import { factsFor, issue, subject } from './fixture';
 
 const check = (...items: ObservedIncident[]) => checkIncidents(items, new Set(['alpha']), new Map());
 
@@ -8,12 +8,15 @@ test('rank open stops by reach and bind their exact episodes, independently of p
     const one = issue(), two = issue();
     two.id = 'inc-' + '3'.repeat(16);
     two.subjects = [{ ...subject(), id: 'other' }, { ...subject(), id: 'third' }];
+    two.actionFacts = factsFor(two);
     const a = check(one, two);
     expect(a.selected).toBe(two.id);
     two.revision++;
+    two.actionFacts = factsFor(two);
     two.subjects.reverse();
     expect(check(two, one)).toEqual(a);
     two.subjects[0].episodeCount++;
+    two.actionFacts = factsFor(two);
     expect(check(two, one)).not.toEqual(a);
     expect(() => check(one, one)).toThrow();
 });
@@ -37,6 +40,7 @@ test('an open project pause defers other incidents for that project until it cle
         subjects: [alphaPause, { ...alphaPause, projectId: 'gamma', id: 'gamma' }] };
     const unrelated: ObservedIncident = { ...issue(), id: 'inc-' + '4'.repeat(16),
         subjects: [{ ...subject(), projectId: 'beta' }] };
+    unrelated.actionFacts = factsFor(unrelated);
     const fresh = new Set(['alpha', 'beta', 'gamma']), owners = new Map();
 
     expect(check(stop).selected).toBe(stop.id);
@@ -53,6 +57,7 @@ test('the same open subject in two incidents makes both copies ineligible', () =
     const original = issue();
     const duplicate: ObservedIncident = { ...issue(), id: 'inc-' + '3'.repeat(16), fingerprint: '4'.repeat(64),
         subjects: [{ ...subject(), episode: 'second', episodeCount: 2 }] };
+    duplicate.actionFacts = factsFor(duplicate);
     const fresh = new Set(['alpha']), owners = new Map([[original.id, 'Claude']]);
 
     const ambiguous = check(original, duplicate);

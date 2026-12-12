@@ -1248,9 +1248,15 @@ such jobs before a rollback.
 ## Recovery and human involvement — shared across roles
 
 The [Overlord observer](./overlord.md) runs outside the service. It reads the verified release,
-current incident subjects and repair ownership. A candidate is a request for diagnosis only.
-An unresolved write still needs read-back. Holds and uncertain ownership prevent selection.
-The observer cannot publish, dispatch a worker, change an incident or resume a job.
+current incident subjects and repair ownership. The Office supplies the local evidence for each
+open subject, bound to the incident revision and the digest of that stop. The observer reports
+an owner, the missing proof and the next check. A historical interruption stays visible until
+the Office reconciles the original operation. A linked recovery keeps its owner. An uncertain
+write still needs read-back. Harper can help a worker learn from a stop while it remains open.
+
+Only a group whose open subjects all have evidence of a current harness failure can be
+selected for diagnosis. Holds, conflicting work, stale ownership and missing evidence prevent
+selection. The observer cannot publish, dispatch a worker, change an incident or resume a job.
 
 The separate decision in `server/overlord/authorize-repair.ts` accepts trusted harness observations
 and returns one proposed step. It has no transport or live switch. A private claim covers one

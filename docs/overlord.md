@@ -6,7 +6,23 @@ The observer is an independent macOS user LaunchAgent. It runs once after login 
 
 One process reads the service health, active release receipt, open incident subjects and open GitHub issues and PRs. It uses a bounded read-only GitHub CLI call. An explicit incident ID or fingerprint in an open issue or PR is sufficient to defer work. A match never binds a fix. Record work still private to another session in `overlord/owners.json` under the Office data root as a JSON object keyed by incident ID, with short owner names such as `Claude`. Clear that entry only after the owner finishes. A missing GitHub result or invalid owner file prevents selection.
 
-A held subject, unverified release, deployment lock, STOP, paused service, stale owner, missing eligibility or unresolved Effect prevents admission. Ellis receives an investigation recommendation for unexplained causes. The Overlord ranks remaining harness candidates by affected subjects. The selected incident still needs diagnosis. No model is invoked. There is no publication, GitHub write, job resume or deployment command.
+Each open incident can include `actionFacts` in `GET /api/incidents?open=1`. The Office checks the local owner records. The observer matches each fact to the project, incident revision, subject and digest. Older services can omit these facts. Missing or conflicting evidence keeps the incident visible and out of repair selection.
+
+A held subject, unverified release, deployment lock, STOP, paused service, stale owner, missing eligibility or unresolved Effect prevents admission. Every open subject in a group needs evidence of a current harness failure before the group can compete for diagnosis. The observer ranks those groups by the number of affected subjects. The selected incident still needs diagnosis. The observer makes no model call, publication, GitHub write, job resume or deployment.
+
+### Reading the next action
+
+Each saved row contains `actions` for its open subjects. Use the project and digest to match the stop to its original ledger entry. The owner, action, missing evidence and recheck condition describe who can move it forward. These are recommendations. They never clear a wait.
+
+| Evidence | Next step |
+| --- | --- |
+| Interrupted refresh or poll | Match the original request and its outcome. Verify any downstream adoption or publication separately. A fresh poll proves only its own outcome. |
+| Recovery in progress | Follow the existing owner and its receipts. Keep a linked checkpoint visible with the original run. |
+| Uncertain provider action | Read the original target. After both allowed hours attempts are spent, Joe decides on a correction. |
+| Improvement proposal or unexplained stop | Check existing coverage or ask Ellis to investigate. A Harper reference indicates a learning opportunity alongside the operational decision. |
+| Current, unowned harness failure | Consider diagnosis after checking all guards for every subject. |
+
+The first positive check covers a request schema that a worker adapter rejected before dispatch. The rejection must match the current stage, provider, schema evidence and incident episode within the worker failure window. Other causes stay with the appropriate owner until the Office can verify their current state. A completed claim cannot establish the result of a provider read.
 
 The observer keeps a private `overlord/checkpoint.sqlite` and PID lock inside the data root. It never joins project intake or uses the deployment database. A selection claim and its completion commit together. A prior open claim or uncertain write requires reconciliation before a new selection. A successful unchanged observation returns a fresh report without another durable admission. The most recent changed decision and its check time survive a restart. The first failed health read in an outage reports `escalate: true`. Failed checks back off up to an hour. Recheck a service failure locally.
 
@@ -33,7 +49,7 @@ install -m 600 "$agent/observer.plist" "$plist"
 
 ## Inspect, pause or disable
 
-Run these commands from the pinned installation directory. `status` reads the last durable decision, selected owner, reason, model, next check and prior claim state. During an outage, `last.outageEscalatedAt` shows the first escalation time across retries and skipped health reads. The next successful health read clears it. Run `check` for a current report. Check the observer's last exit and registration with `launchctl print`.
+Run these commands from the pinned installation directory. `status` reads the last durable decision, owner, reason, model, scheduled recheck and prior claim state. `decision.recordedAt` stays unchanged on an identical wake. `decision.withoutActions` counts subjects in older checkpoints that still need a fresh assessment. The Harper count overlaps with the operational actions. During an outage, `last.outageEscalatedAt` shows the first escalation time across retries and skipped health reads. The next successful health read clears it. Run `check` for a current report. Check the observer's last exit and registration with `launchctl print`.
 
 ```sh
 node --import tsx server/overlord/main.ts status "$data"

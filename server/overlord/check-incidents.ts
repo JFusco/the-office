@@ -1,5 +1,7 @@
 import { z } from 'zod';
+import { ActionFactSchema, type ActionFact } from '../incidents/action-fact';
 import { repairSubject } from '../incidents/subject-digest';
+import { incidentAction, subjectAction, type ActionKind } from './incident-action';
 
 // Parse only the fields the observer uses. Never put an incident's free text in the checkpoint.
 const subject = z.object({
@@ -9,10 +11,11 @@ const subject = z.object({
     expected: z.string().nullable(), carried: z.unknown().optional(),
 });
 const incident = z.object({
-    id: z.string().regex(/^inc-[a-f0-9]{16}$/), fingerprint: z.string().min(1), revision: z.int().nonnegative(),
+    id: z.string().regex(/^inc-[a-f0-9]{16}$/), fingerprint: z.string().regex(/^[a-f0-9]{64}$/), revision: z.int().nonnegative(),
     state: z.string(), research: z.object({ eligible: z.boolean() }), subjects: z.array(subject).min(1),
     cause: z.object({ source: z.string(), author: z.enum(['harness', 'model', 'unknown']), kind: z.string() }),
     repair: z.object({ issue: z.object({ number: z.int().positive() }) }).optional(),
+    actionFacts: z.array(ActionFactSchema).catch([]).optional(),
 });
 export const ledger = z.object({ incidents: z.array(incident) });
 export type ObservedIncident = z.infer<typeof incident>;
@@ -22,37 +25,57 @@ export type Owners = ReadonlyMap<string, string>;
 export function checkIncidents(input: ObservedIncident[], fresh: ReadonlySet<string>, owners: Owners) {
     if (new Set(input.map(i => i.id)).size !== input.length) throw Error('Duplicate incident');
     const pausedProjects = new Set<string>();
-    const incidentBySubject = new Map<string, string | null>();
+    const seen = new Set<string>(), ambiguous = new Set<string>();
     const openIncidents = input.map(item => {
         const subjects = item.subjects.filter(s => s.status === 'open');
         if (!subjects.length) throw Error('Missing current subject');
-        const repairSubjects = subjects.map(s => {
+        const facts = new Map<string, ActionFact | null>();
+        for (const fact of item.actionFacts ?? []) facts.set(fact.subject, facts.has(fact.subject) ? null : fact);
+        const members = subjects.map(s => {
             if (s.kind === 'project' && s.expected === 'pause') pausedProjects.add(s.projectId);
-            const binding = repairSubject(s);
-            const previous = incidentBySubject.get(binding.subject);
-            if (previous === undefined) incidentBySubject.set(binding.subject, item.id);
-            else if (previous !== item.id) incidentBySubject.set(binding.subject, null);
-            return binding;
+            const { subject, digest } = repairSubject(s);
+            if (seen.has(subject)) ambiguous.add(subject);
+            seen.add(subject);
+            const supplied = facts.get(subject);
+            facts.delete(subject);
+            const fact = supplied && supplied.projectId === s.projectId && supplied.revision === item.revision &&
+                supplied.digest === digest ? supplied : undefined;
+            return { s, subject, digest, fact, conflict: supplied !== undefined && !fact };
         });
-        return { item, subjects, repairSubjects };
+        return { item, members, extraFacts: facts.size !== 0 };
     });
-    const rows = openIncidents.map(({ item, subjects, repairSubjects }) => {
-        const digests = repairSubjects.map(s => s.digest).sort();
-        const row = { id: item.id, cause: item.fingerprint, digests };
-        const wait = (reason: string, owner: string) => ({ ...row, candidate: false, reason, owner });
-        const assigned = owners.get(item.id);
-        if (subjects.some(s => s.unsettledEffect)) return wait('read-back required', 'Office');
-        if (subjects.some(s => s.expected !== null)) return wait('recorded wait or hold', 'Office');
-        if (item.state === 'recurred' || item.state === 'needs-joe') return wait('operator decision', 'Joe');
-        if (item.repair) return wait('bound repair', '#' + item.repair.issue.number);
-        if (assigned) return wait('existing work', assigned);
-        if (subjects.some(s => pausedProjects.has(s.projectId))) return wait('project paused', 'Office');
-        if (repairSubjects.some(s => incidentBySubject.get(s.subject) === null)) return wait('ambiguous open subject', 'Office');
-        if (!['observed', 'triaged'].includes(item.state) || !item.research.eligible) return wait('ledger ineligible', 'Office');
-        if (subjects.some(s => s.carried || !fresh.has(s.projectId))) return wait('ownership unknown', 'Office');
-        if (item.cause.author !== 'harness' || item.cause.kind === 'unclassified')
-            return wait('cause needs investigation', 'Ellis');
-        return { ...row, candidate: true, reason: 'unexplained harness stop', owner: 'Overlord' };
+    const rows = openIncidents.map(({ item, members, extraFacts }) => {
+        const assigned = item.repair ? '#' + item.repair.issue.number : owners.get(item.id);
+        // Apply the same precedence to the whole incident and to each subject's own next step.
+        const hold = (group: typeof members): ActionKind | undefined => {
+            if (group.some(({ s }) => s.unsettledEffect || s.expected === 'uncertain-effect')) return 'readback';
+            if (group.some(({ s }) => s.expected !== null)) return 'held';
+            if (item.state === 'recurred' || item.state === 'needs-joe') return 'operator';
+            if (item.repair) return 'repair';
+            if (assigned) return 'owned';
+            if (group.some(({ s }) => pausedProjects.has(s.projectId))) return 'paused';
+            if (group.some(({ subject }) => ambiguous.has(subject))) return 'ambiguous';
+            if (group.some(({ s }) => s.carried !== undefined || !fresh.has(s.projectId))) return 'stale';
+            if (extraFacts || group.some(row => row.conflict)) return 'conflict';
+        };
+        const plans = members.map((member): ActionKind => {
+            const wait = hold([member]);
+            if (wait) return wait;
+            const basis = member.fact?.basis ?? 'unknown';
+            if (basis !== 'current') return basis;
+            if (!['observed', 'triaged'].includes(item.state) || !item.research.eligible) return 'ineligible';
+            if (item.cause.author !== 'harness' || !item.cause.kind || item.cause.kind === 'unclassified') return 'investigate';
+            return 'current';
+        });
+        const kind = hold(members) ?? (new Set(plans).size === 1 ? plans[0] : 'mixed');
+        const { owner, reason } = incidentAction(kind, assigned);
+        const actions = members.map(({ s, subject, fact, digest }, index) => {
+            const plan = plans[index] === 'current' && kind !== 'current' ? 'mixed' : plans[index];
+            const next = plan === 'held' && s.expected === 'retry' && fact?.basis === 'recovery' ? 'recovery' : plan;
+            return subjectAction(next, s.projectId, digest, ambiguous.has(subject) ? undefined : fact, assigned);
+        }).sort((a, b) => a.digest.localeCompare(b.digest) || a.action.localeCompare(b.action));
+        return { id: item.id, cause: item.fingerprint, digests: actions.map(row => row.digest),
+            candidate: kind === 'current', reason, owner, actions };
     });
     const ordered = rows.sort((a, b) => Number(b.candidate) - Number(a.candidate) ||
         b.digests.length - a.digests.length || (a.id < b.id ? -1 : 1));
