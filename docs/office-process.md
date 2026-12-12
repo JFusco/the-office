@@ -797,7 +797,10 @@ fresh review start. Only the records of a real legacy
 recovery keep a job on the older model-performed contracts, including the conflict step an
 initial draft conflict recovery wrote for the worker it adopted. The review is told who merges on the project: the Office's project policy and its
 merge switch decide that, not a repository document, so a line in a repository's `AGENTS.md` about
-agents stopping before a merge is not a blocker (`server/delivery/readiness/merge-authority-note.ts`). On a
+agents stopping before a merge is not a blocker (`server/delivery/readiness/merge-authority-note.ts`).
+With the switch off, on a project that is not hands-off, it is told that a person merges or Joe
+enables the switch, and that the switch being off is not a readiness blocker; it names no exact-head
+approval, which can only follow an earlier approval of another head. On a
 hands-off project the review also gives any acceptance the repository reserves for a maintainer
 before merge, such as of a reviewed source observation, on the cited evidence; a configured hold or
 a required approval on the pull request still binds
@@ -1187,6 +1190,28 @@ its error names each missing or unresolved ID
 evidence never stands in for these independent dispositions. An implement writer's own findings
 marked `advisory: true` do not block its passed result on any project while its approach keeps a
 technical review.
+
+### Findings another stage settles
+
+Every worker is told to preserve each unresolved finding, so a stage returns findings it cannot
+settle. On a project that is not hands-off, those do not stop its passed result
+(`server/delivery/findings/unowned-findings.ts`); everything else open still does:
+
+- **Draft.** A note the draft worker marked `advisory: true` does not stop the publication, so the
+  pull request is recorded. Preparation returning that note still open and advisory, on the head
+  the draft published, is not stopped by it either, at the stage or through
+  `reconcile-preparation`; the reserved `checks` finding stays with the provider read that decides
+  it. The readiness review that always follows sees the note and judges it; an open finding in that
+  review's own result keeps the pull request from merging. A draft whose open findings classify as
+  an integration conflict keeps the published-draft conflict route.
+- **Base update.** A finding that the last readiness review before the base update left open on the
+  head the base update started from, such as required checks still running, does not stop the
+  base update, at the stage or through `reconcile-base-update`. The job goes on to the stages its
+  approach selects for the new head, each with its own finding gate. While a repair still has
+  findings pending, and in a conflict repair, every finding stops it, as does any finding the base
+  update raises itself.
+
+Hands-off projects keep their own rules, and the implement rule above is unchanged.
 
 ### Transient GitHub stops
 
