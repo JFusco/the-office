@@ -20,9 +20,10 @@ export function technicalReviewRepairInput(store: Store, job: TicketJob) {
         receipt.decision.unresolvedWrite || recovered.attemptId !== receipt.id || recovered.resultSha256 !== receipt.completion.resultSha256))
         throw new Error('The original technical review recovery receipt conflicts');
     if (recovered?.stoppedCardId) {
-        if (job.stoppedCard?.phase !== 'released')
+        // No saved card: a later stop's card was dropped unmoved, so the original's return is proven from its Effects.
+        if (job.stoppedCard && job.stoppedCard.phase !== 'released')
             throw new Error('The technical review repair stopped card has not been released');
-        if (job.stoppedCard.id !== recovered.stoppedCardId && !hasRecoveredReviewCardReturn(store, job, recovered.stoppedCardId))
+        if (job.stoppedCard?.id !== recovered.stoppedCardId && !hasRecoveredReviewCardReturn(store, job, recovered.stoppedCardId))
             throw new Error('The original technical-review card return has no verified Effect receipt');
     }
     const bytes = readReviewResultBytes(store.dataRoot, receipt.id, receipt.completion.resultSha256);

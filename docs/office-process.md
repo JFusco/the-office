@@ -1635,6 +1635,16 @@ A Claude run with a replay-safe refusal keeps its restart and linked-PR adoption
 gets no move while that restart is pending. No stopped-card move is admitted while an
 effective repair wait holds the delivery.
 
+A stop can stop qualifying between its admission and the claimed handler, for example when
+a repair wait is admitted in that window. If the handler finds that before it reads the
+board, and the card has no saved lane, no Block move and no recorded human move, it drops
+the card record instead of releasing it, and nothing is sent. The same stop is then admitted
+again once it qualifies; while it does not, no poll admits it. A card with a saved lane, a
+Block move or a recorded human move keeps its record and is reconciled or released as
+before. A recovered technical-review repair whose later card was dropped this way proves
+the original card's return from its verified Block and return Effects
+(`server/delivery/pipeline/technical-review/repair-input.ts`).
+
 An ongoing bot redo stop with a saved binding keeps its recorded time and card key
 through repeated observations and temporary PR read failures. Binding a historical stop
 preserves its key and requires both the prior job detail and the redo's saved cause to
