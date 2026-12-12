@@ -1,3 +1,4 @@
+import { recoveryBreakdown } from './repair/recovery-breakdown';
 import { z } from 'zod';
 import type { Incident } from '../../src/contracts/incidents';
 import { DATA, ROOT } from '../office/config';
@@ -117,5 +118,8 @@ export async function incidentsRoute(req: Request, url: URL, context: IncidentsR
         return incident ? json({ packet: packetOf(incident, context) }) : json({ error: 'No such incident' }, 404);
     }
     const id = url.pathname.slice('/api/incidents/'.length), incident = /^inc-[0-9a-f]{16}$/.test(id) ? incidents.get(id) : null;
-    return incident ? json(sanitizeObject({ incident, events: incidents.events(id), resumes: assessResumes(incident, context.offices.resumes?.read() ?? NEVER_ENABLED, undefined, subject => resumeAdmitted(incidents, incident, subject)) })) : json({ error: 'No such incident' }, 404);
+    if (!incident) return json({ error: 'No such incident' }, 404);
+    const eventsForIncident = incidents.events(id);
+    const resumes = assessResumes(incident, context.offices.resumes?.read() ?? NEVER_ENABLED, undefined, subject => resumeAdmitted(incidents, incident, subject));
+    return json(sanitizeObject({ incident, events: eventsForIncident, resumes, recovery: recoveryBreakdown(incident, resumes, eventsForIncident) }));
 }

@@ -1,3 +1,4 @@
+import { readObservation, type ReadAttempt } from './read-observation';
 import { reconcileQACase } from '../delivery/recovery/qa-case/reconcile';
 import { currentAssignment } from '../workers/assignment-context';
 import { completedTechnicalReviewRecovery } from '../delivery/recovery/technical-review/reconcile';
@@ -109,6 +110,10 @@ export async function executeRequest(store: Store, engine: Engine, coordinator: 
 async function runRequest(store: Store, engine: Engine, coordinator: Coordinator, request: HarnessRequest, checkIT?: () => Promise<void>): Promise<void> {
     if (request.status !== 'queued')
         return;
+    const attempt: ReadAttempt | undefined = request.action === 'refresh' || request.action === 'poll' ? {} : undefined;
+    const prior = attempt && (request.action === 'poll' ? store.state.coordination?.listener?.lastCheckedAt :
+        store.project.provider === 'github' ? store.state.github?.observedAt : store.state.azure?.observedAt);
+    if (attempt) delete request.observation;
     request.status = 'working';
     delete request.stop;
     store.save();
@@ -162,7 +167,7 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
                 break;
             }
             case 'refresh':
-                deferred = await engine.observe();
+                deferred = await engine.observe(attempt);
                 break;
             case 'observe-dependencies':
                 await withGitHubSource('dependency-refresh', () => observePrerequisites(
@@ -172,7 +177,7 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
                 ));
                 break;
             case 'poll':
-                deferred = await coordinator.poll(undefined, coordinator.pollTimings?.begin(request, currentAssignment()?.claim));
+                deferred = await coordinator.poll(undefined, coordinator.pollTimings?.begin(request, currentAssignment()?.claim), attempt);
                 break;
             case 'check-it':
                 await checkIT?.();
@@ -270,6 +275,11 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
         request.status = store.state.paused && !(error instanceof ReleaseMarkerRefusal) ? 'interrupted' : 'blocked';
         request.detail = String(error);
         request.stop = stopReason(error, store.state.paused, store.clock.now());
+    }
+    if (attempt) {
+        request.observation = readObservation(request, store.project.id, currentAssignment()?.claim, store.activeClaims(), prior ?? '', attempt, !!deferred);
+        if (request.status === 'completed' && !deferred)
+            request.detail = (request.action === 'poll' ? 'Assignment read' : 'Provider read') + ' outcome is ' + request.observation.outcome + '. Independent work needs its own evidence.';
     }
     store.emit('operation-finished', request.detail, undefined, request.key);
 }

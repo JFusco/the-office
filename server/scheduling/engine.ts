@@ -1,3 +1,4 @@
+import type { ReadAttempt } from './read-observation';
 import { JiraOperations } from '../jira-azure/jira-operations';
 import { randomUUID } from 'node:crypto';
 import { Agents } from '../workers/agents';
@@ -71,5 +72,5 @@ export class Engine {
     pause() { this.store.state.paused = true; this.features.pause(); this.agents.pause(); this.ctoAgents.pause(); this.itAgents.pause(); this.knowledgeAgents.pause(); this.store.emit('paused', 'Office paused. Running workers are stopping; external effects require reconciliation.'); }
     unpause() { this.store.state.paused = false; this.store.state.draining = false; this.store.emit('resumed', 'Office resumed. Existing blocked work remains available for deliberate reconciliation.'); }
     async run(key: string) { return run.call(this, key); }
-    async observe() { return observe.call(this); }
+    async observe(attempt?: ReadAttempt) { return observe.call(this, attempt); }
 }

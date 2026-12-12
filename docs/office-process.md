@@ -2964,6 +2964,28 @@ whose fence a person ended, is not resumed.
 No deployment path pauses, drains or resumes a project. The fence is the only hold a deployment
 places, and the only one it lifts.
 
+### Observation and recovery evidence
+
+A completed scheduler request only says its handler returned. On a refresh or assignment poll the
+reader records the observation for that request and its active claim. A fresh observation must
+come from that invocation, fall within its attempt and be newer than the retained observation.
+Quota deferrals, failed reads retaining prior data, partial reads and unknown outcomes are
+distinct. Historical requests without proof remain unknown. Poll coverage records the assignment
+read, bot adoption and PR observation separately. A returned handler does not prove publication
+or any other write. Each Effect keeps its own read-back requirement.
+
+Use `GET /api/office?project=<project>&diagnostics=1` for that project's latest completed or
+stopped reads, nonterminal work across all lanes, active claims, runnable queue, waits, outstanding
+outbox and unconfirmed writes. These views overlap. A write without a matching active work key
+stays visible. The separate query keeps this inventory off the browser event stream.
+
+`pnpm office incident status <id>` and `GET /api/incidents/<id>` include a recovery breakdown.
+An aggregate verified verdict can include a manual move or an untested job. Only a recorded
+automatic admission and advancement across a declared boundary count, with the original stop
+identity intact and no later recurrence or outstanding write for that subject. The original
+digest survives a change of head or episode. When its details are unavailable they remain
+unknown. The projections neither change verdicts nor authorize any work.
+
 ### Incident ledger
 
 The Office keeps one office-wide record of stopped work, on the control database beside the

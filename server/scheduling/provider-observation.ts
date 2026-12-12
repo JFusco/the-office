@@ -1,3 +1,4 @@
+import type { ReadAttempt } from './read-observation';
 import { resumeAfterSignIn } from '../jira-azure/qa/resume-after-sign-in';
 import { retryReadOnlyStops } from '../jira-azure/retry-read-only-stop';
 import { az, correlatedBuild } from '../jira-azure/azure';
@@ -13,10 +14,10 @@ import type { QuotaHold } from '../github/quota-governor';
 import type { Engine } from './engine';
 
 /** Returns the GitHub quota hold that deferred a GitHub project's observation; otherwise nothing. */
-export async function observe(this: Engine): Promise<QuotaHold | undefined> {
+export async function observe(this: Engine, attempt?: ReadAttempt): Promise<QuotaHold | undefined> {
     if (this.store.project.provider === 'github') {
         // The pipelines read depends on the monitor's: a hold defers both, and the last observation stands.
-        const held = await this.github.poll();
+        const held = await this.github.poll(attempt);
         if (held) return held;
         const github = this.store.state.github;
         // Workflows are grouped from the runs just read, so a failed read leaves the last pipelines in place.
@@ -28,7 +29,7 @@ export async function observe(this: Engine): Promise<QuotaHold | undefined> {
     }
     // Beside the PR and build read, never in its way: a pipeline read that fails keeps the last pipelines.
     const pipelines = observePipelines(this.store, async () => { const azure = azureBinding(this.store.project); return azurePipelines(azure, args => az(azure, args, true, 30000)); }).catch(() => undefined);
-    await this.azure.poll();
+    await this.azure.poll(attempt);
     await pipelines;
     if (this.store.state.paused || this.busy)
         return;
