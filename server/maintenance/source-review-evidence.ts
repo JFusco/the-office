@@ -1,10 +1,9 @@
 import { readRetainedSource } from './read-retained-source';
-import { writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { readComparisonPacket, writeComparisonPacket } from './source-comparison-packet';
+import { resolve } from 'node:path';
 import { z } from 'zod';
 import type { MaintenanceRun } from '../../src/shared';
 import type { Store } from '../store/store';
-import { readBoundedNoFollowSync } from '../store/owned-artifact';
 import { ownedPath, sha } from '../store/readback-evidence';
 import { readRepo } from '../delivery/intake/dependabot/qualify';
 import type { command } from '../workers/process';
@@ -32,9 +31,6 @@ const packetSchema = z.object({
 });
 type Packet = z.infer<typeof packetSchema>;
 export type CheckedSourceIssue = z.infer<typeof record>;
-const packetName = 'source-comparisons.json';
-// The two verified HTML Standard root passages alone exceed 8 MiB. Keep a finite private read/write bound.
-const packetLimit = 32 * 1024 * 1024;
 
 export function baselineLinksMatch(source: string, { links }: SourceComparison): boolean {
     const requiresLinks = ['patterns/', 'practices/'].some(path => source === 'https://www.w3.org/WAI/ARIA/apg/' + path);
@@ -291,12 +287,9 @@ async function prepareComparisonPacket(
         checked.push({ ...evidence, id: sha(canonical([run.id, latestOrigin, evidence])) });
     }
     const packet: Packet = { version: 1, officeRun: run.id, latest: latestOrigin, issues: checked };
-    const content = JSON.stringify(packet);
-    if (Buffer.byteLength(content) > packetLimit) throw new Error('Accessibility source comparison exceeds the private packet limit');
-    const path = join(root, packetName);
-    writeFileSync(path, content, { mode: 0o600, flag: 'wx' });
+    const { path, sha256 } = writeComparisonPacket(root, packet);
     const gaps = [...new Set(checked.flatMap(issue => issue.comparison.gaps.map(gap => gap.key)))];
-    run.sourceComparison = { sha256: sha(content), gaps };
+    run.sourceComparison = { sha256, gaps };
     store.save();
 
     return {
@@ -315,13 +308,7 @@ async function prepareComparisonPacket(
 
 export function savedSourceEvidence(store: Pick<Store, 'dataRoot'>, run: Pick<MaintenanceRun, 'id' | 'sourceComparison'>) {
     if (!run.sourceComparison) return null;
-    if (!/^[a-zA-Z0-9-]+$/.test(run.id)) throw new Error('Accessibility comparison run has invalid ownership');
-    const path = resolve(store.dataRoot, 'runs', run.id, packetName);
-    ownedPath(store, path);
-    const file = readBoundedNoFollowSync(path, packetLimit, { singleLink: true });
-    if ('reason' in file || file.sha256 !== run.sourceComparison.sha256)
-        throw new Error('The saved private accessibility comparison cannot be verified');
-    const packet = packetSchema.parse(JSON.parse(file.text));
+    const packet = packetSchema.parse(readComparisonPacket(store, run.id, run.sourceComparison.sha256));
     if (packet.officeRun !== run.id) throw new Error('The saved accessibility comparison belongs to another Office run');
     return packet;
 }
