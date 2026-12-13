@@ -93,7 +93,7 @@ export class Agents extends WorkerRuntime {
         if (role === 'it')
             return this.run('it', itChatPrompt(promptStore, message, brief) + guidance, ConversationResultSchema, { readOnly, ticket: message.ticket, stage: 'conversation', requestId: message.requestId, enqueuedAt: !brief || message.itHandoff ? message.createdAt : undefined, timeout: 15 * 60 * 1000 });
         if (role === 'knowledge')
-            return this.run('knowledge', knowledgeChatPrompt(promptStore, message, brief), ConversationResultSchema, { cwd: harperFolder(this.store, 'chat'), readOnly, effortKind: 'administrative', ticket: message.ticket, stage: 'conversation', requestId: message.requestId, enqueuedAt: brief ? undefined : message.createdAt, timeout: 15 * 60 * 1000 });
+            return this.run('knowledge', knowledgeChatPrompt(promptStore, message, brief, message.from === 'human' ? this.knowledgeContext : undefined), ConversationResultSchema, { cwd: harperFolder(this.store, 'chat'), readOnly, effortKind: 'administrative', ticket: message.ticket, stage: 'conversation', requestId: message.requestId, enqueuedAt: brief ? undefined : message.createdAt, timeout: 15 * 60 * 1000 });
         if (role === 'cto')
             return this.run('cto', ctoChatPrompt(promptStore, message, goalReportContext(this.ctoContext(), message, this.store.project.id), brief) + guidance, ConversationResultSchema, { cwd: message.from === 'pm' ? this.store.project.repo : ROOT, readOnly, crossProjectRead: message.from !== 'pm', ticket: message.ticket, stage: 'conversation', requestId: message.requestId, enqueuedAt: brief ? undefined : message.createdAt, timeout: 15 * 60 * 1000 });
         if (this.store.project.provider === 'github')
