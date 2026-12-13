@@ -5,6 +5,7 @@ import { retryReadOnlyStops } from '../jira-azure/retry-read-only-stop';
 import { az, correlatedBuild } from '../jira-azure/azure';
 import { followProduction } from '../jira-azure/production/follow-production';
 import { observePipelines } from '../pipelines/observe-pipelines';
+import { observeDeliveryMethods } from '../knowledge/sharing/delivery-observation';
 import { observeWikiRepair } from '../knowledge/sharing/wiki-observation';
 import { azurePipelines } from '../pipelines/azure-pipelines';
 import { githubWorkflows } from '../pipelines/github-workflows';
@@ -31,6 +32,7 @@ export async function observe(this: Engine, attempt?: ReadAttempt): Promise<Quot
             await observePipelines(this.store, known => withGitHubSource('pipelines', () =>
                 githubWorkflows(this.store.project.repository, path => this.github.api(path), github.runs, known),
             { project: this.store.project.id })).catch(() => undefined);
+            if (await observeDeliveryMethods(this.store,this.execute).catch(() => false)) runsChanged=true;
             await observeWikiRepair(this.store, this.execute, () => {
                 runsChanged = false;
                 this.synchronizeMethods?.();

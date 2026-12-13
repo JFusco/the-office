@@ -7,12 +7,17 @@ export function knowledgeMap(context: KnowledgeContext, project: string,global =
     const knowledge = storeKnowledgeSnapshot(project,context.stores.get(project));
     const lessons = [...(global?[]:knowledge?.lessons || []), ...(knowledge?.officeLessons || [])].filter(l => l.status === 'active').slice(0, 100);
     for (const lesson of lessons) {
-        const id = `lesson:${lesson.scope}:${lesson.id}`; nodes.push({ id, title: lesson.statement, kind: 'lesson',scope:lesson.scope, detail: `${lesson.detail}\n\nRevision ${lesson.revision} · ${lesson.scope} · ${lesson.tier}` });
+        const id = `lesson:${lesson.scope}:${lesson.id}`; nodes.push({ id, title: lesson.statement, kind: 'lesson',scope:lesson.scope, detail: `${lesson.detail}\n\nRevision ${lesson.revision} · ${lesson.scope} · ${lesson.tier}` + (lesson.assessment ? ` · ${lesson.assessment.status} · ${lesson.assessment.sharing}` : '') });
         if(global)edges.push({source:'office:knowledge',target:id,kind:'promotion'});
     }
     const assignments=global?[]:(knowledge?.exposures||[]).filter(e=>e.dispatchedAt).slice(-20),ids=new Set(nodes.map(n=>n.id));
-    const connect=(assignment:string,target:string,kind:'supplied'|'retrieved'|'verified')=>{if(ids.has(target)&&!edges.some(e=>e.source===assignment&&e.target===target&&e.kind===kind))edges.push({source:assignment,target,kind});};
+    const connect=(assignment:string,target:string,kind:'supplied'|'retrieved'|'verified'|'confirmed'|'contradicted')=>{if(ids.has(target)&&!edges.some(e=>e.source===assignment&&e.target===target&&e.kind===kind))edges.push({source:assignment,target,kind});};
     for(const e of assignments){const id=`assignment:${e.id}`;nodes.push({id,title:`${e.stage} assignment`,kind:'assignment',scope:'project',reference:e.id,detail:'Recorded knowledge exposure. Supplied and retrieved knowledge do not establish application.'});
+        for (const row of knowledge?.checkSummaries ?? []) {
+            if (row.assignmentId === e.id && row.result !== 'unknown' && lessons.some(l =>
+                l.id === row.lesson.id && l.scope === row.lesson.scope && l.revision === row.lesson.revision))
+                connect(id, 'lesson:' + row.lesson.scope + ':' + row.lesson.id, row.result);
+        }
         for(const r of e.selected)connect(id,`lesson:${r.scope}:${r.id}`,'supplied');for(const r of e.evidence||[])connect(id,r.reference.id,'supplied');
         for(const r of knowledge?.lookups?.find(r=>r.id===e.id)?.records||[])if(r.outcome==='served')for(const s of r.selected)connect(id,s.reference.id,'retrieved');
         for(const r of knowledge?.outcomes?.filter(r=>r.assignmentId===e.id)||[]){for(const s of r.lessons)connect(id,`lesson:${s.scope}:${s.id}`,'verified');for(const s of r.evidence)connect(id,s.id,'verified');}

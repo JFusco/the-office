@@ -24,7 +24,24 @@ export interface RepositoryInstruction {
     laneAttempt?: number;
 }
 export type LessonTier = 'hypothesis' | 'guidance' | 'procedure' | 'rule';
+export type BrainDelivery = 'skipped' | 'no-match' | 'unavailable' | 'partial' | 'supplied' | 'omitted';
+export interface CheckSummary {
+    assignmentId?: string;
+    at: string; stage: string; lesson: LessonReference; result: 'confirmed' | 'contradicted' | 'unknown';
+    offered: boolean; cited: boolean;
+}
+export interface LearningSignals {
+    brain: Partial<Record<BrainDelivery | 'unrecorded', number>>;
+    checks: Record<CheckSummary['result'], number>;
+    repeatedStops: number;
+    omittedNotes?: number;
+    frequentOmissions: { lesson: LessonReference; count: number; title?: string }[];
+    awaitingSupport: number;
+    unanswered: number;
+}
 export interface Lesson {
+    /** Public view only. No assignment, provider or proof contents. */
+    assessment?: { status: string; lastConfirmed?: string; contradictions: number; excludedStages: string[]; sharing: string };
     /** A checked project method is supplied only at the exact observed stage. */
     checkedStage?: string;
     /** Canonical repository identity for the independent check. */
@@ -178,6 +195,9 @@ export interface OfficeKnowledge {
     lessons: Lesson[];
 }
 export interface KnowledgeState {
+    checkSummaries?: CheckSummary[];
+    /** Currently shared method versions also held as local guidance. No other project identities. */
+    sharedMethods?: string[];
 
     learningStartedAt?: string;
     /** Eastern day of the last queued read-back of lesson issues. */
@@ -246,6 +266,9 @@ export interface LearningOpportunity {
 }
 export interface LessonReference { scope: 'project' | 'office'; id: string; revision: number }
 export interface LessonExposure {
+    brainDelivery?: BrainDelivery;
+    brainOmitted?: number;
+    selectionReasons?: { lesson: LessonReference; reason: string }[];
     project?: string;
     evidence?:{reference:import('./knowledge-retrieval').KnowledgeReference;excerptSha256:string}[];
     evidenceDigest?:string; brainSnapshot?:string|null; suppliedTextSha256?:string;
@@ -254,6 +277,7 @@ export interface LessonExposure {
     omitted: (LessonReference & { reason: 'count-limit' | 'character-limit' | 'grouped' })[];
 }
 export interface LearningMetrics {
+    signals?: LearningSignals;
     retrievedLookups?:number; verifiedKnowledgeOutcomes?:number;
     /** Absent on reports written before activation coverage was recorded. */
     coverage?: { status: 'complete' | 'partial' | 'unavailable'; startedAt: string | null };

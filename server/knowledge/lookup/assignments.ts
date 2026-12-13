@@ -12,12 +12,12 @@ import { checkedProjectKey } from '../lesson-for-project';
 
 interface Binding {
     id:string; stage:string; project?:string; tokenHash:Buffer; context:KnowledgeContext; store:Store; claimId?:string;
-    snapshot:string|null; active:()=>boolean; journal:LookupJournal; count:number; closed:boolean;
+    snapshot:string|null; versions?:string[]; active:()=>boolean; journal:LookupJournal; count:number; closed:boolean;
 }
 export class AssignmentLookups {
     private bindings=new Map<string,Binding>();
     constructor(private journal:typeof lookupJournal=lookupJournal) {}
-    issue(input:{id:string;context:KnowledgeContext;store:Store;dir:string;stage:string;subject?:LearningSubject;claimId?:string;snapshot:string|null;active:()=>boolean}) {
+    issue(input:{id:string;context:KnowledgeContext;store:Store;dir:string;stage:string;subject?:LearningSubject;claimId?:string;snapshot:string|null;versions?:string[];active:()=>boolean}) {
         if(this.bindings.has(input.id))throw Error('Lookup assignment already registered');
         const token=randomBytes(32).toString('base64url');
         const binding:Binding={...input,project:checkedProjectKey(input.store.project),tokenHash:createHash('sha256').update(token).digest(),journal:this.journal(input.store,input.dir,input.id,input.stage,input.subject),count:0,closed:false};
@@ -43,7 +43,7 @@ export class AssignmentLookups {
             // A missing initial snapshot stays unavailable; lookups must never silently repin to HEAD.
             const unavailable=async():Promise<never>=>{throw Error('No pinned snapshot');};
             const context=binding.snapshot?binding.context:{...binding.context,brain:{snapshot:unavailable,search:unavailable,read:unavailable}};
-            const evidence=boundEvidence(await retrieve(context,project,query,{snapshot:binding.snapshot||undefined,stage:binding.stage}));
+            const evidence=boundEvidence(await retrieve(context,project,query,{snapshot:binding.snapshot||undefined,stage:binding.stage,versions:binding.versions}));
             if(!this.live(binding))return json({error:'Knowledge lookup expired'},404);
             if(evidence.selected.every(s=>referenceVisible(binding.context,project,s.reference,binding.stage)))response={...response,...evidence,outcome:evidence.selected.length?'served':'unavailable'};
         } catch { /* Fail closed without exposing provider or filesystem diagnostics. */ }

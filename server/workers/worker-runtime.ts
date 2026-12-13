@@ -85,6 +85,7 @@ export class WorkerRuntime {
         timeout?: number;
         inactivityTimeout?: number;
         stage?: string;
+        knowledgeHints?: import('../knowledge/brain/assignment-query').AssignmentHints;
         originalWorkId?: string;
         /** A stopped Claude session whose conversation this run continues under its own session ID. */
         resumeSession?: string;
@@ -216,7 +217,7 @@ export class WorkerRuntime {
             const briefing = lessonPurpose(opts.stage, this.store.project.provider);
             const stage = opts.stage || 'assignment';
             if (this.knowledgeContext && briefing)
-                evidence = await taskBriefing(this.knowledgeContext, this.store.project.id, stage, publicTask, opts.featureContext?.baseline.scope);
+                evidence = await taskBriefing(this.knowledgeContext, this.store.project.id, stage, publicTask, {paths:opts.featureContext?.baseline.scope, ...opts.knowledgeHints, administrative:opts.effortKind === 'administrative'});
             const route = binding?.route ?? (claude ? null : await resolveModelRoute(role, LOCAL_BINDINGS.models, () => command('python3', [`${SKILLS.qa}/scripts/qa_harness.py`, 'model-policy']), !opts.officeQA));
             if (route) {
                 this.store.agent(role, { model: route.model, effort: route.effort });
@@ -248,7 +249,7 @@ export class WorkerRuntime {
             const environment = candidateWorkspaceEnvironment(this.store.dataRoot, this.store.state.coordination?.jobs?.find(job => job.id === opts.requestId), opts.cwd || ROOT);
             // Technical review verifies its checkout asynchronously. Select and seal lessons only after that probe.
             const renderPrompt = () => {
-                const lessons = selectLessons(this.store, { stage: opts.stage, paths: opts.featureContext?.baseline.scope });
+                const lessons = selectLessons(this.store, { stage: opts.stage, paths: opts.featureContext?.baseline.scope, ...opts.knowledgeHints });
                 if (this.knowledgeContext) assertBriefingScope(this.knowledgeContext, this.store.project.id, lessons, opts.stage);
                 if (lessons.text) task += `\n${lessons.text}`;
                 if (evidence.text) task += `\n${evidence.text}`;
@@ -256,9 +257,9 @@ export class WorkerRuntime {
                 if (briefing || lessons.selected.length) prepareExposure(this.store, dir, id, stage, lessons, subject, evidence);
                 if (this.knowledgeContext && briefing) {
                     const issued = assignmentLookups.issue({ id, context: this.knowledgeContext, store: this.store, dir, stage, subject,
-                        claimId: claim?.id, snapshot: evidence.snapshot, active: () => this.active.get(role) === controller && !controller.signal.aborted });
+                        claimId: claim?.id, snapshot: evidence.snapshot, versions:opts.knowledgeHints?.versions, active: () => this.active.get(role) === controller && !controller.signal.aborted });
                     lookup.active = issued;
-                    task += `\n${issued.instructions}\n${opts.technicalReview ? '' : catalogLine(this.store.state.knowledge, lessons, stage, checkedProjectKey(this.store.project))}`;
+                    task += `\n${issued.instructions}\n${opts.technicalReview ? '' : catalogLine(this.store.state.knowledge, lessons, stage, checkedProjectKey(this.store.project), {paths:opts.featureContext?.baseline.scope,...opts.knowledgeHints},this.store.project.provider)}`;
                 }
                 const assignment = claude ? `${task}\nIMPLEMENTER: Use the pinned Opus 5.5 model. Do not launch nested agent/model processes or switch models. Follow the same stage gates and scoped authorization. Use native git/Azure CLI and TWG commands as available; unavailable authentication or tools are blockers. Do not treat a provider failure as permission to replay an uncertain write. ${opts.readOnly ? 'This assignment is read-only: do not change files or external services.' : ''}` : task;
                 return opts.slackSend ? `${assignment}

@@ -1,6 +1,6 @@
 # The knowledge loop
 
-Harper (the `knowledge` role) owns what the Office has learned. She reflects on finished and blocked work, curates the set of lessons, and puts the right ones in front of a teammate when they save time. Models decide what a lesson says; the deterministic harness in `server/knowledge/` stores, selects, supplies and retires it. Nothing here grades a lesson or counts how often it "worked".
+Harper (the `knowledge` role) owns what the Office has learned. She reflects on finished and blocked work, curates the set of lessons, and puts the right ones in front of a teammate when they save time. Models decide what a lesson says; the deterministic harness in `server/knowledge/` stores, selects, supplies and retires it. Only checks tied to retained evidence can confirm a specific action. Usage counts never grade a lesson.
 
 ## Flow
 
@@ -89,7 +89,18 @@ Joe accepts or declines Harper's Office proposals in the Lessons panel, and can 
 
 The harness can share reviewed advice from `server/knowledge/sharing/methods.ts` when two independent repositories prove the same version of a method. Each must have active local guidance and a matching committed result from the registered check. A citation is optional. Repository aliases, repeated attempts, copied inputs, model votes and proposals cannot establish independent support. Local release markers and other unregistered methods stay local.
 
-The first check covers a base update that preserves disjoint authored Markdown changes while regenerating the wiki graph and connections. A successful GitHub pull-request run must identify the same repository, branch, pull request, base, head and reviewed workflow. The worker's saved assignment and sealed result must match the accepted update. The harness reads Git object metadata to compare both parents and the result. It never runs candidate scripts. Unsupported checker revisions, absent bindings, incomplete results and failed builds provide no positive evidence.
+Four delivery checks can qualify alongside the original wiki check. The Office tests each action against accepted project work.
+
+| Method | What confirms it | What prevents confirmation |
+| --- | --- | --- |
+| Implementation handoff | Each declared comparison has its original producer, an owned file and the declared digest | A missing file leaves the check inconclusive. Altered bytes contradict the handoff. |
+| Comparison evidence | The retained provider comparison matches the full revision endpoints and every parent in the claimed linear range | Incomplete history gives no credit. An inconsistent starting revision contradicts the range. This check cannot establish publisher identity. |
+| Validation | The harness runs the configured commands on the unchanged candidate, records successful exits and rechecks its manifest and output | Missing logs give no credit. Changed retained bytes contradict the check. |
+| Validation recovery | The existing recovery process accepts a separate reader's verification of the failed session, checkpoint, candidate and retained check outputs | The same session cannot confirm recovery. Altered evidence contradicts it. |
+
+For these methods, the existing poll must also observe a successful pull request Quality run for the same repository, branch, pull request and candidate. The workflow definition must match a reviewed Git blob at both revisions. Unknown definitions stay local. Missing proof, a repeated provider run or identical inputs cannot supply a second independent repository. A superseded run or contradiction that removes the last independent pair withdraws that shared method. New independent support can restore it. Human retirements and invalidated versions remain in force.
+
+The original wiki check covers a base update that preserves disjoint authored Markdown changes while regenerating the wiki graph and connections. A successful GitHub pull-request run must identify the same repository, branch, pull request, base, head and reviewed workflow. The worker's saved assignment and sealed result must match the accepted update. The harness reads Git object metadata to compare both parents and the result. It never runs candidate scripts. Unsupported checker revisions, absent bindings, incomplete results and failed builds provide no positive evidence.
 
 Only a new accepted base update on an enabled GitHub project records the private marker for this check. There is no historical backfill. The normal observation must see the matching success within the latest 100 workflow runs. If those receipts have aged out or the Git objects are unavailable, the result remains unknown.
 
@@ -120,6 +131,12 @@ There is no age-based retirement and no recurrence review. Joe can reactivate an
 - `SOURCE EVIDENCE`: bounded excerpts from Brain notes. A note contributes its "What to do" section when it has one.
 - The lookup instruction and one `ALSO AVAILABLE BY LOOKUP` line naming what was not supplied.
 
+**Selecting guidance**
+
+For planning and implementation, the Office uses approved feature scope when available. For review, validation and repair, the Office can compare the saved base and head using local Git objects before issuing the assignment. It discards stale comparisons. These paths only rank existing eligible guidance. They grant no new access. Exact stage and path matches lead, followed by project topics, checked methods, shared topics and general advice. Lookup suggestions use the same context. The assignment retains selection reasons, grouped records and omissions.
+
+Technical searches use a bounded vocabulary of technologies and problem categories plus known exact dependency versions. Slack transport and administrative coordination skip automatic excerpts. An IT investigation needs a technical signal. An assignment lookup remains bound to its original committed snapshot. Each returned note must match its content hash. Incompatible results are excluded. A failed read of one note preserves other verified notes. A snapshot failure closes the technical lookup for that assignment. Current project evidence always takes precedence.
+
 **At a retirement** (`retrospective-prompt.ts`)
 
 A cancelled job's retrospective, including one whose retirement joined an open learning batch, carries a retirement focus: Harper reports the issue's state and the job's cancellation separately, names the cancelled job, the stage it was retired at and what its detail says was kept or removed, and claims Office implementation, review or CI only where that job's own accepted evidence in the catalog supports it. An issue closed as completed, a resolved outbox item or a merge outside the Office is not evidence of Office delivery, just as the harness's retirement records claim no Office completion (`server/delivery/recovery/owner-completion/observe.ts`, `server/delivery/recovery/retire-external-delivery.ts`).
@@ -138,7 +155,13 @@ A worker that is unsure, or about to block, queries `GET /api/knowledge/lookup` 
 
 A retrospective for a job, ticket, feature or maintenance run carries a bounded `demand` section built from the newest 12 briefed assignments for that subject: lessons supplied and omitted for space, references cited by accepted results, Brain notes supplied, retrieved and cited, lookup counts, and up to five lookup queries that returned nothing. Query text is read from the assignment's digest-checked private log, redacted and clipped to 200 characters; it is untrusted, is never added to the evidence catalog and so cannot support a lesson. The section is capped at 3,000 characters and trimmed to fit the packet, unanswered queries first and then the tails of the other lists; a packet with no room carries no section, and the omission is recorded where that still fits. Investigation, recovery and orchestration subjects have no briefed assignments recorded under them and so no section.
 
+**Inspecting results**
+
+Lessons shows the status, scope, checks, exclusions and sharing conditions of each record. Activity separates supplied assignments, served lookups and accepted citations from independently checked actions. Expand Gaps and follow-up to see repeat stops after guidance, frequent omissions and unanswered technical lookups. Inspect assignment knowledge to see what fit and why. Brain Map labels a check only when both the assignment and lesson revision match. The weekly report uses the same measurements within its window. Missing historical statuses remain unrecorded. Counts alone cannot establish effectiveness.
+
 **Asking Harper** (`conversations/knowledge-conversations.ts`)
+
+Harper ranks matching lessons, earlier decisions, retrospectives and blocker resolutions against the question. She groups equivalent advice before applying limits and distinguishes hypotheses, approved guidance and checked methods. Only accepted project work enters the automated loop. Private Project Memory sessions remain outside it. External Brain is a read-only reference.
 
 Only Joe can ask Harper a question, in Harper's chat. Letting Morgan forward a teammate's question to Harper is not built: no conversation so far has needed more than the supplied lessons, the unblock brief and the lookup. Revisit it if Morgan's replies show questions about past blockers or lessons that a lookup could not answer.
 

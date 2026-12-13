@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { checkedProjectKey, lessonForProject } from './lesson-for-project';
-import { eligibleMethod, methodSuspensions, settleSuspensions } from './sharing/eligible';
+import { eligibleMethod, methodSuspensions, settleSuspensions, versionKey } from './sharing/eligible';
 import { reconcileMethods, withholdCommittedFailures } from './sharing/reconcile';
 import type { KnowledgeState, Lesson, OfficeKnowledge } from '../../src/shared';
 import type { Store } from '../store/store';
@@ -87,9 +87,16 @@ export function mirrorOfficeKnowledge(control: Pick<OfficeKnowledgeStore, 'knowl
         const project = checkedProjectKey(store.project);
         const visible = active.filter(item => (!item.automatic || !!project) && eligibleMethod(view, item, project))
             .map(item => lessonForProject(store.project.id, item));
-        if (!unsaved.has(store) && JSON.stringify(local.officeLessons || []) === JSON.stringify(visible) &&
+        // The local version takes precedence in the briefing. Keep its sharing status visible to the author.
+        const shared = active.flatMap(item => item.automatic && item.checkedMethod && !item.automatic.suspended &&
+            local.lessons.some(l => l.status === 'active' && l.tier === 'guidance' && l.checkedProject === project &&
+                l.checkedMethod && versionKey(l.checkedMethod) === versionKey(item.checkedMethod!))
+            ? [versionKey(item.checkedMethod)] : []);
+        if (!unsaved.has(store) && JSON.stringify(local.sharedMethods ?? []) === JSON.stringify(shared) && JSON.stringify(local.officeLessons || []) === JSON.stringify(visible) &&
             JSON.stringify(local.suspendedMethods || []) === JSON.stringify(suspended) &&
             JSON.stringify(local.officeProposals || []) === JSON.stringify(proposals)) continue;
+        if (shared.length) local.sharedMethods = shared;
+        else delete local.sharedMethods;
         local.officeLessons = structuredClone(visible);
         local.suspendedMethods = [...suspended];
         local.officeProposals = structuredClone(proposals);

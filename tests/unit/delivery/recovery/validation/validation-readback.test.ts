@@ -68,8 +68,10 @@ function fixture(realWorktree=false){
 }
 test('a fresh read-only Riley verifies the exact original and queues normal publication once without rewriting its failure',async()=>{
  const a=fixture(),original=JSON.stringify(a.original),prior=JSON.stringify(a.job.steps),checkpoint=readFileSync(resolve(a.root,'sessions/original/completed-output.json'),'utf8');
+ a.store.state.knowledge!.enabled=true;
  expect(validationReadbackCandidate(a.store,a.job)?.work.id).toBe('original');
  await reconcileValidation(a.delivery,a.job.key,'original',a.ownership);
+ expect(a.store.state.knowledge!.observedActions).toMatchObject([{stage:'validation-readback',result:'confirmed',delivery:{head:a.job.head}}]);
  expect(a.job).toMatchObject({status:'queued',stage:'draft',head:a.result.commit,branch:a.result.branch,worktree:a.result.worktree});
  expect(JSON.stringify(a.original)).toBe(original);expect(JSON.stringify(a.job.steps.slice(0,-1))).toBe(prior);expect(readFileSync(resolve(a.root,'sessions/original/completed-output.json'),'utf8')).toBe(checkpoint);
  expect(a.run).toHaveBeenCalledTimes(1);expect(a.run.mock.calls[0]).toMatchObject(['qa',expect.stringContaining('COMPLETE original native session'),expect.anything(),expect.objectContaining({readOnly:true,effortKind:'administrative',stage:'validation-readback',requestId:a.job.id})]);

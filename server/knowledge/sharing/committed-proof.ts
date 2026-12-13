@@ -6,13 +6,15 @@ import { digest } from '../../store/readback-evidence';
 import type { Store } from '../../store/store';
 import { checkedProjectKey, lessonInProject } from '../lesson-for-project';
 import { corroborationSource, methodKey } from '../outcomes/observed';
-import { currentMethod, type RegisteredMethod } from './methods';
+import { deliveryMethods, currentMethod, type RegisteredMethod } from './methods';
 import { usableMethod } from './eligible';
 
 export interface Support {
     id: string;
     repository: number;
     project: string;
+    head: string;
+    input: string;
     change: string;
     workflow: number;
     sharedFailure: boolean;
@@ -62,7 +64,7 @@ export function rememberSupersededProofs(store: Store, runs: GitHubRun[]) {
 export function committedProofs(store: Store, method: RegisteredMethod): Support[] {
     const local = store.state.knowledge;
     const project = checkedProjectKey(store.project);
-    if (!local?.observedActions?.some(item => item.corroboration) || !project ||
+    if (!local?.observedActions?.some(item => item.corroboration?.family === method.registered.family) || !project ||
         !store.db?.isOpen || store.db.isTransaction) return [];
     const part = store.db.prepare("SELECT body FROM state_parts WHERE key='knowledge'").get();
     if (typeof part?.body !== 'string') return [];
@@ -71,15 +73,17 @@ export function committedProofs(store: Store, method: RegisteredMethod): Support
     const runs: GitHubRun[] = typeof prior?.runs === 'string' ? JSON.parse(prior.runs) : [];
     const revoked = new Set([...(saved.supersededProofs ?? []), ...(local.supersededProofs ?? [])]);
     const key = methodKey(method), proofs: Support[] = [];
+    const delivery = deliveryMethods.some(m => m.registered.family === method.registered.family);
     for (const row of saved.observedActions || []) {
         const proof = row.corroboration;
+        if (delivery && (!row.delivery || row.delivery.head!==proof?.head || row.delivery.change!==proof.change)) continue;
         if (!proof || row.subject.kind !== 'job' || row.lesson.scope !== 'project' || row.project !== project ||
             row.method !== key || row.conditions !== method.when || row.action !== method.statement || row.check !== method.check ||
             row.stage !== method.stage || proof.family !== method.registered.family || proof.version !== method.registered.version ||
             !Number.isSafeInteger(proof.repository) || proof.repository < 1 || !Number.isSafeInteger(proof.workflow) || proof.workflow < 1 ||
             !Number.isSafeInteger(proof.attempt) || proof.attempt < 1 || !/^[a-f0-9]{40}$/.test(proof.head) ||
             !/^[a-f0-9]{64}$/.test(proof.change) || !/^[a-f0-9]{64}$/.test(row.inputSha256) || !/^[a-f0-9]{64}$/.test(row.resultSha256) ||
-            row.source !== corroborationSource(row.inputSha256, proof, row.resultSha256, row.lesson) ||
+            (delivery ? row.delivery?.binding : row.source) !== corroborationSource(row.inputSha256, proof, row.resultSha256, row.lesson) ||
             row.id !== digest([project, row.subject, row.assignmentId, row.inputSha256, key]) ||
             !local.observedActions.some(live => live.id === row.id && digest(live) === digest(row))) continue;
         const sharedFailure = row.result === 'contradicted' && proof.failure === 'shared';
@@ -91,7 +95,7 @@ export function committedProofs(store: Store, method: RegisteredMethod): Support
             !current(saved, row, method) || !current(local, row, method) ||
             !usableMethod(saved, method, project) || !usableMethod(local, method, project) ||
             ![saved, local].every(k => k.lessons.some(l => l.id === row.lesson.id && l.tier === 'guidance'))) continue;
-        proofs.push({ id: row.id, project, repository: proof.repository, change: proof.change, workflow: proof.workflow, sharedFailure });
+        proofs.push({ id: row.id, project, repository: proof.repository, head: proof.head, input: row.inputSha256, change: proof.change, workflow: proof.workflow, sharedFailure });
     }
     return proofs;
 }
@@ -101,7 +105,8 @@ export function independentPair(proofs: Support[]): string[] {
     const candidates = proofs.filter(row => !row.sharedFailure).sort((a, b) => a.id.localeCompare(b.id));
     for (const left of candidates) {
         const right = candidates.find(other => other.id !== left.id && other.repository !== left.repository &&
-            other.project !== left.project && other.change !== left.change && other.workflow !== left.workflow);
+            other.project !== left.project && other.head !== left.head && other.input !== left.input &&
+            other.change !== left.change && other.workflow !== left.workflow);
         if (right) return [left.id, right.id];
     }
     return [];

@@ -1,6 +1,8 @@
 import type { LearningSubject } from './knowledge';
 import type { KnowledgeReference } from './knowledge-retrieval';
 export interface KnowledgeLookupResponse {
+    brainDelivery?: import('./knowledge').BrainDelivery;
+    brainOmitted?: number;
     assignment: string; index: number; at: string;
     outcome: 'served' | 'unavailable'; text: string; textSha256:string;
     selected: { reference: KnowledgeReference; excerptSha256: string }[];

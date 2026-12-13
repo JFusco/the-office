@@ -1,3 +1,4 @@
+import { deliveryHints } from '../knowledge/delivery-hints';
 import { TechnicalReviewResultSchema, TechnicalReviewWriterResultSchema } from './stage-result-schema';
 import { defaultPickupStatus } from '../delivery/intake/default-pickup';
 import { bindGitHubQA, prepareJiraQA } from '../qa/prepare-assignment';
@@ -93,7 +94,7 @@ export class Agents extends WorkerRuntime {
         if (role === 'it')
             return this.run('it', itChatPrompt(promptStore, message, brief) + guidance, ConversationResultSchema, { readOnly, ticket: message.ticket, stage: 'conversation', requestId: message.requestId, enqueuedAt: !brief || message.itHandoff ? message.createdAt : undefined, timeout: 15 * 60 * 1000 });
         if (role === 'knowledge')
-            return this.run('knowledge', knowledgeChatPrompt(promptStore, message, brief), ConversationResultSchema, { cwd: harperFolder(this.store, 'chat'), readOnly, effortKind: 'administrative', ticket: message.ticket, stage: 'conversation', requestId: message.requestId, enqueuedAt: brief ? undefined : message.createdAt, timeout: 15 * 60 * 1000 });
+            return this.run('knowledge', knowledgeChatPrompt(promptStore, message, brief, message.from === 'human' ? this.knowledgeContext : undefined), ConversationResultSchema, { cwd: harperFolder(this.store, 'chat'), readOnly, effortKind: 'administrative', ticket: message.ticket, stage: 'conversation', requestId: message.requestId, enqueuedAt: brief ? undefined : message.createdAt, timeout: 15 * 60 * 1000 });
         if (role === 'cto')
             return this.run('cto', ctoChatPrompt(promptStore, message, goalReportContext(this.ctoContext(), message, this.store.project.id), brief) + guidance, ConversationResultSchema, { cwd: message.from === 'pm' ? this.store.project.repo : ROOT, readOnly, crossProjectRead: message.from !== 'pm', ticket: message.ticket, stage: 'conversation', requestId: message.requestId, enqueuedAt: brief ? undefined : message.createdAt, timeout: 15 * 60 * 1000 });
         if (this.store.project.provider === 'github')
@@ -138,7 +139,7 @@ export class Agents extends WorkerRuntime {
             }
             const before = new Set((this.store.state.workLog || []).map(work => work.id));
             try {
-                result = await this.run(role, resume ? continuationPrompt(resume.attempt, timeout, resume.stalled) : prompt + (officeQA ? qaTimeLimitGuidance(ticket.approach) : ''), ResultSchema, { officeQA, timeout, inactivityTimeout: STAGE_STALL_LIMIT_MS, ticket: ticket.key, stage, readOnly: featureEnhance, artifactsRoot: artifactRoot, cwd: artifactOnly ? artifactRoot : ticket.worktree || ROOT,
+                result = await this.run(role, resume ? continuationPrompt(resume.attempt, timeout, resume.stalled) : prompt + (officeQA ? qaTimeLimitGuidance(ticket.approach) : ''), ResultSchema, { knowledgeHints: resume || continued ? undefined : await deliveryHints(this.store, ticket, ticket.summary, this.execute, this.knowledgeContext), officeQA, timeout, inactivityTimeout: STAGE_STALL_LIMIT_MS, ticket: ticket.key, stage, readOnly: featureEnhance, artifactsRoot: artifactRoot, cwd: artifactOnly ? artifactRoot : ticket.worktree || ROOT,
                     ...(continued ? { requestId: continued.requestId, originalWorkId: continued.originalWorkId } : {}),
                     ...(resume ? { resumeSession: resume.work.id, originalWorkId: resume.work.id } : {}) });
                 break;

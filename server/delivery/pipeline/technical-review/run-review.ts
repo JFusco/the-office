@@ -1,3 +1,4 @@
+import { deliveryHints } from '../../../knowledge/delivery-hints';
 import type { StageResult, TicketJob } from '../../../../src/shared';
 import { ResultSchema } from '../../../workers/stage-result-schema';
 import { currentAssignment } from '../../../workers/assignment-context';
@@ -22,6 +23,7 @@ export async function runTechnicalReview(delivery: GitHubDelivery, job: TicketJo
         store.emit('technical-review-stopped', reason, 'lead', job.key);
     });
 
+    const scope = await deliveryHints(store, job, '', delivery.execute, delivery.engine.agents.knowledgeContext);
     let inputs: ReviewInstructionsSnapshot;
     try { inputs = await reviewInstructionsSnapshot(delivery, job); }
     catch { refuse('Current GitHub technical review instructions could not be verified.'); return; }
@@ -29,7 +31,7 @@ export async function runTechnicalReview(delivery: GitHubDelivery, job: TicketJo
     let result: StageResult | undefined;
     try {
         result = await delivery.engine.agents.run('lead', task(inputs), ResultSchema, {
-            artifactsRoot: root, cwd: job.worktree, readOnly: true, ticket: job.key, stage: 'github-review',
+            knowledgeHints:{...scope,topic:inputs.source.issue.title}, artifactsRoot: root, cwd: job.worktree, readOnly: true, ticket: job.key, stage: 'github-review',
             requestId: job.id, enqueuedAt: job.requestedAt, timeout, inactivityTimeout, technicalReview: dispatch.runtime,
         });
     } catch {

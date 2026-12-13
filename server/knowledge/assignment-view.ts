@@ -29,7 +29,7 @@ export function assignmentKnowledge(context:KnowledgeContext,project:string,id:s
             }catch{lookupRecordingUnavailable=true;}
         }
         // Supply the dispatch metadata separately from the immutable pre-dispatch file.
-        const result={id,stage:exposure.stage,supplied:{...supplied,eligible:exposure.eligible,omitted:exposure.omitted,dispatchedAt:exposure.dispatchedAt},lookups,lookup,...(lookupRecordingUnavailable?{lookupRecordingUnavailable:true}:{}),outcomes:(scoped?.outcomes||[]).filter(r=>r.assignmentId===id)};
+        const result={id,stage:exposure.stage,supplied:{...exposure,lessonText:supplied.lessonText,sourceEvidenceText:supplied.sourceEvidenceText},lookups,lookup,...(lookupRecordingUnavailable?{lookupRecordingUnavailable:true}:{}),outcomes:(scoped?.outcomes||[]).filter(r=>r.assignmentId===id)};
         return Buffer.byteLength(JSON.stringify(result))<=65536?result:undefined;
     }catch{return;}
 }

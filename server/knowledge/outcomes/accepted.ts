@@ -1,3 +1,4 @@
+import { observeChecks } from './validation-checks';
 import type { LessonReference, LearningSubject } from '../../../src/contracts/knowledge';
 import type { KnowledgeReference } from '../../../src/contracts/knowledge-retrieval';
 import type { KnowledgeCitation } from '../../../src/contracts/knowledge-outcomes';
@@ -14,6 +15,7 @@ const sameSubject = (left: LearningSubject | undefined, right: LearningSubject) 
 export function recordAcceptedKnowledge(store: Store, subject: LearningSubject, stage: string, eventId: string,
     value: unknown, native?: WorkerKnowledgeResult): void {
     recordCitations(store, subject, stage, eventId, value, native);
+    if (stage === 'validate') observeChecks(store, subject, eventId, value);
     if (stage === 'implement') observeComparisonInputs(store, subject, eventId, value);
     if (stage === 'update-base' && subject.kind === 'job') rememberWikiRepair(store, subject.id, eventId, value);
 }

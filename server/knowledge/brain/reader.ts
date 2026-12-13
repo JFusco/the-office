@@ -3,7 +3,7 @@ import { command } from '../../workers/process';
 import { digest } from '../digest';
 import { projectById } from '../../office/projects';
 const sha = z.string().regex(/^[a-f0-9]{40}$/), hash = z.string().regex(/^[a-f0-9]{64}$/);
-const Note = z.object({ id: z.string(), path: z.string(), title: z.string(), contentSha256: hash, summary: z.string().optional(), citations: z.array(z.unknown()).optional(), versions: z.array(z.string()).optional(), freshness: z.unknown().optional(), applicability: z.string().optional(), limitations: z.array(z.string()).optional() });
+const Note = z.object({ id: z.string(), path: z.string(), title: z.string(), contentSha256: hash, summary: z.string().optional(), citations: z.array(z.unknown()).optional(), versions: z.array(z.string()).optional(), compatibility: z.object({status:z.string()}).optional(), freshness: z.unknown().optional(), applicability: z.string().optional(), limitations: z.array(z.string()).optional() });
 export type BrainNote = z.infer<typeof Note>;
 const GraphNode = z.object({id:z.string().max(2000),title:z.string().max(2000),kind:z.string().max(100),path:z.string().max(500).optional(),sha256:hash.optional(),summary:z.string().max(2000).optional(),domain:z.string().max(200).nullable().optional(),domains:z.array(z.string().max(200)).max(50).optional()});
 const GraphPage = z.object({version:z.literal(1),snapshot:sha,nodes:z.array(GraphNode).max(500),edges:z.array(z.object({source:z.string().max(2000),target:z.string().max(2000),relation:z.string().max(500)})).max(1000),truncated:z.boolean(),nextCursor:z.string().max(200).nullable()});
@@ -11,7 +11,7 @@ export type BrainGraph = z.infer<typeof GraphPage>;
 export interface BrainReader {
     graph?(snapshot:string):Promise<BrainGraph>;
     snapshot(): Promise<string>;
-    search(snapshot: string, query: string, limit: number): Promise<BrainNote[]>;
+    search(snapshot: string, query: string, limit: number, versions?:string[]): Promise<BrainNote[]>;
     read(snapshot: string, path: string): Promise<{ text: string; contentSha256: string }>;
 }
 /** Finite read-only CLI transport, independent of Brain's viewer server. */
@@ -33,9 +33,9 @@ export class CommittedBrain implements BrainReader {
         if(page.snapshot!==snapshot)throw Error('Brain graph snapshot mismatch');
         return page;
     }
-    async search(snapshot: string, query: string, limit: number): Promise<BrainNote[]> {
+    async search(snapshot: string, query: string, limit: number, versions?:string[]): Promise<BrainNote[]> {
         sha.parse(snapshot); if (query.length > 2000 || !query.trim() || !Number.isInteger(limit) || limit < 1 || limit > 20) throw Error('Invalid Brain query');
-        const response = z.object({ version: z.literal(1), snapshot: sha, results: z.array(Note).max(limit) }).parse(await this.call(['search', '--snapshot', snapshot, '--query', query, '--kind', 'note', '--limit', String(limit)]));
+        const response = z.object({ version: z.literal(1), snapshot: sha, results: z.array(Note).max(limit) }).parse(await this.call(['search', '--snapshot', snapshot, '--query', query, '--kind', 'note', '--limit', String(limit), ...(versions?.length ? ['--versions',versions.join(',')] : [])]));
         if (response.snapshot !== snapshot) throw Error('Brain snapshot mismatch');
         return response.results;
     }

@@ -4,22 +4,10 @@ import type { DeclaredReviewInput, WriterHandoff } from '../../delivery/pipeline
 import { pathWithin, verifyReviewBytes } from '../../delivery/pipeline/technical-review/artifacts';
 import { digest } from '../../store/readback-evidence';
 import type { Store } from '../../store/store';
-import { recordObservedAction, recordObservedActions, type CheckedMethod, type CheckResult } from './observed';
+import { recordObservedAction, recordObservedActions, type CheckResult } from './observed';
 import { checkUpstreamWindow } from './upstream-window';
 
-const range: CheckedMethod = {
-    stage: 'github-implement', purpose: 'implement',
-    when: 'When citing a linear upstream revision window for implementation.',
-    statement: 'Declare the comparison URL with both full commit IDs and retain the complete provider comparison for review.',
-    check: 'Check the merge base and every parent through the named head. Verify publisher identity separately before drawing conclusions.',
-};
-
-const handoff: CheckedMethod = {
-    stage: 'github-implement', purpose: 'implement',
-    when: 'When handing comparison files to technical review from the implementation stage.',
-    statement: 'Save each comparison in the assigned output directory and supply its producer, path and content digest.',
-    check: 'Rehash the saved files against every declared digest. Report any missing or changed input before requesting review.',
-};
+import { handoff, range } from '../sharing/methods';
 
 function checkInput(store: Store, writer: WriterHandoff, root: string, item: DeclaredReviewInput, index: number): Buffer | CheckResult {
     const incomplete: CheckResult = { result: 'unknown', reason: 'Complete owned comparison files could not be verified.' };
@@ -58,7 +46,7 @@ export function observeComparisonInputs(store: Store, subject: LearningSubject, 
     const source = 'writer-handoff:' + digest(writer);
     const root = resolve(store.dataRoot, 'sessions', writer.attempt);
     let availability: CheckResult = { result: 'confirmed', reason: 'Every declared comparison matched its independently rehashed handoff file.' };
-    const windows: (CheckResult & { inputSha256: string })[] = [];
+    const windows: (CheckResult & { inputSha256: string; change: string })[] = [];
     for (const [index, item] of step.result.expectedReviewInputs.entries()) {
         const checked = checkInput(store, writer, root, item, index);
         if (!Buffer.isBuffer(checked)) {
@@ -71,9 +59,9 @@ export function observeComparisonInputs(store: Store, subject: LearningSubject, 
         let raw: unknown;
         try { raw = JSON.parse(checked.toString('utf8')); }
         catch { /* The retained comparison is unreadable as JSON. */ }
-        windows.push({ inputSha256: digest([inputSha256, item.locator, item.expectedSha256]),
+        windows.push({ change: digest([endpoints[1],endpoints[2]]), inputSha256: digest([inputSha256, item.locator, item.expectedSha256]),
             ...checkUpstreamWindow(endpoints[1], endpoints[2], raw) });
     }
-    recordObservedAction(store, handoff, { ...assignment, inputSha256, source, ...availability });
-    recordObservedActions(store, range, assignment, windows.map(window => ({ ...window, source })));
+    recordObservedAction(store, handoff, { ...assignment, inputSha256, source, delivery: { head:job.head, change:digest(step.result.expectedReviewInputs.map(i=>i.expectedSha256).sort()) }, ...availability });
+    recordObservedActions(store, range, assignment, windows.map(({change,...window}) => ({ ...window, source, delivery:{head:job.head,change} })));
 }
