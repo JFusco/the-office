@@ -1,7 +1,8 @@
 import type { KnowledgeState, LearningSubject, PendingRetrospective } from '../../src/contracts/knowledge';
 import type { Store } from '../store/store';
 import { busyMaintenanceIds } from './maintenance-triggers';
-import { reviewClaimed, reviewSubject, sameSubject, unstartedReview } from './review-queue';
+import { retrospectiveClaims, reviewClaimed, reviewSubject, sameSubject, unstartedReview } from './review-queue';
+import { coveredRecovery } from './legacy-recovery';
 import { legacyReviews } from './review-material';
 import { blockingTrigger } from './blocking-trigger';
 import type { TerminalCandidate } from './retrospective-triggers';
@@ -30,12 +31,15 @@ export function subjectReviewClaimed(knowledge: KnowledgeState, subject: Learnin
     return knowledge.pending.some(other => other !== except && sameSubject(other, subject) && reviewClaimed(other, claimed));
 }
 
-export function reviewWait(knowledge: KnowledgeState, pending: PendingRetrospective, claimed: ReadonlySet<string> = new Set()) {
+export function reviewWait(knowledge: KnowledgeState, pending: PendingRetrospective, claimed: ReadonlySet<string> = new Set(), store?: Store) {
     const review = pending.review;
     if (knowledge.consumed.includes(pending.id)) return 'Already consumed';
     const subject = reviewSubject(pending);
     if (subjectReviewClaimed(knowledge, subject, claimed, pending)) return 'Another retrospective holds this subject';
-    if (!review) return; // Historical entries retain their recorded due or retry time.
+    if (!review) {
+        const report = store && coveredRecovery(store, pending);
+        return report ? 'Already reviewed by ' + report.id : undefined;
+    }
     if (!review.keys.length) return 'Collecting evidence until completion or a material change';
     if (review.keys.every(key => knowledge.reviewedEvents?.includes(key))) return 'Already reviewed';
     if (!pending.frozen && !pending.packetDigest && knowledge.pending.some(other =>
@@ -46,10 +50,14 @@ export function reviewWait(knowledge: KnowledgeState, pending: PendingRetrospect
 }
 
 /** Read-only backlog inventory. No model, writes, rebasing of historical ids or reactivation of dropped batches. */
-export function previewReviews(knowledge: KnowledgeState) {
+export function previewReviews(input: KnowledgeState | Store) {
+    const store = 'state' in input ? input : undefined;
+    const knowledge = 'state' in input ? input.state.knowledge : input;
+    if (!knowledge) return [];
+    const claimed = store && retrospectiveClaims(store);
     return knowledge.pending.map(item => ({
         id: item.id, source: reviewSubject(item),
         format: item.review ? 'material' : 'historical', frozen: !!(item.frozen || item.packetDigest),
-        references: item.eventIds?.length ?? 0, nextAt: item.nextAt, wait: reviewWait(knowledge, item),
+        references: item.eventIds?.length ?? 0, nextAt: item.nextAt, wait: reviewWait(knowledge, item, claimed, store),
     }));
 }

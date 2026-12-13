@@ -7,6 +7,7 @@ import type { Store } from '../store/store';
 import type { RetrospectivePacket } from './retrospective-facts';
 import { terminalCandidates, type TerminalCandidate } from './retrospective-triggers';
 import { recordTrigger } from './record-trigger';
+import { reconcileCoveredRecoveries } from './legacy-recovery';
 import { learningDigest } from './learning-events';
 
 export const LEARNING_BASELINES = ['feature-readers', 'feature-reviews', 'delivery-stages', historicalInstallation.learningBaseline, 'maintenance-stages', 'investigations', 'investigation-resolutions', 'recoveries', 'orchestration', 'office-alerts'].map(source => `learning-v1:${source}`);
@@ -36,13 +37,17 @@ export function recordTerminalCandidate(store: Store, event: TerminalCandidate) 
 export function maintainLearning(store: Store): void {
     const knowledge = store.state.knowledge;
     if (!knowledge) return;
+    const reconciled = reconcileCoveredRecoveries(store);
     const candidates = currentTerminalCandidates(store);
     // Nothing to record and nothing to baseline: the record cannot change, so it is not serialised to find that out.
-    if (!candidates.length && baselined(knowledge)) return;
+    if (!candidates.length && baselined(knowledge)) {
+        if (reconciled) store.save();
+        return;
+    }
     const before = JSON.stringify(knowledge);
     baselineLearning(store);
     for (const event of candidates) recordTerminalCandidate(store, event);
-    if (JSON.stringify(knowledge) !== before) store.save();
+    if (reconciled || JSON.stringify(knowledge) !== before) store.save();
 }
 /** Reads one aged packet's own identities; undefined when its reference status cannot be established. */
 function packetReferences(file: string, name: string): { subject: string; refs: string[] } | undefined {

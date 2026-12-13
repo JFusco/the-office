@@ -66,7 +66,7 @@ export async function runRetrospective(store: Store, run: KnowledgeRunner, id: s
         pending = knowledge.pending.find(entry => entry.id === candidate.id || entry.review?.triggerIds.includes(candidate.id));
         store.save();
     }
-    if (!pending || reviewWait(knowledge, pending, claimed) || busySubjects(store).has(pending.source?.id || pending.jobId)) return;
+    if (!pending || reviewWait(knowledge, pending, claimed, store) || busySubjects(store).has(pending.source?.id || pending.jobId)) return;
     id = pending.id;
     if (pending.nextAt && Date.parse(pending.nextAt) > store.clock.now().getTime()) return;
     const subject = findSubject(store, id);
