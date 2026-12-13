@@ -6,7 +6,7 @@ import type { Store } from '../../store/store';
 import { checkedProjectKey, lessonInProject } from '../lesson-for-project';
 import { retainLesson } from '../lesson-history';
 import { lessonPurpose } from '../lesson-selection';
-import { matchesInstruction, ordinaryApproval } from '../sharing/methods';
+import { deliveryMethods, matchesInstruction, ordinaryApproval } from '../sharing/methods';
 import { lessonCitation } from './citation';
 
 export interface CheckedMethod {
@@ -21,7 +21,7 @@ export type CheckResult = Pick<ObservedAction, 'result' | 'reason'>;
 type Assignment = Pick<ObservedAction, 'subject' | 'eventId' | 'assignmentId' | 'resultSha256'>;
 type Corroboration = NonNullable<ObservedAction['corroboration']>;
 type CheckedInput = Pick<ObservedAction, 'inputSha256'> & CheckResult &
-    ({ source: string; corroboration?: never } | { source?: never; corroboration: Corroboration });
+    ({ source: string; corroboration?: never; delivery?: ObservedAction['delivery'] } | { source?: never; corroboration: Corroboration });
 
 export const methodKey = ({ stage, purpose, when, statement, check, registered }: CheckedMethod) =>
     digest([stage, purpose, when, statement, check, ...(registered ? [registered.family, registered.version] : [])]);
@@ -64,7 +64,8 @@ export function recordObservedActions(store: Store, method: CheckedMethod, assig
     const fresh = inputs.flatMap(input => {
         const id = digest([project, subject, assignmentId, input.inputSha256, methodId]);
         const keys = proofKeys(input);
-        if (!!input.corroboration !== !!method.registered || seen.has(id) || keys.some(key => seen.has(key))) return [];
+        const deferred = 'delivery' in input && !!input.delivery && deliveryMethods.includes(method as typeof deliveryMethods[number]);
+        if (deferred ? seen.has(id) : !!input.corroboration !== !!method.registered || seen.has(id) || keys.some(key => seen.has(key))) return [];
         for (const key of keys) seen.add(key);
         seen.add(id);
         return [{ ...input, id }];

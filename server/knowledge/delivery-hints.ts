@@ -32,7 +32,8 @@ export async function deliveryHints(store: Store, record: TicketJob | Ticket, ti
     if (!/^(implement|plan|review|code-review|repair|repair-review|scope-repair|update-base|lead-pr|validate|qa|retest|staging-qa)$/.test(stage)) return hints;
     const ref = sha.test(head) ? head : base;
     if (!ref || !sha.test(ref)) return hints;
-    const read = (...args:string[]) => execute('git',args,{cwd:store.project.repo,readOnly:true,timeout:3000});
+    const read = (...args:string[]) => execute('git',args,{cwd:store.project.repo,readOnly:true,timeout:3000,
+            env:{GIT_NO_LAZY_FETCH:'1', GIT_NO_REPLACE_OBJECTS:'1'}});
     if (base && sha.test(base) && ref !== base && !['plan','implement'].includes(stage)) {
         try {
             const diff = await read('diff','--no-ext-diff','--no-textconv','--no-renames','--name-only','-z',base+'...'+ref,'--');

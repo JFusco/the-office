@@ -2,7 +2,7 @@ import type { Lesson, OfficeKnowledge } from '../../../src/contracts/knowledge';
 import type { Store } from '../../store/store';
 import type { OfficeKnowledgeStore } from '../office-lessons';
 import { methodKey } from '../outcomes/observed';
-import { currentMethod, methods, type RegisteredMethod } from './methods';
+import { currentMethod, deliveryMethods, methods, type RegisteredMethod } from './methods';
 import { committedProofs, independentPair } from './committed-proof';
 import { versionKey, withholdVersions } from './eligible';
 
@@ -46,6 +46,24 @@ function revise(office: OfficeKnowledge, stores: Store[], registry: RegisteredMe
         if (office.suspendedMethods?.includes(key)) {
             if (existing) stop(existing, 'invalid-check');
             continue;
+        }
+        // A later local contradiction or superseded receipt can invalidate one of the two supports.
+        if (existing?.automatic && deliveryMethods.includes(method) &&
+            !family.some(item => item.retiredBy === 'human') &&
+            !office.lessons.some(item => !item.automatic && item.statement === method.statement &&
+                item.when === method.when && item.check === method.check)) {
+            const pair = independentPair(proofs);
+            if (!pair.length) stop(existing, 'replaced');
+            else if (existing.automatic.suspended === 'replaced' ||
+                existing.status === 'active' && !existing.automatic.proofs.every(id => pair.includes(id))) {
+                existing.automatic = { proofs: pair };
+                existing.status = 'active';
+                delete existing.retiredAt;
+                delete existing.retiredBy;
+                existing.revision++;
+                existing.updatedAt = at;
+                changed = true;
+            }
         }
         if (existing || family.some(item => item.retiredBy === 'human') ||
             office.lessons.some(item => !item.automatic && item.statement === method.statement &&

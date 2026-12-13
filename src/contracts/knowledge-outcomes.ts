@@ -35,6 +35,8 @@ export interface ObservedAction extends WorkerKnowledgeLink {
     result: 'confirmed' | 'contradicted' | 'unknown';
     reason: string;
     source: string;
+    /** Local check at acceptance. A later matching Quality observation may add a receipt. */
+    delivery?: { head: string; change: string; binding?: string };
     /** Private provider and input identities, verified by a registered action checker. */
     corroboration?: {
         /** workflow is the run ID. workflowId identifies the workflow across separate runs on the same head. */

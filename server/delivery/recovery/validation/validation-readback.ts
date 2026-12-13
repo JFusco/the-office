@@ -1,3 +1,4 @@
+import { observeRecovery } from '../../../knowledge/outcomes/validation-recovery';
 import { usesTechnicalReviewCredit } from '../../pipeline/technical-review/review-credit';
 import { readReviewAttempt } from '../../pipeline/technical-review/receipt-store';
 import { byteDigest } from '../../pipeline/technical-review/artifacts';
@@ -163,6 +164,7 @@ No checks/generators, writes, source edits, paid runs, source acceptance, PRs, i
             summary: `Independent QA read-back verified completed checks; original transport failure retained. ${assessment.summary}`,
             evidence: [...selected.result.evidence, { id, kind: 'checks', summary: assessment.summary, path, commit: job.head, environment: 'Office independent QA read-back', url: '', observedAt: at }],
             receipts: [...selected.result.receipts, { id, action: 'validation-readback', target: originalWorkId, verified: true, uncertain: false, detail: `Riley ${reader.id}; native session ${reader.sessionId}; checkpoint ${selected.checkpointSha256}; proof ${path}` }] } });
+        observeRecovery(store,job,originalWorkId,reader.id,path,selected.checkpointSha256);
         job.stage = 'draft'; job.status = 'queued'; job.detail = 'Riley independently verified the complete saved QA execution at the unchanged reviewed head; publication is queued under normal gates.';
         job.updatedAt = at;
         // The durable scheduler intent and accepted QA transition share one commit.

@@ -1,3 +1,4 @@
+import { sealChecks } from '../../knowledge/outcomes/validation-checks';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -96,7 +97,10 @@ export async function harnessValidate(delivery: GitHubDelivery, job: TicketJob, 
         summary: failed ? `Office harness ran ${failed.name}: exit ${failed.exitCode} at ${job.head.slice(0, 7)}.` : `Office harness ran ${names}: passed at ${job.head.slice(0, 7)}.`,
         evidence: { kind: 'harness-checks', dir, runs },
     });
-    if (!failed) return result;
+    if (!failed) {
+        sealChecks(store, job, result, dir, checks, runs);
+        return result;
+    }
     const id = `harness-check:${failed.name}`;
     return {
         ...result, outcome: 'failed', blocker: `${failed.name} exited ${failed.exitCode}; transcripts in ${dir}`,

@@ -48,9 +48,10 @@ function reconfirmed(local: KnowledgeState, row: ObservedAction, method: Registe
 
 function contradicted(local: KnowledgeState, method: RegisteredMethod, project?: string) {
     const { family, version } = method.registered;
-    return local.observedActions?.some(row => (!project || row.project === project) && row.corroboration?.family === family &&
-        row.corroboration.version === version && row.result === 'contradicted' &&
-        (row.corroboration.failure === 'shared' || !reconfirmed(local, row, method)));
+    return local.observedActions?.some(row => (!project || row.project === project) && row.result === 'contradicted' &&
+        (row.corroboration?.family === family && row.corroboration.version === version ||
+            row.delivery && local.lessons.some(l => l.id === row.lesson.id && currentMethod(l,method))) &&
+        (row.corroboration?.failure === 'shared' || !reconfirmed(local, row, method)));
 }
 
 /** Shared approval never overrides a stronger, narrower decision by the recipient. */
