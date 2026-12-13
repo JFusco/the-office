@@ -4,6 +4,7 @@ import { reviewedRepair, type Approval, type Candidate } from './reviewed-repair
 import { checkedFiles, proposedFiles, stageFiles, type ProposedFile } from './candidate-files';
 import { candidateWorkspace, type Author } from './candidate-workspace';
 import { regression, verifyCandidate } from './candidate-check';
+import { RepairStop } from './repair-stop';
 import { assertionTitle } from './candidate-assertion';
 
 export interface CandidateInput {
@@ -28,7 +29,8 @@ export async function buildCandidate(input: CandidateInput, execute = command): 
     await own();
     if (await preReview(structuredClone(files), source) !== true) throw Error('Independent execution approval required');
     await own();
-    const { git, verify, identity } = await candidateWorkspace({ repo, dir: cwd, source, branch, author }, execute);
+    const { git, verify, identity } = await candidateWorkspace({ repo, dir: cwd, source, branch, author }, execute)
+        .catch(() => { throw new RepairStop('workspace'); });
     const testDigest = createHash('sha256').update(testFile.text).digest('hex');
     await own();
     await stageFiles(cwd, git, [testFile], test);

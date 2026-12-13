@@ -41,6 +41,10 @@ export function followStatus(dir: string) {
         if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='overlord_follow'").get()) return [];
         return db.prepare(`SELECT id AS claim, json_extract(body,'$.source') source, json_extract(body,'$.id') incident, json_extract(body,'$.stage') stage,
             json_extract(body,'$.reason') reason, json_extract(body,'$.diagnosis.route') route,
+            CASE WHEN json_extract(body,'$.reviews.preflight.outcome') IN ('approved','refused','scope','fingerprint','session')
+                THEN json_extract(body,'$.reviews.preflight.outcome') END proposalReview,
+            CASE WHEN json_extract(body,'$.reviews.approve.outcome') IN ('approved','refused','scope','fingerprint','session')
+                THEN json_extract(body,'$.reviews.approve.outcome') END candidateReview,
             json_extract(body,'$.issue') issue, json_extract(body,'$.pr') pr, json_extract(body,'$.merge') commitId
             FROM overlord_follow ORDER BY rowid DESC LIMIT 20`).all();
     });

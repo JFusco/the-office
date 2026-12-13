@@ -27,7 +27,7 @@ A disabled, unreadable, changed or unknown selection supplies no new evidence.
 Selecting another check preserves the previous incident. While a display
 repair is in progress, another check cannot begin a repair.
 
-## What the investigator receives
+## What the investigator and reviewers receive
 
 For Slack, Office runs the cached row one millisecond before expiry and at
 expiry. It also calculates the server response for the same synthetic receipt
@@ -35,8 +35,10 @@ at both times. For the build timer, Office compares the same snapshot at
 receipt and after 21 seconds. Each check must reproduce the control and the
 observed result, including when the service checks a deployed fix.
 
-The investigator receives the synthetic inputs, control, observed result,
-expected result and the exact selector source. The subject digest covers the
+The investigator and both reviewers receive the synthetic inputs, control,
+observed result, expected result and the exact original selector source.
+Each review reads the current incident again and verifies its revision, episode,
+source and comparison. The final reviewer also checks the candidate commit. The subject digest covers the
 comparison. A changed control, mismatched packet or unknown source cannot
 supply evidence. The investigator may still decline a repair.
 
@@ -76,6 +78,28 @@ The writer must return the exact approved edit and fixed literal regression.
 Two fresh reviews, an isolated failing assertion followed by a pass, local
 checks, hosted CI and the guarded deployment still apply. Office checks the
 actual GitHub merge parents and file contents before accepting a binding.
+
+## Inspect a held review
+
+Read the private Overlord status under `repairs`. The `proposalReview` and
+`candidateReview` fields show each independently checked reply. A null means
+there is no known result, including for old records. Keep those decisions intact.
+
+| Result | Meaning |
+| --- | --- |
+| `approved` | The reviewer approved the exact display change. Later checks can still stop it. |
+| `refused` | The reviewer declined it. |
+| `scope` | The reviewer did not confirm a display-only change. |
+| `fingerprint` | The reply referred to a different target. |
+| `session` | The review session was missing or reused. |
+
+Read the hold reason separately. It can identify an unverified comparison,
+a changed release or owner, a failed checkout, or an isolated candidate build
+or validation that did not complete.
+An unknown failure stays unclassified. The private checkpoint binds each new
+review to its claim, step, head, target and digests of the session, native
+result and comparison when present. It retains no free-form review text.
+A saved result cannot grant a retry, execute a change or replace a live check.
 
 ## Verify or stop
 

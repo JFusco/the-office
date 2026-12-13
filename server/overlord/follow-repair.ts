@@ -1,3 +1,4 @@
+import type { ReviewRecord, ReviewStep } from './review-record';
 import type { Incident, IncidentEvent, ResumeSwitch, SubjectFix } from '../../src/contracts/incidents';
 import { authorizeRepair, diagnosisOnly, type RepairAdmission } from './authorize-repair';
 import { matchesDisplayFix } from './display-authority';
@@ -14,6 +15,7 @@ type Operation = RepairAction['kind'];
 export interface Follow {
     id: string; key: string; source: string; instance: string; policy: string; stage: Stage; reason: string;
     verified: Partial<Record<Operation, string>>; issue?: number; pr?: number; diagnosis?: Diagnosis;
+    reviews?: Partial<Record<ReviewStep, ReviewRecord>>;
     candidate?: Candidate; review?: Approval; merge?: string; fixEvent?: string;
     launch?: 'reserved' | 'returned'; manifestDigest?: string;
     binding?: ReturnType<typeof startEvent> | NonNullable<ReturnType<typeof bindEvent>>;

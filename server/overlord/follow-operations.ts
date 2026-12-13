@@ -1,3 +1,4 @@
+import { RepairStop } from './repair-stop';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type { Incident } from '../../src/contracts/incidents';
@@ -80,7 +81,8 @@ export function operations(input: Input, wiring = defaults) {
         if (!row.diagnosis) return step.step === 'issue' || diagnosisOnly(fresh, step);
         return approved() && step.step === 'reproduce';
     };
-    const worker = wiring.followWorker(policy, row, dir, data, bot, current, recheck, () => office.evidence(row.id));
+    const worker = wiring.followWorker(policy, row, dir, data, bot, current, recheck, () => office.evidence(row.id),
+        undefined, undefined, () => { requireProof(current()); journal.save(row); });
     const { capable, verify } = input.generated ?? { capable: supportsGeneratedUpdates, verify: repairMain };
     const idle = async (expectedMain?: string) => {
         const fresh = await inspect();
@@ -115,7 +117,15 @@ export function operations(input: Input, wiring = defaults) {
                 if (diagnosis.route === 'display' && !displayEligible(incident)) return { ...diagnosis, route: 'sensitive' };
                 return diagnosis;
             },
-            prepare: worker.prepare,
+            async prepare(branch) {
+                try { return await worker.prepare(branch); }
+                catch (error) {
+                    if (drift === 'Office source release changed.') throw new RepairStop('source');
+                    if (drift === 'Office instance changed.') throw new RepairStop('instance');
+                    if (drift === 'changed or expired repair') throw new RepairStop('expired');
+                    throw error;
+                }
+            },
             refused(action, id) {
                 const effect = store.getEffect(id);
                 if (!current() || effect?.status !== 'rejected' || effect.dispatchedAt !== '' || effect.verifiedAt !== '' ||

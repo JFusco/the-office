@@ -2939,8 +2939,10 @@ human decision. A learning suggestion goes to review and confers no repair autho
 The opt-in [display checks](overlord-display.md) cover health summary order,
 expired Slack receipt wording and future-dated build observations. Each owns a
 separate Office subject. For Slack and build timing the service verifies fixed
-control readings as well as the failure. The investigator receives both with
-the verified selector source. A prior insufficient diagnosis stays recorded.
+control readings as well as the failure. The investigator and both independent
+reviewers receive the verified comparison and original selector. Each review
+rechecks the current episode. The private checkpoint keeps a bounded review
+result separate from any later failure. Prior decisions stay recorded.
 One check at a time can qualify for a repair. Switching
 checks preserves unresolved observations and cannot transfer a grant. Each fix
 can request only a repeat of its own check against the exact activated merge. This path
