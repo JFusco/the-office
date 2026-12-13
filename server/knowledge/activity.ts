@@ -1,8 +1,8 @@
 import type { KnowledgeContext } from './context';
 import type { KnowledgeActivityPage } from '../../src/contracts/knowledge-views';
-import { knowledgeSnapshot } from './knowledge-snapshot';
+import { storeKnowledgeSnapshot } from './knowledge-snapshot';
 export function knowledgeActivity(context: KnowledgeContext, project: string): KnowledgeActivityPage {
-    const knowledge = knowledgeSnapshot(project, context.stores.get(project)?.state.knowledge), events: KnowledgeActivityPage['events'] = [];
+    const knowledge = storeKnowledgeSnapshot(project, context.stores.get(project)), events: KnowledgeActivityPage['events'] = [];
     for (const l of [...(knowledge?.lessons || []), ...(knowledge?.officeLessons || [])]) events.push({ id: `lesson:${l.id}`, at: l.createdAt, kind: 'curated', title: l.statement, detail: `${l.scope} advisory lesson · ${l.status}` });
     const supplied = (knowledge?.exposures || []).filter(e => e.dispatchedAt);
     for (const e of supplied) events.push({ id: `exposure:${e.id}`, assignmentId:e.id,at: e.dispatchedAt!, kind: 'supplied', title: `${e.stage} assignment`, detail: `${e.selected.length} lessons and ${e.evidence?.length||0} evidence excerpts supplied · application unknown` });

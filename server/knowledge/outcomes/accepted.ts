@@ -6,6 +6,7 @@ import { digest } from '../digest';
 import { knowledgeCitation, lessonCitation } from './citation';
 import type { WorkerKnowledgeResult } from './worker-result';
 import { observeComparisonInputs } from './comparison-inputs';
+import { rememberWikiRepair } from '../sharing/wiki-observation';
 
 const sameSubject = (left: LearningSubject | undefined, right: LearningSubject) => left?.kind === right.kind && left.id === right.id;
 
@@ -14,6 +15,7 @@ export function recordAcceptedKnowledge(store: Store, subject: LearningSubject, 
     value: unknown, native?: WorkerKnowledgeResult): void {
     recordCitations(store, subject, stage, eventId, value, native);
     if (stage === 'implement') observeComparisonInputs(store, subject, eventId, value);
+    if (stage === 'update-base' && subject.kind === 'job') rememberWikiRepair(store, subject.id, eventId, value);
 }
 
 function recordCitations(store: Store, subject: LearningSubject, stage: string, eventId: string,

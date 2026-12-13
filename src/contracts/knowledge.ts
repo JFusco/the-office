@@ -29,6 +29,9 @@ export interface Lesson {
     checkedStage?: string;
     /** Canonical repository identity for the independent check. */
     checkedProject?: string;
+    /** A versioned, independently checked method. Office support contains only opaque proof identities. */
+    checkedMethod?: { family: string; version: string };
+    automatic?: { proofs: string[]; suspended?: 'invalid-check' | 'replaced' };
     originProjectId?:string;
     tier: LessonTier;
     revision: number;
@@ -169,6 +172,8 @@ export interface OfficeProposal {
 }
 /** Office-wide knowledge kept in the control store; each project holds a read-only mirror. */
 export interface OfficeKnowledge {
+    /** Failed shared assumptions remain invalid for this exact registered method version. */
+    suspendedMethods?: string[];
     proposals: OfficeProposal[];
     lessons: Lesson[];
 }
@@ -182,7 +187,13 @@ export interface KnowledgeState {
     outcomes?: import('./knowledge-outcomes').KnowledgeOutcome[];
     /** Local audit records. Never included in Office mirrors or public snapshots. */
     observedActions?: import('./knowledge-outcomes').ObservedAction[];
+    /** Superseded positive observation IDs. Private and retained after provider runs age out. */
+    supersededProofs?: string[];
+    /** An accepted update still awaiting its exact provider check. Private, no historical backfill. */
+    wikiCandidates?: { jobId: string; head: string; method: string; eventId: string; resultSha256: string }[];
     lessonHistory?: Lesson[];
+    /** Office-maintained mirror of suspended method families and family@version keys. */
+    suspendedMethods?: string[];
     /** An ordinary approval can remain useful outside the precise stage that contradicted it. */
     stageExceptions?: { id: string; revision: number; stage: string; project?: string }[];
     /** Raw observations, including repeated reads. Does not establish that Harper reviewed them. */

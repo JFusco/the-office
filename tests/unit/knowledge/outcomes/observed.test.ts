@@ -52,7 +52,9 @@ test('only an independently checked exact method becomes eligible and replay doe
         recordObservedAction(f.store, method, { ...fact, eventId: 'different', assignmentId: 'different', result: 'contradicted', reason: 'Wrong hash.' });
         expect(read().selected).toEqual([]);
         expect(knowledge.lessonHistory?.at(-1)?.tier).toBe('guidance');
+        // The historical selection still belongs to this project, but can no longer be dispatched.
         expect(() => assertBriefingScope(context, f.store.project.id, issued)).not.toThrow();
+        expect(() => assertBriefingScope(context, f.store.project.id, issued, method.stage)).toThrow();
         const snapshot = JSON.stringify(knowledgeSnapshot(f.store.project.id, knowledge));
         expect(knowledge.observedActions?.map(row => row.reason)).toEqual([fact.reason, 'Missing file.', 'Wrong hash.']);
         for (const row of knowledge.observedActions ?? []) {

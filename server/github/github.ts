@@ -1,4 +1,5 @@
 import type { ReadAttempt } from '../scheduling/read-observation';
+import { workflowComparison } from './workflow-comparison';
 import { projectOwnerQuery } from '../triage/github-cutoff';
 import { boardStatusIdentity, issueBoardValue } from './issue-board-value';
 import { command } from '../workers/process';
@@ -13,6 +14,7 @@ import { GRAPHQL_WORK, type QuotaGate, type QuotaHold } from './quota-governor';
 import { heldBy, quotaCheck, type QuotaCheck } from './quota-hold';
 import { boardReadFailure } from './board-read-failure';
 import { PRInventoryError } from './pr-inventory-error';
+import { rememberSupersededProofs } from '../knowledge/sharing/committed-proof';
 
 export class GitHubMonitor {
   polling=false;
@@ -118,7 +120,8 @@ export class GitHubMonitor {
         throw e;
       }
       const state:GitHubState={status:'idle',observedAt,error:'',prs,board,issues:allIssues.map((i:any)=>({number:i.number,key:`GH-${i.number}`,title:i.title,state:i.state,url:i.html_url,updatedAt:i.updated_at})),
-        runs:runs.workflow_runs.map((r:any)=>({id:r.id,workflowId:r.workflow_id,name:r.name||r.display_title,status:r.status,conclusion:r.conclusion||'',head:r.head_sha,branch:r.head_branch,event:r.event,attempt:r.run_attempt,url:r.html_url,createdAt:r.created_at,updatedAt:r.updated_at,startedAt:r.run_started_at||''}))};
+        runs:runs.workflow_runs.map((r:any)=>({id:r.id,workflowId:r.workflow_id,comparison:workflowComparison(r),name:r.name||r.display_title,status:r.status,conclusion:r.conclusion||'',head:r.head_sha,branch:r.head_branch,event:r.event,attempt:r.run_attempt,url:r.html_url,createdAt:r.created_at,updatedAt:r.updated_at,startedAt:r.run_started_at||''}))};
+      rememberSupersededProofs(this.store, [...prior.runs, ...state.runs]);
       this.store.state.github=state;
       for(const issue of state.issues){
         const existing=this.store.state.tickets.find(t=>t.key===issue.key);

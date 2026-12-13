@@ -6,11 +6,13 @@ import { apiRoute } from '../../../server/office/http/api-routes';
 import { LEGACY_JIRA_CONNECTION } from '../../../server/office/config';
 import { ITSpecialist } from '../../../server/it/it-specialist';
 import { Offices } from '../../../server/scheduling/offices';
+import { Engine } from '../../../server/scheduling/engine';
 import { enqueueRequest, executeRequest } from '../../../server/scheduling/requests';
 import type { OfficeSnapshot } from '../../../src/shared';
 import { generatedPR, graphqlPulls, included, isInventoryQuery, noOpenPRs, type GraphqlPR, type Kind } from '../github/support/pull-fixtures';
 import { scheduledWork } from '../../../server/scheduling/scheduled-work';
 import { CommandFailure } from '../../../server/workers/process';
+import { knowledgeStore } from '../knowledge/knowledge-fixture';
 
 const T0 = Date.parse('2026-11-24T12:00:00.000Z'), MINUTE = 60_000;
 const board = JSON.stringify({ data: { user: { projectV2: { title: 'Board', url: 'https://github.com/users/JFusco/projects/8', shortDescription: '', readme: '', fields: { nodes: [{ name: 'Status', options: [{ name: 'Ready' }] }], pageInfo: { hasNextPage: false } }, items: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } } } } });
@@ -47,6 +49,25 @@ function provider(hold?: RegExp) {
 const families = (office: Offices) => Object.fromEntries(office.githubCalls.report().sources.map(s => [s.source, Object.fromEntries(s.families.map(f => [f.family, [f.invocations, f.pages]]))]));
 const snapshot = { project: { id: 'brain', name: 'Brain' }, paused: false, coordination: { listener: { lastCheckedAt: new Date(T0).toISOString(), error: '' } }, workLog: [], slackDeliveries: [] } as unknown as OfficeSnapshot;
 const base = async (program: string) => program === 'curl' ? JSON.stringify({ status: { indicator: 'none', description: 'ok' }, components: [] }) : program === 'claude' ? '{"loggedIn":true}' : program === 'twg' ? '{"data":{"accountId":"a"}}' : '"id"';
+
+test('a monitor refresh signals sharing only when the run inventory changes', async () => {
+    const p = provider(), { store, close: closeStore } = knowledgeStore();
+    let conclusion = 'success';
+    const execute: Runner = (program, args, options) => args[1]?.endsWith('/actions/runs?per_page=100')
+        ? Promise.resolve(JSON.stringify({ workflow_runs: [{ id: 12, workflow_id: 17, status: 'completed', conclusion }] }))
+        : p.raw(program, args, options);
+    const engine = new Engine(store, undefined, undefined, undefined, undefined, execute);
+    try {
+        const synchronize = vi.fn();
+        engine.synchronizeMethods = synchronize;
+        await engine.observe();
+        await engine.observe();
+        expect(synchronize).toHaveBeenCalledOnce();
+        conclusion = 'failure';
+        await engine.observe();
+        expect(synchronize).toHaveBeenCalledTimes(2);
+    } finally { closeStore(); }
+});
 
 test('the real monitor and workflow callback are counted apart while a second project polls, beside health, and the hour rolls and restarts', async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: T0 });

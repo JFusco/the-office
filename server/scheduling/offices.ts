@@ -45,7 +45,8 @@ import { Engine } from './engine';
 import { Conversations } from '../conversations/conversations';
 import { PROJECTS, officeCapacity, projectById, projectData } from '../office/projects';
 import { DELIVERY_CONCURRENCY, LOCAL_BINDINGS } from '../office/config';
-import { mirrorOfficeKnowledge, proposeOfficeLessons } from '../knowledge/office-lessons';
+import { hasUnsavedOfficeMirror, mirrorOfficeKnowledge, proposeOfficeLessons, synchronizeMethods } from '../knowledge/office-lessons';
+import { checkedProjectKey } from '../knowledge/lesson-for-project';
 import { seedOfficeLessons } from '../knowledge/seeded-office-lessons';
 import { expireLessons, queueLessonIssueCheck } from '../knowledge/lesson-exits';
 import { IncidentLedger } from '../incidents/incident-ledger';
@@ -106,7 +107,7 @@ export class Offices {
     /** Harper's weekly roll-up waits for Avery's review and files office-wide proposals in the control store. */
     knowledgeOptions() {
         return { context:{stores:this.stores(),brain:new CommittedBrain()}, dailyStatus: (date: string) => this.control.forDate?.(date)?.status,
-            propose: (store: Store, rollupId: string, proposals: Parameters<typeof proposeOfficeLessons>[3]) => { const ids = proposeOfficeLessons(this.control, store.project.id, rollupId, proposals, Object.fromEntries((knowledgeSnapshot(store.project.id,store.state.knowledge)?.lessons || []).flatMap(lesson => lesson.evidence).map(proof => [proof.ref, proof]))); mirrorOfficeKnowledge(this.control, this.stores().values()); return ids; } };
+            propose: (store: Store, rollupId: string, proposals: Parameters<typeof proposeOfficeLessons>[3]) => { const ids = proposeOfficeLessons(this.control, store.project.id, rollupId, proposals, Object.fromEntries((knowledgeSnapshot(store.project.id,store.state.knowledge,checkedProjectKey(store.project))?.lessons || []).flatMap(lesson => lesson.evidence).map(proof => [proof.ref, proof]))); mirrorOfficeKnowledge(this.control, this.stores().values()); return ids; } };
     }
     sessions = new SessionBridge(() => [...this.entries.values()].map(e => e.store));
     entries = new Map<string, {
@@ -142,6 +143,14 @@ export class Offices {
         }
         for (const entry of this.entries.values()) {
             this.bindWriterOutbox(entry);
+            entry.engine.synchronizeMethods = () => {
+                this.sharingPending = true;
+                this.refreshSharedMethods();
+            };
+            entry.store.listeners.add(({ kind }) => {
+                if (['lesson-retired', 'lesson-reactivated', 'knowledge-configured', 'retrospective-completed'].includes(kind))
+                    this.sharingPending = true;
+            });
             for (const runtime of [entry.engine.agents,entry.engine.knowledgeAgents,entry.engine.itAgents,entry.engine.ctoAgents]) runtime.quota = this.workerQuota;
             for(const runtime of [entry.engine.agents,entry.engine.knowledgeAgents,entry.engine.itAgents,entry.engine.ctoAgents])runtime.knowledgeContext={stores:this.stores(),brain:new CommittedBrain()};
             entry.conversations.goalOffice = id => {
@@ -164,8 +173,26 @@ export class Offices {
             entry.engine.ctoAgents.ctoContext = () => leadershipContext([...this.entries.values()],entry.store.project.name);
         }
         this.dailyCTO.recover();
-        seedOfficeLessons(this.control);
-        mirrorOfficeKnowledge(this.control, this.stores().values());
+        this.refreshSharedMethods();
+    }
+    // A release starts fenced. Keep the full mirror pass pending even when no project has corroborating observations.
+    private sharingStartupPending = true;
+    private sharingPending = false;
+    private refreshSharedMethods() {
+        if (this.fenced()) return false;
+        const stores = [...this.stores().values()];
+        try {
+            if (this.sharingStartupPending) {
+                if (this.control.db.isTransaction || stores.some(store => store.db.isTransaction)) return false;
+                seedOfficeLessons(this.control);
+            }
+            if (!synchronizeMethods(this.control, stores)) return false;
+        } catch {
+            this.sharingPending = true;
+            return false;
+        }
+        this.sharingStartupPending = this.sharingPending = false;
+        return true;
     }
     reconcileConversation(project: string, id: string, replacementProject: string, replacementId: string) {
         reconcileConversation(this.get(project).store, this.get(replacementProject).store, { id, replacementProject, replacementId }, new Date());
@@ -181,10 +208,17 @@ export class Offices {
                 needsYou: currentOutbox(entry.store).filter(o => o.status === 'open').length };
         });
     }
-    snapshot(id = PROJECTS[0].id) { const scoped=knowledgeOfficeState(id,this.get(id).store.state),progressions=new Map([...this.entries.values()].map(entry => [entry, this.projection(entry)])),teamQueue=[...progressions].flatMap(([entry, progression]) => deliveryTeamQueue(entry.store, progression, this.sessions));return { ...scoped, maintenance: publicMaintenance(this.get(id).store.project, scoped, cmsHandoffView(this.get(id).store)), featureQuestions: this.questions(), featurePlanning: { assessment: featurePolicy(id, FEATURE_PLANNING).assessment.enabled, progression: featurePolicy(id, FEATURE_PLANNING).progression, policyDigest: featurePolicy(id, FEATURE_PLANNING).digest }, slackDeliveries: projectSlackDeliveries(this.get(id).store.state), preferences: this.preferences.read(), it: diagnosticSnapshot(this.get(id).store), serviceInstanceId: this.serviceInstanceId, snapshotSequence: ++this.snapshotSequence, outbox: writerOutbox(this.get(id).store, scoped, teamQueue), dailyCTO: this.control.summaries(), officeKnowledge: officeKnowledgeSnapshot(id,this.control.knowledge?.()), progression: [...progressions.values()].flat().map(({ work, stage, rank, enqueuedAt, eligibility }) => ({ work, stage, rank, enqueuedAt, eligibility })), sessionVisibility: this.sessions.forProject(this.get(id).store), serverTime: new Date().toISOString(), projects: this.summaries(progressions), ctoGoals: [...this.entries.values()].flatMap(({ store }) => store.state.goals || []), ctoMessages: [...this.entries.values()].flatMap(({ store }) => { const ids = new Set(store.state.messages.filter(m => m.to === 'cto' || m.from === 'cto' || m.recipients.includes('cto')).map(m => m.requestId)); return store.state.messages.filter(m => ids.has(m.requestId)).map(m => ({ ...m, contextProject: store.project.name })); }).sort((a, b) => a.createdAt.localeCompare(b.createdAt)), jiraQueueProgress: [...this.entries.values()].flatMap(({store}) => jiraQueueProgress(store.project, store.state, store.clock.now())), teamQueue, pmQueue: [...new Map([...this.entries.values()].flatMap(({ store }) => (store.state.coordination?.listener.reviews || []).map(review => ({ project: store.project.id, projectName: store.project.name, review }))).map(row => [`${row.project}:${row.review.key}`, row])).values()].sort((a, b) => a.review.queuedAt.localeCompare(b.review.queuedAt)) }; }
+    snapshot(id = PROJECTS[0].id) {
+        const store = this.get(id).store, recipient = checkedProjectKey(store.project);
+        const scoped=knowledgeOfficeState(id,store.state,recipient),progressions=new Map([...this.entries.values()].map(entry => [entry, this.projection(entry)])),teamQueue=[...progressions].flatMap(([entry, progression]) => deliveryTeamQueue(entry.store, progression, this.sessions));return { ...scoped, maintenance: publicMaintenance(this.get(id).store.project, scoped, cmsHandoffView(this.get(id).store)), featureQuestions: this.questions(), featurePlanning: { assessment: featurePolicy(id, FEATURE_PLANNING).assessment.enabled, progression: featurePolicy(id, FEATURE_PLANNING).progression, policyDigest: featurePolicy(id, FEATURE_PLANNING).digest }, slackDeliveries: projectSlackDeliveries(this.get(id).store.state), preferences: this.preferences.read(), it: diagnosticSnapshot(this.get(id).store), serviceInstanceId: this.serviceInstanceId, snapshotSequence: ++this.snapshotSequence, outbox: writerOutbox(this.get(id).store, scoped, teamQueue), dailyCTO: this.control.summaries(), officeKnowledge: officeKnowledgeSnapshot(id,this.control.knowledge?.(),store.state.knowledge,recipient), progression: [...progressions.values()].flat().map(({ work, stage, rank, enqueuedAt, eligibility }) => ({ work, stage, rank, enqueuedAt, eligibility })), sessionVisibility: this.sessions.forProject(this.get(id).store), serverTime: new Date().toISOString(), projects: this.summaries(progressions), ctoGoals: [...this.entries.values()].flatMap(({ store }) => store.state.goals || []), ctoMessages: [...this.entries.values()].flatMap(({ store }) => { const ids = new Set(store.state.messages.filter(m => m.to === 'cto' || m.from === 'cto' || m.recipients.includes('cto')).map(m => m.requestId)); return store.state.messages.filter(m => ids.has(m.requestId)).map(m => ({ ...m, contextProject: store.project.name })); }).sort((a, b) => a.createdAt.localeCompare(b.createdAt)), jiraQueueProgress: [...this.entries.values()].flatMap(({store}) => jiraQueueProgress(store.project, store.state, store.clock.now())), teamQueue, pmQueue: [...new Map([...this.entries.values()].flatMap(({ store }) => (store.state.coordination?.listener.reviews || []).map(review => ({ project: store.project.id, projectName: store.project.name, review }))).map(row => [`${row.project}:${row.review.key}`, row])).values()].sort((a, b) => a.review.queuedAt.localeCompare(b.review.queuedAt)) }; }
     private triageInitialized = false;
     async tick(now = new Date()) {
         if (this.step('tick: fence', () => this.fenced())) return;
+        if (this.sharingStartupPending || this.sharingPending ||
+            [...this.entries.values()].some(({ store }) => hasUnsavedOfficeMirror(store))) {
+            const refreshed = this.step('tick: checked methods', () => this.refreshSharedMethods());
+            if (!refreshed && this.sharingStartupPending) return;
+        }
         // Registered before the first await: a fence taken meanwhile sees this tick as still busy.
         const run = async () => {
             if (!this.triageInitialized) {
@@ -201,6 +235,7 @@ export class Offices {
     async pump() {
         // While fenced only settlement of already-owned work runs: nothing is queued, offered or claimed.
         let fenced = this.step('pump: fence', () => this.fenced());
+        if (!fenced && this.sharingStartupPending && !this.refreshSharedMethods()) return;
         const project = this.entries.values().next().value;
         const refresh = !fenced && project && this.workerQuota?.refresh(this.raw,project.store.project.repo,project.store.clock.now());
         if (refresh) {

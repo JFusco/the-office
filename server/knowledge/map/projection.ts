@@ -1,10 +1,10 @@
 import type { KnowledgeContext } from '../context';
 import type { KnowledgeMap } from '../../../src/contracts/knowledge-views';
-import { knowledgeSnapshot } from '../knowledge-snapshot';
+import { storeKnowledgeSnapshot } from '../knowledge-snapshot';
 /** Edges come from recorded assignments and promotions; distance carries no authority. */
 export function knowledgeMap(context: KnowledgeContext, project: string,global = false): KnowledgeMap {
     const nodes: KnowledgeMap['nodes'] = [{ id: global?'office:knowledge':`project:${project}`, title: global?'Office knowledge':project, kind: 'project',scope:global?'office':'project', detail: global?'Approved Office guidance and published technical knowledge':'Current project scope' }], edges: KnowledgeMap['edges'] = [];
-    const knowledge = knowledgeSnapshot(project,context.stores.get(project)?.state.knowledge);
+    const knowledge = storeKnowledgeSnapshot(project,context.stores.get(project));
     const lessons = [...(global?[]:knowledge?.lessons || []), ...(knowledge?.officeLessons || [])].filter(l => l.status === 'active').slice(0, 100);
     for (const lesson of lessons) {
         const id = `lesson:${lesson.scope}:${lesson.id}`; nodes.push({ id, title: lesson.statement, kind: 'lesson',scope:lesson.scope, detail: `${lesson.detail}\n\nRevision ${lesson.revision} · ${lesson.scope} · ${lesson.tier}` });

@@ -1,11 +1,13 @@
+import { eligibleMethod } from './sharing/eligible';
 import type { KnowledgeState, Lesson, LessonEvidence } from '../../src/contracts/knowledge';
 import { retainLesson } from './lesson-history';
 
 type CurationAction = 'add' | 'update' | 'supersede' | 'share';
 export const normalizeStatement = (text: string) => text.trim().replace(/\s+/g, ' ').toLowerCase();
 
-export const curationTarget = (knowledge: KnowledgeState, id: string) =>
-    knowledge.lessons.find(lesson => lesson.id === id && lesson.status === 'active' && lesson.scope === 'project');
+export const curationTarget = (knowledge: KnowledgeState, id: string, project?: string) =>
+    knowledge.lessons.find(lesson => lesson.id === id && lesson.status === 'active' && lesson.scope === 'project' &&
+        eligibleMethod(knowledge, lesson, project));
 export const preservesLesson = (lesson: Lesson) => lesson.tier !== 'hypothesis' || !!lesson.checkedStage;
 
 type Curation = 'added' | 'updated' | 'superseded' | 'shared' | 'skipped';
@@ -17,10 +19,10 @@ const mergeEvidence = (known: LessonEvidence[], proposed: LessonEvidence[]): Les
  * Harper can revise a hypothesis. An untested rewrite of approved guidance stays separate
  * until an independent check supports that exact method. Sharing files a proposal only.
  */
-export function curateLesson(knowledge: KnowledgeState, proposed: Lesson, action: CurationAction, targetId: string, elsewhere: ReadonlySet<string>, now: string): Curation {
+export function curateLesson(knowledge: KnowledgeState, proposed: Lesson, action: CurationAction, targetId: string, elsewhere: ReadonlySet<string>, now: string, project?: string): Curation {
     if (action === 'add') { knowledge.lessons.push({ ...proposed, tier: 'hypothesis' }); return 'added'; }
     if (action === 'share') return elsewhere.has(targetId) ? 'shared' : 'skipped';
-    const target = curationTarget(knowledge, targetId);
+    const target = curationTarget(knowledge, targetId, project);
     if (!target) return 'skipped';
     if (preservesLesson(target)) {
         const key = normalizeStatement(proposed.statement);

@@ -9,6 +9,7 @@ export function lessonIdentity(lesson: Lesson): string {
         // Keep existing reviewed digests stable when there is no additional stage restriction.
         ...(lesson.checkedStage ? [lesson.checkedStage] : []),
         ...(lesson.checkedProject ? [lesson.checkedProject] : []),
+        ...(lesson.checkedMethod ? [lesson.checkedMethod.family, lesson.checkedMethod.version] : []),
     ]);
 }
 

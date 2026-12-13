@@ -33,6 +33,8 @@ export class Engine {
     ctoAgents: Agents;
     itAgents: Agents;
     knowledgeAgents: Agents;
+    /** Called synchronously after a project commits a potentially shared observation. */
+    synchronizeMethods?: () => void;
     azure: AzureMonitor;
     github: GitHubMonitor;
     maintenance: GitHubMaintenance;

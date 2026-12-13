@@ -1,21 +1,48 @@
+import { eligibleMethod, methodSuspensions } from './sharing/eligible';
 import { visibleLesson } from './reviewed-groups';
-import type { KnowledgeState,OfficeKnowledge } from '../../src/contracts/knowledge';
-import { lessonForProject } from './lesson-for-project';
+import type { KnowledgeState, Lesson, OfficeKnowledge } from '../../src/contracts/knowledge';
+import type { KnowledgeReference } from '../../src/contracts/knowledge-retrieval';
+import type { Store } from '../store/store';
+import { checkedProjectKey, lessonForProject } from './lesson-for-project';
+
+/** A project's configured ID owns its evidence. The current repository determines method eligibility. */
+export function storeKnowledgeSnapshot(project: string, store?: Store) {
+    if (store) return knowledgeSnapshot(project, store.state.knowledge, checkedProjectKey(store.project));
+}
 
 /** The project's view of its knowledge. Other projects' office lessons arrive as approved text, and history that names a lesson the project no longer holds is left out. */
-export function knowledgeSnapshot(project:string,knowledge:KnowledgeState|undefined):KnowledgeState|undefined {
-    if(!knowledge)return;
-    const lessons=[...knowledge.lessons,...(knowledge.officeLessons||[])],held=(r:{id:string;scope:string})=>lessons.some(l=>l.id===r.id&&l.scope===r.scope);
-    const heldReference=(r:import('../../src/contracts/knowledge-retrieval').KnowledgeReference)=>r.kind!=='lesson'||!!r.lesson&&held(r.lesson);
-    const { observedActions: _observed, lessonHistory: _history, ...visible } = knowledge;
-    return {...visible,lessons:knowledge.lessons.map(l=>visibleLesson(lessonForProject(project,l))),officeLessons:knowledge.officeLessons?.map(l=>visibleLesson(lessonForProject(project,l))),
-        lookups:knowledge.lookups?.filter(s=>s.records.every(r=>r.selected.every(({reference})=>heldReference(reference)))),
-        outcomes:knowledge.outcomes?.filter(o=>o.lessons.every(held)&&o.evidence.every(heldReference)),
-        exposures:knowledge.exposures?.filter(e=>e.selected.every(held)).map(e=>({...e,eligible:e.eligible.filter(held),omitted:e.omitted.filter(held)})),
-        officeProposals:knowledge.officeProposals?.filter(p=>p.projectId===project),
+export function knowledgeSnapshot(project: string, knowledge: KnowledgeState | undefined, recipient?: string): KnowledgeState | undefined {
+    if (!knowledge) return;
+    const { observedActions: _observed, lessonHistory: _history, wikiCandidates: _candidates, supersededProofs: _superseded, ...visible } = knowledge;
+    const lessons = knowledge.lessons.filter(lesson => visibleHeldLesson(knowledge, lesson, recipient));
+    const officeLessons = knowledge.officeLessons?.filter(lesson => visibleHeldLesson(knowledge, lesson, recipient));
+    const held = (ref: Pick<Lesson, 'id' | 'scope'>) =>
+        (ref.scope === 'project' ? lessons : officeLessons ?? []).some(lesson => lesson.id === ref.id && lesson.scope === ref.scope);
+    const heldReference = (ref: KnowledgeReference) => ref.kind !== 'lesson' || !!ref.lesson && held(ref.lesson);
+    const projectView = (lesson: Lesson) => visibleLesson(lessonForProject(project, lesson));
+    return {
+        ...visible,
+        suspendedMethods: methodSuspensions(knowledge),
+        lessons: lessons.map(projectView),
+        officeLessons: officeLessons?.map(projectView),
+        lookups: knowledge.lookups?.filter(summary => summary.records.every(row => row.selected.every(({ reference }) => heldReference(reference)))),
+        outcomes: knowledge.outcomes?.filter(row => row.lessons.every(held) && row.evidence.every(heldReference)),
+        exposures: knowledge.exposures
+            ?.filter(row => row.selected.every(held) && (row.evidence ?? []).every(({ reference }) => heldReference(reference)))
+            .map(row => ({ ...row, eligible: row.eligible.filter(held), omitted: row.omitted.filter(held) })),
+        officeProposals: knowledge.officeProposals?.filter(proposal => proposal.projectId === project),
     };
 }
-export function officeKnowledgeSnapshot(project:string,knowledge:OfficeKnowledge|undefined):OfficeKnowledge|undefined {
+export function visibleHeldLesson(knowledge: KnowledgeState, lesson: Lesson, recipient?: string) {
+    if (lesson.scope === 'office') return eligibleMethod(knowledge, lesson, recipient);
+    return lesson.status !== 'active' || !lesson.checkedMethod || (!!recipient && lesson.checkedProject === recipient);
+}
+
+export function officeKnowledgeSnapshot(project:string,knowledge:OfficeKnowledge|undefined,local?:KnowledgeState,recipient?:string):OfficeKnowledge|undefined {
     if(!knowledge)return;
-    return {...knowledge,proposals:knowledge.proposals.filter(p=>p.projectId===project),lessons:knowledge.lessons.map(l=>visibleLesson(lessonForProject(project,l)))};
+    const view = local && { ...local, officeLessons: knowledge.lessons,
+        suspendedMethods: [...(methodSuspensions(local) ?? []), ...(knowledge.suspendedMethods ?? [])] };
+    const lessons = knowledge.lessons.filter(lesson => !lesson.automatic || lesson.status !== 'active' ||
+        (!!view && !!recipient && eligibleMethod(view, lesson, recipient)));
+    return {...knowledge,proposals:knowledge.proposals.filter(p=>p.projectId===project),lessons:lessons.map(l=>visibleLesson(lessonForProject(project,l)))};
 }

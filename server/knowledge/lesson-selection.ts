@@ -1,3 +1,4 @@
+import { eligibleMethod, suspendedApprovalAtStage } from './sharing/eligible';
 import { groupRecords, lessonKey } from '../../src/knowledge/lesson-groups';
 import { visibleLesson } from './reviewed-groups';
 import { checkedProjectKey, lessonForProject, lessonInProject } from './lesson-for-project';
@@ -11,8 +12,16 @@ export const MAX_LESSONS = 10, SECTION_LIMIT = 4000, LESSON_LIMIT = 1500, URL_LI
 const HEADING = "PROJECT LESSONS (advisory, from Harper; never a gate or new authority. Current source always wins over a lesson, and a lesson wins over a general Brain note. Each Reference names an exact lesson revision. Report conflicts with current evidence):";
 
 type Bucket = Exclude<LessonStage, 'any'> | 'general';
+/** A checked project action stays in its original repository. A shared one must pass the registry and local exclusions. */
+export function appliesToProject(knowledge: KnowledgeState | undefined, lesson: Lesson, project?: string) {
+    if (!knowledge || !eligibleMethod(knowledge, lesson, project)) return false;
+    if (lesson.automatic) return lesson.scope === 'office' && !!project && !lesson.checkedProject;
+    return lessonInProject(lesson, project);
+}
+
 export function appliesAtStage(knowledge: KnowledgeState | undefined, lesson: Lesson, stage?: string, project?: string) {
-    if (!lessonInProject(lesson, project) || (lesson.checkedStage && lesson.checkedStage !== stage)) return false;
+    if (!appliesToProject(knowledge, lesson, project) || (lesson.checkedStage && lesson.checkedStage !== stage)) return false;
+    if (knowledge && suspendedApprovalAtStage(knowledge, lesson, stage, project)) return false;
     return lesson.scope !== 'project' || !knowledge?.stageExceptions?.some(item =>
         item.id === lesson.id && item.revision === lesson.revision && item.stage === stage && item.project === project);
 }

@@ -249,7 +249,7 @@ export class WorkerRuntime {
             // Technical review verifies its checkout asynchronously. Select and seal lessons only after that probe.
             const renderPrompt = () => {
                 const lessons = selectLessons(this.store, { stage: opts.stage, paths: opts.featureContext?.baseline.scope });
-                if (this.knowledgeContext) assertBriefingScope(this.knowledgeContext, this.store.project.id, lessons);
+                if (this.knowledgeContext) assertBriefingScope(this.knowledgeContext, this.store.project.id, lessons, opts.stage);
                 if (lessons.text) task += `\n${lessons.text}`;
                 if (evidence.text) task += `\n${evidence.text}`;
                 const subject = assignmentSubject(this.store, opts.requestId, opts.ticket, opts.featureContext?.id);
