@@ -9,6 +9,9 @@ export function currentServices(report?: HealthReport | null, it?: ITState, now 
     }
     return [...rows.values()].map(service => {
         if (!service.expiresAt || now < Date.parse(service.expiresAt)) return service;
-        return { ...service, status: 'unknown', statusLabel: service.kind === 'activity' ? 'Previously working' : 'Update overdue', detail: service.kind === 'activity' ? service.detail : `Saved result: ${service.detail} A fresh check is overdue.` };
+        const detail = service.id === 'slack' && service.kind === 'activity'
+            ? service.detail.replace(/^Within the last 24 hours, a message /, 'The last recorded message ')
+            : service.detail;
+        return { ...service, status: 'unknown', statusLabel: service.kind === 'activity' ? 'Previously working' : 'Update overdue', detail: service.kind === 'activity' ? detail : `Saved result: ${service.detail} A fresh check is overdue.` };
     });
 }
