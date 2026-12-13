@@ -2,6 +2,7 @@ import { lstatSync, mkdirSync, readdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { acquireDeployLock, type DeployLock } from '../release/deploy-lock';
+import { holdReason } from './repair-stop';
 import { repairPairWait } from './authorize-repair';
 import { withFollowCheckpoint, withFollowClaim, type FollowSession } from './follow-checkpoint';
 import { isDisplayRecovery } from '../incidents/display-check';
@@ -105,7 +106,7 @@ async function progress(data: string, port: number, observed: Observation | unde
                 const run = wiring.operations({ session, row, current, dir, data, office });
                 const progress = await run.step(claim, value => { reserve(dir); launch = value; });
                 return { progress, launch, dir, policy: session.policy };
-            } catch {
+            } catch (error) {
                 const saved = session.journal.find(row.key)!;
                 const uncertain = saved.pending || saved.binding || saved.launch;
                 if (current()) {
@@ -113,7 +114,7 @@ async function progress(data: string, port: number, observed: Observation | unde
                     if (!uncertain && (saved.stage === 'diagnose' || saved.stage === 'prepare') &&
                         attempts.length > (saved.diagnosis ? 1 : 0) && !saved.candidate && !saved.merge && !saved.verified.merge) {
                         saved.stage = 'held';
-                        saved.reason = 'Inspect the model decision, scope, access and independent checks before proceeding.';
+                        saved.reason = holdReason(error);
                     } else saved.reason = uncertain ? 'Read back the original action before proceeding.'
                         : 'Recheck Office ownership, the exact head and provider evidence.';
                     session.journal.save(saved);

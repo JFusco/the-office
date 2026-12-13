@@ -102,3 +102,23 @@ test('an interrupted claim is replaced only for its exact work and sole outstand
     expect(resumed).toBe(true);
     expect(existsSync(deployLockPath(dir))).toBe(false);
 });
+
+test('only known review outcomes reach status and the backup covers the private evidence', async () => {
+    const { dir, data, row } = await checkpointFixture();
+    const record = { decisionId: digest('decision'), result: digest('result'), sessionHash: digest('reader'),
+        head: row.source, fingerprint: digest('change'), outcome: 'approved' as const };
+    await withFollowCheckpoint(data, true, async ({ journal, store }) => {
+        journal.save({ ...row, stage: 'held' });
+        const before = observerProof(store.db);
+        journal.save({ ...row, stage: 'held', reviews: { preflight: record } });
+        expect(observerProof(store.db)).not.toBe(before);
+        journal.save({ ...row, key: digest('old'), stage: 'held' });
+        journal.save({ ...row, key: digest('invalid'), stage: 'held', reviews: { approve: { ...record, outcome: 'private' as never } } });
+    });
+    const status = followStatus(dir);
+    expect(status).toMatchObject([
+        { proposalReview: null, candidateReview: null }, { proposalReview: null, candidateReview: null },
+        { proposalReview: 'approved', candidateReview: null },
+    ]);
+    expect(JSON.stringify(status)).not.toMatch(/private|sessionHash|decisionId|fingerprint/);
+});

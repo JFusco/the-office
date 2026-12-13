@@ -100,3 +100,10 @@ test.each(['branch', 'preflight', 'no-red', 'no-green', 'other-test', 'self', 'f
     if (!['full', 'stale'].includes(fault)) expect(verifyCandidate).not.toHaveBeenCalled();
     else expect(steps.at(-1)).toBe('full');
 });
+
+test('a checkout failure after approval is distinct from a failed test or review', async () => {
+    const { build, steps } = fixture();
+    vi.mocked(candidateWorkspace).mockRejectedValueOnce(Error('private local path'));
+    await expect(build()).rejects.toMatchObject({ code: 'workspace' });
+    expect(steps).toEqual(['preflight']);
+});

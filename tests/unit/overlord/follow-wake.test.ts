@@ -1,3 +1,4 @@
+import { RepairStop } from '../../../server/overlord/repair-stop';
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
@@ -7,13 +8,18 @@ import { followWake } from '../../../server/overlord/follow-wake';
 import { project } from '../../../server/overlord/read-checkpoint';
 import { repairAction } from '../../../server/overlord/repair-action';
 import { digest, repairCase } from '../../../server/overlord/repair-case';
+import { repairPairReady } from '../../../server/overlord/repair-pair';
 import { deployLockPath } from '../../../server/release/deploy-lock';
 import { writeDeployStop } from '../../../server/release/deploy-stop';
 import { fileDigest, MANIFEST_FILE, readManifest } from '../../../server/release/release-manifest';
 import { releasePaths } from '../../../server/release/release-paths';
 import { buildFakeRelease } from '../release/deploy-world';
 import { APP } from '../github/identity/support/route-fixture';
+import { reviewRoute } from '../incidents/repair/resume-fixture';
 import { checkpointFixture, diagnostic } from './follow-checkpoint-fixture';
+import { admission, fixing } from './repair-fixture';
+
+vi.mock('../../../server/overlord/repair-pair', () => ({ repairPairReady: vi.fn() }));
 
 type Wiring = NonNullable<Parameters<typeof followWake>[3]>;
 type Office = ReturnType<Wiring['followOffice']>;
@@ -156,6 +162,65 @@ test('skips a held episode in observer order and resumes the one active case aft
     expect(f.active).toHaveBeenCalledTimes(2);
     const saved = await withFollowCheckpoint(f.data, false, async ({ journal }) => journal.active());
     expect(saved?.key).toBe(next.key);
+});
+
+test('a recognized held review preserves its safe explanation without authorizing a repeat', async () => {
+    const f = await wakeFixture();
+    f.step.mockImplementationOnce(async () => {
+        writeFileSync(f.dir + '/' + f.row.key + '/' + digest('decision') + '.attempts.json', '{}');
+        throw new RepairStop('refused', 'preflight');
+    });
+    await f.wake();
+    await f.wake();
+    expect(f.step).toHaveBeenCalledOnce();
+    expect(followStatus(f.dir)).toMatchObject([{ stage: 'held', reason: 'Proposal review. The reviewer declined the change.' }]);
+});
+
+test.each([
+    ['Office source release changed.', 'The Office source release changed.'],
+    ['Office instance changed.', 'The Office instance changed.'],
+    ['changed or expired repair', 'The repair changed or expired.'],
+])('the wake retains proposal approval when recheck reports %s', async (drift, reason) => {
+    const f = await wakeFixture();
+    const fresh = fixing(admission({ id: '1' }));
+    const { incident, claim, source } = fresh;
+    incident.cause.kind = 'display-regression';
+    const bindings = repairCase(incident).subjects.map(subject => ({ ...subject, disposition: 'route',
+        route: reviewRoute('1'), boundary: { kind: 'stage-left', stage: 'review' } }));
+    writeFileSync(f.file, JSON.stringify({ ...diagnostic, mode: 'deliver', grant: {
+        claim, source, bindings, files: ['src/health/status.ts'], test: 'tests/unit/ui/row.test.ts',
+    } }));
+    await withFollowCheckpoint(f.data, true, async ({ hash, journal }) => journal.save({ ...f.row, id: incident.id,
+        key: claim, source, policy: hash, stage: 'prepare', issue: fresh.search.issue!.number,
+        diagnosis: { route: 'display', summary: 'Fixture display mismatch.' } }));
+    f.active.mockResolvedValue({ ...f.entry, incident, source });
+    vi.mocked(repairPairReady).mockResolvedValueOnce(true);
+    const unexpected = async () => { throw Error('Unexpected action'); };
+    let reviewed = false;
+    f.wiring.operations = input => operations(input, {
+        approvedBot: () => APP, publishApproved: unexpected,
+        async inspectRepair({ incident, caseDrift }) {
+            if (!reviewed) return await incident() ? fresh : null;
+            caseDrift?.(drift);
+            return null;
+        },
+        followWorker: (_policy, row, dir, _data, _bot, _current, recheck, _evidence, _execute, _session, checkpoint) => ({
+            diagnose: unexpected,
+            async prepare() {
+                const decisionId = digest('preflight');
+                for (const attempt of [digest('diagnose'), decisionId])
+                    writeFileSync(join(dir, attempt + '.attempts.json'), '{}');
+                row.reviews = { preflight: { decisionId, head: source, fingerprint: digest('proposal'),
+                    sessionHash: digest('reader'), result: digest('result'), outcome: 'approved' } };
+                checkpoint!();
+                reviewed = true;
+                if (!await recheck()) throw new RepairStop('ownership', 'preflight');
+                throw Error('Unexpected successful recheck');
+            },
+        }),
+    });
+    await f.wake({ status: 'reconcile' });
+    expect(followStatus(f.dir)).toMatchObject([{ claim, stage: 'held', proposalReview: 'approved', candidateReview: null, reason }]);
 });
 
 test('an unconfirmed worker is held once and the original case is excluded from later selection', async () => {

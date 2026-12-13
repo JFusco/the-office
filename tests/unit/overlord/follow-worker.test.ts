@@ -11,6 +11,7 @@ import type { Follow } from '../../../server/overlord/follow-repair';
 import { accountHeld, followWorker } from '../../../server/overlord/follow-worker';
 import { digest } from '../../../server/overlord/repair-case';
 import type { repairSession } from '../../../server/overlord/repair-session';
+import { holdReason, RepairStop } from '../../../server/overlord/repair-stop';
 import { reviewedRepair } from '../../../server/overlord/reviewed-repair';
 import { DEVELOPER_MODEL } from '../../../server/workers/claude';
 import type { command } from '../../../server/workers/process';
@@ -66,6 +67,7 @@ function fixture(fault = '') {
         expect(target).toEqual(input.head === base ? { digest: digest(bundle) } : candidate);
         const approve = input.head === head;
         if (approve && fault === 'expired') recheck.mockResolvedValue(false);
+        if (approve && fault === 'recheck-error') recheck.mockRejectedValueOnce(Error('private safety read failure'));
         const reader = fault === 'unapproved-pair' || config.review === 'distinct-model'
             ? { provider: 'codex' as const, model: fault === 'same-model' ? 'gpt-6.2-sol' : 'gpt-6.2-astra',
                 effort: fault === 'wrong-effort' ? 'medium' : 'high' }
@@ -83,10 +85,12 @@ function fixture(fault = '') {
         const review = await input.review(candidate, input.dir);
         return { candidate, review, cwd: input.dir };
     });
+    const records: Follow['reviews'][] = [];
     const worker = followWorker(config, row, '/synthetic/case', '/synthetic/data', bot, current, recheck,
         async () => ({ packet: { incident: { id: row.id, fingerprint: digest('incident'), revision: 1 },
-            release: { status: 'verified', commit: row.source }, cause: 'Fixture evidence' } }), execute, session);
-    return { row, config, current, recheck, execute, actions, session, worker, diagnosis, prepare: () => worker.prepare(branch) };
+            release: { status: 'verified', commit: row.source }, cause: 'Fixture evidence' } }), execute, session,
+        () => { records.push(structuredClone(row.reviews)); });
+    return { row, config, current, recheck, execute, actions, session, worker, diagnosis, records, prepare: () => worker.prepare(branch) };
 }
 
 test('a structured diagnosis confers no publication or writer capability', async () => {
@@ -151,6 +155,16 @@ test.each(['lost', 'extra', 'unsafe', 'refused', 'sensitive', 'mismatch', 'expir
     expect(f.row.candidate).toBeUndefined();
 });
 
+test('a rejected safety recheck stops preparation after candidate approval is checkpointed', async () => {
+    const f = fixture('recheck-error');
+    const stop = await f.prepare().catch(error => error);
+    expect(stop).toBeInstanceOf(RepairStop);
+    expect(stop).toMatchObject({ code: 'ownership', step: 'approve' });
+    expect(holdReason(stop)).toBe('Candidate review. Office ownership, source or publication eligibility could not be reverified.');
+    expect(f.records.at(-1)?.approve?.outcome).toBe('approved');
+    expect(f.row.candidate).toBeUndefined();
+});
+
 test('the per-account quota read sees only active Claude holds in the isolated control database', () => {
     const data = mkdtempSync(join(tmpdir(), 'office-worker-hold-'));
     const db = new DatabaseSync(join(data, 'office-control.sqlite'));
@@ -178,3 +192,21 @@ test.each(['slack-activity-expiry-v2', 'build-observation-skew-v1'])(
         expect(f.session.mock.calls[0][0].prompt).toContain(displayProposalPrompt(probe));
         expect(buildCandidate).not.toHaveBeenCalled();
     });
+
+test.each([
+    ['unsafe', 'preflight', 'refused', 'refused'],
+    ['sensitive', 'preflight', 'scope', 'scope'],
+    ['writer', 'preflight', 'session', 'session'],
+    ['mismatch', 'preflight', 'fingerprint', 'fingerprint'],
+    ['refused', 'approve', 'refused', 'refused'],
+    ['reuse-review', 'approve', 'session', 'session'],
+    ['expired', 'approve', 'ownership', 'approved'],
+] as const)('records a distinct private result when %s stops the repair', async (fault, step, code, outcome) => {
+    const f = fixture(fault);
+    await expect(f.prepare()).rejects.toMatchObject({ code, step });
+    const [last] = f.session.mock.calls.at(-1)!;
+    expect(f.row.reviews?.[step]).toMatchObject({ decisionId: last.id, head: last.head, outcome });
+    if (step === 'approve') expect(f.row.reviews?.preflight?.outcome).toBe('approved');
+    expect(JSON.stringify(f.row.reviews)).not.toMatch(/fixture|execution-review|implementation-review/);
+    expect(f.row.candidate).toBeUndefined();
+});
