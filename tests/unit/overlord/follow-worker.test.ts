@@ -10,6 +10,7 @@ import { accountHeld, followWorker } from '../../../server/overlord/follow-worke
 import { digest } from '../../../server/overlord/repair-case';
 import type { repairSession } from '../../../server/overlord/repair-session';
 import { reviewedRepair } from '../../../server/overlord/reviewed-repair';
+import { DEVELOPER_MODEL } from '../../../server/workers/claude';
 import type { command } from '../../../server/workers/process';
 import { proof } from './repair-fixture';
 
@@ -47,22 +48,28 @@ function fixture(fault = '') {
         actions.push(task.stage);
         if (task.stage === 'investigate') {
             expect(prompt).toContain('Fixture evidence');
-            return { provider: 'claude', session: 'diagnose', result: fault === 'invalid' ? { ...diagnosis, grant: true } : diagnosis };
+            return { provider: 'claude', model: DEVELOPER_MODEL, effort: null, session: 'diagnose',
+                result: fault === 'invalid' ? { ...diagnosis, grant: true } : diagnosis };
         }
         if (task.stage === 'repair') {
             expect(input.head).toBe(base);
             expect(prompt).toContain(JSON.stringify(original).slice(1, -1));
             if (fault === 'lost') current.mockReturnValue(false);
-            return { provider: 'codex', session: candidate.writer, result: { files: bundle } };
+            return { provider: 'codex', model: 'gpt-6.2-sol', effort: 'medium', session: candidate.writer, result: { files: bundle } };
         }
-        expect(task).toMatchObject({ stage: 'review', allowSameProvider: false,
-            writer: { session: candidate.writer, provider: 'codex', head: input.head } });
+        expect(task).toMatchObject({ stage: 'review', allowSameProvider: config.review === 'distinct-model',
+            writer: { session: candidate.writer, provider: 'codex', model: 'gpt-6.2-sol', effort: 'medium', head: input.head } });
         const { fingerprint, target } = JSON.parse(prompt.split('\n').at(-1)!);
         expect(fingerprint).toBe(digest(target));
         expect(target).toEqual(input.head === base ? { digest: digest(bundle) } : candidate);
         const approve = input.head === head;
         if (approve && fault === 'expired') recheck.mockResolvedValue(false);
-        return { session: approve ? 'implementation-review' : 'execution-review', provider: 'claude',
+        const reader = fault === 'unapproved-pair' || config.review === 'distinct-model'
+            ? { provider: 'codex' as const, model: fault === 'same-model' ? 'gpt-6.2-sol' : 'gpt-6.2-astra',
+                effort: fault === 'wrong-effort' ? 'medium' : 'high' }
+            : { provider: 'claude' as const, model: DEVELOPER_MODEL, effort: null };
+        return { ...reader, session: fault === 'writer' ? candidate.writer :
+            approve && fault !== 'reuse-review' ? 'implementation-review' : 'execution-review',
             result: { approved: fault !== (approve ? 'refused' : 'unsafe'), displayOnly: fault !== 'sensitive',
                 fingerprint: fault === 'mismatch' ? digest('other') : fingerprint, reason: 'fixture' } };
     });
@@ -99,6 +106,23 @@ test('a scoped proposal receives distinct execution and implementation reviews b
     expect(reviewedRepair(candidate, review, f.row.key, f.row.source, candidate.branch)).toBeTruthy();
     expect(review.reviewer).toBe('implementation-review');
 });
+
+test('distinct models still require two fresh reviews on their respective source and candidate fingerprints', async () => {
+    const f = fixture();
+    f.config.review = 'distinct-model';
+    const { candidate, review } = await f.prepare();
+    expect(review.reviewer).toBe('implementation-review');
+    expect(review.fingerprint).toBe(digest(candidate));
+    expect(f.session.mock.calls.map(([input]) => input.head)).toEqual([candidate.base, candidate.base, candidate.head]);
+});
+
+test.each(['unapproved-pair', 'same-model', 'wrong-effort', 'writer', 'reuse-review', 'mismatch'])(
+    'same provider cannot reuse or weaken review evidence (%s)', async fault => {
+        const f = fixture(fault);
+        if (fault !== 'unapproved-pair') f.config.review = 'distinct-model';
+        await expect(f.prepare()).rejects.toThrow();
+        expect(f.actions.includes('isolated-check')).toBe(fault === 'reuse-review');
+    });
 
 test.each(['no-diagnosis', 'learning', 'no-grant', 'different-claim', 'different-source', 'diagnose-only', 'stale', 'paused'])(
     'no source or model access for %s', async fault => {

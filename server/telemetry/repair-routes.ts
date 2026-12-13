@@ -24,7 +24,8 @@ const task = z.discriminatedUnion('stage', [
     }),
     z.strictObject({
         stage: z.literal('review'),
-        writer: z.strictObject({ provider, session: z.string().trim().min(1), head: z.string().regex(/^[0-9a-f]{40}$/) }),
+        writer: z.strictObject({ provider, session: z.string().trim().min(1), head: z.string().regex(/^[0-9a-f]{40}$/),
+            model: z.string().min(1).optional(), effort: z.string().nullable().optional() }),
         allowSameProvider: z.boolean(),
     }),
 ]);
@@ -61,6 +62,9 @@ export function repairRoutes(input: RepairTask, settings: RepairPolicy): Selecti
         if (pin?.provider && pin.provider !== candidate) continue;
         const model = pin?.model ?? (candidate === 'claude' ? DEVELOPER_MODEL : routine ? sol : astra);
         if ((candidate === 'claude') !== (model === DEVELOPER_MODEL)) continue;
+        // An explicit exception covers only the measured isolated Codex pair, even under a model pin.
+        if (work.stage === 'review' && candidate === work.writer.provider &&
+            (candidate !== 'codex' || work.writer.model !== sol || work.writer.effort !== 'medium' || model !== astra || level !== 'high')) continue;
         routes.push({ provider: candidate, model, effort: level, source: 'repair-policy', readOnly: work.stage !== 'repair' });
     }
     return routes.length ? { state: 'eligible', routes } :

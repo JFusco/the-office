@@ -36,6 +36,21 @@ test('no policy is disabled, diagnosis grants nothing, delivery requires an expl
     }
 });
 
+test('same-provider review and branch Quality are independent, delivery-only opt-ins', () => {
+    const { grant, save, read } = policy();
+    const delivery = { ...diagnostic, mode: 'deliver', grant };
+    for (const options of [{ review: 'cross-provider', checklist: 'operator' }, { review: 'distinct-model' },
+        { checklist: 'branch-quality' }, { review: 'distinct-model', checklist: 'branch-quality' }]) {
+        save({ ...delivery, ...options });
+        expect(read()?.policy).toEqual({ ...delivery, ...options });
+    }
+    for (const input of [{ ...diagnostic, review: 'distinct-model' }, { ...diagnostic, checklist: 'branch-quality' },
+        { ...delivery, review: 'any' }, { ...delivery, checklist: 'skip' }, { ...delivery, grant: undefined, review: 'distinct-model' }]) {
+        save(input);
+        expect(read).toThrow();
+    }
+});
+
 test('delivery rejects path escapes, stale syntax, missing routes and ambiguous subject ownership', () => {
     const { grant, save, read } = policy();
     const [entry] = grant.bindings;

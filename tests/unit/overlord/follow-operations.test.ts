@@ -1,7 +1,14 @@
+import { writeFileSync } from 'node:fs';
 import { expect, test, vi } from 'vitest';
+import { repairPairWait } from '../../../server/overlord/authorize-repair';
+import { followAction } from '../../../server/overlord/follow-action';
 import { withFollowCheckpoint, withFollowClaim } from '../../../server/overlord/follow-checkpoint';
 import { operations, permitsRepair } from '../../../server/overlord/follow-operations';
 import type { FollowPolicy } from '../../../server/overlord/follow-policy';
+import type { Follow } from '../../../server/overlord/follow-repair';
+import { followWake } from '../../../server/overlord/follow-wake';
+import { repairAction } from '../../../server/overlord/repair-action';
+import { repairPairReady } from '../../../server/overlord/repair-pair';
 import { followWorker } from '../../../server/overlord/follow-worker';
 import { publicationRoutes } from '../../../server/overlord/publication-identity';
 import { digest, repairCase } from '../../../server/overlord/repair-case';
@@ -9,7 +16,11 @@ import { APP } from '../github/identity/support/route-fixture';
 import { reviewRoute } from '../incidents/repair/resume-fixture';
 import { checkpointFixture, diagnostic } from './follow-checkpoint-fixture';
 import { recordedRoutes } from './follow-routes-fixture';
-import { admission } from './repair-fixture';
+import { admission, fixing } from './repair-fixture';
+
+vi.mock('../../../server/overlord/repair-pair', () => ({ repairPairReady: vi.fn(async () => true) }));
+
+const unexpected = async () => { throw Error('Unexpected action'); };
 
 function setup() {
     const base = admission({ id: '1' });
@@ -91,7 +102,7 @@ test.each(['match', 'stale packet', 'changed during diagnosis', 'different finge
                 incident.revision++;
                 incident.cause.text = 'Revised evidence';
             }
-            return { provider: 'codex' as const, session: 'fixture', result: { route: 'display', summary: 'Fixture result' } };
+            return { provider: 'codex' as const, session: 'fixture', model: 'gpt-6.2-sol', effort: 'medium' as const, result: { route: 'display', summary: 'Fixture result' } };
         });
         await withFollowCheckpoint(data, true, async session => {
             row.policy = session.hash;
@@ -121,7 +132,7 @@ test.each(['match', 'stale packet', 'changed during diagnosis', 'different finge
         });
     });
 
-test.each(['request-contract', 'display-regression', 'diagnose-only', 'issue-only', 'revoked', 'revoked-after-issue'])(
+test.each(['request-contract', 'display-regression', 'diagnose-only', 'issue-only', 'revoked', 'revoked-after-issue', 'no-independent-review', 'lost-review'])(
     'diagnoses %s and verifies authority again at publication', async kind => {
     const { data, dir } = await checkpointFixture();
     const { base, incident, row, policy } = setup();
@@ -167,13 +178,24 @@ test.each(['request-contract', 'display-regression', 'diagnose-only', 'issue-onl
                 publishApproved: publish,
             }).step(claim, () => { throw Error('Unexpected deployment'); });
         });
+        if (kind === 'no-independent-review') vi.mocked(repairPairReady).mockResolvedValueOnce(false);
         await step();
+        if (kind === 'no-independent-review') {
+            expect(session.journal.find(row.key)?.reason).toContain('independent reviewer');
+            expect(diagnose).not.toHaveBeenCalled();
+            expect(publish).not.toHaveBeenCalled();
+            return;
+        }
         if (kind === 'revoked') routes.revoke('ready');
+        if (kind === 'lost-review') vi.mocked(repairPairReady).mockResolvedValueOnce(false);
         await step();
         expect(diagnose).toHaveBeenCalledOnce();
         expect(event).not.toHaveBeenCalled();
         const saved = session.journal.find(row.key);
-        if (kind === 'request-contract') {
+        if (kind === 'lost-review') {
+            expect(saved?.reason).toContain('independent reviewer');
+            expect(publish).not.toHaveBeenCalled();
+        } else if (kind === 'request-contract') {
             expect(saved).toMatchObject({ stage: 'held', diagnosis: { route: 'sensitive' } });
             expect(publish).not.toHaveBeenCalled();
         } else if (kind === 'diagnose-only' || kind === 'issue-only') {
@@ -213,4 +235,129 @@ test('requires the grant to account explicitly for every open subject, including
     bindings.pop();
     bindings[1] = bindings[0];
     expect(permitted()).toBe(false);
+});
+
+test.each(['absent', 'prepared', 'final recheck', 'dispatching', 'rejected'] as const)(
+    'saved issue publication preserves the original intent with %s evidence', async status => {
+        const { data, dir } = await checkpointFixture();
+        const { base, incident, row, policy } = setup();
+        const action = followAction(row, 'issue', base);
+        const intent = digest([row.key, 'issue', { claim: row.key, labels: ['area:ui', 'bug'] }]);
+        const pair = vi.mocked(repairPairReady);
+        pair.mockClear();
+        if (status === 'final recheck') pair.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+        else if (status === 'absent' || status === 'prepared') pair.mockResolvedValueOnce(false);
+        const dispatch = vi.fn(), readBack = vi.fn();
+        const publish = vi.fn<NonNullable<Parameters<typeof operations>[1]>['publishApproved']>(async request => {
+            expect(request).toMatchObject({ id: intent, action });
+            if (status === 'dispatching') {
+                readBack();
+                throw Error('Original read-back unavailable');
+            }
+            if (await request.recheck()) {
+                dispatch();
+                return { record: 'https://github.com/JFusco/the-office/issues/38' };
+            }
+            throw Error('Final preflight refused');
+        });
+        await withFollowCheckpoint(data, true, async session => {
+            const saved: Follow = { ...row, policy: session.hash, stage: 'deliver', pending: { action, intent },
+                diagnosis: { route: 'display', summary: 'Fixture display defect.' } };
+            session.journal.save(saved);
+            if (status === 'prepared' || status === 'dispatching' || status === 'rejected') {
+                const { operation, target, payload } = repairAction(action), at = session.store.clock.now().toISOString();
+                session.store.putEffect({ id: intent, attemptId: 'original', status, operation, target, payload,
+                    work: { projectId: session.store.project.id, kind: 'reconciliation', id: row.key }, authorization: 'office-repair',
+                    expectedState: {}, createdAt: at, dispatchedAt: status === 'dispatching' ? at : '',
+                    verifiedAt: '', receipt: null, error: '', elapsedMs: null });
+            }
+            const effect = session.store.getEffect(intent);
+            const step = withFollowClaim(session, row.key, intent, (claim, current) =>
+                operations({ data, dir, row: saved, session: { ...session, policy }, current,
+                    office: { active: async () => ({ incident, source: row.source, instance: row.instance }),
+                        event: unexpected, inspectRelease: unexpected, evidence: unexpected } }, {
+                    approvedBot: () => APP, publishApproved: publish,
+                    followWorker: () => ({ diagnose: unexpected, prepare: unexpected }),
+                    inspectRepair: async input => await input.incident() && base,
+                }).step(claim, () => { throw Error('Unexpected launch'); }));
+            if (status === 'rejected') {
+                await expect(step).resolves.toMatchObject({ stage: 'held', reason: 'The original App request was refused before dispatch.' });
+                expect(session.journal.find(row.key)?.pending).toBeUndefined();
+            } else {
+                await expect(step).rejects.toThrow();
+                expect(session.journal.find(row.key)?.pending).toEqual({ action, intent });
+            }
+            expect(session.store.getEffect(intent)).toEqual(effect);
+        });
+        expect(publish).toHaveBeenCalledTimes(status === 'final recheck' || status === 'dispatching' ? 1 : 0);
+        expect(readBack).toHaveBeenCalledTimes(status === 'dispatching' ? 1 : 0);
+        expect(pair).toHaveBeenCalledTimes(status === 'final recheck' ? 2 : status === 'absent' || status === 'prepared' ? 1 : 0);
+        expect(dispatch).not.toHaveBeenCalled();
+    });
+
+test('a matching granted wake reports missing qualification without journaling or claiming the case', async () => {
+    const { data, file, observation } = await checkpointFixture();
+    const { incident, row, policy } = setup();
+    writeFileSync(file, JSON.stringify(policy));
+    const checked = { status: 'checked', mode: 'drive', observation: {
+        ...observation, instance: row.instance, commit: row.source, selected: row.id,
+        rows: [{ ...observation.rows[0], candidate: true, id: row.id, cause: incident.fingerprint,
+            digests: repairCase(incident).subjects.map(subject => subject.digest) }],
+    } };
+    const step = vi.fn(async () => ({ stage: 'diagnose' as const, incident: row.id, reason: 'fixture' }));
+    const wiring = {
+        operations: () => ({ idle: unexpected, step }), deployFollow: unexpected,
+        followOffice: () => ({ active: async () => ({ incident, instance: row.instance, source: row.source }),
+            event: unexpected, inspectRelease: unexpected, evidence: unexpected }),
+    };
+    vi.mocked(repairPairReady).mockResolvedValueOnce(false);
+    await expect(followWake(data, 4318, checked, wiring)).resolves.toEqual({ incident: row.id, reason: repairPairWait });
+    const claims = "SELECT COUNT(*) AS count FROM work_claims WHERE json_extract(body, '$.stage') = 'follow'";
+    await withFollowCheckpoint(data, true, async ({ journal, store }) => {
+        expect(journal.find(row.key)).toBeUndefined();
+        expect(store.db.prepare(claims).get()?.count).toBe(0);
+    });
+    expect(step).not.toHaveBeenCalled();
+    await expect(followWake(data, 4318, checked, wiring)).resolves.toMatchObject({ stage: 'diagnose', incident: row.id });
+    await withFollowCheckpoint(data, true, async ({ journal, store }) => {
+        expect(journal.find(row.key)?.stage).toBe('diagnose');
+        expect(store.db.prepare(claims).get()?.count).toBe(1);
+    });
+    expect(step).toHaveBeenCalledOnce();
+});
+
+test.each([
+    ['instance', 'Office instance changed.'], ['source', 'Office source release changed.'],
+    ['main', 'main changed'], ['expiry', 'changed or expired repair'], ['current', repairPairWait],
+] as const)('lost qualification still handles %s on an active delivery case', async (state, reason) => {
+    const { data, dir } = await checkpointFixture();
+    const { base, row, incident, policy } = setup();
+    const saved: Follow = { ...row };
+    if (state === 'main') base.search.main = 'f'.repeat(40);
+    if (state === 'expiry') {
+        fixing(base);
+        saved.issue = base.search.issue!.number;
+        incident.repair!.startedAt = '2000-01-01T00:00:00Z';
+    }
+    const diagnose = vi.fn(unexpected), prepare = vi.fn(unexpected), publishApproved = vi.fn(unexpected);
+    await withFollowCheckpoint(data, true, async session => {
+        saved.policy = session.hash;
+        session.journal.save(saved);
+        if (state !== 'instance' && state !== 'source') vi.mocked(repairPairReady).mockResolvedValueOnce(false);
+        const result = await withFollowClaim(session, row.key, undefined, (claim, current) =>
+            operations({ data, dir, row: saved, session: { ...session, policy }, current,
+                office: { active: async () => ({ incident,
+                    source: state === 'source' ? 'f'.repeat(40) : row.source,
+                    instance: state === 'instance' ? 'new instance' : row.instance }),
+                    event: unexpected, inspectRelease: unexpected, evidence: unexpected } }, {
+                approvedBot: () => APP, publishApproved, followWorker: () => ({ diagnose, prepare }),
+                inspectRepair: async input => await input.incident() && base,
+            }).step(claim, () => { throw Error('Unexpected launch'); }));
+        const stage = state === 'current' ? 'diagnose' : 'held';
+        expect(result).toEqual({ stage, incident: row.id, reason });
+        expect(session.journal.find(row.key)).toMatchObject({ stage, reason });
+    });
+    expect(diagnose).not.toHaveBeenCalled();
+    expect(prepare).not.toHaveBeenCalled();
+    expect(publishApproved).not.toHaveBeenCalled();
 });

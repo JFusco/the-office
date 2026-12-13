@@ -2883,9 +2883,16 @@ human decision. A learning suggestion goes to review and confers no repair autho
 No current Office signal qualifies for the display-only delivery path. That path
 requires its own exact grant, isolated reproduction, independent review, local
 verification of the build and UI suite, active App routes and the full hosted suite
-on the reviewed tree. The operator records passing Quality in the PR checklist.
-The Overlord verifies the operator's checklist edit on the exact PR and head
-and checks independent CI evidence. The private owner requires all five App
+on the reviewed tree. Delivery defaults to separate providers and a verified
+operator checklist edit on the exact PR and head. An explicitly configured
+isolated display repair can use distinct qualified models with fresh review
+sessions. The Overlord checks reviewer eligibility for the actual proposal
+writer and before any first issue dispatch, including after a restart.
+Creating a valid reserved repair branch triggers full hosted build and macOS
+tests in both checklist modes. The branch-proof opt-in requires those checks to
+pass on the App's exact push before drafting. The Overlord records the run and
+attempt in the original draft and refuses edits. Both modes require a separate
+full PR run on the exact merge result. The private owner requires all five App
 activations for a new binding or controller launch, reserves a launch once and
 releases the backup lock before deployment.
 The existing Office ledger owns recognition, resumes and per-subject verification.

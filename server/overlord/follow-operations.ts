@@ -11,6 +11,7 @@ import { boundFix, followRepair, scopedBindings, type Follow } from './follow-re
 import { followWorker, type DiagnosisEvidence } from './follow-worker';
 import { publicationRoutes } from './publication-identity';
 import { currentCase, repairCase, validatedBindings } from './repair-case';
+import { repairPairReady } from './repair-pair';
 import { requireProof } from './trial-github';
 import { trialAction } from './trial-proof';
 
@@ -83,7 +84,12 @@ export function operations(input: Input, wiring = defaults) {
     return { idle, async step(claim: string, reserve: (value: Follow) => void) {
         const result = await followRepair(row, {
             save(next) { requireProof(current()); journal.save(next); },
-            inspect, drift: () => drift, approved, publication: (step, input) => followAction(row, step, input), idle,
+            async inspect() {
+                const fresh = await inspect();
+                return fresh && policy.mode === 'deliver' && !row.candidate && !await repairPairReady(policy, data, current)
+                    ? { ...fresh, repairPairPending: true } : fresh;
+            },
+            drift: () => drift, approved, publication: (step, input) => followAction(row, step, input), idle,
             async diagnose() {
                 const diagnosis = await worker.diagnose();
                 if (diagnosis.route === 'display' && !displayEligible(incident)) return { ...diagnosis, route: 'sensitive' };
@@ -103,6 +109,7 @@ export function operations(input: Input, wiring = defaults) {
             async publish(action, id) {
                 const cwd = row.candidate ? join(dir, 'candidate') : policy.repo;
                 const verify = async () => {
+                    if (action.kind === 'issue' && !await repairPairReady(policy, data, current)) return false;
                     const fresh = await inspect();
                     if (!fresh || !approved()) return false;
                     const step = authorizeRepair(fresh);

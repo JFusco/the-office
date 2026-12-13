@@ -57,3 +57,13 @@ test('a route is scoped to the exact subject and stop digest even when the ticke
     expect(scopedBindings(incident, [stale, other])).toMatchObject([{ ...subject, disposition: 'no-route' }]);
     expect(scopedBindings(incident, [stale, other, binding])).toEqual([binding]);
 });
+
+test('the proven branch version passes PR body validation without requiring an edit', () => {
+    const { row, input, candidate: { head, tree, branch, base: source } } = fixture();
+    input.branchGate = { proof: { source, head, tree, branch, run: 142, attempt: 1 } };
+    const draft = followAction(row, 'draft', input);
+    if (draft.kind !== 'draft') throw Error('Unexpected operation');
+    expect(draft.body).toContain('/actions/runs/142/attempts/1');
+    expect(draft.body).toContain('- [x] `pnpm run verify:ci` passes.');
+    expect(validatePullRequestBody(draft.body)).toEqual([]);
+});

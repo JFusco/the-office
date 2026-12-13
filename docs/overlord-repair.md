@@ -57,10 +57,18 @@ enabling delivery. Do not edit the incident ledger to create a candidate.
 A separate reviewed policy with mode `deliver` needs a `grant` bound to one claim,
 one source commit, exact approved display paths, a new regression test path and
 explicit per-subject recovery bindings. At least one binding must have a supported
-route for its exact stop. Require independent provider coverage and all five
+route for its exact stop. Require an independently qualified reviewer and all five
 [qualified App operations](./overlord-app.md). A sensitive or unknown class,
 a stale or conflicting owner, an uncertain effect, a changed release, an
 incomplete search or a changed head prevents a new write.
+
+By default `review` is `cross-provider`. A separately authorized `distinct-model`
+policy can use a qualified Codex Sol writer at medium effort and fresh Codex
+Astra reviewers at high effort for an isolated display repair. This provides
+model separation within one provider. A qualified second provider remains
+preferred. The agent verifies investigation, writer and review routes before
+claiming delivery, then checks again at dispatch. Failed qualification leaves
+the case available.
 
 The Mac process owns the private claim. A writer proposes files only. An
 independent reviewer examines the proposal before the harness runs it. An
@@ -69,20 +77,28 @@ same test with the proposed change. A fresh independent review covers the exact
 candidate. The Mac runs TypeScript, Vite and the UI suite with networking disabled
 and all writes confined to private temporary storage. It runs the normal Git hooks.
 The full build and unit suite run in hosted PR Quality, where service startup fixtures
-can open a loopback listener. The draft records those checks as pending.
+can open a loopback listener. With the default `operator` checklist policy the
+draft records those checks as pending.
 
 The App owns issue, push, draft, ready and merge. Each intent is recorded once
 and verified by its original actor and target. A refused Effect with proof
 that it never dispatched holds the case and preserves the refusal record.
-Other unresolved requests follow their original receipt. The five authorized operations
-do not include editing a published PR body. Once Quality passes, the operator
-checks the CI item on the PR. The Overlord verifies its attribution against
-the current body and head and independently requires successful build and macOS
-test jobs on the exact reviewed tree before merging. An ambiguous edit history
-or skipped full run keeps the repair waiting. Before any new binding or
-controller launch, all five App activations must still be current. The service
-owns the start and binding events, deployment recognition, resume admission and
-verification of each stopped subject.
+Other unresolved requests follow their original receipt. The five App
+operations leave checklist edits to the operator. In the default mode, the
+operator checks the CI item once hosted PR Quality passes. The Overlord
+verifies the operator's edit on the current body and head.
+
+Creation of a valid reserved repair branch triggers the full hosted build and
+macOS tests in both checklist modes. With explicit `checklist` set to
+`branch-quality`, the Overlord verifies the original App push, ref, actor,
+parent, tree and successful build and macOS steps before drafting. It records
+the passing run and attempt in the original draft with a completed checklist.
+Subsequent edits or changed evidence keep the repair waiting.
+Both modes still require a separate full PR run to pass on the exact reviewed
+merge result. An ambiguous edit history or skipped full run keeps the repair
+waiting. Before any new binding or controller launch, all five App activations
+must still be current. The service owns the start and binding events, deployment
+recognition, resume admission and verification of each stopped subject.
 
 The controller gets one reserved launch on the reviewed merge, outside the
 private backup lock. It rechecks the release, approved pin and idle service.

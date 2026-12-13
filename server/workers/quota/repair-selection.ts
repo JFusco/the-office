@@ -3,8 +3,9 @@ import { qualifiedCli, repairInvocation, type RepairCli, type RepairInputs } fro
 import { repairRoutes, type RepairTask, type RepairPolicy, type RepairRoute } from '../../telemetry/repair-routes';
 
 type Claim = { decisionId: string; head: string; state: 'unstarted' | 'started' | 'uncertain' };
+type Qualified = { state: 'available'; qualified: RepairRoute; cli: RepairCli; current: () => boolean };
 export type RepairAvailability =
-    | { state: 'available'; qualified: RepairRoute; cli: RepairCli; current: () => boolean }
+    | Qualified
     | { state: 'unavailable'; reason: 'quota' | 'disabled' | 'offline' | 'not-qualified'; resetAt?: string }
     | { state: 'unknown' };
 
@@ -17,6 +18,8 @@ export interface RepairAttempt {
     checkedAt: string;
     cliIdentity?: string;
     writerSession?: string;
+    writerModel?: string;
+    writerEffort?: string | null;
     status: 'reserved' | 'unavailable' | 'unknown';
     reason?: string;
     recheckAt?: string;
@@ -40,9 +43,22 @@ function matches(claim: Claim | undefined, decisionId: string, head: string) {
     return claim?.state === 'unstarted' && claim.decisionId === decisionId && claim.head === head;
 }
 
-function accountIsCurrent(availability: Extract<RepairAvailability, { state: 'available' }>) {
+function accountIsCurrent(availability: Qualified) {
     try { return availability.current() === true; }
     catch { return false; }
+}
+
+/** Probe a route without spending a reservation. Unknown evidence stops the search. */
+export async function firstQualifiedRepairRoute(task: RepairTask, policy: RepairPolicy, current: () => boolean,
+    probe: (route: RepairRoute) => Promise<RepairAvailability>) {
+    const choices = repairRoutes(task, policy);
+    if (choices.state !== 'eligible') return;
+    for (const route of choices.routes) {
+        if (!current()) return;
+        const result = await probe(route);
+        if (result.state === 'unknown') return;
+        if (result.state === 'available') return current() && accountIsCurrent(result) ? result : undefined;
+    }
 }
 
 /** At most one launch. A failure after reservation cannot select another provider. */
@@ -56,7 +72,9 @@ export async function selectRepairWorker<T>(task: RepairTask, policy: RepairPoli
     const claim = { decisionId, head, state: 'unstarted' } as const;
     const { stage } = task;
     if (task.stage === 'review' && task.writer.head !== head) return reconcile;
-    const writerSession = task.stage === 'review' ? task.writer.session.trim() : undefined;
+    const writer = task.stage === 'review' ? { writerSession: task.writer.session.trim(),
+        ...(task.writer.model !== undefined && { writerModel: task.writer.model }),
+        ...(task.writer.effort !== undefined && { writerEffort: task.writer.effort }) } : {};
     const attempts: RepairAttempt[] = [];
     for (const choice of selection.routes) {
         const route = Object.freeze(choice);
@@ -65,7 +83,7 @@ export async function selectRepairWorker<T>(task: RepairTask, policy: RepairPoli
         catch { availability = { state: 'unknown' }; }
         if (!matches(owner.inspect(), decisionId, head)) return reconcile;
         const now = owner.now();
-        const attempt = { id: randomUUID(), decisionId, head, stage, ...(writerSession ? { writerSession } : {}), route, checkedAt: now.toISOString() };
+        const attempt = { id: randomUUID(), decisionId, head, stage, ...writer, route, checkedAt: now.toISOString() };
         let unknownReason = 'Account or compatibility evidence is missing or changed.';
         if (availability.state === 'available') {
             const checked = availability.qualified;
@@ -114,6 +132,7 @@ export function repairReviewMatches(task: Extract<RepairTask, {stage: 'review'}>
     return selection.state === 'eligible' && attempt.status === 'reserved' && attempt.stage === 'review' &&
         attempt.id === result.attemptId && result.readOnly === true && attempt.route.readOnly === true &&
         attempt.route.provider === result.provider && !!result.session?.trim() && attempt.writerSession === task.writer.session.trim() &&
+        attempt.writerModel === task.writer.model && attempt.writerEffort === task.writer.effort &&
         attempt.writerSession !== result.session.trim() && (result.provider !== 'claude' || result.session === attempt.id) &&
         currentHead === task.writer.head && result.head === currentHead && attempt.head === currentHead &&
         selection.routes.some(r => r.provider === result.provider && r.model === attempt.route.model && r.effort === attempt.route.effort);

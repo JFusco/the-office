@@ -1,11 +1,17 @@
-import { lstatSync, mkdirSync, symlinkSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { lstatSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { RepairRoute } from '../telemetry/repair-routes';
 import { SLACK_DESKTOP_FEATURES } from '../workers/slack-desktop-tools';
-import type { command } from '../workers/process';
+import { command } from '../workers/process';
 
 const sandbox = '/usr/bin/sandbox-exec';
+
+/** Test runners stay in their private TMPDIR. Native CLI sessions never inherit that choice. */
+export function sessionRoot(execute: typeof command) {
+    if (process.env.VITEST && execute === command) throw Error('A test must inject a repair runner');
+    return mkdtempSync(join(realpathSync(process.env.VITEST ? tmpdir() : '/tmp'), 'office-proposal-'));
+}
 
 /** Restrict even the proposal worker to a text response. Keep the pinned model, effort and session arguments. */
 export function proposalArgs(route: RepairRoute, original: string[]) {

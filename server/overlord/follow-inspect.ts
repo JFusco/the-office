@@ -6,6 +6,7 @@ import { readBoundedNoFollowSync } from '../store/owned-artifact';
 import type { Store } from '../store/store';
 import { command } from '../workers/process';
 import type { RepairAdmission } from './authorize-repair';
+import { branchChecklist } from './branch-checklist';
 import { publicationEvidence } from './automated-publication';
 import type { FollowPolicy } from './follow-policy';
 import { scopedBindings, type Follow } from './follow-repair';
@@ -64,6 +65,8 @@ export async function inspectRepair(input: Input, execute = command): Promise<Re
         branch: refs.length ? { name: refs[0].name, head: refs[0].commit.sha } : null,
     };
     let checks: RepairAdmission['checks'], merge: RepairAdmission['merge'];
+    const branchQualityRequired = policy.checklist === 'branch-quality' && !row.verified.merge && row.verified.push;
+    let description: Parameters<typeof branchChecklist>[3];
     if (row.pr && (!row.issue || !row.verified.draft || !row.candidate)) return null;
     if (row.issue) {
         const issue = await github.get('issues/' + row.issue);
@@ -82,6 +85,7 @@ export async function inspectRepair(input: Input, execute = command): Promise<Re
             pull.user?.id === bot.botId && pull.user.login === bot.botLogin && pull.base?.ref === 'main' &&
             pull.base.repo?.id === bot.repositoryId && pull.head.repo?.id === bot.repositoryId && pull.number === row.pr &&
             (pull.state === 'open' || pull.merged === true));
+        description = pull;
         const head = candidate.head, tree = candidate.tree, base = row.source;
         search.pull = { number: row.pr, branch: name, head, base: 'main', state: pull.merged ? 'merged' : pull.draft ? 'draft' : 'ready' };
         if (pull.merged) {
@@ -97,12 +101,14 @@ export async function inspectRepair(input: Input, execute = command): Promise<Re
             if (proof.base === base && proof.branch === name && sha(proof.testedCommit) && proof.testedCommit !== head &&
                 proof.testedCommit !== base && sha(proof.testedTree) && proof.testedTree === tree)
                 checks = { pr: row.pr, base, head, tree: proof.testedTree, green: true, mergeable: true,
-                    checklistPending: !confirmedQuality(pull.body) || !await github.operatorConfirmedBody(row.pr, name, head, pull.body) };
+                    checklistPending: !confirmedQuality(pull.body) ||
+                        (!branchQualityRequired && !await github.operatorConfirmedBody(row.pr, name, head, pull.body)) };
         }
     }
+    const branchGate = branchQualityRequired ? await branchChecklist(github, row, main, description) : undefined;
     // The final Office read invalidates a preflight that crossed a change in ownership or revision.
-    if (!await latestEpisode()) return null;
-    return { incident, claim: row.key, revision: incident.revision, source: row.source, search, issueLabels: ['bug','area:ui'],
+    if (branchGate && await github.branchHead('main') !== main || !await latestEpisode()) return null;
+    return { incident, claim: row.key, revision: incident.revision, source: row.source, search, ...(branchGate && { branchGate }), issueLabels: ['bug','area:ui'],
         availableLabels: new Set(labels.map(l => l.name)), candidate: row.candidate, review: row.review, checks, merge,
         publication: publicationRoutes(store, data, bot, policy), verified: new Map(Object.entries(row.verified) as [keyof Follow['verified'], string][]),
         now: store.clock.now(), fresh: true, owns: true, paused: false, held: false, unsettled: false,
