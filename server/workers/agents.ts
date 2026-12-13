@@ -1,3 +1,4 @@
+import { deliveryHints } from '../knowledge/delivery-hints';
 import { TechnicalReviewResultSchema, TechnicalReviewWriterResultSchema } from './stage-result-schema';
 import { defaultPickupStatus } from '../delivery/intake/default-pickup';
 import { bindGitHubQA, prepareJiraQA } from '../qa/prepare-assignment';
@@ -138,7 +139,7 @@ export class Agents extends WorkerRuntime {
             }
             const before = new Set((this.store.state.workLog || []).map(work => work.id));
             try {
-                result = await this.run(role, resume ? continuationPrompt(resume.attempt, timeout, resume.stalled) : prompt + (officeQA ? qaTimeLimitGuidance(ticket.approach) : ''), ResultSchema, { officeQA, timeout, inactivityTimeout: STAGE_STALL_LIMIT_MS, ticket: ticket.key, stage, readOnly: featureEnhance, artifactsRoot: artifactRoot, cwd: artifactOnly ? artifactRoot : ticket.worktree || ROOT,
+                result = await this.run(role, resume ? continuationPrompt(resume.attempt, timeout, resume.stalled) : prompt + (officeQA ? qaTimeLimitGuidance(ticket.approach) : ''), ResultSchema, { knowledgeHints:await deliveryHints(this.store,ticket,ticket.summary,this.execute), officeQA, timeout, inactivityTimeout: STAGE_STALL_LIMIT_MS, ticket: ticket.key, stage, readOnly: featureEnhance, artifactsRoot: artifactRoot, cwd: artifactOnly ? artifactRoot : ticket.worktree || ROOT,
                     ...(continued ? { requestId: continued.requestId, originalWorkId: continued.originalWorkId } : {}),
                     ...(resume ? { resumeSession: resume.work.id, originalWorkId: resume.work.id } : {}) });
                 break;

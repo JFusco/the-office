@@ -1,3 +1,4 @@
+import { lessonRank } from './lesson-rank';
 import { eligibleMethod, suspendedApprovalAtStage } from './sharing/eligible';
 import { groupRecords, lessonKey } from '../../src/knowledge/lesson-groups';
 import { visibleLesson } from './reviewed-groups';
@@ -58,24 +59,23 @@ function render(lesson: Lesson): string {
 
 export interface LessonSelection extends Pick<LessonExposure, 'eligible' | 'selected' | 'omitted'> {
     text: string;
+    selectionReasons?: LessonExposure['selectionReasons'];
 }
 const reference = (lesson: Lesson) => ({ scope: lesson.scope, id: lesson.id, revision: lesson.revision });
-const normalPath = (value: string) => value.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/$/, '');
-export function selectLessons(store: Pick<Store, 'project' | 'state'>, input: { stage?: string; paths?: string[] }): LessonSelection {
+export function selectLessons(store: Pick<Store, 'project' | 'state'>, input: { stage?: string; paths?: string[]; topic?: string }): LessonSelection {
     // The read-only source reviewer gets its own checked method without enabling general assignment lookup.
     const sourceReview = input.stage === 'source-review' && store.project.provider === 'github';
     const bucket = sourceReview ? 'maintenance' : lessonPurpose(input.stage, store.project.provider), knowledge = store.state.knowledge;
     const result: LessonSelection = { text: '', eligible: [], selected: [], omitted: [] };
     if (!bucket || !knowledge) return result;
     const project = checkedProjectKey(store.project);
-    const paths = (input.paths || []).map(normalPath);
-    const boost = (lesson: Lesson) => lesson.paths.some(path => paths.some(file => file === normalPath(path) || file.startsWith(normalPath(path) + '/'))) ? 1 : 0;
     const specific = (lesson: Lesson) => bucket !== 'general' && lesson.stages.includes(bucket) ? 1 : 0;
+    const rank = lessonRank(input,specific);
     const matching = [...knowledge.lessons, ...(knowledge.officeLessons || [])].filter(lesson => lesson.status === 'active'
         && lesson.tier !== 'hypothesis' && installedLesson(lesson)
         && (!sourceReview || lesson.checkedStage === input.stage) && appliesAtStage(knowledge, lesson, input.stage, project)
         && (lesson.stages.includes('any') || specific(lesson)))
-        .sort((a, b) => specific(b) - specific(a) || boost(b) - boost(a) || Number(a.scope === 'office') - Number(b.scope === 'office') || b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
+        .sort(rank.compare);
     const lines = [HEADING];
     result.eligible = matching.map(reference);
     const groups = groupRecords(matching, lesson => lessonKey(visibleLesson(lesson)));
@@ -87,7 +87,7 @@ export function selectLessons(store: Pick<Store, 'project' | 'state'>, input: { 
         const candidate = remaining ? [...lines, line, notice(remaining)] : [...lines, line];
         const reason = result.selected.length >= MAX_LESSONS ? 'count-limit' : candidate.join('\n').length > SECTION_LIMIT ? 'character-limit' : undefined;
         if (reason) result.omitted.push({ ...ref, reason });
-        else { result.selected.push(ref); lines.push(line); }
+        else { result.selected.push(ref); (result.selectionReasons ??= []).push({lesson:ref, reason:rank.reason(lesson)}); lines.push(line); }
     }
     if (result.omitted.length) lines[0] += ' ' + notice(result.omitted.length);
     result.text = result.selected.length ? lines.join('\n') : '';

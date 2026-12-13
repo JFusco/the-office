@@ -249,7 +249,7 @@ export class WorkerRuntime {
             const environment = candidateWorkspaceEnvironment(this.store.dataRoot, this.store.state.coordination?.jobs?.find(job => job.id === opts.requestId), opts.cwd || ROOT);
             // Technical review verifies its checkout asynchronously. Select and seal lessons only after that probe.
             const renderPrompt = () => {
-                const lessons = selectLessons(this.store, { stage: opts.stage, paths: opts.featureContext?.baseline.scope });
+                const lessons = selectLessons(this.store, { stage: opts.stage, paths: opts.featureContext?.baseline.scope, ...opts.knowledgeHints });
                 if (this.knowledgeContext) assertBriefingScope(this.knowledgeContext, this.store.project.id, lessons, opts.stage);
                 if (lessons.text) task += `\n${lessons.text}`;
                 if (evidence.text) task += `\n${evidence.text}`;
@@ -259,7 +259,7 @@ export class WorkerRuntime {
                     const issued = assignmentLookups.issue({ id, context: this.knowledgeContext, store: this.store, dir, stage, subject,
                         claimId: claim?.id, snapshot: evidence.snapshot, versions:opts.knowledgeHints?.versions, active: () => this.active.get(role) === controller && !controller.signal.aborted });
                     lookup.active = issued;
-                    task += `\n${issued.instructions}\n${opts.technicalReview ? '' : catalogLine(this.store.state.knowledge, lessons, stage, checkedProjectKey(this.store.project))}`;
+                    task += `\n${issued.instructions}\n${opts.technicalReview ? '' : catalogLine(this.store.state.knowledge, lessons, stage, checkedProjectKey(this.store.project), {paths:opts.featureContext?.baseline.scope,...opts.knowledgeHints},this.store.project.provider)}`;
                 }
                 const assignment = claude ? `${task}\nIMPLEMENTER: Use the pinned Opus 5.5 model. Do not launch nested agent/model processes or switch models. Follow the same stage gates and scoped authorization. Use native git/Azure CLI and TWG commands as available; unavailable authentication or tools are blockers. Do not treat a provider failure as permission to replay an uncertain write. ${opts.readOnly ? 'This assignment is read-only: do not change files or external services.' : ''}` : task;
                 return opts.slackSend ? `${assignment}

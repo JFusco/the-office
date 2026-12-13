@@ -1,3 +1,4 @@
+import { deliveryHints } from '../../knowledge/delivery-hints';
 import { AttestedCloseoutWait } from '../closeout/attested-closeout-cards';
 import { completedBoardContinuation } from '../recovery/board-block-history';
 import { restoreBlockedDecision } from '../recovery/board-block-disposition';
@@ -382,6 +383,7 @@ export class GitHubDelivery {
                 return;
             }
             if (!result) {
+                const knowledgeHints = await deliveryHints(this.store,job,issue.title,this.execute);
                 suppliedInstructions ??= await readSuppliedInstructions(this.store, this.execute, job, () => assertDeliveryMayMutate(this.store, this.jobs, job, expectedHead));
                 if (recoveredBoard) await recoveredBoard.verify(true);
                 if (retryBoard) await retryBoard.verifyWorker();
@@ -391,7 +393,7 @@ export class GitHubDelivery {
                 if (pickupWriter) await pickupWriter.claimWorker();
                 const task = deliveryTask({ store: this.store, project, job, root, issue, instructions, policyInstruction, discoveryNote, technicalPhase, recoveredFindingIds, suppliedInstructions });
                 workerDispatched = true;
-                result = await this.engine.agents.run(role, task, ResultSchema, { ...(suppliedInstructions && { suppliedInstructions: suppliedInstructionsReference(suppliedInstructions) }), technicalReviewWriter: job.stage === 'implement' && ordinaryWriter(this.store, job), officeQA: job.stage === 'validate', artifactsRoot: root, cwd: job.worktree || project.repo, readOnly: ['review', 'lead-pr'].includes(job.stage), ticket: job.key, stage: `github-${job.stage}`, requestId: job.id, enqueuedAt: job.requestedAt, timeout: qaTimeLimit(job.stage === 'validate', job.approach) ?? 60 * 60 * 1000, inactivityTimeout: STAGE_STALL_LIMIT_MS });
+                result = await this.engine.agents.run(role, task, ResultSchema, { knowledgeHints, ...(suppliedInstructions && { suppliedInstructions: suppliedInstructionsReference(suppliedInstructions) }), technicalReviewWriter: job.stage === 'implement' && ordinaryWriter(this.store, job), officeQA: job.stage === 'validate', artifactsRoot: root, cwd: job.worktree || project.repo, readOnly: ['review', 'lead-pr'].includes(job.stage), ticket: job.key, stage: `github-${job.stage}`, requestId: job.id, enqueuedAt: job.requestedAt, timeout: qaTimeLimit(job.stage === 'validate', job.approach) ?? 60 * 60 * 1000, inactivityTimeout: STAGE_STALL_LIMIT_MS });
                 recordWait = undefined;
             }
             const origin = originClaim ? refusalOrigin(this.store, job.id, beforeWorkers, originClaim) : undefined;
