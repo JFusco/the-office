@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { acquireDeployLock, type DeployLock } from '../release/deploy-lock';
 import { repairPairWait } from './authorize-repair';
 import { withFollowCheckpoint, withFollowClaim, type FollowSession } from './follow-checkpoint';
+import { isDisplayRecovery } from '../incidents/display-check';
 import { displayPolicy, permittedDisplay } from './display-authority';
 import { activatedFollow, deployFollow } from './follow-deploy';
 import { followOffice } from './follow-office';
@@ -37,7 +38,7 @@ async function choose(data: string, session: FollowSession, observed: Observatio
             entry.incident.fingerprint !== item.cause) continue;
         const { key, subjects } = repairCase(entry.incident);
         // Do not consume a real probe in diagnosis mode or borrow its authority for an ordinary ticket.
-        if (entry.incident.cause.source === 'display-check' || session.policy.pilot) {
+        if (isDisplayRecovery(entry.incident) || session.policy.pilot) {
             const bound = displayPolicy(session.policy, { source: entry.source, id: item.id, key });
             if (!bound || !permittedDisplay(bound, entry.incident, entry.source)) continue;
             session.policy = bound;

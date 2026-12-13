@@ -1,8 +1,10 @@
 import { expect, test } from 'vitest';
-import { DISPLAY_EXPECTED, DISPLAY_FILE, DISPLAY_INPUT, DISPLAY_REVERSED } from '../../../server/incidents/display-check';
+import { displaySpecs, DISPLAY_EXPECTED, DISPLAY_FILE, DISPLAY_INPUT, DISPLAY_REVERSED } from '../../../server/incidents/display-check';
 import { assertionTitle } from '../../../server/overlord/candidate-assertion';
 import { proposedFiles, type ProposedFile } from '../../../server/overlord/candidate-files';
 import { approvedDisplayProposal, displayProposalPrompt, DISPLAY_TEST } from '../../../server/overlord/display-proposal';
+
+import { displaySources } from '../incidents/display-sources';
 
 // Keep the two fixture versions independent of which selector the checkout currently runs.
 const before = [
@@ -77,4 +79,19 @@ test('CRLF, missing final newline, altered fixture, weaker assertions and execut
         regression.text.replace('test(', 'test.skip('), regression.text.replace(DISPLAY_EXPECTED, DISPLAY_REVERSED),
         regression.text.replace('blockedSummary({', 'blockedSummary(run(),{'), JSON.stringify(regression.text)])
         expect(approvedDisplayProposal([source], [change, { path: DISPLAY_TEST, text }])).toBe(false);
+});
+
+test.each(displaySpecs.slice(1))('the real $probe proposal must use both pinned files and one literal assertion', async spec => {
+    const { before, after } = displaySources(spec);
+    const original = [{ path: spec.file, text: before }];
+    const { regression } = JSON.parse(displayProposalPrompt(spec.probe).trimEnd().split('\n').at(-1)!);
+    const files = proposedFiles([regression, { path: spec.file, text: after }], spec.test);
+    await expect(assertionTitle(regression, files)).resolves.toEqual(spec.title);
+    for (const key of displaySpecs.map(s => s.probe).concat('unknown'))
+        expect(approvedDisplayProposal(original, files, key)).toBe(key === spec.probe);
+    expect(approvedDisplayProposal(original, files)).toBe(false);
+    expect(approvedDisplayProposal(original, [regression, { path: spec.file, text: after + ' ' }], spec.probe)).toBe(false);
+    expect(approvedDisplayProposal(original, [files[0], { path: spec.test, text: regression.text.replace('toStrictEqual', 'toEqual') }],
+        spec.probe)).toBe(false);
+    expect(() => displayProposalPrompt('unknown')).toThrow();
 });

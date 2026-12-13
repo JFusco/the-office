@@ -2923,9 +2923,11 @@ The separate [repair policy](./overlord-repair.md) lets the private drive wake f
 one current incident, independently of routine receipt reconciliation. The model
 supplies a diagnosis or a proposed change. A worker-contract failure requires a
 human decision. A learning suggestion goes to review and confers no repair authority.
-The opt-in [display check](overlord-display.md) recognizes one verified
-history-ordering regression. It owns a single Office subject. It can request
-only a repeat of the same check against the exact activated fix. This path
+The opt-in [display checks](overlord-display.md) cover health summary order,
+expired Slack receipt wording and future-dated build observations. Each owns a
+separate Office subject. One check at a time can qualify for a repair. Switching
+checks preserves unresolved observations and cannot transfer a grant. Each fix
+can request only a repeat of its own check against the exact activated merge. This path
 requires its own exact grant, isolated reproduction, independent review, local
 verification of the build and UI suite, active App routes and the full hosted suite
 on the reviewed tree. Delivery defaults to separate providers and a verified

@@ -1,56 +1,77 @@
-# Verify a health summary repair
+# Verify a display repair
 
-On an Office health panel, current stops with no recorded cause should appear
-before historical failures. This trial exercises the shipped `blockedSummary`
-function using one stop of each kind and zero other causes. The input is fixed.
-It says nothing about the number of stops in a particular project.
+Office can reproduce a small set of presentation errors using fixed inputs.
+These checks exercise the functions loaded by the running service. They
+do not fetch deliveries, contact build providers or inspect project tickets.
 
-## Observe
+| Check | Input and required result | Only permitted selector and new test |
+| --- | --- | --- |
+| `blocked-summary-history-last-v1` | One stop without a cause and one historical failure. Show history last. | `src/health/blocked-summary.ts` and `tests/unit/ui/blocked-summary-history-last.test.ts` |
+| `slack-activity-expiry-v1` | A cached receipt at exactly 24 hours. Describe the last recorded delivery without claiming recent activity. | `src/health/service-health-view.ts` and `tests/unit/ui/slack-activity-expiry.test.ts` |
+| `build-observation-skew-v1` | A build observation 20 seconds ahead of the snapshot. Even after 21 seconds the same snapshot must still show 70 seconds last confirmed. | `src/timing/live-timing.ts` and `tests/unit/ui/build-observation-skew.test.ts` |
 
-The Mac operator can opt in with the private, owner-only file
-`overlord/display-check.json` in the Office data directory. It must be a
-regular file with a single link, mode `0600` and exactly these settings.
+## Observe one check
+
+The Mac operator selects one row in `overlord/display-check.json` under
+the Office data directory. Use a regular, owner-only file with one link,
+mode `0600` and exactly these settings, replacing the probe value as needed.
 
 ```json
-{"version":1,"probe":"blocked-summary-history-last-v1"}
+{"version":1,"probe":"slack-activity-expiry-v1"}
 ```
 
-The Office looks for the known source hash in its loaded manifest. Only a
-verified matching release and the exact reversed text can open the incident.
-An unreadable source, different rendering or disabled probe gives no new
-authority. The API repeats the check before describing it as current.
-The Overlord can inspect this Office-owned subject without borrowing a
-project's identity or sending it to project recovery.
+Only the verified startup manifest, known source hash and exact failing
+output can open an incident. The API repeats the observation when reporting
+a current failure and on both sides of the provider lookup for a repair.
+A disabled, unreadable, changed or unknown selection supplies no new evidence.
+Selecting another check preserves the previous incident. While a display
+repair is in progress, another check cannot begin a repair.
 
 ## Authorize a single repair
 
-Use the [private repair policy](overlord-repair.md) and pause the agent
-before changing it. A detector alone grants no delivery authority. In a
-reviewed delivery policy set `mode` to `deliver` and `pilot` to
-`blocked-summary-history-last-v1`, omitting `grant`. Only the first exact
-episode qualifies. The harness derives an exact grant from the original
-release and case and reconstructs it after restart. The alternative is an
-operator-supplied exact grant with identical scope and no pilot setting.
-Retain the existing CLI, review, CI, App, backup, ownership and release checks.
+Pause the Overlord and confirm it has no pending claim or unresolved write.
+Use the [private repair policy](overlord-repair.md). A detector alone cannot
+publish anything. Each new check needs a separately approved exact grant for
+its first episode. Verify that the deployed source is also the current main
+commit. From the reviewed Overlord installation, preview the grant locally
+with that full commit and the chosen identifier.
 
-The only permitted proposal swaps two label entries in
-`src/health/blocked-summary.ts` and adds the fixed assertion in
-`tests/unit/ui/blocked-summary-history-last.test.ts`. The harness checks both
-files byte for byte before the existing isolated red and green test and
-independent implementation reviews. Changes to the probe, expected text,
-tests already in the repository, workflows and provider behavior are excluded.
+```sh
+node --import tsx --input-type=module - "$sourceCommit" "$probe" <<'JS'
+import { displayAuthority } from './server/overlord/display-authority.ts';
+const [source, probe] = process.argv.slice(2);
+const target = probe && displayAuthority(source, probe);
+if (!target) throw Error('Unknown source or check');
+console.log(JSON.stringify(target.grant, null, 2));
+JS
+```
+
+Compare its identity, source, files, test and binding with the observation.
+For an approved case set `mode` to `deliver`, supply that object as `grant`
+and omit `pilot`. Only the original summary trial supports a derived grant
+via `pilot`. A past approval does not carry over. Keep the normal independent
+provider and checklist settings unless a scoped exception was granted.
+Resume the agent only after checking its policy, detector and App readiness.
+
+The writer must return the exact approved edit and fixed literal regression.
+Two fresh reviews, an isolated failing assertion followed by a pass, local
+checks, hosted CI and the guarded deployment still apply. Office checks the
+actual GitHub merge parents and file contents before accepting a binding.
 
 ## Verify or stop
 
-Once the exact fix is active, the Office runs the same selector again with the
-same input. The repair resume switch and deployment fence still apply. The
-check records admission, outcome and verdict together. Uncertain evidence
-keeps the case open. A recurring failure needs operator review. A successful
-result requires the expected output and matching release receipts. It counts
-as a display check only. It cannot resume a ticket, dispatch a worker, publish
-an external change or grant another attempt.
+After the exact fix is active, the Office runs the selected check again.
+The repair resume switch and deployment fence still apply. The incident ledger
+records the admission, result and verdict together. Verification requires
+the passing file hash, output, deployed release and matching event history.
+A display result cannot resume a ticket, dispatch a worker or grant another
+attempt. An unexpected result leaves the case unresolved.
 
-To stop, pause the Overlord and retain the checkpoint and any pending intents.
-Reconcile an unfinished request before changing the policy. Remove the opt-in
-file to disable the check. A later change of policy cannot take over an earlier
-repair. Keep the verified deployment and rollback records.
+To stop, pause the agent. Preserve the checkpoint and reconcile outstanding
+requests before changing policy. Remove the selection and restore diagnosis
+mode without the grant or delivery options. Retain the original evidence.
+If a release needs rollback, follow the [deployment procedure](deployment.md)
+and verify the active release again. A return to the faulty selector after
+clearance is a new episode and cannot reuse the old grant. Before moving to
+another check confirm the earlier case is complete, refresh the source and
+obtain the next grant.
