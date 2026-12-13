@@ -4,18 +4,23 @@ import type { Incident } from '../../src/contracts/incidents';
 import { approvedBot, publishApproved } from './automated-publication';
 import { authorizeRepair, diagnosisOnly, hasPublicationRoutes } from './authorize-repair';
 import { followAction } from './follow-action';
+import { supportsGeneratedUpdates } from './follow-deploy';
 import type { FollowSession } from './follow-checkpoint';
 import { inspectRepair } from './follow-inspect';
 import type { followOffice } from './follow-office';
 import { boundFix, followRepair, scopedBindings, type Follow } from './follow-repair';
 import { followWorker, type DiagnosisEvidence } from './follow-worker';
+import { command } from '../workers/process';
+import { TrialGitHub } from './trial-github';
+import { repairMain } from './repair-main';
 import { publicationRoutes } from './publication-identity';
 import { currentCase, repairCase, validatedBindings } from './repair-case';
 import { requireProof } from './trial-github';
 import { trialAction } from './trial-proof';
 
 type Office = ReturnType<typeof followOffice>;
-type Input = { session: FollowSession; data: string; dir: string; office: Office; row: Follow; current(): boolean };
+type Input = { session: FollowSession; data: string; dir: string; office: Office; row: Follow; current(): boolean;
+    generated?: { capable: typeof supportsGeneratedUpdates; verify: typeof repairMain } };
 const defaults = { approvedBot, publishApproved, inspectRepair, followWorker };
 
 /** A display-only correction cannot repair a worker contract. Require at least one exact,
@@ -71,12 +76,18 @@ export function operations(input: Input, wiring = defaults) {
         return approved() && step.step === 'reproduce';
     };
     const worker = wiring.followWorker(policy, row, dir, data, bot, current, recheck, () => office.evidence(row.id));
-    const idle = async () => {
+    const { capable, verify } = input.generated ?? { capable: supportsGeneratedUpdates, verify: repairMain };
+    const idle = async (expectedMain?: string) => {
         const fresh = await inspect();
         if (!fresh || !hasPublicationRoutes(fresh.publication) || !boundFix(row, fresh.incident) || !approved() || !await live(true)) return false;
-        const step = authorizeRepair(fresh), fix = incident && boundFix(row, incident);
-        return step.step === 'observe' && step.merge === row.merge && fresh.search.main === row.merge && fresh.merge?.onMain === true &&
-            incident?.state === 'shipped' && !!fix && fix.onMain && !fix.deployed && !fix.withdrawn &&
+        const step = authorizeRepair(fresh);
+        if (step.step !== 'observe' || step.merge !== row.merge || fresh.merge?.onMain !== true ||
+            expectedMain !== undefined && expectedMain !== fresh.search.main) return false;
+        if (fresh.search.main !== row.merge && (!capable(data) ||
+            !await verify(new TrialGitHub(store, bot, join(dir, 'candidate'), command),
+                row, fresh.search.main, current) || !await live(true) || !capable(data))) return false;
+        const fix = incident && boundFix(row, incident);
+        return incident?.state === 'shipped' && !!fix && fix.onMain && !fix.deployed && !fix.withdrawn &&
             isDeepStrictEqual(fix.bindings, scopedBindings(incident, policy.grant!.bindings)) && approved() &&
             hasPublicationRoutes(publicationRoutes(store, data, bot, policy));
     };

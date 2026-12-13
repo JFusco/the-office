@@ -238,3 +238,31 @@ remove a backup, replay an action, or start a service on restored data.
   a coordinated checkpoint also prevent verification. A drill checks the recorded
   material only. It cannot validate live provider state or substitute for a controlled
   restoration by an operator.
+
+## Generated updates after a repair
+
+The automatic wiki and Graphify refreshes can land before the next Overlord
+wake. The repair controller can still deploy the original, reviewed merge if
+only those generated updates followed it. The repair must have been based on
+the exact running source. Its release floor, known candidate tree, exact paths,
+verified backup, controller pin, fence and idle checks still apply.
+
+Before reserving a launch, the Overlord refreshes the private checkout and
+checks each intervening PR against GitHub. It verifies the repository, branches,
+actor, merge signature and parents, producer run and successful PR workflows.
+It rereads the remote tip and Office state. Both the private builder and the
+pinned controller verify local Git history again. The deployment journal binds
+the exact GitHub-verified main commit. Every admission and fence preflight,
+including a resumed operation, requires that same tip. Older bindings without
+this evidence still require main to equal the original repair merge.
+
+At most three merges qualify. These are one generated wiki journal for the
+repair, one Office map refresh and one journal for that refresh. The allowed
+changes are regular generated files with exact paths and blob changes that
+match their original bot commits. A manual change, new runtime code, changed
+mode, unrecognized parent, missing evidence or code change followed by a
+revert stops deployment. A different tip never becomes the release target.
+
+Keep the previous controller available for rollback. An older pin accepts
+only the exact main tip. An interrupted launch is read back from its original
+journal. Do not repeat the launch to clear a hold.

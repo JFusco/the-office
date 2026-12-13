@@ -9,6 +9,8 @@ export const RepairBinding = z.object({
     incident: z.string().regex(/^inc-[a-f0-9]{16}$/),
     source: commit, instance: z.string().min(1).max(256),
     head: commit, tree: commit, merge: commit,
+    /** Without separate provider evidence the repair must still be the exact main tip. */
+    observedMain: commit.optional(),
     review: z.string().regex(/^[a-f0-9]{64}$/),
     paths: z.array(path).min(1).max(12).refine(list => list.some(p => p.startsWith('src/')) &&
         list.some(p => p.startsWith('tests/')) && list.every((p, i) => !i || p > list[i - 1])),

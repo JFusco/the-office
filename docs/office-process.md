@@ -1297,7 +1297,10 @@ and incomplete proof go to the operator. The App publisher must independently qu
 Use the ledger's revision and original event ID for an interrupted command. Bind the confirmed
 merge to the original repair once, even after main advances, with one boundary the Office can
 evaluate or an explicit reason per subject. A recorded binding still in `fixing` waits for ledger
-reconciliation. The controller owns deployment. The Office recognizes the release and controls
+reconciliation. The controller owns deployment. The [generated update check](deployment.md#generated-updates-after-a-repair)
+allows a short, independently verified history of automatic wiki and map updates
+on main while the approved repair merge remains the only deployment target.
+The Office recognizes the release and controls
 each resume. The Overlord reads individual outcomes, preserves recorded verification during an
 admission pause and escalates recurrence without attempting a second resume.
 

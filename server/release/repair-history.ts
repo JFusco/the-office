@@ -2,6 +2,7 @@ import { OFFICE_REPOSITORY } from '../incidents/office-repository';
 import type { command } from '../workers/process';
 import { readReleaseFloor, AS_COMMITTED } from './release-floor';
 import type { RepairBinding } from './repair-binding';
+import { repairTip } from './repair-tip';
 
 /** Allow one reviewed commit on the exact running base and its two-parent merge. Compare the entire tree. */
 export async function repairHistory(execute: typeof command, plan: RepairBinding, running: string) {
@@ -15,7 +16,7 @@ export async function repairHistory(execute: typeof command, plan: RepairBinding
     const record = async (sha: string) => (await git('show', '-s', '--no-show-signature', '--format=%H %T %P', sha)).trim();
     if (await record(merge) !== [merge, tree, source, head].join(' ') || await record(head) !== [head, tree, source].join(' '))
         throw Error('Repair history includes a changed tree or additional work');
-    const diff = await git('diff-tree', '-r', '--no-commit-id', '--no-renames', '--no-ext-diff', '--no-textconv', '--raw', '--no-abbrev', '-z', source, merge);
+    const diff = await git('diff-tree', '-r', '--no-commit-id', '--no-renames', '--no-ext-diff', '--no-textconv', '--ignore-submodules=none', '--raw', '--no-abbrev', '-z', source, merge);
     const fields = diff.split('\0');
     if (fields.pop() !== '' || fields.length !== paths.length * 2 || paths.some((file, i) => {
         const mode = fields[i * 2];
@@ -26,7 +27,9 @@ export async function repairHistory(execute: typeof command, plan: RepairBinding
         if (contains.holds) return 'included';
         throw Error('The service no longer runs the approved base');
     }
-    if ((await git('rev-parse', '--verify', 'refs/remotes/origin/main^{commit}')).trim() !== merge)
-        throw Error('The repair is not the observed main head');
+    const main = async () => (await git('rev-parse', '--verify', 'refs/remotes/origin/main^{commit}')).trim();
+    const observed = await main();
+    if (observed !== (plan.observedMain ?? merge) || !await repairTip(execute, repo, merge, observed) || await main() !== observed)
+        throw Error('The observed main head differs from the approved repair or its verified generated updates');
     return 'ready';
 }

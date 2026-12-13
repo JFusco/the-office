@@ -24,9 +24,20 @@ import { positive, requireProof, web } from './trial-github';
 
 interface Input {
     data: string; dir: string; row: Follow; policy: FollowPolicy;
-    current(): Promise<boolean>;
+    current(expectedMain?: string): Promise<boolean>;
     /** Recheck the original reservation and idle authority, pin the build, then release the checkpoint. */
-    recordBuild(manifestDigest: string): Promise<boolean>;
+    recordBuild(manifestDigest: string, expectedMain?: string): Promise<boolean>;
+}
+
+/** Never spend the single launch on a controller that only accepts an exact merge. */
+export function supportsGeneratedUpdates(data: string) {
+    try {
+        const pin = readControllerPin(data);
+        if (!pin) return false;
+        const controller = pinnedController(data, pin.commit);
+        return lstatSync(join(controller.directory, 'server/release/repair-tip.ts')).isFile() &&
+            lstatSync(join(controller.directory, 'server/release/check-repair-target.ts')).isFile();
+    } catch { return false; }
 }
 
 function binding({ dir, row, policy }: Input) {
@@ -88,7 +99,8 @@ export async function deployFollow(input: Input, execute = command, wiring = { b
         if (currentWriteCredential() || standingStop(data) || !pin || lstatSync(target, { throwIfNoEntry: false })) return false;
         const controller = pinnedController(data, pin.commit);
         if (!lstatSync(join(controller.directory, 'server/release/check-repair-target.ts')).isFile()) return false;
-        const current = async (hash?: string) => await (hash === undefined ? input.current() : input.recordBuild(hash)) &&
+        const current = async (expectedMain?: string, hash?: string) =>
+            await (hash === undefined ? input.current(expectedMain) : input.recordBuild(hash, expectedMain)) &&
             row.fixEvent === fixEvent && isDeepStrictEqual(plan, binding(input)) &&
             isDeepStrictEqual(pin, readControllerPin(data)) && realpathSync(repo) === repo && repo !== input.policy.repo &&
             lstatSync(join(repo, '.git')).isDirectory() && !lstatSync(join(repo, '.git/objects/info/alternates'), { throwIfNoEntry: false });
@@ -100,10 +112,13 @@ export async function deployFollow(input: Input, execute = command, wiring = { b
         await withWriteCredential(operatorRollbackCredential(), () => execute('git', ['fetch', 'origin', 'main'], {
             cwd: repo, timeout: 120000, env: { ...AS_COMMITTED, GIT_ALLOW_PROTOCOL: 'https', GIT_TERMINAL_PROMPT: '0' },
         }));
-        if (await git('rev-parse', '--verify', 'FETCH_HEAD^{commit}') !== plan.merge ||
-            await repairHistory(execute, plan, plan.source) !== 'ready' || !await current()) return false;
+        const tip = await git('rev-parse', '--verify', 'FETCH_HEAD^{commit}');
+        if (tip !== await git('rev-parse', '--verify', 'refs/remotes/origin/main^{commit}') ||
+            tip !== plan.merge && !supportsGeneratedUpdates(data) || !await current(tip)) return false;
+        const reviewed = RepairBinding.parse(tip === plan.merge ? plan : { ...plan, observedMain: tip });
+        if (await repairHistory(execute, reviewed, plan.source) !== 'ready') return false;
         const built = await wiring.buildRelease({ repo, commit: plan.merge, dataRoot: data, execute: buildRunner(execute) });
-        if (built.directory !== target || await repairHistory(execute, plan, plan.source) !== 'ready') return false;
+        if (built.directory !== target || await repairHistory(execute, reviewed, plan.source) !== 'ready') return false;
         const intact = () => {
             if (realpathSync(target) !== target || standingStop(data)) return false;
             const verified = verifyRelease(target, plan.merge);
@@ -111,9 +126,11 @@ export async function deployFollow(input: Input, execute = command, wiring = { b
         };
         if (!intact()) return false;
         const manifestDigest = fileDigest(join(target, MANIFEST_FILE));
-        if (!await current(manifestDigest) || !intact() || fileDigest(join(target, MANIFEST_FILE)) !== manifestDigest) return false;
+        if (!await current(tip, manifestDigest) || await repairHistory(execute, reviewed, plan.source) !== 'ready' ||
+            !intact() || fileDigest(join(target, MANIFEST_FILE)) !== manifestDigest ||
+            !isDeepStrictEqual(pin, readControllerPin(data))) return false;
         try {
-            const code = await wiring.deployCommand(['repair', JSON.stringify(proof)], { repo, dataRoot: data, execute, log: () => {} });
+            const code = await wiring.deployCommand(['repair', JSON.stringify({ ...proof, observedMain: reviewed.observedMain })], { repo, dataRoot: data, execute, log: () => {} });
             if (code !== 0) return false;
         } catch { /* A lost reply can only be resolved from the original activation. */ }
         return activatedFollow(data, { ...row, manifestDigest });
