@@ -13,6 +13,7 @@ const subject = z.object({
 const incident = z.object({
     id: z.string().regex(/^inc-[a-f0-9]{16}$/), fingerprint: z.string().regex(/^[a-f0-9]{64}$/), revision: z.int().nonnegative(),
     state: z.string(), research: z.object({ eligible: z.boolean() }), subjects: z.array(subject).min(1),
+    expected: z.string().nullable().optional(),
     cause: z.object({ source: z.string(), author: z.enum(['harness', 'model', 'unknown']), kind: z.string() }),
     repair: z.object({ issue: z.object({ number: z.int().positive() }) }).optional(),
     actionFacts: z.array(ActionFactSchema).catch([]).optional(),
@@ -20,9 +21,11 @@ const incident = z.object({
 export const ledger = z.object({ incidents: z.array(incident) });
 export type ObservedIncident = z.infer<typeof incident>;
 export type Owners = ReadonlyMap<string, string>;
+export type RecoveryTarget = { id: string; revision: number; digests: string[] };
 
 /** Selection means a candidate for diagnosis only. Even an expired wait confers no repair authority. */
-export function checkIncidents(input: ObservedIncident[], fresh: ReadonlySet<string>, owners: Owners) {
+export function checkIncidents(input: ObservedIncident[], fresh: ReadonlySet<string>, owners: Owners,
+    collect?: (target: RecoveryTarget) => void) {
     if (new Set(input.map(i => i.id)).size !== input.length) throw Error('Duplicate incident');
     const pausedProjects = new Set<string>();
     const seen = new Set<string>(), ambiguous = new Set<string>();
@@ -49,7 +52,7 @@ export function checkIncidents(input: ObservedIncident[], fresh: ReadonlySet<str
         // Apply the same precedence to the whole incident and to each subject's own next step.
         const hold = (group: typeof members): ActionKind | undefined => {
             if (group.some(({ s }) => s.unsettledEffect || s.expected === 'uncertain-effect')) return 'readback';
-            if (group.some(({ s }) => s.expected !== null)) return 'held';
+            if (item.expected != null || group.some(({ s }) => s.expected !== null)) return 'held';
             if (item.state === 'recurred' || item.state === 'needs-joe') return 'operator';
             if (item.repair) return 'repair';
             if (assigned) return 'owned';
@@ -58,12 +61,13 @@ export function checkIncidents(input: ObservedIncident[], fresh: ReadonlySet<str
             if (group.some(({ s }) => s.carried !== undefined || !fresh.has(s.projectId))) return 'stale';
             if (extraFacts || group.some(row => row.conflict)) return 'conflict';
         };
+        const eligible = ['observed', 'triaged'].includes(item.state) && item.research.eligible;
         const plans = members.map((member): ActionKind => {
             const wait = hold([member]);
             if (wait) return wait;
             const basis = member.fact?.basis ?? 'unknown';
             if (basis !== 'current') return basis;
-            if (!['observed', 'triaged'].includes(item.state) || !item.research.eligible) return 'ineligible';
+            if (!eligible) return 'ineligible';
             if (item.cause.author !== 'harness' || !item.cause.kind || item.cause.kind === 'unclassified') return 'investigate';
             return 'current';
         });
@@ -74,7 +78,12 @@ export function checkIncidents(input: ObservedIncident[], fresh: ReadonlySet<str
             const next = plan === 'held' && s.expected === 'retry' && fact?.basis === 'recovery' ? 'recovery' : plan;
             return subjectAction(next, s.projectId, digest, ambiguous.has(subject) ? undefined : fact, assigned);
         }).sort((a, b) => a.digest.localeCompare(b.digest) || a.action.localeCompare(b.action));
-        return { id: item.id, cause: item.fingerprint, digests: actions.map(row => row.digest),
+        const digests = actions.map(row => row.digest);
+        // Bind the fresh revision only for this request. A displayed fallback or a held sibling never grants a route.
+        if (eligible && ['investigate', 'recovery', 'current'].includes(kind) &&
+            members.every(member => member.fact?.basis === kind))
+            collect?.({ id: item.id, revision: item.revision, digests });
+        return { id: item.id, cause: item.fingerprint, digests,
             candidate: kind === 'current', reason, owner, actions };
     });
     const ordered = rows.sort((a, b) => Number(b.candidate) - Number(a.candidate) ||

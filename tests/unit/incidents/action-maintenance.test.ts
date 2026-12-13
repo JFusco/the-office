@@ -8,8 +8,8 @@ import { AT, item, later, observe, projectStore } from './incident-fixture';
 
 let store: Store;
 afterEach(() => store.close());
-function setup() {
-    store = projectStore();
+function setup(project = 'cms-field-vocabulary') {
+    store = projectStore(project);
     store.state.paused = false;
     const at = AT.toISOString();
     const run = {
@@ -20,13 +20,34 @@ function setup() {
     store.state.coordination!.checkpoints = [{ id: 'point', runId: 'run', detail: 'interrupted', status: 'interrupted',
         date: at.slice(0, 10), dueAt: at, requestedAt: at, startedAt: at, endedAt: at }];
     const signals = stoppedWork(observe(store, [
-        item('checkpoint', 'point', 'checkpoint', 'blocked', 'interrupted'),
-        item('maintenance', 'run', 'scan', 'blocked', 'stopped'),
+        item('checkpoint', 'point', 'checkpoint', 'blocked', 'interrupted', undefined, project),
+        item('maintenance', 'run', 'scan', 'blocked', 'stopped', undefined, project),
     ]));
     const { incidents } = planSync([], groupCandidates(signals), AT);
     const stores = new Map([[store.project.id, store]]);
     return { run: store.state.maintenance.runs[0], facts: () => incidents.flatMap(i => actionFacts(i, stores, AT)) };
 }
+
+test('only the stale checkpoint of a uniquely linked completed native run can enter independent read-back', () => {
+    const { run, facts } = setup('brain');
+    const checkpoint = () => facts().find(f => f.subject.endsWith('/checkpoint/point'))?.basis;
+    store.state.coordination!.enabled = true;
+    run.status = 'completed';
+    run.stage = 'brain-completed';
+    run.nativeRunId = 'native';
+    run.steps.push({ role: 'pm', stage: 'brain-maintenance', at: run.endedAt,
+        result: { outcome: 'passed', summary: '', blocker: '', ledger: '', candidates: [], receipts: [] } });
+    expect(checkpoint()).toBe('unknown');
+    store.state.workLog = [{ id: 'owner', sessionId: 'session', requestId: run.id, stage: 'brain-maintenance',
+        status: 'completed', endedAt: run.endedAt } as any];
+    expect(checkpoint()).toBe('recovery');
+    expect(facts().find(f => f.subject.endsWith('/maintenance/run'))?.basis).toBe('unknown');
+    run.stage = 'skipped: completed';
+    expect(checkpoint()).toBe('unknown');
+    run.stage = 'brain-completed';
+    store.state.coordination!.checkpoints.push({ ...store.state.coordination!.checkpoints[0], id: 'wrong' });
+    expect(checkpoint()).toBe('unknown');
+});
 
 test('unresolved receipt recovery stays bound to the exact run and checkpoint, even at exhaustion', () => {
     const { run, facts } = setup();

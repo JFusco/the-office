@@ -698,6 +698,7 @@ export interface MaintenanceRun {
     ordinaryVendorAttemptSha256?: string;
     /** Digest of the private accessibility comparison retained before PM dispatch. */
     sourceComparison?: { sha256: string; gaps: string[] };
+    sourceRecheck?: import('./contracts/source-recheck').SourceRecheck;
     /** Next weekly finding to hand off; zero pending means the issue create has no verified number yet. */
     issueHandoff?: { next: number; pending?: number };
     /** Brain's nightly gate as read just before the worker was dispatched; proves a blocked run never started. */
@@ -1087,6 +1088,8 @@ export interface TeamMessage {
     goalEvidenceReturn?: { requestId: string; answerId: string };
     goalEvidenceRequest?: { reviewId: string; projectId: string; goalIds: string[]; goals: { goalId: string; expectedUpdatedAt: string }[]; fingerprint: string };
     goalReport?: { projectId: string; goalIds: string[]; summary: string };
+    /** Proof that this failed internal report received its original read-only answer. */
+    readOnlyResolution?: { answerId: string; workerId: string; verifiedAt: string; proof: string };
     resolvedBy?: {
         messageId: string;
         project: string;

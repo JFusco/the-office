@@ -1,4 +1,5 @@
 import { handsOff } from '../delivery/harness/scope';
+import { sourceRechecked } from './source-recheck';
 import type { Store } from '../store/store';
 import type { MaintenanceRun } from '../../src/shared';
 
@@ -7,8 +8,9 @@ import type { MaintenanceRun } from '../../src/shared';
  * run, because its follow-up re-reads live provider state and de-duplicates before any write.
  * Returns the ids it supersedes; anything else still requires the original read-back.
  */
-export function supersedablePriorRuns(store: Pick<Store, 'project'>, runs: MaintenanceRun[], scheduled: boolean): string[] | null {
-    const unverified = runs.filter(run => ['blocked', 'interrupted'].includes(run.status));
+export function supersedablePriorRuns(store: Pick<Store, 'project'> & Partial<Pick<Store, 'state'>>, runs: MaintenanceRun[], scheduled: boolean): string[] | null {
+    const unverified = runs.filter(run => ['blocked', 'interrupted'].includes(run.status) &&
+        !(run.sourceRecheck && store.state && sourceRechecked(store.state, run.id)));
     if (unverified.some(run => !run.retirement && run.stage === 'issue-handoff')) return null;
     if (!unverified.length) return [];
     if (unverified.some(run => !run.retirement) && (!scheduled || !handsOff(store))) return null;

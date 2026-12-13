@@ -1,11 +1,12 @@
 import { z } from 'zod';
 import type { ActiveRelease } from '../release/active-release';
-import { checkIncidents, ledger, type ObservedIncident, type Owners } from './check-incidents';
+import { checkIncidents, ledger, type ObservedIncident, type Owners, type RecoveryTarget } from './check-incidents';
 
 const healthReply = z.object({ ok: z.literal(true), serviceInstanceId: z.string().min(1) });
 const health = healthReply.extend({
     mode: z.literal('running'),
     fence: z.object({ status: z.literal('open') }),
+    repairResumes: z.object({ enabled: z.boolean(), invalid: z.boolean().optional() }).optional().catch(undefined),
     release: z.object({ status: z.literal('verified'), commit: z.string(), hash: z.string(), manifestDigest: z.string(), operation: z.string() }),
     readiness: z.array(z.object({ projectId: z.string(), ownershipFresh: z.boolean() })),
 });
@@ -20,19 +21,19 @@ export interface Source {
 export function localRead(port: number, request = fetch) {
     return async (path: string) => {
         const response = await request('http://127.0.0.1:' + port + path, { redirect: 'error', signal: AbortSignal.timeout(30000) });
-        if (!response.ok) throw Error('Office read failed');
+        if (!response.ok || response.redirected) throw Error('Office read failed');
         return response.json();
     };
 }
 
-function sameRelease(receipt: ActiveRelease | null, current: z.infer<typeof health>['release']) {
+export function sameRelease(receipt: ActiveRelease | null, current: z.infer<typeof health>['release']) {
     return receipt && receipt.commit === current.commit && receipt.hash === current.hash &&
         receipt.manifestDigest === current.manifestDigest && receipt.operation === current.operation;
 }
 
 export async function readOffice(source: Source) {
     let healthRead = false;
-    const wait = (reason: string) => ({ reason, selected: null, rows: [], instance: null, commit: null, healthRead });
+    const wait = (reason: string) => ({ reason, selected: null, rows: [], instance: null, commit: null, healthRead, recovery: null });
     if (source.locked()) return wait('deployment in progress or stopped');
     let reason = 'Office unavailable';
     try {
@@ -46,9 +47,19 @@ export async function readOffice(source: Source) {
         reason = 'ownership check unavailable';
         const owners = incidents.length ? await source.owners(incidents) : new Map<string, string>();
         if (source.locked() || !sameRelease(source.release(), info.release)) return wait('release changed during check');
-        const fresh = new Set(info.readiness.filter(row => row.ownershipFresh).map(row => row.projectId));
+        const fresh = new Set<string>(), seen = new Set<string>();
+        for (const row of info.readiness) {
+            if (row.ownershipFresh && !seen.has(row.projectId)) fresh.add(row.projectId);
+            else fresh.delete(row.projectId);
+            seen.add(row.projectId);
+        }
         reason = 'invalid incident input';
-        return { reason: 'observed', ...checkIncidents(incidents, fresh, owners), instance: info.serviceInstanceId, commit: info.release.commit, healthRead };
+        const targets: RecoveryTarget[] = [];
+        const report = checkIncidents(incidents, fresh, owners, target => targets.push(target));
+        const instance = info.serviceInstanceId, commit = info.release.commit;
+        const enabled = info.repairResumes?.enabled && !info.repairResumes.invalid && instance.length <= 128;
+        return { reason: 'observed', ...report, instance, commit, healthRead,
+            recovery: enabled ? { release: info.release, instance, commit, targets: targets.sort((a, b) => a.id.localeCompare(b.id)) } : null };
     } catch { return wait(reason); }
 }
-export type Observation = Omit<Awaited<ReturnType<typeof readOffice>>, 'healthRead'>;
+export type Observation = Omit<Awaited<ReturnType<typeof readOffice>>, 'healthRead' | 'recovery'>;

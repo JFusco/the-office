@@ -4,6 +4,7 @@ import { vendorReadbackConversationHistory } from '../conversations/vendor-readb
 import { vendorReadbackDetail } from '../../src/contracts/vendor-review-readback';
 import { localVendorReadback, requiresVendorReadback, vendorReadbackAction } from '../maintenance/vendor-readback-action';
 import { finishVendorReadbackAlias } from '../maintenance/pre-tool-vendor-readback';
+import { sourceRechecked } from '../maintenance/source-recheck';
 import { waitingForCard } from '../delivery/stopped-card/schedule';
 import { queuedRetry } from '../delivery/attempts/retry-binding';
 import { deliveryRetryDecision } from '../delivery/attempts/delivery-retry';
@@ -38,6 +39,7 @@ import type { Engine } from './engine';
 import type { Conversations } from '../conversations/conversations';
 import type { Coordinator } from './coordination';
 import { conversationResolved } from '../conversations/outbox';
+import { readOnlyHistory } from '../conversations/recover-read-only';
 import { itHandoffRecovered } from '../../src/conversations/it-handoff';
 import { queuedITMessage } from '../conversations/it-conversations';
 import { deferredPickup } from '../../src/work/pickup-state';
@@ -128,7 +130,7 @@ export function scheduledWork(entry: OfficeEntry, stores: DependencyStores, now 
             queuedIT && !queuedITMessage(store.state, message) ? eligible('blocked', 'Ellis’s conversation has no matching request or handoff', 'Ellis') :
             historyForVendor ? eligible('terminal', 'The maintenance read-back remains under its original Morgan action') : ['failed', 'interrupted'].includes(message.status) && original && conversationResolved(store.state, original) ? eligible('terminal', itHandoffRecovered(store.state, original) ? 'Ellis’s handoff was answered; original failure kept as history' : 'Original conversation has a verified read-back; failure history retained')
                 // The same rule the outbox applies: a failed Slack read-back is history once its delivery is confirmed.
-                : ['failed', 'interrupted'].includes(message.status) && settledSlackReadback(store.state, message) ? eligible('terminal', 'The Slack delivery this was about is confirmed; the failed request is kept as history') : history(retiredFollowup(message, store.state.messages) || closedTicketReport(message, store.state.tickets) || supersededEvidenceRequest(message, store.state.messages), ['conversation', message.id],
+                : ['failed', 'interrupted'].includes(message.status) && settledSlackReadback(store.state, message) ? eligible('terminal', 'The Slack delivery this was about is confirmed; the failed request is kept as history') : history(readOnlyHistory(store, message, () => unsettled ??= unsettledEffects(store)) || retiredFollowup(message, store.state.messages) || closedTicketReport(message, store.state.tickets) || supersededEvidenceRequest(message, store.state.messages), ['conversation', message.id],
                 ...(message.ticket && !unstarted ? (c.jobs || []).filter(job => job.key === message.ticket).map(job => ['delivery', job.id] as [WorkRef['kind'], string]) : [])));
         if (queuedIT) items.at(-1)!.claimEligible = () => {
             const queued = store.state.messages.find(row => row.id === message.id);
@@ -207,8 +209,10 @@ export function scheduledWork(entry: OfficeEntry, stores: DependencyStores, now 
         add('intake', review, 'assignment-review', review.queuedAt, 3, () => coordinator!.pump({ kind: 'intake', id: review.id }), review.prerequisiteError ? eligible('blocked', review.prerequisiteError, 'Morgan', 'dependency') : ['owned', 'held'].includes(review.status) && deferredPickup(store.state, review.key, defaultPickupStatus(store.project)) ? eligible('waiting', 'Backlog assignment is deferred until its pickup lane or an explicit Start') : null, review.timing);
     for (const checkpoint of c.checkpoints.filter(checkpoint => !store.state.maintenance?.runs.some(run => run.id === checkpoint.runId && run.retirement))) {
         const mirrored = vendorReadbackAction(store.state, `checkpoint:${checkpoint.id}`);
+        const rechecked = sourceRechecked(store.state, checkpoint.runId);
         const ordinary = checkpoint.retryAt && Date.parse(checkpoint.retryAt) > now.getTime() ? eligible('waiting', 'Native retry backoff is active') :
-            history(supersededCheckpoint(checkpoint, c.checkpoints), ['checkpoint', checkpoint.id], ['maintenance', checkpoint.runId]);
+            rechecked ? history(rechecked, ['checkpoint', checkpoint.id], ['maintenance', checkpoint.runId], ['delivery', checkpoint.runId]) :
+                history(supersededCheckpoint(checkpoint, c.checkpoints), ['checkpoint', checkpoint.id], ['maintenance', checkpoint.runId]);
         const condition = !mirrored ? ordinary : mirrored.vendorReadback
             ? eligible('terminal', 'Earlier GitHub effects verified; this checkpoint remains incomplete')
             : { ...(ordinary ?? recordEligibility(checkpoint.status, checkpoint)), reason: vendorReadbackDetail(mirrored) };
@@ -218,7 +222,10 @@ export function scheduledWork(entry: OfficeEntry, stores: DependencyStores, now 
         if (run.retirement) continue;
         const vendor = requiresVendorReadback(store.state, run);
         const adjudicated = vendor && ['blocked', 'interrupted'].includes(run.status) ? { ...recordEligibility(run.status, run), reason: vendorReadbackDetail(run) } : null;
-        add('maintenance', run, run.stage, run.requestedAt, 3, () => engine.drainMaintenance(run.id), adjudicated ?? history(supersededRun(run, store.state.maintenance!.runs), ['maintenance', run.id]), run.timing);
+        const rechecked = run.sourceRecheck && sourceRechecked(store.state, run.id);
+        const previous = rechecked ? history(rechecked, ['maintenance', run.id], ['checkpoint', run.checkpointId!], ['delivery', run.id])
+            : history(supersededRun(run, store.state.maintenance!.runs), ['maintenance', run.id]);
+        add('maintenance', run, run.stage, run.requestedAt, 3, () => engine.drainMaintenance(run.id), adjudicated ?? previous, run.timing);
         if (run.blockerFollowup)
             add('continuation', { id: run.id, status: run.blockerFollowup.status, detail: run.blockerFollowup.detail }, 'repair-followup', run.requestedAt, 1, () => coordinator!.pump({ kind: 'followup', id: run.id }));
         if (!localVendorReadback(store.state, run, true) && run.readbackRetry && ['blocked', 'interrupted'].includes(run.status) && !run.readbackRetry.exhausted)

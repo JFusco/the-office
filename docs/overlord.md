@@ -1,4 +1,4 @@
-# Overlord observer
+# Overlord observation and recovery
 
 The observer is an independent macOS user LaunchAgent. It runs once after login and every five minutes while the user is logged in and the Mac is awake. Closing the desktop apps has no effect. Launchd can coalesce missed intervals on wake. A powered-off or logged-out Mac cannot observe the Office.
 
@@ -25,6 +25,49 @@ Each saved row contains `actions` for its open subjects. Use the project and dig
 The first positive check covers a request schema that a worker adapter rejected before dispatch. The rejection must match the current stage, provider, schema evidence and incident episode within the worker failure window. Other causes stay with the appropriate owner until the Office can verify their current state. A completed claim cannot establish the result of a provider read.
 
 The observer keeps a private `overlord/checkpoint.sqlite` and PID lock inside the data root. It never joins project intake or uses the deployment database. A selection claim and its completion commit together. A prior open claim or uncertain write requires reconciliation before a new selection. A successful unchanged observation returns a fresh report without another durable admission. The most recent changed decision and its check time survive a restart. The first failed health read in an outage reports `escalate: true`. Failed checks back off up to an hour. Recheck a service failure locally.
+
+## Following blocked work
+
+The optional `drive` wake makes the Overlord responsible for following eligible work.
+The Office executes a closed set of read-only investigations and local reconciliations.
+The normal `check` and `plist` commands remain passive.
+
+1. Install the reviewed version as described below. Deploy the compatible Office first.
+2. With the Office's automatic repair resumes enabled, create a random 32-byte key
+   encoded as 64 lowercase hex characters in `$data/overlord/recovery.key`. Use a private
+   directory and a new owner-only regular file with mode 0600. Never put the key in a
+   plist, a command argument, an issue or a log.
+3. Use `drive-plist` in place of `plist`. Stop the earlier agent before bootstrapping
+   its replacement. The label and checkpoint directory stay the same.
+4. Inspect `status` for the most recent drive summary. Read
+   `GET /api/overlord/recoveries` with the private `x-office-overlord` header.
+   It shows the latest receipt for each of the 100 most recently updated cases per project.
+   Compare the original rows with the current blocked queue and open incidents. A missing
+   row alone cannot prove that the original operation succeeded.
+
+The wake hands over only exact incident revisions and digests for fresh, eligible
+groups. The service rechecks these against its own records at
+`POST /api/overlord/recoveries`. It rejects a changed instance, disabled switch,
+deployment, paused owner or mismatched credential. The caller cannot specify a command,
+provider target, remedy or successful result.
+
+| Case | Evidence required |
+| --- | --- |
+| Failed internal IT report | Same read-only assignment, answered reply and matching receipts without an outstanding write |
+| Native checkpoint | The original linked owner and accepted run with matching independent completion evidence |
+| Pre-worker source comparison failure | One shared read per admitted batch, matching workflow identity, complete saved packet and proof for every covered pair |
+
+The Office groups the blocked rows by their underlying failure. Its case journal survives
+restart and retains every reservation and result. A stop that reopens after verification
+keeps the prior proof and requires inspection. A transient read waits ten minutes, then twenty. The third unsuccessful check holds
+for changed evidence. An interrupted claim spends an attempt. The original external operation
+is never repeated. A final verified disposition supplies one material learning opportunity
+to Harper. A case marked held records the missing decision or evidence. Inspect its reason
+before acting. An unsupported stop retains its existing owner and controls.
+
+Use `pause` to suspend wake admissions. Restore the previous passive plist or remove the
+private key to disable active recovery. Retain the journal, failed records and comparison
+packets. A rollback to a build without these proofs can display earlier blocks again.
 
 ## Install an approved version
 

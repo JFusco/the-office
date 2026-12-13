@@ -8,6 +8,7 @@ import { defaultPickupStatus } from '../delivery/intake/default-pickup';
 import { supersedingDelivery, slackRequestSettled } from './slack/supersession-proof';
 import { deferredPickup } from '../../src/work/pickup-state';
 import { checkpointSuperseded } from '../maintenance/superseded';
+import { sourceRechecked } from '../maintenance/source-recheck';
 import { checkpointHasMaintenanceAlert, maintenanceNeedsHumanFollowup } from '../maintenance/follow-up-alerts';
 import { parkedProviderWait, readinessNeedsFollowup, readinessWait } from '../../src/work/work-summary';
 import { stoppedDeliveryTitle } from './stopped-delivery-title';
@@ -92,7 +93,7 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: im
             item(`time:${t.id}`, `Reconcile ${t.key} hours`, t.detail, 'pm', t.key, t.url);
     for (const c of state.coordination?.checkpoints || [])
         if (!state.maintenance?.runs.some(run => run.id === c.runId && run.retirement) && ['blocked', 'interrupted'].includes(c.status) && (c.repairResume?.needsFollowup || !state.maintenance?.runs.some(r => r.id === c.runId && !localVendorReadback(state, r, true) && (r.blockerFollowup || r.readbackRetry && !r.readbackRetry.exhausted && ['blocked', 'interrupted'].includes(r.status)))))
-            if (!checkpointSuperseded(state, c) && !checkpointHasMaintenanceAlert(state, c) && !awaitingRepair('checkpoint', c.id))
+            if (!checkpointSuperseded(state, c) && !sourceRechecked(state, c.runId) && !checkpointHasMaintenanceAlert(state, c) && !awaitingRepair('checkpoint', c.id))
                 item(`checkpoint:${c.id}`, 'Daily checkpoint needs follow-up', c.detail, 'pm');
     for (const a of state.coordination?.adoptions || [])
         // An adoption still in progress is not a question; one that stays unfinished is.

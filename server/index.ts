@@ -24,6 +24,7 @@ import { keepAliveThroughStalls } from './office/http/keep-alive';
 import { startServiceTicks } from './office/service-ticks';
 import { snapshotText } from './office/http/snapshot-text';
 import { loopDelay } from './office/loop-delay';
+import { recoveryRoute } from './overlord/recovery-route';
 import { incidentsRoute } from './incidents/routes';
 import { sweepStaleSessionSnapshots } from './workers/session-snapshot-cleanup';
 import { command } from './workers/process';
@@ -70,7 +71,7 @@ async function respond(req: Request): Promise<Response> {
         }
         // A write that passed the open gate keeps health busy until it ends, so a fence taken meanwhile waits for it.
         endWrite = req.method === 'GET' || req.method === 'HEAD' ? undefined : offices.operations.begin();
-        for (const route of [preferencesRoute, officeConfigRoute, telemetryRoute, incidentsRoute]) {
+        for (const route of [preferencesRoute, officeConfigRoute, telemetryRoute, incidentsRoute, recoveryRoute]) {
             const response = await route(req, url, service);
             if (response) return response;
         }

@@ -8,10 +8,10 @@ const escape = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '
 export interface AgentPaths { node: string; loader: string; entry: string; data: string; gh: string; port: number }
 
 /** Bind one fixed executable and a standalone, versioned installation. No shell, credential or desktop dependency. */
-export function launchAgent({ node, loader, entry, data, gh, port }: AgentPaths): string {
+export function launchAgent({ node, loader, entry, data, gh, port }: AgentPaths, drive = false): string {
     if (![node, loader, entry, data, gh].every(path => isAbsolute(path) && !/[\x00-\x1f]/.test(path)) ||
         !Number.isInteger(port) || port < 1 || port > 65535) throw Error('Expected absolute tools, data root and Office port');
-    const args = [node, '--import', pathToFileURL(loader).href, entry, 'check', data, gh, String(port)];
+    const args = [node, '--import', pathToFileURL(loader).href, entry, drive ? 'drive' : 'check', data, gh, String(port)];
     const privateRoot = join(data, 'overlord', 'runtime');
     return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

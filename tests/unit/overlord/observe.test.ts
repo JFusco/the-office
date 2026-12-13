@@ -3,9 +3,45 @@ import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { existsSync, writeFileSync } from 'node:fs';
 import { acquireDeployLock } from '../../../server/release/deploy-lock';
-import { checkpoint } from '../../../server/overlord/checkpoint';
+import { checkpoint, project } from '../../../server/overlord/checkpoint';
+import { Store } from '../../../server/store/store';
 import { observe } from '../../../server/overlord/observe';
 import { fixture, now } from './fixture';
+
+test('an intervening pause, release change or deployment lock prevents the recovery POST', async () => {
+    const { dir, source, active, info } = fixture();
+    Object.assign(info, { repairResumes: { enabled: true } });
+    writeFileSync(join(dir, 'recovery.key'), 'a'.repeat(64), { mode: 0o600 });
+    const drive = { port: 4318, request: vi.fn<typeof fetch>() };
+    const release = vi.fn(source.release).mockReturnValueOnce(active).mockReturnValueOnce(active)
+        .mockReturnValue({ ...active, operation: 'another-release' });
+    expect(await observe(dir, { ...source, release }, now, drive)).toMatchObject({ lastDrive: { outcome: 'deferred' } });
+    const locked = vi.fn(source.locked).mockReturnValueOnce(false).mockReturnValueOnce(false).mockReturnValue(true);
+    expect(await observe(dir, { ...source, locked }, now, drive)).toMatchObject({ lastDrive: { outcome: 'deferred' } });
+    const owners = async () => {
+        writeFileSync(join(dir, 'PAUSE'), '');
+        return new Map<string, string>();
+    };
+    expect(await observe(dir, { ...source, owners }, now, drive)).toMatchObject({ status: 'paused' });
+    expect(drive.request).not.toHaveBeenCalled();
+});
+
+test('a pending operation discovered after ownership reads defers even an unchanged drive', async () => {
+    const { dir, source, info } = fixture();
+    Object.assign(info, { repairResumes: { enabled: true } });
+    writeFileSync(join(dir, 'recovery.key'), 'a'.repeat(64), { mode: 0o600 });
+    const drive = { port: 4318, request: vi.fn<typeof fetch>() };
+    await observe(dir, source, now);
+    const owners = async () => {
+        const store = new Store(join(dir, 'checkpoint.sqlite'), project, dir);
+        try { store.claimWork({ projectId: project.id, kind: 'reconciliation', id: 'one-repair' }, 'old', 'repair', 'operations'); }
+        finally { store.db.close(); }
+        return new Map<string, string>();
+    };
+    expect(await observe(dir, { ...source, owners }, now, drive)).toMatchObject({ changed: false, lastDrive: { outcome: 'deferred' } });
+    expect(await observe(dir, source, now, drive)).toMatchObject({ status: 'reconcile' });
+    expect(drive.request).not.toHaveBeenCalled();
+});
 
 test('an unrelated release, restart and unchanged wake do not write a new checkpoint or claim', async () => {
     const { dir, active, info, source, item } = fixture();

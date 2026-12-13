@@ -9,6 +9,7 @@ import { localRead } from './read-office';
 import { readOwners } from './read-owners';
 import { savedDecision } from './status';
 import { launchAgent } from './launch-agent';
+import { recoveryStatus } from './drive-office';
 
 export interface ObserverIO {
     node: string; entry: string; loader: string;
@@ -25,7 +26,8 @@ export async function observerCommand(args: string[], io: ObserverIO) {
     if (args.length === 2) {
         if (verb === 'status') {
             const saved = checkpoint(dir);
-            return { mode: 'observe', model: null, paused: paused(dir), ...saved, decision: savedDecision(saved.last) };
+            return { mode: 'observe', model: null, paused: paused(dir), ...saved, decision: savedDecision(saved.last),
+                recovery: recoveryStatus(dir) };
         }
         if (verb === 'pause' || verb === 'resume') {
             mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -36,12 +38,18 @@ export async function observerCommand(args: string[], io: ObserverIO) {
     }
     if (args.length !== 4 || !isAbsolute(gh) || !/^\d+$/.test(port) || +port < 1 || +port > 65535)
         throw Error('Expected GitHub CLI path and local port');
-    if (verb === 'plist') return launchAgent({ ...io, gh, data, port: +port });
-    if (verb !== 'check') throw Error('Unknown observer command');
+    if (verb === 'plist' || verb === 'drive-plist') return launchAgent({ ...io, gh, data, port: +port }, verb === 'drive-plist');
+    if (verb !== 'check' && verb !== 'drive') throw Error('Unknown observer command');
     const file = join(dir, 'owners.json'), lock = deployLockPath(data);
+    const localOwners = () => exists(file) ? readFileSync(file, 'utf8') : '{}';
     return observe(dir, {
         read: localRead(+port, io.request), release: () => readActiveRelease(data),
         locked: () => [lock, lock + '.reclaim', deployPaths(data).stop].some(exists),
-        owners: items => readOwners(items, exists(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}, argv => io.github(gh, argv)),
-    }, io.now());
+        owners: async items => {
+            const before = localOwners();
+            const owners = await readOwners(items, JSON.parse(before), argv => io.github(gh, argv));
+            if (verb === 'drive' && before !== localOwners()) throw Error('Local ownership changed');
+            return owners;
+        },
+    }, io.now(), verb === 'drive' ? { port: +port, request: io.request } : undefined);
 }
