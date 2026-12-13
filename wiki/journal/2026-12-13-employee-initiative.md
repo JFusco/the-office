@@ -1,6 +1,8 @@
 ---
 topics: [planning-and-learning]
 plans: [2026-12-13-employee-memory-and-project-discussions-30df81c1e1.md]
+issue: 'https://github.com/jfusco/the-office/issues/1882'
+issues: ['https://github.com/jfusco/the-office/issues/1882']
 ---
 
 # Employee memory and project discussions
