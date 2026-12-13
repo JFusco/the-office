@@ -8,8 +8,8 @@ const LABELS: Record<CountedCause, (n: number) => string> = {
     unconfirmed: n => `${n} unconfirmed`,
     dependency: n => `${n} waiting on prerequisites`,
     paused: n => `${n} paused`,
-    failed: n => `${n} failed (history)`,
     unclassified: n => `${n} with no recorded cause`,
+    failed: n => `${n} failed (history)`,
 };
 
 /** "29 stopped: 17 need a decision · 1 unconfirmed · 11 failed (history)", or "0 stopped". */
