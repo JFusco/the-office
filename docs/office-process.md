@@ -158,6 +158,10 @@ capture before a new automatic job, including when a pull request has since link
 to the issue.
 The automatic lane is Ready on each hands-off GitHub project. Ordinary projects
 use their saved lane.
+On a GitHub project with nothing in motion the assignment poll runs 120 seconds after the last one ended
+instead of 60 (Settled GitHub reads), so a card moved to Ready or Backlog there is read within about three
+minutes; scheduler contention, a slow read or a GitHub quota hold can extend that. Once the read sees it,
+the steps that follow (promotion read-back, assessment, admission) run at the 60-second interval.
 A natively linked PR can settle the owners of an existing delivery once.
 Jobs keep their admitted owners across setting changes.
 
@@ -2583,7 +2587,8 @@ Counting refuses and reorders nothing; the quota hold below reads its samples an
 - **Interpreting the window.** Maxima measure due-to-enqueue, enqueue-to-claim and read-completion-to-end
   (the poll tail) for intervals ending in the window. Gaps between starts and between the oldest source
   times of completed assignment reads include the preceding observation across the hour boundary.
-  Active and idle minutes follow the existing GitHub monitor's 60- and 120-second refresh choices. Time
+  Active and idle minutes follow the existing GitHub monitor's 60- and 120-second refresh choices, not the
+  assignment poll's own idle rule, which also counts intake in motion (see Settled GitHub reads). Time
   before the first decision, or while the timer is fenced or disabled, is unknown. A restart begins a
   partial window. Quiet eligibility, including stability and the ages of complete PR and alert reads,
   remains unmeasured. Compare cost only after a full post-deployment hour with a comparable workload.
@@ -2593,6 +2598,26 @@ Counting refuses and reorders nothing; the quota hold below reads its samples an
 The monitor reads its open PRs as one batch, and neither it nor the assignment poll reads GitHub again for
 an answer that cannot have changed.
 
+- **Idle assignment poll every 120 seconds.** The next assignment check is due 60 seconds after a poll
+  ends, and 120 seconds after a completed poll on a GitHub project with nothing in motion that a poll serves
+  (`server/scheduling/assignment-poll-interval.ts`). Idle starts from the monitor's own rule: no open PR and
+  no unfinished job, parked and stopped jobs included (`server/scheduling/nothing-in-flight.ts`). It also
+  needs no latest intake review per ticket that is queued, working, blocked or interrupted; on the legacy
+  intake route, no orphaned Ready review whose card is still eligible; no Ready card the last read credited
+  to a verified Backlog promotion still awaiting its handoff, unless held; no Backlog promotion or issue
+  assignment Effect prepared, dispatching or uncertain, and no promotion verified since the last read; with
+  background authority, no bot adoption under way or settled since the last read without a job; on a
+  hands-off project with background authority, no alert record under way or unsettled
+  (`alert-scan-interval.ts`) and no candidate cleanup the poll retries; and no outstanding Brain
+  repair-assignment follow-up. Other Effects (time, cost, comments, Slack) have their own read-backs and do
+  not count. A failed or held poll, and every Jira and Azure project, keep 60 seconds. The rule is read when
+  a poll ends: work that starts after an idle poll by another path (an operator Start, an IT requeue, a
+  refresh that sees a new PR) waits for the check already set, at most 120 seconds after that poll ended,
+  and the interval is 60 seconds from the next poll on. A forcing path that clears the next check (pickup,
+  assignee or triage settings, activation) still polls on the next tick, also while a GitHub poll is
+  running: the poll stamps an empty next check with its start and leaves a cleared one empty. An idle GitHub listener's
+  read stays "Up to date" for 210 seconds instead of 150 while its saved next check lies the idle interval
+  past the read (`server/office/listener-health.ts`).
 - **One GraphQL open-PR inventory per refresh.** The monitor reads the configured repository's open PRs
   newest created first through `gh api graphql --include` (`server/github/pr-observation-graphql.ts`): 10 PRs
   a root page, each with its first 10 reviews and, on its last commit, the head's statuses and its first 10

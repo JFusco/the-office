@@ -55,6 +55,7 @@ import { backgroundHold, GRAPHQL_WORK, type QuotaHold } from '../github/quota-go
 import { heldBy, quotaCheck, type QuotaCheck } from '../github/quota-hold';
 import { observePollSource, type PollTrace } from './poll-timings';
 import { pollWhileHeld } from './held-poll';
+import { nextPollDelay } from './assignment-poll-interval';
 
 /** The background poll supplies `check` for the assignment read, each board page and the completed read. */
 export async function readAssignments(this: Coordinator, check?: QuotaCheck, trace?: PollTrace, pollInventory = false): Promise<AssignedIssue[]>  {
@@ -172,6 +173,8 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
         return;
     }
     this.polling = true;
+    // Stamped while due, so a forcing path that clears it during a GitHub poll is still seen in `finally`.
+    this.state.listener.nextCheckAt ||= this.store.clock.now().toISOString();
     trace?.start();
     let outcome: 'completed' | 'held' | 'failed' = 'failed';
     let recoveryReadPass: ReturnType<typeof startRecoveryReadPass>;
@@ -401,7 +404,7 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
         this.state.listener.error = String(error);
     }
     finally {
-        this.state.listener.nextCheckAt = new Date(this.store.clock.now().getTime() + 60000).toISOString();
+        if (this.state.listener.nextCheckAt || this.store.project.provider !== 'github') this.state.listener.nextCheckAt = new Date(this.store.clock.now().getTime() + nextPollDelay(this.store, outcome)).toISOString();
         this.polling = false;
         try { this.store.save(); }
         catch (error) { outcome = 'failed'; throw error; }

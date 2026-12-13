@@ -31,3 +31,17 @@ test('a GitHub quota deferral is a plain status line in front of the standing er
     s.paused = true;
     expect(listenerHealth(s, now)?.statusLabel).toBe('Paused');
 });
+test('an idle GitHub poll scheduled 120 s out keeps its read fresh 60 s longer; other listeners keep 150 s', () => {
+    const read = Date.parse('2026-11-04T20:00:00Z'), at = (ms: number) => read + ms;
+    const github = (nextCheckAt: string, listener: object = {}) => ({ project: { id: 'brain', name: 'Brain', provider: 'github' }, paused: false,
+        coordination: { enabled: true, listener: { lastCheckedAt: '2026-11-04T20:00:00Z', nextCheckAt, error: '', ...listener }, requests: [] } }) as unknown as OfficeSnapshot;
+    const idle = github('2026-11-04T20:02:03Z');
+    expect(listenerHealth(idle, at(200000))).toMatchObject({ status: 'connected', expiresAt: '2026-11-04T20:03:30.000Z' });
+    expect(listenerHealth(idle, at(210000))).toMatchObject({ status: 'unknown', statusLabel: 'Check overdue', detail: expect.stringContaining('last 3½ minutes') });
+    // A next check one minute out, a forced check, a deferral and a Jira listener all keep the 150 s window.
+    for (const s of [github('2026-11-04T20:01:03Z'), github(''), github('2026-11-04T20:02:03Z', { deferredUntil: '2026-11-04T19:59:00Z' }),
+        { ...idle, project: { id: 'cec', name: 'CEC', provider: 'azure' } } as unknown as OfficeSnapshot]) {
+        expect(listenerHealth(s, at(149000))?.status).toBe('connected');
+        expect(listenerHealth(s, at(150000))).toMatchObject({ status: 'unknown', statusLabel: 'Check overdue', detail: expect.stringContaining('last 2½ minutes') });
+    }
+});
