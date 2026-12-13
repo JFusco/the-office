@@ -1,10 +1,11 @@
 import { expect, test } from 'vitest';
 import type { SubjectFix } from '../../../../src/contracts/incidents';
 import { compareMemory, recordDeployedFixes } from '../../../../server/incidents/deployed-fixes';
-import { displayBinding, DISPLAY_SUBJECT } from '../../../../server/incidents/display-check';
+import { displayBinding, displaySpec, DISPLAY_PROBE, DISPLAY_SUBJECT } from '../../../../server/incidents/display-check';
 import { recordIncidentEvent } from '../../../../server/incidents/record-event';
 import { displayRecheck, verifiedDisplayOutcome } from '../../../../server/incidents/repair/display-recheck';
 import { dispatchResumes, type ResumeArrivalsInput } from '../../../../server/incidents/repair/resume-arrivals';
+import { resumeIdentity } from '../../../../server/incidents/repair/resume-binding';
 import { ResumeControl } from '../../../../server/incidents/repair/resume-control';
 import { settleIncidents } from '../../../../server/incidents/repair/settle-incidents';
 import { repairSubject } from '../../../../server/incidents/subject-digest';
@@ -12,11 +13,16 @@ import { recordWithdrawnFixes } from '../../../../server/incidents/withdrawn-fix
 import { observeRecovery } from '../../../../server/overlord/observe-recovery';
 import { check, displayOffice, merge, source } from '../display-fixture';
 import { fakeGitHub, historyCall, REPO } from '../github-fake';
-import { later } from '../incident-fixture';
+import { later, projectStore } from '../incident-fixture';
 
-function started() {
+function reading(probe: string, commit = source, passed = false) {
+    const spec = displaySpec(probe)!;
+    return { ...check(commit, passed), probe, selector: passed ? spec.after : spec.before };
+}
+
+function started(failure = check()) {
     const { db, ledger, sync } = displayOffice(), control = new ResumeControl(db);
-    const [observed] = sync(check()).incidents, { id } = observed;
+    const [observed] = sync(failure).incidents, { id } = observed;
     const current = () => ledger.get(id)!, events = () => ledger.events(id);
     const bound = repairSubject(observed.subjects[0]), binding = displayBinding(bound);
     recordIncidentEvent(ledger, id, 'display-start', observed.revision, {
@@ -31,9 +37,9 @@ function started() {
     return { id, control, db, ledger, sync, bound, binding, bind, current, events };
 }
 
-async function deployed() {
-    const world = started(), { bind, ledger, control, sync } = world;
-    const good = check(merge, true), { release } = good;
+async function deployed(probe?: string) {
+    const world = started(probe ? reading(probe) : check()), { bind, ledger, control, sync } = world;
+    const good = probe ? reading(probe, merge, true) : check(merge, true), { release } = good;
     expect(sync(good, 2).incidents).toEqual([]);
     bind();
     expect(sync(good, 3).incidents).toEqual([]);
@@ -87,6 +93,8 @@ test('one successful check verifies and clears atomically. Rolling back immediat
     for (const kind of ['subject-observed', 'repair-started', 'fix-bound', 'fix-deployed', 'resume-admitted', 'resume-outcome', 'incident-verified', 'subject-cleared'])
         expect(verifiedDisplayOutcome(verified, saved.filter(e => e.kind !== kind)), kind).toBe(false);
     const receipt = saved.find(e => e.kind === 'resume-outcome')!;
+    expect(receipt.body).toMatchObject({ probe: DISPLAY_PROBE, subject: DISPLAY_SUBJECT,
+        detail: 'The deployed selector now puts history last.', observed: '2 stopped: 1 with no recorded cause · 1 failed (history)' });
     expect(verifiedDisplayOutcome(verified, [...saved, receipt])).toBe(false);
     expect(verifiedDisplayOutcome(verified, saved.map(e => e === receipt ? { ...e, body: { ...e.body, digest: 'f'.repeat(64) } } : e))).toBe(false);
     const alteredRelease = { ...verified.fixes![0].deployed!.release, manifestDigest: 'f'.repeat(64) };
@@ -172,4 +180,52 @@ test('an interrupted transaction leaves no partial receipt and can be rechecked 
     db.exec('DROP TRIGGER interrupt');
     expect(run().admitted).toEqual([DISPLAY_SUBJECT]);
     expect(verifiedDisplayOutcome(current(), events())).toBe(true);
+});
+
+const slack = 'slack-activity-expiry-v1', build = 'build-observation-skew-v1';
+
+test.each([[slack, build], [build, slack]])('only the original %s result can settle the deployed repair', async (probe, other) => {
+    const { run, current, events, sync, control } = await deployed(probe), original = current(), spec = displaySpec(probe)!;
+    for (const wrong of [check(merge, true), reading(other, merge, true), reading(other, merge)]) {
+        expect(sync(wrong, 5).events).toEqual([]);
+        expect(run({ display: () => wrong }).held).toEqual([spec.subject]);
+        expect(current()).toEqual(original);
+    }
+    expect(run()).toEqual({ admitted: [spec.subject], refused: [], held: [] });
+    const saved = events(), verified = current();
+    expect(verifiedDisplayOutcome(verified, saved)).toBe(true);
+    expect(observeRecovery(verified, merge, control.read(), saved).state).toBe('verified');
+    expect(saved.find(e => e.kind === 'resume-admitted')?.body).toMatchObject({
+        probe, subject: spec.subject, action: 'recheck-display', payload: { key: probe },
+    });
+    expect(saved.find(e => e.kind === 'resume-outcome')?.body).toMatchObject({
+        probe, subject: spec.subject, selector: spec.after, observed: spec.expected, outcome: 'advanced',
+    });
+    for (const forged of [{ probe: other }, { observed: spec.observed }, { selector: displaySpec(other)!.after }])
+        expect(verifiedDisplayOutcome(verified, saved.map(e =>
+            e.kind === 'resume-outcome' ? { ...e, body: { ...e.body, ...forged } } : e))).toBe(false);
+    expect(run().admitted).toEqual([]);
+});
+
+test('a project receipt cannot reserve the display check or change it into a job', async () => {
+    const { id, run, current, events, release, bound } = await deployed(slack);
+    const store = projectStore(), fix = current().fixes!.at(-1)!.event, at = later(5).toISOString();
+    const identity = resumeIdentity(id, bound.subject, fix);
+    try {
+        for (const subject of [bound.subject, store.project.id + '/delivery/job']) {
+            store.state.coordination!.requests = [{
+                id: 'fake-job', action: 'reconcile-review', key: 'GH-1', head: '', detail: '', lane: 'delivery', status: 'completed', requestedAt: at,
+                repairResume: { ...bound, subject, incident: id, id: identity, fix, commit: merge, release,
+                    action: 'reconcile-review', payload: 'f'.repeat(64), admittedAt: at },
+            }];
+            expect(run({ entries: [{ store }], display: () => null }).held).toEqual([bound.subject]);
+            expect(events().some(e => e.kind === 'resume-admitted')).toBe(false);
+        }
+        expect(run({ entries: [{ store }], display: () => reading(slack, merge) }).admitted).toEqual([bound.subject]);
+        const spec = displaySpec(slack)!;
+        expect(current().state).toBe('recurred');
+        expect(events().find(e => e.kind === 'resume-outcome')?.body).toMatchObject({
+            probe: slack, subject: spec.subject, selector: spec.before, observed: spec.observed, outcome: 'recurred',
+        });
+    } finally { store.close(); }
 });

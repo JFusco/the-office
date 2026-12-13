@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { actionFacts } from '../../../server/incidents/action-facts';
 import {
-    displayBinding, displayIncident, DISPLAY_PROJECT, DISPLAY_STAGE, DISPLAY_SUBJECT,
+    displayBinding, displayIncident, displaySpecs, DISPLAY_PROJECT, DISPLAY_STAGE, DISPLAY_SUBJECT,
 } from '../../../server/incidents/display-check';
 import { routeFault } from '../../../server/incidents/repair/resume-routes';
 import { repairSubject } from '../../../server/incidents/subject-digest';
@@ -47,4 +47,21 @@ test('a lookalike signal and any other actionable record are ineligible', () => 
         expect(routeFault(route, { ...subject, ...changes })).toBeTruthy();
     for (const payload of [{ key: 'other' }, { key: s.id, head: source }])
         expect(routeFault({ ...route, payload }, subject)).toBeTruthy();
+});
+
+test('switching to another failing or passing probe holds the earlier observation without borrowing freshness', () => {
+    const { sync, ledger } = displayOffice();
+    const [a, b] = displaySpecs.slice(1);
+    const first = { ...check(), probe: a.probe, selector: a.before };
+    const second = { ...check(), probe: b.probe, selector: b.before };
+    const [one] = sync(first).incidents;
+    const [two] = sync(second, 1).incidents;
+    expect(one.id).not.toBe(two.id);
+    expect(ledger.get(one.id)).toEqual(one);
+    expect(actionFacts(one, new Map(), AT, first)[0].basis).toBe('current');
+    expect(actionFacts(one, new Map(), AT, second)[0].basis).toBe('unknown');
+    expect(actionFacts(two, new Map(), AT, first)[0].basis).toBe('unknown');
+    sync({ ...check(merge, true), probe: b.probe, selector: b.after }, 2);
+    expect(ledger.get(two.id)?.subjects[0].status).toBe('cleared');
+    expect(ledger.get(one.id)).toEqual(one);
 });

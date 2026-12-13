@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { RepairRoute } from '../../../src/contracts/incidents';
-import { DISPLAY_PROBE, DISPLAY_STAGE, DISPLAY_SUBJECT } from '../display-check';
+import { displayBySubject } from '../display-check';
 
 /** Whose key a route's payload carries: the ticket the work is for, or the subject's own record. */
 type Keyed = 'ticket' | 'record';
@@ -94,7 +94,7 @@ const SUBJECTS: Record<ResumeRoute['subject'], { named: string; is: (kind: strin
     intake: { named: 'an assignment review', is: kind => kind === 'intake' },
     maintenance: { named: 'a maintenance run', is: kind => kind === 'maintenance' },
     checkpoint: { named: 'a checkpoint', is: kind => kind === 'checkpoint' },
-    'display-check': { named: 'the Office display check', is: (kind, id, provider) => kind === 'display-check' && id === DISPLAY_PROBE && provider === 'office' },
+    'display-check': { named: 'the Office display check', is: (kind, _id, provider) => kind === 'display-check' && provider === 'office' },
 };
 
 /**
@@ -113,8 +113,10 @@ export function routeFault(route: RepairRoute, subject: { subject: string; stage
     if (!payload.success) return `the payload of ${route.action} is ${shape === KeyOnly ? '{ key }' : shape === KeyAndWorker ? '{ key, head }' : '{ key, head? }'}`;
     const work = subjectParts(subject.subject);
     if (!work || !SUBJECTS[known.subject].is(work.kind, work.id, subject.provider)) return `${route.action} resumes ${SUBJECTS[known.subject].named}, which ${subject.subject || 'this subject'} is not`;
-    if (known.subject === 'display-check' && (subject.subject !== DISPLAY_SUBJECT || subject.stage !== DISPLAY_STAGE))
-        return 'The display check requires its original Office identity and stage';
+    if (known.subject === 'display-check') {
+        const spec = displayBySubject(subject.subject);
+        if (!spec || spec.stage !== subject.stage) return 'The display check requires its original Office identity and stage';
+    }
     const own = known.subject === 'ticket' ? work.id.slice('ticket:'.length) : known.keyed === 'record' ? work.id : null;
     if (own !== null && payload.data.key !== own) return `the key of ${route.action} for ${subject.subject} is ${own}`;
     if (subject.stage !== null && route.expectedStage !== subject.stage) return `${subject.subject} was recorded at stage ${subject.stage || '(none)'}, not ${route.expectedStage}`;

@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, expect, test, vi } from 'vitest';
+import { displayAuthority } from '../../../server/overlord/display-authority';
+import { displayProposalPrompt } from '../../../server/overlord/display-proposal';
 import { buildCandidate } from '../../../server/overlord/candidate-build';
 import type { FollowPolicy } from '../../../server/overlord/follow-policy';
 import type { Follow } from '../../../server/overlord/follow-repair';
@@ -160,3 +162,19 @@ test('the per-account quota read sees only active Claude holds in the isolated c
         expect(accountHeld(data, 'codex')).toBe(false);
     } finally { db.close(); rmSync(data, { recursive: true, force: true }); }
 });
+
+test.each(['slack-activity-expiry-v1', 'build-observation-skew-v1'])(
+    'the writer gets the exact %s instruction and a substitute is rejected before review', async probe => {
+        const f = fixture();
+        const { id, grant } = displayAuthority(f.row.source, probe)!;
+        Object.assign(f.row, { id, key: grant.claim });
+        f.config.grant = grant;
+        f.execute.mockResolvedValue('substitute');
+        f.session.mockResolvedValueOnce({ provider: 'codex', model: 'gpt-6.2-sol', effort: 'medium', session: 'writer',
+            result: { files: [{ path: grant.files[0], text: 'substitute' }, { path: grant.test, text: 'replacement' }] } });
+        await expect(f.prepare()).rejects.toThrow('Unexpected display correction');
+        expect(f.execute.mock.calls[0][1]).toEqual(['show', f.row.source + ':' + grant.files[0]]);
+        expect(f.session).toHaveBeenCalledOnce();
+        expect(f.session.mock.calls[0][0].prompt).toContain(displayProposalPrompt(probe));
+        expect(buildCandidate).not.toHaveBeenCalled();
+    });

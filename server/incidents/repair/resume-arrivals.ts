@@ -3,7 +3,7 @@ import type { HarnessRequest } from '../../../src/contracts/work';
 import { sanitize } from '../../office/security';
 import type { Engine } from '../../scheduling/engine';
 import type { Store } from '../../store/store';
-import { DISPLAY_PROJECT, DISPLAY_SUBJECT } from '../display-check';
+import { DISPLAY_PROJECT, isDisplayRecovery } from '../display-check';
 import type { DisplayReading } from '../display-installation';
 import { eventId } from '../event-id';
 import type { IncidentLedger } from '../incident-ledger';
@@ -96,7 +96,12 @@ export function dispatchResumes({ ledger, entries, control, running, display, no
             // A job's resume is a recovery request; a ticket's is a delivery request.
             for (const request of [...store.state.coordination?.requests ?? [], ...store.state.deliveryQueue ?? []]) {
                 const bound = request.repairResume;
-                if (!bound || bound.subject === DISPLAY_SUBJECT || ledger.event(admittedId(bound.incident, bound.id))) continue;
+                if (!bound || ledger.event(admittedId(bound.incident, bound.id))) continue;
+                // Project receipts cannot reserve an Office check's admission, even with
+                // a relabelled subject and action but the real incident and resume IDs.
+                if (bound.action === 'recheck-display' || subjectParts(bound.subject)?.kind === 'display-check') continue;
+                const incident = ledger.get(bound.incident);
+                if (incident && isDisplayRecovery(incident)) continue;
                 if (fenced()) return pass;
                 recordAdmission(request);
             }
@@ -106,14 +111,13 @@ export function dispatchResumes({ ledger, entries, control, running, display, no
     for (const incident of ledger.inState('deployed')) {
         const reading = assessResumes(incident, enabled, routes, subject => resumeAdmitted(ledger, incident, subject));
         if (!reading) continue;
-        const fix = incident.fixes!.at(-1)!;
+        const fix = incident.fixes!.at(-1)!, reserved = isDisplayRecovery(incident);
         for (const standing of reading.subjects) {
             const binding = fix.bindings.find(binding => binding.subject === standing.subject);
             if (!binding || binding.disposition === 'no-route' || !['held', 'due'].includes(standing.standing)) continue;
             if (fenced()) return pass;
             try {
-                const displayRoute = incident.cause.source === 'display-check' ||
-                    standing.subject === DISPLAY_SUBJECT || binding.route.action === 'recheck-display';
+                const displayRoute = reserved || binding.route.action === 'recheck-display';
                 const identity = resumeIdentity(incident.id, standing.subject, fix.event);
                 const project = projects.get(subjectParts(standing.subject)?.project ?? ''), store = project?.store;
                 // If recording failed above, the project's binding still stands and can be recorded on the next pass.

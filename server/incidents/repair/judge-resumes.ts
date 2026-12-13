@@ -1,6 +1,7 @@
 import { subjectKey, type Incident, type IncidentEvent, type IncidentFix, type ResumeOutcome } from '../../../src/contracts/incidents';
 import type { Store } from '../../store/store';
 import { eventId } from '../event-id';
+import { isDisplayRecovery } from '../display-check';
 import type { IncidentLedger } from '../incident-ledger';
 import { redactEvidence } from '../redact-evidence';
 import { checkpointProgress, type CheckpointProgress } from './checkpoint-progress';
@@ -77,7 +78,7 @@ export function judgeResumes({ ledger, entries, running, now, fenced, report = c
                 if (fenced()) return recorded;
                 const fix = incident?.fixes?.at(-1), binding = fix?.bindings.find(binding => binding.subject === subject);
                 // A subject with no route has no admission either; naming it here only tells the compiler so.
-                if (!incident || incident.cause.source === 'display-check' || !fix?.deployed || !binding || binding.disposition === 'no-route') continue;
+                if (!incident || isDisplayRecovery(incident) || !fix?.deployed || !binding || binding.disposition === 'no-route') continue;
                 // The mark alone can name a release that no longer serves: after a rollback it stands until the withdrawal pass has asked GitHub. What happens meanwhile says nothing of the fix.
                 const release = running(fix);
                 if (fenced()) return recorded;

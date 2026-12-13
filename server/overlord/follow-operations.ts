@@ -3,8 +3,8 @@ import { isDeepStrictEqual } from 'node:util';
 import type { Incident } from '../../src/contracts/incidents';
 import { approvedBot, publishApproved } from './automated-publication';
 import { authorizeRepair, diagnosisOnly, hasPublicationRoutes } from './authorize-repair';
-import { displayIncident } from '../incidents/display-check';
-import { permittedDisplay } from './display-authority';
+import { displayIncident, isDisplayRecovery } from '../incidents/display-check';
+import { displayPolicy, permittedDisplay } from './display-authority';
 import { followAction } from './follow-action';
 import { supportsGeneratedUpdates } from './follow-deploy';
 import type { FollowSession } from './follow-checkpoint';
@@ -36,7 +36,7 @@ function displayEligible(incident: Incident | undefined) {
 }
 export function permitsRepair(row: Follow, i: Incident, { policy, hash }: Pick<FollowSession,'policy'|'hash'>) {
     const grant = policy.grant;
-    if ((policy.pilot || i.cause.source === 'display-check') && !permittedDisplay(policy, i, row.source)) return false;
+    if (!displayPolicy(policy, row) || isDisplayRecovery(i) && !permittedDisplay(policy, i, row.source)) return false;
     if (row.policy !== hash || policy.mode !== 'deliver' || !grant || grant.source !== row.source || grant.claim !== row.key ||
         !displayEligible(i) ||
         row.key !== repairCase(i).key || row.id !== i.id) return false;

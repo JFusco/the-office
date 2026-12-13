@@ -1,7 +1,9 @@
 import { lstatSync } from 'node:fs';
 import { isAbsolute, join, normalize } from 'node:path';
 import { z } from 'zod';
+import { displayScope } from './display-authority';
 import { DISPLAY_PROBE } from '../incidents/display-check';
+import { parseUniqueJson } from '../incidents/display-installation';
 import { SubjectFixSchema } from '../incidents/record-event';
 import { readBoundedNoFollowSync } from '../store/owned-artifact';
 
@@ -33,8 +35,8 @@ export function followPolicy(dir: string) {
         info.uid !== root.uid || info.nlink !== 1 || (info.mode & 0o7777) !== 0o600) throw Error('Invalid repair policy permissions');
     const read = readBoundedNoFollowSync(file, 65536, { singleLink: true });
     if (!('text' in read)) throw Error('Invalid repair policy');
-    const policy = settings.parse(JSON.parse(read.text));
-    if (policy.pilot && policy.grant || (policy.mode === 'deliver') !== !!(policy.grant || policy.pilot))
+    const policy = settings.parse(parseUniqueJson(read.text));
+    if (!displayScope(policy) || policy.pilot && policy.grant || (policy.mode === 'deliver') !== !!(policy.grant || policy.pilot))
         throw Error('Invalid repair grant');
     if (policy.mode === 'diagnose' && (policy.review === 'distinct-model' || policy.checklist === 'branch-quality'))
         throw Error('Repair opt-ins require a delivery grant');

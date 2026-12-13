@@ -1,4 +1,5 @@
 import type { IncidentFix, ResumeSwitch } from '../../../src/contracts/incidents';
+import { isDisplayRecovery } from '../display-check';
 import type { IncidentLedger } from '../incident-ledger';
 import { redactEvidence } from '../redact-evidence';
 import { assessResumes } from './assess-resumes';
@@ -59,7 +60,7 @@ export function settleIncidents({ ledger, running, now, fenced, routes = RESUME_
                 if (!incident || !fix || incident.state === 'deployed' && !(fix.deployed && running(fix))) continue;
                 // The display check commits its outcome and verdict together. Later openings
                 // still recur through the normal verified-incident path.
-                if (incident.state === 'deployed' && incident.cause.source === 'display-check') continue;
+                if (incident.state === 'deployed' && isDisplayRecovery(incident)) continue;
                 let held = false;
                 const standings = assessResumes(incident, ANY_SWITCH, routes, subject => !(held ||= fenced()) && resumeAdmitted(ledger, incident, subject))?.subjects ?? null;
                 if (held || fenced()) return settled;

@@ -1,5 +1,6 @@
 import type { Incident, IncidentEvent, ResumeSwitch, SubjectFix } from '../../src/contracts/incidents';
 import { authorizeRepair, diagnosisOnly, type RepairAdmission } from './authorize-repair';
+import { matchesDisplayFix } from './display-authority';
 import { recordedEvent } from './follow-office';
 import { observeRecovery } from './observe-recovery';
 import { repairCase, type bindEvent, type startEvent } from './repair-case';
@@ -38,7 +39,7 @@ export interface FollowIO {
 export function boundFix(row: Follow, incident: Incident) {
     const fix = incident.fixes?.at(-1);
     return row.id === incident.id && row.merge && row.fixEvent && fix?.event === row.fixEvent &&
-        fix.commit === row.merge ? fix : undefined;
+        fix.commit === row.merge && matchesDisplayFix(row, incident) ? fix : undefined;
 }
 
 /** Caller holds the private checkpoint lock. Save before any action whose reply could be lost. */

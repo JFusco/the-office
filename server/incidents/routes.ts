@@ -1,6 +1,6 @@
 import { actionFacts, type ActionStores } from './action-facts';
 import { isDeepStrictEqual } from 'node:util';
-import { DISPLAY_PROJECT, displayIncident, isDisplayRecovery } from './display-check';
+import { activeDisplayRepair, DISPLAY_PROBE, DISPLAY_PROJECT, displayIncident, isDisplayRecovery, knownDisplay } from './display-check';
 import { readDisplay } from './display-installation';
 import { recoveryBreakdown } from './repair/recovery-breakdown';
 import { z } from 'zod';
@@ -15,7 +15,7 @@ import { DISMISSAL_CITATIONS, dismissalRequest } from './dismissal';
 import { evidencePacket, PACKET_EVENTS } from './evidence-packet';
 import { readFix } from './fix-identity';
 import type { IncidentLedger } from './incident-ledger';
-import { recordIncidentEvent, REPAIR_SUBJECTS, replayed, SubjectFixSchema, type ResolvedWrite, type WriteRequest } from './record-event';
+import { recordIncidentEvent, REPAIR_SUBJECTS, replayed, requireIdleDisplay, SubjectFixSchema, type ResolvedWrite, type WriteRequest } from './record-event';
 import { assessResumes } from './repair/assess-resumes';
 import { resumeAdmitted } from './repair/resume-arrivals';
 import { NEVER_ENABLED, type ResumeControl } from './repair/resume-control';
@@ -79,14 +79,17 @@ async function writeEvent(req: Request, id: string, context: IncidentsRouteConte
     const requireDisplay = () => {
         if (request.kind === 'dismissed' || !isDisplayRecovery(incident)) return;
         const proof = liveDisplay(context);
-        if (proof?.result !== 'failed' || !displayIncident(incident, proof.release.commit))
+        if (!knownDisplay(proof) || proof.result !== 'failed' ||
+            !displayIncident(incident, proof.release.commit, proof.probe ?? DISPLAY_PROBE))
             throw Error('The original Office display failure is no longer confirmed.');
-        return proof.release;
+        return proof;
     };
     const before = requireDisplay();
+    if (before && request.kind === 'repair-started') requireIdleDisplay(incidents);
     const resolved: ResolvedWrite = request.kind === 'repair-started' ? { kind: request.kind, request, issue: await readRepairIssue(request.issue, execute) }
         : request.kind === 'fix-bound' ? { kind: request.kind, request, fix: before
-            ? await readDisplayFix(request.reference, before.commit, execute) : await readFix(request.reference, execute) }
+            ? await readDisplayFix(request.reference, before.release.commit, execute, before.probe ?? DISPLAY_PROBE)
+            : await readFix(request.reference, execute) }
         : { kind: request.kind, request, facts: { loadedHash: context.loadedRevision?.hash ?? '', versions: sourceVersions(context.loadedRevision?.manifest ?? []), packet: packetOf(incident, context).digest } };
     if (!isDeepStrictEqual(before, requireDisplay())) throw Error('The running Office release changed during repair admission.');
     const saved = recordIncidentEvent(incidents, id, write.eventId, write.expectedRevision, resolved, (context.now ?? (() => new Date()))());
@@ -138,7 +141,9 @@ export async function incidentsRoute(req: Request, url: URL, context: IncidentsR
         if (!stores) return json(sanitizeObject({ incidents: listed }));
         const now = (context.now ?? (() => new Date()))();
         const display = listed.some(i => i.cause.source === 'display-check') ? liveDisplay(context) : null;
-        return json(sanitizeObject({ incidents: listed.map(incident => ({ ...incident, actionFacts: actionFacts(incident, stores, now, display) })) }));
+        const active = display && records.find(activeDisplayRepair);
+        return json(sanitizeObject({ incidents: listed.map(incident => ({ ...incident,
+            actionFacts: actionFacts(incident, stores, now, active && active.id !== incident.id ? null : display) })) }));
     }
     const evidence = /^\/api\/incidents\/(inc-[0-9a-f]{16})\/evidence$/.exec(url.pathname);
     if (evidence) {

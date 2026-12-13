@@ -1,7 +1,7 @@
 import { subjectKey, type IncidentCandidate } from '../../src/contracts/incidents';
 import { attributedRecords } from './attributed-records';
 import { groupCandidates } from './candidates';
-import { DISPLAY_PROJECT, DISPLAY_SUBJECT, displayFailure, knownDisplay } from './display-check';
+import { activeDisplayRepair, DISPLAY_PROBE, DISPLAY_PROJECT, displayFailure, displaySpec, knownDisplay } from './display-check';
 import type { IncidentChange, IncidentLedger } from './incident-ledger';
 import type { OfficeObservation } from './observe-projects';
 import type { IncidentCollector, ProjectObservation } from './observation';
@@ -56,12 +56,15 @@ export function syncIncidents(ledger: IncidentLedger, { observations, unreadable
             ? new Set(reports.map(candidate => subjectKey(candidate.subject))) : null);
         if (covered?.size) for (const key of releasedFallbacks(open, observation, covered)) released.add(key);
     }
-    // The Office has one selector, independent of every project. A new release cannot clear
-    // or replace the original binding before its check-only resume has judged that exact fix.
-    if (!knownDisplay(display) || [...observations, ...unreadable].some(p => p.projectId === DISPLAY_PROJECT) ||
-        open.some(i => i.cause.source === 'display-check' && ['fixing', 'shipped', 'deployed'].includes(i.state)))
-        frozen.add(DISPLAY_SUBJECT);
-    else if (display.result === 'failed') candidates.push(displayFailure(display.release.commit));
+    // A reading says nothing about the other selectors, including retired ones. During a
+    // repair, only the check-only resume on the exact deployed fix may clear the original.
+    const reading = knownDisplay(display) && ![...observations, ...unreadable].some(p => p.projectId === DISPLAY_PROJECT) &&
+        !open.some(activeDisplayRepair) ? display : null;
+    const selected = reading && displaySpec(reading.probe ?? DISPLAY_PROBE);
+    for (const incident of open) for (const s of incident.subjects) {
+        if (s.kind === 'display-check' && subjectKey(s) !== selected?.subject) frozen.add(subjectKey(s));
+    }
+    if (selected && reading?.result === 'failed') candidates.push(displayFailure(reading.release.commit, selected.probe));
     const observed = groupCandidates(candidates, attributedRecords(open, frozen, released));
     const change = planSync(ledger.current(observed.keys()), observed, now, { frozen, released, history: (incident, subject) => ledger.subjectHistory(incident, subject) });
     ledger.record(change);

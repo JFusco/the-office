@@ -15,11 +15,10 @@ establish an actionable code defect. The service supplies Harper with learning
 evidence when a recovery is verified. Harper's existing review and promotion
 rules apply.
 
-The only supported display probe compares the loaded Office health summary
-with a fixed example containing one stop without a cause and one historical
-failure. History belongs last. The [bounded display trial](overlord-display.md)
-needs explicit local activation. A worker-contract alert cannot qualify as
-this display defect. Do not edit the incident ledger to create a candidate.
+Each check in the [bounded display trial](overlord-display.md) compares a loaded
+Office selector with a fixed example and requires explicit local selection.
+A worker-contract alert cannot qualify as this display defect. Do not edit the
+incident ledger to create a candidate.
 
 ## Install and inspect
 
@@ -55,7 +54,9 @@ this display defect. Do not edit the incident ledger to create a candidate.
 ## Guarded delivery
 
 A separate reviewed policy with mode `deliver` needs an exact grant, supplied
-directly or derived from the approved display pilot. It binds one claim,
+directly. Only the original health summary pilot supports deriving the grant
+automatically. The [other checks](./overlord-display.md) require an explicit
+first-episode grant and matching local selection. Each grant binds one claim,
 one source commit, exact approved display paths, a new regression test path and
 explicit per-subject recovery bindings. At least one binding must have a supported
 route for its exact stop. Require an independently qualified reviewer and all five

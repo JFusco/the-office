@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { subjectKey, type Incident, type IncidentEvent, type IncidentRepair, type SubjectFix } from '../../src/contracts/incidents';
 import { canonical } from './canonical-json';
-import { displayBinding, displayIncident } from './display-check';
+import { activeDisplayRepair, displayBinding, displayIncident, isDisplayRecovery } from './display-check';
 import { dismiss, type DismissalFacts, type DismissalRequest } from './dismissal';
 import type { FixIdentity } from './fix-identity';
 import type { IncidentLedger } from './incident-ledger';
@@ -79,6 +79,11 @@ export function replayed(ledger: IncidentLedger, incident: string, eventId: stri
     return { event: saved, revision: Number(saved.body.revision), incident: current, replayed: true };
 }
 
+/** A flag change cannot transfer a repair in flight. Check again after GitHub returns. */
+export function requireIdleDisplay(ledger: IncidentLedger) {
+    if (ledger.current().some(activeDisplayRepair)) throw new Error('An Office display repair is already in progress');
+}
+
 /**
  * Records one event a person sent. The incident must be at the revision the
  * caller read, the event must be legal from its state, a fix must account for exactly the
@@ -93,8 +98,9 @@ export function recordIncidentEvent(ledger: IncidentLedger, incidentId: string, 
     const incident = ledger.get(incidentId);
     if (!incident) throw new Error(`No such incident: ${incidentId}`);
     if (incident.revision !== expectedRevision) throw new Error(`Incident ${incidentId} is at revision ${incident.revision}, not ${expectedRevision}; read it again`);
-    if (write.kind !== 'dismissed' && (incident.cause.source === 'display-check' || incident.subjects.some(s => s.kind === 'display-check'))) {
+    if (write.kind !== 'dismissed' && isDisplayRecovery(incident)) {
         if (!displayIncident(incident)) throw new Error('The original display check must be the sole unchanged subject');
+        if (write.kind === 'repair-started') requireIdleDisplay(ledger);
         if (write.kind === 'fix-bound' && (write.fix.commit === incident.subjects[0].head ||
             canonical(write.request.bindings) !== canonical([displayBinding(repairSubject(incident.subjects[0]))])))
             throw new Error('The display fix must name another commit and recheck only the original display');

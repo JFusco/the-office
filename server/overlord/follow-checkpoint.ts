@@ -2,9 +2,8 @@ import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
-import { DISPLAY_SUBJECT } from '../incidents/display-check';
 import { displayEnabled } from '../incidents/display-installation';
-import { displayPolicy } from './display-authority';
+import { displayPolicy, displayScope } from './display-authority';
 import { acquireDeployLock, deployLockPath } from '../release/deploy-lock';
 import { deployPaths } from '../release/deploy-paths';
 import { observerProof } from '../release/observer-proof';
@@ -14,7 +13,9 @@ import { ownsFollow, retireFollow } from './follow-ownership';
 import { followPolicy } from './follow-policy';
 import { paused } from './observe';
 import { database, project } from './read-checkpoint';
-import { requireProof } from './trial-github';
+import { digest } from './repair-case';
+import { reviewedRepair } from './reviewed-repair';
+import { positive, requireProof } from './trial-github';
 
 const stat = (path: string) => lstatSync(path, { throwIfNoEntry: false });
 type Policy = NonNullable<ReturnType<typeof followPolicy>>;
@@ -62,15 +63,26 @@ export async function withFollowCheckpoint<T>(data: string, selected: boolean, r
         if (!proof) return;
         const live = store = new Store(database(dir), project, dir);
         requireProof(observerProof(live.db) === proof);
-        const display = policy.policy.pilot || policy.policy.grant?.bindings.some(b => b.subject === DISPLAY_SUBJECT);
-        const current = () => (!display || displayEnabled(data)) && !closed(data, dir) && !live.state.paused && !live.state.draining &&
+        const scope = displayScope(policy.policy);
+        if (!scope) return;
+        const current = () => (!scope.probe || displayEnabled(data, scope.probe)) && !closed(data, dir) && !live.state.paused && !live.state.draining &&
             readFileSync(deployLockPath(dir), 'utf8') === owner && followPolicy(dir)?.hash === policy.hash;
         const journal = followJournal(live);
         const row = journal.active();
-        if (!row) retireFollow(live, journal.find, policy.hash, current);
-        else if (policy.policy.pilot && policy.hash === row.policy) {
+        if (!row) retireFollow(live, key => {
+            const ended = journal.find(key);
+            return ended && displayPolicy(policy.policy, ended) ? ended : undefined;
+        }, policy.hash, current);
+        else {
+            // Reconstruct the original scope even after merge, during controller handoff and on restart.
             const bound = displayPolicy(policy.policy, row);
-            if (!bound) return;
+            if (!bound || scope.probe && policy.hash !== row.policy) return;
+            if (scope.probe && row.merge) {
+                const { key, source, issue, pr, candidate, review, verified } = row;
+                if (!candidate || !review || !positive(issue) || !positive(pr)) return;
+                const reviewed = reviewedRepair(candidate, review, key, source, 'codex/' + issue + '-repair-' + key.slice(0, 12));
+                if (!reviewed || verified?.merge !== digest([key, 'merge', { pr, ...reviewed }])) return;
+            }
             policy.policy = bound;
         }
         if (current()) return await run({ dir, current, store: live, journal, ...policy });
@@ -82,6 +94,8 @@ export async function withFollowCheckpoint<T>(data: string, selected: boolean, r
 export async function withFollowClaim<T>(session: Session, key: string, pending: string | undefined,
     run: (claim: string, current: () => boolean) => Promise<T>) {
     const { store } = session;
+    const scope = displayScope(session.policy);
+    requireProof(scope && (!scope.probe || session.policy.grant?.claim === key));
     const work = { projectId: project.id, kind: 'reconciliation' as const, id: key };
     const claim = store.transaction(() => {
         const prior = store.activeClaims();

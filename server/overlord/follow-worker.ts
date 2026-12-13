@@ -4,8 +4,8 @@ import { z } from 'zod';
 import { sanitize } from '../office/security';
 import { repairRoutes, type RepairPolicy, type RepairTask } from '../telemetry/repair-routes';
 import { command } from '../workers/process';
-import { DISPLAY_PROBE } from '../incidents/display-check';
-import { approvedDisplayProposal, DISPLAY_TEST, displayProposalPrompt } from './display-proposal';
+import { displayPolicy, displayScope } from './display-authority';
+import { approvedDisplayProposal, displayProposalPrompt } from './display-proposal';
 import { buildCandidate } from './candidate-build';
 import type { FollowPolicy } from './follow-policy';
 import type { Follow } from './follow-repair';
@@ -68,18 +68,18 @@ export function followWorker(config: FollowPolicy, row: Follow, dir: string, dat
             return { ...answer, summary: sanitize(answer.summary).slice(0, 600) };
         },
         async prepare(branch: string) {
-            const grant = config.grant;
+            const grant = config.grant, scope = displayScope(config);
+            if (!scope || !displayPolicy(config, row)) throw Error('Invalid display scope');
             if (row.diagnosis?.route !== 'display' || !current() || !grant || grant.claim !== row.key || grant.source !== row.source || config.mode !== 'deliver' ||
                 !await recheck() || !current()) throw Error('Missing scope');
             const files = await Promise.all(grant.files.map(async path => ({ path,
                 text: await execute('git', ['show', row.source + ':' + path], { cwd: config.repo, readOnly: true, timeout: 30000 }) })));
             const original = { issue: row.diagnosis, files, test: grant.test };
-            const pilot = config.pilot === DISPLAY_PROBE || grant.test === DISPLAY_TEST;
             const writer = await model('propose', { stage: 'repair', risk: 'isolated' }, row.source, proposal,
-                pilot ? displayProposalPrompt() + JSON.stringify(original) :
+                scope.probe ? displayProposalPrompt(scope.probe) + JSON.stringify(original) :
                 'Propose complete replacement text for the affected display files and one new Vitest .test.ts regression with one top-level test and one failing assertion on the original. Use exactly two imports, { test, expect } from vitest and one named function from the approved display file by relative path. Use test(\'descriptive title\', () => expect(selector(\'sample\')).toBe(\'expected\')) with literal inputs. For CSS use one default ?raw import instead of a selector and expect(css).toContain(\'text\'). No other statements or files.\n' + JSON.stringify(original));
             const bundle = proposal.parse(writer.result).files;
-            if (pilot && !approvedDisplayProposal(files, bundle)) throw Error('Unexpected display correction or regression');
+            if (scope.probe && !approvedDisplayProposal(files, bundle, scope.probe)) throw Error('Unexpected display correction or regression');
             if (bundle.some(f => f.path !== grant.test && !grant.files.includes(f.path))) throw Error('Unexpected proposal path');
             const sessions = new Set([writer.session]);
             const review = async (name: string, head: string, target: object) => {
