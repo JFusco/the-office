@@ -8,7 +8,7 @@ export type InspectorProps = {
   snapshot: OfficeSnapshot;
   names?: Record<Role, string>;
   onClose: () => void;
-  onOpenBrain?: () => void;
+  onOpenBrain?: (node?:string) => void;
   onSelect: (s: Selection) => void;
   act: (action: string, key?: string) => void;
   busy: boolean;

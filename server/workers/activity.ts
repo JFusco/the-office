@@ -3,6 +3,7 @@ import { STAGE_LABELS, type Role, type Stage } from '../../src/shared';
 
 const labels:Record<string,string>={
   ...githubStageLabels,
+  'employee-investigation':'Investigating a project opportunity','employee-meeting':'Discussing a project recommendation',
   'feature-research':'Researching the feature brief','feature-question-round':'Clarifying feature decisions','feature-plan':'Writing the technical feature plan',
   'deferred-conversation':'Reconciling an earlier message · Backlog deferred',
   'conversation-readback':'Reading back an earlier request',

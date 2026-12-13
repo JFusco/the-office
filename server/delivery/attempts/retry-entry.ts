@@ -6,8 +6,9 @@ import { resolve } from 'node:path';
 import { withGitHubSource } from '../../github/call-scope';
 import { currentAssignment } from '../../workers/assignment-context';
 import { readBackSavedDraftUpdates } from '../board/saved-readback';
-import { requireDeliveryAuthority } from '../harness/delivery-authority';
-import { assertDeliveryMayMutate } from '../harness/guards';
+import { employeeAuthorityBlock } from '../../initiative/candidate';
+import { assessDeliveryAuthority, requireDeliveryAuthority } from '../harness/delivery-authority';
+import { assertDeliveryMayMutate, assertMayMutate } from '../harness/guards';
 import { harnessDelivers } from '../harness/scope';
 import { dependencyEligibility, type DependencyStores } from '../pipeline/dependencies';
 import { stopReason } from '../pipeline/stop-reason';
@@ -67,10 +68,19 @@ export async function enterBoundRetry(delivery: GitHubDelivery, job: TicketJob, 
     const ownsRetry = binding.mode === 'base-preflight' ? basePreflightClaim(store, job, binding) : undefined;
     const root = resolve(store.dataRoot, 'ticket-work', job.id), head = job.head;
     mkdirSync(root, { recursive: true });
-    const guard = () => assertDeliveryMayMutate(store, delivery.jobs, job, head);
+    const savedMove = binding.mode==='board' && job.improvementId?.startsWith('employee-') &&
+        job.boardUpdates?.some(update=>update.status!=='verified');
+    const guard = () => {
+        if (!savedMove) return assertDeliveryMayMutate(store, delivery.jobs, job, head);
+        assertMayMutate(store,delivery.jobs,job,head);
+        const result = assessDeliveryAuthority(store,job);
+        if (job.retry?.binding !== binding || binding.claim!==result.claim?.id ||
+            result.blockers.some(reason=>reason!==employeeAuthorityBlock)) throw Error('Original card read lost its claim');
+    };
     let board: Awaited<ReturnType<typeof recheckBasePreflight>> = undefined;
     try {
-        if (harnessDelivers(store, job)) requireDeliveryAuthority(store, job);
+        if (savedMove) guard();
+        else if (harnessDelivers(store, job)) requireDeliveryAuthority(store, job);
         // A board recovery whose moves are all verified already has no card to read: its provenance read is its first.
         if (binding.mode === 'base-preflight') board = await recheckBasePreflight(delivery, job, binding.preflight!);
         else if (binding.mode === 'board') { if (!await readBackSavedDraftUpdates(store, delivery.execute, job, root, binding, guard, job.pr || savedPublication(store, job))) await draftProvenanceRead(delivery, job, root); }
@@ -87,6 +97,7 @@ export async function enterBoundRetry(delivery: GitHubDelivery, job: TicketJob, 
             const preWriter = job.stage === 'implement' && !job.head;
             await verifyRepairCandidate(store.project, preWriter ? { head: job.candidateBase ?? '', branch: job.branch, worktree: job.worktree } : job, delivery.execute);
         }
+        if (savedMove) requireDeliveryAuthority(store,job);
         if (ownsRetry && !ownsRetry()) return;
         const after = recheck();
         if (after) return withdraw(after);

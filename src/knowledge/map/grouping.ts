@@ -12,7 +12,7 @@ export function knowledgeGroups(nodes: KnowledgeNode[]): KnowledgeGroup[] {
         const domains = node.kind === 'technical' ? [...new Set((node.domains || []).map(d => d.split('/')[0]).filter(Boolean))].sort() : [];
         const memberships: [string, string][] = node.kind === 'technical' ? domains.length ? domains.map(d => [`technical:${d}`, title(d)]) : [['technical:other', 'Technical knowledge']]
             : node.kind === 'lesson' ? [[`lesson:${node.scope || 'project'}`, node.scope === 'office' ? 'Office guidance' : 'Project lessons']]
-            : [[node.kind, 'Employee activity']];
+            : [[node.kind, node.kind === 'assignment' ? 'Employee activity' : ({employee:'Employees',specialty:'Specialties',memory:'Memories',investigation:'Investigations',meeting:'Meetings',proposal:'Proposals',decision:'Decisions',outcome:'Outcomes'} as Record<string,string>)[node.kind]]];
         for (const [id, name] of memberships) {
             if (!groups.has(id)) groups.set(id, { id, title: name, kind: node.kind, members: [] });
             groups.get(id)!.members.push(node);

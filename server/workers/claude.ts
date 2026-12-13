@@ -60,3 +60,7 @@ export class ClaudeStream {
     return {data:r.structured_output,model:DEVELOPER_MODEL,usage:this.usageTotals()};
   }
 }
+
+export function claudeDiscussionArguments(schema: object, id:string) {
+    return invocation(schema,id,true,DEVELOPER_EFFORT,'');
+}

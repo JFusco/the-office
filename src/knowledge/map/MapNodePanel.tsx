@@ -1,3 +1,4 @@
+import { EMPLOYEE_IDS } from '../../shared';
 import { connectionSummary } from './connection-summary';
 import { useEffect, useRef } from 'react';
 import type { KnowledgeMap, KnowledgeNode } from '../../contracts/knowledge-views';
@@ -6,7 +7,7 @@ import { TechnicalDetail } from '../TechnicalDetail';
 import { AssignmentKnowledge } from '../AssignmentKnowledge';
 import { focusInspectorHeading } from './inspector-focus';
 
-export function MapNodePanel({ project, node, data, onSelect }: { project: string; node: KnowledgeNode; data: KnowledgeMap; onSelect: (node: KnowledgeNode) => void }) {
+export function MapNodePanel({ project, node, data, onSelect, onRecord }: { project: string; onRecord?:(record:import('../../scene/OfficeScene').Selection)=>void; node: KnowledgeNode; data: KnowledgeMap; onSelect: (node: KnowledgeNode) => void }) {
     const heading = useRef<HTMLHeadingElement>(null);
     useEffect(() => { focusInspectorHeading(heading.current); }, [node.id]);
     const {edges:connections,neighbors,missing}=connectionSummary(data,node.id);
@@ -15,6 +16,8 @@ export function MapNodePanel({ project, node, data, onSelect }: { project: strin
         <p className="my-3 whitespace-pre-wrap text-13 leading-relaxed">{node.detail.replace(/\nPublished technical revision [a-f0-9]{40}$/, '')}</p>
         {node.kind === 'technical' && node.knowledgeReference && <TechnicalDetail autoFocus={false} key={node.id} project={project} reference={node.knowledgeReference} title={node.title}/>}
         {node.kind === 'assignment' && node.reference && <AssignmentKnowledge autoFocus={false} key={node.id} project={project} id={node.reference}/>}
+        {onRecord && node.kind==='employee' && EMPLOYEE_IDS.filter(id=>id===node.reference).map(id=><Button key={id} onClick={()=>onRecord({kind:'agent',id})}>Open employee desk</Button>)}
+        {onRecord && ['meeting','investigation','proposal','decision','outcome'].includes(node.kind) && <Button onClick={()=>onRecord({kind:'meeting',id:node.reference})}>Open at Review Table</Button>}
         <h4 className="mt-5 text-14 font-emphasis">Saved connections · {neighbors.length} records</h4>
         {!connections.length && <p className="my-3 text-12 text-muted">No saved connections in the loaded map.</p>}
         {(data.truncated||missing.length>0)&&<p className="my-3 text-12 text-map-muted">This map is partial{missing.length?`; ${missing.length} connected record(s) are not loaded`:''}. Missing connections do not establish that this record is isolated. Use Library search for more records.</p>}

@@ -1,3 +1,4 @@
+import { initiativeFacts } from '../initiative/view';
 import type { OfficeEntry } from '../scheduling/scheduled-work';
 import { goalEvidenceFingerprint, projectPRFacts } from './goal-reporting';
 import { answersGoalEvidenceRequest } from './goal-evidence-answer';
@@ -10,6 +11,7 @@ export function collectCTOFacts(entries: OfficeEntry[], collectedAt: string) {
             providerError: (store.project.provider === 'github' ? store.state.github : store.state.azure)?.error || '',
             pullRequests: projectPRFacts(store), goalEvidenceInputFingerprint: goalEvidenceFingerprint(store),
             deliveryUpdates: store.state.messages.filter(message => ['pm', 'developer', 'lead', 'qa'].includes(message.from) && message.status === 'answered' && !message.error && (!message.contextProject || message.contextProject === store.project.id) && (message.receipts.every(receipt => receipt.verified && !receipt.uncertain) || answersGoalEvidenceRequest(store, message))).sort((a, b) => Number(!!a.goalReport) - Number(!!b.goalReport)).slice(-20).map(({ id, from, ticket, createdAt, body, goalReport, receipts }) => ({ id, from, ticket, createdAt, body: (uncertainEvidenceNotice(receipts) + body).slice(0, 4000), goalReport })),
+            employeeInitiative: initiativeFacts(store),
             goals: store.state.goals || [], assignments: store.state.coordination?.listener.assigned || [],
             intake: boundedIntake(store.state.coordination?.listener.reviews || []),
             jobs: boundedJobs(store.state.coordination?.jobs || [], goalReferences(store.state.goals || [], store.project.id)),

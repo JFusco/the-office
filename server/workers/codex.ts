@@ -30,3 +30,10 @@ export function codexArguments(schemaPath: string, cwd: string, readOnly: boolea
     }
     return readOnly ? [...args, '--sandbox', 'read-only', '-c', 'approval_policy="on-request"', '-c', 'approvals_reviewer="auto_review"'] : [...args, '--approve-for-me'];
 }
+
+export function codexDiscussionArguments(schemaPath: string, cwd: string, route: Pick<ModelRoute,'model'|'effort'>) {
+    const disabled = ['apps','shell_tool','unified_exec','in_app_browser','multi_agent','multi_agent_v2'];
+    return [...invocation(schemaPath,cwd,route),'--ignore-user-config','--ignore-rules','--sandbox','read-only',
+        '-c','approval_policy="never"','-c','web_search="disabled"','-c','agents.enabled=false',
+        ...disabled.flatMap(name=>['-c','features.'+name+'=false'])];
+}

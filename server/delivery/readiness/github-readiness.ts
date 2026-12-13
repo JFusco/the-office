@@ -1,3 +1,4 @@
+import { assertCandidateScope } from '../../initiative/candidate';
 import { currentAttestedRecheck } from '../publication/attested-metadata-state';
 import { closingIssues, publishedClosingIssues } from '../intake/closing-issues';
 import { automationMergePolicy } from './automation-merge';
@@ -153,6 +154,7 @@ export async function merge(this: GitHubDelivery, job: TicketJob) {
             }
             if (!greenOnly && await refreshMergeReview(this, job, current, true)) throw new FreshMergeReview(job.detail);
             assertDeliveryMayMutate(this.store, this.jobs, job, expectedHead);
+            assertCandidateScope(this.store,job);
             if (greenOnly && binding) assertAutomationAuthority(this.store, this.jobs, job, payload.sha, binding);
         },
         dispatch: async (value) => {

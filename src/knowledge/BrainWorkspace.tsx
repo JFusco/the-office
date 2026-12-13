@@ -9,8 +9,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '../ui';
 import { ArrowRight } from '../ui/icons';
 /** A view within the Office shell; the shell retains project, room and camera state. */
-export default function BrainWorkspace({ project, onClose, reduced = true,snapshot,refresh }: { snapshot?:OfficeSnapshot;refresh?:()=>Promise<void>;project: string; onClose: () => void; reduced?: boolean }) {
-    const [view,setView] = useState('Lessons');
+export default function BrainWorkspace({ project, initialNode, onRecord, onClose, reduced = true,snapshot,refresh }: { initialNode?:string; onRecord?:(record:import('../scene/OfficeScene').Selection)=>void; snapshot?:OfficeSnapshot;refresh?:()=>Promise<void>;project: string; onClose: () => void; reduced?: boolean }) {
+    const [view,setView] = useState(initialNode ? 'Brain' : 'Lessons');
     const heading = useRef<HTMLHeadingElement>(null);
     useEffect(() => { heading.current?.focus(); }, []);
     return <KnowledgeMotion.Provider value={reduced}><div className="flex h-full min-h-0 flex-col bg-drawer text-ink">
@@ -19,6 +19,6 @@ export default function BrainWorkspace({ project, onClose, reduced = true,snapsh
             <nav className="flex flex-wrap gap-control-gap" aria-label="Brain views">{['Lessons','Library','Brain','Activity'].map(name => <Button key={name} aria-current={view === name ? 'page' : undefined} onClick={() => setView(name)}>{name}</Button>)}</nav>
             <Button onClick={onClose}>Return to office <ArrowRight size={14}/></Button>
         </div></div>
-        <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain [scrollbar-gutter:stable]" data-office-brain><div key={view} className={"mx-auto w-full max-w-brain-content p-panel-padding " + knowledgePage + ' ' + knowledgeEnter} data-brain-content>{view === 'Lessons' ? <LessonsView key={project} project={project} snapshot={snapshot} refresh={refresh}/> : view === 'Library' ? <Library key={project} project={project} snapshot={snapshot}/> : view === 'Brain' ? <MapView key={project} project={project} reduced={reduced}/> : <Activity key={project} project={project}/>}</div></div>
+        <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain [scrollbar-gutter:stable]" data-office-brain><div key={view} className={"mx-auto w-full max-w-brain-content p-panel-padding " + knowledgePage + ' ' + knowledgeEnter} data-brain-content>{view === 'Lessons' ? <LessonsView key={project} project={project} snapshot={snapshot} refresh={refresh}/> : view === 'Library' ? <Library key={project} project={project} snapshot={snapshot}/> : view === 'Brain' ? <MapView key={project} initialNode={initialNode} onRecord={onRecord} project={project} reduced={reduced}/> : <Activity key={project} project={project}/>}</div></div>
     </div></KnowledgeMotion.Provider>;
 }

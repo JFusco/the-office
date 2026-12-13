@@ -1,3 +1,4 @@
+import { EMPLOYEE_IDS } from '../../shared';
 import type { KnowledgeNode } from '../../contracts/knowledge-views';
 import type { Point } from './camera-target';
 
@@ -26,7 +27,10 @@ export function segmentedRingLayout(nodes: readonly KnowledgeNode[]) {
     const positions = new Map<string, Point>();
     const domains = new Map<string, KnowledgeNode[]>();
     for (const node of nodes) {
-        if (node.kind === 'technical') {
+        if (node.kind === 'employee') {
+            const index = EMPLOYEE_IDS.findIndex(id => id === node.reference);
+            positions.set(node.id, polar(fullTurn * index / EMPLOYEE_IDS.length, 64));
+        } else if (node.kind === 'technical') {
             const domain = domainOf(node), members = domains.get(domain) ?? [];
             members.push(node);
             domains.set(domain, members);

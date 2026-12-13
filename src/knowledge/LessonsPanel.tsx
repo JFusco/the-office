@@ -79,7 +79,7 @@ export function LessonsPanel({ snapshot, refresh, titled = true }: { snapshot: O
                 onDecline={button => act(button, 'Suggested changes', 'decline-lesson-issue', lesson.id)} />
             : proposed ? <Button disabled={disabled} onClick={event => act(event.currentTarget, 'Suggested changes', 'decline-lesson-issue', lesson.id)}
                 aria-label={`Decline AGENTS.md suggestion: ${lesson.statement}`}>Decline</Button> : undefined}
-          footer={[proposed && instruction.review, !github && !issueUrl &&
+          footer={[lesson.employeeProposal && "From the Review Table · "+lesson.employeeProposal.category, proposed && instruction.review, !github && !issueUrl &&
             'Add it to the repository instructions yourself; issues are filed for GitHub projects only.'].filter(Boolean).join(' ')} />;
       })}
     {feedback('Suggested changes')}</Section></DrawerTopic>

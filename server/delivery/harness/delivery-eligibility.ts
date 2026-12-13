@@ -1,3 +1,5 @@
+import { queuedCardRead } from '../../initiative/draft-card';
+import { employeeAuthorityBlock } from '../../initiative/candidate';
 import { assessDeliveryEligibility, resolveDeliveryWork } from './delivery-authority';
 import { handsOff, harnessDelivers } from './scope';
 import type { Store } from '../../store/store';
@@ -10,7 +12,13 @@ export function gateRegisteredDelivery(store: Store, items: ScheduledWork[]): Sc
         const subject = resolveDeliveryWork(store, item.work);
         if (subject.kind !== 'job' || !harnessDelivers(store, subject.job) || subject.request && !['reconcile-stopped-card', 'reconcile-pr-metadata'].includes(subject.request.action)) return item;
         const prior = item.claimEligible;
-        const assess = () => assessDeliveryEligibility(store, subject.job, { request: subject.request });
+        const assess = () => {
+            const result=assessDeliveryEligibility(store,subject.job,{request:subject.request});
+            if (item.work.kind==='delivery' && item.work.id===subject.job.id && item.stage==='draft' &&
+                result.blockers.length===1 && result.blockers[0]===employeeAuthorityBlock && queuedCardRead(store,subject.job))
+                return {...result,eligible:true};
+            return result;
+        };
         const assessment = assess();
         return { ...item, claimEligible: () => (!prior || prior()) && assess().eligible,
             eligibility: item.eligibility.state === 'runnable' && !assessment.eligible

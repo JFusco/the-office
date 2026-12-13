@@ -15,11 +15,11 @@ function Evidence({ lesson }: { lesson: Lesson }) {
 }
 
 /** The situation, the action and its check, in the order a teammate needs them. Older lessons may carry only the action. */
-export function LessonShape({ lesson }: { lesson: Pick<Lesson, 'when' | 'statement' | 'check'> }) {
+export function LessonShape({ lesson }: { lesson: Pick<Lesson, 'when' | 'statement' | 'check' | 'employeeProposal'> }) {
   return <dl className="grid gap-1 text-12 leading-relaxed" data-lesson-shape>
-    {lesson.when ? <div><dt className="inline font-emphasis text-card-detail">When </dt><dd className="inline">{lesson.when}</dd></div> : null}
-    <div><dt className="inline font-emphasis text-card-detail">Do </dt><dd className="inline font-emphasis">{lesson.statement}</dd></div>
-    {lesson.check ? <div><dt className="inline font-emphasis text-card-detail">Check </dt><dd className="inline">{lesson.check}</dd></div> : null}
+    {lesson.when ? <div><dt className="inline font-emphasis text-card-detail">{lesson.employeeProposal?'Question':'When'} </dt><dd className="inline">{lesson.when}</dd></div> : null}
+    <div><dt className="inline font-emphasis text-card-detail">{lesson.employeeProposal?'Proposed change':'Do'} </dt><dd className="inline font-emphasis">{lesson.statement}</dd></div>
+    {lesson.check ? <div><dt className="inline font-emphasis text-card-detail">Check </dt><dd className="inline whitespace-pre-line">{lesson.check}</dd></div> : null}
   </dl>;
 }
 

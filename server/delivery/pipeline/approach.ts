@@ -146,6 +146,10 @@ export function assertRecoveredImplementationApproach(job: TicketJob, next: Work
  * its advisory notes pass the findings gate, never to skip the review that judges them. */
 export function recordJobApproach(job: TicketJob, approach: WorkApproach, role: Role, workerFailure = false, advisoryFindings = false, incoming?: StageResult) {
     const next = ApproachSchema.parse(approach), prior = job.approach;
+    if (job.improvementId?.startsWith('employee-')) {
+        next.review = 'full';
+        if (next.validation === 'developer-checks') next.validation = 'independent-checks';
+    }
     if (!(job.repairReason === 'conflicts' && job.approach?.review === 'none' && job.decisions?.some(d => d.stage === 'update-base' && d.role === 'pm' && JSON.stringify(d.approach) === JSON.stringify(job.approach)))) assertFeatureApproach(job, next);
     // A first focused review with independent checks is a choice, not a downgrade
     // from an invented full review. Skipping review/checks still retains guards.
@@ -161,6 +165,12 @@ export function recordJobApproach(job: TicketJob, approach: WorkApproach, role: 
     job.decisions.push({ role, stage: job.stage, at: new Date().toISOString(), approach: next });
 }
 export function nextJobStage(job: TicketJob): TicketJob['stage'] {
+    if (job.improvementId?.startsWith('employee-') && (!job.approach || job.approach.review!=='full' || job.approach.validation==='developer-checks')) {
+        job.approach = { plan: job.approach?.plan ?? 'brief', review:'full',
+            validation:job.approach?.validation==='browser'?'browser':'independent-checks',
+            checks:job.approach?.checks ?? ['Required repository checks and the approved proposal criteria'],
+            reason:'Employee proposals require full technical review and independent validation.' };
+    }
     const a = job.approach;
     if (['implement', 'scope-repair', 'update-base', 'review', 'validate'].includes(job.stage)) {
         const review = creditedTechnicalReview(job);

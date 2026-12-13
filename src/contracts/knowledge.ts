@@ -40,6 +40,8 @@ export interface LearningSignals {
     unanswered: number;
 }
 export interface Lesson {
+    /** Owner-accepted proposal. This is not approved guidance or a completed retrospective. */
+    employeeProposal?: { inquiry: string; repository: string; category: string };
     /** Public view only. No assignment, provider or proof contents. */
     assessment?: { status: string; lastConfirmed?: string; contradictions: number; excludedStages: string[]; sharing: string };
     /** A checked project method is supplied only at the exact observed stage. */
@@ -307,7 +309,7 @@ export interface KnowledgeImprovement {
     repository?: string;
     id: string; problemKey: string; destination: string; cause: string; change: string;
     regression: string; acceptance: string[]; incidents: string[]; evidence: LessonEvidence[];
-    digest: string; origin: 'work' | 'harper'; grant?: string;
+    digest: string; origin: 'work' | 'harper' | 'initiative'; initiative?:string; grant?: string;
     status: 'proposed' | 'reserved' | 'publishing' | 'uncertain' | 'open' | 'closed' | 'needs-input';
     manifest?: import('./features').FeatureManifest;
     handoffId?: string;

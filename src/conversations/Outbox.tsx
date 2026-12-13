@@ -1,3 +1,4 @@
+import { ReviewTable } from '../initiative/ReviewTable';
 import { DrawerTopic, useDrawerReturnRow } from '../office/drawer/DrawerTopic';
 import { useState } from 'react';
 import { Send, Check, ExternalLink } from '../ui/icons';
@@ -25,7 +26,7 @@ import { OutboxOwnerSteps } from './OutboxOwnerSteps';
 import { ownerStepsFirst } from './owner-steps-first';
 import { checkpointWorkHistory } from './checkpoint-work-history';
 const groups = {open:'Needs your reply',handling:'With the team',approval:'Awaiting approval',resolved:'Resolved items'};
-export function Outbox({snapshot,names=ROLE_NAMES,sendMessage,initialId,refresh,onOpen}:{snapshot:OfficeSnapshot;names?:Record<Role,string>;sendMessage:SendMessage;initialId?:string;onOpen?:(id:string)=>void;refresh?:()=>Promise<void>}){
+export function Outbox({snapshot,names=ROLE_NAMES,sendMessage,initialId,refresh,onOpen,harper}:{harper?:()=>void;snapshot:OfficeSnapshot;names?:Record<Role,string>;sendMessage:SendMessage;initialId?:string;onOpen?:(id:string)=>void;refresh?:()=>Promise<void>}){
   const [chosen,setChosen]=useState(initialId||'');
   const { opened, remember, release } = useDrawerReturnRow<{ id: string; group: keyof typeof groups }>();
   const pending=snapshot.outbox.some(a=>a.status==='open'||a.status==='watching'),items=ownerStepsFirst(snapshot.outbox);
@@ -41,10 +42,12 @@ export function Outbox({snapshot,names=ROLE_NAMES,sendMessage,initialId,refresh,
   const plan=selected&&savedPlanFollowup(snapshot,selected.id);
   const implementation=selected&&savedImplementationFollowup(snapshot,selected.id);
   const ctoInput=selected&&ctoInputFailure(snapshot,selected.id);
+  const empty = !pending&&!rounds.length?<div className="mt-card-padding rounded-8 border border-dashed border-mail-empty-line bg-mail-empty px-card-padding py-section-gap text-center text-mail-empty-ink"><Check size={30} className="mx-auto mt-0.75 mb-4 block text-mail-empty-icon"/><strong className="block text-12 font-medium text-mail-empty-title">Nothing needs you right now.</strong><p className="mt-2 text-10 leading-body">Questions and blockers that need your input will arrive here.</p></div>:null;
   if (initialId && !selected && !question) return <p className={mutedCopy}>This item is no longer in the outbox.</p>;
   return <>{selected||question?<p className="text-18 font-semibold">Your outbox</p>:<PanelHeader icon={<Send size={26}/>}>Your outbox</PanelHeader>}
 
-    {!pending&&!rounds.length&&!selected&&!question?<div className="mt-card-padding rounded-8 border border-dashed border-mail-empty-line bg-mail-empty px-card-padding py-section-gap text-center text-mail-empty-ink"><Check size={30} className="mx-auto mt-0.75 mb-4 block text-mail-empty-icon"/><strong className="block text-12 font-medium text-mail-empty-title">Nothing needs you right now.</strong><p className="mt-2 text-10 leading-body">Questions and blockers that need your input will arrive here.</p></div>:null}
+    {!selected&&!question&&(snapshot.project&&snapshot.mode!=='demo'
+      ? <ReviewTable key={snapshot.project.id} project={snapshot.project.id} inbox harper={harper} empty={empty}/> : empty)}
     {!selected&&!question&&(['open','handling','approval','resolved'] as const).map(status=>{
       const group=items.filter(item => {
         if (item.status === 'resolved') return status === 'resolved';

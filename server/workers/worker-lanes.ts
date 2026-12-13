@@ -1,6 +1,13 @@
 import type { ExecutionLane, Role, WorkClaim } from '../../src/shared';
 /** Leadership capacity never substitutes for delivery capacity. Free-form advice remains advice. */
 export function assertWorkerLane(role: Role, stage: string, readOnly: boolean, assignment?: { lane: ExecutionLane; claim: WorkClaim }) {
+    if (stage === 'employee-investigation' || stage === 'employee-meeting' || assignment?.claim.work.kind === 'initiative') {
+        const lane = role === 'cto' || role === 'it' || role === 'knowledge' ? role : 'delivery';
+        if (!readOnly || !assignment || assignment.claim.work.kind !== 'initiative' || assignment.lane !== lane ||
+            assignment.claim.lane !== lane || assignment.claim.stage !== stage ||
+            !['employee-investigation','employee-meeting'].includes(stage)) throw Error('Invalid employee discussion claim');
+        return;
+    }
     if (role === 'analyst' && (!readOnly || !['feature-research', 'feature-question-round'].includes(stage)))
         throw new Error('Casey is restricted to read-only feature discovery');
     if (role === 'cto' && (!readOnly || !['conversation', 'daily-cto'].includes(stage)))

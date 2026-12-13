@@ -9,13 +9,13 @@ export interface MapSelection { group: string; selected: string; query: string; 
 /** Show recorded work and external read-only Brain connections by default; either can be hidden. */
 export const initialSelection: MapSelection = { group: '', selected: '', query: '', filter: 'all', activity: true, technical: true, page: 0 };
 /** Assignments and Brain notes are shown only when opted in or filtered for. */
-const included = (selection: MapSelection, kind: KnowledgeNode['kind']) => kind === 'assignment' ? selection.activity || selection.filter === 'assignment' : kind === 'technical' ? selection.technical || selection.filter === 'technical' : true;
+const included = (selection: MapSelection, kind: KnowledgeNode['kind']) => !['technical','lesson','project'].includes(kind) ? selection.activity || selection.filter === kind : kind === 'technical' ? selection.technical || selection.filter === 'technical' : true;
 /** Following an explicit saved connection widens display filters to reveal its target. */
 export function selectRecord(prior: MapSelection, node: KnowledgeNode): MapSelection {
     const widen = (prior.filter !== 'all' && prior.filter !== node.kind) || !included(prior, node.kind);
     if (!widen) return {...prior, selected:node.id};
     return {...prior, selected:node.id, filter:prior.filter !== 'all' && prior.filter !== node.kind ? 'all' : prior.filter,
-        activity:prior.activity || node.kind === 'assignment', technical:prior.technical || node.kind === 'technical', group:'', query:'', page:0};
+        activity:prior.activity || !['technical','lesson','project'].includes(node.kind), technical:prior.technical || node.kind === 'technical', group:'', query:'', page:0};
 }
 
 /** Bounded view projection. All entity IDs and detail edges retain their original persisted identities. */

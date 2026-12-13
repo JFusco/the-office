@@ -1,0 +1,97 @@
+import {it,expect} from 'vitest';
+import {fixture,answer} from './fixture';
+import {learningLesson} from '../knowledge/knowledge-fixture';
+import {save} from '../../../server/initiative/records';
+import {teamView} from '../../../server/initiative/view';
+import {newInquiry} from '../../../server/initiative/schedule';
+import {harperSuggestion} from '../../../server/initiative/harper';
+import {addTeam} from '../../../server/initiative/map';
+import type {KnowledgeMap} from '../../../src/contracts/knowledge-views';
+
+it('retains Harper’s repository decision and filing path when a discussion recommends the same change',()=>{
+    const f=fixture(),team=f.team();
+    team.mode='propose';
+    const proposal=answer().proposal!;
+    const q={...newInquiry(team,f.now(),true),phase:'done' as const,state:'accepted' as const,proposal};
+    team.inquiries.push(q);
+    save(f.store.db,team);
+    const lesson=learningLesson('linked',{statement:proposal.change,repositoryInstruction:{status:'proposed'}});
+    f.store.state.knowledge!.lessons.push(lesson);
+    expect(teamView(f.store,f.db).suggestions[q.id]).toMatchObject({id:'linked',exact:true,filed:false});
+    f.change({action:'meeting',id:q.id,text:'Agree',operation:'accept'});
+    expect(f.team().inquiries[0].harperId).toBe('linked');
+    expect(f.store.state.knowledge!.lessons.length).toBe(1);
+    const map:KnowledgeMap={nodes:[],edges:[],truncated:false};
+    addTeam(map,f.store,false);
+    expect(map.edges).toContainEqual(expect.objectContaining({source:'proposal:'+q.id,target:'lesson:project:linked'}));
+    lesson.repositoryInstruction!.status='filed';
+    expect(harperSuggestion(f.store,q)?.filed).toBe(true);
+    lesson.statement+=' for a new workstation';
+    expect(harperSuggestion(f.store,q)?.exact).toBe(false);
+    expect(harperSuggestion(f.store,f.team().inquiries[0])).toMatchObject({id:'linked',exact:true,filed:true});
+    lesson.status='retired';
+    expect(harperSuggestion(f.store,q)).toBeUndefined();
+});
+
+import {meetingBrief} from '../../../server/initiative/brief';
+import {linkExistingSuggestion} from '../../../server/initiative/harper';
+it('shows Harper during investigation and blind review, prioritizes old matches and never treats the list as proof',()=>{
+    const f=fixture(),team=f.team(),q=newInquiry(team,f.now(),true);
+    const lesson=learningLesson('early',{tier:'hypothesis',statement:'Describe installation',repositoryInstruction:{status:'proposed'}});
+    const knowledge=f.store.state.knowledge!;
+    knowledge.lessons.push(lesson);
+    const brief=()=>meetingBrief(f.store,team,q,f.control());
+    expect(brief().prompt).toContain('Describe installation');
+    expect(brief().references.has(lesson.id)).toBe(false);
+    q.phase='assess';q.proposal=answer().proposal!;
+    lesson.repositoryInstruction!.status='filed';
+    for(let i=0;i<30;i++)knowledge.lessons.push(learningLesson('new'+i,{statement:'Other change '+i,repositoryInstruction:{status:'proposed'}}));
+    expect(brief().prompt).toContain('"id":"early","status":"filed"');
+    linkExistingSuggestion(f.store,q,f.now());
+    expect(q).toMatchObject({phase:'done',state:'deferred',harperId:'early'});
+});
+it('atomically saves acceptance and one project suggestion and never reopens a declined suggestion',()=>{
+    const f=fixture(),team=f.team(),q=newInquiry(team,f.now(),true);
+    Object.assign(q,{phase:'done',state:'deferred',proposal:answer().proposal});
+    team.mode='propose';team.inquiries.push(q);save(f.store.db,team);
+    const accept=()=>f.change({action:'meeting',operation:'accept',id:q.id,text:'Yes'});
+    accept();
+    const saved=f.team().inquiries[0],lessons=f.store.state.knowledge!.lessons;
+    expect(saved).toMatchObject({state:'accepted',harperId:lessons[0].id});
+    expect(()=>accept()).toThrow(/unavailable/);
+    lessons[0].repositoryInstruction!.status='declined';
+    expect(()=>accept()).toThrow(/unavailable/);
+    expect(lessons).toHaveLength(1);
+    expect(f.team().inquiries[0].grant).toBeUndefined();
+});
+
+it('compares differently worded proposals on a shared path and binds a distinct decision to the reviewed suggestion',()=>{
+    const f=fixture(),team=f.team(),q=newInquiry(team,f.now(),true);
+    team.mode='propose';
+    Object.assign(q,{phase:'done',state:'deferred',proposal:answer().proposal});
+    const original=learningLesson('old',{statement:'Explain the build procedure',paths:['README.md'],repositoryInstruction:{status:'proposed'}});
+    f.store.state.knowledge!.lessons.push(original);
+    team.inquiries.push(q);save(f.store.db,team);
+    const accept=(compared?:object)=>f.change({action:'meeting',id:q.id,operation:'accept',text:'Different instructions',compared});
+    expect(harperSuggestion(f.store,q)).toMatchObject({id:'old',exact:false});
+    expect(()=>accept()).toThrow(/Compare/);
+    expect(()=>accept({id:'old',revision:0})).toThrow(/Compare/);
+    expect(f.store.state.knowledge!.lessons).toHaveLength(1);
+    accept({id:'old',revision:original.revision});
+    const saved=f.team().inquiries[0];
+    expect(saved.harperId).not.toBe('old');
+    expect(f.store.state.knowledge!.lessons.at(-1)?.repositoryInstruction?.review).toContain(original.statement);
+});
+it('brings prior declined decisions to the next reviewer without reopening them',()=>{
+    const f=fixture(),team=f.team(),q=newInquiry(team,f.now(),true);
+    team.mode='propose';
+    Object.assign(q,{phase:'done',state:'deferred',proposal:answer().proposal});
+    const original=learningLesson('declined',{statement:q.proposal!.change,repositoryInstruction:{status:'declined'}});
+    f.store.state.knowledge!.lessons.push(original);
+    team.inquiries.push(q);save(f.store.db,team);
+    expect(meetingBrief(f.store,team,q,f.control()).prompt).toContain('"status":"declined"');
+    expect(()=>f.change({action:'meeting',operation:'accept',id:q.id,text:'Agree'})).toThrow(/previously declined/);
+    expect(f.store.state.knowledge!.lessons).toEqual([original]);
+    linkExistingSuggestion(f.store,q,f.now());
+    expect(q.harperId).toBe('declined');
+});

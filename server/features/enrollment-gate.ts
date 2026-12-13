@@ -1,3 +1,4 @@
+import type { TicketJob } from '../../src/shared';
 import { FEATURE_PLANNING } from '../office/config';
 import { featurePolicy } from './progression/policy';
 import { FeatureError } from './progression/failure';
@@ -24,8 +25,8 @@ export function predecessorComplete(store: Store, feature: Feature, itemId: stri
     return !!store.state.tickets.some(t => t.key === parent.key && t.runId === parent.ownerId && t.stage === 'complete' && t.results['staging-qa']?.outcome === 'passed');
 }
 /** Durable structured prerequisites, independent of replaceable intake rows. */
-export function featureGate(store: Store, key: string): { allowed: boolean; reason: string; version: string } {
-    const improvement = improvementIntakeGate(store, key);
+export function featureGate(store: Store, key: string, scheduledDraft?:TicketJob): { allowed: boolean; reason: string; version: string } {
+    const improvement = improvementIntakeGate(store, key, scheduledDraft);
     if (!improvement.allowed) return improvement;
     if (!store.state.features?.length) return { allowed: true, reason: '', version: '' };
     const entry = enrolled(store, key), started = entry?.item?.startedApprovalId;

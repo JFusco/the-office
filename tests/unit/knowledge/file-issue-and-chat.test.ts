@@ -382,3 +382,31 @@ test('a title-only historical send fences the original change and reconciles onl
     expect(repeated.repositoryInstruction?.status).toBe('proposed');
     expect(gh.calls.every(call => call[1] === 'api' || call[2] === 'view')).toBe(true);
 });
+
+test('only manual Harper filing publishes the accepted proposal, without private votes or a second issue',async()=>{
+    const {fixture,answer}=await import('../initiative/fixture');
+    const {newInquiry}=await import('../../../server/initiative/schedule');
+    const {save}=await import('../../../server/initiative/records');
+    const f=fixture(),team=f.team(),q=newInquiry(team,f.now(),true);
+    team.mode='propose';
+    Object.assign(q,{phase:'done',state:'deferred',proposal:answer().proposal,question:'How do we install this project?'});
+    q.posts.push({phase:'input',author:'owner',text:'Private meeting example',evidence:[],at:f.now(),verdict:'uncertain'});
+    q.proposal!.benefit='Private meeting example @private-user';
+    team.inquiries.push(q);save(f.store.db,team);
+    const gh=fakeGh();
+    f.change({action:'meeting',operation:'accept',id:q.id,text:'Personal reasoning stays private'});
+    const saved=f.team().inquiries[0],lesson=f.store.state.knowledge!.lessons.find(l=>l.id===saved.harperId)!;
+    expect(lesson).toMatchObject({tier:'hypothesis',scope:'project',repositoryInstruction:{status:'proposed'}});
+    expect(f.store.state.coordination?.requests ?? []).toHaveLength(0);
+    expect(f.store.db.prepare('SELECT id FROM effects').all()).toHaveLength(0);
+    expect(gh.calls).toHaveLength(0);
+    const file=()=>fileLessonIssue(f.store,gh.execute,lesson.id,lesson.revision);
+    const url=await file();
+    expect(await file()).toBe(url);
+    expect(gh.issues).toHaveLength(1);
+    expect(gh.issues[0].body).toContain('Describe installation');
+    expect(gh.issues[0].body).not.toContain('Personal reasoning');
+    expect(gh.issues[0].body).not.toContain('Private meeting example');
+    expect(gh.issues[0].body).not.toContain('@private-user');
+    expect(gh.issues[0].body).not.toContain('retrospective');
+});

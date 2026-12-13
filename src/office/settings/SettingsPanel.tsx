@@ -1,3 +1,4 @@
+import { TeamSettings } from '../../initiative/TeamSettings';
 import { SoundSettings } from './SoundSettings';
 import { settingsSwitch } from '../sound/interactions';
 import { DrawerTopic } from '../drawer/DrawerTopic';
@@ -18,6 +19,7 @@ import type { OfficePreferencesController } from './useOfficePreferences';
 
 function ProjectForms({ snapshot, refresh }: { snapshot: OfficeSnapshot; refresh?: () => Promise<void> }) {
   return <div>
+    {snapshot.project && <DrawerTopic title="Employee initiative"><TeamSettings key={snapshot.project.id} project={snapshot.project.id}/></DrawerTopic>}
     <DrawerTopic title="Automatic triage"><TriageForm snapshot={snapshot} refresh={refresh} /></DrawerTopic>
     {snapshot.project?.provider === 'github' ? <DrawerTopic title="Delivery"><MergeCloseoutForm snapshot={snapshot} refresh={refresh} /></DrawerTopic> : null}
     <DrawerTopic title="Notifications"><div className="grid gap-section-gap"><SlackNoticesForm snapshot={snapshot} refresh={refresh} />

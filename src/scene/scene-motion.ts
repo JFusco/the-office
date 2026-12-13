@@ -1,4 +1,4 @@
-import { STAGES, type OfficeSnapshot, type Role, type WorkTime } from '../shared';
+import { STAGES, type Agent, type OfficeSnapshot, type Role, type WorkTime } from '../shared';
 
 export type ScenePoint = [number, number, number];
 export const SPOTS: Record<Role, ScenePoint> = {
@@ -61,4 +61,26 @@ export function sampleTrip(path: ScenePoint[], age: number, speed = 1.4, hold = 
         remaining -= segment;
     }
     return { position: path[0], heading: 0, walking: false, done: true };
+}
+
+
+/** Approach the nearest aisle first, then walk around the table to the assigned seat. */
+export function meetingPath(role: Role, seat:number): ScenePoint[] {
+    const home = avatarHome(role), side = Math.sign(home[0]) * 2.5, end = Math.sign(home[2]) * 2.5;
+    const path:ScenePoint[]=[home];
+    if (Math.abs(home[0])>=2.5) path.push([side,0,home[2]]);
+    else path.push([home[0],0,end]);
+    path.push([side,0,end]);
+    const x=[0,2.5,0,-2.5][seat], z=[2.5,0,-2.5,0][seat];
+    if (x && x!==side) path.push([x,0,end]);
+    if (z && z!==end) path.push([side,0,z]);
+    path.push([x,0,z],[x*.86,0,z*.86]);
+    return path;
+}
+
+
+/** Only a current meeting can move Avery from the upstairs office to the shared table. */
+export function meetingSeat(agent: Agent, meeting: OfficeSnapshot['activeMeeting']) {
+    if (!meeting || agent.activity === 'disconnected' || agent.activity === 'working' && meeting.speaker !== agent.id) return -1;
+    return meeting.participants.indexOf(agent.id);
 }

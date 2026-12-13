@@ -1,5 +1,5 @@
 import { KnowledgeMotion, KnowledgeReveal } from '../KnowledgeReveal';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Button, CheckField, cx, Select, selectField, inputField, fieldLabel, interactive } from '../../ui';
 import type { KnowledgeMap, KnowledgeNode } from '../../contracts/knowledge-views';
 import { useKnowledgeView } from '../useKnowledgeView';
@@ -15,14 +15,21 @@ const mapTheme = 'text-map-ink [--color-drawer:var(--color-map-panel)] [--color-
 
 /** A reset keeps what the viewer chose to show. */
 const keep = (prior: MapSelection): MapSelection => ({ ...initialSelection, filter: prior.filter, activity: prior.activity, technical: prior.technical });
-const filterNames = { all: 'All shown knowledge', lesson: 'Lessons', technical: 'Brain notes', assignment: 'Employee activity' } as const;
+const filterNames = { all: 'All shown knowledge', lesson: 'Lessons', technical: 'Brain notes', assignment: 'Employee activity', employee:'Employees', specialty:'Specialties', memory:'Memories', investigation:'Investigations', meeting:'Meetings', proposal:'Proposals', decision:'Decisions', outcome:'Outcomes' } as const;
 
-export function MapView({ project, reduced = true }: { project: string; reduced?: boolean }) {
-    const [scope, setScope] = useState('project'), [selection, setSelection] = useState<MapSelection>(initialSelection), [highlight, setHighlight] = useState('');
-    const { data, error, refresh, refreshing } = useKnowledgeView<KnowledgeMap>(project, `map?scope=${scope}`);
+export function MapView({ project, initialNode = '', onRecord, reduced = true }: { project: string; initialNode?: string; onRecord?:(record:import('../../scene/OfficeScene').Selection)=>void; reduced?: boolean }) {
+    const [scope, setScope] = useState('project'), [selection, setSelection] = useState<MapSelection>({...initialSelection,selected:initialNode}), [highlight, setHighlight] = useState('');
+    const [page,setPage] = useState({id:'',offset:0});
+    const offset = page.id === selection.selected ? page.offset : 0;
+    const focus = selection.selected && /^(employee|memory|meeting|specialty|investigation|decision|proposal|outcome|assignment|lesson|technical):/.test(selection.selected)
+        ? `&focus=${encodeURIComponent(selection.selected)}&offset=${offset}` : '';
+    const { data:loaded, error, refresh, refreshing } = useKnowledgeView<KnowledgeMap>(project, `map?scope=${scope}${focus}`);
+    const [last,setLast] = useState<{project:string;scope:string;map:KnowledgeMap}>();
+    useEffect(()=>{ if (loaded) setLast({project,scope,map:loaded}); },[loaded,project,scope]);
+    const data = loaded ?? (!error && last?.project===project && last.scope===scope ? last.map : null);
     const layout = useMemo(() => data && segmentedRingLayout(data.nodes), [data]);
     const view = useMemo(() => data && layout ? displayScene(data, selection, layout) : null, [data, selection, layout]);
-    const selectNode = (node: KnowledgeNode) => { setHighlight(''); setSelection(prior => selectRecord(prior, node)); };
+    const selectNode = (node: KnowledgeNode) => { setPage({id:node.id,offset:0}); setHighlight(''); setSelection(prior => selectRecord(prior, node)); };
     const selectGroup = (group: string) => { setHighlight(''); setSelection(prior => ({ ...prior, group, selected: '', query: '', page: 0 })); };
     return <section aria-labelledby="brain-graph-heading">
         <h2 id="brain-graph-heading" className="sr-only">Brain</h2>
@@ -39,6 +46,9 @@ export function MapView({ project, reduced = true }: { project: string; reduced?
         </div>
         <div className="my-3 flex flex-wrap gap-x-section-gap gap-y-control-gap"><CheckField className="w-fit" checked={selection.activity} onChange={event => setSelection(prior => ({ ...keep(prior), activity: event.target.checked }))}>Include employee activity</CheckField>
         <CheckField className="w-fit" checked={selection.technical} onChange={event => setSelection(prior => ({ ...keep(prior), technical: event.target.checked }))}>Include Brain notes (external, read-only)</CheckField></div>
+        {data && selection.activity && <nav aria-label="Explore employees" className="mb-3 flex flex-wrap items-center gap-2">
+            {data.nodes.filter(n=>n.kind==='employee').map(n=><Button key={n.id} aria-pressed={n.id===selection.selected} onClick={()=>selectNode(n)}>{n.title}</Button>)}
+        </nav>}
         <KnowledgeMotion.Provider value={reduced}><KnowledgeReveal ready={!!data||!!error} label="Loading connections…">
         {data && view && <>
             <div className={cx(mapTheme,"grid grid-cols-[minmax(0,1fr)_300px] overflow-hidden rounded-4 border border-map-line bg-map-surface max-tablet:grid-cols-1")} data-brain-map-frame><div className="relative min-w-0">
@@ -49,7 +59,8 @@ export function MapView({ project, reduced = true }: { project: string; reduced?
                 <Constellation data={view.scene} reduced={reduced} focusId={view.selected?.id} highlightId={highlight} onSelect={selectNode} onReset={() => { setHighlight(''); setSelection(keep); }}/>
                 </div><aside className="min-w-0 max-h-brain-map-frame overflow-y-auto border-l border-secondary-line bg-map-panel p-card-padding max-tablet:max-h-none max-tablet:border-l-0 max-tablet:border-t" data-brain-list-frame>
                     {(view.group || view.selected) && <nav aria-label="Brain location" className="mb-3 flex flex-wrap items-center gap-2 text-12">{view.group && <Button onClick={() => selectGroup(view.group!.id)}>{view.group.title}</Button>}{view.selected && <span>{view.selected.title}</span>}</nav>}
-                    {view.selected ? <><Button className="mb-3" onClick={()=>setSelection(prior=>({...prior,selected:''}))}>Back to Brain</Button>{view.revealedCount>0&&<p role="status" className="mb-4 text-12">Showing {view.revealedCount} connected record(s) outside the display filters. Back restores the filtered view.</p>}<div key={view.selected.id} className={knowledgeEnter}><MapNodePanel project={project} node={view.selected} data={data} onSelect={selectNode}/></div></> : <MapBrowser view={view} onGroup={selectGroup} onNode={selectNode} onHighlight={setHighlight} onPage={page => setSelection(prior => ({ ...prior, page }))}/>}
+                    {view.selected ? <><Button className="mb-3" onClick={()=>setSelection(prior=>({...prior,selected:''}))}>Back to Brain</Button>{view.revealedCount>0&&<p role="status" className="mb-4 text-12">Showing {view.revealedCount} connected record(s) outside the display filters. Back restores the filtered view.</p>}<div key={view.selected.id} className={knowledgeEnter}><MapNodePanel onRecord={onRecord} project={project} node={view.selected} data={data} onSelect={selectNode}/>
+            {(data.connections ?? 0)>40 && <div className="my-3 flex flex-wrap gap-2"><Button disabled={!offset} onClick={()=>setPage({id:selection.selected,offset:offset-40})}>Previous links</Button><Button disabled={offset+40 >= data.connections!} onClick={()=>setPage({id:selection.selected,offset:offset+40})}>Next links</Button></div>}</div></> : <MapBrowser view={view} onGroup={selectGroup} onNode={selectNode} onHighlight={setHighlight} onPage={page => setSelection(prior => ({ ...prior, page }))}/>}
                 </aside>
             </div>
             <div className="mt-3 flex flex-wrap items-start justify-between gap-3 text-11 text-muted">

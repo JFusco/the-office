@@ -1,3 +1,4 @@
+import { assertEmployeeBase } from '../../initiative/candidate';
 import { existsSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import type { command } from '../../workers/process';
@@ -45,6 +46,7 @@ export async function createCandidate(store: Store, execute: Execute, job: Ticke
             throw new Error('Recorded candidate changed branch or has uncommitted changes; preserve it for reconciliation');
         if (job.candidateBase)
             await execute('git', ['merge-base', '--is-ancestor', job.candidateBase, current.head], { cwd: job.worktree, timeout: 30000, readOnly: true });
+        assertEmployeeBase(store,job,job.candidateBase || '');
         return { branch: job.branch, worktree: job.worktree, base: job.candidateBase || '', reused: true };
     }
     const origin = await execute('git', ['remote', 'get-url', 'origin'], { cwd: repo, timeout: 30000, readOnly: true });
@@ -54,6 +56,7 @@ export async function createCandidate(store: Store, execute: Execute, job: Ticke
     const base = (await execute('git', ['rev-parse', `refs/remotes/origin/${target}`], { cwd: repo, timeout: 30000, readOnly: true })).trim();
     if (!/^[a-f0-9]{40}$/.test(base))
         throw new Error('Fetched target identity is unavailable');
+    assertEmployeeBase(store,job,base);
     const identity = candidateIdentity(repo, issue.number, issue.title);
     if (existsSync(identity.worktree))
         throw new Error(`Candidate path ${identity.worktree} already exists; the harness will not adopt it`);

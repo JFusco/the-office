@@ -16,6 +16,8 @@ Brain’s nightly author and independent reviewer apply the current public-note 
 
 The Office uses the assignment scope and question to select advice. A citation records what a worker named. Only an independent check of accepted evidence can establish a confirmed method. A second repository with distinct inputs and a verified workflow is required for sharing. [Learning and retrieval decisions](../journal/2026-12-13-office-learning.md)
 
+Employees investigate opportunities in quiet time and can hold project discussions. Personal observations stay scoped. Independent evidence supports growth, and a separate future grant controls limited delivery. [Employee memory and project discussions](../journal/2026-12-13-employee-initiative.md)
+
 ## Evidence
 
 - [Feature planning](../../docs/feature-planning.md) and [knowledge loop](../../docs/knowledge-loop.md)

@@ -1,3 +1,4 @@
+import { deliveryBlock } from '../../initiative/candidate';
 import { dashboardBlock } from '../intake/dependency-bots/dashboard-identity';
 import { isDeepStrictEqual } from 'node:util';
 import { holdReason } from '../../office/project-holds';
@@ -42,6 +43,8 @@ export function incompleteDeliveryWriters(store: Store, job: TicketJob, own?: Wo
 export function assessDeliveryEligibility(store: Store, job: TicketJob, input: DeliveryAuthorityInput = {}) {
     const assignment = currentAssignment(), blockers: string[] = [], conflicts: string[] = [];
     const admission = deliveryAdmission(store, job), request = input.request;
+    const initiative = deliveryBlock(store,job);
+    if (initiative) blockers.push(initiative);
     if (!harnessDelivers(store, job)) blockers.push('This workflow retains its existing native ownership checks');
     if (!admission) blockers.push('No registered delivery admission');
     if (store.state.coordination?.jobs?.filter(j => j.id === job.id).length !== 1 || !store.state.coordination.jobs.includes(job)) blockers.push('Delivery job identity changed');
