@@ -1,6 +1,7 @@
 import { captureLearning } from '../knowledge/learning-events';
 import type { Store } from '../store/store';
 import type { RecoveryCase } from './recovery-cases';
+import { sourceLearning } from './source-learning';
 
 export type Outcome = { state: 'verified' | 'held' | 'waiting'; reason: string; proof?: string };
 export type FollowUp = RecoveryCase & Outcome & {
@@ -84,8 +85,10 @@ export function finishCases(store: Store, batch: FollowUp[], result: Outcome) {
         });
         if (verified) {
             const subject = { kind: first.route === 'reader' ? 'message' as const : 'maintenance' as const, id: first.id };
+            const comparison = first.route === 'source' ? sourceLearning(store.state, batch, result.proof) : undefined;
             captureLearning(store, subject, '', 'overlord-reconciliation', first.key, {
                 verified, check: first.route, decision: 'reconciled', proof: { digest: result.proof }, cases: saved.length,
+                ...(comparison && { comparison }),
             }, result.reason, 'work', true);
         }
         store.finishClaim(first.claim, 'completed');
