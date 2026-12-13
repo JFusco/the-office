@@ -27,8 +27,14 @@ export function proposeImprovements(store: Store, source: LearningSubject, propo
         const key = improvementKey(destination, proposal);
         let item = items.find(value => {
             if (value.origin === 'initiative') return false;
-            const repository = improvementRepository(value);
-            return (!repository || repository === store.project.repository) && improvementKey(value.destination, value) === key;
+            const repository = improvementRepository(value) ?? value.officeResolution?.repository;
+            if (repository && repository !== store.project.repository || improvementKey(value.destination, value) !== key) return false;
+            // An operator reviewed exactly one incident. Preserve its receipt on replay, but
+            // let new proof or a different incident reach Morgan as a fresh routing decision.
+            if (value.status === 'closed' && value.officeResolution)
+                return value.officeResolution.incident === incident &&
+                    evidence.every(proof => value.evidence.some(saved => learningDigest(saved) === learningDigest(proof)));
+            return true;
         });
         if (item && (item.incidents.includes(incident) || item.status !== 'proposed' || item.manifest ||
             item.effectIds.length || item.providerId || item.digest !== improvementDigest(item))) {

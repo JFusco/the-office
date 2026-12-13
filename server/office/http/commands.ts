@@ -26,7 +26,9 @@ import { configureChannelNotices } from '../../conversations/channel-notice';
 import { requeueWaitedImplement } from '../../delivery/recovery/implementation/requeue-waited-implement';
 import { recoverCTOInput } from '../../conversations/recover-cto-input';
 import { recoverItHandoff } from '../../conversations/recover-it-handoff';
-import { DATA } from '../config';
+import { DATA, ROOT } from '../config';
+import { releaseIdentity } from '../release-identity';
+import { closeOfficeImprovement } from '../../knowledge/close-office-improvement';
 import { assertHarnessMayMerge } from '../../delivery/readiness/merge-ceiling';
 import { appTrialComment } from '../../github/identity/app-trial/trial-comment';
 import { configureTriage } from '../../triage/configure';
@@ -53,6 +55,10 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
         if (key && (typeof key !== 'string' || !validTicket(store.project, key)))
             return json({ error: 'Issue key does not belong to this project' }, 400);
         switch (action) {
+            case 'close-office-improvement':
+                if (url.searchParams.get('project') !== store.project.id) return json({ error: 'An exact project is required' }, 400);
+                return json(await closeOfficeImprovement(store, parsed.resolution, command, () => offices.fenced() ? null :
+                    releaseIdentity({ root: ROOT, dataRoot: DATA, loadedHash: context.loadedRevision.hash })));
             case 'audit-stopped-workflow':
                 if (url.searchParams.get('project') !== store.project.id || !coordinator)
                     throw new Error('An exact GitHub project is required for stopped workflow audit');

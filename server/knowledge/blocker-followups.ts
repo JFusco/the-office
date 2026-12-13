@@ -174,6 +174,12 @@ export function reconcileBlockerFollowups(store: Store): void {
         if (item.disposition === 'needs-input' && knowledge.enabled) handoff(store, item, evidence, due(item));
     }
     for (const improvement of knowledge.improvements || []) {
+        const resolution = improvement.officeResolution;
+        if (improvement.status === 'closed' && resolution && resolution.digest === improvement.digest && !improvement.corroboration?.length) {
+            observe({ kind: 'orchestration', id: improvement.id }, '', improvement.detail, 'confirmed', resolution,
+                { improvementId: improvement.id }, false, 'resolved');
+            continue;
+        }
         if (!['needs-input', 'uncertain'].includes(improvement.status)) continue;
         const item = observe({ kind: 'orchestration', id: improvement.id }, improvement.providerId || '', improvement.detail, 'needs-input', { digest: improvement.digest, effects: improvement.effectIds, status: improvement.status }, { owner: 'Morgan', improvementId: improvement.id });
         if (knowledge.enabled) handoff(store, item, evidence, due(item));

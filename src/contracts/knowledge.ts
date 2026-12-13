@@ -304,6 +304,11 @@ export interface ImprovementGrant {
     projectId: string; enabled: boolean;
 }
 export interface KnowledgeImprovement {
+    /** Local coverage of an unpublished Office recommendation. No project issue was filed. */
+    officeResolution?: {
+        at: string; repository: string; digest: string; incident: string; completion: string;
+        fixRepository: string; pullRequest: number; head: string; commit: string; release: string; reason: string; previousDetail: string;
+    };
     /** Additional observations cannot change a reserved grant or its published specification. */
     corroboration?: { incident: string; evidence: LessonEvidence[] }[];
     repository?: string;
