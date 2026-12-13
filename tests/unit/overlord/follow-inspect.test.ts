@@ -58,11 +58,13 @@ function fixture(stage: 'new' | 'issue' | 'ready' | 'merged' = 'new') {
     const editedAt = '2026-11-24T00:01:00Z';
     const createdAt = '2026-11-24T00:00:00Z';
     const edit = { id: 'quality-edit', createdAt: editedAt, editedAt, deletedAt: null as string | null,
-        editor: { login: OPERATOR_LOGIN, id: 'operator-node' } as { login: string; id: string } | null };
+        editor: { login: OPERATOR_LOGIN, id: 'operator-node', __typename: 'User' } as
+            { login: string; id: string; __typename?: string; databaseId?: number } | null };
     const history = { number: pull.number, url: 'https://github.com/' + project.repository + '/pull/' + pull.number,
         state: 'OPEN', baseRefName: 'main', headRefName: branch, headRefOid: head, title: 'fix(ui): restore display',
         body: pull.body, createdAt, lastEditedAt: editedAt, includesCreatedEdit: true,
-        userContentEdits: { totalCount: 2, nodes: [edit, { ...edit, id: 'original', editedAt: createdAt, editor: null }],
+        userContentEdits: { totalCount: 2, nodes: [edit, { ...edit, id: 'original', editedAt: createdAt,
+            editor: { login: bot.botLogin.replace(/\[bot\]$/, ''), id: 'app-node', __typename: 'Bot', databaseId: bot.botId } }],
             pageInfo: { hasNextPage: false } } };
     const pages: Record<string, unknown> = {
         '': repo, 'git/ref/heads/main': { ref: 'refs/heads/main', object: { type: 'commit', sha: merged ? commit : source } },
@@ -82,6 +84,7 @@ function fixture(stage: 'new' | 'issue' | 'ready' | 'merged' = 'new') {
                 expect(args.slice(2)).toEqual(['--input', '-']);
                 const { query, variables } = JSON.parse(options!.input!);
                 expect(query).toContain('userContentEdits');
+                expect(query).toContain('__typename ... on Bot{databaseId}');
                 expect(variables).toEqual({ owner, name, number: pull.number });
                 return JSON.stringify({ data: { repository: { nameWithOwner: project.repository, pullRequest: history } } });
             }
@@ -268,6 +271,66 @@ test('a green run still waits for the CI checklist and its confirmation cannot s
     f.pull.body = checked;
     expect(authorizeRepair((await f.inspect())!).step).toBe('merge');
     vi.mocked(publicationEvidence).mockResolvedValue({});
+    expect(authorizeRepair((await f.inspect())!).step).toBe('wait');
+});
+
+test('matches the GraphQL creator to the exact REST bot and the confirmation to a User', async () => {
+    const f = fixture('ready');
+    f.routes().all();
+    const original = f.history.userContentEdits.nodes[1];
+    const actor = original.editor!;
+    const step = async () => authorizeRepair((await f.inspect())!).step;
+    expect(await step()).toBe('merge');
+    actor.databaseId = bot.botId + 1;
+    expect(await step()).toBe('wait');
+    actor.databaseId = bot.botId;
+    actor.login = 'different-app';
+    expect(await step()).toBe('wait');
+    actor.login = bot.botLogin;
+    actor.__typename = 'User';
+    expect(await step()).toBe('wait');
+    original.editor = null;
+    expect(await step()).toBe('wait');
+});
+
+test('accepts an omitted creation edit only when the history flag agrees', async () => {
+    const f = fixture('ready');
+    f.routes().all();
+    const { userContentEdits } = f.history;
+    f.history.includesCreatedEdit = false;
+    expect(authorizeRepair((await f.inspect())!)).toMatchObject({ step: 'wait', reason: expect.stringContaining('checklist') });
+    userContentEdits.nodes = [f.edit];
+    userContentEdits.totalCount = 1;
+    expect(authorizeRepair((await f.inspect())!).step).toBe('merge');
+});
+
+test.each([
+    ['blank Bot node ID', 1, ' \t '],
+    ['blank User node ID', 0, ' \t '],
+    ['shared Bot and User node ID', 0, 'app-node'],
+] as const)('rejects a %s', async (_fault, editorIndex, id) => {
+    const f = fixture('ready');
+    f.routes().all();
+    f.history.userContentEdits.nodes[editorIndex].editor!.id = id;
+    expect(authorizeRepair((await f.inspect())!)).toMatchObject({ step: 'wait', reason: expect.stringContaining('checklist') });
+});
+
+test('requires the same User node ID across operator edits', async () => {
+    const f = fixture('ready');
+    f.routes().all();
+    const at = '2026-11-24T00:00:30Z';
+    const earlier = { ...f.edit, id: 'earlier-edit', createdAt: at, editedAt: at, editor: { ...f.edit.editor! } };
+    f.history.userContentEdits.nodes.push(earlier);
+    f.history.userContentEdits.totalCount++;
+    expect(authorizeRepair((await f.inspect())!).step).toBe('merge');
+    earlier.editor.id = 'other-user-node';
+    expect(authorizeRepair((await f.inspect())!)).toMatchObject({ step: 'wait', reason: expect.stringContaining('checklist') });
+});
+
+test.each(['Bot', undefined])('rejects an operator login with actor type %s', async type => {
+    const f = fixture('ready');
+    f.routes().all();
+    f.edit.editor!.__typename = type;
     expect(authorizeRepair((await f.inspect())!).step).toBe('wait');
 });
 

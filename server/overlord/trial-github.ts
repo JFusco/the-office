@@ -2,6 +2,7 @@ import type { command } from '../workers/process';
 import type { Store } from '../store/store';
 import { readDescriptionHistory } from '../delivery/publication/description-history';
 import { operatorRollbackCredential } from '../github/identity/child-credentials';
+import { restLogin } from '../github/pr-observation-shape';
 import { OPERATOR_LOGIN } from '../github/identity/office-authors';
 import { currentWriteCredential, withWriteCredential } from '../github/identity/write-credential-scope';
 import { OFFICE_REPOSITORY } from '../incidents/office-repository';
@@ -89,18 +90,21 @@ export class TrialGitHub {
             const history = await withWriteCredential(operatorRollbackCredential(), () =>
                 readDescriptionHistory(this.store, (program, args, options) => this.execute(program, args, {
                     ...options, cwd: this.cwd, readOnly: true, env: { GH_HOST: 'github.com' },
-                }), number));
+                }), number, true));
             if (history.state !== 'OPEN' || history.base !== 'main' || history.branch !== branch || history.head !== head ||
                 history.body !== body || !history.revision.lastEditId || history.edits.some(edit => edit.deletedAt !== null)) return false;
             const created = Date.parse(history.createdAt);
             const creation = history.edits.filter(edit => Date.parse(edit.editedAt) === created);
             const edits = history.edits.filter(edit => Date.parse(edit.editedAt) > created);
-            // The verified draft receipt identifies the creator even when GitHub omits the original entry's editor.
+            const operatorId = edits[0]?.editor?.id;
+            // GitHub reports the App without its REST suffix in GraphQL. Match its numeric identity as well.
             return creation.length === Number(history.includesCreatedEdit) &&
-                creation.every(edit => !edit.editor || edit.editor.login === this.bot.botLogin) &&
-                edits.length > 0 && edits.length + creation.length === history.edits.length &&
+                creation.every(({ editor }) => editor?.type === 'Bot' && !!editor.id?.trim() && editor.id !== operatorId &&
+                    editor.databaseId === this.bot.botId &&
+                    restLogin({ __typename: editor.type, login: editor.login }, 'PR creator') === this.bot.botLogin) &&
+                !!operatorId?.trim() && edits.length + creation.length === history.edits.length &&
                 edits.some(edit => edit.id === history.revision.lastEditId) &&
-                edits.every(edit => edit.editor?.login === OPERATOR_LOGIN && !!edit.editor.id);
+                edits.every(({ editor }) => editor?.type === 'User' && editor.login === OPERATOR_LOGIN && editor.id === operatorId);
         } catch { return false; }
     }
 
