@@ -3,6 +3,7 @@ import { timedStep } from '../scheduling/step-timings';
 import { sanitize } from './security';
 import { sourceVersions } from '../incidents/cited-sources';
 import { invalidateDismissals } from '../incidents/dismissal-validity';
+import { readDisplay } from '../incidents/display-installation';
 import { redactEvidence } from '../incidents/redact-evidence';
 import { admitRepairWaits } from '../incidents/repair/admit-repair-waits';
 import { judgeResumes } from '../incidents/repair/judge-resumes';
@@ -35,15 +36,17 @@ export function startServiceTicks({ offices, itSpecialist, loadedRevision }: Pic
     // Between the two, a dismissal whose cited code or covered stops changed is returned to observed. Local only.
     const loadedHash = loadedRevision.hash, versions = sourceVersions(loadedRevision.manifest);
     // What GitHub said of a release and a fix is kept by the comparison and read by the resume pass: a fix is resumed only in a release known to hold it.
-    const release = releaseWatch({ ledger: offices.incidents, identity: () => releaseIdentity({ root: ROOT, dataRoot: DATA, loadedHash }), loadedHash, execute: command, allowed: () => !fenced() });
+    const identity = () => releaseIdentity({ root: ROOT, dataRoot: DATA, loadedHash });
+    const display = () => readDisplay(DATA, loadedRevision, identity);
+    const release = releaseWatch({ ledger: offices.incidents, identity, loadedHash, execute: command, allowed: () => !fenced() });
     const incidentTick = setInterval(() => {
         if (timedStep(offices.stepTimings, 'incidents: fence', fenced)) return;
-        try { timedStep(offices.stepTimings, 'incidents: observe', () => offices.observeIncidents()); } catch (e) { console.error(redactEvidence(String(e))); }
+        try { timedStep(offices.stepTimings, 'incidents: observe', () => offices.observeIncidents(new Date(), display())); } catch (e) { console.error(redactEvidence(String(e))); }
         try { timedStep(offices.stepTimings, 'incidents: dismissals', () => invalidateDismissals(offices.incidents, versions, new Date())); } catch (e) { console.error(redactEvidence(String(e))); }
         // Marks, in each project's own store, the stops a repair in progress covers.
         try { timedStep(offices.stepTimings, 'incidents: repair waits', () => admitRepairWaits(offices.incidents, [...offices.entries.values()], new Date(), fenced)); } catch (e) { console.error(redactEvidence(String(e))); }
         // Then queues, once per subject and fix, the resume a fix found in the running release bound for work still awaiting it. Local only.
-        try { timedStep(offices.stepTimings, 'incidents: resumes', () => dispatchResumes({ ledger: offices.incidents, entries: [...offices.entries.values()], control: offices.resumes, running: release.holding, now: () => new Date(), fenced })); } catch (e) { console.error(redactEvidence(String(e))); }
+        try { timedStep(offices.stepTimings, 'incidents: resumes', () => dispatchResumes({ ledger: offices.incidents, entries: [...offices.entries.values()], control: offices.resumes, running: release.holding, display, now: () => new Date(), fenced })); } catch (e) { console.error(redactEvidence(String(e))); }
         // Then reads, in each project, what became of the resumes already queued, and records it in the ledger. Local only: no project store is written.
         try { timedStep(offices.stepTimings, 'incidents: resume outcomes', () => judgeResumes({ ledger: offices.incidents, entries: [...offices.entries.values()], running: release.holding, now: () => new Date(), fenced })); } catch (e) { console.error(redactEvidence(String(e))); }
         // Then moves an incident on once those outcomes amount to something: verified, or recurred when its cause stopped work again. Ledger only.

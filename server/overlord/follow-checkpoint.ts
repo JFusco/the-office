@@ -2,6 +2,9 @@ import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
+import { DISPLAY_SUBJECT } from '../incidents/display-check';
+import { displayEnabled } from '../incidents/display-installation';
+import { displayPolicy } from './display-authority';
 import { acquireDeployLock, deployLockPath } from '../release/deploy-lock';
 import { deployPaths } from '../release/deploy-paths';
 import { observerProof } from '../release/observer-proof';
@@ -59,10 +62,17 @@ export async function withFollowCheckpoint<T>(data: string, selected: boolean, r
         if (!proof) return;
         const live = store = new Store(database(dir), project, dir);
         requireProof(observerProof(live.db) === proof);
-        const current = () => !closed(data, dir) && !live.state.paused && !live.state.draining &&
+        const display = policy.policy.pilot || policy.policy.grant?.bindings.some(b => b.subject === DISPLAY_SUBJECT);
+        const current = () => (!display || displayEnabled(data)) && !closed(data, dir) && !live.state.paused && !live.state.draining &&
             readFileSync(deployLockPath(dir), 'utf8') === owner && followPolicy(dir)?.hash === policy.hash;
         const journal = followJournal(live);
-        if (!journal.active()) retireFollow(live, journal.find, policy.hash, current);
+        const row = journal.active();
+        if (!row) retireFollow(live, journal.find, policy.hash, current);
+        else if (policy.policy.pilot && policy.hash === row.policy) {
+            const bound = displayPolicy(policy.policy, row);
+            if (!bound) return;
+            policy.policy = bound;
+        }
         if (current()) return await run({ dir, current, store: live, journal, ...policy });
     } finally {
         try { store?.db.close(); } finally { lock.release(); }

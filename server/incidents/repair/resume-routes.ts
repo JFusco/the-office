@@ -1,12 +1,13 @@
 import { z } from 'zod';
 import type { RepairRoute } from '../../../src/contracts/incidents';
+import { DISPLAY_PROBE, DISPLAY_STAGE, DISPLAY_SUBJECT } from '../display-check';
 
 /** Whose key a route's payload carries: the ticket the work is for, or the subject's own record. */
 type Keyed = 'ticket' | 'record';
 
 export interface ResumeRoute {
-    /** What the handler resumes: a GitHub delivery job, a Jira pilot ticket, an assignment review, a maintenance run or a checkpoint. */
-    subject: 'job' | 'ticket' | 'intake' | 'maintenance' | 'checkpoint';
+    /** The only kind of subject the handler is allowed to act on. */
+    subject: 'job' | 'ticket' | 'intake' | 'maintenance' | 'checkpoint' | 'display-check';
     keyed: Keyed;
     /** What `head` names for this handler, or null when it takes none. Never assumed to be a commit. */
     head: string | null;
@@ -51,6 +52,8 @@ export const RESUME_ROUTES: Readonly<Record<string, ResumeRoute>> = {
     'retry-checkpoint': { subject: 'checkpoint', keyed: 'record', head: null, dispatch: 'none', reason: 'A checkpoint retry can start a paid maintenance run after the repair wait lifts.' },
     // Brain only: one model-free read of the native gate, and the checkpoint is completed only from a native completion that already exists. Admitted by its own path (see dispatch-checkpoint-resume.ts).
     'reconcile-native-checkpoint': { subject: 'checkpoint', keyed: 'record', head: null, dispatch: 'all' },
+    // Only repeat the Office's fixed selector check. No project request is admitted.
+    'recheck-display': { subject: 'display-check', keyed: 'record', head: null, dispatch: 'all' },
 };
 
 /** Compared and saved exactly as sent: a key with space around it names nothing, so it is refused, not trimmed. */
@@ -91,6 +94,7 @@ const SUBJECTS: Record<ResumeRoute['subject'], { named: string; is: (kind: strin
     intake: { named: 'an assignment review', is: kind => kind === 'intake' },
     maintenance: { named: 'a maintenance run', is: kind => kind === 'maintenance' },
     checkpoint: { named: 'a checkpoint', is: kind => kind === 'checkpoint' },
+    'display-check': { named: 'the Office display check', is: (kind, id, provider) => kind === 'display-check' && id === DISPLAY_PROBE && provider === 'office' },
 };
 
 /**
@@ -109,6 +113,8 @@ export function routeFault(route: RepairRoute, subject: { subject: string; stage
     if (!payload.success) return `the payload of ${route.action} is ${shape === KeyOnly ? '{ key }' : shape === KeyAndWorker ? '{ key, head }' : '{ key, head? }'}`;
     const work = subjectParts(subject.subject);
     if (!work || !SUBJECTS[known.subject].is(work.kind, work.id, subject.provider)) return `${route.action} resumes ${SUBJECTS[known.subject].named}, which ${subject.subject || 'this subject'} is not`;
+    if (known.subject === 'display-check' && (subject.subject !== DISPLAY_SUBJECT || subject.stage !== DISPLAY_STAGE))
+        return 'The display check requires its original Office identity and stage';
     const own = known.subject === 'ticket' ? work.id.slice('ticket:'.length) : known.keyed === 'record' ? work.id : null;
     if (own !== null && payload.data.key !== own) return `the key of ${route.action} for ${subject.subject} is ${own}`;
     if (subject.stage !== null && route.expectedStage !== subject.stage) return `${subject.subject} was recorded at stage ${subject.stage || '(none)'}, not ${route.expectedStage}`;

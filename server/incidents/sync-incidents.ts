@@ -1,6 +1,7 @@
 import { subjectKey, type IncidentCandidate } from '../../src/contracts/incidents';
 import { attributedRecords } from './attributed-records';
 import { groupCandidates } from './candidates';
+import { DISPLAY_PROJECT, DISPLAY_SUBJECT, displayFailure, knownDisplay } from './display-check';
 import type { IncidentChange, IncidentLedger } from './incident-ledger';
 import type { OfficeObservation } from './observe-projects';
 import type { IncidentCollector, ProjectObservation } from './observation';
@@ -20,7 +21,7 @@ import { stoppedCoverage } from './stopped-coverage';
  * outbox reader is told which records stopped work holds this pass. Saved items can be released on
  * the same coverage after a readable outbox pass, or on fresh stopped-work reports during an outage.
  */
-export function syncIncidents(ledger: IncidentLedger, { observations, unreadable }: OfficeObservation, now: Date, collectors: readonly IncidentCollector[] = COLLECTORS, report: (message: string) => void = console.error): IncidentChange {
+export function syncIncidents(ledger: IncidentLedger, { observations, unreadable, display }: OfficeObservation, now: Date, collectors: readonly IncidentCollector[] = COLLECTORS, report: (message: string) => void = console.error): IncidentChange {
     const frozen = new Set<string>(), open = ledger.current();
     for (const { projectId, error } of unreadable) { frozen.add(frozenKey(projectId, '*')); report(`Incident observation could not read ${projectId}: ${error}`); }
     for (const observation of observations) {
@@ -55,6 +56,12 @@ export function syncIncidents(ledger: IncidentLedger, { observations, unreadable
             ? new Set(reports.map(candidate => subjectKey(candidate.subject))) : null);
         if (covered?.size) for (const key of releasedFallbacks(open, observation, covered)) released.add(key);
     }
+    // The Office has one selector, independent of every project. A new release cannot clear
+    // or replace the original binding before its check-only resume has judged that exact fix.
+    if (!knownDisplay(display) || [...observations, ...unreadable].some(p => p.projectId === DISPLAY_PROJECT) ||
+        open.some(i => i.cause.source === 'display-check' && ['fixing', 'shipped', 'deployed'].includes(i.state)))
+        frozen.add(DISPLAY_SUBJECT);
+    else if (display.result === 'failed') candidates.push(displayFailure(display.release.commit));
     const observed = groupCandidates(candidates, attributedRecords(open, frozen, released));
     const change = planSync(ledger.current(observed.keys()), observed, now, { frozen, released, history: (incident, subject) => ledger.subjectHistory(incident, subject) });
     ledger.record(change);

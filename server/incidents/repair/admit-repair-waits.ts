@@ -92,6 +92,7 @@ export function admitRepairWaits(ledger: IncidentLedger, entries: readonly Repai
         if (!incident.repair) continue;
         const recorded = new Map(incident.repair.subjects.map(subject => [subject.subject, subject.digest])), progress = progressOf(ledger, incident);
         for (const subject of incident.subjects) {
+            if (subject.kind === 'display-check') continue;
             const key = subjectKey(subject);
             if (subject.status !== 'open' || recorded.get(key) !== repairSubject(subject).digest) continue;
             covered.set(subject.projectId, [...covered.get(subject.projectId) ?? [], { incident, subject, key, digest: recorded.get(key)!, progress }]);

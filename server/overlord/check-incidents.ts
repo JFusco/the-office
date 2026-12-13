@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { DISPLAY_PROJECT } from '../incidents/display-check';
+import { currentDisplay } from './display-authority';
 import { ActionFactSchema, type ActionFact } from '../incidents/action-fact';
 import { repairSubject } from '../incidents/subject-digest';
 import { incidentAction, subjectAction, type ActionKind } from './incident-action';
@@ -25,7 +27,7 @@ export type RecoveryTarget = { id: string; revision: number; digests: string[] }
 
 /** Selection means a candidate for diagnosis only. Even an expired wait confers no repair authority. */
 export function checkIncidents(input: ObservedIncident[], fresh: ReadonlySet<string>, owners: Owners,
-    collect?: (target: RecoveryTarget) => void) {
+    collect?: (target: RecoveryTarget) => void, release?: string, displayConflict = fresh.has(DISPLAY_PROJECT)) {
     if (new Set(input.map(i => i.id)).size !== input.length) throw Error('Duplicate incident');
     const pausedProjects = new Set<string>();
     const seen = new Set<string>(), ambiguous = new Set<string>();
@@ -48,6 +50,7 @@ export function checkIncidents(input: ObservedIncident[], fresh: ReadonlySet<str
         return { item, members, extraFacts: facts.size !== 0 };
     });
     const rows = openIncidents.map(({ item, members, extraFacts }) => {
+        const display = item.cause.source === 'display-check' || members.some(({ s }) => s.projectId === DISPLAY_PROJECT);
         const assigned = item.repair ? '#' + item.repair.issue.number : owners.get(item.id);
         // Apply the same precedence to the whole incident and to each subject's own next step.
         const hold = (group: typeof members): ActionKind | undefined => {
@@ -58,7 +61,8 @@ export function checkIncidents(input: ObservedIncident[], fresh: ReadonlySet<str
             if (assigned) return 'owned';
             if (group.some(({ s }) => pausedProjects.has(s.projectId))) return 'paused';
             if (group.some(({ subject }) => ambiguous.has(subject))) return 'ambiguous';
-            if (group.some(({ s }) => s.carried !== undefined || !fresh.has(s.projectId))) return 'stale';
+            if (group.some(({ s }) => s.carried !== undefined) || (display ?
+                displayConflict || !currentDisplay(item, release) : group.some(({ s }) => !fresh.has(s.projectId)))) return 'stale';
             if (extraFacts || group.some(row => row.conflict)) return 'conflict';
         };
         const eligible = ['observed', 'triaged'].includes(item.state) && item.research.eligible;
@@ -80,7 +84,7 @@ export function checkIncidents(input: ObservedIncident[], fresh: ReadonlySet<str
         }).sort((a, b) => a.digest.localeCompare(b.digest) || a.action.localeCompare(b.action));
         const digests = actions.map(row => row.digest);
         // Bind the fresh revision only for this request. A displayed fallback or a held sibling never grants a route.
-        if (eligible && ['investigate', 'recovery', 'current'].includes(kind) &&
+        if (!display && eligible && ['investigate', 'recovery', 'current'].includes(kind) &&
             members.every(member => member.fact?.basis === kind))
             collect?.({ id: item.id, revision: item.revision, digests });
         return { id: item.id, cause: item.fingerprint, digests,

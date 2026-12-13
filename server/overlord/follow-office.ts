@@ -1,10 +1,11 @@
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import type { Incident, IncidentEvent, ResumeSwitch } from '../../src/contracts/incidents';
+import { displayIncident, isDisplayRecovery } from '../incidents/display-check';
 import { readActiveRelease } from '../release/active-release';
 import { checkIncidents, ledger } from './check-incidents';
 import type { Follow } from './follow-repair';
-import { localRead } from './read-office';
+import { localRead, projectOwnership } from './read-office';
 import { positive, requireProof } from './trial-github';
 
 const status = z.object({
@@ -15,17 +16,6 @@ const status = z.object({
     repairResumes: z.object({ enabled: z.boolean(), revision: z.int().nonnegative(), reason: z.string(),
         at: z.string().nullable(), invalid: z.literal(true).optional() }),
 });
-
-/** As in readOffice, only a single fresh record can establish project ownership. */
-function freshProjects(readiness: z.infer<typeof status>['readiness']) {
-    const fresh = new Set<string>(), seen = new Set<string>();
-    for (const { projectId, ownershipFresh } of readiness) {
-        if (ownershipFresh && !seen.has(projectId)) fresh.add(projectId);
-        else fresh.delete(projectId);
-        seen.add(projectId);
-    }
-    return fresh;
-}
 
 function command(event: object) {
     const { eventId, ...body } = event as { eventId: string; kind: string; expectedRevision: number };
@@ -50,7 +40,7 @@ export function followOffice(data: string, port: number, request = fetch, releas
         const info = status.parse(await read('/api/health')), active = release(data);
         requireProof(active && active.commit === info.release.commit && active.hash === info.release.hash &&
             active.operation === info.release.operation && active.manifestDigest === info.release.manifestDigest);
-        return info;
+        return { ...info, active: { ...active } };
     }
     const base = (id: string) => {
         requireProof(/^inc-[a-f0-9]{16}$/.test(id));
@@ -82,22 +72,36 @@ export function followOffice(data: string, port: number, request = fetch, releas
             const latest = await health();
             if (info.serviceInstanceId !== latest.serviceInstanceId || !isDeepStrictEqual(info.release, latest.release) ||
                 !isDeepStrictEqual(info.repairResumes, latest.repairResumes) || idle && latest.busy) return null;
-            const fresh = freshProjects(info.readiness), confirmed = freshProjects(latest.readiness);
-            for (const project of fresh) if (!confirmed.has(project)) fresh.delete(project);
+            const { fresh, displayConflict } = projectOwnership(info.readiness);
+            const confirmed = projectOwnership(latest.readiness);
+            for (const project of fresh) if (!confirmed.fresh.has(project)) fresh.delete(project);
             // A prior start does not waive any of the per-subject checks. currentCase independently
             // checks its event, issue, subjects and age before the repair may advance.
             const rows = incidents.map(i => i.id === id && original?.issue && i.repair?.issue.number === original.issue &&
                 ['fixing','shipped'].includes(i.state) ? { ...i, state: 'observed', research: { eligible: true }, repair: undefined } : i);
-            if (!checkIncidents(rows, fresh, new Map()).rows.some(r => r.id === id && r.candidate)) return null;
+            const { rows: checked } = checkIncidents(rows, fresh, new Map(), undefined, info.release.commit,
+                displayConflict || confirmed.displayConflict);
+            if (!checked.some(r => r.id === id && r.candidate)) return null;
             const incident = raw.incidents.find(i => i.id === id)!;
-            if (incident.expected !== null) return null;
+            if (incident.expected !== null || incident.cause.source === 'display-check' && !displayIncident(incident, info.release.commit)) return null;
             return { incident, instance: info.serviceInstanceId, source: info.release.commit };
         },
         evidence: (id: string) => read(base(id) + '/evidence'),
-        async inspectRelease(id: string) {
+        async inspectRelease(id: string, original?: Pick<Follow, 'source' | 'manifestDigest'>) {
             const first = await health(), result = await detail(id), latest = await health();
             requireProof(first.serviceInstanceId === latest.serviceInstanceId && isDeepStrictEqual(first.release, latest.release) &&
                 isDeepStrictEqual(first.repairResumes, latest.repairResumes));
+            if (result.incident.state === 'verified' && isDisplayRecovery(result.incident)) {
+                const recorded = result.incident.fixes?.at(-1)?.deployed?.release;
+                const { active } = latest;
+                const source = result.incident.subjects[0]?.head;
+                requireProof(recorded && recorded.commit === latest.release.commit && recorded.hash === latest.release.hash &&
+                    recorded.operation === latest.release.operation && recorded.manifestDigest === latest.release.manifestDigest &&
+                    recorded.activatedAt === active.activatedAt && active.previous === source &&
+                    (!original || original.source === source) &&
+                    (original?.manifestDigest === undefined || active.manifestDigest === original.manifestDigest) &&
+                    isDeepStrictEqual(first.active, active));
+            }
             return { ...result, control: latest.repairResumes as ResumeSwitch };
         },
         async event(id: string, event: object) {

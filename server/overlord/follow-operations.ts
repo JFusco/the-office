@@ -3,6 +3,8 @@ import { isDeepStrictEqual } from 'node:util';
 import type { Incident } from '../../src/contracts/incidents';
 import { approvedBot, publishApproved } from './automated-publication';
 import { authorizeRepair, diagnosisOnly, hasPublicationRoutes } from './authorize-repair';
+import { displayIncident } from '../incidents/display-check';
+import { permittedDisplay } from './display-authority';
 import { followAction } from './follow-action';
 import { supportsGeneratedUpdates } from './follow-deploy';
 import type { FollowSession } from './follow-checkpoint';
@@ -27,12 +29,14 @@ const defaults = { approvedBot, publishApproved, inspectRepair, followWorker };
 /** A display-only correction cannot repair a worker contract. Require at least one exact,
  * dispatchable route so deployment could actually produce recovery evidence. */
 function displayEligible(incident: Incident | undefined) {
+    if (incident && displayIncident(incident)) return true;
     return !!incident && incident.cause.source === 'stopped-work' && incident.cause.author === 'harness' &&
         incident.cause.kind === 'display-regression' &&
         incident.subjects.filter(s => s.status === 'open').every(s => s.kind === 'delivery');
 }
 export function permitsRepair(row: Follow, i: Incident, { policy, hash }: Pick<FollowSession,'policy'|'hash'>) {
     const grant = policy.grant;
+    if ((policy.pilot || i.cause.source === 'display-check') && !permittedDisplay(policy, i, row.source)) return false;
     if (row.policy !== hash || policy.mode !== 'deliver' || !grant || grant.source !== row.source || grant.claim !== row.key ||
         !displayEligible(i) ||
         row.key !== repairCase(i).key || row.id !== i.id) return false;
@@ -141,7 +145,7 @@ export function operations(input: Input, wiring = defaults) {
                 await office.event(row.id, event);
             },
             async inspectRelease() {
-                const latest = await office.inspectRelease(row.id);
+                const latest = await office.inspectRelease(row.id, { source: row.source, manifestDigest: row.manifestDigest });
                 incident = latest.incident;
                 return latest;
             },

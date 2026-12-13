@@ -7,5 +7,5 @@ test('the collectors are listed with the stopped record first and the outbox las
 });
 
 test('the order sources are trusted in, which rebuilds a subject\'s explanation, is the order the collectors run in', () => {
-    expect(COLLECTORS.map(collector => SOURCE_OF.get(collector))).toEqual(INCIDENT_SOURCES);
+    expect([...COLLECTORS.map(collector => SOURCE_OF.get(collector)), 'display-check']).toEqual(INCIDENT_SOURCES);
 });
