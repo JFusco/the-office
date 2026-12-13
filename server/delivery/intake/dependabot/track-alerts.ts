@@ -8,6 +8,7 @@ import { assessDeliveryEligibility } from '../../harness/delivery-authority';
 import { handsOff } from '../../harness/scope';
 import { openDependabotPulls, readRepo } from './qualify';
 import { dependabotAlert, unansweredAlerts, type DependabotAlert } from './alerts';
+import { alertScanDue, recordAlertScan } from './alert-scan-interval';
 import { alertMarker, closeAlertIssue, ensureAlertIssue, ensurePickupCard, listOwnIssues } from './alert-issue';
 import type { Execute } from '../../board/project-graphql';
 import type { PullInventory } from '../shared-pr-inventory';
@@ -32,8 +33,10 @@ export async function trackDependabotAlerts(store: Store, execute: Execute, jobs
     const retired = new Set<string>();
     if (!handsOff(store) || store.state.paused || store.state.draining) return;
     const guard = () => { if (store.state.paused || store.state.draining) throw new Error('Office paused before a Dependabot alert write'); };
-    let open: DependabotAlert[];
-    try {
+    // With no unsettled record the list is read at most every 15 minutes; a skipped poll still observes covered alerts.
+    const scan = alertScanDue(store, jobs, now, !!underWay);
+    let open: DependabotAlert[] = [], complete = scan && !underWay;
+    if (scan) try {
         open = (await readRepo(store, execute, 'dependabot/alerts?state=open&per_page=100', true)).map(dependabotAlert).filter((a: DependabotAlert | null): a is DependabotAlert => !!a);
         unavailable.delete(store);
     }
@@ -53,6 +56,7 @@ export async function trackDependabotAlerts(store: Store, execute: Execute, jobs
         let due: DependabotAlert[] = [];
         try { due = unansweredAlerts(untracked, await openDependabotPulls(store, execute, inventory), now); }
         catch (error) {
+            complete = false;
             const detail = `Dependabot pull requests could not be read; alerts wait for the next poll: ${String(error)}`;
             if (unavailable.get(store) !== detail) store.emit('dependabot-alerts-unavailable', detail, 'pm', '');
             unavailable.set(store, detail);
@@ -109,7 +113,7 @@ export async function trackDependabotAlerts(store: Store, execute: Execute, jobs
             }
         }
     }
-    for (const record of records.filter(r => !pendingCovered.has(r.alert) && !r.covered && r.issue && r.status !== 'resolved' && !open.some(alert => alert.number === r.alert) && taken(r))) {
+    if (scan) for (const record of records.filter(r => !pendingCovered.has(r.alert) && !r.covered && r.issue && r.status !== 'resolved' && !open.some(alert => alert.number === r.alert) && taken(r))) {
         // A delivery in flight closes its own issue through its pull request.
         if (jobs.some(job => job.key === `GH-${record.issue}` && !['completed', 'cancelled'].includes(job.status))) continue;
         try {
@@ -122,5 +126,6 @@ export async function trackDependabotAlerts(store: Store, execute: Execute, jobs
         catch (error) { settle(store, record, 'blocked', `Issue #${record.issue} for the resolved Dependabot alert #${record.alert} could not be closed: ${String(error)}`); }
     }
     store.save();
+    if (complete) recordAlertScan(store, now);
     return retired.size ? retired : undefined;
 }

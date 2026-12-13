@@ -4,6 +4,9 @@ import { trackDependabotAlerts } from '../../../../../server/delivery/intake/dep
 import { alertMarker } from '../../../../../server/delivery/intake/dependabot/alert-issue';
 import { unansweredAlerts, dependabotAlert } from '../../../../../server/delivery/intake/dependabot/alerts';
 import { prewriterFixture } from '../../closeout/covered-alert/provider-fixture';
+import { recordAlertScan } from '../../../../../server/delivery/intake/dependabot/alert-scan-interval';
+import type { PullInventory } from '../../../../../server/delivery/intake/shared-pr-inventory';
+import type { DependabotAlertIssue, TicketJob } from '../../../../../src/shared';
 afterEach(cleanupFakes);
 
 const NOW = new Date('2026-11-19T12:00:00Z');
@@ -21,7 +24,7 @@ function office(alerts: any[], options: { alertsFail?: boolean } = {}) {
         const path = args[1] || '';
         if (program === 'gh' && /dependabot\/alerts\/\d+$/.test(path)) { const n = Number(path.split('/').pop()); return JSON.stringify({ number: n, state: extra.alerts.some(a => a.number === n) ? 'open' : extra.gone }); }
         if (program === 'gh' && args[1] === 'graphql' && extra.cardFails && String(rest?.input || '').includes('mutation')) throw new Error('GraphQL 502');
-        if (program === 'gh' && path.includes('dependabot/alerts')) { if (options.alertsFail) throw new Error('HTTP 403'); f.state.calls.push(`gh ${args.join(' ')}`); return JSON.stringify([extra.alerts]); }
+        if (program === 'gh' && path.includes('dependabot/alerts')) { f.state.calls.push(`gh ${args.join(' ')}`); if (options.alertsFail) throw new Error('HTTP 403'); return JSON.stringify([extra.alerts]); }
         if (program === 'gh' && /\/issues\/5\/comments/.test(path)) {
             f.state.calls.push(`gh ${args.join(' ')}`);
             if (args.includes('POST')) { extra.comments.push(args.find(a => a.startsWith('body='))!.slice(5)); return '{}'; }
@@ -31,9 +34,12 @@ function office(alerts: any[], options: { alertsFail?: boolean } = {}) {
         return (f.execute as any)(program, args, rest);
     };
     const pickup = { enabled: true, status: 'Ready' };
-    return { f, extra, pickup, run: (now = NOW) => trackDependabotAlerts(f.store, execute as any, f.delivery.jobs, pickup, now) };
+    return { f, extra, pickup, run: (now = NOW, underWay?: (record: DependabotAlertIssue) => boolean, inventory?: PullInventory) =>
+        trackDependabotAlerts(f.store, execute as any, f.delivery.jobs, pickup, now, inventory, underWay) };
 }
 const writes = (f: ReturnType<typeof fakeGitHub>) => f.state.calls.filter(c => /POST|PATCH/.test(c) || c.includes('mutation'));
+const listReads = (f: ReturnType<typeof fakeGitHub>) => f.state.calls.filter(c => c.includes('dependabot/alerts?state=open')).length;
+const later = (minutes: number) => new Date(NOW.getTime() + minutes * 60_000);
 
 test('an alert with no pull request after a day becomes one issue in the pickup lane, once', async () => {
     const { f, run } = office([raw(22)]);
@@ -74,13 +80,22 @@ test('when the alert is gone the open issue is explained and closed, unless a de
     const { f, extra, run } = office([raw(22)]);
     await run();
     extra.alerts = [];
-    f.delivery.jobs.push({ key: 'GH-5', status: 'working' } as any);
-    await run();
+    const job = { key: 'GH-5', status: 'working' } as TicketJob;
+    f.delivery.jobs.push(job);
+    const reads = listReads(f);
+    await run(later(15));
+    expect(listReads(f)).toBe(reads + 1);
     expect(f.state.issue.state).toBe('open');
-    f.delivery.jobs.length = 0;
-    await run();
+    job.status = 'completed';
+    await run(later(16));
+    expect(listReads(f)).toBe(reads + 1);
+    expect(extra.comments).toHaveLength(0);
+    expect(f.state.issue.state).toBe('open');
+    await run(later(30));
+    expect(listReads(f)).toBe(reads + 2);
     expect(f.state.issue.state).toBe('closed');
     expect(extra.comments).toHaveLength(1);
+    expect(extra.closes).toHaveLength(1);
     expect(f.store.state.coordination!.alertIssues).toMatchObject([{ status: 'resolved' }]);
     const before = writes(f).length;
     await run();
@@ -175,4 +190,88 @@ test('an unavailable covered proof cannot authorize ordinary missing-alert closu
     expect(f.record.covered).toBeUndefined();
     expect(f.record.detail).toBe('');
     expect(f.writes).toEqual([]);
+});
+
+test('with no unsettled record the list is read at most every 15 minutes', async () => {
+    const { f, run } = office([raw(22)]);
+    await run();
+    // Tracked, with its delivery under way: nothing left for the list to serve.
+    f.delivery.jobs.push({ key: 'GH-5', status: 'working' } as any);
+    await run(later(1)); await run(later(14));
+    expect(listReads(f)).toBe(1);
+    await run(later(15));
+    expect(listReads(f)).toBe(2);
+    await run(later(29));
+    expect(listReads(f)).toBe(2);
+    await run(later(30));
+    expect(listReads(f)).toBe(3);
+});
+
+test('an unsettled record keeps the list read on every poll', async () => {
+    const { f, extra, run } = office([raw(22)]);
+    extra.cardFails = true;
+    await run();
+    expect(f.store.state.coordination!.alertIssues).toMatchObject([{ status: 'blocked' }]);
+    f.delivery.jobs.push({ key: 'GH-5', status: 'working' } as any);
+    await run(later(1)); await run(later(2));
+    expect(listReads(f)).toBe(3);
+});
+
+test('a failed list read, and a failed pull request read, are read again on the next poll', async () => {
+    const failing = office([raw(22)], { alertsFail: true });
+    await failing.run(); await failing.run(later(1));
+    expect(listReads(failing.f)).toBe(2);
+    const { f, run } = office([raw(22)]);
+    const broken: PullInventory = { read: () => Promise.reject(new Error('HTTP 502')), invalidate: () => undefined };
+    await run(NOW, undefined, broken);
+    expect(f.store.state.coordination!.alertIssues).toEqual([]);
+    await run(later(1));
+    expect(listReads(f)).toBe(2);
+    expect(f.store.state.coordination!.alertIssues).toMatchObject([{ alert: 22, status: 'tracked' }]);
+});
+
+test('an alert that turns unanswered between scans is taken up on the first poll 15 minutes after the last read', async () => {
+    // A day old ten minutes after NOW.
+    const { f, run } = office([raw(22, '2026-11-18T12:10:00Z')]);
+    await run();
+    await run(later(10)); await run(later(14));
+    expect(f.store.state.coordination!.alertIssues).toEqual([]);
+    await run(later(15));
+    expect(f.store.state.coordination!.alertIssues).toMatchObject([{ alert: 22, status: 'tracked' }]);
+    expect(listReads(f)).toBe(2);
+});
+
+test('under a quota hold the list is read on every call, and such a read is not a scan', async () => {
+    const { f, run } = office([raw(22)]);
+    const record: DependabotAlertIssue = { id: 'dependabot-alert-22', alert: 22, package: 'minimatch', issue: 0, status: 'tracking', detail: '', at: '' };
+    f.store.state.coordination!.alertIssues = [record];
+    const underWay = (row: DependabotAlertIssue) => row === record;
+    recordAlertScan(f.store, NOW);
+    await run(later(1), underWay);
+    f.delivery.jobs.push({ key: 'GH-5', status: 'working' } as any);
+    await run(later(2), underWay);
+    expect(listReads(f)).toBe(2);
+    expect(record.status).toBe('tracked');
+    // The held reads neither moved nor cleared the last scan's deadline.
+    await run(later(3)); await run(later(14));
+    expect(listReads(f)).toBe(2);
+    await run(later(15));
+    expect(listReads(f)).toBe(3);
+});
+
+test('a poll that skips the list still retires a covered alert and returns its ticket', async () => {
+    const f = prewriterFixture();
+    let reads = 0;
+    const execute: typeof f.delivery.execute = async (program, args, options) => {
+        if (args[1]?.includes('/dependabot/alerts?state=open')) reads++;
+        return f.execute(program, args, options);
+    };
+    f.delivery.execute = execute;
+    recordAlertScan(f.store, NOW);
+    const retired = await trackDependabotAlerts(f.store, execute, f.delivery.jobs, { enabled: true, status: 'Ready' },
+        later(1), undefined, undefined, f.context);
+    expect(reads).toBe(0);
+    expect(retired).toEqual(new Set([f.job.key]));
+    expect(f.record.status).toBe('resolved');
+    expect(f.writes).toEqual(['note', 'close']);
 });
