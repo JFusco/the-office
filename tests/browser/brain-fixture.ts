@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { captureLearning } from '../../server/knowledge/learning-events';
 import { deliveryMetrics } from '../../server/knowledge/delivery-metrics';
 import { prepareExposure,dispatchExposure } from '../../server/knowledge/lesson-exposure';
@@ -6,7 +6,6 @@ import { selectLessons } from '../../server/knowledge/lesson-selection';
 import { boundEvidence } from '../../server/knowledge/task-briefing';
 import { officeSearch } from '../../server/knowledge/retrieval';
 import { lookupJournal } from '../../server/knowledge/lookup/receipts';
-import { mkdtempSync,rmSync,mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { digest } from '../../server/knowledge/digest';
@@ -19,8 +18,17 @@ import type { Store } from '../../server/store/store';
 export function brainFixture(published = false) {
     const dataRoot=mkdtempSync(join(tmpdir(),'brain-browser-'));
     const databases: DatabaseSync[] = [], database = () => { const db = new DatabaseSync(':memory:'); databases.push(db); return db; };
+    const close = () => {
+        try { for (const db of databases) if (db.isOpen) db.close(); }
+        finally { rmSync(dataRoot, { recursive: true, force: true }); }
+    };
+    try { return { close, read: seedKnowledge(published, dataRoot, database) }; }
+    catch (error) { close(); throw error; }
+}
+
+function seedKnowledge(published: boolean, dataRoot: string, database: () => DatabaseSync) {
     const clock = { now: () => new Date('2026-11-09T17:00:00Z'), monotonic: () => 0 };
-    const stores = new Map(['cec', 'brain', 'cms-field-vocabulary'].map(id => [id, { db: database(), dataRoot:join(dataRoot,id), project: { id,name:id==='cec'?'CEC':id==='brain'?'Brain':'CMS Field Vocabulary' }, state: { tickets:[],messages:[],projectNotes:[],knowledge: { enabled:true,consumed:[],pending:[],retrospectives:[],lessons: [], officeLessons: [], exposures: [] } }, clock, save:()=>{},transaction:<T>(fn:()=>T)=>fn(),emit:()=>{},activeClaims:()=>[] } as unknown as Store]));
+    const stores = new Map(['cec', 'brain', 'cms-field-vocabulary'].map(id => [id, { db: database(), dataRoot:join(dataRoot,id), project: { id, provider: id === 'cec' ? 'azure' : 'github', repository: 'fixture/' + id, name:id==='cec'?'CEC':id==='brain'?'Brain':'CMS Field Vocabulary' }, state: { tickets:[],messages:[],projectNotes:[],knowledge: { enabled:true,consumed:[],pending:[],retrospectives:[],lessons: [], officeLessons: [], exposures: [] } }, clock, save:()=>{},transaction:<T>(fn:()=>T)=>fn(),emit:()=>{},activeClaims:()=>[] } as unknown as Store]));
     for(const store of stores.values()) mkdirSync(store.dataRoot,{recursive:true});
     stores.get('cec')!.state.knowledge!.lessons.push({ id: 'fixture-lesson', scope: 'project', tier: 'guidance', revision: 1, kind: 'pitfall', when: 'Fixture situation', check: 'Fixture check', statement: 'Confirm schema versions before mapping changes', detail: 'Retain the accepted validation receipt alongside the mapping evidence.', stages: ['implement'], paths: [], status: 'active', evidence: [{ kind: 'pr', ref: 'pr:7', url: '', detail: 'Synthetic accepted pull request' }], sourceRetrospectiveId: 'fixture-retrospective', createdAt: '2026-11-09T16:58:00Z', updatedAt: '2026-11-09T16:58:00Z' });
     const revision='a'.repeat(40),notePath='knowledge/tooling/validation-guide.md';
@@ -36,8 +44,5 @@ export function brainFixture(published = false) {
     writeFileSync(join(assignmentDir,'result.json'),JSON.stringify({result:accepted}),{mode:0o600});assignmentStore.state.workLog=[{id:assignmentId,requestId:'fixture-work',stage:'implement',status:'completed',executionStatus:'completed'} as import('../../src/shared').WorkTime];captureLearning(assignmentStore,{kind:'job',id:'fixture-work'},'GH-1','implement','synthetic',accepted,accepted.summary,'work',true);
     assignmentStore.state.knowledge!.rollups=[{id:'rollup:2026-11-06',weekEnding:'2026-11-06',at:clock.now().toISOString(),metrics:deliveryMetrics(assignmentStore,new Date('2026-11-02T17:00:00Z'),clock.now()),summary:'Synthetic accepted weekly review',officeProposalIds:[]}];
 
-    return { close: () => { databases.forEach(db => db.close());rmSync(dataRoot,{recursive:true,force:true}); }, read: async(url: URL, project: string, request = new Request(url)) => {
-        const response=await knowledgeRoute(request,url,stores,project,brain);
-        return response;
-    } };
+    return (url: URL, project: string, request = new Request(url)) => knowledgeRoute(request, url, stores, project, brain);
 }
