@@ -329,8 +329,8 @@ rejected unsent once its grounds are gone. A PR a person closed, a merged PR and
 left as they are. So is a PR with a bot redo that no replacement head has settled; its closure is
 the redo's own stop below.
 
-On a hands-off GitHub project the harness also reads the repository's open Dependabot alerts each
-poll (`server/delivery/intake/dependabot/track-alerts.ts`). An alert open for more than a day with
+On a hands-off GitHub project the harness also reads the repository's open Dependabot alerts
+(`server/delivery/intake/dependabot/track-alerts.ts`). An alert open for more than a day with
 no open Dependabot pull request naming its package gets one issue, created through Effects and
 carrying a hidden marker for the alert number. Under triage its initial placement is Backlog. With a legacy pickup rule, it uses that rule's
 lane. A lesson issue Joe files from the Lessons panel settles its initial placement in Backlog on
@@ -340,6 +340,15 @@ open and no delivery is in flight for the issue, the harness reads that alert's 
 the issue and closes it: completed when fixed, not planned when dismissed. A write it could not
 confirm is never repeated; the record stays blocked, reaches the outbox, and settles once a person
 moves the card or files the issue with the marker.
+
+The open alert list is read on every poll while an alert record is unsettled: `tracking`, `blocked`,
+or tracked, not covered by another delivery, with no job for its issue other than a cancelled one
+(`server/delivery/intake/dependabot/alert-scan-interval.ts`).
+Otherwise it is read at most once every 15 minutes per project, so taking up an alert and closing the
+issue of an alert that is gone can run up to 15 minutes later. A poll that skips the list still runs
+the covered-alert observation described below. The clock is held in memory: a restart reads on the first poll,
+and a scan whose list or Dependabot pull request read fails does not count. A call under a GitHub
+quota hold reads the list every time and does not count as a scan.
 
 Before a tracked alert issue starts its first implementation writer, the delivery claim reads the exact
 alert and verifies the marked issue, its admitted owner and any automatic pickup card. An actionable
