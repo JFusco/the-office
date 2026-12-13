@@ -5,11 +5,18 @@ import type { Store } from '../../store/store';
 import { digest } from '../digest';
 import { knowledgeCitation, lessonCitation } from './citation';
 import type { WorkerKnowledgeResult } from './worker-result';
+import { observeComparisonInputs } from './comparison-inputs';
 
 const sameSubject = (left: LearningSubject | undefined, right: LearningSubject) => left?.kind === right.kind && left.id === right.id;
 
 /** Called only after domain acceptance. One accepted result per assignment, including on replay. */
 export function recordAcceptedKnowledge(store: Store, subject: LearningSubject, stage: string, eventId: string,
+    value: unknown, native?: WorkerKnowledgeResult): void {
+    recordCitations(store, subject, stage, eventId, value, native);
+    if (stage === 'implement') observeComparisonInputs(store, subject, eventId, value);
+}
+
+function recordCitations(store: Store, subject: LearningSubject, stage: string, eventId: string,
     value: unknown, native?: WorkerKnowledgeResult): void {
     const knowledge = store.state.knowledge;
     if (!knowledge || !native || native.stage !== stage || !sameSubject(native.subject, subject)

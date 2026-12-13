@@ -25,6 +25,7 @@ import { scannerAuthored, issueLines, issueSource, type SourceIssue } from './sc
 import { canonical, coverage, scopeContains, sha256, sourceMarker } from './source-observation';
 import { sha } from '../store/readback-evidence';
 import { assertCurrentSourceAcceptance, baselineLinksMatch, prepareSourceEvidence, savedSourceEvidence, type CheckedSourceIssue } from './source-review-evidence';
+import { observeSourceComparison } from '../knowledge/outcomes/source-comparison';
 
 export { accessibilitySources } from '../office/daily-checkpoint-route';
 
@@ -323,11 +324,18 @@ export async function sourceHandoff(store: Store, run: MaintenanceRun, assessmen
         });
         const packet = savedSourceEvidence(store, run);
         const byIssue = new Map(packet?.issues.map(item => [item.issue, item]));
-        const approved = handoffs.map(({ finding, issue }) => {
+        const bound = handoffs.map(({ finding, issue }) => {
             const evidence = byIssue.get(finding.issue);
             if (packet && (!evidence || evidence.id !== finding.evidenceId || evidence.marker !== finding.marker
                 || evidence.source !== finding.source || evidence.node !== issue.node_id))
                 throw new Error(`GH-${finding.issue} did not cite its verified source comparison`);
+            return { finding, issue, evidence };
+        });
+        observeSourceComparison(store, run, assessment, bound.flatMap(({ finding, issue, evidence }) =>
+            evidence && sha(issue.body ?? '') === evidence.bodyHash
+                ? [{ evidence, claim: finding, linksMatch: baselineLinksMatch(evidence.source, evidence.comparison) }]
+                : []));
+        for (const { finding, issue, evidence } of bound) {
             if (actionable(finding)) assertActionableFinding(finding, evidence);
             if (finding.disposition === 'retain-baseline') {
                 if (!evidence?.retrievalFailure)
@@ -335,19 +343,18 @@ export async function sourceHandoff(store: Store, run: MaintenanceRun, assessmen
                 if (sha(issue.body ?? '') !== evidence.bodyHash)
                     throw new Error(`GH-${finding.issue} source issue evidence changed before handoff`);
             }
-            return { finding, issue, evidence };
-        });
+        }
         const assertEvidence = async (issue: SourceIssue, evidence: CheckedSourceIssue | undefined, finding: Finding) => {
             if (!packet || !evidence || sha(issue.body ?? '') !== evidence.bodyHash)
                 throw new Error(`GH-${issue.number} source issue evidence changed before handoff`);
             if (actionable(finding))
                 await assertCurrentSourceAcceptance(store, execute, packet, evidence, finding.disposition === 'baseline-update');
         };
-        for (const { finding, issue, evidence } of approved) {
+        for (const { finding, issue, evidence } of bound) {
             if (actionable(finding)) await assertEvidence(issue, evidence, finding);
         }
         const ledger: string[] = [];
-        for (const { finding, issue, evidence } of approved) {
+        for (const { finding, issue, evidence } of bound) {
             const wait = finding.disposition === 'leave-unchanged' && evidence?.wait === 'full-observation' ? evidence.scan : null;
             const observed = await handoffIssue(store, run, finding, issue.node_id, execute,
                 fresh => assertEvidence(fresh, evidence, finding), !!wait);

@@ -22,8 +22,12 @@ export function boundEvidence(result:KnowledgeSearch):EvidenceSelection {
 export async function taskBriefing(context:KnowledgeContext,project:string,stage:string,task:string,paths:string[]=[]):Promise<EvidenceSelection>{
     return boundEvidence(await retrieve(context,project,`${stage} ${task.split('\n')[0].slice(0,400)} ${paths.join(' ')}`.slice(0,2000),{technicalOnly:true}));
 }
-/** Called again after provider probes, immediately before dispatch: every selected lesson must still be held. */
+/** The selected lesson identities must belong to the project receiving the briefing. */
 export function assertBriefingScope(context:KnowledgeContext,project:string,lessons:LessonSelection):void {
     const knowledge=context.stores.get(project)?.state.knowledge;
-    for(const ref of lessons.selected)if(![...(knowledge?.lessons||[]),...(knowledge?.officeLessons||[])].some(l=>l.id===ref.id&&l.scope===ref.scope))throw Error('Knowledge briefing scope changed before dispatch');
+    for (const ref of lessons.selected) {
+        const held = [...(knowledge?.lessons || []), ...(knowledge?.officeLessons || [])].some(lesson =>
+            lesson.id === ref.id && lesson.scope === ref.scope);
+        if (!held) throw Error('Knowledge briefing scope changed before dispatch');
+    }
 }

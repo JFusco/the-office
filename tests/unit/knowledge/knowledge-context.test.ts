@@ -1,8 +1,11 @@
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { z } from 'zod';
 import { selectLessons, SECTION_LIMIT } from '../../../server/knowledge/lesson-selection';
 const knowledgeContext = (store: Parameters<typeof selectLessons>[0], stage?: string) => selectLessons(store, { stage }).text;
+import { checkedProjectKey } from '../../../server/knowledge/lesson-for-project';
 import { retireLesson } from '../../../server/knowledge/lesson-commands';
+import { assignmentKnowledge } from '../../../server/knowledge/assignment-view';
+import * as modelRoutes from '../../../server/telemetry/model-routes';
 import { WorkerRuntime } from '../../../server/workers/worker-runtime';
 import type { command } from '../../../server/workers/process';
 import type { Lesson, LessonStage } from '../../../src/shared';
@@ -76,6 +79,46 @@ test('the actual worker prompt carries lessons for a delivery stage but not for 
     expect(inputs[0]).toContain('PROJECT LESSONS');
     expect(inputs[0]).toContain('PROMPT-MARKER lesson');
     expect(inputs[1]).not.toContain('PROJECT LESSONS');
+});
+
+test('dispatch renders current guidance and retains the exact prompt selection after asynchronous probes', async () => {
+    const { store } = setup();
+    const stage = 'github-lead-pr';
+    const withdrawn = lesson('Suspended checked instruction', ['review'], { checkedStage: stage, checkedProject: checkedProjectKey(store.project) });
+    const revised = lesson('Earlier wording', ['review']);
+    store.state.knowledge!.lessons = [withdrawn, revised];
+    let prompt = '';
+    const execute: typeof command = async (_program, _args, options = {}) => {
+        prompt = String(options.input);
+        options.onLine?.(JSON.stringify({ type: 'turn.started' }));
+        options.onLine?.(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: '{"ok":true}' } }));
+        return '';
+    };
+    const runtime = new WorkerRuntime(store, execute);
+    const context = { stores: new Map([[store.project.id, store]]), brain: {
+        snapshot: async () => 'a'.repeat(40),
+        search: async () => {
+            Object.assign(withdrawn, { revision: 2, tier: 'hypothesis' });
+            return [];
+        },
+        read: async () => ({ text: '', contentSha256: '' }),
+    } };
+    runtime.knowledgeContext = context;
+    const route = vi.spyOn(modelRoutes, 'resolveModelRoute').mockImplementation(async () => {
+        Object.assign(revised, { revision: 2, statement: 'Current reviewed wording' });
+        return { provider: 'codex', model: 'fixture-model', effort: 'high', source: 'default' };
+    });
+    try {
+        await expect(runtime.run('lead', 'Review the PR', z.object({ ok: z.boolean() }).strict(), { readOnly: true, stage }))
+            .resolves.toEqual({ ok: true });
+    } finally { route.mockRestore(); }
+    const [exposure] = store.state.knowledge!.exposures!;
+    const supplied = assignmentKnowledge(context, store.project.id, exposure.id)?.supplied;
+    expect(supplied?.selected).toEqual([{ scope: 'project', id: revised.id, revision: 2 }]);
+    expect(supplied?.lessonText).toContain(revised.statement);
+    expect(prompt).toContain(supplied!.lessonText);
+    expect(prompt).not.toContain(withdrawn.statement);
+    expect(prompt).not.toContain('Earlier wording');
 });
 
 test("Sam's GitHub CI diagnosis receives repair lessons", () => {

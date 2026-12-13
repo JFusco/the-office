@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { acceptRetrospective } from '../../../server/knowledge/accept-retrospective';
 import { reconcileBlockerFollowups } from '../../../server/knowledge/blocker-followups';
+import { checkedProjectKey } from '../../../server/knowledge/lesson-for-project';
 import { catalogLine } from '../../../server/knowledge/lookup/catalog-line';
 import { unblockBrief } from '../../../server/knowledge/unblock-brief';
 import { job, knowledgeStore, learningLesson } from './knowledge-fixture';
@@ -53,8 +54,26 @@ test('the catalog line names lessons that were not supplied and stays quiet abou
         const k = store.state.knowledge!;
         k.lessons = [learningLesson('given', { when: 'Supplied situation' }), learningLesson('other', { when: 'Reviewing a lockfile change' }), learningLesson('idea', { tier: 'hypothesis', when: 'Unverified idea' }), learningLesson('old', { status: 'retired', when: 'Retired situation' })];
         const line = catalogLine(k, { selected: [{ scope: 'project', id: 'given', revision: 1 }] });
-        expect(line).toContain('1 more lesson for other stages, for example: Reviewing a lockfile change');
+        expect(line).toContain('1 more lesson, for example: Reviewing a lockfile change');
         for (const absent of ['Supplied situation', 'Unverified idea', 'Retired situation']) expect(line).not.toContain(absent);
         expect(catalogLine(undefined, { selected: [] })).toBe('ALSO AVAILABLE BY LOOKUP: Brain technology notes (frameworks and CMS platforms).');
+    } finally { close(); }
+});
+
+test('the catalog counts omitted checked guidance only at its exact stage', () => {
+    const { store, close } = knowledgeStore();
+    try {
+        const k = store.state.knowledge!;
+        const project = checkedProjectKey(store.project);
+        k.lessons = [
+            learningLesson('ordinary', { when: 'Reviewing a lockfile change' }),
+            learningLesson('checked', { when: 'Rehashing comparison files', checkedStage: 'github-implement', checkedProject: project }),
+        ];
+        const publish = catalogLine(k, { selected: [] }, 'github-publish', project);
+        expect(publish).toContain('1 more lesson, for example: Reviewing a lockfile change');
+        expect(publish).not.toContain('Rehashing comparison files');
+        expect(catalogLine(k, { selected: [] }, 'github-implement', project)).toContain(
+            '2 more lessons, for example: Reviewing a lockfile change | Rehashing comparison files');
+        expect(catalogLine(k, { selected: [] }, 'github-implement', 'github:sample/replacement')).not.toContain('Rehashing comparison files');
     } finally { close(); }
 });

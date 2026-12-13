@@ -95,6 +95,30 @@ test('acceptance keeps disjoint paths and links a repeat to its exact match ahea
     } finally { close(); }
 });
 
+test.each(['update', 'supersede'] as const)('a protected %s uses scoped recommendation matching', action => {
+    const { store, close } = knowledgeStore();
+    try {
+        const knowledge = store.state.knowledge!;
+        const approved = learningLesson('approved');
+        const original = structuredClone(approved);
+        knowledge.lessons = [approved];
+        const [id] = acceptInstruction(store, 'existing', { paths: ['target'] });
+        for (let i = 0; i < 2; i++)
+            expect(acceptInstruction(store, 'repeat', { action, targetId: approved.id, paths: ['target'] })).toEqual([]);
+        const existing = knowledge.lessons.find(item => item.id === id)!;
+        expect(existing.repositoryInstruction?.related).toEqual([{
+            source: 'repeat', revision: 1,
+            evidence: [{ kind: 'pr', ref: 'repeat', detail: 'Evidence repeat', url: 'https://example.com/repeat' }],
+        }]);
+        expect(existing.revision).toBe(1);
+        const [separate] = acceptInstruction(store, 'other', { action, targetId: approved.id, paths: ['other'] });
+        expect(knowledge.lessons.find(item => item.id === separate)).toMatchObject({
+            statement: existing.statement, paths: ['other'], status: 'active', tier: 'hypothesis', revision: 1,
+        });
+        expect(approved).toEqual(original);
+    } finally { close(); }
+});
+
 test('declined recommendations retain exact later proof and exclude review-only links', () => {
     const { store, close } = knowledgeStore();
     try {

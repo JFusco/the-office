@@ -2,7 +2,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { z } from 'zod';
 import { assertStrictOutputSchema } from '../../../server/workers/structured-output';
 import { execFileSync } from 'node:child_process';
-import { constants, createCipheriv, createHash, generateKeyPairSync, publicEncrypt, randomBytes } from 'node:crypto';
+import { constants, createCipheriv, createHash, generateKeyPairSync, publicEncrypt, randomBytes, randomUUID } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -15,11 +15,13 @@ import { projectPolicy } from '../../../server/office/project-policy';
 import * as projectHolds from '../../../server/office/project-holds';
 import { GitHubMaintenance } from '../../../server/maintenance/maintenance';
 import { coordination } from '../../../server/scheduling/coordination';
+import { saveUnblockBrief, unblockBrief } from '../../../server/knowledge/unblock-brief';
+import type { MaintenanceResult, WorkTime } from '../../../src/shared';
 import { projectOutbox } from '../../../server/conversations/outbox';
 import type { command } from '../../../server/workers/process';
 import { observationMarker, type ManifestRow, type ScanOrigin } from '../../../server/maintenance/source-observation';
 import { sha } from '../../../server/store/readback-evidence';
-import { reconcileSourceEffects, sourceHandoff } from '../../../server/maintenance/accessibility-sources';
+import { reconcileSourceEffects, sourceHandoff, sourceReviewFindings } from '../../../server/maintenance/accessibility-sources';
 import { savedState } from '../store/saved-state-fixture';
 import { captureSourceReview, QualifiedSourceReviewAgents, sourceReviewOpenInputs, type SourceReviewCapture } from '../workers/source-review-fixture';
 
@@ -972,6 +974,65 @@ const reversion = (row: ManifestRow): ManifestRow => ({
 function readPacket(store: Store, id: string) {
     return JSON.parse(readFileSync(join(store.dataRoot, 'runs', id, 'source-comparisons.json'), 'utf8'));
 }
+
+test.each([
+    { sibling: 'unknown', reverse: false }, { sibling: 'unknown', reverse: true },
+    { sibling: 'confirmed', reverse: false }, { sibling: 'confirmed', reverse: true },
+])('a blocked handoff retains both bound checks (sibling=$sibling, reversed=$reverse)', async ({ sibling, reverse }) => {
+    const { maintenance, provider, store, issue, issues, execute } = setup({ equalPassage: true });
+    const run = maintenance.request();
+    await maintenance.pump(run.id);
+    const k = store.state.knowledge!;
+    k.enabled = true;
+    const assessment = run.steps[0].result as MaintenanceResult & { findings: z.output<typeof sourceReviewFindings> };
+    const [first] = assessment.findings;
+    const packet = readPacket(store, run.id), [entry] = packet.issues;
+    const marker = `<!-- official-source:${sha('second fixture issue')} -->`, evidenceId = sha('second fixture evidence');
+    const secondIssue = { ...issue, number: 8, node_id: 'source-issue-8', html_url: issueUrl.replace(/7$/, '8'),
+        body: issue.body.replace(first.marker, marker) };
+    issues.push(secondIssue);
+    packet.issues.push({ ...entry, issue: secondIssue.number, node: secondIssue.node_id, marker, id: evidenceId, bodyHash: sha(secondIssue.body) });
+    const bytes = JSON.stringify(packet);
+    writeFileSync(join(store.dataRoot, 'runs', run.id, 'source-comparisons.json'), bytes);
+    run.sourceComparison!.sha256 = sha(bytes);
+    const second = { ...first, issue: secondIssue.number, marker, evidenceId, noImpact: sibling === 'unknown' ? null : first.noImpact };
+    const contradicted = { ...first, noImpact: { ...first.noImpact!, observedDigest: sha('wrong observed version') } };
+    assessment.findings = reverse ? [second, contradicted] : [contradicted, second];
+    const id = randomUUID(), session = randomUUID(), stage = 'source-review', role = 'pm', workerProvider = 'synthetic';
+    const dir = join(store.dataRoot, 'sessions', id);
+    mkdirSync(dir, { recursive: true });
+    const saved = JSON.stringify({ result: assessment, session, provider: workerProvider });
+    writeFileSync(join(dir, 'result.json'), saved);
+    writeFileSync(join(dir, 'execution-completion.json'), JSON.stringify({ workerId: id, session, provider: workerProvider, resultSha256: sha(saved) }));
+    writeFileSync(join(dir, 'assignment.json'), JSON.stringify({ id, stage, role, claimId: null,
+        work: { kind: 'maintenance', id: run.id, projectId: store.project.id }, scope: { repository: store.project.repository } }));
+    store.state.workLog!.push({ id, stage, role, requestId: run.id, sessionId: session, provider: workerProvider,
+        status: 'completed', executionStatus: 'completed', endedAt: store.clock.now().toISOString() } as WorkTime);
+    const subject = { kind: 'maintenance', id: run.id } as const;
+    saveUnblockBrief(k, subject, { known: 'Source change', decision: 'Review the proof', next: 'Await owner', at: '', retrospectiveId: 'fixture' });
+
+    const handoff = async () => {
+        await expect(sourceHandoff(store, run, assessment, execute)).rejects.toThrow('no eligible verified source comparison');
+        expect(run.steps.at(-1)?.result).toMatchObject({ outcome: 'blocked', receipts: [] });
+        expect(k.observedActions?.map(row => row.result)).toEqual(reverse ? [sibling, 'contradicted'] : ['contradicted', sibling]);
+    };
+    await handoff();
+    await handoff();
+    const observations = k.observedActions!;
+    expect(observations.map(row => row.lesson.revision)).toEqual([1, 1]);
+    const [lesson] = k.lessons.filter(row => row.checkedStage === stage);
+    expect(lesson).toMatchObject({ id: observations[0].lesson.id, revision: 1, status: 'active', tier: 'hypothesis' });
+    expect(k.lessonHistory ?? []).toEqual([]);
+    expect(new Set(observations.map(row => row.eventId)).size).toBe(1);
+    expect(new Set(observations.map(row => row.inputSha256)).size).toBe(2);
+    expect(observations.map(row => row.source).sort()).toEqual([entry.id, evidenceId].map(value => 'source-comparison:' + value).sort());
+    if (sibling === 'confirmed') {
+        const failure = observations.find(row => row.result === 'contradicted')!;
+        expect(unblockBrief(k, subject)).toContain(`Independent check contradicted: ${failure.reason}`);
+    }
+    expect(provider.writes).toEqual([]);
+    expect(store.db.prepare('SELECT id FROM effects').all()).toEqual([]);
+});
 
 test.each([false, true])('an index omission rechecks the historical scan inventory (registration removed=%s)', async removed => {
     const { maintenance, provider, execute, baseRow, addScan, binding } = setup();

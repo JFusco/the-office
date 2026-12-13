@@ -1,4 +1,5 @@
 import type { Lesson } from '../../src/shared';
+import { retainLesson } from './lesson-history';
 import type { Store } from '../store/store';
 import type { command } from '../workers/process';
 import { easternDay } from '../office/clock';
@@ -10,6 +11,7 @@ function retire(store: Store, lessonId: string, eligible: (lesson: Lesson) => bo
     if (!lesson || !eligible(lesson)) return;
     store.transition('lesson-retired', `Lesson ${reason}: ${lesson.statement}`, () => {
         const now = store.clock.now().toISOString();
+        retainLesson(store.state.knowledge!, lesson);
         Object.assign(lesson, { revision: lesson.revision + 1, status: 'retired', retiredAt: now, retiredBy, updatedAt: now });
     }, 'knowledge');
 }

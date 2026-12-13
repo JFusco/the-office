@@ -51,7 +51,7 @@ test.each(['stopping', 'held', 'draining', 'unchanged'] as const)('checks delive
             if (state === 'held') HOLDS[job.key] = 'Fixture human hold';
             if (state === 'draining') f.store.state.draining = true;
         } finally { release(); }
-        if (state === 'stopping') await expect(run).rejects.toThrow('Lookup assignment is inactive');
+        if (state === 'stopping') await expect(run).rejects.toThrow('Delivery authority unavailable: Exact running delivery scheduler claim is required');
         else if (state === 'held') await expect(run).rejects.toThrow('Explicit human hold');
         else await expect(run).resolves.toEqual({ ok: true });
         expect(execute).toHaveBeenCalledTimes(state === 'stopping' || state === 'held' ? 0 : 1);

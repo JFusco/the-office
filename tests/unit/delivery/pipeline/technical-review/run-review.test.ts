@@ -1,4 +1,5 @@
 import { ProjectProgress } from '../../../../../server/delivery/board/project-progress';
+import { learningLesson } from '../../../knowledge/knowledge-fixture';
 import Ajv from 'ajv';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -50,6 +51,9 @@ test.each([
         let reviewerReturned = false;
         const stale = scenario === 'review-instructions-superseded' || scenario === 'checkout-instructions-superseded';
         const accepted = scenario === 'accepted-technical-review';
+        const priorLesson = learningLesson('prior-review');
+        if (accepted) store.state.knowledge!.lessons = [priorLesson];
+        let dispatchedPrompt = '';
         const assigned: AssignedIssue = { key: 'GH-5', summary: 'Synthetic issue', url, assignee: 'JFusco',
             status: 'open', statusId: '', updated: '2026-12-01T13:00:00Z', type: 'issue', subtask: false };
         store.state.coordination.listener.assigned = [assigned];
@@ -68,6 +72,7 @@ test.each([
         const agents = new Agents(store, async (program, args, options) => {
             expect(program).toBe('codex');
             expect(options?.input).toContain('Original synthetic instructions');
+            if (accepted) dispatchedPrompt = String(options?.input);
             expect(options?.input).toContain('Keep filesystem writes prohibited');
             expect(options?.input).toContain(checks.path);
             expect(readFileSync(checks.path, 'utf8')).toBe('Verified synthetic checks');
@@ -94,6 +99,10 @@ test.each([
                 body: issueBody, labels: [], assignees: [{ id: 1, login: 'JFusco' }],
             });
             if (args[0] === 'remote') {
+                if (accepted && !reviewerReturned && store.state.workLog?.some(work => work.stage === 'github-review')) {
+                    priorLesson.status = 'retired';
+                    store.state.knowledge!.lessons = [priorLesson, learningLesson('current-review')];
+                }
                 if (reviewerReturned && scenario === 'checkout-instructions-superseded') issueBody = 'Newer synthetic instructions';
                 if (reviewerReturned && changedArtifact) {
                     const attempt = store.state.workLog!.at(-1)!.id;
@@ -181,6 +190,11 @@ test.each([
             if (accepted) {
                 const saved = readReviewAttempt(store.db, project.id, attempt)!;
                 const issued = JSON.parse(readFileSync(saved.manifest!.path, 'utf8'));
+                expect(dispatchedPrompt).toContain('Guidance current-review');
+                expect(dispatchedPrompt).not.toContain('Guidance prior-review');
+                expect(readFileSync(issued.prompt.path, 'utf8')).toBe(dispatchedPrompt);
+                const supplied = JSON.parse(readFileSync(issued.lessons.path, 'utf8'));
+                expect(supplied.selected).toEqual([{ scope: 'project', id: 'current-review', revision: 1 }]);
                 const observed = saved.decision!.observed!;
                 const replay = compareHandoffs({
                     attempt: saved, repository: project.repository, candidate: { head, branch, worktree, checkoutSha256: checkoutIdentity(worktree) },

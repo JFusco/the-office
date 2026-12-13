@@ -8,9 +8,10 @@ import { boundEvidence } from '../task-briefing';
 import { referenceVisible } from './reference-scope';
 import { lookupJournal,type LookupJournal } from './receipts';
 import { lookupInstructions } from './instructions';
+import { checkedProjectKey } from '../lesson-for-project';
 
 interface Binding {
-    id:string; tokenHash:Buffer; context:KnowledgeContext; store:Store; claimId?:string;
+    id:string; stage:string; project?:string; tokenHash:Buffer; context:KnowledgeContext; store:Store; claimId?:string;
     snapshot:string|null; active:()=>boolean; journal:LookupJournal; count:number; closed:boolean;
 }
 export class AssignmentLookups {
@@ -19,13 +20,13 @@ export class AssignmentLookups {
     issue(input:{id:string;context:KnowledgeContext;store:Store;dir:string;stage:string;subject?:LearningSubject;claimId?:string;snapshot:string|null;active:()=>boolean}) {
         if(this.bindings.has(input.id))throw Error('Lookup assignment already registered');
         const token=randomBytes(32).toString('base64url');
-        const binding:Binding={...input,tokenHash:createHash('sha256').update(token).digest(),journal:this.journal(input.store,input.dir,input.id,input.stage,input.subject),count:0,closed:false};
+        const binding:Binding={...input,project:checkedProjectKey(input.store.project),tokenHash:createHash('sha256').update(token).digest(),journal:this.journal(input.store,input.dir,input.id,input.stage,input.subject),count:0,closed:false};
         if(!this.live(binding))throw Error('Lookup assignment is inactive');
         this.bindings.set(input.id,binding);
         return {instructions:lookupInstructions(input.id,token),close:()=>{binding.closed=true;this.bindings.delete(input.id);binding.journal.finish();}};
     }
     private live(b:Binding):boolean {
-        return !b.closed&&b.active()&&b.store.state.workLog?.some(w=>w.id===b.id&&w.status==='running')===true&&(!b.claimId||b.store.activeClaims().some(c=>c.id===b.claimId&&c.status==='running'&&c.work.projectId===b.store.project.id));
+        return !b.closed&&b.project===checkedProjectKey(b.store.project)&&b.active()&&b.store.state.workLog?.some(w=>w.id===b.id&&w.status==='running')===true&&(!b.claimId||b.store.activeClaims().some(c=>c.id===b.claimId&&c.status==='running'&&c.work.projectId===b.store.project.id));
     }
     async route(req:Request,url:URL):Promise<Response> {
         const json=(value:unknown,status=200)=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json','Cache-Control':'private, no-store'}});
@@ -42,7 +43,7 @@ export class AssignmentLookups {
             // A missing initial snapshot stays unavailable; lookups must never silently repin to HEAD.
             const unavailable=async():Promise<never>=>{throw Error('No pinned snapshot');};
             const context=binding.snapshot?binding.context:{...binding.context,brain:{snapshot:unavailable,search:unavailable,read:unavailable}};
-            const evidence=boundEvidence(await retrieve(context,project,query,{snapshot:binding.snapshot||undefined}));
+            const evidence=boundEvidence(await retrieve(context,project,query,{snapshot:binding.snapshot||undefined,stage:binding.stage}));
             if(!this.live(binding))return json({error:'Knowledge lookup expired'},404);
             if(evidence.selected.every(s=>referenceVisible(binding.context,project,s.reference)))response={...response,...evidence,outcome:evidence.selected.length?'served':'unavailable'};
         } catch { /* Fail closed without exposing provider or filesystem diagnostics. */ }

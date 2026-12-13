@@ -3,6 +3,7 @@ import { visibleMaintenanceTriggerIds } from './maintenance-triggers';
 import { closesPendingReview } from './record-trigger';
 import { harperSource } from './review-material';
 import { pendingTriggerIds } from './review-queue';
+import { retainLesson } from './lesson-history';
 import type { Store } from '../store/store';
 import { visibleTicketTriggerIds, visibleTriggerIds } from './retrospective-triggers';
 
@@ -14,6 +15,7 @@ export function retireLesson(store: Store, lessonId: unknown): void {
     if (lesson.status === 'retired') return;
     store.transition('lesson-retired', `Lesson retired: ${lesson.statement}`, () => {
         const now = store.clock.now().toISOString();
+        retainLesson(store.state.knowledge!, lesson);
         Object.assign(lesson, { revision: lesson.revision + 1, status: 'retired', retiredAt: now, retiredBy: 'human', updatedAt: now });
     }, 'knowledge');
 }
@@ -54,6 +56,7 @@ export function reactivateLesson(store: Store, lessonId: unknown): void {
     if (lesson.supersededBy) throw new Error('A superseded lesson cannot be reactivated; retire or edit its replacement instead');
     store.transition('lesson-reactivated', `Lesson reactivated: ${lesson.statement}`, () => {
         const now = store.clock.now().toISOString();
+        retainLesson(store.state.knowledge!, lesson);
         Object.assign(lesson, { revision: lesson.revision + 1, status: 'active', reactivatedAt: now, updatedAt: now, retiredAt: undefined, retiredBy: undefined });
     }, 'knowledge');
 }

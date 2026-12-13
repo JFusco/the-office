@@ -63,7 +63,8 @@ function packetReferences(file: string, name: string): { subject: string; refs: 
 export function expireLearningPackets(store: Store): void {
     const knowledge = store.state.knowledge, root = resolve(store.dataRoot, 'retrospectives');
     if (!knowledge || !existsSync(root)) return;
-    const lessons = [...knowledge.lessons, ...(knowledge.officeLessons || [])].filter(item => item.status === 'active');
+    const lessons = [...knowledge.lessons, ...(knowledge.officeLessons || [])].filter(item => item.status === 'active')
+        .concat(knowledge.lessonHistory || []);
     const followups = (knowledge.followups || []).filter(item => item.disposition !== 'confirmed'), improvements = (knowledge.improvements || []).filter(item => item.status !== 'closed');
     const retained = new Set([
         ...knowledge.pending.map(item => item.id),

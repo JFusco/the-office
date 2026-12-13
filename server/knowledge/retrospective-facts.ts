@@ -1,4 +1,5 @@
 import { retrospectiveLessons } from './retrospective-lessons';
+import { checkedProjectKey } from './lesson-for-project';
 import type { Lesson, LessonEvidence, PendingRetrospective } from '../../src/shared';
 import { blockingTrigger } from './blocking-trigger';
 import type { Store } from '../store/store';
@@ -60,7 +61,7 @@ export function retrospectiveFacts(store: Store, job: RetrospectiveSubject, pend
     });
     const stages = [pending.event.stage, job.stage, ...job.steps.map(step => step.stage), ...(pending.opportunities || []).map(item => item.stage)];
     if (job.kind === 'maintenance') stages.push('follow-up');
-    const lessons = retrospectiveLessons(store.state.knowledge, store.project.provider, stages, ENTRIES);
+    const lessons = retrospectiveLessons(store.state.knowledge, store.project.provider, stages, ENTRIES, checkedProjectKey(store.project));
     const packet: RetrospectivePacket = {
         trigger: { id: pending.id, kind: blockingTrigger(pending) ?? pending.trigger, event: pending.event },
         job: { kind: job.kind, id: job.id, key: job.key, status: job.status, stage: job.stage, issueUrl, pr: job.pr, prUrl, head: job.head, reroutes: job.reroutes, repairAttempts: job.repairCycle?.attempts || 0, detail: clip(job.detail), approach: job.approach ? { ...job.approach, checks: job.approach.checks.slice(0, ENTRIES).map(check => clip(check, SHORT)), reason: clip(job.approach.reason) } : null },

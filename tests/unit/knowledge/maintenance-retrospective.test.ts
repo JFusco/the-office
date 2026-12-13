@@ -152,7 +152,7 @@ test('a run with long ledgers, many steps and many artifacts stays within the pa
     expect(packet.omitted.steps).toBe(12 - kept.length);
 });
 
-test("Harper's accepted maintenance lesson reaches the next vendor review and follow-up, but no CEC or leadership stage", async () => {
+test("Harper's unverified suggestion stays private while approved maintenance guidance reaches the next worker", async () => {
     const { store } = setup();
     const run = seedRun(store, blockedRun());
     const root = resolve(store.dataRoot, 'runs', run.id);
@@ -173,8 +173,11 @@ test("Harper's accepted maintenance lesson reaches the next vendor review and fo
     expect(prompts[0]).toContain('partial vendor observation');
     expect(prompts[0]).not.toContain(`artifact:${run.id}:2-vendor-review.json`);
     expect(scheduledRetrospectives(store, never)).toEqual([]);
+    expect(knowledge.lessons.find(entry => entry.statement.startsWith('Read the saved scan artifact'))?.tier).toBe('hypothesis');
+    expect(knowledgeContext(store, 'vendor-review')).not.toContain('Read the saved scan artifact');
+    knowledge.lessons.push(lesson('Approved guidance for maintenance review', ['maintenance']));
     for (const stage of ['vendor-review', 'follow-up', 'proposal', 'proposal-plan', 'proposal-plan-review', 'proposal-review', 'package-verification', 'draft-pr'])
-        expect(knowledgeContext(store, stage)).toContain('Read the saved scan artifact');
+        expect(knowledgeContext(store, stage)).toContain('Approved guidance for maintenance review');
     for (const stage of ['github-implement', 'daily-cto', 'retrospective', 'mailbox'])
         expect(knowledgeContext(store, stage)).not.toContain('Read the saved scan artifact');
     // The actual worker prompt for Morgan's read-only vendor review carries the lesson.
@@ -187,7 +190,8 @@ test("Harper's accepted maintenance lesson reaches the next vendor review and fo
     };
     await new WorkerRuntime(store, execute).run('pm', 'CMS maintenance · vendor-review', z.object({ ok: z.boolean() }).strict(), { readOnly: true, stage: 'vendor-review', requestId: run.id });
     expect(inputs[0]).toContain('PROJECT LESSONS');
-    expect(inputs[0]).toContain('Read the saved scan artifact before fetching a vendor changelog');
+    expect(inputs[0]).toContain('Approved guidance for maintenance review');
+    expect(inputs[0]).not.toContain('Read the saved scan artifact before fetching a vendor changelog');
 });
 
 test('delivery lessons tagged any reach maintenance stages; bare draft-pr stays an implement stage on CEC', () => {

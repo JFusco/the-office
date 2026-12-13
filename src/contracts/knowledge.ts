@@ -25,6 +25,10 @@ export interface RepositoryInstruction {
 }
 export type LessonTier = 'hypothesis' | 'guidance' | 'procedure' | 'rule';
 export interface Lesson {
+    /** A checked project method is supplied only at the exact observed stage. */
+    checkedStage?: string;
+    /** Canonical repository identity for the independent check. */
+    checkedProject?: string;
     originProjectId?:string;
     tier: LessonTier;
     revision: number;
@@ -176,6 +180,11 @@ export interface KnowledgeState {
     exposures?: LessonExposure[];
     lookups?: import('./knowledge-lookups').KnowledgeLookupSummary[];
     outcomes?: import('./knowledge-outcomes').KnowledgeOutcome[];
+    /** Local audit records. Never included in Office mirrors or public snapshots. */
+    observedActions?: import('./knowledge-outcomes').ObservedAction[];
+    lessonHistory?: Lesson[];
+    /** An ordinary approval can remain useful outside the precise stage that contradicted it. */
+    stageExceptions?: { id: string; revision: number; stage: string; project?: string }[];
     /** Raw observations, including repeated reads. Does not establish that Harper reviewed them. */
     learningConsumed?: string[];
     /** Accepted material identities outlive the bounded display history. */
@@ -226,6 +235,7 @@ export interface LearningOpportunity {
 }
 export interface LessonReference { scope: 'project' | 'office'; id: string; revision: number }
 export interface LessonExposure {
+    project?: string;
     evidence?:{reference:import('./knowledge-retrieval').KnowledgeReference;excerptSha256:string}[];
     evidenceDigest?:string; brainSnapshot?:string|null; suppliedTextSha256?:string;
     id: string; subject?: LearningSubject; stage: string; at: string; dispatchedAt?: string;

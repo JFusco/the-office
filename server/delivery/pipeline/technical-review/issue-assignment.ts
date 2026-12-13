@@ -36,7 +36,7 @@ export function createReviewDispatch(delivery: GitHubDelivery, job: TicketJob, i
             const approved = writer.inputs.map(input => ({ id: input.id, path: input.artifact?.path ?? null, required: input.required,
                 gap: input.gap ?? (input.artifact ? null : 'missing') }));
             const manifestPath = resolve(dir, 'technical-review-assignment.json');
-            const fullPrompt = `${prompt}\nTECHNICAL REVIEW ASSIGNMENT: ${manifestPath}\n` +
+            const fullPrompt = `${prompt()}\nTECHNICAL REVIEW ASSIGNMENT: ${manifestPath}\n` +
                 `Read supplied writer evidence through the verified paths below. Original locators are provenance. Use the frozen issue and comments as the instructions. ` +
                 `Report independent provider reads as your own observations. In citedInputIds list only the supplied IDs relied on. ` +
                 `For a served Office knowledge lookup, cite lookup:<assignment>:<index> alongside the applicable knowledge citation. ` +
