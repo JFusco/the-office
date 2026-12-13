@@ -1,10 +1,11 @@
 import type { OfficeSnapshot, AzureBuild } from '../shared';
 export function liveBuildTiming(build: AzureBuild, server: number, delta: number, fresh: boolean): AzureBuild {
-    const age = server + delta - Date.parse(build.observedAt || '');
+    const observed = Date.parse(build.observedAt || '');
+    const age = server + delta - observed;
     if (build.status === 'completed')
         return build;
     const origin = Date.parse(build.startedAt || build.queuedAt || '');
-    if (!fresh || !Number.isFinite(origin) || origin > server + 2000 || !Number.isFinite(age) || age < -2000 || age > 150000)
+    if (!fresh || !Number.isFinite(origin) || origin > server + 2000 || !Number.isFinite(age) || observed > server + 2000 || age > 150000)
         return { ...build, timerStatus: 'last-confirmed' };
     return { ...build, timerStatus: 'live', durationMs: build.durationMs == null ? null : build.durationMs + (build.startedAt ? delta : 0), queueMs: build.startedAt ? build.queueMs : build.queueMs == null ? null : build.queueMs + delta, stages: build.stages.map(stage => ({ ...stage, durationMs: stage.state === 'inProgress' && stage.durationMs != null ? stage.durationMs + delta : stage.durationMs })) };
 }
