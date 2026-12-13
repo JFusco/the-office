@@ -40,9 +40,18 @@ export function startEvent(incident: Incident, issue: number) {
 /** The command handler independently reads GitHub and enforces revision and replay semantics. */
 export function bindEvent(incident: Incident, merge: string, input: SubjectFix[]) {
     const repair = incident.repair;
-    if (!repair || !/^[a-f0-9]{40}$/.test(merge) || input.length !== repair.subjects.length) return null;
+    if (!repair || !/^[a-f0-9]{40}$/.test(merge)) return null;
+    const bindings = validatedBindings(incident, repair.subjects, input);
+    if (!bindings) return null;
+    return { kind: 'fix-bound' as const, reference: merge, bindings, expectedRevision: incident.revision,
+        eventId: 'bind-' + digest([repair.event, incident.revision, merge, bindings]) };
+}
+
+/** Check the planned subject routes before opening an issue and again against the recorded start. */
+export function validatedBindings(incident: Incident, subjects: RepairSubject[], input: SubjectFix[]) {
+    if (input.length !== subjects.length) return null;
     const byKey = new Map(incident.subjects.filter(s => s.status === 'open').map(s => [repairSubject(s).subject, s]));
-    const remaining = new Map(repair.subjects.map(s => [s.subject, s.digest]));
+    const remaining = new Map(subjects.map(s => [s.subject, s.digest]));
     const bindings: SubjectFix[] = [];
     for (const raw of input) {
         const binding = SubjectFixSchema.safeParse(raw).data;
@@ -62,7 +71,5 @@ export function bindEvent(incident: Incident, merge: string, input: SubjectFix[]
         bindings.push(binding);
     }
     if (remaining.size || byKey.size !== bindings.length) return null;
-    bindings.sort((a, b) => a.subject < b.subject ? -1 : 1);
-    return { kind: 'fix-bound' as const, reference: merge, bindings, expectedRevision: incident.revision,
-        eventId: 'bind-' + digest([repair.event, incident.revision, merge, bindings]) };
+    return bindings.sort((a, b) => a.subject < b.subject ? -1 : 1);
 }

@@ -1,0 +1,136 @@
+import { lstatSync, mkdirSync, readdirSync, realpathSync } from 'node:fs';
+import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import { acquireDeployLock, type DeployLock } from '../release/deploy-lock';
+import { withFollowCheckpoint, withFollowClaim, type FollowSession } from './follow-checkpoint';
+import { activatedFollow, deployFollow } from './follow-deploy';
+import { followOffice } from './follow-office';
+import { operations } from './follow-operations';
+import type { Follow } from './follow-repair';
+import type { Observation } from './read-office';
+import { repairCase } from './repair-case';
+import { requireProof } from './trial-github';
+
+type Wake = { status?: string; mode?: string; observation?: Observation };
+const live = { operations, deployFollow, followOffice };
+
+function caseDirectory(session: FollowSession, key: string) {
+    requireProof(/^[0-9a-f]{64}$/.test(key));
+    const dir = join(session.dir, key);
+    if (!lstatSync(dir, { throwIfNoEntry: false })) mkdirSync(dir, { mode: 0o700 });
+    const file = lstatSync(dir);
+    requireProof(realpathSync(dir) === dir && file.isDirectory() && file.uid === process.getuid?.() && !(file.mode & 0o077));
+    return dir;
+}
+
+async function choose(session: FollowSession, observed: Observation | undefined, office: ReturnType<typeof followOffice>) {
+    const active = session.journal.active();
+    if (active) return active;
+    if (!observed || session.store.activeClaims().length) return;
+    for (const item of observed.rows.filter(r => r.candidate)) {
+        const entry = await office.active(item.id);
+        if (!entry || entry.instance !== observed.instance || entry.source !== observed.commit ||
+            entry.incident.fingerprint !== item.cause) continue;
+        const { key, subjects } = repairCase(entry.incident);
+        if (!isDeepStrictEqual(subjects.map(s => s.digest).sort(), [...item.digests].sort())) continue;
+        if (session.journal.find(key)) continue;
+        const row: Follow = { id: item.id, instance: entry.instance, source: entry.source, key,
+            policy: session.hash, stage: 'diagnose', reason: 'Check the current episode and owner.', verified: {} };
+        requireProof(session.current());
+        session.journal.save(row);
+        return row;
+    }
+}
+
+/** One step per wake. A prior claim survives observation backoff and an interrupted App response.
+ * Only its original action can reconcile it. No open selection is required to observe a fix. */
+export async function followWake(data: string, port: number, result: Wake, wiring = live) {
+    const observed = result.mode === 'drive' && result.status === 'checked' &&
+        result.observation?.reason === 'observed' ? result.observation : undefined;
+    if (!observed && result.status !== 'reconcile') return;
+    let controller: DeployLock | undefined;
+    try {
+        return await progress(data, port, observed, wiring, dir => { controller = acquireDeployLock(dir, 'controller'); });
+    } finally { controller?.release(); }
+}
+
+async function progress(data: string, port: number, observed: Observation | undefined, wiring: typeof live,
+    reserve: (dir: string) => void) {
+    const office = wiring.followOffice(data, port);
+    const outcome = await withFollowCheckpoint(data, !!observed?.selected, async session => {
+        const row = await choose(session, observed, office);
+        if (!row) return;
+        if (row.policy !== session.hash) {
+            row.reason = 'Reconcile the original policy and case before proceeding.';
+            session.journal.save(row);
+            return { reason: row.reason };
+        }
+        const dir = caseDirectory(session, row.key);
+        if (row.launch === 'reserved') {
+            // The first wake owns this independent PID lock through controller return. A later
+            // owner can only acknowledge the active release or surface the interrupted operation.
+            try { reserve(dir); } catch { return { reason: 'Wait for the reserved controller.' }; }
+            const landed = activatedFollow(data, row);
+            if (!session.current()) return;
+            row.stage = landed ? 'observe' : 'held';
+            if (landed) row.launch = 'returned';
+            row.reason = landed ? 'Read the Office outcomes for the active release.' : 'Inspect the original controller journal. Launch already reserved.';
+            session.journal.save(row);
+            return { reason: row.reason };
+        }
+        return withFollowClaim(session, row.key, row.pending?.intent, async (claim, current) => {
+            let launch: Follow | undefined;
+            try {
+                const run = wiring.operations({ session, row, current, dir, data, office });
+                const progress = await run.step(claim, value => { reserve(dir); launch = value; });
+                return { progress, launch, dir, policy: session.policy };
+            } catch {
+                const saved = session.journal.find(row.key)!;
+                const uncertain = saved.pending || saved.binding || saved.launch;
+                if (current()) {
+                    const attempts = readdirSync(dir).filter(n => /^[a-f0-9]{64}\.attempts\.json$/.test(n));
+                    if (!uncertain && (saved.stage === 'diagnose' || saved.stage === 'prepare') &&
+                        attempts.length > (saved.diagnosis ? 1 : 0) && !saved.candidate && !saved.merge && !saved.verified.merge) {
+                        saved.stage = 'held';
+                        saved.reason = 'Inspect the model decision, scope, access and independent checks before proceeding.';
+                    } else saved.reason = uncertain ? 'Read back the original action before proceeding.'
+                        : 'Recheck Office ownership, the exact head and provider evidence.';
+                    session.journal.save(saved);
+                }
+                return { reason: saved.reason };
+            }
+        });
+    });
+    if (!outcome || !('progress' in outcome)) return outcome;
+    if (!outcome.launch) return outcome.progress;
+    const { launch: row, policy, dir } = outcome;
+    // The deployment controller takes the private lock for a verified snapshot. Do not hold it
+    // while the controller runs. Reacquire briefly to check the original reservation and ownership.
+    let reservation = row;
+    const check = async (manifestDigest?: string) => !!await withFollowCheckpoint(data, false, async session => {
+        if (row.launch !== 'reserved' || !row.fixEvent || row.manifestDigest !== undefined ||
+            !isDeepStrictEqual(session.journal.active(), row) || session.hash !== row.policy ||
+            session.store.activeClaims().length || session.store.db.prepare(
+                "SELECT 1 FROM effects WHERE status IN ('prepared','dispatching','uncertain')").get()) return false;
+        const input = { data, dir, row, office, session, current: session.current };
+        if (!await wiring.operations(input).idle() || !session.current()) return false;
+        if (manifestDigest !== undefined) {
+            if (!/^[a-f0-9]{64}$/.test(manifestDigest)) return false;
+            reservation = { ...row, manifestDigest };
+            session.journal.save(reservation);
+        }
+        return true;
+    });
+    const ok = await wiring.deployFollow({ data, dir, row, policy, current: () => check(), recordBuild: check });
+    return withFollowCheckpoint(data, false, async session => {
+        const saved = session.journal.active();
+        if (!saved || !isDeepStrictEqual(saved, reservation) || session.hash !== row.policy) return;
+        const landed = ok && activatedFollow(data, saved);
+        if (!session.current()) return;
+        saved.stage = landed ? 'observe' : 'held';
+        saved.launch = 'returned';
+        saved.reason = landed ? 'Verify the active release and each Office outcome.' : 'Inspect the controller journal before proceeding.';
+        session.journal.save(saved);
+        return { stage: saved.stage, reason: saved.reason, incident: saved.id };
+    });
+}

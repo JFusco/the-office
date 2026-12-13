@@ -9,7 +9,7 @@ import type { RepairAction } from './repair-action';
 import type { Bot } from './repair-activation';
 import { requireProof, TrialGitHub } from './trial-github';
 import { beforeIssue, createIssue, readIssue } from './trial-issue';
-import { trialAction, trialBefore, trialReceipt } from './trial-proof';
+import { savedTrialBefore, trialAction, trialBefore, trialReceipt } from './trial-proof';
 import { beforePull, readPull, sendPull } from './trial-pull';
 import { beforePush, checkPush, pushBranch, readPush } from './trial-push';
 
@@ -63,7 +63,7 @@ export function trialProvider(store: Store, bot: Bot, cwd: string, execute: type
                 writer?.principal === 'app' && writer.installationId === installationId && writer.repositoryId === repositoryId &&
                 writer.appId === appId && writer.login === botLogin && writer.botId === botId &&
                 Date.parse(dispatchedAt) <= store.clock.now().getTime());
-            const before = trialBefore(github.bot, action, (original.expectedState as { before: unknown }).before);
+            const before = savedTrialBefore(github.bot, action, original);
             await github.checkRepository();
             const record = action.kind === 'issue' ? await readIssue(github, action, dispatchedAt) :
                 action.kind === 'push' ? await readPush(github, action, dispatchedAt) :

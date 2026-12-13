@@ -39,5 +39,8 @@ export function observerProof(db: DatabaseSync) {
     if (db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='github_write_routes'").get())
         for (const row of db.prepare('SELECT * FROM github_write_routes ORDER BY project_id,operation').iterate())
             digest.update('github_write_routes:' + JSON.stringify(row) + '\n');
+    if (db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='overlord_follow'").get())
+        for (const row of db.prepare('SELECT * FROM overlord_follow ORDER BY id').iterate())
+            digest.update('overlord_follow:' + JSON.stringify(row) + '\n');
     return digest.digest('hex');
 }

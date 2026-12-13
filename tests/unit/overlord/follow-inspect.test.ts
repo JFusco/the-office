@@ -1,0 +1,299 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, onTestFinished, test, vi } from 'vitest';
+import { publicationEvidence } from '../../../server/overlord/automated-publication';
+import { OPERATOR_LOGIN } from '../../../server/github/identity/office-authors';
+import { authorizeRepair } from '../../../server/overlord/authorize-repair';
+import { inspectRepair } from '../../../server/overlord/follow-inspect';
+import type { Follow } from '../../../server/overlord/follow-repair';
+import { database, project } from '../../../server/overlord/read-checkpoint';
+import { digest } from '../../../server/overlord/repair-case';
+import { reviewedRepair } from '../../../server/overlord/reviewed-repair';
+import { Store } from '../../../server/store/store';
+import type { command } from '../../../server/workers/process';
+import { APP as bot } from '../github/identity/support/route-fixture';
+import { recordedRoutes } from './follow-routes-fixture';
+import { admission, fixing, proof } from './repair-fixture';
+
+vi.mock('../../../server/overlord/automated-publication', () => ({ publicationEvidence: vi.fn() }));
+
+function fixture(stage: 'new' | 'issue' | 'ready' | 'merged' = 'new') {
+    const a = stage === 'new' ? admission() : fixing(), { incident, claim, source } = a;
+    const { candidate, review, branch, tree, head } = proof(a);
+    const data = mkdtempSync(join(tmpdir(), 'office-inspect-')), dir = join(data, 'overlord');
+    mkdirSync(dir, { mode: 0o700 });
+    const store = new Store(database(dir), project, dir, { now: () => a.now, monotonic: () => 0 });
+    onTestFinished(() => { store.close(); rmSync(data, { recursive: true, force: true }); vi.resetAllMocks(); });
+    const row: Follow = { id: incident.id, key: claim, source, stage: 'diagnose', verified: {}, reason: '',
+        policy: digest('policy'), instance: 'fixture' };
+    const user = { id: bot.botId, login: bot.botLogin }, repo = { id: bot.repositoryId, full_name: project.repository };
+    const labels = ['bug', 'area:ui'].map(name => ({ name })), merged = stage === 'merged', commit = '9'.repeat(40);
+    const issue = { number: 38, state: merged ? 'closed' : 'open', title: row.id, body: claim, labels, user };
+    const pull = { number: 58, body: '## Checklist\n- [x] `pnpm run verify:ci` passes.', state: merged ? 'closed' : 'open', user, head: { ref: branch, sha: head, repo }, base: { ref: 'main', repo },
+        merged, merged_by: user, merge_commit_sha: commit, draft: false, mergeable_state: 'clean' };
+    const revision = { sha: commit, commit: { tree: { sha: tree } }, parents: [{ sha: source }, { sha: head }] };
+    const open: unknown[][] = [[]], refs: unknown[][] = [[]], pulls: unknown[][] = [[]];
+    const intent = (kind: string, input: object) => digest([claim, kind, input]);
+    if (stage !== 'new') {
+        row.stage = 'prepare'; row.issue = issue.number;
+        row.verified.issue = intent('issue', { claim, labels: ['area:ui', 'bug'] });
+        if (!merged) open[0].push(issue);
+    }
+    if (stage === 'ready' || merged) {
+        row.pr = pull.number; row.candidate = candidate; row.review = review; row.stage = 'deliver';
+        row.verified.push = intent('push', { branch, head });
+        row.verified.draft = intent('draft', { issue: issue.number, branch, head });
+        row.verified.ready = intent('ready', { pr: row.pr, head });
+        if (merged) row.verified.merge = intent('merge', { pr: row.pr, ...reviewedRepair(candidate, review, claim, source, branch)! });
+        refs[0].push({ name: branch, commit: { sha: head } });
+        pulls[0].push(pull);
+    }
+    const linked = { number: pull.number, state: merged ? 'MERGED' : 'OPEN', headRefName: branch, headRefOid: head,
+        repository: { databaseId: repo.id } };
+    const links = { nodes: row.pr ? [linked] : [], totalCount: row.pr ? 1 : 0, pageInfo: { hasNextPage: false } };
+    const graphIssue = { number: issue.number, state: merged ? 'CLOSED' : 'OPEN', closedByPullRequestsReferences: links };
+    const graphRepository = { databaseId: repo.id, issue: graphIssue };
+    const graph: Record<string, unknown> = { data: { repository: graphRepository } };
+    const editedAt = '2026-11-24T00:01:00Z';
+    const createdAt = '2026-11-24T00:00:00Z';
+    const edit = { id: 'quality-edit', createdAt: editedAt, editedAt, deletedAt: null as string | null,
+        editor: { login: OPERATOR_LOGIN, id: 'operator-node' } as { login: string; id: string } | null };
+    const history = { number: pull.number, url: 'https://github.com/' + project.repository + '/pull/' + pull.number,
+        state: 'OPEN', baseRefName: 'main', headRefName: branch, headRefOid: head, title: 'fix(ui): restore display',
+        body: pull.body, createdAt, lastEditedAt: editedAt, includesCreatedEdit: true,
+        userContentEdits: { totalCount: 2, nodes: [edit, { ...edit, id: 'original', editedAt: createdAt, editor: null }],
+            pageInfo: { hasNextPage: false } } };
+    const pages: Record<string, unknown> = {
+        '': repo, 'git/ref/heads/main': { ref: 'refs/heads/main', object: { type: 'commit', sha: merged ? commit : source } },
+        'labels?per_page=100': [labels], 'issues?state=open&per_page=100': open, 'branches?per_page=100': refs,
+        'issues/38': issue, 'pulls/58': pull, ['commits/' + commit]: revision,
+        ['pulls?state=all&per_page=100&head=' + encodeURIComponent(project.repository.split('/')[0] + ':' + branch)]: pulls,
+    };
+    const read = vi.fn(async () => structuredClone(incident));
+    const current = vi.fn(() => true);
+    const execute = vi.fn<typeof command>(async (program, args, options) => {
+        expect(program).toBe('gh');
+        expect(options?.readOnly).toBe(true);
+        expect(args[0]).toBe('api');
+        if (args[1] === 'graphql') {
+            const [owner, name] = project.repository.split('/');
+            if (args[2] === '--input') {
+                expect(args.slice(2)).toEqual(['--input', '-']);
+                const { query, variables } = JSON.parse(options!.input!);
+                expect(query).toContain('userContentEdits');
+                expect(variables).toEqual({ owner, name, number: pull.number });
+                return JSON.stringify({ data: { repository: { nameWithOwner: project.repository, pullRequest: history } } });
+            }
+            expect(args.slice(2)).toEqual(['-f', expect.stringContaining('closedByPullRequestsReferences'), '-f', 'owner=' + owner,
+                '-f', 'name=' + name, '-F', 'number=' + issue.number]);
+            return JSON.stringify(graph);
+        }
+        const prefix = 'repos/' + project.repository;
+        expect(args[1].startsWith(prefix)).toBe(true);
+        const path = args[1].slice(prefix.length).replace(/^\//, '');
+        expect(Object.hasOwn(pages, path)).toBe(true);
+        expect(args.slice(2)).toEqual(Array.isArray(pages[path]) ? ['--paginate', '--slurp'] : []);
+        return JSON.stringify(pages[path]);
+    });
+    const evidence = { base: source, branch, testedCommit: 'd'.repeat(40), testedTree: tree };
+    vi.mocked(publicationEvidence).mockResolvedValue(evidence);
+    const input: Parameters<typeof inspectRepair>[0] = { data, dir, row, store, bot, current, incident: read,
+        policy: { version: 1, mode: 'diagnose', repo: dir, checks: '/fixture', sha256: digest('checks'), executables: {},
+            repositoryId: bot.repositoryId, hook: digest('hook') } };
+    return { row, pages, read, current, execute, open, refs, pulls, pull, revision, incident, issue, branch, evidence, input,
+        graph, graphRepository, graphIssue, links, linked, store, history, edit, routes: () => recordedRoutes(store, data, input.policy.hook),
+        owner: (data: unknown) => writeFileSync(join(dir, 'owners.json'), JSON.stringify(data), { mode: 0o600 }),
+        inspect: () => inspectRepair(input, execute) };
+}
+
+test.each([['new', 'issue'], ['issue', 'reproduce'], ['ready', 'merge'], ['merged', 'bind']] as const)(
+    'authorizes only the next step from %s with read-only evidence', async (state, next) => {
+        const f = fixture(state), routes = f.routes();
+        routes.all();
+        const result = await f.inspect();
+        expect(result?.claim).toBe(f.row.key);
+        expect(result?.publication).toEqual(new Set(['issue', 'push', 'draft', 'ready', 'merge']));
+        expect(routes.token).not.toHaveBeenCalled();
+        expect(authorizeRepair(result!).step).toBe(next);
+        expect(f.read).toHaveBeenCalledTimes(2);
+        expect(publicationEvidence).toHaveBeenCalledTimes(state === 'ready' ? 1 : 0);
+    });
+
+test('only verified, current activations qualify, including at the end of a long inspection', async () => {
+    const f = fixture(), routes = f.routes();
+    routes.promote('issue');
+    const partial = (await f.inspect())!;
+    expect(partial.publication).toEqual(new Set(['issue']));
+    expect(authorizeRepair(partial)).toEqual({ step: 'wait', reason: 'App route unavailable' });
+    for (const kind of ['push', 'draft', 'ready', 'merge'] as const) routes.promote(kind);
+    expect(authorizeRepair((await f.inspect())!).step).toBe('issue');
+    f.read.mockResolvedValueOnce(f.incident).mockImplementationOnce(async () => {
+        routes.revoke('merge');
+        return f.incident;
+    });
+    const revoked = (await f.inspect())!;
+    expect(revoked.publication.has('merge')).toBe(false);
+    expect(authorizeRepair(revoked).step).toBe('wait');
+    expect(routes.token).not.toHaveBeenCalled();
+});
+
+test('a corrupted trial under an active marker prevents delivery', async () => {
+    const f = fixture('ready'), routes = f.routes();
+    routes.all();
+    const proof = f.store.getEffect('trial-draft')!;
+    proof.qualification!.actor.id = 123;
+    f.store.putEffect(proof);
+    const result = (await f.inspect())!;
+    expect(result.publication.has('draft')).toBe(false);
+    expect(authorizeRepair(result).step).toBe('wait');
+    expect(routes.token).not.toHaveBeenCalled();
+});
+
+test.each(['pause', 'owner', 'mention', 'competing-branch', 'decision', 'revision', 'changed-case'])('defers to %s', async fault => {
+    const f = fixture();
+    if (fault === 'pause') f.current.mockReturnValue(false);
+    if (fault === 'owner') f.owner({ [f.row.id]: 'owner' });
+    if (fault === 'mention') {
+        f.open[0].push(...Array.from({ length: 100 }, (_, n) => ({ title: 'Other work', body: null, number: n + 100 })));
+        f.open.push([{ title: 'Other work', body: f.incident.fingerprint, number: 11 }]);
+    }
+    if (fault === 'competing-branch') f.refs[0].push({ name: f.branch, commit: { sha: 'f'.repeat(40) } });
+    if (fault === 'decision') f.current.mockReturnValueOnce(true).mockReturnValue(false);
+    if (fault === 'revision') f.read.mockResolvedValueOnce(f.incident).mockResolvedValue({ ...f.incident, revision: f.incident.revision + 1 });
+    if (fault === 'changed-case') f.row.key = digest('other');
+    expect(await f.inspect()).toBeNull();
+    if (fault === 'pause' || fault === 'changed-case') expect(f.execute).not.toHaveBeenCalled();
+});
+
+test('a missing page is not an empty ownership result', async () => {
+    const f = fixture();
+    f.pages['issues?state=open&per_page=100'] = [];
+    await expect(f.inspect()).rejects.toThrow();
+    f.pages['issues?state=open&per_page=100'] = [[], []];
+    await expect(f.inspect()).rejects.toThrow();
+});
+test('invalid owner data or a new owner during inspection stops admission', async () => {
+    const f = fixture();
+    f.owner([]);
+    await expect(f.inspect()).rejects.toThrow();
+    expect(f.execute).not.toHaveBeenCalled();
+    f.owner({});
+    f.read.mockResolvedValueOnce(f.incident).mockImplementation(async () => {
+        f.owner({ [f.row.id]: 'reviewer' });
+        return f.incident;
+    });
+    expect(await f.inspect()).toBeNull();
+});
+test('a same-revision replacement cannot inherit this case', async () => {
+    const f = fixture();
+    f.read.mockResolvedValueOnce(f.incident).mockResolvedValue({ ...f.incident, id: 'inc-0123456789abcdef' });
+    expect(await f.inspect()).toBeNull();
+});
+
+test.each(['same revision', 'revision race'])('reports an expired repair only after a stable Office read with %s', async change => {
+    const f = fixture('issue'), caseDrift = f.input.caseDrift = vi.fn();
+    f.incident.repair!.startedAt = '2000-01-01T00:00:00Z';
+    if (change === 'revision race')
+        f.read.mockResolvedValueOnce(f.incident).mockResolvedValue({ ...f.incident, revision: f.incident.revision + 1 });
+    expect(await f.inspect()).toBeNull();
+    expect(f.execute).not.toHaveBeenCalled();
+    if (change === 'same revision') expect(caseDrift).toHaveBeenCalledExactlyOnceWith('changed or expired repair');
+    else expect(caseDrift).not.toHaveBeenCalled();
+});
+test('a second matching PR or missing publication receipt cannot authorize a merge', async () => {
+    const f = fixture('ready');
+    f.routes().all();
+    f.pulls[0].push({ number: 100 });
+    expect(await f.inspect()).toBeNull();
+    f.pulls[0].pop();
+    vi.mocked(publicationEvidence).mockResolvedValue({});
+    expect(authorizeRepair((await f.inspect())!).step).toBe('wait');
+});
+
+test.each(['issue', 'ready'] as const)('a competing closing PR without incident markers blocks %s', async stage => {
+    const f = fixture(stage);
+    f.open[0].push({ number: 63, title: 'Another approach', body: 'Closes #38', pull_request: {} });
+    f.links.nodes = [{ ...f.linked, number: 63, headRefName: 'unrelated', headRefOid: 'e'.repeat(40) }];
+    f.links.totalCount = 1;
+    expect(await f.inspect()).toBeNull();
+    expect(publicationEvidence).not.toHaveBeenCalled();
+});
+
+test.each(['errors', 'issue', 'repository', 'missing', 'truncated', 'count', 'unlinked', 'foreign', 'branch', 'head', 'state'])(
+    'incomplete or conflicting closing PR evidence blocks admission for %s', async fault => {
+        const f = fixture('ready');
+        if (fault === 'errors') f.graph.errors = [{ message: 'partial response' }];
+        if (fault === 'issue') f.graphIssue.number++;
+        if (fault === 'repository') f.graphRepository.databaseId++;
+        if (fault === 'missing') Reflect.deleteProperty(f.graphIssue, 'closedByPullRequestsReferences');
+        if (fault === 'truncated') f.links.pageInfo.hasNextPage = true;
+        if (fault === 'count') f.links.totalCount++;
+        if (fault === 'unlinked') { f.links.nodes = []; f.links.totalCount = 0; }
+        if (fault === 'foreign') f.linked.repository.databaseId++;
+        if (fault === 'branch') f.linked.headRefName = 'other';
+        if (fault === 'head') f.linked.headRefOid = 'e'.repeat(40);
+        if (fault === 'state') f.linked.state = 'CLOSED';
+        expect(await f.inspect()).toBeNull();
+        expect(publicationEvidence).not.toHaveBeenCalled();
+    });
+
+test.each([{ testedCommit: undefined }, { testedCommit: 'unknown' }, { testedCommit: 'b'.repeat(40) },
+    { testedTree: undefined }, { testedTree: 'f'.repeat(40) }])('never substitute a reviewed tree for missing CI proof %j', async patch => {
+    const f = fixture('ready');
+    f.routes().all();
+    vi.mocked(publicationEvidence).mockResolvedValue({ ...f.evidence, ...patch });
+    const result = await f.inspect();
+    expect(result?.checks).toBeUndefined();
+    expect(authorizeRepair(result!).step).toBe('wait');
+});
+
+test.each(['actor', 'head', 'base', 'tree', 'parents', 'unverified'])('rejects the wrong merge %s', async fault => {
+    const f = fixture('merged');
+    if (fault === 'actor') f.pull.merged_by = { ...f.pull.user, id: 10 };
+    if (fault === 'head') f.pull.head.sha = 'd'.repeat(40);
+    if (fault === 'base') f.pull.base.ref = 'other';
+    if (fault === 'tree') f.revision.commit.tree.sha = 'f'.repeat(40);
+    if (fault === 'parents') f.revision.parents.reverse();
+    if (fault === 'unverified') delete f.row.verified.merge;
+    await expect(f.inspect()).rejects.toThrow();
+});
+
+test('a green run still waits for the CI checklist and its confirmation cannot substitute for tested code', async () => {
+    const f = fixture('ready');
+    f.routes().all();
+    const checked = f.pull.body;
+    f.pull.body = '## Checklist\n- [ ] `pnpm run verify:ci` passes. Pending hosted PR Quality.';
+    expect(authorizeRepair((await f.inspect())!)).toMatchObject({ step: 'wait', reason: expect.stringContaining('checklist') });
+    f.pull.body = checked;
+    expect(authorizeRepair((await f.inspect())!).step).toBe('merge');
+    vi.mocked(publicationEvidence).mockResolvedValue({});
+    expect(authorizeRepair((await f.inspect())!).step).toBe('wait');
+});
+
+test.each(['different editor', 'missing editor', 'ambiguous edit', 'wrong PR', 'wrong head', 'wrong body', 'earlier foreign edit'])(
+    'green Quality does not authorize a merge with %s', async fault => {
+        const f = fixture('ready');
+        f.routes().all();
+        if (fault === 'different editor') f.edit.editor!.login = 'someone-else';
+        if (fault === 'missing editor') f.edit.editor = null;
+        if (fault === 'wrong PR') f.history.number++;
+        if (fault === 'wrong head') f.history.headRefOid = 'e'.repeat(40);
+        if (fault === 'wrong body') f.history.body += '\nDifferent';
+        if (fault === 'ambiguous edit' || fault === 'earlier foreign edit') {
+            const at = fault === 'ambiguous edit' ? f.edit.editedAt : '2026-11-24T00:00:30Z';
+            f.history.userContentEdits.totalCount++;
+            f.history.userContentEdits.nodes.push({ ...f.edit, id: 'other-edit', createdAt: at, editedAt: at,
+                editor: { login: 'someone-else', id: 'other-node' } });
+        }
+        expect(authorizeRepair((await f.inspect())!)).toMatchObject({ step: 'wait', reason: expect.stringContaining('checklist') });
+    });
+
+test.each(['issue', 'push', 'draft', 'ready', 'merge'] as const)('a merged fix cannot bind after %s activation is revoked', async kind => {
+    const f = fixture('merged'), routes = f.routes();
+    routes.all();
+    expect(authorizeRepair((await f.inspect())!).step).toBe('bind');
+    routes.revoke(kind);
+    expect(authorizeRepair((await f.inspect())!)).toEqual({ step: 'wait', reason: 'App route unavailable' });
+    expect(routes.token).not.toHaveBeenCalled();
+});

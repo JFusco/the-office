@@ -3,14 +3,16 @@ import { OFFICE_REPOSITORY } from '../incidents/office-repository';
 import { bindEvent, currentCase, digest, startEvent } from './repair-case';
 import { reviewedRepair, type Approval, type Candidate } from './reviewed-repair';
 
-type Publication = 'issue' | 'push' | 'draft' | 'ready' | 'merge';
+const publications = ['issue', 'push', 'draft', 'ready', 'merge'] as const;
+type Publication = typeof publications[number];
+export const hasPublicationRoutes = (routes: ReadonlySet<Publication>) => publications.every(operation => routes.has(operation));
 type Search = {
     claim: string; repository: string; complete: boolean; competingOwner: string | null;
     main: string; issue: { number: number; labels: string[] } | null;
     branch: { name: string; head: string } | null;
     pull: { number: number; branch: string; base: string; head: string; state: 'draft' | 'ready' | 'merged' } | null;
 };
-type Check = { head: string; base: string; tree: string; pr: number; green: boolean; mergeable: boolean };
+type Check = { head: string; base: string; tree: string; pr: number; green: boolean; mergeable: boolean; checklistPending?: boolean };
 type Merge = { pr: number; base: string; head: string; tree: string; commit: string; onMain: boolean };
 /** Trusted readings only. Never derive these from a worker's response or an issue body. */
 export interface RepairAdmission {
@@ -25,6 +27,11 @@ const sha = /^[0-9a-f]{40}$/;
 const wait = (reason: string) => ({ step: 'wait' as const, reason });
 const manual = (reason: string) => ({ step: 'operator' as const, reason });
 const positive = (n: number) => Number.isSafeInteger(n) && n > 0;
+
+/** A new case may still be diagnosed when the source or App cannot support delivery. */
+export function diagnosisOnly(a: RepairAdmission, step: ReturnType<typeof authorizeRepair>) {
+    return step.step === 'wait' && (step.reason === 'main changed' || step.reason === 'App route unavailable' && !a.search.issue);
+}
 
 /** One next step, never a grant to dispatch. Check again under the claim immediately before each Effect.
  * The original Effect, including its immutable payload, owns reconciliation after any lost response. */
@@ -43,8 +50,9 @@ export function authorizeRepair(a: RepairAdmission) {
     if (!merge && s.main !== source) return wait('main changed');
     const intent = (operation: Publication, input: object) => digest([claim, operation, input]);
     const confirmed = (operation: Publication, input: object) => a.verified.get(operation) === intent(operation, input);
+    const qualified = hasPublicationRoutes(a.publication);
     const publish = (operation: Publication, input: object) => a.verified.has(operation) ? wait('reconcile prior publication') :
-        a.publication.has(operation)
+        qualified
         ? { step: operation, intent: intent(operation, input), input } as const : wait('App route unavailable');
     const labels = [...new Set(a.issueLabels)].sort();
     if (!labels.includes('bug') || !labels.some(l => l.startsWith('area:')) || labels.some(l => !a.availableLabels.has(l)))
@@ -52,6 +60,7 @@ export function authorizeRepair(a: RepairAdmission) {
     if (!issue) return branch || pull || merge || a.candidate ? wait('incomplete issue history') : publish('issue', { claim, labels });
     if (!positive(issue.number) || labels.some(l => !issue.labels.includes(l)) ||
         a.verified.has('issue') && !confirmed('issue', { claim, labels })) return wait('unconfirmed issue');
+    if (!qualified) return wait('App route unavailable');
     if (!i.repair) return branch || pull || merge || a.candidate || a.verified.size > Number(a.verified.has('issue')) ? wait('follow existing work') :
         { step: 'start', event: startEvent(i, issue.number) } as const;
     const name = 'codex/' + issue.number + '-repair-' + claim.slice(0, 12);
@@ -80,6 +89,7 @@ export function authorizeRepair(a: RepairAdmission) {
     if (!confirmed('draft', { issue: issue.number, branch: name, head })) return wait('unverified draft');
     if (pull.state === 'draft') return publish('ready', { pr: pull.number, head });
     const checks = a.checks;
+    if (checks?.checklistPending) return wait('Record passing hosted PR Quality in the pull request checklist.');
     if (pull.state !== 'ready' || !confirmed('ready', { pr: pull.number, head }) || !checks?.green || !checks.mergeable || checks.pr !== pull.number ||
         checks.head !== head || checks.base !== source || checks.tree !== tree) return wait('current green merge result required');
     return publish('merge', { pr: pull.number, ...reviewed });

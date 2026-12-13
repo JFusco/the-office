@@ -30,7 +30,7 @@ async function requiredRuns(github: TrialGitHub, candidate: Candidate) {
     requireProof(Array.isArray(runs) && runs.length === inventory.total_count && runs.length <= 100 &&
         runs.every(run => positive(run.id) && positive(run.run_number) && positive(run.run_attempt) &&
             run.event === 'pull_request' && run.head_sha === head && run.repository?.id === github.bot.repositoryId));
-    const selected = new Map<string, { id: number; attempt: number }>();
+    let quality: { qualityRun: number; attempt: number; testedCommit: string; testedTree: string } | undefined;
     for (const [path, names] of Object.entries(workflows)) {
         const matches = runs.filter(r => r.path === '.github/workflows/' + path)
             .sort((a, b) => b.run_number - a.run_number);
@@ -52,13 +52,14 @@ async function requiredRuns(github: TrialGitHub, candidate: Candidate) {
             const revision = testedRevision(steps('build'), 'Run pnpm build', pr);
             requireProof(testedRevision(steps('unit tests (macOS)'), 'Run pnpm test', pr) === revision);
             const commit = await github.get('commits/' + revision);
-            requireProof(commit.sha === revision && Array.isArray(commit.parents) && commit.parents.length === 2 &&
+            requireProof(commit.sha === revision && revision !== base && revision !== head && sha(commit.commit?.tree?.sha) &&
+                Array.isArray(commit.parents) && commit.parents.length === 2 &&
                 commit.parents[0]?.sha === base && commit.parents[1]?.sha === head);
+            quality = { qualityRun: run.id, attempt: run.run_attempt, testedCommit: revision, testedTree: commit.commit.tree.sha };
         }
-        selected.set(path, { id: run.id, attempt: run.run_attempt });
     }
-    const quality = selected.get('quality.yml')!;
-    return { qualityRun: quality.id, attempt: quality.attempt };
+    requireProof(quality);
+    return quality;
 }
 
 const query = `query($owner:String!, $name:String!, $number:Int!) {
