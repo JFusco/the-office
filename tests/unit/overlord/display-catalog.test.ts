@@ -19,7 +19,7 @@ import { checkpointFixture, diagnostic } from './follow-checkpoint-fixture';
 import { fixture } from './fixture';
 import { proof } from './repair-fixture';
 
-const probes = ['slack-activity-expiry-v1', 'build-observation-skew-v1'];
+const probes = ['slack-activity-expiry-v2', 'build-observation-skew-v1'];
 function sample(probe: string) {
     const spec = displaySpec(probe)!, other = displaySpec(probes.find(p => p !== probe))!;
     const reading = { ...check(), probe, selector: spec.before };

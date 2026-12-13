@@ -182,7 +182,7 @@ test('an interrupted transaction leaves no partial receipt and can be rechecked 
     expect(verifiedDisplayOutcome(current(), events())).toBe(true);
 });
 
-const slack = 'slack-activity-expiry-v1', build = 'build-observation-skew-v1';
+const slack = 'slack-activity-expiry-v2', build = 'build-observation-skew-v1';
 
 test.each([[slack, build], [build, slack]])('only the original %s result can settle the deployed repair', async (probe, other) => {
     const { run, current, events, sync, control } = await deployed(probe), original = current(), spec = displaySpec(probe)!;

@@ -65,6 +65,7 @@ export function readDisplay(data: string, loaded: Loaded, identity: () => Releas
         if (release.status !== 'verified' || release.hash !== loaded.hash || files.length !== 1) return null;
         const selector = files[0].hash;
         if (selector !== spec.before && selector !== spec.after) return null;
+        if (spec.control && !isDeepStrictEqual(spec.control.read(), spec.control.expected)) return null;
         const legacy = spec.probe === DISPLAY_PROBE;
         const actual = legacy && renderSummary ? renderSummary(DISPLAY_INPUT) : spec.render();
         const passed = selector === spec.after;

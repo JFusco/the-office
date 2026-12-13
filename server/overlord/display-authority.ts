@@ -14,7 +14,7 @@ import { digest } from './repair-case';
  * No fields from a proposed fix, model response, ticket, or PR can widen it. */
 export function displayAuthority(source: string, probe: string = DISPLAY_PROBE) {
     const spec = displaySpec(probe);
-    if (!spec || !/^[0-9a-f]{40}$/.test(source) || /^0+$/.test(source)) return;
+    if (!spec || !displaySpecs.includes(spec) || !/^[0-9a-f]{40}$/.test(source) || /^0+$/.test(source)) return;
     const { cause, subject } = displayFailure(source, probe);
     const print = fingerprint(cause, subject), id = incidentId(print);
     const bound = repairSubject({ ...subject, episodeCount: 1 });

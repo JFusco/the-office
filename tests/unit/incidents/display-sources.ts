@@ -13,7 +13,8 @@ export function displaySources(spec: DisplaySpec) {
             before = source.replace(/^(    unclassified: .*\n)(    failed: .*\n)/m, '$2$1');
             after = before.replace(/^(    failed: .*\n)(    unclassified: .*\n)/m, '$2$1');
             break;
-        case 'slack-activity-expiry-v1': {
+        case 'slack-activity-expiry-v1':
+        case 'slack-activity-expiry-v2': {
             const insertion = lines.slice(1, 4).join('\n') + '\n';
             before = source.replace(insertion, '').replace('? detail :', '? service.detail :');
             after = before.replace('        return { ...service,', insertion + '$&').replace('? service.detail :', '? detail :');

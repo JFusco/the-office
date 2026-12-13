@@ -6,7 +6,7 @@ import {
 import { check, source } from './display-fixture';
 
 test('each registered check has one unique subject, stage, selector, test and pair of file hashes', () => {
-    expect(displaySpecs.map(s => s.probe)).toEqual([DISPLAY_PROBE, 'slack-activity-expiry-v1', 'build-observation-skew-v1']);
+    expect(displaySpecs.map(s => s.probe)).toEqual([DISPLAY_PROBE, 'slack-activity-expiry-v2', 'build-observation-skew-v1']);
     for (const key of ['subject', 'stage', 'file', 'test'] as const)
         expect(new Set(displaySpecs.map(spec => spec[key])).size).toBe(displaySpecs.length);
     expect(new Set(displaySpecs.flatMap(s => [s.before, s.after])).size).toBe(2 * displaySpecs.length);

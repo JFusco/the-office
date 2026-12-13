@@ -163,7 +163,7 @@ test('the per-account quota read sees only active Claude holds in the isolated c
     } finally { db.close(); rmSync(data, { recursive: true, force: true }); }
 });
 
-test.each(['slack-activity-expiry-v1', 'build-observation-skew-v1'])(
+test.each(['slack-activity-expiry-v2', 'build-observation-skew-v1'])(
     'the writer gets the exact %s instruction and a substitute is rejected before review', async probe => {
         const f = fixture();
         const { id, grant } = displayAuthority(f.row.source, probe)!;
