@@ -10,6 +10,7 @@ import { acceptReview } from './review-queue';
 import { blockingTrigger } from './blocking-trigger';
 import { linkInstruction, recordInstructionEvidence } from './instruction-coverage';
 import { instructionKey } from './recommendation-match';
+import { checkedProjectKey } from './lesson-for-project';
 
 
 export const RETROSPECTIVE_HISTORY = 100;
@@ -36,6 +37,7 @@ export function acceptRetrospective(store: Store, pending: Pick<PendingRetrospec
         const seen = new Set([...knowledge.lessons, ...(knowledge.officeLessons || [])].map(lesson => normalizeStatement(lesson.statement)));
         const plainLessons = () => [...knowledge.lessons.filter(lesson => !lesson.repositoryInstruction), ...(knowledge.officeLessons || [])];
         const github = store.project.provider === 'github';
+        const project = checkedProjectKey(store.project);
         for (const proposal of result.lessons) {
             const statement = proposal.statement.trim(), key = normalizeStatement(statement);
             const evidence = [...new Set(proposal.evidenceIds)].filter(id => Object.hasOwn(catalog, id)).map(id => catalog[id]);
@@ -45,7 +47,7 @@ export function acceptRetrospective(store: Store, pending: Pick<PendingRetrospec
                 ...(github && proposal.repositoryInstruction ? { repositoryInstruction: { status: 'proposed' as const } } : {}), ...(proposal.validUntil ? { validUntil: proposal.validUntil } : {}), createdAt: now, updatedAt: now };
             const repository = store.project.repository;
             const revises = action === 'update' || action === 'supersede';
-            const target = revises ? curationTarget(knowledge, proposal.targetId || '') : undefined;
+            const target = revises ? curationTarget(knowledge, proposal.targetId || '', project) : undefined;
             if (revises && !target) continue;
             // Whether later evidence can appear in an issue depends on the target, even if the update omits the flag.
             if (action === 'update' && github) {
@@ -61,7 +63,7 @@ export function acceptRetrospective(store: Store, pending: Pick<PendingRetrospec
             if (instructionAdd) {
                 if (linkInstruction(store, lesson) === 'same' || plainLessons().some(other => normalizeStatement(other.statement) === key)) continue;
             } else if (action !== 'update' && seen.has(key)) continue;
-            const outcome = curateLesson(knowledge, lesson, instructionAdd ? 'add' : action, proposal.targetId || '', elsewhere, now);
+            const outcome = curateLesson(knowledge, lesson, instructionAdd ? 'add' : action, proposal.targetId || '', elsewhere, now, project);
             if (outcome === 'skipped') continue;
             seen.add(key);
             if (outcome === 'shared') shared.push({ ...proposal, evidence: lesson.evidence });

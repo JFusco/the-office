@@ -1,6 +1,7 @@
+import { checkedProjectKey } from './lesson-for-project';
 import type { KnowledgeContext } from './context';
 import type { KnowledgeHit,KnowledgeReference,KnowledgeSearch } from '../../src/contracts/knowledge-retrieval';
-import type { LessonSelection } from './lesson-selection';
+import { appliesAtStage, appliesToProject, type LessonSelection } from './lesson-selection';
 import { retrieve } from './retrieval';
 import { digest } from './digest';
 import { knowledgeCitation } from './outcomes/citation';
@@ -23,11 +24,15 @@ export async function taskBriefing(context:KnowledgeContext,project:string,stage
     return boundEvidence(await retrieve(context,project,`${stage} ${task.split('\n')[0].slice(0,400)} ${paths.join(' ')}`.slice(0,2000),{technicalOnly:true}));
 }
 /** The selected lesson identities must belong to the project receiving the briefing. */
-export function assertBriefingScope(context:KnowledgeContext,project:string,lessons:LessonSelection):void {
-    const knowledge=context.stores.get(project)?.state.knowledge;
+export function assertBriefingScope(context:KnowledgeContext,project:string,lessons:LessonSelection,stage?:string):void {
+    const store = context.stores.get(project), knowledge = store?.state.knowledge;
+    const recipient = store && checkedProjectKey(store.project);
     for (const ref of lessons.selected) {
         const held = [...(knowledge?.lessons || []), ...(knowledge?.officeLessons || [])].some(lesson =>
-            lesson.id === ref.id && lesson.scope === ref.scope);
+            lesson.id === ref.id && lesson.scope === ref.scope && (stage === undefined
+                ? appliesToProject(knowledge, lesson, recipient)
+                : lesson.revision === ref.revision && lesson.status === 'active' && lesson.tier !== 'hypothesis' &&
+                    appliesAtStage(knowledge, lesson, stage, recipient)));
         if (!held) throw Error('Knowledge briefing scope changed before dispatch');
     }
 }

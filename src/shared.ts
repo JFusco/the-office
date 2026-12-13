@@ -638,6 +638,8 @@ export interface GitHubPR {
     }[];
 }
 export interface GitHubRun {
+    /** Only for a provider-bound single pull request from the same repository. */
+    comparison?: { repository: number; slug: string; pr: number; base: string; path: string };
     id: number;
     /** The workflow this run belongs to; absent on runs observed before workflows were tracked. */
     workflowId?: number;

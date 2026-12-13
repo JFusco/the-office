@@ -1,9 +1,11 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { ReadAttempt } from './read-observation';
 import { resumeAfterSignIn } from '../jira-azure/qa/resume-after-sign-in';
 import { retryReadOnlyStops } from '../jira-azure/retry-read-only-stop';
 import { az, correlatedBuild } from '../jira-azure/azure';
 import { followProduction } from '../jira-azure/production/follow-production';
 import { observePipelines } from '../pipelines/observe-pipelines';
+import { observeWikiRepair } from '../knowledge/sharing/wiki-observation';
 import { azurePipelines } from '../pipelines/azure-pipelines';
 import { githubWorkflows } from '../pipelines/github-workflows';
 import { azureBinding } from '../office/project-bindings';
@@ -17,14 +19,24 @@ import type { Engine } from './engine';
 export async function observe(this: Engine, attempt?: ReadAttempt): Promise<QuotaHold | undefined> {
     if (this.store.project.provider === 'github') {
         // The pipelines read depends on the monitor's: a hold defers both, and the last observation stands.
+        const priorRuns = this.store.state.github?.runs;
+        const priorRevocations = this.store.state.knowledge?.supersededProofs;
         const held = await this.github.poll(attempt);
         if (held) return held;
         const github = this.store.state.github;
         // Workflows are grouped from the runs just read, so a failed read leaves the last pipelines in place.
-        if (github?.status === 'idle' && !github.error)
+        if (github?.status === 'idle' && !github.error) {
+            let runsChanged = !!this.synchronizeMethods && (!isDeepStrictEqual(priorRuns, github.runs) ||
+                priorRevocations !== this.store.state.knowledge?.supersededProofs);
             await observePipelines(this.store, known => withGitHubSource('pipelines', () =>
                 githubWorkflows(this.store.project.repository, path => this.github.api(path), github.runs, known),
             { project: this.store.project.id })).catch(() => undefined);
+            await observeWikiRepair(this.store, this.execute, () => {
+                runsChanged = false;
+                this.synchronizeMethods?.();
+            }).catch(() => undefined);
+            if (runsChanged) this.synchronizeMethods?.();
+        }
         return;
     }
     // Beside the PR and build read, never in its way: a pipeline read that fails keeps the last pipelines.

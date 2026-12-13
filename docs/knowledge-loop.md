@@ -83,7 +83,21 @@ The local store keeps `observedActions` and `lessonHistory` private. Each observ
 
 The briefing gives the owner the situation, action, check and next authorized step. Existing holds and effect verification remain with the delivery harness.
 
-Office lessons change only through Joe. Harper proposes them (from a `share` or the weekly roll-up); Joe accepts or declines in the Lessons panel, or promotes a reviewed note (`promote-note-lesson.ts`). Outside curation, the harness also adds hand-written project and office seed lessons, approved by Joe, once by ID (`seeded-lessons.ts`, `seeded-office-lessons.ts`).
+Joe accepts or declines Harper's Office proposals in the Lessons panel, and can promote a reviewed note (`promote-note-lesson.ts`). The harness also adds hand-written project and Office seed lessons, approved by Joe, once by ID (`seeded-lessons.ts`, `seeded-office-lessons.ts`). These approvals keep their own wording, source references and decision history.
+
+## Sharing a verified method
+
+The harness can share reviewed advice from `server/knowledge/sharing/methods.ts` when two independent repositories prove the same version of a method. Each must have active local guidance and a matching committed result from the registered check. A citation is optional. Repository aliases, repeated attempts, copied inputs, model votes and proposals cannot establish independent support. Local release markers and other unregistered methods stay local.
+
+The first check covers a base update that preserves disjoint authored Markdown changes while regenerating the wiki graph and connections. A successful GitHub pull-request run must identify the same repository, branch, pull request, base, head and reviewed workflow. The worker's saved assignment and sealed result must match the accepted update. The harness reads Git object metadata to compare both parents and the result. It never runs candidate scripts. Unsupported checker revisions, absent bindings, incomplete results and failed builds provide no positive evidence.
+
+Only a new accepted base update on an enabled GitHub project records the private marker for this check. There is no historical backfill. The normal observation must see the matching success within the latest 100 workflow runs. If those receipts have aged out or the Git objects are unavailable, the result remains unknown.
+
+The Office checks local decisions at startup, after a new project proof commits and after polling. A deployment fence defers startup reconciliation and mirror updates until the first unfenced opportunity before dispatch. Under the control-store lock the Office rechecks the evidence and saves approved text with two opaque proof references. Mirrors refresh after the control commit. A restart can repeat reconciliation without rerunning the worker or publishing a second lesson. Raw evidence and private assignment data stay in the local store. The original approvals keep their citations.
+
+Losing an authored edit invalidates the method for that project under the checked conditions. A green result on a matching tree missing a mandatory output contradicts the shared check itself. The Office withdraws that version everywhere. Equivalent ordinary advice stays on file but cannot reach the affected stage. Joe's retirement applies to the method family. A corrected version needs two fresh independent successes before automatic sharing resumes.
+
+To extend the registry, review the fixed wording, stage, prerequisites, independently verifiable inputs, failure scope and success check together. Add the checker at its existing observation boundary, bind the exact worker and provider receipts, and test missing, contradictory and replayed evidence. Add the method to the registry only with these checks. Change the version for any revision of the method or trust boundary. Never use this path to install code, alter delivery permissions or generalize project policy.
 
 ## Exits
 

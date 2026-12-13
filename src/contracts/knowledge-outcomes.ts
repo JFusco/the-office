@@ -35,4 +35,12 @@ export interface ObservedAction extends WorkerKnowledgeLink {
     result: 'confirmed' | 'contradicted' | 'unknown';
     reason: string;
     source: string;
+    /** Private provider and input identities, verified by a registered action checker. */
+    corroboration?: {
+        /** workflow is the run ID. workflowId identifies the workflow across separate runs on the same head. */
+        workflowId?: number;
+        repository: number; workflow: number; attempt: number; head: string; change: string;
+        family: string; version: string;
+        failure?: 'local' | 'shared';
+    };
 }

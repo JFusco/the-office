@@ -4,6 +4,8 @@ import { selectLessons } from '../../../server/knowledge/lesson-selection';
 import { decideOfficeProposal, proposeOfficeLessons } from '../../../server/knowledge/office-lessons';
 import { ControlStore } from '../../../server/store/control-store';
 import { knowledgeStore, learningLesson } from './knowledge-fixture';
+import { repair } from './sharing/fixture';
+import { wikiRepair } from '../../../server/knowledge/sharing/methods';
 
 const catalog = { now: { kind: 'learning' as const, ref: 'now', url: '', detail: 'Current run' } };
 const proposal = (action: 'add' | 'update' | 'supersede' | 'share', targetId: string, statement: string) => ({ action, targetId, when: 'New situation', statement, check: 'New check', detail: 'Why', kind: 'process' as const, stages: ['review' as const], paths: [], evidenceIds: ['now'] });
@@ -27,6 +29,30 @@ test('update and supersede preserve the old hypothesis and never silently grant 
         expect(prompt).not.toContain('Corrected rule'); expect(prompt).not.toContain('Outdated rule');
         expect(k.lessonHistory?.map(row => row.statement)).toEqual(['Old wording', 'Outdated rule']);
     } finally { close(); }
+});
+
+test.each(['update', 'supersede'] as const)('a registered %s needs a current eligible target, even for a repository instruction', async action => {
+    const f = repair(94);
+    await f.observe();
+    const approved = structuredClone(f.local.lessons[0]);
+    expect(approved).toMatchObject({ tier: 'guidance', checkedMethod: wikiRepair.registered });
+    const rewrite = proposal(action, approved.id, 'Verify both parents before rebuilding the generated graph.');
+    const changed = accept(f.store, 'rewrite', [rewrite]);
+    expect(changed).toHaveLength(1);
+    expect(f.local.lessons[0]).toEqual(approved);
+    expect(f.local.lessons[1]).toMatchObject({ id: changed[0], tier: 'hypothesis', statement: rewrite.statement, evidence: [catalog.now] });
+    expect(f.local.lessons[1]).not.toHaveProperty('checkedMethod');
+    const blocked = [
+        proposal(action, approved.id, 'Unverified change to the process.'),
+        { ...proposal(action, approved.id, 'Change the repository instructions.'), repositoryInstruction: true },
+    ];
+    f.local.suspendedMethods = [wikiRepair.registered.family + '@' + wikiRepair.registered.version];
+    expect(accept(f.store, 'suspended', blocked)).toEqual([]);
+    f.local.suspendedMethods = [];
+    f.store.project.repository += '-replacement';
+    expect(accept(f.store, 'foreign', blocked)).toEqual([]);
+    expect(f.local.lessons).toHaveLength(2);
+    expect(f.local.lessons[0]).toEqual(approved);
 });
 
 test('a lesson learned again from another project is proposed office-wide instead of copied; bad targets and restatements change nothing', () => {

@@ -3,6 +3,12 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { ControlStore } from '../../../server/store/control-store';
+import { QuotaRouting } from '../../../server/workers/quota/routing';
+import { repair } from '../knowledge/sharing/fixture';
+import * as sharing from '../../../server/knowledge/sharing/reconcile';
+import { observeWikiRepair } from '../../../server/knowledge/sharing/wiki-observation';
+import { learningLesson } from '../knowledge/knowledge-fixture';
 import { Offices } from '../../../server/scheduling/offices';
 import { Store } from '../../../server/store/store';
 import { Engine } from '../../../server/scheduling/engine';
@@ -156,4 +162,106 @@ test('a stopping CTO lane records the scan and skips its pending report lookup',
     expect(timings['pump: projection cto']).toBeUndefined();
     expect(timings['pump: pending CTO report']).toBeUndefined();
     expect(pending).not.toHaveBeenCalled();
+});
+
+/** Use the real startup and persisted fence on this test file's isolated data root.
+ * The sharing input is a set of synthetic stores with committed local evidence. */
+async function sharingStartup(fenced: boolean, corroborated: boolean | 'one') {
+    const recipient = repair(73);
+    const b = corroborated ? repair(72, { template: 1 }) : undefined;
+    const projects = [recipient.store];
+    if (b) {
+        const a = repair(71);
+        await a.observe();
+        if (corroborated === true) await b.observe();
+        projects.push(a.store, b.store);
+    }
+    recipient.local.officeLessons = [learningLesson('obsolete', { scope: 'office' })];
+    recipient.store.save();
+    const save = vi.spyOn(recipient.store, 'save');
+    const control = new ControlStore();
+    try {
+        control.updateKnowledge(k => { k.lessons = []; });
+        const fence = new DeploymentFence(control.db);
+        if (fenced) fence.acquire(TOKEN, 'sharing upgrade');
+    } finally { control.close(); }
+    vi.spyOn(Offices.prototype, 'stores').mockReturnValue(new Map(projects.map(store => [store.project.id, store])));
+    const office = new Offices(async () => { throw Error('unexpected provider'); });
+    const close = () => {
+        if (office.fenced()) office.fence.release(TOKEN);
+        office.dispose();
+        for (const { store } of office.entries.values()) store.close();
+        office.control.close();
+    };
+    return { office, recipient, b, save, close };
+}
+
+test.each(['pump', 'tick'] as const)('a fenced startup defers sharing until the first unfenced %s before admission', async first => {
+    const corroborated = first === 'pump';
+    const { office, recipient, save, close } = await sharingStartup(true, corroborated);
+    try {
+        const stop = Error('scheduling boundary');
+        const boundary = () => {
+            expect(save).toHaveBeenCalledOnce();
+            expect(recipient.local.officeLessons?.some(l => l.id === 'obsolete')).toBe(false);
+            expect(office.control.knowledge().lessons.filter(l => l.automatic)).toHaveLength(corroborated ? 1 : 0);
+            throw stop;
+        };
+        vi.spyOn(QuotaRouting.prototype, 'refresh').mockImplementation(boundary);
+        vi.spyOn(Coordinator.prototype, 'initializeTriage').mockImplementation(boundary);
+        await office.tick();
+        await office.pump();
+        // A provider observation could finish after the fence was acquired.
+        office.get().engine.synchronizeMethods!();
+        expect(office.control.knowledge().lessons).toEqual([]);
+        expect(recipient.local.officeLessons?.map(l => l.id)).toEqual(['obsolete']);
+        expect(save).not.toHaveBeenCalled();
+        office.fence.release(TOKEN);
+        recipient.store.db.exec('BEGIN');
+        try { await office[first](); } finally { recipient.store.db.exec('ROLLBACK'); }
+        expect(save).not.toHaveBeenCalled();
+        await expect(office[first]()).rejects.toBe(stop);
+        await expect(office[first]()).rejects.toBe(stop);
+        expect(save).toHaveBeenCalledOnce();
+    } finally { close(); }
+});
+
+test('an unfenced startup refreshes an outdated mirror without corroboration history', async () => {
+    const { recipient, save, close } = await sharingStartup(false, false);
+    try {
+        expect(save).toHaveBeenCalledOnce();
+        expect(recipient.local.officeLessons?.some(l => l.id === 'obsolete')).toBe(false);
+        expect(recipient.local.officeLessons?.length).toBeGreaterThan(0);
+    } finally { close(); }
+});
+
+test('sharing reconciles after a local commit, retries a failed control write once, and skips idle ticks', async () => {
+    const reconcile = vi.spyOn(sharing, 'reconcileMethods');
+    const { office, b, recipient, close } = await sharingStartup(false, 'one');
+    try {
+        vi.spyOn(Coordinator.prototype, 'initializeTriage').mockImplementation(() => {});
+        vi.spyOn(Coordinator.prototype, 'tick').mockResolvedValue(undefined);
+        vi.spyOn(office.sessions, 'refresh').mockResolvedValue(office.sessions.current);
+        expect(reconcile).toHaveBeenCalledOnce();
+        await office.tick();
+        await office.tick();
+        expect(reconcile).toHaveBeenCalledOnce();
+
+        const update = vi.spyOn(office.control, 'updateKnowledge').mockImplementationOnce(() => { throw Error('control unavailable'); });
+        await observeWikiRepair(b!.store, b!.execute, office.get().engine.synchronizeMethods);
+        expect(update).toHaveBeenCalledOnce();
+        expect(recipient.local.officeLessons?.some(item => item.automatic)).toBe(false);
+        const observations = structuredClone(b!.local.observedActions);
+        recipient.store.db.exec('BEGIN');
+        try { await office.tick(); } finally { recipient.store.db.exec('ROLLBACK'); }
+        expect(reconcile).toHaveBeenCalledTimes(2);
+        await office.tick();
+        expect(update).toHaveBeenCalledTimes(2);
+        expect(office.control.knowledge().lessons.filter(item => item.automatic)).toHaveLength(1);
+        expect(recipient.local.officeLessons?.filter(item => item.automatic)).toHaveLength(1);
+        expect(b!.local.observedActions).toEqual(observations);
+        await office.tick();
+        await office.tick();
+        expect(reconcile).toHaveBeenCalledTimes(3);
+    } finally { close(); }
 });

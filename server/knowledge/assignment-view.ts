@@ -2,7 +2,7 @@ import type { KnowledgeContext } from './context';
 import type { KnowledgeAssignment } from '../../src/contracts/knowledge-assignment';
 import { readOwnedSessionArtifact } from '../store/owned-artifact';
 import { digest } from './digest';
-import { knowledgeSnapshot } from './knowledge-snapshot';
+import { storeKnowledgeSnapshot } from './knowledge-snapshot';
 import { referenceVisible } from './lookup/reference-scope';
 import { decodeLookupJournal } from './lookup/receipts';
 
@@ -10,7 +10,7 @@ import { decodeLookupJournal } from './lookup/receipts';
 export function assignmentKnowledge(context:KnowledgeContext,project:string,id:string,index?:number):KnowledgeAssignment|undefined {
     if(!/^[a-f0-9-]{36}$/.test(id))return;
     const store=context.stores.get(project);if(!store)return;
-    const scoped=knowledgeSnapshot(project,store.state.knowledge),exposure=scoped?.exposures?.find(e=>e.id===id&&e.dispatchedAt);
+    const scoped=storeKnowledgeSnapshot(project,store),exposure=scoped?.exposures?.find(e=>e.id===id&&e.dispatchedAt);
     if(!exposure)return;
     const file=readOwnedSessionArtifact(store.dataRoot,id,'lessons.json',65536);if(!('text' in file))return;
     try {

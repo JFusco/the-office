@@ -1,11 +1,16 @@
 import { randomUUID } from 'node:crypto';
-import type { Lesson, OfficeKnowledge } from '../../src/shared';
+import type { DatabaseSync } from 'node:sqlite';
+import { checkedProjectKey, lessonForProject } from './lesson-for-project';
+import { eligibleMethod, methodSuspensions, settleSuspensions } from './sharing/eligible';
+import { reconcileMethods, withholdCommittedFailures } from './sharing/reconcile';
+import type { KnowledgeState, Lesson, OfficeKnowledge } from '../../src/shared';
 import type { Store } from '../store/store';
 import { normalizeStatement } from './accept-retrospective';
 import type { RollupResult } from './retrospective-result';
 
 /** The control store surface this module needs; tests pass an in-memory stand-in. */
 export interface OfficeKnowledgeStore {
+    readonly db?: Pick<DatabaseSync, 'isTransaction'>;
     knowledge(): OfficeKnowledge;
     updateKnowledge<T>(mutate: (knowledge: OfficeKnowledge) => T): T;
     clock: { now(): Date };
@@ -53,22 +58,55 @@ export function retireOfficeLesson(control: OfficeKnowledgeStore, lessonId: unkn
     control.updateKnowledge(knowledge => {
         const lesson = knowledge.lessons.find(item => item.id === lessonId);
         if (!lesson) throw new Error('Office lesson not found');
-        if (lesson.status === 'retired') return;
+        if (lesson.status === 'retired' && (!lesson.automatic || lesson.retiredBy === 'human')) return;
         const now = control.clock.now().toISOString();
-        Object.assign(lesson, { revision: lesson.revision + 1, status: 'retired', retiredAt: now, retiredBy: 'human', updatedAt: now } satisfies Partial<Lesson>);
+        const family = lesson.automatic && lesson.checkedMethod?.family;
+        for (const item of knowledge.lessons) {
+            if (item !== lesson && (!family || item.checkedMethod?.family !== family || !item.automatic || item.status !== 'active')) continue;
+            Object.assign(item, { revision: item.revision + 1, status: 'retired', retiredAt: now, retiredBy: 'human', updatedAt: now } satisfies Partial<Lesson>);
+        }
     });
 }
 
-/** Each project keeps a read-only copy, so prompt injection and its outbox stay store-local. */
+const unsaved = new WeakSet<Store>();
+export const hasUnsavedOfficeMirror = (store: Store) => unsaved.has(store);
+
+/** Redact before saving a mirror. Update all in-memory revocations before any fallible disk write. */
 export function mirrorOfficeKnowledge(control: Pick<OfficeKnowledgeStore, 'knowledge'>, stores: Iterable<Store>): void {
     const knowledge = control.knowledge(), active = knowledge.lessons.filter(lesson => lesson.status === 'active');
+    const suspended = [...new Set([...(knowledge.suspendedMethods || []),
+        ...knowledge.lessons.flatMap(item => item.checkedMethod && item.retiredBy === 'human' ? [item.checkedMethod.family] : [])])];
+    const writes: Store[] = [], mirrors: KnowledgeState[] = [];
     for (const store of stores) {
         const local = store.state.knowledge;
         if (!local) continue;
+        mirrors.push(local);
         const proposals = knowledge.proposals.filter(proposal => proposal.projectId === store.project.id && proposal.status === 'proposed');
-        if (JSON.stringify(local.officeLessons || []) === JSON.stringify(active) && JSON.stringify(local.officeProposals || []) === JSON.stringify(proposals)) continue;
-        local.officeLessons = structuredClone(active);
+        const view = { ...local, officeLessons: active,
+            suspendedMethods: methodSuspensions(local, suspended) };
+        const project = checkedProjectKey(store.project);
+        const visible = active.filter(item => (!item.automatic || !!project) && eligibleMethod(view, item, project))
+            .map(item => lessonForProject(store.project.id, item));
+        if (!unsaved.has(store) && JSON.stringify(local.officeLessons || []) === JSON.stringify(visible) &&
+            JSON.stringify(local.suspendedMethods || []) === JSON.stringify(suspended) &&
+            JSON.stringify(local.officeProposals || []) === JSON.stringify(proposals)) continue;
+        local.officeLessons = structuredClone(visible);
+        local.suspendedMethods = [...suspended];
         local.officeProposals = structuredClone(proposals);
-        store.save();
+        unsaved.add(store);
+        writes.push(store);
     }
+    for (const store of writes) { store.save(); unsaved.delete(store); }
+    for (const local of mirrors) settleSuspensions(local);
+}
+
+export function synchronizeMethods(control: OfficeKnowledgeStore, projects: Iterable<Store>) {
+    const stores = [...projects];
+    if (control.db?.isTransaction || stores.some(store => store.db?.isTransaction)) {
+        withholdCommittedFailures(stores);
+        return false;
+    }
+    reconcileMethods(control, stores);
+    mirrorOfficeKnowledge(control, stores);
+    return true;
 }

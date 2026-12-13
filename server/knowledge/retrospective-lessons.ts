@@ -1,6 +1,6 @@
 import type { KnowledgeState, Lesson } from '../../src/contracts/knowledge';
 import { groupRecords, lessonKey } from '../../src/knowledge/lesson-groups';
-import { appliesAtStage, lessonPurpose } from './lesson-selection';
+import { appliesAtStage, appliesToProject, lessonPurpose } from './lesson-selection';
 import { visibleLesson } from './reviewed-groups';
 
 /** Put the highest priority items last because both packet size checks trim from the beginning. */
@@ -12,7 +12,7 @@ export function retrospectiveLessons(knowledge: KnowledgeState | undefined, prov
         return { exact, purpose };
     });
     const active = [...(knowledge?.lessons ?? []), ...(knowledge?.officeLessons ?? [])].flatMap(lesson => {
-        if (lesson.status !== 'active') return [];
+        if (lesson.status !== 'active' || !appliesToProject(knowledge, lesson, project)) return [];
         const matching = requested.filter(({ exact, purpose }) => lesson.stages.includes('any') ||
             lesson.stages.some(stage => stage === purpose) ||
             (exact === 'source-review' && lesson.checkedStage === exact && lesson.stages.includes('maintenance')));

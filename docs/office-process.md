@@ -4076,6 +4076,7 @@ wait. Deploy PR 578's incident grouping before or with this change.
 | Repair waits: marker, admission, expiry, effective cause | `server/incidents/repair/` |
 | IT, maintenance and native workflow evidence | `server/it/`, `server/maintenance/` |
 | Harper and assignment learning | `server/knowledge/lesson-selection.ts`, `server/knowledge/lesson-exposure.ts`, `server/knowledge/learning-events.ts` |
+| [Sharing a verified method](knowledge-loop.md#sharing-a-verified-method) | `server/knowledge/sharing/`, `server/knowledge/office-lessons.ts` |
 | Conversations, notifications, time and cost | `server/conversations/`, `server/time/`, `server/telemetry/`, `server/leadership/` |
 
 Behavioral checks must prove that all roles use the shared boundary, a normalized

@@ -45,7 +45,7 @@ export class AssignmentLookups {
             const context=binding.snapshot?binding.context:{...binding.context,brain:{snapshot:unavailable,search:unavailable,read:unavailable}};
             const evidence=boundEvidence(await retrieve(context,project,query,{snapshot:binding.snapshot||undefined,stage:binding.stage}));
             if(!this.live(binding))return json({error:'Knowledge lookup expired'},404);
-            if(evidence.selected.every(s=>referenceVisible(binding.context,project,s.reference)))response={...response,...evidence,outcome:evidence.selected.length?'served':'unavailable'};
+            if(evidence.selected.every(s=>referenceVisible(binding.context,project,s.reference,binding.stage)))response={...response,...evidence,outcome:evidence.selected.length?'served':'unavailable'};
         } catch { /* Fail closed without exposing provider or filesystem diagnostics. */ }
         if(!this.live(binding))return json({error:'Knowledge lookup expired'},404);
         response.textSha256=createHash('sha256').update(response.text).digest('hex');

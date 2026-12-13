@@ -1,5 +1,5 @@
 import { expireLearningPackets } from './learning-maintenance';
-import { knowledgeSnapshot } from './knowledge-snapshot';
+import { storeKnowledgeSnapshot } from './knowledge-snapshot';
 import { learningMetrics } from './learning-metrics';
 import type { WorkEligibility } from '../../src/shared';
 import { addDays, easternDay, easternInstant } from '../office/clock';
@@ -58,7 +58,7 @@ export async function runRollup(store: Store, run: KnowledgeRunner, id: string, 
     const knowledge = store.state.knowledge;
     if (!knowledge || knowledge.rollups?.some(rollup => rollup.id === id)) return;
     const weekEnding = id.slice('rollup:'.length), now = store.clock.now();
-    const scoped=knowledgeSnapshot(store.project.id,knowledge)!;
+    const scoped=storeKnowledgeSnapshot(store.project.id,store)!;
     // Friday 5 PM to Friday 5 PM Eastern: contiguous weeks, so nothing after the review falls between two roll-ups.
     expireLearningPackets(store);
     const metrics = knowledge.rollupRetry?.id === id && scoped.rollupRetry?.metrics || deliveryMetrics(store, easternInstant(addDays(weekEnding, -7), 17), easternInstant(weekEnding, 17),scoped);

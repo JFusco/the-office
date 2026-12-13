@@ -6,9 +6,11 @@ import type { Store } from '../../store/store';
 import { checkedProjectKey, lessonInProject } from '../lesson-for-project';
 import { retainLesson } from '../lesson-history';
 import { lessonPurpose } from '../lesson-selection';
+import { matchesInstruction, ordinaryApproval } from '../sharing/methods';
 import { lessonCitation } from './citation';
 
 export interface CheckedMethod {
+    registered?: { family: string; version: string };
     stage: string;
     purpose: LessonStage;
     when: string;
@@ -17,14 +19,29 @@ export interface CheckedMethod {
 }
 export type CheckResult = Pick<ObservedAction, 'result' | 'reason'>;
 type Assignment = Pick<ObservedAction, 'subject' | 'eventId' | 'assignmentId' | 'resultSha256'>;
-type CheckedInput = Pick<ObservedAction, 'inputSha256' | 'source'> & CheckResult;
+type Corroboration = NonNullable<ObservedAction['corroboration']>;
+type CheckedInput = Pick<ObservedAction, 'inputSha256'> & CheckResult &
+    ({ source: string; corroboration?: never } | { source?: never; corroboration: Corroboration });
+
+export const methodKey = ({ stage, purpose, when, statement, check, registered }: CheckedMethod) =>
+    digest([stage, purpose, when, statement, check, ...(registered ? [registered.family, registered.version] : [])]);
+
+/** Resolve the local revision first. Replaying the same inputs cannot bind them to a revised decision. */
+export const corroborationSource = (inputSha256: string, proof: Corroboration, resultSha256: string, lesson: LessonReference) =>
+    'workflow:' + digest([inputSha256, proof.family, proof.version, proof.repository,
+        proof.workflowId, proof.workflow, proof.attempt, proof.head, proof.change, proof.failure,
+        resultSha256, lesson.scope, lesson.id, lesson.revision]);
+
+// A new worker or job does not make the same immutable inputs or provider run independent evidence.
+const proofKeys = (input: Pick<ObservedAction, 'inputSha256' | 'corroboration'>) => input.corroboration ?
+    ['input:' + input.inputSha256, 'head:' + input.corroboration.head, 'run:' + input.corroboration.workflow] : [];
 
 const same = (a: LearningSubject | undefined, b: LearningSubject) => a?.kind === b.kind && a.id === b.id;
 const distinctRefs = (refs: LessonReference[]) => [...new Map(refs.map(ref => [lessonCitation(ref), ref])).values()];
 
 export function recordObservedAction(store: Store, method: CheckedMethod, fact: Assignment & CheckedInput): void {
-    const { inputSha256, source, result, reason, ...assignment } = fact;
-    recordObservedActions(store, method, assignment, [{ inputSha256, source, result, reason }]);
+    const { subject, eventId, assignmentId, resultSha256, ...input } = fact;
+    recordObservedActions(store, method, { subject, eventId, assignmentId, resultSha256 }, [input]);
 }
 
 /** Bind every input from this assignment to the method revision before curating it once. */
@@ -33,7 +50,7 @@ export function recordObservedActions(store: Store, method: CheckedMethod, assig
     if (!knowledge?.enabled || !project || !inputs.length) return;
     const { stage, purpose, when, statement, check } = method;
     const { subject, assignmentId, eventId, resultSha256 } = assignment;
-    const methodId = digest([stage, purpose, when, statement, check]);
+    const methodId = methodKey(method);
     const issued = knowledge.exposures?.find(row => row.id === assignmentId);
     if (issued?.project && issued.project !== project) return;
     if (knowledge.observedActions?.some(row => row.assignmentId === assignmentId && same(row.subject, subject) &&
@@ -41,9 +58,14 @@ export function recordObservedActions(store: Store, method: CheckedMethod, assig
 
     // Timing, event ID, lesson revision and check outcome do not create a new observation on replay.
     const seen = new Set(knowledge.observedActions?.map(row => row.id));
+    if (method.registered) for (const row of knowledge.observedActions ?? []) {
+        if (row.project === project && row.method === methodId) for (const key of proofKeys(row)) seen.add(key);
+    }
     const fresh = inputs.flatMap(input => {
         const id = digest([project, subject, assignmentId, input.inputSha256, methodId]);
-        if (seen.has(id)) return [];
+        const keys = proofKeys(input);
+        if (!!input.corroboration !== !!method.registered || seen.has(id) || keys.some(key => seen.has(key))) return [];
+        for (const key of keys) seen.add(key);
         seen.add(id);
         return [{ ...input, id }];
     });
@@ -51,8 +73,9 @@ export function recordObservedActions(store: Store, method: CheckedMethod, assig
 
     const ordinaryStageMatches = lessonPurpose(stage, store.project.provider) === purpose;
     const exact = (item: Lesson) => item.scope === 'project' && lessonInProject(item, project) &&
-        (!item.checkedStage || item.checkedStage === stage) && item.statement === statement && item.when === when &&
-        item.check === check && !item.detail && !item.paths.length && item.stages.length === 1 && item.stages[0] === purpose &&
+        (item.checkedStage === stage || !item.checkedStage && !method.registered) &&
+        item.checkedMethod?.family === method.registered?.family && item.checkedMethod?.version === method.registered?.version &&
+        matchesInstruction(item, method) && !item.detail && !item.paths.length &&
         !item.repositoryInstruction && !item.validUntil && !item.implementationRef &&
         (item.tier === 'hypothesis' || item.tier === 'guidance' && (!!item.checkedStage || ordinaryStageMatches));
     const lessonId = 'checked-' + digest([project, methodId]);
@@ -83,6 +106,7 @@ export function recordObservedActions(store: Store, method: CheckedMethod, assig
     if (!resolved && !lesson) {
         lesson = { id: lessonId, revision: 1, scope: 'project', kind: 'process', tier: 'hypothesis', status: 'active',
             checkedStage: stage, checkedProject: project, when, statement, check, stages: [purpose], detail: '', paths: [],
+            ...(method.registered ? { checkedMethod: { ...method.registered } } : {}),
             evidence: [], sourceSubject: subject, sourceRetrospectiveId: '', createdAt: at, updatedAt: at };
         knowledge.lessons.push(lesson);
     }
@@ -91,26 +115,35 @@ export function recordObservedActions(store: Store, method: CheckedMethod, assig
     const matches = (ref: LessonReference) => lessonCitation(ref) === lessonCitation(reference);
     const offered = offeredRefs.some(matches), wasCited = cited.some(matches);
     const observations = knowledge.observedActions ??= [];
-    for (const input of fresh) observations.push({ ...assignment, ...input, project, stage, at, lesson: reference,
-        method: methodId, conditions: when, action: statement, check, offered, cited: wasCited });
+    for (const input of fresh) {
+        const source = input.corroboration
+            ? corroborationSource(input.inputSha256, input.corroboration, resultSha256, reference) : input.source;
+        observations.push({ ...assignment, ...input, source, project, stage, at, lesson: reference,
+            method: methodId, conditions: when, action: statement, check, offered, cited: wasCited });
+    }
 
-    if (!lesson || reference.revision !== lesson.revision || lesson.status !== 'active') return;
+    const current = lesson && reference.revision === lesson.revision && lesson.status === 'active' ? lesson : undefined;
     const contradicted = fresh.some(row => row.result === 'contradicted');
     if (!contradicted && !fresh.some(row => row.result === 'confirmed')) return;
-    if (contradicted && ordinaryStageMatches) {
-        for (const item of resolved ? [lesson] : candidates) {
+    if (contradicted && ordinaryStageMatches && (method.registered || current)) {
+        const approvals = method.registered ? knowledge.lessons.filter(item => ordinaryApproval(item, method)) :
+            resolved && current ? [current] : candidates;
+        for (const item of approvals) {
             if (item.checkedStage || item.tier !== 'guidance' || item.status !== 'active') continue;
+            if (method.registered && [...offeredRefs, ...servedRefs, ...citations].some(ref =>
+                ref.scope === item.scope && ref.id === item.id && ref.revision !== item.revision)) continue;
             const exclusions = knowledge.stageExceptions ??= [];
             if (!exclusions.some(row => row.id === item.id && row.revision === item.revision && row.stage === stage && row.project === project))
                 exclusions.push({ id: item.id, revision: item.revision, stage, project });
         }
-        if (!lesson.checkedStage && lesson.tier === 'guidance') return;
+        if (current && !current.checkedStage && current.tier === 'guidance') return;
     }
 
+    if (!current) return;
     const tier = contradicted ? 'hypothesis' : 'guidance';
-    if (lesson.tier === tier || tier === 'guidance' && suspended(knowledge, lesson, project, methodId)) return;
-    retainLesson(knowledge, lesson);
-    Object.assign(lesson, { checkedStage: stage, checkedProject: project, tier, revision: lesson.revision + 1, updatedAt: at });
+    if (current.tier === tier || tier === 'guidance' && suspended(knowledge, current, project, methodId)) return;
+    retainLesson(knowledge, current);
+    Object.assign(current, { checkedStage: stage, checkedProject: project, tier, revision: current.revision + 1, updatedAt: at });
 }
 
 function lessonRefs(rows: { reference: KnowledgeReference }[]): LessonReference[] {
@@ -120,7 +153,7 @@ function lessonRefs(rows: { reference: KnowledgeReference }[]): LessonReference[
 function suspended(knowledge: KnowledgeState, lesson: Lesson, project: string, method: string): boolean {
     // Reactivation advances past the retained retired revision, even within the same clock tick.
     const retired = knowledge.lessonHistory?.filter(row => row.id === lesson.id && row.scope === lesson.scope &&
-        row.status === 'retired').at(-1);
+        row.status === 'retired' && lessonInProject(row, project)).at(-1);
     return !!knowledge.observedActions?.some(row => row.project === project && row.method === method &&
         row.lesson.id === lesson.id && row.lesson.revision > (retired?.revision ?? 0) && row.result === 'contradicted');
 }
