@@ -85,6 +85,7 @@ export class WorkerRuntime {
         timeout?: number;
         inactivityTimeout?: number;
         stage?: string;
+        knowledgeHints?: import('../knowledge/brain/assignment-query').AssignmentHints;
         originalWorkId?: string;
         /** A stopped Claude session whose conversation this run continues under its own session ID. */
         resumeSession?: string;
@@ -216,7 +217,7 @@ export class WorkerRuntime {
             const briefing = lessonPurpose(opts.stage, this.store.project.provider);
             const stage = opts.stage || 'assignment';
             if (this.knowledgeContext && briefing)
-                evidence = await taskBriefing(this.knowledgeContext, this.store.project.id, stage, publicTask, opts.featureContext?.baseline.scope);
+                evidence = await taskBriefing(this.knowledgeContext, this.store.project.id, stage, publicTask, {paths:opts.featureContext?.baseline.scope, ...opts.knowledgeHints});
             const route = binding?.route ?? (claude ? null : await resolveModelRoute(role, LOCAL_BINDINGS.models, () => command('python3', [`${SKILLS.qa}/scripts/qa_harness.py`, 'model-policy']), !opts.officeQA));
             if (route) {
                 this.store.agent(role, { model: route.model, effort: route.effort });
@@ -256,7 +257,7 @@ export class WorkerRuntime {
                 if (briefing || lessons.selected.length) prepareExposure(this.store, dir, id, stage, lessons, subject, evidence);
                 if (this.knowledgeContext && briefing) {
                     const issued = assignmentLookups.issue({ id, context: this.knowledgeContext, store: this.store, dir, stage, subject,
-                        claimId: claim?.id, snapshot: evidence.snapshot, active: () => this.active.get(role) === controller && !controller.signal.aborted });
+                        claimId: claim?.id, snapshot: evidence.snapshot, versions:opts.knowledgeHints?.versions, active: () => this.active.get(role) === controller && !controller.signal.aborted });
                     lookup.active = issued;
                     task += `\n${issued.instructions}\n${opts.technicalReview ? '' : catalogLine(this.store.state.knowledge, lessons, stage, checkedProjectKey(this.store.project))}`;
                 }

@@ -4,4 +4,4 @@ export interface KnowledgeReference {
     lesson?: import('./knowledge').LessonReference;
 }
 export interface KnowledgeHit { reference: KnowledgeReference; title: string; excerpt: string; citation: string; scope: 'project' | 'office' | 'technical'; limitations: string[] }
-export interface KnowledgeSearch { office: KnowledgeHit[]; technical: KnowledgeHit[]; snapshot: string | null; technicalStatus: 'available' | 'unavailable'; truncated: boolean }
+export interface KnowledgeSearch { partial?: boolean; technicalOmitted?: number; office: KnowledgeHit[]; technical: KnowledgeHit[]; snapshot: string | null; technicalStatus: 'available' | 'unavailable'; truncated: boolean }

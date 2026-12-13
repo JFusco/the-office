@@ -1,3 +1,4 @@
+import { relevantNote } from './brain/assignment-query';
 import { groupRecords, lessonKey } from '../../src/knowledge/lesson-groups';
 import { visibleLesson } from './reviewed-groups';
 import { installedLesson } from './lesson-procedures';
@@ -27,25 +28,32 @@ export function officeSearch(context: KnowledgeContext, project: string, query: 
     return groupRecords(ranked, row => lessonKey(visibleLesson(row.lesson))).slice(0, limit)
         .map(([{ hit }]) => ({ ...hit, excerpt: hit.excerpt.slice(0, 1000) }));
 }
-export async function retrieve(context: KnowledgeContext, project: string, query: string, options:{snapshot?:string;technicalOnly?:boolean;stage?:string}={}): Promise<KnowledgeSearch> {
+export async function retrieve(context: KnowledgeContext, project: string, query: string, options:{snapshot?:string;technicalOnly?:boolean;stage?:string;versions?:string[];specific?:string[]}={}): Promise<KnowledgeSearch> {
     if (query.length > 2000) throw Error('Knowledge query exceeds 2000 characters');
+    let failed = 0, technicalOmitted = 0;
     let snapshot = options.snapshot || null, technical: KnowledgeHit[] = [], technicalStatus: KnowledgeSearch['technicalStatus'] = 'unavailable';
     try {
         snapshot ||= await context.brain.snapshot();
-        const notes = await context.brain.search(snapshot, query.trim() || 'project guidance', 5);
+        const notes = await context.brain.search(snapshot, query.trim() || 'project guidance', 5, options.versions);
         for (const note of notes) {
+            if (note.compatibility?.status === 'incompatible' || options.specific && !relevantNote(note,options.specific)) continue;
+            try {
             const body = await context.brain.read(snapshot, note.path);
             if (body.contentSha256 !== note.contentSha256) throw Error('Brain search/read content mismatch');
             const excerpt = guidanceExcerpt(body.text);
             if (!excerpt) continue;
+            const limitations = new Set(note.limitations ?? []);
+            if ((note.freshness as {status?:string} | undefined)?.status === 'needs-revalidation') limitations.add('Published guidance needs revalidation');
+            if (note.versions?.length && note.compatibility?.status !== 'matched') limitations.add('Version compatibility unconfirmed');
             technical.push({ reference: { id: `brain:${snapshot}:${note.path}`, kind: 'brain', path: note.path, snapshot, contentSha256: body.contentSha256 }, title: note.title,
-                excerpt, citation: note.path, scope: 'technical', limitations: note.limitations || [] });
+                excerpt, citation: note.path, scope: 'technical', limitations: [...limitations] });
+            } catch { failed++; }
         }
-        technicalStatus = 'available';
+        if (!failed || technical.length) technicalStatus = 'available';
     } catch { technical = []; }
     // Office results are selected after every asynchronous Brain read, from current lessons.
     const office = options.technicalOnly ? [] : officeSearch(context, project, query, undefined, options.stage);
-    const result: KnowledgeSearch = { office, technical, snapshot, technicalStatus, truncated: false };
-    while (Buffer.byteLength(JSON.stringify(result)) > 32768) { result.truncated = true; if (technical.length) technical.pop(); else if (office.length) office.pop(); else break; }
+    const result: KnowledgeSearch = { office, technical, snapshot, technicalStatus, ...(failed && technical.length ? {partial:true} : {}), truncated: false };
+    while (Buffer.byteLength(JSON.stringify(result)) > 32768) { result.truncated = true; if (technical.length) { technical.pop(); result.technicalOmitted = ++technicalOmitted; } else if (office.length) office.pop(); else break; }
     return result;
 }
