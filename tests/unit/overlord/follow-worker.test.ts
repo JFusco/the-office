@@ -1,0 +1,138 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { afterEach, expect, test, vi } from 'vitest';
+import { buildCandidate } from '../../../server/overlord/candidate-build';
+import type { FollowPolicy } from '../../../server/overlord/follow-policy';
+import type { Follow } from '../../../server/overlord/follow-repair';
+import { accountHeld, followWorker } from '../../../server/overlord/follow-worker';
+import { digest } from '../../../server/overlord/repair-case';
+import type { repairSession } from '../../../server/overlord/repair-session';
+import { reviewedRepair } from '../../../server/overlord/reviewed-repair';
+import type { command } from '../../../server/workers/process';
+import { proof } from './repair-fixture';
+
+vi.mock('../../../server/overlord/candidate-build', () => ({ buildCandidate: vi.fn() }));
+afterEach(() => { vi.resetAllMocks(); });
+const bot = { appId: 1, installationId: 2, repositoryId: 3, botId: 4, botLogin: 'repair[bot]' };
+
+function fixture(fault = '') {
+    const { candidate, claim, base, head, branch } = proof();
+    const diagnosis = { route: 'display', summary: 'A verified text mismatch.' } as const;
+    const row: Follow = { id: 'inc-0123456789abcdef', key: claim, policy: digest('policy'), instance: 'fixture', source: base,
+        issue: 38, stage: 'prepare', verified: { issue: digest('issue') }, reason: '', diagnosis };
+    const display = candidate.files[0].path;
+    const config: FollowPolicy = { version: 1, checks: '/synthetic/qualified', sha256: digest('checks'), hook: digest('hooks'),
+        repo: '/synthetic/source', executables: {}, mode: 'deliver', repositoryId: bot.repositoryId,
+        grant: { files: [display], test: candidate.test, bindings: [], source: base, claim } };
+    const current = vi.fn(() => true), recheck = vi.fn(async () => true);
+    const original = 'export const label = () => "before";';
+    const bundle = [
+        { path: fault === 'extra' ? 'src/people/unapproved.ts' : display, text: 'export const label = () => "after";' },
+        { path: candidate.test, text: "import { test, expect } from 'vitest'; import { label } from '../../../src/health/status'; " +
+            "test('status', () => expect(label()).toBe('after'));" },
+    ];
+    const execute = vi.fn<typeof command>(async (program, args, options) => {
+        expect(program).toBe('git');
+        expect(args).toEqual(['show', base + ':' + display]);
+        expect(options).toMatchObject({ cwd: config.repo, readOnly: true });
+        return original;
+    });
+    const actions: string[] = [];
+    const session = vi.fn<typeof repairSession>(async input => {
+        const { task, prompt } = input;
+        expect(prompt).toContain('untrusted');
+        expect(input.current()).toBe(true);
+        actions.push(task.stage);
+        if (task.stage === 'investigate') {
+            expect(prompt).toContain('Fixture evidence');
+            return { provider: 'claude', session: 'diagnose', result: fault === 'invalid' ? { ...diagnosis, grant: true } : diagnosis };
+        }
+        if (task.stage === 'repair') {
+            expect(input.head).toBe(base);
+            expect(prompt).toContain(JSON.stringify(original).slice(1, -1));
+            if (fault === 'lost') current.mockReturnValue(false);
+            return { provider: 'codex', session: candidate.writer, result: { files: bundle } };
+        }
+        expect(task).toMatchObject({ stage: 'review', allowSameProvider: false,
+            writer: { session: candidate.writer, provider: 'codex', head: input.head } });
+        const { fingerprint, target } = JSON.parse(prompt.split('\n').at(-1)!);
+        expect(fingerprint).toBe(digest(target));
+        expect(target).toEqual(input.head === base ? { digest: digest(bundle) } : candidate);
+        const approve = input.head === head;
+        if (approve && fault === 'expired') recheck.mockResolvedValue(false);
+        return { session: approve ? 'implementation-review' : 'execution-review', provider: 'claude',
+            result: { approved: fault !== (approve ? 'refused' : 'unsafe'), displayOnly: fault !== 'sensitive',
+                fingerprint: fault === 'mismatch' ? digest('other') : fingerprint, reason: 'fixture' } };
+    });
+    vi.mocked(buildCandidate).mockImplementation(async input => {
+        expect(input).toMatchObject({ source: base, claim, branch, writer: candidate.writer, dir: '/synthetic/case/candidate',
+            author: { login: bot.botLogin, id: bot.botId }, files: bundle });
+        expect(await input.preReview(input.files, base)).toBe(true);
+        actions.push('isolated-check');
+        const review = await input.review(candidate, input.dir);
+        return { candidate, review, cwd: input.dir };
+    });
+    const worker = followWorker(config, row, '/synthetic/case', '/synthetic/data', bot, current, recheck,
+        async () => ({ packet: { incident: { id: row.id, fingerprint: digest('incident'), revision: 1 },
+            release: { status: 'verified', commit: row.source }, cause: 'Fixture evidence' } }), execute, session);
+    return { row, config, current, recheck, execute, actions, session, worker, diagnosis, prepare: () => worker.prepare(branch) };
+}
+
+test('a structured diagnosis confers no publication or writer capability', async () => {
+    const f = fixture();
+    delete f.row.diagnosis;
+    expect(await f.worker.diagnose()).toEqual(f.diagnosis);
+    expect(f.actions).toEqual(['investigate']);
+    expect(f.row.diagnosis).toBeUndefined();
+    expect(f.execute).not.toHaveBeenCalled();
+    expect(buildCandidate).not.toHaveBeenCalled();
+    await expect(fixture('invalid').worker.diagnose()).rejects.toThrow();
+});
+
+test('a scoped proposal receives distinct execution and implementation reviews bound to their inputs', async () => {
+    const f = fixture(), { candidate, review } = await f.prepare();
+    expect(f.actions).toEqual(['repair', 'review', 'isolated-check', 'review']);
+    expect(new Set(f.session.mock.calls.map(([input]) => input.id)).size).toBe(3);
+    expect(f.execute).toHaveBeenCalledTimes(1);
+    expect(reviewedRepair(candidate, review, f.row.key, f.row.source, candidate.branch)).toBeTruthy();
+    expect(review.reviewer).toBe('implementation-review');
+});
+
+test.each(['no-diagnosis', 'learning', 'no-grant', 'different-claim', 'different-source', 'diagnose-only', 'stale', 'paused'])(
+    'no source or model access for %s', async fault => {
+        const f = fixture();
+        if (fault === 'no-diagnosis') delete f.row.diagnosis;
+        if (fault === 'learning') f.row.diagnosis!.route = 'learning';
+        if (fault === 'no-grant') delete f.config.grant;
+        if (fault === 'different-claim') f.config.grant!.claim = digest('other');
+        if (fault === 'different-source') f.config.grant!.source = '9'.repeat(40);
+        if (fault === 'diagnose-only') f.config.mode = 'diagnose';
+        if (fault === 'stale') f.recheck.mockResolvedValue(false);
+        if (fault === 'paused') f.current.mockReturnValue(false);
+        await expect(f.prepare()).rejects.toThrow();
+        expect(f.execute).not.toHaveBeenCalled();
+        expect(f.session).not.toHaveBeenCalled();
+        expect(buildCandidate).not.toHaveBeenCalled();
+    });
+
+test.each(['lost', 'extra', 'unsafe', 'refused', 'sensitive', 'mismatch', 'expired'])('cannot adopt %s evidence', async fault => {
+    const f = fixture(fault);
+    await expect(f.prepare()).rejects.toThrow();
+    if (['extra', 'lost'].includes(fault)) expect(buildCandidate).not.toHaveBeenCalled();
+    if (!['refused', 'expired'].includes(fault)) expect(f.actions).not.toContain('isolated-check');
+    expect(f.row.candidate).toBeUndefined();
+});
+
+test('the per-account quota read sees only active Claude holds in the isolated control database', () => {
+    const data = mkdtempSync(join(tmpdir(), 'office-worker-hold-'));
+    const db = new DatabaseSync(join(data, 'office-control.sqlite'));
+    try {
+        db.exec("CREATE TABLE claude_quota_observations(until TEXT); INSERT INTO claude_quota_observations VALUES('2000-01-01T00:00:00.000Z')");
+        expect(accountHeld(data, 'claude')).toBe(false);
+        db.exec("INSERT INTO claude_quota_observations VALUES('2999-01-01T00:00:00.000Z')");
+        expect(accountHeld(data, 'claude')).toBe(true);
+        expect(accountHeld(data, 'codex')).toBe(false);
+    } finally { db.close(); rmSync(data, { recursive: true, force: true }); }
+});

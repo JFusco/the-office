@@ -1,6 +1,10 @@
 import type { command } from '../workers/process';
 import type { Store } from '../store/store';
-import { currentWriteCredential } from '../github/identity/write-credential-scope';
+import { readDescriptionHistory } from '../delivery/publication/description-history';
+import { operatorRollbackCredential } from '../github/identity/child-credentials';
+import { restLogin } from '../github/pr-observation-shape';
+import { OPERATOR_LOGIN } from '../github/identity/office-authors';
+import { currentWriteCredential, withWriteCredential } from '../github/identity/write-credential-scope';
 import { OFFICE_REPOSITORY } from '../incidents/office-repository';
 import type { Bot } from './repair-activation';
 
@@ -12,6 +16,17 @@ export const sha = (s: unknown): s is string => typeof s === 'string' && /^[0-9a
 export function requireProof(condition: unknown): asserts condition {
     if (!condition) throw Error('Inconsistent Office provider evidence');
 }
+
+const closing = `query($owner:String!, $name:String!, $number:Int!) {
+    repository(owner:$owner, name:$name) {
+        databaseId issue(number:$number) {
+            number state closedByPullRequestsReferences(first:1, includeClosedPrs:true) {
+                totalCount pageInfo { hasNextPage }
+                nodes { number state headRefName headRefOid repository { databaseId } }
+            }
+        }
+    }
+}`;
 
 /** Fixed host and repository. Neither subprocess diagnostics nor unparsed provider output are receipts. */
 export class TrialGitHub {
@@ -41,7 +56,7 @@ export class TrialGitHub {
 
     async pages(path: string): Promise<any[]> {
         const pages = await this.read('repos/' + repo + '/' + path, ['--paginate', '--slurp']);
-        requireProof(Array.isArray(pages) && pages.length > 0 && pages.every(Array.isArray));
+        requireProof(Array.isArray(pages) && pages.length > 0 && pages.every((page, index) => Array.isArray(page) && (index === pages.length - 1 || page.length === 100)));
         return pages.flat();
     }
 
@@ -49,6 +64,48 @@ export class TrialGitHub {
         const repository = await this.read('repos/' + repo);
         requireProof(this.store.project.provider === 'github' && this.store.project.repository === repo &&
             repository.full_name === repo && repository.id === this.bot.repositoryId && positive(repository.id));
+    }
+
+    /** Only zero links or the one verified repair can pass. A second page already proves a conflict. */
+    async ownsClosingPull(number: number, expected?: { pr: number; branch: string; head: string; merged: boolean }) {
+        requireProof(positive(number));
+        const [owner, name] = repo.split('/');
+        const result = await this.read('graphql', ['-f', 'query=' + closing, '-f', 'owner=' + owner, '-f', 'name=' + name,
+            '-F', 'number=' + number]);
+        const repository = result?.data?.repository, issue = repository?.issue, links = issue?.closedByPullRequestsReferences;
+        if (result?.errors !== undefined && (!Array.isArray(result.errors) || result.errors.length) ||
+            repository?.databaseId !== this.bot.repositoryId || issue?.number !== number ||
+            issue.state !== (expected?.merged ? 'CLOSED' : 'OPEN') || links?.pageInfo?.hasNextPage !== false ||
+            !Array.isArray(links.nodes) || links.totalCount !== links.nodes.length) return false;
+        if (!expected) return links.nodes.length === 0;
+        const [pull] = links.nodes;
+        return links.nodes.length === 1 && pull?.repository?.databaseId === this.bot.repositoryId &&
+            pull.number === expected.pr && pull.state === (expected.merged ? 'MERGED' : 'OPEN') &&
+            pull.headRefName === expected.branch && pull.headRefOid === expected.head;
+    }
+
+    /** Attribute the current body. An unrelated final edit cannot certify a checkbox set by another writer. */
+    async operatorConfirmedBody(number: number, branch: string, head: string, body: string) {
+        try {
+            const history = await withWriteCredential(operatorRollbackCredential(), () =>
+                readDescriptionHistory(this.store, (program, args, options) => this.execute(program, args, {
+                    ...options, cwd: this.cwd, readOnly: true, env: { GH_HOST: 'github.com' },
+                }), number, true));
+            if (history.state !== 'OPEN' || history.base !== 'main' || history.branch !== branch || history.head !== head ||
+                history.body !== body || !history.revision.lastEditId || history.edits.some(edit => edit.deletedAt !== null)) return false;
+            const created = Date.parse(history.createdAt);
+            const creation = history.edits.filter(edit => Date.parse(edit.editedAt) === created);
+            const edits = history.edits.filter(edit => Date.parse(edit.editedAt) > created);
+            const operatorId = edits[0]?.editor?.id;
+            // GitHub reports the App without its REST suffix in GraphQL. Match its numeric identity as well.
+            return creation.length === Number(history.includesCreatedEdit) &&
+                creation.every(({ editor }) => editor?.type === 'Bot' && !!editor.id?.trim() && editor.id !== operatorId &&
+                    editor.databaseId === this.bot.botId &&
+                    restLogin({ __typename: editor.type, login: editor.login }, 'PR creator') === this.bot.botLogin) &&
+                !!operatorId?.trim() && edits.length + creation.length === history.edits.length &&
+                edits.some(edit => edit.id === history.revision.lastEditId) &&
+                edits.every(({ editor }) => editor?.type === 'User' && editor.login === OPERATOR_LOGIN && editor.id === operatorId);
+        } catch { return false; }
     }
 
     write(program: 'gh' | 'git', args: string[], input?: string) {

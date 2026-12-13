@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { base, branch, head, merged, providerFixture } from './trial-provider-fixture';
+import { base, branch, head, merged, providerFixture, tree } from './trial-provider-fixture';
 
 test('draft admission and lost-response recovery refuse changed heads and competing PRs', async () => {
     const f = await providerFixture('draft');
@@ -45,9 +45,18 @@ test('merge requires the merging actor and a two-parent commit on the approved b
     f.pull.merged_by = { ...f.actor, id: 42 };
     await expect(f.trial.reconcile(f.id)).rejects.toThrow();
     f.pull.merged_by = f.actor;
+    const result = f.data['commits/' + merged];
+    for (const sha of [undefined, 'f'.repeat(40)]) {
+        result.commit.tree.sha = sha;
+        await expect(f.trial.reconcile(f.id)).rejects.toThrow();
+        expect(f.store.getEffect(f.id)?.status).toBe('uncertain');
+    }
+    result.commit.tree.sha = tree;
     for (const parents of [[base], [head, base], [merged, head], [base, 'd'.repeat(40)]]) {
-        f.data['commits/' + merged].parents = parents.map(sha => ({ sha }));
+        result.parents = parents.map(sha => ({ sha }));
         await expect(f.trial.reconcile(f.id)).rejects.toThrow();
     }
+    result.parents = [{ sha: base }, { sha: head }];
+    await expect(f.trial.reconcile(f.id)).resolves.toMatchObject({ status: 'verified' });
     expect(f.writes).toHaveLength(1);
 });

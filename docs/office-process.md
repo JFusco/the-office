@@ -2876,6 +2876,20 @@ publication and journal writers still prevent promotion of shared routes.
 No trial runs on a timer. Promotion grants neither worker access nor permission
 to start, merge or deploy a repair. The observer remains read-only.
 
+The separate [repair policy](./overlord-repair.md) lets the private drive wake follow
+one current incident, independently of routine receipt reconciliation. The model
+supplies a diagnosis or a proposed change. A worker-contract failure requires a
+human decision. A learning suggestion goes to review and confers no repair authority.
+No current Office signal qualifies for the display-only delivery path. That path
+requires its own exact grant, isolated reproduction, independent review, local
+verification of the build and UI suite, active App routes and the full hosted suite
+on the reviewed tree. The operator records passing Quality in the PR checklist.
+The Overlord verifies the operator's checklist edit on the exact PR and head
+and checks independent CI evidence. The private owner requires all five App
+activations for a new binding or controller launch, reserves a launch once and
+releases the backup lock before deployment.
+The existing Office ledger owns recognition, resumes and per-subject verification.
+
 ### Deployment fence and admission journal
 
 A deployment holds the Office-wide deployment fence (`server/office/deployment-fence.ts`) while it

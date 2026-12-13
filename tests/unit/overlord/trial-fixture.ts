@@ -27,7 +27,7 @@ export function preState(action: RepairAction) {
     const fields = { ...identity, head: action.head, base };
     if (action.kind === 'draft') return { ...fields, absent: true };
     return { ...fields, branch, pr: action.pr, draft: action.kind === 'ready',
-        ...(action.kind === 'merge' ? { qualityRun: 27, attempt: 1 } : {}) };
+        ...(action.kind === 'merge' ? { qualityRun: 27, attempt: 1, testedCommit: 'd'.repeat(40), testedTree: 'e'.repeat(40) } : {}) };
 }
 export function receipt(action: RepairAction) {
     const repo = project.repository, url = 'https://github.com/' + repo;

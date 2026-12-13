@@ -25,6 +25,18 @@ test('check all ownership and App gates before a new issue and keep its intent s
     expect(decide(a)).toMatchObject({ step: 'start', event: { issue: 38, expectedRevision: a.revision } });
 });
 
+test.each(['issue', 'push', 'draft', 'ready', 'merge'] as const)('missing %s blocks every new repair step but not read-back', missing => {
+    const a = admission(), publication = new Set(a.publication);
+    publication.delete(missing);
+    const held = { step: 'wait', reason: 'App route unavailable' };
+    expect(decide({ ...a, publication })).toEqual(held);
+    a.search.issue = { number: 38, labels: a.issueLabels };
+    expect(decide({ ...a, publication })).toEqual(held);
+    expect(decide({ ...fixing(), publication })).toEqual(held);
+    expect(decide({ ...readyRepair(), publication })).toEqual(held);
+    expect(decide({ ...a, publication, unsettled: true })).toEqual({ step: 'read-back' });
+});
+
 test('lost receipts and competing heads never start another publication', () => {
     const a = fixing(), { candidate, review, head, branch } = proof(a);
     expect(decide(a)).toMatchObject({ step: 'reproduce', branch });

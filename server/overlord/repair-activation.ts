@@ -3,12 +3,12 @@ import type { EffectIntent } from '../../src/shared';
 import type { EffectWriter, WriteActivation } from '../../src/contracts/write-identity';
 import { OFFICE_REPOSITORY } from '../incidents/office-repository';
 import type { Store } from '../store/store';
-import { bindingMatches, routeState } from '../github/identity/route-activation';
+import { bindingMatches, routeState, type RouteState } from '../github/identity/route-activation';
 import { entryDigest, rollbackDigest } from '../github/identity/route-entry';
 import { changeDigest } from '../github/identity/write-boundary';
 import { resolveWrite, routeEntry } from '../github/identity/write-identity';
 import { sharedPublishers } from '../github/identity/write-inventory';
-import { checkpointPublisher } from '../github/identity/checkpoint-publisher';
+import { checkpointPublisher, checkpointRoutes } from '../github/identity/checkpoint-publisher';
 import { routeMutations } from '../github/identity/write-operations';
 import type { GitHubAppConfig } from '../github/identity/app-config';
 import { projectPolicy } from '../office/project-policy';
@@ -44,14 +44,14 @@ export function checkTrialBinding(store: Store, proof: Readonly<EffectIntent>, b
         grant: { kind: 'trial', entryDigest: digest, ...revokes } }));
 }
 
-/** Historical read-back may follow a rollback. A fresh write requires the current, explicitly active grant. */
-export function repairWriter(store: Store, bot: Bot, config: GitHubAppConfig, action: Action, id: string, historical?: EffectWriter): EffectWriter {
-    const op = action.route.operation, state = routeState(store, op);
+/** Inspection and dispatch must validate the same complete chain, including every original trial receipt. */
+function verifiedActivation(store: Store, bot: Bot, config: GitHubAppConfig, action: Action,
+    state: RouteState, checkpoint: boolean, historical?: EffectWriter) {
+    const op = action.route.operation;
     requireProof(config.appId === bot.appId && config.botId === bot.botId && config.botLogin === bot.botLogin &&
         config.installationId === bot.installationId && config.repositories[store.project.id]?.repositoryId === bot.repositoryId &&
         config.repositories[store.project.id].repository === OFFICE_REPOSITORY);
     requireProof(state.kind === 'active' || state.kind === 'revoked');
-    const binding = { adapter: action.operation, target: action.target, expectedDigest: changeDigest({ ...action, id }) };
     const seen = new Set<string>(), used = new Set<string>();
     let owner: string | null = state.activationId, found = false;
     const desired = historical?.grant.kind === 'activation' ? historical.grant.activationEffectId : state.activationId;
@@ -75,7 +75,7 @@ export function repairWriter(store: Store, bot: Bot, config: GitHubAppConfig, ac
             requireProof(proof.status === 'verified' && proof.dispatchedAt && proof.verifiedAt &&
                 actor?.login === bot.botLogin && actor.id === bot.botId && proof.qualification?.target === proof.target &&
                 proof.qualification.record && proof.qualification.transition);
-            if (checkpointPublisher(store, op)) {
+            if (checkpoint) {
                 const hook = marker.revocation ? (proof.expectedState as { pushHook?: string } | null)?.pushHook :
                     config.repositories[store.project.id].pushHooks?.[0];
                 trialState(bot, proof, proof.payload as Action['payload'], hook);
@@ -91,6 +91,31 @@ export function repairWriter(store: Store, bot: Bot, config: GitHubAppConfig, ac
             AND json_extract(body,'$.writer.projectId')=? AND json_extract(body,'$.activation') IS NOT NULL
     `).all(op, store.project.id) as { id: string }[];
     requireProof(owners.length === seen.size && owners.every(({ id }) => seen.has(id)));
+    return desired;
+}
+
+/** Reconstruct only the checkpoint's individually promoted routes, without installing a publisher or requesting credentials. */
+export function activatedTrials(store: Store, bot: Bot, config: GitHubAppConfig) {
+    const active = new Set<Action['payload']['kind']>();
+    for (const op of checkpointRoutes) {
+        try {
+            const state = routeState(store, op);
+            if (state.kind !== 'active') continue;
+            const action = repairAction(state.effect.payload as Action['payload']);
+            if (action.route.operation !== op || state.activationId !== state.effect.id ||
+                !isDeepStrictEqual(state.effect.activation?.proofEffectIds, [state.activationId])) continue;
+            verifiedActivation(store, bot, config, action, state, true);
+            active.add(action.payload.kind);
+        } catch { /* A damaged proof cannot confer authority. Diagnosis remains available. */ }
+    }
+    return active;
+}
+
+/** Historical read-back may follow a rollback. A fresh write requires the current, explicitly active grant. */
+export function repairWriter(store: Store, bot: Bot, config: GitHubAppConfig, action: Action, id: string, historical?: EffectWriter): EffectWriter {
+    const op = action.route.operation, state = routeState(store, op);
+    const desired = verifiedActivation(store, bot, config, action, state, checkpointPublisher(store, op), historical);
+    const binding = { adapter: action.operation, target: action.target, expectedDigest: changeDigest({ ...action, id }) };
     const writer: EffectWriter = { ...principal(store, bot, action), grant: { kind: 'activation', activationEffectId: desired }, binding };
     if (historical) requireProof(isDeepStrictEqual(historical, writer));
     else {

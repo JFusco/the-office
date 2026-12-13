@@ -14,7 +14,7 @@ import type { command } from '../../../server/workers/process';
 import { Store } from '../../../server/store/store';
 
 export const head = 'a'.repeat(40), base = 'b'.repeat(40), merged = 'c'.repeat(40), branch = 'codex/12-change';
-export const integration = 'd'.repeat(40);
+export const integration = 'd'.repeat(40), tree = 'e'.repeat(40);
 const title = 'fix(ui): preserve display', body = 'Reviewed\n\nCloses #12';
 export const actions = {
     issue: { kind: 'issue', title, body, labels: ['area:ui', 'bug'] },
@@ -26,10 +26,10 @@ export const actions = {
 
 export const repo = project.repository, web = 'https://github.com/' + repo;
 export const sent = '2026-11-26T12:00:00Z';
-const ref = 'refs/heads/' + branch;
 const clock = { now: () => new Date('2026-11-26T12:00:00.120Z'), monotonic: () => 42 };
 
-export async function providerFixture(kind: RepairAction['kind']) {
+export async function providerFixture(kind: RepairAction['kind'], candidate = branch) {
+    const branch = candidate, ref = 'refs/heads/' + branch;
     const dir = mkdtempSync(join(tmpdir(), 'trial-checkpoint-'));
     const store = new Store(database(dir), project, dir, clock);
     onTestFinished(() => { store.close(); rmSync(dir, { force: true, recursive: true }); });
@@ -73,8 +73,8 @@ export async function providerFixture(kind: RepairAction['kind']) {
         'pulls/13': pull, 'issues/13/timeline?per_page=100': [[event]],
         ['actions/runs?event=pull_request&head_sha=' + head + '&per_page=100']: { total_count: runs.length, workflow_runs: runs },
         graphql: { data: { repository: { databaseId: APP.repositoryId, pullRequest: graph } } },
-        ['commits/' + integration]: { sha: integration, parents: [{ sha: base }, { sha: head }] },
-        ['commits/' + merged]: { sha: merged, parents: [{ sha: base }, { sha: head }] },
+        ['commits/' + integration]: { sha: integration, commit: { tree: { sha: tree } }, parents: [{ sha: base }, { sha: head }] },
+        ['commits/' + merged]: { sha: merged, commit: { tree: { sha: tree } }, parents: [{ sha: base }, { sha: head }] },
     };
     jobs.forEach((j, i) => { data['actions/runs/' + (i + 1) + '/attempts/1/jobs?per_page=100'] = j; });
     const writes: { program: string; args: string[]; input?: string; principal: string }[] = [];
@@ -115,7 +115,8 @@ export async function providerFixture(kind: RepairAction['kind']) {
     } } as unknown as InstallationTokens;
     const provider = trialProvider(store, APP, dir, execute);
     const trial = appTrial({ store, dir, bot: APP, config, issuer, enabled: () => state.enabled, owns: () => true }, provider);
-    const action = actions[kind], id = 'trial-' + kind;
+    const selected = actions[kind], id = 'trial-' + kind;
+    const action = 'branch' in selected ? { ...selected, branch } : selected;
     const qualify = async () => trial.qualify(id, action, (await trial.preview(id, action)).beforeDigest);
-    return { actor, activity, data, event, graph, id, inventory, issue, jobs, provider, pull, reads, runs, state, store, trial, writes, action, qualify };
+    return { actor, activity, data, event, graph, id, inventory, issue, jobs, provider, pull, reads, runs, state, store, trial, writes, action, qualify, execute };
 }

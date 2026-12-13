@@ -1,5 +1,24 @@
 import { expect, test } from 'vitest';
-import { base, head, integration, providerFixture } from './trial-provider-fixture';
+import { base, head, integration, providerFixture, tree } from './trial-provider-fixture';
+
+test('the successful run binds its tested integration and tree into the exact approved pre-state', async () => {
+    const f = await providerFixture('merge');
+    const tested = f.data['commits/' + integration];
+    for (const sha of [undefined, '', 'missing']) {
+        tested.commit.tree.sha = sha;
+        await expect(f.trial.preview(f.id, f.action)).rejects.toThrow();
+    }
+    tested.commit.tree.sha = tree;
+    const { beforeDigest } = await f.trial.preview(f.id, f.action);
+    tested.commit.tree.sha = 'f'.repeat(40);
+    await expect(f.trial.qualify(f.id, f.action, beforeDigest)).rejects.toThrow();
+    expect(f.writes).toEqual([]);
+    tested.commit.tree.sha = tree;
+    await f.trial.qualify(f.id, f.action, beforeDigest);
+    expect(f.store.getEffect(f.id)?.expectedState).toMatchObject({ before: {
+        base, head, testedCommit: integration, testedTree: tree, qualityRun: 1, attempt: 1,
+    } });
+});
 
 test('only full, successful Office checks on this head and base are sufficient', async () => {
     const f = await providerFixture('merge');

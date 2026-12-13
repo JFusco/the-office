@@ -80,7 +80,8 @@ export async function readPull(github: TrialGitHub, action: Draft | Pull, before
         github.observed(row.merged_by, row.merged_at, sent);
         const commit = await github.get('commits/' + row.merge_commit_sha);
         requireProof(commit.sha === row.merge_commit_sha && Array.isArray(commit.parents) && commit.parents.length === 2 &&
-            commit.parents[0].sha === before.base && commit.parents[1].sha === action.head);
+            commit.parents[0].sha === before.base && commit.parents[1].sha === action.head &&
+            (!('testedTree' in before) || sha(before.testedTree) && commit.commit?.tree?.sha === before.testedTree));
     }
     return url(action.pr);
 }

@@ -22,7 +22,7 @@ export interface RepairTransport<R> {
     preflight(action: RepairAction): Promise<void>;
     credentialCheck(action: RepairAction): Promise<void>;
     dispatch(action: RepairAction): Promise<R>;
-    verify(action: RepairAction, receipt: R): Promise<boolean>;
+    verify(action: RepairAction, receipt: R): Promise<boolean | EffectReadback<R>>;
     readBack(action: RepairAction, original: Readonly<EffectIntent>): Promise<EffectReadback<R>>;
 }
 

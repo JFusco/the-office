@@ -15,12 +15,14 @@ const positive = z.int().positive();
 const branch = z.string().regex(/^codex\/[1-9]\d*-[a-z0-9][a-z0-9-]{0,60}$/);
 const pull = { pr: positive, head: sha, base: sha, branch };
 const identity = { repositoryId: positive };
+const legacyMerge = z.strictObject({ ...identity, kind: z.literal('merge'), ...pull,
+    draft: z.literal(false), qualityRun: positive, attempt: positive });
 const preState = z.discriminatedUnion('kind', [
     z.strictObject({ ...identity, kind: z.literal('issue'), absent: z.literal(true) }),
     z.strictObject({ ...identity, kind: z.literal('push'), absent: z.literal(true), base: sha }),
     z.strictObject({ ...identity, kind: z.literal('draft'), absent: z.literal(true), head: sha, base: sha }),
     z.strictObject({ ...identity, kind: z.literal('ready'), ...pull, draft: z.literal(true) }),
-    z.strictObject({ ...identity, kind: z.literal('merge'), ...pull, draft: z.literal(false), qualityRun: positive, attempt: positive }),
+    legacyMerge.extend({ testedCommit: sha, testedTree: sha }),
 ]);
 
 export function requireTrial(ok: unknown): asserts ok {
@@ -39,8 +41,23 @@ export function trialBefore(bot: Bot, action: RepairAction, input: unknown) {
     const before = preState.safeParse(input).data;
     requireTrial(before && before.kind === action.kind && before.repositoryId === bot.repositoryId &&
         (!('head' in before) || 'head' in action && before.head === action.head && before.head !== before.base) &&
-        (!('pr' in before) || 'pr' in action && before.pr === action.pr));
+        (!('pr' in before) || 'pr' in action && before.pr === action.pr) &&
+        (before.kind !== 'merge' || before.testedCommit !== before.base && before.testedCommit !== before.head));
     return before;
+}
+
+/** Legacy trial receipts can be read or reconciled only against their original binding. Fresh preflight always needs both SHAs. */
+export function savedTrialBefore(bot: Bot, action: RepairAction, row: Readonly<EffectIntent>) {
+    const input = (row.expectedState as { before?: unknown } | null)?.before;
+    if (action.kind === 'merge' && row.authorization === trialAuthorization && row.writer?.grant.kind === 'trial') {
+        const before = legacyMerge.safeParse(input).data;
+        if (before) {
+            requireTrial(before.repositoryId === bot.repositoryId && before.pr === action.pr &&
+                before.head === action.head && before.head !== before.base && row.writer.binding.beforeDigest === canonicalDigest(before));
+            return before;
+        }
+    }
+    return trialBefore(bot, action, input);
 }
 
 /** Only a fixed, public identifier is ever saved. Provider response objects are never receipts. */
@@ -73,7 +90,7 @@ export function trialReadback(bot: Bot, row: Readonly<EffectIntent>, action: Rep
 }
 
 export function trialState(bot: Bot, row: Readonly<EffectIntent>, action: RepairAction, hook?: string) {
-    const before = trialBefore(bot, action, (row.expectedState as { before?: unknown } | null)?.before);
+    const before = savedTrialBefore(bot, action, row);
     const expected = { before, ...(action.kind === 'push' ? { pushHook: hook } : {}) };
     requireTrial(row.authorization === trialAuthorization && row.attemptId === row.id &&
         isDeepStrictEqual(row.work, { projectId: project.id, kind: 'reconciliation', id: row.id }) &&
