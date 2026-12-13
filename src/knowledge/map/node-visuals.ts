@@ -20,9 +20,9 @@ export function nodeVisuals(palette: SceneColors) {
     const markerTexture = new CanvasTexture(marker);
     // One hue per kind, so the sun, the two lesson scopes, employee work and external Brain notes read apart.
     const colors = { sun: new Color(palette.brainSun), lesson: new Color(palette.brainLesson), office: new Color(palette.brainOfficeLesson), assignment: new Color(palette.brainAssignment), note: new Color(palette.brainNote), index: new Color(palette.brainIndex) };
-    const colorOf = (node: DisplayNode) => node.kind === 'project' ? colors.sun : node.kind === 'lesson' ? node.scope === 'office' ? colors.office : colors.lesson : node.kind === 'assignment' ? colors.assignment : node.technicalKind === 'index' ? colors.index : colors.note;
+    const colorOf = (node: DisplayNode) => node.kind === 'project' ? colors.sun : node.kind === 'lesson' ? node.scope === 'office' ? colors.office : colors.lesson : node.kind === 'employee' ? colors.sun : !['technical','lesson','project'].includes(node.kind) ? colors.assignment : node.technicalKind === 'index' ? colors.index : colors.note;
     /** Screen size before depth: lessons are the bodies that matter here, Brain notes the distant field. */
-    const sizeOf = (node: DisplayNode) => node.kind === 'project' ? 22 : node.kind === 'lesson' ? 15 + stableHash(node.id) % 3 : node.kind === 'assignment' ? 14 : node.technicalKind === 'index' ? 12 : 7 + stableHash(node.id) % 3;
+    const sizeOf = (node: DisplayNode) => node.kind === 'project' ? 22 : node.kind === 'lesson' ? 15 + stableHash(node.id) % 3 : node.kind === 'employee' ? 19 : node.kind === 'assignment' ? 14 : node.technicalKind === 'index' ? 12 : 7 + stableHash(node.id) % 3;
     const focusedColor = new Color(palette.brainFocused);
     const records = new Map<string, { node: DisplayNode; star: Sprite; label: Sprite; dispose(): void }>();
     let hovered = '';
@@ -69,7 +69,7 @@ export function nodeVisuals(palette: SceneColors) {
                 const phase = stableHash(node.id) % 6283 / 1000, still = node.id === view.focusId || node.kind === 'project';
                 star.position.set(still ? 0 : (Math.sin(time * .3 + phase) - Math.sin(phase)) * 1.1, still ? 0 : (Math.cos(time * .24 + phase) - Math.cos(phase)) * 1.1, 0);
                 label.scale.set(240 / scale, 30 / scale, 1); label.position.y = (active ? 30 : 18) / scale;
-                const landmark = node.kind === 'project' || node.technicalKind === 'index';
+                const landmark = node.kind === 'employee' || node.kind === 'project' || node.technicalKind === 'index';
                 if (node.id === view.focusId || !active && ((view.focusId ? !node.emphasized : !landmark))) continue;
                 world.y += label.position.y;
                 const screen = world.project(camera), width = 240, height = 30;

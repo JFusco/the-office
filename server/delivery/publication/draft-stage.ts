@@ -1,3 +1,4 @@
+import { checkEmployeeDraft } from '../../initiative/candidate';
 import { moveLane } from '../board/move-lane';
 import { harnessStageResult, receipt } from '../harness/stage-result';
 import { assertDeliveryMayMutate } from '../harness/guards';
@@ -21,6 +22,7 @@ export const draftProvenanceRead = (delivery: GitHubDelivery, job: TicketJob, ro
 export async function harnessDraft(delivery: GitHubDelivery, job: TicketJob, root: string): Promise<StageResult> {
     const { store, execute } = delivery, retry = activeRetry(job);
     if (retry?.mode === 'board') return boardRecoveryDraft(delivery, job, root);
+    await checkEmployeeDraft(store,job,execute);
     if (retry?.mode !== 'draft') await draftProvenanceRead(delivery, job, root);
     const publication = await publishCandidate(store, execute, delivery.jobs, job, root, delivery);
     const head = job.head;

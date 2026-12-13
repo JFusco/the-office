@@ -26,6 +26,7 @@ export function proposeImprovements(store: Store, source: LearningSubject, propo
         const problemKey = learningDigest([store.project.id, proposal.cause.trim().toLowerCase().replace(/\s+/g, ' ')]);
         const key = improvementKey(destination, proposal);
         let item = items.find(value => {
+            if (value.origin === 'initiative') return false;
             const repository = improvementRepository(value);
             return (!repository || repository === store.project.repository) && improvementKey(value.destination, value) === key;
         });
@@ -41,7 +42,7 @@ export function proposeImprovements(store: Store, source: LearningSubject, propo
             continue;
         }
         if (!item) {
-            const earlier = items.find(value => value.status === 'proposed' && value.destination === destination &&
+            const earlier = items.find(value => value.origin !== 'initiative' && value.status === 'proposed' && value.destination === destination &&
                 (!improvementRepository(value) || improvementRepository(value) === store.project.repository) &&
                 (possibleOverlap(proposal.change, value.change) || possibleOverlap(value.change, proposal.change)));
             const comparison = earlier ? ' Compare with recommendation ' + earlier.id + ' before publishing.' : '';

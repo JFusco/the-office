@@ -1,3 +1,4 @@
+import { proposalIssue } from '../initiative/proposal-issue';
 import { assignUnownedIssue } from '../github/assign-unowned-issue';
 import { discoveredAuthor, savedAuthor } from '../github/identity/office-authors';
 import { HISTORICAL_ASSIGNEE } from '../github/identity/human-default-assignee';
@@ -15,6 +16,7 @@ import { digest } from './digest';
 export const lessonIssueMarker = (lesson: Pick<Lesson, 'id'>) => `Office lesson ${lesson.id}`;
 
 export function lessonIssueBody(store: Store, lesson: Lesson): string {
+    if (lesson.employeeProposal) return proposalIssue(lesson,lessonIssueMarker(lesson));
     const evidence = lesson.evidence.filter(item => /^https:\/\//.test(item.url)).map(item => `- [${item.detail}](${item.url})`).join('\n') || '- Recorded in the Office Lessons panel';
     return `## Summary\nPromote this ${lesson.kind} into the appropriate repository documentation, regression test, or harness check after inspecting existing guidance.\n\n> ${lessonText(lesson)}\n\n## Why\n${lesson.detail || 'Harper found it in an Office delivery retrospective.'}\n\n## Evidence\n${evidence}\n\n## Acceptance\n- Choose and justify documentation, test, or harness enforcement based on the evidence.\n- Consolidate duplicate guidance; use AGENTS.md only for durable repository conventions and navigation.\n- Report instruction-file line counts; 200 lines is a review guideline.\n- Verify behavior with the applicable focused checks.\n\n${lessonIssueMarker(lesson)} · proposed by Harper (Office knowledge engineer) for ${store.project.name}; filed after Joe's approval.`;
 }
@@ -34,6 +36,8 @@ export async function fileLessonIssue(store: Store, execute: typeof command, les
     const recovering = !!prior?.dispatchedAt || prior?.status === 'verified';
     const repository = recovering ? prior!.target : store.project.repository;
     if (store.project.provider !== 'github' || !repository) throw new Error('AGENTS.md issues are filed for GitHub projects only');
+    if (!recovering && lesson.employeeProposal && lesson.employeeProposal.repository !== repository)
+        throw Error('This proposal belongs to another repository.');
     if (!recovering && approval && approval.repository !== repository)
         throw new Error('The approved repository is missing or changed. Review the current suggestion before filing.');
     if (!recovering && prior && prior.target !== repository)
@@ -52,7 +56,7 @@ export async function fileLessonIssue(store: Store, execute: typeof command, les
     const guard = () => {
         const current = store.state.knowledge?.lessons.find(item => item.id === lessonId);
         if (!current || current.repositoryInstruction?.status !== 'proposed' || current.revision !== revision ||
-            current.status !== 'active' || store.project.provider !== 'github' || store.project.repository !== repository || bodyFor(current) !== body)
+            current.status !== 'active' || current.employeeProposal && current.employeeProposal.repository !== repository || store.project.provider !== 'github' || store.project.repository !== repository || bodyFor(current) !== body)
             throw new Error('The suggestion changed before filing');
     };
     function fresh() {

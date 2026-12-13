@@ -6,7 +6,7 @@ type CurationAction = 'add' | 'update' | 'supersede' | 'share';
 export const normalizeStatement = (text: string) => text.trim().replace(/\s+/g, ' ').toLowerCase();
 
 export const curationTarget = (knowledge: KnowledgeState, id: string, project?: string) =>
-    knowledge.lessons.find(lesson => lesson.id === id && lesson.status === 'active' && lesson.scope === 'project' &&
+    knowledge.lessons.find(lesson => lesson.id === id && !lesson.employeeProposal && lesson.status === 'active' && lesson.scope === 'project' &&
         eligibleMethod(knowledge, lesson, project));
 export const preservesLesson = (lesson: Lesson) => lesson.tier !== 'hypothesis' || !!lesson.checkedStage;
 

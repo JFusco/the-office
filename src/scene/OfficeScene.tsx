@@ -2,7 +2,7 @@ import { RoomCamera } from './RoomCamera';
 import type { CameraBookmark } from './camera-bookmark';
 import type { RefObject } from 'react';
 import {itAgent} from '../health/it-agent';
-import { avatarHome, SPOTS, sceneHandoff, sceneNow } from './scene-motion';
+import { avatarHome, meetingSeat, SPOTS, sceneHandoff, sceneNow } from './scene-motion';
 import { useAvatarMotion } from './useAvatarMotion';
 import { LiveAgentTask } from './LiveAgentTask';
 import { SceneOverlay as Html, FloorVisibility } from './SceneOverlay';
@@ -16,7 +16,7 @@ import * as THREE from 'three';
 import { STAGE_LABELS, STAGE_ROLE, STAGES, ROLE_NAMES, type Agent, type OfficeSnapshot, type Role } from '../shared';
 import { sceneColors } from '../tokens/scene-colors';
 import { StatusDot, cx, interactiveScene } from '../ui';
-export type Selection={kind:'features';id?:string}|{kind:'agent';id:Role}|{kind:'chat';ticket?:string;role?:Role}|{kind:'outbox';id?:string}|{kind:'mailbox'}|{kind:'health'}|{kind:'pm-queue'}|{kind:'azure'}|{kind:'ticket';id:string;page?:'evidence'}|{kind:'meeting'}|{kind:'goals'}|{kind:'cto-chat'}|{kind:'settings';page?:'project'}|{kind:'people'}|{kind:'telemetry'}|null;
+export type Selection={kind:'features';id?:string}|{kind:'agent';id:Role}|{kind:'chat';ticket?:string;role?:Role}|{kind:'outbox';id?:string}|{kind:'mailbox'}|{kind:'health'}|{kind:'pm-queue'}|{kind:'azure'}|{kind:'ticket';id:string;page?:'evidence'}|{kind:'meeting';id?:string}|{kind:'goals'}|{kind:'cto-chat'}|{kind:'settings';page?:'project'}|{kind:'people'}|{kind:'telemetry'}|null;
 const Party=createContext(false);
 type Vec=[number,number,number];
 type SceneAgent=Agent;
@@ -90,6 +90,7 @@ function Desk({position,rotation=0,active=false,accent,double=false,pranked=fals
 function Avatar({agent,snapshot,reduced,onSelect}:{agent:SceneAgent;snapshot:OfficeSnapshot;reduced:boolean;onSelect:()=>void}){
   const ref=useRef<THREE.Group>(null),armL=useRef<THREE.Group>(null),armR=useRef<THREE.Group>(null),legL=useRef<THREE.Group>(null),legR=useRef<THREE.Group>(null);
   const {active,revealed,travelling}=useContext(FloorVisibility);
+  const meeting = meetingSeat(agent,snapshot.activeMeeting) >= 0;
   const initial=useRef(new THREE.Vector3(...avatarHome(agent.id)));
   useAvatarMotion(agent,snapshot,!reduced&&active&&revealed&&!travelling,ref,[armL,armR],[legL,legR],useContext(Party));
   const [hover,setHover]=useState(false);
@@ -104,7 +105,7 @@ function Avatar({agent,snapshot,reduced,onSelect}:{agent:SceneAgent;snapshot:Off
     {[-1,1].map(side=><group key={side} ref={side<0?legL:legR} position={[side*.13,.54,0]}><Box pos={[0,-.25,0]} size={[.17,.5,.18]} color={c.avatarLeg}/><Box pos={[0,-.465,.06]} size={[.19,.14,.29]} color={c.avatarShoe}/></group>)}
     <Html position={[0,1.92,0]} center zIndexRange={[30,0]}><div className="relative w-max">
       {agent.activity==='working'?<div className={cx('pointer-events-none absolute bottom-full left-1/2 mb-2 block w-max max-w-bubble -translate-x-1/2 overflow-hidden rounded-7 border border-bubble-line bg-bubble py-2 pr-4 pl-2 text-center text-8 leading-bubble wrap-anywhere whitespace-normal text-bubble-ink shadow-bubble',!reduced&&'animate-bubble-enter reduce-motion:animate-none')} title={withoutElapsed(agent.task)} role="status" aria-live="off" aria-label={`${agent.name} activity`} data-task-bubble><span key={withoutElapsed(agent.task)} className={cx('line-clamp-3',!reduced&&'animate-activity-appear reduce-motion:animate-none')}><LiveAgentTask agent={agent} snapshot={snapshot} compact visible={active&&revealed&&!travelling}/></span><span className={cx('absolute right-1 bottom-0.5 ml-1 inline-block',!reduced&&'animate-activity-pulse reduce-motion:animate-none')} aria-hidden="true">···</span></div>:null}
-      <button type="button" data-scene-label="agent" className={cx('flex min-h-6 max-w-agent-label items-center gap-1 overflow-hidden rounded-15 border-agent-label-line bg-agent-label px-2 py-1 text-8 whitespace-nowrap text-agent-label-ink shadow-agent-label outline-2 hover:bg-agent-label-hover hover:outline-agent-label-outline',hover?'outline-agent-label-outline':'outline-transparent',sceneLabel)} onClick={onSelect} aria-label={`${agent.name}, ${agent.activity==='working'?(agent.ticket?`${agent.ticket}, working`:'working'):agent.activity}, ${agent.title}`}><StatusDot status={agent.activity}/>{' '}<strong className="font-heading">{agent.name}</strong>{' '}<span className="min-w-0 truncate border-l border-agent-label-rule pl-1 text-6 text-agent-label-detail">{agent.activity==='working'?agent.ticket:agent.activity}</span></button>
+      <button type="button" data-scene-label="agent" className={cx('flex min-h-6 max-w-agent-label items-center gap-1 overflow-hidden rounded-15 border-agent-label-line bg-agent-label px-2 py-1 text-8 whitespace-nowrap text-agent-label-ink shadow-agent-label outline-2 hover:bg-agent-label-hover hover:outline-agent-label-outline',hover?'outline-agent-label-outline':'outline-transparent',sceneLabel)} onClick={onSelect} aria-label={`${agent.name}, ${agent.activity==='working'?(agent.ticket?`${agent.ticket}, working`:'working'):agent.activity}, ${agent.title}`}><StatusDot status={agent.activity}/>{' '}<strong className="font-heading">{agent.name}</strong>{' '}<span className="min-w-0 truncate border-l border-agent-label-rule pl-1 text-6 text-agent-label-detail">{meeting ? snapshot.activeMeeting?.speaker===agent.id ? 'speaking' : 'meeting' : agent.activity==='working'?agent.ticket:agent.activity}</span></button>
     </div></Html>
   </group>;
 }
@@ -169,7 +170,7 @@ function Mailbox({snapshot,onSelect,reduced,pmName}:{snapshot:OfficeSnapshot;onS
 }
 const mailLabel=cx('rounded-6 bg-mail-label px-2.5 py-2 text-left whitespace-nowrap text-mail-label-ink shadow-mail-label hover:border-mail-label-hover-line hover:bg-mail-label-hover',sceneLabel);
 function HumanOutbox({snapshot,onSelect}:{snapshot:OfficeSnapshot;onSelect:()=>void}){
-  const count=snapshot.outbox.filter(a=>a.status==='open').length+(snapshot.featureQuestions?.filter(round=>round.projectId===snapshot.project?.id).length||0),c=sceneColors();
+  const count=(snapshot.employeeDecisions||0)+snapshot.outbox.filter(a=>a.status==='open').length+(snapshot.featureQuestions?.filter(round=>round.projectId===snapshot.project?.id).length||0),c=sceneColors();
   return <group position={[-.3,0,5.7]} onClick={e=>{e.stopPropagation();onSelect();}}>
     <Box pos={[0,.6,0]} size={[1.4,1.2,.75]} color={c.outboxBase}/>
     <Box pos={[0,1.24,0]} size={[1.65,.09,1]} color={c.outboxTop}/>
@@ -310,7 +311,7 @@ function CTORoom({snapshot,onSelect,reduced,pmName}:{snapshot:OfficeSnapshot;onS
     {Array.from({length:25},(_,i)=><Box key={i} pos={[-8.7+i*.72,.035,0]} size={[.018,.007,13.15]} color={c.ctoFloorPlank}/>)}
     <Box pos={[0,1.22,-6.55]} size={[18.25,2.45,.18]} color={c.ctoWallBack}/><Box pos={[-9,1.22,0]} size={[.18,2.45,13.1]} color={c.ctoWallSide}/>
     <Box pos={[-4.4,.06,-1.6]} size={[6.4,.025,6]} color={c.ctoRug}/><Desk position={SPOTS.cto} active={agent?.activity==='working'} accent={c.teamCto} double/>
-    {agent?<Avatar agent={agent} snapshot={{...snapshot,lastHandoff:null}} reduced={reduced} onSelect={visit}/>:null}
+    {agent && (reduced || meetingSeat(agent,snapshot.activeMeeting)<0)?<Avatar agent={agent} snapshot={{...snapshot,activeMeeting:undefined,lastHandoff:null}} reduced={reduced} onSelect={visit}/>:null}
     <group position={[4.5,0,-5.7]} onClick={e=>{e.stopPropagation();onSelect({kind:'goals'});}}><Box pos={[0,1.5,0]} size={[6,2.25,.2]} color={c.goalsFrame}/><Box pos={[0,1.5,.12]} size={[5.75,2,.02]} color={c.goalsBoard}/>{goals.map((g,i)=><group key={g.id} position={[-1.8+(i%3)*1.8,1.95-Math.floor(i/3)*.85,.17]}><Box size={[1.45,.65,.03]} color={['',c.goalFirst,c.goalNext,c.goalLater,c.goalSomeday][g.priority]}/></group>)}<Html center position={[0,3,0]} zIndexRange={[10,0]}><button type="button" data-scene-label="mail" className={cx(mailLabel,'border-mail-label-line')} onClick={()=>onSelect({kind:'goals'})}><span className="mb-0.5 block text-6 tracking-caps-lg">PROJECT GOALS</span>{' '}<strong className="text-9 font-heading">{goals.length?`${(snapshot.ctoGoals||snapshot.goals||[]).filter(g=>g.status!=='done').length} goals & ideas`:'Add your first idea'} <span aria-hidden>↗</span></strong></button></Html></group>
     <group position={[4.5,0,2.8]}><Box pos={[0,.5,0]} size={[4.2,.8,1.2]} color={c.ideasSofa}/><Box pos={[0,1,-.45]} size={[4.2,.8,.25]} color={c.ideasSofa}/>{[-2,2].map(x=><Box key={x} pos={[x,.8,0]} size={[.3,.55,1.2]} color={c.ideasSofa}/>)}<Box pos={[0,.55,1.8]} size={[2.4,.15,1.2]} color={c.ideasTable}/><Box pos={[-.3,.65,1.8]} size={[.55,.04,.4]} color={c.ideasPaper}/></group>
     <group position={[-7.9,0,-5.6]}><Box pos={[0,1,0]} size={[1.5,2,.5]} color={c.bookcase}/>{[0,1,2,3].map(i=><group key={i}><Box pos={[0,.35+i*.43,.25]} size={[1.4,.05,.5]} color={c.bookcaseShelf}/>{[0,1,2,3].map(j=><Box key={j} pos={[-.5+j*.3,.58+i*.43,.15]} size={[.15,.37,.3]} color={[c.ctoBookSage,c.ctoBookTan,c.ctoBookSky,c.ctoBookMauve][(j+i)%4]}/>)}</group>)}</group>
@@ -348,8 +349,8 @@ export default function OfficeScene({snapshot,names=ROLE_NAMES,onSelect,reduced,
     <RoomLabel position={[5.65,.2,-.25]} name="QA" sub="Browser testing" swatch="qa" onClick={()=>onSelect({kind:'agent',id:'qa'})}/>
     <RoomLabel position={[6.4,.2,5.55]} name="PROJECT MANAGEMENT" sub="Tickets & delivery" swatch="pm" onClick={()=>onSelect({kind:'agent',id:'pm'})}/>
     {/* The review table has no other control, so its label stacks above every other scene label. */}
-    <Html position={[0,1.04,0]} center zIndexRange={[31,0]}><button type="button" data-scene-label="meeting" className={cx('min-h-6 rounded-3 border-meeting-label-line bg-meeting-label px-1 py-1 text-5 tracking-caps-sm whitespace-nowrap text-meeting-label-ink hover:border-meeting-label-hover-line hover:bg-meeting-label-hover',sceneLabel)} aria-label="Review table and team handoffs" onClick={()=>onSelect({kind:'meeting'})}>REVIEW TABLE</button></Html>
-    {snapshot.agents.filter(a=>a.id!=='cto'&&a.id!=='it'&&a.id!=='knowledge').map(a=><Avatar key={a.id} agent={a} snapshot={snapshot} reduced={reduced} onSelect={()=>onSelect({kind:'agent',id:a.id})}/>)}
+    <Html position={[0,1.04,0]} center zIndexRange={[31,0]}><button type="button" data-scene-label="meeting" className={cx('min-h-6 rounded-3 border-meeting-label-line bg-meeting-label px-1 py-1 text-5 tracking-caps-sm whitespace-nowrap text-meeting-label-ink hover:border-meeting-label-hover-line hover:bg-meeting-label-hover',sceneLabel)} aria-label="Review table and team handoffs" onClick={()=>onSelect({kind:'meeting',id:snapshot.activeMeeting?.id})}>REVIEW TABLE</button></Html>
+    {snapshot.agents.filter(a=>(a.id!=='cto'||!reduced && meetingSeat(a,snapshot.activeMeeting)>=0)&&a.id!=='it'&&a.id!=='knowledge').map(a=><Avatar key={a.id} agent={a} snapshot={snapshot} reduced={reduced} onSelect={()=>onSelect({kind:'agent',id:a.id})}/>)}
     <WorkRoutes snapshot={snapshot} reduced={reduced} onSelect={onSelect}/>
     <HumanOutbox snapshot={snapshot} onSelect={()=>onSelect({kind:'outbox'})}/><Mailbox snapshot={snapshot} pmName={pmName} onSelect={()=>onSelect({kind:'mailbox'})} reduced={reduced}/>{!snapshot.tickets.some(t=>t.activity==='working')?<Handoff snapshot={snapshot} reduced={reduced}/>:null}
     </>}</ElevatorStage>

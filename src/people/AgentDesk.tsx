@@ -1,3 +1,4 @@
+import { EmployeeJournal } from '../initiative/EmployeeJournal';
 import { officeTime } from '../contracts/office-time';
 import { ITDeskBlockers } from '../health/ITDeskBlockers';
 import { lessonsView } from '../knowledge/lessons-view';
@@ -59,6 +60,9 @@ export function AgentDesk({
       <p className={cx(mutedCopy, 'mt-4')}>
         <LiveAgentTask agent={agent} snapshot={snapshot} visible={present} />
       </p>
+      {snapshot.project && snapshot.mode!=='demo' && <DrawerTopic title="Professional profile" detail="Memory and talents">
+        <EmployeeJournal key={snapshot.project.id+agent.id} role={agent.id} project={snapshot.project.id} open={onOpenBrain}/>
+      </DrawerTopic>}
       {agent.id === 'it' && agent.activity === 'blocked' && (
         <ITDeskBlockers snapshot={snapshot} onOpen={id => onSelect({ kind: 'outbox', id })} />
       )}

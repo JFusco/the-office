@@ -1,3 +1,4 @@
+import { Briefing } from '../initiative/Briefing';
 import { officeDate, officeTime } from '../contracts/office-time';
 import {LoadingMark} from '../ui/LoadingState';
 import { useState } from 'react';
@@ -24,7 +25,7 @@ export function DailyCTO({ snapshot }: { snapshot: OfficeSnapshot }) {
       <Button disabled={!!loading} aria-expanded={false} onClick={() => void load(item.id)}>{loading === item.id && <LoadingMark/>}{loading === item.id ? 'Loading recap…' : 'Read recap'}</Button>
     </>}
   </article>);
-  return <Section><SectionTitle className="mb-4">Daily CTO review</SectionTitle><p className={mutedCopy}>Avery reviews every project Monday–Friday at 5 PM Eastern. Weekends are off.</p>
+  return <Section><SectionTitle className="mb-4">Daily CTO review</SectionTitle>{snapshot.project&&snapshot.mode!=='demo'&&<Briefing key={snapshot.project.id} project={snapshot.project.id}/>}<p className={mutedCopy}>Avery reviews every project Monday–Friday at 5 PM Eastern. Weekends are off.</p>
     {cards[0] || <p className="my-3 text-13">No reviews yet. Avery’s next weekday review will appear here.</p>}
     {cards.length > 1 ? <details className="my-3"><summary className="cursor-pointer text-13">Earlier reviews ({cards.length - 1})</summary>{cards.slice(1)}</details> : null}
     {error ? <p role="alert">{error}</p> : null}

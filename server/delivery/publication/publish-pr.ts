@@ -1,3 +1,4 @@
+import { assertCandidateScope } from '../../initiative/candidate';
 import { quotaProposal } from './quota-proposal';
 import { verifyRepairCandidate } from '../repairs/delivery-repairs';
 import { verifyCIHooks } from '../repairs/ci-checkout';
@@ -27,6 +28,7 @@ type Candidate = Readonly<{ head: string; branch: string; worktree: string }>;
 /** Identity captured when publication starts; every write is checked against it, not the live job. */
 function assertCandidate(store: Store, jobs: TicketJob[], job: TicketJob, candidate: Candidate): void {
     assertDeliveryMayMutate(store, jobs, job, candidate.head);
+    assertCandidateScope(store,job);
     if (job.branch !== candidate.branch || job.worktree !== candidate.worktree)
         throw new Error('Candidate branch or worktree changed before a harness write');
 }

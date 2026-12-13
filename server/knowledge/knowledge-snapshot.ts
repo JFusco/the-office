@@ -38,6 +38,7 @@ export function knowledgeSnapshot(project: string, knowledge: KnowledgeState | u
     };
 }
 export function visibleHeldLesson(knowledge: KnowledgeState, lesson: Lesson, recipient?: string) {
+    if (lesson.employeeProposal && recipient !== 'github:'+lesson.employeeProposal.repository.toLowerCase().replace(/\.git$/, '')) return false;
     if (lesson.scope === 'office') return eligibleMethod(knowledge, lesson, recipient);
     return lesson.status !== 'active' || !lesson.checkedMethod || (!!recipient && lesson.checkedProject === recipient);
 }

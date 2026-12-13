@@ -197,3 +197,23 @@ the daily lesson-issue check, even after its lesson retires or while retrospecti
 The harness settles an attempted move only by reading back the saved card and lane. A move
 refused before dispatch gets a new attempt. The issue is never filed twice. Issues filed before
 this behaviour are not moved.
+
+## Professional memory
+
+Open **Settings → Project settings → Employee initiative → Preview verified history** to count attributable assignments before import. **Import and keep current** records supported technical reviews, independently reviewed implementation and validated QA evidence. The importer checks saved identities and candidate evidence. Ambiguous matches and employee-initiated delivery are excluded. Repeating the import preserves notes and retirements. Missing proof makes an assignment unavailable. Contradicted proof removes its credit.
+
+Open a desk’s **Professional profile** to inspect sources, add a note, correct or retire a memory. A correction preserves prior wording and gives the new wording observation status. A discussion can use personal observations as untrusted context. Only relevant verified experience is eligible for ordinary work when initiative is enabled. Defined responsibilities remain visible without earned credit. A specialty starts developing with one verified assignment, becomes demonstrated with three and established with five across at least two contexts. Only aggregate strengths supported across multiple repositories can travel. The Office view excludes project discussions, private notes and assignments.
+
+The Office Brain connects saved employee records with their source assignments, meetings, recommendations and outcomes. Selecting a person or following a saved link prioritizes that record on a bounded graph page. Review Table transcripts distinguish observations, recommendations and author decisions. The daily briefing shows project activity and separates known estimated cost from runs without cost data. Harper's existing lesson checks and approval requirements still govern shared guidance. No discussion writes to external Brain or imports private Project Memory.
+
+### How a project change reaches Harper
+
+Harper can identify a repository improvement after a delivery. Employees can also spot a problem in a quiet project and discuss it before anyone creates a ticket.
+
+For a new GitHub project proposal, choose **Accept and send to Harper** in the Review Table or Outbox. A note is optional. The Office saves the decision and a project suggestion together. The suggestion starts as a hypothesis. It does not establish guidance or award experience. Review the change, affected paths and checks at **Harper’s desk → Lessons → Suggested changes**. Only **File issue** authorizes publication for this suggestion. The posted issue includes the reviewed problem, change, benefit, reproduction, risks, paths and acceptance criteria. Joe’s decision note, private memory and the transcript stay in the Office.
+
+### When a meeting overlaps a suggestion
+
+Each turn sees the most relevant pending, filed and declined suggestions for the same project, up to 24. The Office ranks recognized matches first. Reviewers compare the situation, expected result and proposed remedy, even if the wording differs. This context cannot establish the proposal’s correctness. The Office checks the full saved suggestion list again after contributions and at acceptance. Harper checks the GitHub inventory before a new issue is sent.
+
+Open **Harper’s desk → Lessons → Suggested changes** for a repository change Harper already recommended. A literal wording match points to that suggestion in the Review Table and leaves the filing decision with Harper’s existing **File issue** control. A possible overlap in wording or paths asks for comparison and holds automatic publication. If the fix is different, choose **Accept as distinct and send to Harper** to record that distinction against the suggestion you reviewed. Filing still checks existing work. Previously declined changes stay visible to reviewers. Text similarity alone cannot establish that two proposals are equivalent. A new discussion never manufactures an approved lesson. Approving shared guidance and filing a project change remain separate decisions.

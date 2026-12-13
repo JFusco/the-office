@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import type { Group } from 'three';
 import type { Agent, OfficeSnapshot } from '../shared';
-import { SPOTS, avatarHome, ctoPacingPath, handoffPath, pacingDelay, sampleTrip, sceneHandoff, sceneNow, tripDuration } from './scene-motion';
+import { SPOTS, avatarHome, meetingSeat, meetingPath, ctoPacingPath, handoffPath, pacingDelay, sampleTrip, sceneHandoff, sceneNow, tripDuration } from './scene-motion';
 
 /** Decorative motion never changes assignments, availability, or recorded work. */
 export function useAvatarMotion(agent: Agent, snapshot: OfficeSnapshot, enabled: boolean, body: RefObject<Group | null>,
@@ -11,6 +11,10 @@ export function useAvatarMotion(agent: Agent, snapshot: OfficeSnapshot, enabled:
     const handoff = sceneHandoff(snapshot), pacing = useMemo(ctoPacingPath, []);
     const path = useMemo(() => handoff && (handoff.from === agent.id || handoff.to === agent.id)
         ? handoffPath(agent.id) : null, [agent.id, handoff?.at, handoff?.from, handoff?.to]);
+    const meeting = snapshot.activeMeeting;
+    const seat = meetingSeat(agent,meeting);
+    const attending = seat >= 0;
+    const route = useMemo(() => attending ? meetingPath(agent.id,seat) : null, [attending,seat,agent.id]);
     const [outing, setOuting] = useState(false), started = useRef(0), settled = useRef(false);
     useEffect(() => {
         setOuting(false); settled.current = false;
@@ -25,7 +29,7 @@ export function useAvatarMotion(agent: Agent, snapshot: OfficeSnapshot, enabled:
         document.addEventListener('visibilitychange', visibility);
         return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', visibility); };
     }, [enabled, agent.id, agent.activity === 'disconnected', pacing, invalidate]);
-    useEffect(() => { settled.current = false; invalidate(); }, [enabled, handoff?.at, path, outing, invalidate]);
+    useEffect(() => { settled.current = false; invalidate(); }, [enabled, handoff?.at, path, outing, invalidate, route, meeting?.at]);
     useFrame((state) => {
         if (!body.current) return;
         const phase = state.clock.elapsedTime * 7 + Object.keys(SPOTS).indexOf(agent.id) * 1.7;
@@ -40,13 +44,14 @@ export function useAvatarMotion(agent: Agent, snapshot: OfficeSnapshot, enabled:
         arms.forEach(arm => { if (arm.current) arm.current.rotation.z = 0; });
         const now = sceneNow(snapshot, performance.now(), Date.now());
         const active = enabled && !document.hidden && now !== null && agent.activity !== 'disconnected';
-        const trip = active && path && handoff ? sampleTrip(path, (now - Date.parse(handoff.at)) / 1000)
+        const trip = active && route && meeting ? sampleTrip(route, Math.max(0,(now-Date.parse(meeting.at))/1000),1.4,Number.POSITIVE_INFINITY)
+            : active && path && handoff ? sampleTrip(path, (now - Date.parse(handoff.at)) / 1000)
             : active && outing ? sampleTrip(pacing, (performance.now() - started.current) / 1000) : null;
         const walking = !!trip?.walking;
         const working = active && !walking && agent.activity === 'working';
         body.current.position.set(...(trip && !trip.done ? trip.position : home));
         body.current.position.y = walking ? Math.sin(state.clock.elapsedTime * 8) * .025 : working ? Math.sin(phase * .5) * .035 : 0;
-        body.current.rotation.y = trip && !trip.done ? trip.heading : 0;
+        body.current.rotation.y = route && trip && !trip.walking ? seat*Math.PI/2+Math.PI : trip && !trip.done ? trip.heading : 0;
         body.current.rotation.z = working ? Math.sin(phase * .25) * .025 : 0;
         const swing = active && (walking || working) ? Math.sin(state.clock.elapsedTime * (walking ? 8 : 6)) * .3 : 0;
         arms.forEach((arm, i) => { if (arm.current) arm.current.rotation.x = i ? -swing : swing; });

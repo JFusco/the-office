@@ -1,3 +1,4 @@
+import { ReviewTable } from '../../initiative/ReviewTable';
 import { useRef } from 'react';
 import { Mailbox } from '../../work/Mailbox';
 import { QueueEvidenceLinks, QueueTicketDetail, queueTicketRecord, queueValidationArtifacts } from '../../work/QueueTicketDetail';
@@ -102,6 +103,7 @@ export function InspectorContent(props: InspectorProps) {
       ) : null}
       {selection.kind === 'outbox' ? (
         <Outbox
+          harper={()=>onSelect({kind:'agent',id:'knowledge'})}
           onOpen={(id) => onSelect({ kind: 'outbox', id })}
           key={selection.id || 'tray'}
           snapshot={snapshot}
@@ -122,6 +124,7 @@ export function InspectorContent(props: InspectorProps) {
           <PanelHeader icon={<FileText size={26} />} tone="review">
             Reviews
           </PanelHeader>
+          {snapshot.project && snapshot.mode!=='demo' && <ReviewTable key={snapshot.project.id} project={snapshot.project.id} initial={selection.id} open={props.onOpenBrain} harper={()=>onSelect({kind:'agent',id:'knowledge'})}/>}
           <p className={mutedCopy}>
             The team chooses the planning, review and verification each task needs. Decisions are recorded with reasons;
             skipped steps stay distinct from work that passed.

@@ -10,10 +10,12 @@ export function gateFeatureWork(store: Store, items: ScheduledWork[]): Scheduled
             store.state.deliveryQueue?.find(r => r.id === item.work.id)?.key ||
             store.state.tickets.find(t => item.work.id === t.key || item.work.id === 'ticket:' + t.key)?.key;
         if (!key) continue;
+        const job = item.work.kind==='delivery' && item.stage==='draft'
+            ? store.state.coordination?.jobs?.find(j=>j.id===item.work.id && j.key===key) : undefined;
         const original = item.identity, eligible = item.claimEligible;
-        item.identity = () => original() + ':' + featureGate(store, key).version;
-        item.claimEligible = () => (!eligible || eligible()) && featureGate(store, key).allowed;
-        const gate = featureGate(store, key);
+        item.identity = () => original() + ':' + featureGate(store, key, job).version;
+        item.claimEligible = () => (!eligible || eligible()) && featureGate(store, key, job).allowed;
+        const gate = featureGate(store, key, job);
         if (!gate.allowed && item.eligibility.state === 'runnable') item.eligibility = { state: 'waiting', reason: gate.reason, owner: 'Morgan', nextCheckAt: null };
     }
     return items;

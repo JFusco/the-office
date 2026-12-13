@@ -1,12 +1,25 @@
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, onTestFinished, test } from 'vitest';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { cleanupFakes, fakeGitHub, BASE, HEAD, REPOSITORY } from '../support/fake-github';
 import { boardDraft, transientDraft } from './retry-fixture';
 import { withAssignment } from '../../../../server/workers/assignment-context';
 import { readPublication } from '../../../../server/delivery/publication/read-command';
+import { scheduledWork } from '../../../../server/scheduling/scheduled-work';
+import { Scheduler } from '../../../../server/scheduling/scheduler';
+import { Conversations } from '../../../../server/conversations/conversations';
+import { officeCapacity } from '../../../../server/office/projects';
+import { featureGate } from '../../../../server/features/enrollment-gate';
 import { Coordinator } from '../../../../server/scheduling/coordination';
 import { reconcileReadRetries } from '../../../../server/scheduling/read-retries';
+import { draftRetryAdmission } from '../../../../server/delivery/attempts/draft-retry';
+import { unsettledEffects } from '../../../../server/operations/unsettled-effects';
+import { acceptTurn } from '../../../../server/initiative/discussion';
+import { advanceProposal } from '../../../../server/initiative/publication';
+import { connectInitiative, controlAt, save, teamFor } from '../../../../server/initiative/records';
+import { newInquiry } from '../../../../server/initiative/schedule';
+import { answer } from '../../initiative/fixture';
 import { currentOutbox } from '../../../../server/conversations/current-outbox';
 import { noteGitHubFailure } from '../../../../server/github/refusal-capture';
 import type { TicketJob } from '../../../../src/shared';
@@ -30,6 +43,8 @@ function office(f: Fake, job: TicketJob) {
     };
     return {
         calls, claims, claimed,
+        projection:()=>scheduledWork({store:f.store,engine:f.engine,coordinator,conversations:new Conversations(f.store,f.engine,f.store.dataRoot)},
+            coordinator.dependencyStores(), f.store.clock.now()).find(it=>it.work.id===job.id)!,
         /** The draft claim that originally stopped, with the provenance read it retained. */
         original: () => claimed('original-draft', () => readPublication(f.store, f.execute as any, job, f.artifactRoot(job), 'viewer'), 'interrupted'),
         /** The planner schedules the stop's retry and, at its time, queues it. */
@@ -426,4 +441,74 @@ test('a board recovery re-entered after its cards were verified records its prov
     // That claim's own read proves it, so the first comment is posted once.
     expect(job, job.detail).toMatchObject({ stage: 'prepare-pr', status: 'queued' });
     expect(o.writes()).toEqual({ pushes: 0, creates: 0, comments: 1, cards: 0, edits: 0 });
+});
+
+test('an employee board recovery with a current grant retries a transient read after verifying every card',async()=>{
+    const { f, job, o }=gh407();
+    const store=f.store,controlDb=new DatabaseSync(':memory:');
+    onTestFinished(()=>controlDb.close());
+    connectInitiative(store,controlDb);
+    store.state.knowledge!.enabled=true;
+    const now=store.clock.now();
+    const team=teamFor(store);
+    team.mode='limited'; team.grant='current-grant';
+    const q={...newInquiry(team,now.toISOString(),true),owner:'analyst' as const,participants:['analyst' as const],base:BASE};
+    team.inquiries.push(q);
+    for(let turn=0;turn<4;turn++) acceptTurn(team,q,answer({evidence:['README.md@'+BASE]}),now.toISOString(),controlAt(controlDb,now));
+    advanceProposal(store,team,now.toISOString(),()=>BASE);
+    const item=store.state.knowledge!.improvements!.find(i=>i.id===q.improvement)!;
+    item.status='open'; item.providerId=job.key;
+
+    await o.original();
+    o.plan();
+    for(const update of job.boardUpdates!) update.status='verified';
+    job.improvementId=item.id;
+    f.state.fail=(_program,args)=>args[1]===`repos/${REPOSITORY}/pulls/200` ? 'gh exited 1: gh: HTTP 503' : false;
+    await o.pump();
+    expect(job).toMatchObject({stage:'draft',status:'blocked',stop:{kind:'transient'}});
+    expect(job.detail).toContain('HTTP 503');
+    const unsettled=unsettledEffects(store);
+    expect(draftRetryAdmission(store,job,unsettled)).toMatchObject({mode:'board'});
+    expect(draftRetryAdmission(store,job,{...unsettled,attempts:new Set([job.id])})).toEqual({
+        refused:'A write of this job is unsettled in the Effects ledger',
+    });
+    reconcileReadRetries(store,new Date());
+    expect(job.retry).toMatchObject({attempts:1,binding:{mode:'board'}});
+    expect(job.retry?.nextAt).toBeTruthy();
+    expect(o.writes()).toEqual({pushes:0,creates:0,comments:0,cards:0,edits:0});
+});
+
+test.each(['dispatching','uncertain'] as const)('an employee recovery can read the original %s card after revocation without continuing publication',async status=>{
+    const { f, job, o }=gh407();
+    await o.original();
+    job.improvementId='employee-revoked';
+    const store=f.store;
+    store.state.knowledge!.improvements=[{id:job.improvementId,providerId:job.key,origin:'initiative',status:'open',
+        repository:store.project.repository,destination:store.project.id} as never];
+    const key='draft:'+HEAD+':in-review:lane:pr-card',id='harness:'+job.id+':'+key;
+    const stamp=store.clock.now().toISOString();
+    store.putEffect({id,operation:'github-project-status',attemptId:job.id,target:'project:pr-card',authorization:'office-harness',
+        work:{kind:'delivery',id:job.id,projectId:store.project.id},status,createdAt:stamp,dispatchedAt:stamp,
+        expectedState:{key},verifiedAt:'',receipt:null,error:'gh HTTP 499',elapsedMs:null,
+        payload:{project:'project',item:'pr-card',field:'status',option:'review',head:HEAD}});
+    o.plan();
+    expect(featureGate(store,job.key).allowed).toBe(false);
+    const projection=o.projection();
+    expect(projection.eligibility,job.detail).toMatchObject({state:'runnable'});
+    expect(projection.claimEligible?.()).toBe(true);
+    const original=store.getEffect(id)!;
+    store.putEffect({...original,id:id+'-unrelated'});
+    expect(projection.claimEligible?.()).toBe(false);
+    store.putEffect({...original,id:id+'-unrelated',status:'verified'});
+    store.putEffect({...original,target:'project:other'});
+    expect(projection.claimEligible?.()).toBe(false);
+    store.putEffect(original);
+    const before=o.calls.length;
+    await new Scheduler(officeCapacity(),store.clock).pump([{store,items:[projection]}]);
+    expect(store.getEffect(id)?.status,job.detail).toBe('verified');
+    expect(o.calls[before]?.input).toMatchObject({variables:{item:'pr-card'}});
+    expect(job.boardUpdates!.every(update=>update.status==='verified')).toBe(true);
+    expect(job.stage).toBe('draft');
+    expect(f.state.mutations.map(m=>m.method)).toEqual(['GET']);
+    expect(o.writes()).toEqual({pushes:0,creates:0,comments:0,cards:0,edits:0});
 });

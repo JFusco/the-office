@@ -1,3 +1,4 @@
+import { initiativeRoute } from '../initiative/routes';
 import { CommittedBrain } from './brain/reader';
 import { retrieve } from './retrieval';
 import { committedKnowledgeMap } from './map/committed-map';
@@ -13,6 +14,7 @@ export async function knowledgeRoute(req: Request, url: URL, stores: Map<string,
     if (!url.pathname.startsWith('/api/knowledge/')) return;
     if (url.pathname === '/api/knowledge/lookup') return assignmentLookups.route(req,url);
     if (!stores.has(project)) return json({ error: 'Unknown project' }, 404);
+    if (url.pathname === '/api/knowledge/team') return initiativeRoute(req,url,stores.get(project)!);
     const context = { stores, brain };
     const privateJson = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store' } });
     if (req.method !== 'GET') return privateJson({ error: 'GET required' },405);
@@ -22,7 +24,9 @@ export async function knowledgeRoute(req: Request, url: URL, stores: Map<string,
         const query = url.searchParams.get('q') || ''; if (query.length > 2000) return privateJson({ error: 'Query exceeds 2000 characters' }, 400);
         return privateJson(await retrieve(context, project, query));
     }
-    if (url.pathname === '/api/knowledge/map') {const scope=url.searchParams.get('scope')||'project';if(!['project','global'].includes(scope))return privateJson({error:'Invalid map scope'},400);return privateJson(await committedKnowledgeMap(context, project,scope==='global'));}
+    if (url.pathname === '/api/knowledge/map') {const scope=url.searchParams.get('scope')||'project';if(!['project','global'].includes(scope))return privateJson({error:'Invalid map scope'},400);const focus=url.searchParams.get('focus')||'', offset=Number(url.searchParams.get('offset')||0);
+        if(focus.length>2048||!Number.isSafeInteger(offset)||offset<0)return privateJson({error:'Invalid connection page'},400);
+        return privateJson(await committedKnowledgeMap(context,project,scope==='global',focus,offset));}
     if (url.pathname === '/api/knowledge/activity') return privateJson(await knowledgeActivityPage(context, project));
     return json({ error: 'Unknown knowledge route' }, 404);
 }

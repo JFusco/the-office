@@ -27,7 +27,7 @@ const streams=new Map<string,Set<ServerResponse>>();
 const types:Record<string,string>={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.json':'application/json'};
 const json=(res:ServerResponse,body:unknown,status=200)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(body));};
 let sequence=0;
-const snapshot=(project:string)=>{const s=state.snapshots[project];if(s){s.serverTime=new Date().toISOString();s.serviceInstanceId='fixture-service';s.snapshotSequence=++sequence;s.preferences={...state.preferences};s.featureQuestions=fixtureQuestions(Object.values(state.snapshots));}return s && {...s,features:s.features && sanitizeObject(s.features)};};
+const snapshot=(project:string)=>{const s=state.snapshots[project];if(s){Object.assign(s,brain.projectDecisions(project));s.serverTime=new Date().toISOString();s.serviceInstanceId='fixture-service';s.snapshotSequence=++sequence;s.preferences={...state.preferences};s.featureQuestions=fixtureQuestions(Object.values(state.snapshots));}return s && {...s,features:s.features && sanitizeObject(s.features)};};
 const WRITABLE=['quality','reducedMotion','keyboardShortcuts','deliveryToasts','coffeeBreaks','soundVolume','hoverSound','settingSounds','floorSound'];
 // Merge writable preference fields; returns false for an unknown or empty patch, like the real route's 400.
 const mergePreferences=(patch:Record<string,unknown>)=>{const keys=Object.keys(patch||{});if(!keys.length||keys.some(k=>!WRITABLE.includes(k)))return false;state.preferences={...state.preferences,...patch,revision:state.preferences.revision+1};for(const project of streams.keys())push(project);return true;};
@@ -42,6 +42,7 @@ createServer(async(req,res)=>{
   const url=new URL(req.url||'/',`http://127.0.0.1:${port}`),project=url.searchParams.get('project')||'cec';
   if(url.pathname==='/__fixture/reset'){state=createFixtureState();brain.close();brain=brainFixture();writes.length=0;return json(res,{reset:true});}
   if(url.pathname==='/__fixture/snapshot'&&req.method==='POST'){const patch=await body(req) as any;Object.assign(state.snapshots[project],patch);if(url.searchParams.get('push')!=='0')for(const selected of streams.keys())push(selected);return json(res,{ok:true});}
+  if(url.pathname==='/__fixture/employee'){brain.decisions();return json(res,{ok:true});}
   if(url.pathname==='/__fixture/technical'){brain.close();brain=brainFixture(true);return json(res,{syntheticPublished:true});}
   if(url.pathname==='/__fixture/writes')return json(res,writes);
   // Test seeding only: not recorded in writes, so no-write assertions stay meaningful.
@@ -60,7 +61,7 @@ createServer(async(req,res)=>{
     const projects=Object.values(state.snapshots).map(s=>({id:s.project!.id,name:s.project!.name,provider:s.project!.provider,workLog:s.workLog||[],time:s.coordination?.time,hasBoard:!!s.project!.githubProject}));
     return json(res,telemetryReport(projects as any,{scope:scope as 'office'|'project',projectId,ticket,days:days==='all'?'all':Number(days) as 7|30}));
   }
-  if(url.pathname.startsWith('/api/knowledge/')){let request:Request|undefined;if(req.method==='POST'){const chunks:Buffer[]=[];let bytes=0;for await(const chunk of req){bytes+=chunk.length;if(bytes>10000000)return json(res,{error:'Too large'},413);chunks.push(Buffer.from(chunk));}request=new Request(url,{method:'POST',headers:{'Content-Type':String(req.headers['content-type']||'')},body:Buffer.concat(chunks)});}const response=await brain.read(url,project,request);if(response){res.writeHead(response.status,Object.fromEntries(response.headers));res.end(await response.text());return;}}
+  if(url.pathname.startsWith('/api/knowledge/')){let request:Request|undefined;if(req.method==='POST'){const chunks:Buffer[]=[];let bytes=0;for await(const chunk of req){bytes+=chunk.length;if(bytes>10000000)return json(res,{error:'Too large'},413);chunks.push(Buffer.from(chunk));}request=new Request(url,{method:'POST',headers:{'Content-Type':String(req.headers['content-type']||'')},body:Buffer.concat(chunks)});}const response=await brain.read(url,project,request);if(response){if(req.method==='POST'&&url.pathname==='/api/knowledge/team'&&response.ok)push(project);res.writeHead(response.status,Object.fromEntries(response.headers));res.end(await response.text());return;}}
   if(url.pathname==='/api/time/scope-preview')return json(res,{applied:true,applicable:false,expectedSha256:null,rows:[],tickets:[],blockers:{disabled:false,liveWork:[],publications:[],manual:[]}});
   if(url.pathname.startsWith('/api/')){
     if(req.method==='POST'){

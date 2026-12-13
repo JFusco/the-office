@@ -1,3 +1,6 @@
+import { isDeepStrictEqual } from 'node:util';
+import { reconcileGitHubWrite } from '../../github/identity/write-boundary';
+import { draftCardIntent, onlyDraftCards } from '../../initiative/draft-card';
 import { readSavedCard } from '../publication/card-read';
 import { NOT_AT_TARGET } from '../attempts/draft-retry';
 import type { command } from '../../workers/process';
@@ -19,7 +22,25 @@ export async function readBackSavedDraftUpdates(store: Store, execute: typeof co
             throw new Error('A card move outside the saved recovery is open; it is not read back automatically');
         guard();
         reads++;
-        const observed = await readSavedCard(store, execute, job, root, update, pr);
+        let observed: string | undefined;
+        const read = () => readSavedCard(store,execute,job,root,update,pr);
+        if (job.improvementId?.startsWith('employee-')) {
+            const saved=draftCardIntent(store,job,update);
+            if (!saved || !onlyDraftCards(store,job)) throw Error('The original card move changed');
+            if (saved.status==='verified') observed=await read();
+            else {
+                const verified=await reconcileGitHubWrite(store,saved.id,async intent=>{
+                    guard();
+                    if (!isDeepStrictEqual(intent,saved)) throw Error('The original card move changed');
+                    observed=await read();
+                    guard();
+                    if (!onlyDraftCards(store,job) || !isDeepStrictEqual(saved,draftCardIntent(store,job,update)))
+                        throw Error('The original card move changed during read-back');
+                    return {verified:observed===update.option,receipt:{item:update.item,option:observed},requireUnchangedIntent:true};
+                });
+                if (!verified && observed===update.option) throw Error('Could not settle the original card move');
+            }
+        } else observed=await read();
         // Nothing is saved for a read that finished after the claim was lost.
         guard();
         if (observed === undefined) throw new Error('Board status read-back found no value for the saved field; the move stays unresolved');

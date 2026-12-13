@@ -1,5 +1,7 @@
 import { touchesUnsettled, type UnsettledEffects } from '../../operations/stale-records';
 import { temporaryReadFailure } from '../../scheduling/temporary-read';
+import { onlyDraftCards } from '../../initiative/draft-card';
+import { employeeAuthorityBlock } from '../../initiative/candidate';
 import { assessDeliveryEligibility } from '../harness/delivery-authority';
 import { harnessDelivers } from '../harness/scope';
 import { hasUncertainEffects } from '../pipeline/uncertain-effects';
@@ -47,8 +49,11 @@ function boardOnly(job: TicketJob, open: BoardUpdate[]): string | null {
  * it is read-only for its whole life. A saved draft is judged on its current evidence, whatever its age.
  */
 export function draftRetryAdmission(store: Store, job: TicketJob, unsettled: UnsettledEffects | (() => UnsettledEffects), detail = job.detail): DraftAdmission {
+    const openCards = job.boardUpdates?.some(update=>update.status!=='verified');
     const admit = (admission: Exclude<DraftAdmission, { refused: string }>): DraftAdmission =>
-        unsettledFor(store, job, typeof unsettled === 'function' ? unsettled() : unsettled) ? { refused: 'A write of this job is unsettled in the Effects ledger' } : admission;
+        admission.mode==='board' && openCards && job.improvementId?.startsWith('employee-')
+            ? onlyDraftCards(store,job) ? admission : {refused:'An original board write is missing, changed or unrelated to this recovery'}
+            : unsettledFor(store, job, typeof unsettled === 'function' ? unsettled() : unsettled) ? { refused: 'A write of this job is unsettled in the Effects ledger' } : admission;
     if (job.stage !== 'draft') return { refused: 'Not a draft' };
     // A release-marker refusal waits on a person, but for an observed tip that was missing locally (#1478); filenames in
     // its detail never make it look transient.
@@ -62,7 +67,9 @@ export function draftRetryAdmission(store: Store, job: TicketJob, unsettled: Uns
         return { refused: 'A recovery request owns this ticket' };
     const eligibility = assessDeliveryEligibility(store, job);
     // Drain only defers dispatch; it does not take the retry from the job.
-    const blockers = eligibility.blockers.filter(blocker => blocker !== 'Office is draining' && blocker !== 'Project is paused');
+    const blockers = eligibility.blockers.filter(blocker => blocker !== 'Office is draining' && blocker !== 'Project is paused' &&
+        !(blocker===employeeAuthorityBlock && openCards && (job.retry?.binding?.mode==='board' ||
+            job.stop?.kind==='uncertain-effect' && BOARD_STOP.test(detail))));
     if (blockers.length) return { refused: blockers.join('; ') };
     const open = (job.boardUpdates || []).filter(update => update.status !== 'verified' || update.readBack);
     if (open.some(update => update.readBack?.outcome === 'not-at-target')) return { refused: 'A card move was read back as not at its target; a person resolves it' };

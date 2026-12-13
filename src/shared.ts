@@ -1200,6 +1200,8 @@ export interface OfficeConfigSummary {
     holds: { key: string; reason: string }[];
 }
 export interface OfficeSnapshot {
+    employeeDecisions?: number;
+    activeMeeting?: { id:string; at:string; participants:Role[]; speaker:Role; question:string };
     workerContracts?: import('./contracts/work').WorkerContractFailure[];
     preferences?: OfficePreferences;
     features?: import('./contracts/features').Feature[];
