@@ -15,11 +15,11 @@ establish an actionable code defect. The service supplies Harper with learning
 evidence when a recovery is verified. Harper's existing review and promotion
 rules apply.
 
-There is currently no trusted producer of display regression facts. Even with
-an App activation, existing worker-contract stops cannot start publication.
-The display sequence is tested with synthetic incidents. A new producer needs
-review, an independent reproduction and end-to-end qualification before
-enabling delivery. Do not edit the incident ledger to create a candidate.
+The only supported display probe compares the loaded Office health summary
+with a fixed example containing one stop without a cause and one historical
+failure. History belongs last. The [bounded display trial](overlord-display.md)
+needs explicit local activation. A worker-contract alert cannot qualify as
+this display defect. Do not edit the incident ledger to create a candidate.
 
 ## Install and inspect
 
@@ -54,7 +54,8 @@ enabling delivery. Do not edit the incident ledger to create a candidate.
 
 ## Guarded delivery
 
-A separate reviewed policy with mode `deliver` needs a `grant` bound to one claim,
+A separate reviewed policy with mode `deliver` needs an exact grant, supplied
+directly or derived from the approved display pilot. It binds one claim,
 one source commit, exact approved display paths, a new regression test path and
 explicit per-subject recovery bindings. At least one binding must have a supported
 route for its exact stop. Require an independently qualified reviewer and all five

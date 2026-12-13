@@ -1,4 +1,7 @@
 import { actionFacts, type ActionStores } from './action-facts';
+import { isDeepStrictEqual } from 'node:util';
+import { DISPLAY_PROJECT, displayIncident, isDisplayRecovery } from './display-check';
+import { readDisplay } from './display-installation';
 import { recoveryBreakdown } from './repair/recovery-breakdown';
 import { z } from 'zod';
 import type { Incident } from '../../src/contracts/incidents';
@@ -6,6 +9,7 @@ import { DATA, ROOT } from '../office/config';
 import { declaredWithin } from '../office/http/declared-length';
 import { releaseIdentity, type ReleaseIdentity } from '../office/release-identity';
 import { command } from '../workers/process';
+import { readDisplayFix } from '../overlord/display-proposal';
 import { CitationSchema, sourceVersions } from './cited-sources';
 import { DISMISSAL_CITATIONS, dismissalRequest } from './dismissal';
 import { evidencePacket, PACKET_EVENTS } from './evidence-packet';
@@ -21,13 +25,20 @@ import { sanitizeObject } from '../office/security';
 
 export interface IncidentsRouteContext {
     /** `resumes`: the switch for automatic repair resumes; a context without one reads as never enabled and accepts no change. */
-    offices: { incidents: IncidentLedger; resumes?: ResumeControl; stores?(): ActionStores };
+    offices: { incidents: IncidentLedger; resumes?: ResumeControl; stores?(): ActionStores; fenced?(): boolean };
     /** The code this service loaded at start-up: its hash and every file's hash. */
     loadedRevision?: { hash: string; manifest: readonly { path: string; hash: string }[] };
     /** The release identity as it reads now; the service's own records when not given. */
     release?: () => ReleaseIdentity;
+    dataRoot?: string;
     execute?: typeof command;
     now?: () => Date;
+}
+
+function liveDisplay(context: IncidentsRouteContext) {
+    const loaded = context.loadedRevision, dataRoot = context.dataRoot ?? DATA;
+    if (!loaded || context.offices.fenced?.() || context.offices.stores?.().has(DISPLAY_PROJECT) !== false) return null;
+    return readDisplay(dataRoot, loaded, context.release ?? (() => releaseIdentity({ root: ROOT, dataRoot, loadedHash: loaded.hash })));
 }
 
 /** The evidence packet of an incident as the ledger and the running release stand now. */
@@ -63,11 +74,22 @@ async function writeEvent(req: Request, id: string, context: IncidentsRouteConte
     const request: WriteRequest = write.kind === 'repair-started' ? { kind: write.kind, issue: write.issue }
         : write.kind === 'fix-bound' ? { kind: write.kind, reference: write.reference, bindings: write.bindings }
         : { kind: write.kind, ...dismissalRequest(write) };
-    const resolve = async (): Promise<ResolvedWrite> => request.kind === 'repair-started' ? { kind: request.kind, request, issue: await readRepairIssue(request.issue, execute) }
-        : request.kind === 'fix-bound' ? { kind: request.kind, request, fix: await readFix(request.reference, execute) }
+    const prior = replayed(incidents, id, write.eventId, write.expectedRevision, request);
+    if (prior) return json(sanitizeObject(prior));
+    const requireDisplay = () => {
+        if (request.kind === 'dismissed' || !isDisplayRecovery(incident)) return;
+        const proof = liveDisplay(context);
+        if (proof?.result !== 'failed' || !displayIncident(incident, proof.release.commit))
+            throw Error('The original Office display failure is no longer confirmed.');
+        return proof.release;
+    };
+    const before = requireDisplay();
+    const resolved: ResolvedWrite = request.kind === 'repair-started' ? { kind: request.kind, request, issue: await readRepairIssue(request.issue, execute) }
+        : request.kind === 'fix-bound' ? { kind: request.kind, request, fix: before
+            ? await readDisplayFix(request.reference, before.commit, execute) : await readFix(request.reference, execute) }
         : { kind: request.kind, request, facts: { loadedHash: context.loadedRevision?.hash ?? '', versions: sourceVersions(context.loadedRevision?.manifest ?? []), packet: packetOf(incident, context).digest } };
-    const saved = replayed(incidents, id, write.eventId, write.expectedRevision, request)
-        ?? recordIncidentEvent(incidents, id, write.eventId, write.expectedRevision, await resolve(), (context.now ?? (() => new Date()))());
+    if (!isDeepStrictEqual(before, requireDisplay())) throw Error('The running Office release changed during repair admission.');
+    const saved = recordIncidentEvent(incidents, id, write.eventId, write.expectedRevision, resolved, (context.now ?? (() => new Date()))());
     return json(sanitizeObject(saved));
 }
 
@@ -115,7 +137,8 @@ export async function incidentsRoute(req: Request, url: URL, context: IncidentsR
         const stores = open && context.offices.stores?.();
         if (!stores) return json(sanitizeObject({ incidents: listed }));
         const now = (context.now ?? (() => new Date()))();
-        return json(sanitizeObject({ incidents: listed.map(incident => ({ ...incident, actionFacts: actionFacts(incident, stores, now) })) }));
+        const display = listed.some(i => i.cause.source === 'display-check') ? liveDisplay(context) : null;
+        return json(sanitizeObject({ incidents: listed.map(incident => ({ ...incident, actionFacts: actionFacts(incident, stores, now, display) })) }));
     }
     const evidence = /^\/api\/incidents\/(inc-[0-9a-f]{16})\/evidence$/.exec(url.pathname);
     if (evidence) {

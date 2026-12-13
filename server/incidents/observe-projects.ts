@@ -6,13 +6,18 @@ import { deliveryRetryDecisions } from '../delivery/attempts/delivery-retry';
 import type { Store } from '../store/store';
 import { lastFailedMailCheck, lastMailCheckOutcome } from './mailbox-check-window';
 import type { ProjectObservation } from './observation';
+import type { DisplayReading } from './display-installation';
 import { redactEvidence } from './redact-evidence';
 
 /** Every lane the scheduler projects; an incident can stop work in any of them. */
 export const LANES = ['delivery', 'operations', 'it', 'knowledge', 'cto'] as const;
 
 type Projected = { work: WorkRef; stage: string; eligibility: WorkEligibility };
-export interface OfficeObservation { observations: ProjectObservation[]; unreadable: { projectId: string; error: string }[] }
+export interface OfficeObservation {
+    observations: ProjectObservation[];
+    unreadable: { projectId: string; error: string }[];
+    display?: DisplayReading | null;
+}
 
 /**
  * One observation per project: its state, the scheduler's projection of every lane, its unsettled

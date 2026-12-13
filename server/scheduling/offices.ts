@@ -53,6 +53,7 @@ import { IncidentLedger } from '../incidents/incident-ledger';
 import { ResumeControl } from '../incidents/repair/resume-control';
 import { observeProjects } from '../incidents/observe-projects';
 import { syncIncidents } from '../incidents/sync-incidents';
+import type { DisplayReading } from '../incidents/display-installation';
 import { storeTimings } from '../store/store-timings';
 import { timedStep } from './step-timings';
 import { spawnCommand } from '../workers/spawn-command';
@@ -81,7 +82,11 @@ export class Offices {
     /** Whether automatic repair resumes are admitted, office-wide. Opening it writes nothing; it starts paused. */
     resumes = new ResumeControl(this.control.db);
     /** Reads every project's stopped work into the incident ledger; writes nothing to a project, and nothing at all while fenced. */
-    observeIncidents(now = new Date()) { return this.fenced() ? undefined : syncIncidents(this.incidents, observeProjects([...this.entries.values()], (entry, lane) => this.projection(entry, lane), now), now); }
+    observeIncidents(now = new Date(), display?: DisplayReading | null) {
+        if (this.fenced()) return;
+        const projects = observeProjects([...this.entries.values()], (entry, lane) => this.projection(entry, lane), now);
+        return syncIncidents(this.incidents, { ...projects, display }, now);
+    }
     /** Ticks and HTTP writes that started before the fence was taken; health reports busy until they end. */
     operations = new InFlightOperations();
     dailyCTO = new DailyCTO(this.control, () => [...this.entries.values()], () => knowledgeEntries([...this.entries.values()]));

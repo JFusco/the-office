@@ -4,6 +4,7 @@ import type { Store } from '../store/store';
 import type { ActionFact } from './action-fact';
 import { spentHours } from './action-hours';
 import { maintenanceAction } from './action-maintenance';
+import { DISPLAY_PROJECT, displayIncident, knownDisplay, type DisplayReading } from './display-check';
 import { fingerprint } from './fingerprint';
 import { OFFICE_REPOSITORY } from './office-repository';
 import { stoppedRecord } from './sources/stopped-record';
@@ -86,11 +87,15 @@ function finding(incident: Incident, s: IncidentSubjectRecord, store: Source, no
 }
 
 /** Only the binding and a fixed vocabulary leave the service. An unavailable owner never authorizes diagnosis. */
-export function actionFacts(incident: Incident, stores: ActionStores, now = new Date()): ActionFact[] {
+export function actionFacts(incident: Incident, stores: ActionStores, now = new Date(), display?: DisplayReading | null): ActionFact[] {
     return incident.subjects.filter(s => s.status === 'open').map(s => {
         const binding = { projectId: s.projectId, revision: incident.revision, ...repairSubject(s) };
         try {
             const store = stores.get(s.projectId);
+            if (s.projectId === DISPLAY_PROJECT || incident.cause.source === 'display-check') {
+                const current = !store && knownDisplay(display) && display.result === 'failed' && displayIncident(incident, display.release.commit);
+                return { ...binding, basis: current ? 'current' as const : 'unknown' as const, harper: false };
+            }
             return { ...binding, ...(store ? finding(incident, s, store, now) : unknown) };
         } catch { return { ...binding, ...unknown }; }
     });

@@ -75,6 +75,9 @@ export async function recordDeployedFixes({ ledger, identity, loadedHash, execut
             result.unknown.push(seen.id);
             continue;
         }
+        // A descendant could replace the selector again. Only the bound display release
+        // may supply the post-deploy measurement or take its deployment mark.
+        if (seen.cause.source === 'display-check' && served.commit !== fix.commit) { result.waiting.push(seen.id); continue; }
         const key = comparison(served.commit, fix.commit);
         if (!memory.answers.has(key)) {
             if (failed.has(key) || reads >= limit) { result.waiting.push(seen.id); continue; }
@@ -93,7 +96,10 @@ export async function recordDeployedFixes({ ledger, identity, loadedHash, execut
         // Read again: the incident may have changed while GitHub was being asked.
         const incident = ledger.get(seen.id), current = incident?.fixes?.at(-1);
         if (!incident || incident.state !== 'shipped' || !current || current.event !== fix.event || current.commit !== fix.commit) continue;
-        const revision = incident.revision + 1, release = { commit: served.commit, hash: served.hash, operation: served.operation, activatedAt: served.activatedAt };
+        const revision = incident.revision + 1, release = {
+            commit: served.commit, hash: served.hash, operation: served.operation, activatedAt: served.activatedAt,
+            ...(incident.cause.source === 'display-check' ? { manifestDigest: served.manifestDigest } : {}),
+        };
         // A fix that arrives again after it was withdrawn is a new event, named by the withdrawal it follows.
         const event: IncidentEvent = {
             id: eventId(incident.id, 'fix-deployed', fix.event, ...(current.withdrawn ? [current.withdrawn.event] : [])), incident: incident.id, at, kind: 'fix-deployed',

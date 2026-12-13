@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { subjectKey, type Incident, type IncidentEvent, type IncidentRepair, type SubjectFix } from '../../src/contracts/incidents';
 import { canonical } from './canonical-json';
+import { displayBinding, displayIncident } from './display-check';
 import { dismiss, type DismissalFacts, type DismissalRequest } from './dismissal';
 import type { FixIdentity } from './fix-identity';
 import type { IncidentLedger } from './incident-ledger';
@@ -92,6 +93,12 @@ export function recordIncidentEvent(ledger: IncidentLedger, incidentId: string, 
     const incident = ledger.get(incidentId);
     if (!incident) throw new Error(`No such incident: ${incidentId}`);
     if (incident.revision !== expectedRevision) throw new Error(`Incident ${incidentId} is at revision ${incident.revision}, not ${expectedRevision}; read it again`);
+    if (write.kind !== 'dismissed' && (incident.cause.source === 'display-check' || incident.subjects.some(s => s.kind === 'display-check'))) {
+        if (!displayIncident(incident)) throw new Error('The original display check must be the sole unchanged subject');
+        if (write.kind === 'fix-bound' && (write.fix.commit === incident.subjects[0].head ||
+            canonical(write.request.bindings) !== canonical([displayBinding(repairSubject(incident.subjects[0]))])))
+            throw new Error('The display fix must name another commit and recheck only the original display');
+    }
     const at = now.toISOString(), request = { ...write.request, expectedRevision };
     let next: Incident, body: Record<string, unknown>;
     if (write.kind === 'repair-started') {

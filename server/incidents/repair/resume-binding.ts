@@ -1,6 +1,10 @@
 import { createHash } from 'node:crypto';
 import type { HarnessRequest } from '../../../src/contracts/work';
 import type { DeliveryRequest, OfficeSnapshot } from '../../../src/shared';
+import { eventId } from '../event-id';
+
+/** Shared by queued work and the Office's synchronous check-only resume. */
+export const admittedId = (incident: string, identity: string) => eventId(incident, 'resume-admitted', identity);
 
 /**
  * What one resume is: this subject, for this fix of this incident. A digest, because it is saved

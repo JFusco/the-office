@@ -1,12 +1,10 @@
-import type { Incident, IncidentEvent, IncidentFix, ResumeSwitch } from '../../../src/contracts/incidents';
-import { eventId } from '../event-id';
+import type { IncidentFix, ResumeSwitch } from '../../../src/contracts/incidents';
 import type { IncidentLedger } from '../incident-ledger';
 import { redactEvidence } from '../redact-evidence';
-import { nextState } from '../transitions';
 import { assessResumes } from './assess-resumes';
 import { resumeAdmitted } from './resume-arrivals';
 import { RESUME_ROUTES, type ResumeRoute } from './resume-routes';
-import { incidentVerdict } from './verify-incident';
+import { incidentVerdict, projectVerdict } from './verify-incident';
 
 export interface SettleIncidentsInput {
     ledger: IncidentLedger;
@@ -59,6 +57,9 @@ export function settleIncidents({ ledger, running, now, fenced, routes = RESUME_
                 if (fenced()) return settled;
                 const fix = incident?.fixes?.at(-1);
                 if (!incident || !fix || incident.state === 'deployed' && !(fix.deployed && running(fix))) continue;
+                // The display check commits its outcome and verdict together. Later openings
+                // still recur through the normal verified-incident path.
+                if (incident.state === 'deployed' && incident.cause.source === 'display-check') continue;
                 let held = false;
                 const standings = assessResumes(incident, ANY_SWITCH, routes, subject => !(held ||= fenced()) && resumeAdmitted(ledger, incident, subject))?.subjects ?? null;
                 if (held || fenced()) return settled;
@@ -67,12 +68,7 @@ export function settleIncidents({ ledger, running, now, fenced, routes = RESUME_
                 const verdict = incidentVerdict(incident, standings, since ? ledger.openedAfter(incident.id, [since]) : []);
                 if (!verdict) continue;
                 if (fenced()) return settled;
-                const kind = verdict.state === 'verified' ? 'incident-verified' as const : 'incident-recurred' as const, state = nextState(incident.state, kind);
-                const at = now().toISOString(), revision = incident.revision + 1;
-                // Named by what it follows: a fix is verified once, and an incident recurs once after a deployment and once after a verification.
-                const event: IncidentEvent = { id: eventId(incident.id, kind, incident.state === 'verified' ? incident.verified!.event : fix.event), incident: incident.id, at, kind,
-                    body: { fix: fix.event, commit: fix.commit, from: incident.state, to: state, revision, detail: verdict.detail, subjects: verdict.subjects } };
-                const next: Incident = { ...incident, state, revision, ...(kind === 'incident-verified' ? { verified: { event: event.id, fix: fix.event, at } } : {}) };
+                const { next, event } = projectVerdict(incident, verdict, now().toISOString());
                 ledger.record({ events: [event], incidents: [next] });
                 settled[verdict.state].push(incident.id);
             } catch (error) { report(`Incident ${id} could not be settled: ${redactEvidence(String(error)).slice(0, 300)}`); }

@@ -4,16 +4,16 @@ import { dispatchable, forWriterRelease, RESUME_ROUTES, routeFault, subjectParts
 const JOB = { subject: 'cms-field-vocabulary/delivery/job-1', stage: 'review', provider: 'github' };
 const route = (action: string, payload: Record<string, unknown>, expectedStage = 'review') => ({ action, payload, expectedStage });
 
-test('the inventory is the closed list of existing handlers; the seven GitHub read-back routes, the three synchronous job transitions, the writer release, the assignment review\'s requeue, the ticket\'s own resume and the native checkpoint read-back are dispatched in every form', () => {
+test('the inventory includes all dispatched project handlers and the check-only Office route', () => {
     expect(Object.keys(RESUME_ROUTES).sort()).toEqual([
-        'reconcile-base-update', 'reconcile-closeout', 'reconcile-implementation', 'reconcile-maintenance', 'reconcile-native-checkpoint', 'reconcile-preparation', 'reconcile-review',
+        'recheck-display', 'reconcile-base-update', 'reconcile-closeout', 'reconcile-implementation', 'reconcile-maintenance', 'reconcile-native-checkpoint', 'reconcile-preparation', 'reconcile-review',
         'reconcile-scope-repair', 'reconcile-validation', 'release-writer', 'requeue-implement', 'resume-ticket', 'retry-checkpoint', 'review-assignment', 'review-candidate', 'review-pr',
     ]);
     expect(Object.entries(RESUME_ROUTES).filter(([, known]) => known.dispatch !== 'none').map(([action, known]) => [action, known.dispatch]).sort()).toEqual([
+        ['recheck-display', 'all'],
         ['reconcile-base-update', 'all'], ['reconcile-closeout', 'all'], ['reconcile-implementation', 'all'], ['reconcile-native-checkpoint', 'all'], ['reconcile-preparation', 'all'], ['reconcile-review', 'all'], ['reconcile-scope-repair', 'all'], ['reconcile-validation', 'all'], ['release-writer', 'all'], ['requeue-implement', 'all'], ['resume-ticket', 'all'], ['review-assignment', 'all'], ['review-candidate', 'all'], ['review-pr', 'all'],
     ]);
-    // Every dispatched route resumes a GitHub delivery job, a Jira/Azure ticket, an assignment review or, by its native read-back alone, a checkpoint.
-    expect(Object.entries(RESUME_ROUTES).filter(([, known]) => known.dispatch !== 'none' && known.subject !== 'job').map(([action, known]) => [action, known.subject])).toEqual([['resume-ticket', 'ticket'], ['review-assignment', 'intake'], ['reconcile-native-checkpoint', 'checkpoint']]);
+    expect(Object.entries(RESUME_ROUTES).filter(([, known]) => known.dispatch !== 'none' && known.subject !== 'job').map(([action, known]) => [action, known.subject])).toEqual([['resume-ticket', 'ticket'], ['review-assignment', 'intake'], ['reconcile-native-checkpoint', 'checkpoint'], ['recheck-display', 'display-check']]);
     // The two other maintenance routes are not dispatched, for reasons of their own; every other route is dispatched.
     expect(Object.entries(RESUME_ROUTES).filter(([, known]) => known.reason !== undefined).map(([action, known]) => [action, known.dispatch, known.reason])).toEqual([
         ['reconcile-maintenance', 'none', 'Maintenance reconciliation can repeat a paid read-back on replay and can finish with the original run still blocked.'],

@@ -70,6 +70,7 @@
     "review-assignment",
     "reconcile-maintenance",
     "retry-checkpoint",
-    "reconcile-native-checkpoint"
+    "reconcile-native-checkpoint",
+    "recheck-display"
   ]
 }

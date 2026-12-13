@@ -6,16 +6,16 @@
 export type IncidentState = 'observed' | 'triaged' | 'fixing' | 'shipped' | 'deployed' | 'verified' | 'recurred' | 'dismissed' | 'needs-joe' | 'abandoned';
 
 /** Where a signal was read. */
-export type IncidentSource = 'stopped-work' | 'worker-failure' | 'it-recovery' | 'it-investigation' | 'improvement' | 'provider-error' | 'slack-delivery' | 'outbox';
-/** Every source, in the order their reports are trusted when several describe one stop: the order the collectors run in. */
-export const INCIDENT_SOURCES: readonly IncidentSource[] = ['stopped-work', 'worker-failure', 'it-recovery', 'it-investigation', 'improvement', 'provider-error', 'slack-delivery', 'outbox'];
+export type IncidentSource = 'stopped-work' | 'worker-failure' | 'it-recovery' | 'it-investigation' | 'improvement' | 'provider-error' | 'slack-delivery' | 'outbox' | 'display-check';
+/** Project collectors in trust order, followed by the Office's own check. */
+export const INCIDENT_SOURCES: readonly IncidentSource[] = ['stopped-work', 'worker-failure', 'it-recovery', 'it-investigation', 'improvement', 'provider-error', 'slack-delivery', 'outbox', 'display-check'];
 
 /** A stop the Office already understands. Recognised from typed fields only, never from wording. */
 export type ExpectedWait = 'hold' | 'decision' | 'merge-approval' | 'prerequisite' | 'pause' | 'authentication' | 'provider-wait' | 'retry' | 'uncertain-effect' | 'question';
 
 export interface IncidentCause {
     source: IncidentSource;
-    /** The project's ticket provider (`github` for GitHub or `azure` for Jira/Azure), or the model provider for a worker failure. */
+    /** The project's ticket provider, the model provider for a worker failure, or office for the local display check. */
     provider: string;
     stage: string;
     /** The typed cause the harness recorded: a stop kind, a blocked cause, a failure category. */
@@ -150,7 +150,7 @@ export interface IncidentFix {
      * mark from a deployed incident. After verification or recurrence, it records the release
      * the fix was last found in.
      */
-    deployed?: { event: string; release: { commit: string; hash: string; operation: string; activatedAt: string }; at: string };
+    deployed?: { event: string; release: { commit: string; hash: string; operation: string; activatedAt: string; manifestDigest?: string }; at: string };
     /**
      * The last time the mark was removed: the release it named, when it had been set, and why.
      * `not-in-release`: the verified release then running did not contain the commit.

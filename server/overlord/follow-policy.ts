@@ -1,6 +1,7 @@
 import { lstatSync } from 'node:fs';
 import { isAbsolute, join, normalize } from 'node:path';
 import { z } from 'zod';
+import { DISPLAY_PROBE } from '../incidents/display-check';
 import { SubjectFixSchema } from '../incidents/record-event';
 import { readBoundedNoFollowSync } from '../store/owned-artifact';
 
@@ -15,6 +16,7 @@ const grant = z.strictObject({
 });
 const settings = z.strictObject({
     version: z.literal(1), mode: z.enum(['diagnose', 'deliver']), repo: path,
+    pilot: z.literal(DISPLAY_PROBE).optional(),
     checks: path, sha256: hash, executables: z.strictObject({ claude: path.optional(), codex: path.optional() }),
     repositoryId: z.int().positive(), hook: hash, grant: grant.optional(),
     review: z.enum(['cross-provider', 'distinct-model']).optional(),
@@ -32,7 +34,8 @@ export function followPolicy(dir: string) {
     const read = readBoundedNoFollowSync(file, 65536, { singleLink: true });
     if (!('text' in read)) throw Error('Invalid repair policy');
     const policy = settings.parse(JSON.parse(read.text));
-    if ((policy.mode === 'deliver') !== !!policy.grant) throw Error('Invalid repair grant');
+    if (policy.pilot && policy.grant || (policy.mode === 'deliver') !== !!(policy.grant || policy.pilot))
+        throw Error('Invalid repair grant');
     if (policy.mode === 'diagnose' && (policy.review === 'distinct-model' || policy.checklist === 'branch-quality'))
         throw Error('Repair opt-ins require a delivery grant');
     return { policy, hash: read.sha256 };

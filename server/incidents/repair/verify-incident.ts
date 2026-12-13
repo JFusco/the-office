@@ -1,9 +1,21 @@
 import { officeTime } from '../../../src/contracts/office-time';
-import { subjectKey, type Incident, type ResumeAssessment, type ResumeOutcomeKind } from '../../../src/contracts/incidents';
+import { subjectKey, type Incident, type IncidentEvent, type ResumeAssessment, type ResumeOutcomeKind } from '../../../src/contracts/incidents';
+import { eventId } from '../event-id';
+import { nextState } from '../transitions';
 import { stopDatedBefore } from './stop-dated-before';
 
 /** What an incident's evidence amounts to: the state it should move to, why, and the subjects that say so. */
 export interface Verdict { state: 'verified' | 'recurred'; detail: string; subjects: string[] }
+
+/** A fix is verified once, and can recur once after deployment and once after verification. */
+export function projectVerdict(incident: Incident, verdict: Verdict, at: string) {
+    const fix = incident.fixes!.at(-1)!, revision = incident.revision + 1;
+    const kind = verdict.state === 'verified' ? 'incident-verified' : 'incident-recurred', state = nextState(incident.state, kind);
+    const event: IncidentEvent = { id: eventId(incident.id, kind, incident.state === 'verified' ? incident.verified!.event : fix.event), incident: incident.id, at, kind,
+        body: { fix: fix.event, commit: fix.commit, from: incident.state, to: state, revision, detail: verdict.detail, subjects: verdict.subjects } };
+    const next: Incident = { ...incident, state, revision, ...(kind === 'incident-verified' ? { verified: { event: event.id, fix: fix.event, at } } : {}) };
+    return { event, next };
+}
 
 /** Outcomes after which nothing more is expected of a resume. `recurred` is one too, and is read before these. */
 const SETTLED: readonly ResumeOutcomeKind[] = ['advanced', 'moved-by-hand', 'gone', 'untested'];

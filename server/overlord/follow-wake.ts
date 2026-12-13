@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { acquireDeployLock, type DeployLock } from '../release/deploy-lock';
 import { repairPairWait } from './authorize-repair';
 import { withFollowCheckpoint, withFollowClaim, type FollowSession } from './follow-checkpoint';
+import { displayPolicy, permittedDisplay } from './display-authority';
 import { activatedFollow, deployFollow } from './follow-deploy';
 import { followOffice } from './follow-office';
 import { repairPairReady } from './repair-pair';
@@ -35,6 +36,12 @@ async function choose(data: string, session: FollowSession, observed: Observatio
         if (!entry || entry.instance !== observed.instance || entry.source !== observed.commit ||
             entry.incident.fingerprint !== item.cause) continue;
         const { key, subjects } = repairCase(entry.incident);
+        // Do not consume a real probe in diagnosis mode or borrow its authority for an ordinary ticket.
+        if (entry.incident.cause.source === 'display-check' || session.policy.pilot) {
+            const bound = displayPolicy(session.policy, { source: entry.source, id: item.id, key });
+            if (!bound || !permittedDisplay(bound, entry.incident, entry.source)) continue;
+            session.policy = bound;
+        }
         if (!isDeepStrictEqual(subjects.map(s => s.digest).sort(), [...item.digests].sort())) continue;
         if (session.journal.find(key)) continue;
         const row: Follow = { id: item.id, instance: entry.instance, source: entry.source, key,

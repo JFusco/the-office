@@ -3,17 +3,20 @@ import type { HarnessRequest } from '../../../src/contracts/work';
 import { sanitize } from '../../office/security';
 import type { Engine } from '../../scheduling/engine';
 import type { Store } from '../../store/store';
+import { DISPLAY_PROJECT, DISPLAY_SUBJECT } from '../display-check';
+import type { DisplayReading } from '../display-installation';
 import { eventId } from '../event-id';
 import type { IncidentLedger } from '../incident-ledger';
 import { redactEvidence } from '../redact-evidence';
 import { assessResumes } from './assess-resumes';
+import { displayRecheck } from './display-recheck';
 import { admitAssignmentResume, forAssignment } from './dispatch-assignment-resume';
 import { admitCheckpointResume, forCheckpoint } from './dispatch-checkpoint-resume';
 import { admitResume } from './dispatch-resume';
 import { admitTicketResume } from './dispatch-ticket-resume';
 import { admitTransitionResume, forTransition } from './dispatch-transition-resume';
 import { admitWriterRelease } from './dispatch-writer-release';
-import { resumeIdentity, resumeRequest } from './resume-binding';
+import { admittedId, resumeIdentity, resumeRequest } from './resume-binding';
 import type { ResumeControl } from './resume-control';
 import { forWriterRelease, RESUME_ROUTES, subjectParts, type ResumeRoute } from './resume-routes';
 
@@ -26,6 +29,8 @@ export interface ResumeArrivalsInput {
     control: Pick<ResumeControl, 'read'>;
     /** The verified release that runs now, when it is known to hold this fix; null otherwise (see running-release.ts). */
     running: (fix: IncidentFix) => { commit: string; operation: string } | null;
+    /** The Office display has no project queue. Its selector is rerun only for the bound check. */
+    display?: () => DisplayReading | null;
     /** Read after confirming the release, so the admission sees any wait that ran out during that check. */
     now: () => Date;
     /** Asked before anything is read and again before every write: nothing is admitted or recorded while a deployment holds the fence. */
@@ -41,7 +46,7 @@ const forTicket = (action: string, routes: Readonly<Record<string, ResumeRoute>>
 export interface ResumeArrivals { admitted: string[]; refused: string[]; held: string[] }
 
 /** The ID of the ledger's `resume-admitted` event for one resume (see resume-binding.ts for the identity). */
-export const admittedId = (incident: string, identity: string) => eventId(incident, 'resume-admitted', identity);
+export { admittedId };
 const refusedId = (incident: string, identity: string, code: ResumeRefusal) => eventId(incident, 'resume-refused', identity, code);
 
 /** Whether the ledger holds an admission of this subject's resume for the latest fix of this incident. */
@@ -75,7 +80,7 @@ export const resumeAdmitted = (ledger: IncidentLedger, incident: Pick<Incident, 
  * read or written while `fenced` says so. A project that cannot be read is reported and leaves
  * the others unaffected.
  */
-export function dispatchResumes({ ledger, entries, control, running, now, fenced, routes = RESUME_ROUTES, report = console.error }: ResumeArrivalsInput): ResumeArrivals {
+export function dispatchResumes({ ledger, entries, control, running, display, now, fenced, routes = RESUME_ROUTES, report = console.error }: ResumeArrivalsInput): ResumeArrivals {
     const pass: ResumeArrivals = { admitted: [], refused: [], held: [] };
     if (fenced()) return pass;
     const record = (event: IncidentEvent) => { if (!ledger.event(event.id)) ledger.record({ events: [event], incidents: [] }); };
@@ -91,7 +96,7 @@ export function dispatchResumes({ ledger, entries, control, running, now, fenced
             // A job's resume is a recovery request; a ticket's is a delivery request.
             for (const request of [...store.state.coordination?.requests ?? [], ...store.state.deliveryQueue ?? []]) {
                 const bound = request.repairResume;
-                if (!bound || ledger.event(admittedId(bound.incident, bound.id))) continue;
+                if (!bound || bound.subject === DISPLAY_SUBJECT || ledger.event(admittedId(bound.incident, bound.id))) continue;
                 if (fenced()) return pass;
                 recordAdmission(request);
             }
@@ -107,15 +112,36 @@ export function dispatchResumes({ ledger, entries, control, running, now, fenced
             if (!binding || binding.disposition === 'no-route' || !['held', 'due'].includes(standing.standing)) continue;
             if (fenced()) return pass;
             try {
+                const displayRoute = incident.cause.source === 'display-check' ||
+                    standing.subject === DISPLAY_SUBJECT || binding.route.action === 'recheck-display';
                 const identity = resumeIdentity(incident.id, standing.subject, fix.event);
                 const project = projects.get(subjectParts(standing.subject)?.project ?? ''), store = project?.store;
                 // If recording failed above, the project's binding still stands and can be recorded on the next pass.
-                if (store && resumeRequest(store.state, identity)) continue;
-                const held = standing.standing === 'held';
-                const release = held ? null : running(fix);
+                if (!displayRoute && store && resumeRequest(store.state, identity)) continue;
+                const held = standing.standing === 'held' || displayRoute && enabled.invalid;
+                const release = held || displayRoute && projects.has(DISPLAY_PROJECT) ? null : running(fix);
+                const proof = displayRoute && release?.commit === fix.commit &&
+                    release.operation === fix.deployed!.release.operation ? display?.() : null;
+                if (displayRoute && fenced()) return pass;
                 const at = now();
                 const refuse = (code: ResumeRefusal, detail: string) =>
                     record({ id: refusedId(incident.id, identity, code), incident: incident.id, at: at.toISOString(), kind: 'resume-refused', body: { resume: identity, fix: fix.event, commit: fix.commit, subject: standing.subject, code, detail, release } });
+                if (displayRoute) {
+                    const change = proof && displayRecheck(incident, ledger.events(incident.id), proof, at);
+                    const latest = control.read();
+                    if (fenced()) return pass;
+                    if (held || !latest.enabled || latest.invalid || latest.revision !== enabled.revision) {
+                        refuse('resumes-paused', standing.standing === 'held' ? standing.reason : 'Automatic repair resume authority changed or is invalid.');
+                    } else if (!change) {
+                        refuse('release-unconfirmed', 'The bound display release and its check could not be confirmed.');
+                    } else {
+                        ledger.record(change);
+                        pass.admitted.push(standing.subject);
+                        continue;
+                    }
+                    pass.held.push(standing.subject);
+                    continue;
+                }
                 if (held) {
                     refuse('resumes-paused', standing.reason);
                     pass.held.push(standing.subject);

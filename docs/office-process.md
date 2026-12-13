@@ -2889,7 +2889,9 @@ The separate [repair policy](./overlord-repair.md) lets the private drive wake f
 one current incident, independently of routine receipt reconciliation. The model
 supplies a diagnosis or a proposed change. A worker-contract failure requires a
 human decision. A learning suggestion goes to review and confers no repair authority.
-No current Office signal qualifies for the display-only delivery path. That path
+The opt-in [display check](overlord-display.md) recognizes one verified
+history-ordering regression. It owns a single Office subject. It can request
+only a repeat of the same check against the exact activated fix. This path
 requires its own exact grant, isolated reproduction, independent review, local
 verification of the build and UI suite, active App routes and the full hosted suite
 on the reviewed tree. Delivery defaults to separate providers and a verified

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DISPLAY_PROJECT } from '../incidents/display-check';
 import type { ActiveRelease } from '../release/active-release';
 import { checkIncidents, ledger, type ObservedIncident, type Owners, type RecoveryTarget } from './check-incidents';
 
@@ -31,6 +32,17 @@ export function sameRelease(receipt: ActiveRelease | null, current: z.infer<type
         receipt.manifestDigest === current.manifestDigest && receipt.operation === current.operation;
 }
 
+/** Reserved-ID conflicts survive freshness and duplicate filtering. */
+export function projectOwnership(readiness: z.infer<typeof health>['readiness']) {
+    const fresh = new Set<string>(), seen = new Set<string>();
+    for (const { projectId, ownershipFresh } of readiness) {
+        if (ownershipFresh && !seen.has(projectId)) fresh.add(projectId);
+        else fresh.delete(projectId);
+        seen.add(projectId);
+    }
+    return { fresh, displayConflict: seen.has(DISPLAY_PROJECT) };
+}
+
 export async function readOffice(source: Source) {
     let healthRead = false;
     const wait = (reason: string) => ({ reason, selected: null, rows: [], instance: null, commit: null, healthRead, recovery: null });
@@ -47,15 +59,10 @@ export async function readOffice(source: Source) {
         reason = 'ownership check unavailable';
         const owners = incidents.length ? await source.owners(incidents) : new Map<string, string>();
         if (source.locked() || !sameRelease(source.release(), info.release)) return wait('release changed during check');
-        const fresh = new Set<string>(), seen = new Set<string>();
-        for (const row of info.readiness) {
-            if (row.ownershipFresh && !seen.has(row.projectId)) fresh.add(row.projectId);
-            else fresh.delete(row.projectId);
-            seen.add(row.projectId);
-        }
+        const { fresh, displayConflict } = projectOwnership(info.readiness);
         reason = 'invalid incident input';
         const targets: RecoveryTarget[] = [];
-        const report = checkIncidents(incidents, fresh, owners, target => targets.push(target));
+        const report = checkIncidents(incidents, fresh, owners, target => targets.push(target), info.release.commit, displayConflict);
         const instance = info.serviceInstanceId, commit = info.release.commit;
         const enabled = info.repairResumes?.enabled && !info.repairResumes.invalid && instance.length <= 128;
         return { reason: 'observed', ...report, instance, commit, healthRead,
