@@ -18,6 +18,10 @@ const port=Number(arg('port',process.env.OFFICE_FIXTURE_PORT||'4460')),dist=reso
 if(!existsSync(resolve(dist,'index.html')))throw new Error(`No built UI at ${dist}. Run a Vite build first.`);
 let state:FixtureState=createFixtureState();
 let brain=brainFixture();
+// Playwright terminates the fixture process after the suite. Close the current instance after any resets.
+process.once('exit', () => brain.close());
+process.once('SIGTERM', () => process.exit(0));
+process.once('SIGINT', () => process.exit(130));
 const writes:{at:string;method:string;path:string;body:unknown}[]=[];
 const streams=new Map<string,Set<ServerResponse>>();
 const types:Record<string,string>={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.json':'application/json'};
