@@ -23,7 +23,7 @@ export async function runTechnicalReview(delivery: GitHubDelivery, job: TicketJo
         store.emit('technical-review-stopped', reason, 'lead', job.key);
     });
 
-    const scope = await deliveryHints(store,job,'',delivery.execute);
+    const scope = await deliveryHints(store, job, '', delivery.execute, delivery.engine.agents.knowledgeContext);
     let inputs: ReviewInstructionsSnapshot;
     try { inputs = await reviewInstructionsSnapshot(delivery, job); }
     catch { refuse('Current GitHub technical review instructions could not be verified.'); return; }

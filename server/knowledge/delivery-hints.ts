@@ -2,6 +2,7 @@ import type { Ticket, TicketJob } from '../../src/shared';
 import type { Store } from '../store/store';
 import type { command } from '../workers/process';
 import { approvedDelivery } from '../features/delivery-binding';
+import type { KnowledgeContext } from './context';
 import type { AssignmentHints } from './brain/assignment-query';
 
 const sha = /^[a-f0-9]{40}$/;
@@ -16,7 +17,11 @@ function versions(text:string) {
 }
 
 /** Read immutable Git objects from the registered repository only. Hints never authorize file access. */
-export async function deliveryHints(store: Store, record: TicketJob | Ticket, title: string, execute: typeof command): Promise<AssignmentHints> {
+export async function deliveryHints(store: Store, record: TicketJob | Ticket, title: string, execute: typeof command,
+    context: Pick<KnowledgeContext, 'stores'> | undefined): Promise<AssignmentHints> {
+    // A disconnected runtime or an existing recovery assignment owns no new briefing reads.
+    if (context?.stores.get(store.project.id) !== store ||
+        'implementationContinuation' in record && record.implementationContinuation) return {};
     const revision = () => 'head' in record ? record.head : record.commit;
     const origin = () => 'head' in record ? record.candidateBase : record.changeScope?.base;
     const head = revision(), base = origin(), stage = record.stage;

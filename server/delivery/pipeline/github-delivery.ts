@@ -383,7 +383,7 @@ export class GitHubDelivery {
                 return;
             }
             if (!result) {
-                const knowledgeHints = await deliveryHints(this.store,job,issue.title,this.execute);
+                const knowledgeHints = await deliveryHints(this.store, job, issue.title, this.execute, this.engine.agents.knowledgeContext);
                 suppliedInstructions ??= await readSuppliedInstructions(this.store, this.execute, job, () => assertDeliveryMayMutate(this.store, this.jobs, job, expectedHead));
                 if (recoveredBoard) await recoveredBoard.verify(true);
                 if (retryBoard) await retryBoard.verifyWorker();
