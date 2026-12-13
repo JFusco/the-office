@@ -120,13 +120,13 @@ async function progress(data: string, port: number, observed: Observation | unde
     // The deployment controller takes the private lock for a verified snapshot. Do not hold it
     // while the controller runs. Reacquire briefly to check the original reservation and ownership.
     let reservation = row;
-    const check = async (manifestDigest?: string) => !!await withFollowCheckpoint(data, false, async session => {
+    const check = async (manifestDigest?: string, expectedMain?: string) => !!await withFollowCheckpoint(data, false, async session => {
         if (row.launch !== 'reserved' || !row.fixEvent || row.manifestDigest !== undefined ||
             !isDeepStrictEqual(session.journal.active(), row) || session.hash !== row.policy ||
             session.store.activeClaims().length || session.store.db.prepare(
                 "SELECT 1 FROM effects WHERE status IN ('prepared','dispatching','uncertain')").get()) return false;
         const input = { data, dir, row, office, session, current: session.current };
-        if (!await wiring.operations(input).idle() || !session.current()) return false;
+        if (!await wiring.operations(input).idle(expectedMain) || !session.current()) return false;
         if (manifestDigest !== undefined) {
             if (!/^[a-f0-9]{64}$/.test(manifestDigest)) return false;
             reservation = { ...row, manifestDigest };
@@ -134,7 +134,7 @@ async function progress(data: string, port: number, observed: Observation | unde
         }
         return true;
     });
-    const ok = await wiring.deployFollow({ data, dir, row, policy, current: () => check(), recordBuild: check });
+    const ok = await wiring.deployFollow({ data, dir, row, policy, current: tip => check(undefined, tip), recordBuild: check });
     return withFollowCheckpoint(data, false, async session => {
         const saved = session.journal.active();
         if (!saved || !isDeepStrictEqual(saved, reservation) || session.hash !== row.policy) return;

@@ -49,12 +49,16 @@ test('only a positively identified display stop with an exact dispatchable route
     expect(permitted()).toBe(false);
 });
 
-test.each(['match', 'inspection', 'last idle read', 'issue', 'push', 'draft', 'ready', 'merge'] as const)(
+test.each(['match', 'inspection', 'last idle read', 'generated', 'old controller', 'controller during verification',
+    'controller during final idle', 'changed tip', 'withdrawn', 'issue', 'push', 'draft', 'ready', 'merge'] as const)(
     'deployment admission rechecks the exact fix and all activations for %s', async change => {
     const { data, dir } = await checkpointFixture();
     const { base, incident, policy, row } = setup();
     const merge = 'f'.repeat(40), fixEvent = 'bind-' + digest('original');
-    base.search.main = merge;
+    const advanced = change === 'generated' || change === 'old controller' || change === 'changed tip' || change === 'withdrawn' ||
+        change === 'controller during verification' || change === 'controller during final idle';
+    base.search.main = advanced ? 'd'.repeat(40) : merge;
+    let verified = false, capable = change !== 'old controller';
     base.merge = { pr: 12, commit: merge, base: row.source, head: 'b'.repeat(40), tree: 'c'.repeat(40), onMain: true };
     incident.state = 'shipped';
     incident.fixes = [{ event: fixEvent, commit: merge, bindings: policy.grant!.bindings,
@@ -68,9 +72,15 @@ test.each(['match', 'inspection', 'last idle read', 'issue', 'push', 'draft', 'r
         routes.all();
         const saved = { ...row, stage: 'release' as const, merge, fixEvent, policy: session.hash };
         return operations({ data, dir, row: saved, session: { ...session, policy }, current: session.current,
+            generated: { capable: () => capable, async verify() {
+                verified = true;
+                if (change === 'controller during verification') capable = false;
+                return true;
+            } },
             office: { async active(_id, _original, idle) {
-                if (idle && change !== 'match' && change !== 'inspection' && change !== 'last idle read') routes.revoke(change);
-                const replaced = change === (idle ? 'last idle read' : 'inspection');
+                if (idle && verified && change === 'controller during final idle') capable = false;
+                if (idle && !advanced && change !== 'match' && change !== 'inspection' && change !== 'last idle read') routes.revoke(change);
+                const replaced = verified && change === 'withdrawn' || change === (idle ? 'last idle read' : 'inspection');
                 return { incident: replaced ? late : incident, source: row.source, instance: row.instance };
             }, event: unexpected, inspectRelease: unexpected, evidence: unexpected } }, {
             approvedBot: () => APP,
@@ -80,9 +90,10 @@ test.each(['match', 'inspection', 'last idle read', 'issue', 'push', 'draft', 'r
             },
             followWorker: () => ({ diagnose: unexpected, prepare: unexpected }),
             publishApproved: unexpected,
-        }).idle();
+        }).idle(change === 'changed tip' ? merge : base.search.main);
     });
-    expect(permitted).toBe(change === 'match');
+    expect(verified).toBe(advanced && change !== 'old controller' && change !== 'changed tip');
+    expect(permitted).toBe(change === 'match' || change === 'generated');
 });
 
 test.each(['match', 'stale packet', 'changed during diagnosis', 'different fingerprint', 'different incident', 'different source'] as const)(

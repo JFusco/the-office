@@ -186,7 +186,8 @@ test.each(['ok', 'failed', 'changed'] as const)('deployment %s checks current ow
     const f = await wakeFixture(), lock = deployLockPath(f.dir);
     const calls: string[] = [];
     f.wiring.operations = ({ session, row }) => ({
-        async idle() {
+        async idle(expectedMain) {
+            if (expectedMain !== undefined && expectedMain !== merge) return false;
             calls.push(existsSync(lock) && session.store.activeClaims().length === 0 ? 'checked' : 'unsafe');
             return true;
         },
@@ -203,7 +204,8 @@ test.each(['ok', 'failed', 'changed'] as const)('deployment %s checks current ow
     f.deployFollow.mockImplementation(async ({ current, row, recordBuild }) => {
         expect(existsSync(lock)).toBe(false);
         expect(row.launch).toBe('reserved');
-        expect(await current()).toBe(true);
+        expect(await current('b'.repeat(40))).toBe(false);
+        expect(await current(merge)).toBe(true);
         expect(existsSync(lock)).toBe(false);
         if (outcome === 'changed') {
             await withFollowCheckpoint(f.data, false, async ({ journal }) => journal.save({ ...row, reason: 'new owner evidence' }));
@@ -212,7 +214,8 @@ test.each(['ok', 'failed', 'changed'] as const)('deployment %s checks current ow
         }
         if (outcome === 'ok') {
             const target = build(f.data, row.source);
-            expect(await recordBuild(target.manifestDigest)).toBe(true);
+            expect(await recordBuild(target.manifestDigest, 'b'.repeat(40))).toBe(false);
+            expect(await recordBuild(target.manifestDigest, merge)).toBe(true);
             expect(await recordBuild(digest('second build'))).toBe(false);
             expect(existsSync(lock)).toBe(false);
             target.activate();
