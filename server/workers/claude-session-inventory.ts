@@ -29,6 +29,8 @@ function activity(row: NativeRow, inventory: Inventory): LiveSession['status'] |
     if (state === 'working' && status !== 'waiting') return 'active';
     if (state === 'blocked' && (status === 'idle' || status === 'waiting')) return 'waiting';
     if (state === 'done' && status === 'idle') return 'idle';
+    // A completed background turn can still have a busy process. Keep its claim until the process goes idle.
+    if (kind === 'background' && state === 'done' && status === 'busy' && row.id != null && pid != null) return 'active';
     return unavailable();
 }
 

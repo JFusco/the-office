@@ -5,6 +5,7 @@ import type { Store } from '../../../server/store/store';
 
 const interactive = { sessionId: 'chat-1', cwd: '/brain', kind: 'interactive', status: 'idle', pid: 100 };
 const background = { sessionId: 'chat-2', id: 'job-2', cwd: '/brain', kind: 'background' };
+const busyAfterDone = { ...background, state: 'done', status: 'busy', pid: 9 };
 const active = (...rows: object[]) => claudeSessions(JSON.stringify(rows), 'active');
 
 describe('native Claude session metadata', () => {
@@ -26,6 +27,7 @@ describe('native Claude session metadata', () => {
         [{ state: 'working', status: 'idle', pid: 9 }, 'active'],
         [{ state: 'blocked', status: 'waiting', waitingFor: 'input needed', pid: 9 }, 'waiting'],
         [{ state: 'done', status: 'idle', pid: 9 }, 'idle'],
+        [{ state: 'done', status: 'busy', pid: 9 }, 'active'],
     ] as const)('keeps provider task and live process evidence for %o', (fields, status) => {
         expect(active(interactive, { ...background, ...fields }).map(s => s.status)).toEqual(['idle', status]);
     });
@@ -34,6 +36,10 @@ describe('native Claude session metadata', () => {
         { ...background, state: 'blocked', status: 'unrecognized' }, { ...background, state: 'unknown', status: 'idle' },
         { ...background, state: 'stopped', status: 'busy', pid: 10 }, { ...background, state: 'blocked', status: 'busy' },
         { ...background, state: 'done', status: 'waiting' }, { ...background, state: 'working', status: 'waiting' },
+        { ...busyAfterDone, kind: undefined }, { ...busyAfterDone, id: undefined }, { ...busyAfterDone, id: ' ' },
+        { ...busyAfterDone, sessionId: undefined }, { ...busyAfterDone, cwd: 'relative' },
+        { ...busyAfterDone, pid: undefined }, { ...busyAfterDone, pid: 0 }, { ...busyAfterDone, pid: 300 },
+        { ...busyAfterDone, waitingFor: 'input' }, { ...busyAfterDone, status: 'running' },
         { ...background, state: 'blocked', pid: -1 }, { ...background, state: 'working', waitingFor: 'input needed' },
         { ...interactive, sessionId: '  ' }, { ...interactive, sessionId: 1 }, { ...interactive, cwd: 'relative' },
         { ...interactive, cwd: null }, { ...interactive, status: undefined }, { ...background, status: 'idle', kind: 'unknown' },
@@ -93,6 +99,13 @@ it('requests only the native active list, preserving the startup and per-read ow
     const firstComplete = bridge.firstCompleteAt;
     expect(firstComplete).toBeTruthy();
     expect(bridge.forProject(store, 'GH-44').ownership.status).toBe('owned');
+    nativeRows = [interactive, { ...busyAfterDone, name: 'GH-44' }];
+    await bridge.refresh();
+    expect(bridge.current.complete).toBe(true);
+    expect(bridge.forProject(store, 'GH-44').ownership).toMatchObject({
+        status: 'owned', matches: [{ id: background.sessionId, status: 'active' }],
+    });
+    expect(bridge.forProject(store, 'GH-45').ownership.status).toBe('clear');
     nativeRows = [interactive, malformed];
     await bridge.refresh();
     expect(bridge.current.complete).toBe(false);
@@ -100,5 +113,5 @@ it('requests only the native active list, preserving the startup and per-read ow
     expect(bridge.forProject(store, 'GH-44').ownership.status).toBe('unavailable');
     expect(bridge.firstCompleteAt).toBe(firstComplete);
     const reads = execute.mock.calls.filter(([program]) => program === 'claude');
-    expect(reads).toEqual(Array(3).fill(['claude', ['agents','--json'], { timeout: 60000, readOnly: true }]));
+    expect(reads).toEqual(Array(4).fill(['claude', ['agents','--json'], { timeout: 60000, readOnly: true }]));
 });
