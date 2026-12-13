@@ -639,6 +639,20 @@ test('a board read that returns an error stops the poll before bot intake: no ad
     expect(x.c.state.adoptions ?? []).toEqual([]);
     expect(x.f.state.mutations).toEqual([]);
 });
+test('a card add whose response was lost is read back by the poll that finishes the adoption, and never sent again', async () => {
+    const x = cardless();
+    delete x.f.store.project.autoAdopt;
+    let lost = false;
+    // The first board mutation of the adoption is the tracking issue's card add: it lands, and its response is lost.
+    x.f.state.loseResponse = (_program, args) => args[1] === 'graphql' && !lost && (lost = true);
+    await x.c.poll(new Date('2026-10-31T12:01:00Z'));
+    const record = x.c.state.adoptions![0], id = `harness:${record.id}:card:5`;
+    expect([record.status, x.f.store.getEffect(id)?.status]).toEqual(['blocked', 'uncertain']);
+    await x.c.poll(new Date('2026-10-31T12:02:00Z'));
+    expect([record.status, x.f.store.getEffect(id)?.status]).toEqual(['adopted', 'verified']);
+    expect(x.calls.filter(call => call.line.endsWith(' mutation') && call.source === 'bot-adoption')).toHaveLength(2);
+    expect(x.f.state.cards.filter(card => card.kind === 'Issue' && card.number === 5)).toHaveLength(1);
+});
 test('a failed first qualification read skips only that Dependabot PR; pin-courier is adopted in the same poll', async () => {
     const x = cardless({ failOnce: /\/pulls\/121\/commits\?/ });
     delete x.f.store.project.autoAdopt;

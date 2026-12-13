@@ -256,6 +256,16 @@ still run. Adoption reuses or creates one tracking issue through Effects and lin
 the PR with `Closes #<issue>`. It puts the issue card In review, adding it when
 missing, and moves the PR's card only when there is one. A closed tracking issue
 blocks adoption until it is reopened.
+A card add whose result was not confirmed (a lost response, or a restart mid-write) stays
+uncertain, and a later pass that finds the card on the board takes it without returning to that
+add. Once the adoption is `adopted` or `withdrawn`, or an alert record (below) is `tracked` or
+`resolved`, each full assignment poll reads the board the add targeted, under the add's saved
+writer, after alert tracking and before discovery (`server/delivery/intake/settle-card-adds.ts`).
+Exactly one card for the issue settles the add as verified; nothing is sent again. A missing card,
+more than one, or a failed read leaves it uncertain, and that add is read again 15 minutes later
+(the clock is held in memory, so a restart reads on the first poll). A held poll does not read it,
+and an unfinished record keeps its own path, so the add still keeps its record under way until it
+settles.
 
 Under triage the tracker's first placement is Backlog, and GitHub's "Pull request
 linked to issue" workflow usually moves it to In progress as soon as the Office
@@ -350,6 +360,8 @@ open and no delivery is in flight for the issue, the harness reads that alert's 
 the issue and closes it: completed when fixed, not planned when dismissed. A write it could not
 confirm is never repeated; the record stays blocked, reaches the outbox, and settles once a person
 moves the card or files the issue with the marker.
+A card add left uncertain on a `tracked` or `resolved` alert record is read back as described for
+adoption above.
 
 The open alert list is read on every poll while an alert record is unsettled: `tracking`, `blocked`,
 or tracked, not covered by another delivery, with no job for its issue other than a cancelled one
@@ -2751,7 +2763,8 @@ an answer that cannot have changed.
   needs, and takes up no new PR or alert; adopted PRs with live deliveries are reverified; parked waits,
   pending candidate cleanup and the PR observation of live jobs run. Pump routing, dispatch-time assignment
   checks and their board pages, merge (its live GraphQL policy and review-thread query included), closeout,
-  Effect read-backs and every delivery stage are outside the hold. A refusal there
+  Effect read-backs and every delivery stage are outside the hold, except the read-back of a finished
+  adoption's or alert's uncertain card add (`settle-card-adds.ts`), which waits for the next full poll. A refusal there
   keeps its failure or uncertain disposition.
 - **No error, one episode.** A deferral writes no reader `error`: the error of the refused read stands
   through the hold as one incident-ledger episode, and the next completed read clears it as before. A board
