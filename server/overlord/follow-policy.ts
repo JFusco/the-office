@@ -17,6 +17,8 @@ const settings = z.strictObject({
     version: z.literal(1), mode: z.enum(['diagnose', 'deliver']), repo: path,
     checks: path, sha256: hash, executables: z.strictObject({ claude: path.optional(), codex: path.optional() }),
     repositoryId: z.int().positive(), hook: hash, grant: grant.optional(),
+    review: z.enum(['cross-provider', 'distinct-model']).optional(),
+    checklist: z.enum(['operator', 'branch-quality']).optional(),
 });
 export type FollowPolicy = z.infer<typeof settings>;
 
@@ -31,5 +33,7 @@ export function followPolicy(dir: string) {
     if (!('text' in read)) throw Error('Invalid repair policy');
     const policy = settings.parse(JSON.parse(read.text));
     if ((policy.mode === 'deliver') !== !!policy.grant) throw Error('Invalid repair grant');
+    if (policy.mode === 'diagnose' && (policy.review === 'distinct-model' || policy.checklist === 'branch-quality'))
+        throw Error('Repair opt-ins require a delivery grant');
     return { policy, hash: read.sha256 };
 }

@@ -2,10 +2,12 @@ import { lstatSync, mkdirSync, readdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { acquireDeployLock, type DeployLock } from '../release/deploy-lock';
+import { repairPairWait } from './authorize-repair';
 import { withFollowCheckpoint, withFollowClaim, type FollowSession } from './follow-checkpoint';
 import { activatedFollow, deployFollow } from './follow-deploy';
 import { followOffice } from './follow-office';
-import { operations } from './follow-operations';
+import { repairPairReady } from './repair-pair';
+import { operations, permitsRepair } from './follow-operations';
 import type { Follow } from './follow-repair';
 import type { Observation } from './read-office';
 import { repairCase } from './repair-case';
@@ -23,10 +25,11 @@ function caseDirectory(session: FollowSession, key: string) {
     return dir;
 }
 
-async function choose(session: FollowSession, observed: Observation | undefined, office: ReturnType<typeof followOffice>) {
+async function choose(data: string, session: FollowSession, observed: Observation | undefined, office: ReturnType<typeof followOffice>) {
     const active = session.journal.active();
-    if (active) return active;
+    if (active) return { row: active };
     if (!observed || session.store.activeClaims().length) return;
+    let waiting: string | undefined;
     for (const item of observed.rows.filter(r => r.candidate)) {
         const entry = await office.active(item.id);
         if (!entry || entry.instance !== observed.instance || entry.source !== observed.commit ||
@@ -36,10 +39,19 @@ async function choose(session: FollowSession, observed: Observation | undefined,
         if (session.journal.find(key)) continue;
         const row: Follow = { id: item.id, instance: entry.instance, source: entry.source, key,
             policy: session.hash, stage: 'diagnose', reason: 'Check the current episode and owner.', verified: {} };
+        // A diagnosis-only hold permanently consumes a case. Keep an unready delivery eligible for a later wake.
+        if (session.policy.mode === 'deliver') {
+            if (!permitsRepair(row, entry.incident, session)) continue;
+            if (!await repairPairReady(session.policy, data, session.current)) {
+                waiting = row.id;
+                continue;
+            }
+        }
         requireProof(session.current());
         session.journal.save(row);
-        return row;
+        return { row };
     }
+    if (waiting && session.current()) return { wait: { incident: waiting, reason: repairPairWait } };
 }
 
 /** One step per wake. A prior claim survives observation backoff and an interrupted App response.
@@ -58,8 +70,9 @@ async function progress(data: string, port: number, observed: Observation | unde
     reserve: (dir: string) => void) {
     const office = wiring.followOffice(data, port);
     const outcome = await withFollowCheckpoint(data, !!observed?.selected, async session => {
-        const row = await choose(session, observed, office);
-        if (!row) return;
+        const selection = await choose(data, session, observed, office);
+        if (!selection?.row) return selection?.wait;
+        const { row } = selection;
         if (row.policy !== session.hash) {
             row.reason = 'Reconcile the original policy and case before proceeding.';
             session.journal.save(row);

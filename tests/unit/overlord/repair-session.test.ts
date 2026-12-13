@@ -39,13 +39,33 @@ test('only a matching high effort reviewer binds the original head and actual ne
     const { input, execute, read, session, result } = fixture(review);
     await expect(repairSession({ ...input, head: 'c'.repeat(40) }, execute)).rejects.toThrow('held');
     expect(execute).not.toHaveBeenCalled();
-    await expect(repairSession(input, execute)).resolves.toEqual({ session, result, provider: 'codex' });
+    await expect(repairSession(input, execute)).resolves.toEqual({ session, result, provider: 'codex',
+        model: 'gpt-6.2-astra', effort: 'high' });
     const attempt = read().attempts[0];
     expect(attempt.route).toMatchObject({ effort: 'high', readOnly: true });
     expect(read('receipt')).toMatchObject({ started: { attemptId: attempt.id, session }, head: input.head,
         observed: { effort: 'high', model: attempt.route.model } });
     expect(JSON.stringify(read('receipt'))).not.toContain(input.prompt);
     await expect(repairSession(input, execute)).rejects.toThrow('held');
+    expect(execute).toHaveBeenCalledTimes(3);
+});
+
+test.each([false, true])('a paired Codex review verifies the native writer exclusion before saving approval (reused %s)', async reused => {
+    if (review.stage !== 'review') throw Error('Expected a review fixture');
+    const task = { ...review, allowSameProvider: true, writer: { ...review.writer,
+        provider: 'codex' as const, model: 'gpt-6.2-sol', effort: 'medium' } };
+    const { input, execute, read, session } = fixture(task);
+    input.policy.allowed = ['codex'];
+    if (reused) task.writer.session = session;
+    const run = repairSession(input, execute);
+    if (reused) {
+        await expect(run).rejects.toThrow('held');
+        expect(() => read('receipt')).toThrow();
+    } else {
+        await expect(run).resolves.toMatchObject({ session, model: 'gpt-6.2-astra', effort: 'high' });
+    }
+    expect(read().attempts).toMatchObject([{ status: 'reserved', writerSession: task.writer.session,
+        writerModel: 'gpt-6.2-sol', writerEffort: 'medium' }]);
     expect(execute).toHaveBeenCalledTimes(3);
 });
 

@@ -205,6 +205,23 @@ test('review is independent and bound to the head at selection and at result rea
     expect(changed.start).not.toHaveBeenCalled();
 });
 
+test('a Codex pair binds the observed writer and reviewer models, sessions and head to the original attempt', async () => {
+    const { owner } = fixture();
+    const task = { ...review, writer: { ...review.writer, model: 'gpt-6.2-sol', effort: 'medium' }, allowSameProvider: true };
+    const only: RepairPolicy = { allowed: ['codex'], proof: 'codex-only' };
+    const selected = await selectRepairWorker(task, only, owner);
+    if (selected.state !== 'launched') throw Error('Expected an independent model');
+    const { attempt } = selected;
+    const result = { attemptId: attempt.id, provider: 'codex', head, session: 'fresh-reader', readOnly: true };
+    const origin = { previousSessions: new Set<string>(), started: { attemptId: attempt.id, session: result.session,
+        decisionId: attempt.decisionId, cliIdentity: attempt.cliIdentity!, mode: 'new' as const } };
+    expect(repairReviewMatches(task, only, attempt, result, head, origin)).toBe(true);
+    for (const patch of [{ writerModel: undefined }, { writerEffort: 'low' }, { route: { ...attempt.route, model: task.writer.model } }])
+        expect(repairReviewMatches(task, only, { ...attempt, ...patch }, result, head, origin)).toBe(false);
+    expect(repairReviewMatches(task, only, attempt, { ...result, session: task.writer.session }, head,
+        { ...origin, started: { ...origin.started, session: task.writer.session } })).toBe(false);
+});
+
 test('a Codex reviewer needs a fresh thread ID to match its launch receipt', async () => {
     const { owner } = fixture();
     const task = { ...review, writer: { ...review.writer, provider: 'claude' as const } };

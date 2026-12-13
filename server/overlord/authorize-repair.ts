@@ -1,4 +1,5 @@
 import type { Incident, SubjectFix } from '../../src/contracts/incidents';
+import type { BranchQuality } from './branch-quality';
 import { OFFICE_REPOSITORY } from '../incidents/office-repository';
 import { bindEvent, currentCase, digest, startEvent } from './repair-case';
 import { reviewedRepair, type Approval, type Candidate } from './reviewed-repair';
@@ -19,6 +20,9 @@ export interface RepairAdmission {
     incident: Incident; revision: number; claim: string; owns: boolean; fresh: boolean; held: boolean;
     now: Date; paused: boolean; unsettled: boolean; source: string; search: Search;
     publication: ReadonlySet<Publication>; issueLabels: string[]; availableLabels: ReadonlySet<string>;
+    /** A configured branch gate must independently prove both push Quality and the original, unedited draft. */
+    branchGate?: { proof?: BranchQuality; original?: boolean; refused?: string };
+    repairPairPending?: boolean;
     candidate?: Candidate; review?: Approval; checks?: Check; merge?: Merge; bindings?: SubjectFix[];
     /** Verified operations retained for this claim. A missing remote object never authorizes a replacement. */
     verified: ReadonlyMap<Publication, string>;
@@ -27,10 +31,12 @@ const sha = /^[0-9a-f]{40}$/;
 const wait = (reason: string) => ({ step: 'wait' as const, reason });
 const manual = (reason: string) => ({ step: 'operator' as const, reason });
 const positive = (n: number) => Number.isSafeInteger(n) && n > 0;
+export const repairPairWait = 'Waiting for a qualified repair model and an independent reviewer.';
 
 /** A new case may still be diagnosed when the source or App cannot support delivery. */
 export function diagnosisOnly(a: RepairAdmission, step: ReturnType<typeof authorizeRepair>) {
-    return step.step === 'wait' && (step.reason === 'main changed' || step.reason === 'App route unavailable' && !a.search.issue);
+    return !a.repairPairPending && step.step === 'wait' &&
+        (step.reason === 'main changed' || step.reason === 'App route unavailable' && !a.search.issue);
 }
 
 /** One next step, never a grant to dispatch. Check again under the claim immediately before each Effect.
@@ -48,6 +54,7 @@ export function authorizeRepair(a: RepairAdmission) {
         return { step: 'observe', merge: merge.commit } as const;
     if (!currentCase(i, claim, issue?.number ?? null, a.now)) return wait('changed or expired repair');
     if (!merge && s.main !== source) return wait('main changed');
+    if (a.repairPairPending) return wait(repairPairWait);
     const intent = (operation: Publication, input: object) => digest([claim, operation, input]);
     const confirmed = (operation: Publication, input: object) => a.verified.get(operation) === intent(operation, input);
     const qualified = hasPublicationRoutes(a.publication);
@@ -85,6 +92,13 @@ export function authorizeRepair(a: RepairAdmission) {
     if (a.verified.has('merge')) return wait('confirm original merge');
     if (!branch) return pull || a.verified.has('draft') || a.verified.has('ready') ? wait('recover branch') : publish('push', { branch: name, head });
     if (!confirmed('push', { branch: name, head })) return wait('unverified branch');
+    if (a.branchGate) {
+        const { proof, original, refused } = a.branchGate;
+        if (refused) return wait(refused);
+        if (!proof || proof.branch !== name || proof.source !== source || proof.head !== head || proof.tree !== tree ||
+            !positive(proof.run) || !positive(proof.attempt)) return wait('Waiting for full repair branch Quality at the reviewed head.');
+        if (pull && !original) return wait('Verify the original unedited App draft and branch Quality receipt.');
+    }
     if (!pull) return a.verified.has('ready') ? wait('recover pull request') : publish('draft', { issue: issue.number, branch: name, head });
     if (!confirmed('draft', { issue: issue.number, branch: name, head })) return wait('unverified draft');
     if (pull.state === 'draft') return publish('ready', { pr: pull.number, head });

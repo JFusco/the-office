@@ -5,6 +5,9 @@ import { expect, onTestFinished, test, vi } from 'vitest';
 import { publicationEvidence } from '../../../server/overlord/automated-publication';
 import { OPERATOR_LOGIN } from '../../../server/github/identity/office-authors';
 import { authorizeRepair } from '../../../server/overlord/authorize-repair';
+import { branchQualityFixture } from './branch-quality-fixture';
+import { repairAction } from '../../../server/overlord/repair-action';
+import { followAction } from '../../../server/overlord/follow-action';
 import { inspectRepair } from '../../../server/overlord/follow-inspect';
 import type { Follow } from '../../../server/overlord/follow-repair';
 import { database, project } from '../../../server/overlord/read-checkpoint';
@@ -30,7 +33,8 @@ function fixture(stage: 'new' | 'issue' | 'ready' | 'merged' = 'new') {
     const user = { id: bot.botId, login: bot.botLogin }, repo = { id: bot.repositoryId, full_name: project.repository };
     const labels = ['bug', 'area:ui'].map(name => ({ name })), merged = stage === 'merged', commit = '9'.repeat(40);
     const issue = { number: 38, state: merged ? 'closed' : 'open', title: row.id, body: claim, labels, user };
-    const pull = { number: 58, body: '## Checklist\n- [x] `pnpm run verify:ci` passes.', state: merged ? 'closed' : 'open', user, head: { ref: branch, sha: head, repo }, base: { ref: 'main', repo },
+    const pull = { number: 58, title: 'fix(ui): restore display', created_at: '2026-11-24T00:00:00Z',
+        body: '## Checklist\n- [x] `pnpm run verify:ci` passes.', state: merged ? 'closed' : 'open', user, head: { ref: branch, sha: head, repo }, base: { ref: 'main', repo },
         merged, merged_by: user, merge_commit_sha: commit, draft: false, mergeable_state: 'clean' };
     const revision = { sha: commit, commit: { tree: { sha: tree } }, parents: [{ sha: source }, { sha: head }] };
     const open: unknown[][] = [[]], refs: unknown[][] = [[]], pulls: unknown[][] = [[]];
@@ -360,3 +364,133 @@ test.each(['issue', 'push', 'draft', 'ready', 'merge'] as const)('a merged fix c
     expect(authorizeRepair((await f.inspect())!)).toEqual({ step: 'wait', reason: 'App route unavailable' });
     expect(routes.token).not.toHaveBeenCalled();
 });
+
+function automatic() {
+    const f = fixture('ready'), { input, store, row, branch, history, pull } = f;
+    const { head, tree } = row.candidate!, source = row.source;
+    input.policy.mode = 'deliver';
+    input.policy.checklist = 'branch-quality';
+    f.routes().all();
+    const remote = branchQualityFixture({ head, tree, source, branch });
+    Object.assign(f.pages, remote.data);
+    const create = (kind: 'draft' | 'push') => {
+        const action = followAction(row, kind, { issueLabels: [], branchGate: { proof: remote.proof } });
+        const { operation, target, payload, route } = repairAction(action);
+        const id = row.verified[kind]!;
+        const { dispatchedAt, observedAt } = kind === 'push' ? remote.pushWindow :
+            { dispatchedAt: '2026-11-20T12:00:10.250Z', observedAt: '2026-11-20T12:00:11.000Z' };
+        const record = kind === 'push' ? project.repository + ':' + branch + '@' + head :
+            'https://github.com/' + project.repository + '/pull/' + row.pr;
+        return { operation, id, target, payload, status: 'verified', authorization: 'office-repair', dispatchedAt, verifiedAt: observedAt,
+            work: { projectId: store.project.id, kind: 'reconciliation', id: row.key },
+            expectedState: { source, before: { kind, repositoryId: bot.repositoryId, base: source, absent: true,
+                ...(kind === 'draft' ? { head } : {}) }, ...(kind === 'push' ? { pushHook: input.policy.hook } : {}) },
+            writer: { ...bot, login: bot.botLogin, operation: route.operation, principal: 'app', projectId: store.project.id, repository: project.repository },
+            receipt: { record }, qualification: { record, target, transition: kind === 'push' ? 'push:' + head : kind,
+                observedAt, actor: { login: bot.botLogin, id: bot.botId } } };
+    };
+    const push = create('push'), draft = create('draft');
+    const original = store.getEffect.bind(store);
+    vi.spyOn(store, 'getEffect').mockImplementation(id => id === push.id ? push as never : id === draft.id ? draft as never : original(id));
+    if (draft.payload.kind !== 'draft') throw Error('Missing draft');
+    Object.assign(pull, { title: draft.payload.title, body: draft.payload.body, created_at: '2026-11-20T12:00:10Z' });
+    Object.assign(history, { title: pull.title, body: pull.body, createdAt: pull.created_at, lastEditedAt: null, includesCreatedEdit: false,
+        userContentEdits: { totalCount: 0, nodes: [], pageInfo: { hasNextPage: false } } });
+    function beforeDraft() {
+        delete row.pr; delete row.verified.draft; delete row.verified.ready;
+        f.pulls[0] = []; f.links.nodes = []; f.links.totalCount = 0;
+    }
+    function beforeReady() { pull.draft = true; delete row.verified.ready; }
+    return { ...f, remote, push, draft, beforeDraft, beforeReady };
+}
+
+test('before draft creation branch CI must cover the precise reviewed change and a verified App push', async () => {
+    const f = automatic();
+    f.beforeDraft();
+    const a = (await f.inspect())!;
+    expect(authorizeRepair(a).step).toBe('draft');
+    const draft = followAction(f.row, 'draft', a);
+    expect(draft).toEqual(f.draft.payload);
+    expect(f.pull.body).toContain('/actions/runs/87/attempts/2');
+    expect(f.pull.body).not.toContain('Pending hosted');
+    f.remote.jobs[1].conclusion = 'skipped';
+    expect(authorizeRepair((await f.inspect())!).step).toBe('wait');
+    f.remote.jobs[1].conclusion = 'success';
+    f.push.writer.login = 'someone-else';
+    expect(authorizeRepair((await f.inspect())!).step).toBe('wait');
+});
+
+test.each([
+    [{ status: 'in_progress', conclusion: null }, 'Waiting for full repair branch Quality at the reviewed head.'],
+    [{ conclusion: 'failure' }, 'Repair branch Quality did not complete successfully. Inspect the latest run.'],
+    [{ triggering_actor: { type: 'User', id: 1, login: 'operator' } },
+        'Repair branch Quality is not from the Office App at the reviewed head. Inspect the push and run actor.'],
+] as const)('branch Quality status %j explains why draft publication waits', async (patch, reason) => {
+    const f = automatic();
+    f.beforeDraft();
+    Object.assign(f.remote.run, patch);
+    expect(authorizeRepair((await f.inspect())!)).toEqual({ step: 'wait', reason });
+});
+
+test.each(['ready', 'merge'] as const)('conflicting REST descriptions refuse %s with unchanged GraphQL history', async step => {
+    const f = automatic();
+    if (step === 'ready') f.beforeReady();
+    const decide = async () => authorizeRepair((await f.inspect())!).step;
+    expect(await decide()).toBe(step);
+    const title = f.pull.title;
+    f.pull.title += ' changed';
+    expect(await decide()).toBe('wait');
+    f.pull.title = title;
+    f.pull.body += '\n- An extra checklist item.';
+    expect(f.pull.body).toContain('- [x] `pnpm run verify:ci` passes.');
+    expect(await decide()).toBe('wait');
+});
+
+test.each(['push', 'draft'] as const)('an invalid original %s receipt prevents the next publication', async kind => {
+    const f = automatic();
+    if (kind === 'push') f.beforeDraft();
+    const effect = f[kind], { qualification, dispatchedAt, verifiedAt } = effect;
+    const next = async () => authorizeRepair((await f.inspect())!).step;
+    expect(await next()).toBe(kind === 'push' ? 'draft' : 'merge');
+    for (const bad of [undefined, { ...qualification, actor: { ...qualification.actor, id: bot.botId + 1 } },
+        { ...qualification, target: 'other' }, { ...qualification, transition: 'other' }]) {
+        Object.assign(effect, { qualification: bad });
+        expect(await next()).toBe('wait');
+    }
+    effect.qualification = qualification;
+    effect.dispatchedAt = 'sent';
+    expect(await next()).toBe('wait');
+    effect.dispatchedAt = dispatchedAt;
+    effect.verifiedAt = 'verified';
+    expect(await next()).toBe('wait');
+    effect.verifiedAt = dispatchedAt;
+    expect(await next()).toBe('wait');
+    effect.verifiedAt = verifiedAt;
+    expect(await next()).toBe(kind === 'push' ? 'draft' : 'merge');
+});
+
+test('a draft must agree across live reads and have been created after the branch push', async () => {
+    const f = automatic();
+    f.beforeReady();
+    const next = async () => authorizeRepair((await f.inspect())!).step;
+    expect(await next()).toBe('ready');
+    f.history.createdAt = '2026-11-20T12:00:11Z';
+    expect(await next()).toBe('wait');
+    f.history.createdAt = f.pull.created_at = '2026-11-20T12:00:02Z';
+    f.draft.dispatchedAt = '2026-11-20T12:00:02.250Z';
+    f.draft.qualification.observedAt = '2026-11-20T12:00:02.750Z';
+    expect(await next()).toBe('wait');
+});
+
+test.each(['original', 'edited', 'reverted', 'new-attempt', 'different-source', 'missing-merge-result', 'changed-draft'])(
+    'the original branch proof and full merge result must still match with %s', async condition => {
+        const f = automatic();
+        if (condition === 'edited') f.history.body = f.pull.body += ' added';
+        if (condition === 'reverted') f.history.lastEditedAt = f.edit.editedAt;
+        if (condition === 'new-attempt') f.remote.run.run_attempt++;
+        if (condition === 'different-source') f.remote.commit.parents[0].sha = 'f'.repeat(40);
+        if (condition === 'missing-merge-result') f.evidence.testedTree = 'f'.repeat(40);
+        if (condition === 'changed-draft') f.draft.receipt.record += '1';
+        const result = (await f.inspect())!;
+        expect(authorizeRepair(result).step).toBe(condition === 'original' ? 'merge' : 'wait');
+    });

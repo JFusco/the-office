@@ -4,7 +4,8 @@ import { claudeRepairArguments } from '../../../server/workers/claude';
 import { codexRepairArguments } from '../../../server/workers/codex';
 
 const policy: RepairPolicy = { allowed: ['claude', 'codex'], proof: 'either' };
-const review: RepairTask = { stage: 'review', writer: { provider: 'codex', session: 'writer', head: 'a'.repeat(40) }, allowSameProvider: false };
+const review: RepairTask = { stage: 'review', writer: { provider: 'codex', session: 'writer', head: 'a'.repeat(40),
+    model: 'gpt-6.2-sol', effort: 'medium' }, allowSameProvider: false };
 function eligible(task: RepairTask, settings: RepairPolicy = policy) {
     const selection = repairRoutes(task, settings);
     if (selection.state !== 'eligible') throw new Error(selection.reason);
@@ -29,6 +30,18 @@ test('work and risk choose one primary and at most one alternative', () => {
     ]);
     expect(eligible(review)).toMatchObject([{ provider: 'claude', readOnly: true, effort: 'high' }]);
     expect(eligible({ ...review, allowSameProvider: true })).toMatchObject([{ provider: 'claude' }, { provider: 'codex' }]);
+});
+
+test('same-provider review requires positive Sol medium writer evidence and a distinct Astra high reviewer', () => {
+    const task = { ...review, allowSameProvider: true };
+    const only: RepairPolicy = { allowed: ['codex'], proof: 'codex-only' };
+    expect(eligible(task, only)).toMatchObject([{ provider: 'codex', model: 'gpt-6.2-astra', effort: 'high', readOnly: true }]);
+    expect(repairRoutes(review, only).state).toBe('blocked');
+    expect(repairRoutes(task, { ...only, pin: { model: 'gpt-6.2-sol' } }).state).toBe('blocked');
+    for (const patch of [{ model: undefined }, { model: 'unknown' }, { model: 'gpt-6.2-astra' }, { effort: null }, { effort: 'high' }])
+        expect(repairRoutes({ ...task, writer: { ...task.writer, ...patch } }, only).state).toBe('blocked');
+    expect(repairRoutes({ ...task, writer: { ...task.writer, provider: 'claude', model: 'claude-opus-5-5', effort: null } },
+        { allowed: ['claude'], proof: 'either' }).state).toBe('blocked');
 });
 
 test('pins constrain every candidate, including alternatives, after permission and proof requirements', () => {

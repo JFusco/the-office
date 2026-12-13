@@ -1,20 +1,21 @@
-import { closeSync, fsyncSync, lstatSync, mkdirSync, mkdtempSync, openSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, fsyncSync, lstatSync, mkdirSync, openSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { homedir, tmpdir } from 'node:os';
+import { homedir } from 'node:os';
 import { Ajv } from 'ajv';
 import { sanitize } from '../office/security';
 import { digest, sha } from '../store/readback-evidence';
-import type { RepairPolicy, RepairTask } from '../telemetry/repair-routes';
+import type { RepairPolicy, RepairRoute, RepairTask } from '../telemetry/repair-routes';
 import { command } from '../workers/process';
-import { repairReviewMatches, selectRepairWorker } from '../workers/quota/repair-selection';
+import { firstQualifiedRepairRoute, repairReviewMatches, selectRepairWorker } from '../workers/quota/repair-selection';
 import { repairAvailability, type RepairQualification } from './repair-session-qualification';
 import { priorSessions, sessionReceipt } from './repair-session-receipt';
-import { proposalArgs, sessionSandbox } from './repair-session-sandbox';
+import { proposalArgs, sessionRoot, sessionSandbox } from './repair-session-sandbox';
 
 export type { RepairQualification };
 export interface RepairSessionInput {
     dir: string; head: string; id: string; task: RepairTask; policy: RepairPolicy;
     qualification: RepairQualification; schema: object; prompt: string; current: () => boolean;
+    reviewFor?: (writer: RepairRoute) => Extract<RepairTask, { stage: 'review' }>;
 }
 const exclusive = { flag: 'wx', mode: 0o600, flush: true };
 const held = () => Error('Repair session held. Check qualification, current ownership and any reserved attempt before proceeding.');
@@ -27,8 +28,8 @@ function persist(dir: string, name: string, data: object) {
 
 /** The supplied durable case directory survives scratch cleanup. A partial or uncertain reservation is never retried. */
 export async function repairSession(input: RepairSessionInput, execute = command):
-    Promise<{ session: string; provider: 'claude' | 'codex'; result: unknown }> {
-    const { dir, id, head, prompt, current } = input;
+    Promise<{ session: string; provider: 'claude' | 'codex'; model: string; effort: string | null; result: unknown }> {
+    const { dir, id, head, prompt, current, reviewFor } = input;
     let scratch: string | undefined;
     try {
         const { task, policy, schema } = structuredClone({ task: input.task, policy: input.policy, schema: input.schema });
@@ -49,9 +50,7 @@ export async function repairSession(input: RepairSessionInput, execute = command
         };
         const inspect = () => owned() && [reserved, receipt].every(name => !lstatSync(join(dir, name), { throwIfNoEntry: false }))
             ? { decisionId: id, head, state: 'unstarted' as const } : undefined;
-        // The candidate test sandbox owns its private TMPDIR. A live CLI must never inherit that choice.
-        const temporary = process.env.VITEST && execute !== command ? tmpdir() : '/tmp';
-        scratch = mkdtempSync(join(realpathSync(temporary), 'office-proposal-'));
+        scratch = sessionRoot(execute);
         const root = scratch, cwd = join(root, 'work'), schemaPath = join(root, 'schema.json');
         mkdirSync(cwd, { mode: 0o700 });
         writeFileSync(schemaPath, serial, exclusive);
@@ -61,8 +60,15 @@ export async function repairSession(input: RepairSessionInput, execute = command
             inputs: { schema, cwd, schemaPath }, now: () => new Date(), inspect,
             async availability(route) {
                 const seen = await repairAvailability(q, task.stage, route, cwd, owned, runner(route.provider));
-                if (seen.state === 'available') ready = seen.current;
-                return seen;
+                if (seen.state !== 'available') return seen;
+                ready = seen.current;
+                if (task.stage === 'repair' && reviewFor) {
+                    const reviewer = await firstQualifiedRepairRoute(reviewFor(route), policy, seen.current, candidate =>
+                        repairAvailability(q, 'review', candidate, cwd, owned, runner(candidate.provider)));
+                    if (!reviewer) return { state: 'unknown' };
+                    ready = () => seen.current() && reviewer.current();
+                }
+                return { ...seen, current: ready };
             },
             reserve(claim, attempts) {
                 if (!inspect() || claim.decisionId !== id || claim.head !== head) return false;
@@ -83,7 +89,7 @@ export async function repairSession(input: RepairSessionInput, execute = command
                 if (task.stage === 'review' && !repairReviewMatches(task, policy, attempt,
                     { attemptId: attempt.id, provider, session, head, readOnly: true }, head, { previousSessions, started })) throw held();
                 persist(dir, receipt, { started, observed, provider, head, response: sha(raw), result: digest(result) });
-                return { session, provider, result };
+                return { session, provider, model: observed.model, effort: observed.effort, result };
             },
         });
         if (chosen.state !== 'launched' || !owned()) throw held();
