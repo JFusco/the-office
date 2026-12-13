@@ -134,6 +134,16 @@ async function originalCoverage(
 export async function prepareSourceEvidence(
     store: Store, run: MaintenanceRun, root: string, execute: typeof command, now = Date.now(),
 ) {
+    const { input, sourceComparison } = await buildSourcePacket(store, run, root, execute, now);
+    run.sourceComparison = sourceComparison;
+    store.save();
+    return input;
+}
+
+/** Save the private packet without admitting maintenance or touching the project state. */
+export async function buildSourcePacket(
+    store: Store, run: Pick<MaintenanceRun, 'id'>, root: string, execute: typeof command, now: number,
+) {
     ownedPath(store, root);
     const archive = new SourceScanArchive(store.project, root, execute);
     try {
@@ -144,7 +154,7 @@ export async function prepareSourceEvidence(
 }
 
 async function prepareComparisonPacket(
-    store: Store, run: MaintenanceRun, root: string, execute: typeof command, now: number, archive: SourceScanArchive,
+    store: Store, run: Pick<MaintenanceRun, 'id'>, root: string, execute: typeof command, now: number, archive: SourceScanArchive,
 ) {
     const latest = await archive.latest(now);
     const latestOrigin = archive.toOrigin(latest);
@@ -155,6 +165,7 @@ async function prepareComparisonPacket(
     if (manifest && legacy) archive.assertCoverage(manifest, legacy);
     const issues: SourceIssue[] = await readRepo(store, execute, 'issues?state=all&per_page=100', true);
     const checked: CheckedSourceIssue[] = [];
+    let failedRead = false;
     const recipient = captureRecipient(store.dataRoot);
     const previous = (store.state.maintenance?.runs ?? []).filter(prior => prior.id !== run.id && prior.sourceComparison).reverse();
     function* priorComparisons(source: string) {
@@ -272,6 +283,7 @@ async function prepareComparisonPacket(
                         wait = 'full-observation';
                 }
             } catch (error) {
+                failedRead = true;
                 ineligible = String(error);
             }
         } else if (observed.status === 'unavailable' && legacy && latest.attempt === 1 && observed.scanRun === latest.databaseId) {
@@ -289,10 +301,7 @@ async function prepareComparisonPacket(
     const packet: Packet = { version: 1, officeRun: run.id, latest: latestOrigin, issues: checked };
     const { path, sha256 } = writeComparisonPacket(root, packet);
     const gaps = [...new Set(checked.flatMap(issue => issue.comparison.gaps.map(gap => gap.key)))];
-    run.sourceComparison = { sha256, gaps };
-    store.save();
-
-    return {
+    const input = {
         repository: store.project.repository, board: store.project.githubProject?.url, latest: latestOrigin, path,
         observations: checked.map(item => ({
             issue: item.issue, source: item.source, marker: item.marker, id: item.id, scan: item.scan, originalRun: item.originalRun,
@@ -304,6 +313,7 @@ async function prepareComparisonPacket(
             })),
         })),
     };
+    return { input, sourceComparison: { sha256, gaps }, binding, failedRead };
 }
 
 export function savedSourceEvidence(store: Pick<Store, 'dataRoot'>, run: Pick<MaintenanceRun, 'id' | 'sourceComparison'>) {

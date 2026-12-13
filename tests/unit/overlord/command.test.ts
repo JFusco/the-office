@@ -1,8 +1,53 @@
 import { expect, test, vi } from 'vitest';
-import { writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { observerCommand } from '../../../server/overlord/command';
 import { fixture, now } from './fixture';
+
+test('drive is opt-in and submits one current batch per wake, while check and status stay passive', async () => {
+    const { dir: data, active, info, item } = fixture(), dir = join(data, 'overlord');
+    mkdirSync(dir, { mode: 0o700 });
+    const key = '1'.repeat(64);
+    writeFileSync(join(dir, 'recovery.key'), key + '\n', { mode: 0o600 });
+    writeFileSync(join(data, 'active-release.json'), JSON.stringify(active));
+    const payloads: unknown[] = [];
+    const request = vi.fn<typeof fetch>(async (url, init) => {
+        const path = new URL(String(url)).pathname;
+        if (path === '/api/health') return Response.json({ ...info, repairResumes: { enabled: true } });
+        if (path === '/api/incidents') return Response.json({ incidents: [item] });
+        if (path === '/api/overlord/recoveries' && init?.method === 'POST' && existsSync(join(dir, 'deploy.lock'))) {
+            payloads.push(JSON.parse(String(init.body)));
+            return Response.json({ cases: [{ key: 'e'.repeat(64), state: 'held', reason: 'Private reason' }] });
+        }
+        throw Error('Unexpected request');
+    });
+    const io = { node: '/tools/node', entry: '/version/main.ts', loader: '/tools/tsx.mjs', now: () => now,
+        request, github: vi.fn(async () => '[[]]') };
+    const run = (verb: string) => observerCommand([verb, data, '/tools/gh', '4318'], io);
+    expect(await run('plist')).toContain('<string>check</string>');
+    expect(await run('drive-plist')).toContain('<string>drive</string>');
+    expect(await run('check')).toMatchObject({ mode: 'observe', changed: true });
+    expect(payloads).toEqual([]);
+    for (const revision of [1, 2]) {
+        item.revision = item.actionFacts![0].revision = revision;
+        expect(await run('drive')).toMatchObject({ mode: 'drive', changed: false, lastDrive: { outcome: 'received', held: 1 } });
+        expect(payloads.at(-1)).toEqual({ instance: info.serviceInstanceId, commit: active.commit,
+            targets: [{ id: item.id, revision, digests: [item.actionFacts![0].digest] }] });
+    }
+    expect(payloads).toHaveLength(2);
+    request.mockClear();
+    const status = await observerCommand(['status', data], io);
+    expect(status).toMatchObject({ recovery: { configured: true, owner: 'Overlord', lastDrive: { targets: 1, held: 1 } } });
+    expect(JSON.stringify(status)).not.toContain(key);
+    expect(JSON.stringify(status)).not.toContain('Private reason');
+    expect(request).not.toHaveBeenCalled();
+    io.github.mockImplementationOnce(async () => {
+        writeFileSync(join(dir, 'owners.json'), JSON.stringify({ [item.id]: 'Claude' }));
+        return '[[]]';
+    });
+    expect(await run('drive')).toMatchObject({ lastDrive: { outcome: 'deferred' } });
+    expect(payloads).toHaveLength(2);
+});
 
 test('operator commands manage observation only and the runner only reads', async () => {
     const { dir, active, source, item } = fixture();

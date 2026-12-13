@@ -84,7 +84,7 @@ const unsettled = (effect: EffectIntent) => effect.status === 'dispatching' || e
 
 export function reconcileSourceScan(store: Store, run: MaintenanceRun): boolean {
     if (!accessibilitySources(store.project) || !['source-scan', 'source-scan-failed'].includes(run.stage)) return false;
-    if (store.state.paused || run.steps.length || store.state.workLog?.some(work => work.requestId === run.id)
+    if (store.state.paused || run.sourceRecheck || run.steps.length || store.state.workLog?.some(work => work.requestId === run.id)
         || store.activeClaims().some(claim => claim.work.kind === 'maintenance' && claim.work.id === run.id)
         || sourceEffects(store, run.id).some(unsettled))
         throw new Error('The source scan failure cannot be settled from the pre-dispatch record');

@@ -3,7 +3,7 @@ import { brainCheckpointCompletion } from './brain/checkpoint-completion';
 import { workKey } from '../../src/shared';
 import type { Store } from '../store/store';
 import type { command } from '../workers/process';
-import type { DailyCheckpoint, MaintenanceRun } from '../../src/shared';
+import type { DailyCheckpoint, MaintenanceRun, Receipt } from '../../src/shared';
 
 /** A blocked checkpoint with exactly one run, nothing of its own in flight and no unsettled Office write. */
 function settledRun(store: Store, checkpoint: DailyCheckpoint): MaintenanceRun | undefined {
@@ -36,16 +36,18 @@ const NATIVE_CHECK_INTERVAL_MS = 5 * 60 * 1000;
 const nativeChecks = new WeakMap<Store, Map<string, number>>();
 
 /** All projects reconcile stale checkpoints from their exact linked work, retaining the prior failure. */
-export async function reconcileCompletedCheckpoints(store: Store, read?: (path: string) => string, execute?: typeof command, now = store.clock.now().getTime()) {
+export async function reconcileCompletedCheckpoints(store: Store, read?: (path: string) => string, execute?: typeof command, now = store.clock.now().getTime(),
+    selected?: { checkpoint: DailyCheckpoint; current: () => boolean; commit: (receipt: Receipt) => void }) {
     if (store.state.paused || store.state.draining || !store.state.coordination?.enabled) return;
     for (const checkpoint of store.state.coordination.checkpoints) {
+        if (selected && (selected.checkpoint !== checkpoint || !selected.current())) continue;
         const run = settledRun(store, checkpoint);
         if (!run) continue;
         const finished = run.status === 'completed' && ['complete', 'brain-completed'].includes(run.stage) &&
             !!run.endedAt && run.steps.at(-1)?.result.outcome === 'passed' &&
             run.steps.every(step => step.result.receipts.every(receipt => outcomeKnown(run, receipt)));
         const checked = nativeChecks.get(store) ?? nativeChecks.set(store, new Map()).get(store)!;
-        if (!finished && now - (checked.get(checkpoint.id) ?? -Infinity) < NATIVE_CHECK_INTERVAL_MS) continue;
+        if (!finished && !selected && now - (checked.get(checkpoint.id) ?? -Infinity) < NATIVE_CHECK_INTERVAL_MS) continue;
         if (!finished) checked.set(checkpoint.id, now);
         const binding = () => JSON.stringify({ run, checkpoint, workers: store.state.workLog?.filter(work => work.requestId === run.id && work.stage === 'brain-maintenance') });
         const before = binding();
@@ -55,6 +57,8 @@ export async function reconcileCompletedCheckpoints(store: Store, read?: (path: 
         // The repository was read in between; the checkpoint must still be the settled one that was checked.
         if (!finished && (!native || settledRun(store, checkpoint) !== run || store.state.paused || store.state.draining ||
             before !== binding())) continue;
+        // A single independently budgeted read must still own this exact target after the remote read.
+        if (selected && !selected.current()) return;
         const at = store.clock.now().toISOString(), prior = structuredClone(checkpoint);
         const detail = retired ? `Native Brain maintenance for ${checkpoint.date} verified complete, including capture dispositions and publishing cleanup. Historical Office evidence gaps remain; original failure, retirement, receipts and retry history are retained.` : `Maintenance for ${checkpoint.date} verified complete. The stale checkpoint was reconciled automatically; original failure retained.`;
         store.transaction(() => {
@@ -71,6 +75,8 @@ export async function reconcileCompletedCheckpoints(store: Store, read?: (path: 
             }
             checkpoint.status = 'completed'; checkpoint.endedAt = at; checkpoint.detail = detail;
             store.emit('checkpoint-completion-reconciled', detail, 'pm');
+            return selected?.commit(run.steps.at(-1)!.result.receipts[0]);
         });
+        if (selected) return;
     }
 }

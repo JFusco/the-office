@@ -2,11 +2,13 @@ import { vendorCheckpointMirror } from '../../src/contracts/vendor-review-readba
 import { localVendorReadback, requiresVendorReadback } from './vendor-readback-action';
 import type { DailyCheckpoint, MaintenanceRun, OfficeSnapshot } from '../../src/shared';
 import { maintenanceSuperseded } from './superseded';
+import { sourceRechecked } from './source-recheck';
 import { repeatedVendorReviewBlock } from './repeated-vendor-block';
 import { leftToNextRun } from './single-missed-run';
 
 export function maintenanceNeedsFollowup(state: OfficeSnapshot, run: MaintenanceRun): boolean {
     return !run.retirement && ['blocked', 'interrupted'].includes(run.status) &&
+        !(run.sourceRecheck && sourceRechecked(state, run.id)) &&
         (!run.readbackRetry || !!run.readbackRetry.exhausted || localVendorReadback(state, run, true)) && !maintenanceSuperseded(state, run);
 }
 

@@ -1,6 +1,7 @@
 import type { IncidentSubjectRecord } from '../../src/contracts/incidents';
 import type { MaintenanceRun, OfficeSnapshot } from '../../src/shared';
 import { coveredMaintenanceStop } from '../knowledge/maintenance-triggers';
+import { nativeReadbackOwner } from '../maintenance/brain/checkpoint-completion';
 import type { ActionFact } from './action-fact';
 
 function harperReviewed(state: OfficeSnapshot, run: MaintenanceRun) {
@@ -22,8 +23,10 @@ export function maintenanceAction(state: OfficeSnapshot, subject: IncidentSubjec
     const runId = checkpoint ? matches[0].runId : subject.id;
     const runs = state.maintenance?.runs.filter(row => row.id === runId) ?? [];
     const run = runs[0];
-    if (runs.length !== 1 || run.retirement || !['blocked', 'interrupted'].includes(run.status)) return absent;
+    if (runs.length !== 1 || run.retirement) return absent;
     if (checkpoint && (!runId || run.checkpointId !== subject.id)) return absent;
+    if (!['blocked', 'interrupted'].includes(run.status))
+        return checkpoint && nativeReadbackOwner(state, run, matches[0]) ? { basis: 'recovery', harper: harperReviewed(state, run) } : absent;
     const harper = harperReviewed(state, run);
     if (run.steps.some(step => step.result.receipts?.some(receipt => receipt.uncertain))) return { basis: 'readback', harper };
     const recovery = run.readbackRetry || run.reconciliation?.status === 'queued' || run.reconciliation?.status === 'working';

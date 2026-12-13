@@ -1256,7 +1256,7 @@ such jobs before a rollback.
 
 ## Recovery and human involvement — shared across roles
 
-The [Overlord observer](./overlord.md) runs outside the service. It reads the verified release,
+The [Overlord](./overlord.md) runs outside the service. Its passive check has no write authority. It reads the verified release,
 current incident subjects and repair ownership. The Office supplies the local evidence for each
 open subject, bound to the incident revision and the digest of that stop. The observer reports
 an owner, the missing proof and the next check. A historical interruption stays visible until
@@ -1266,6 +1266,22 @@ write still needs read-back. Harper can help a worker learn from a stop while it
 Only a group whose open subjects all have evidence of a current harness failure can be
 selected for diagnosis. Holds, conflicting work, stale ownership and missing evidence prevent
 selection. The observer cannot publish, dispatch a worker, change an incident or resume a job.
+
+With recovery enabled, the Overlord owns follow-through on eligible stops. Its independent
+`drive` wake supplies the incident revision and exact subject digests to the running Office.
+The service checks the release, switch, fence, ownership, holds and evidence again. It groups
+blocked checkpoints with their maintenance run, claims bounded checks in the owning project
+and records the outcome and next check in SQLite. The same stop cannot initiate a second
+concurrent check. Pause or remove the private recovery key to stop new checks.
+
+A failed internal reader can be reconciled from its matching verified assignment and answer.
+A stopped native checkpoint requires accepted completion by its original owner. An exhausted
+reader stays on hold for the missing evidence. Related source scans can share one new
+read-only comparison. Only complete verified evidence can supersede the specific failures.
+Keep the failed records, original statuses and proofs. Record verified changes once for Harper
+through the existing learning queue. A new observation cannot establish a historical write.
+The [recovery status](./overlord.md#following-blocked-work) separates these decisions from
+the delivery and deployment authority below.
 
 The separate decision in `server/overlord/authorize-repair.ts` accepts trusted harness observations
 and returns one proposed step. It has no transport or live switch. A private claim covers one

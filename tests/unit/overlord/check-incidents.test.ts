@@ -1,8 +1,35 @@
 import { expect, test } from 'vitest';
-import { checkIncidents, type ObservedIncident } from '../../../server/overlord/check-incidents';
+import { checkIncidents, type ObservedIncident, type RecoveryTarget } from '../../../server/overlord/check-incidents';
 import { factsFor, issue, subject } from './fixture';
 
 const check = (...items: ObservedIncident[]) => checkIncidents(items, new Set(['alpha']), new Map());
+
+test('only whole, matched current, recovery or investigation groups reach an independent drive request', () => {
+    const item = issue();
+    item.subjects.push({ ...subject(), id: 'sibling' });
+    const collect = (input: ObservedIncident = item, owners = new Map<string, string>(), fresh = new Set(['alpha'])) => {
+        const targets: RecoveryTarget[] = [];
+        checkIncidents([input], fresh, owners, target => targets.push(target));
+        return targets;
+    };
+    for (const basis of ['history', 'readback', 'hours', 'proposal', 'unknown'] as const)
+        expect(collect({ ...item, actionFacts: factsFor(item, basis) })).toEqual([]);
+    for (const basis of ['current', 'investigate', 'recovery'] as const) {
+        item.actionFacts = factsFor(item, basis);
+        expect(collect()).toEqual([{ id: item.id, revision: item.revision, digests: item.actionFacts.map(f => f.digest).sort() }]);
+        expect(collect(item, new Map([[item.id, 'Claude']]))).toEqual([]);
+        expect(collect(item, new Map(), new Set())).toEqual([]);
+        for (const change of [{ state: 'fixing' }, { state: 'recurred' }, { research: { eligible: false } },
+            { repair: { issue: { number: 40 } } }, { expected: 'hold' }, { revision: 2 }, { actionFacts: item.actionFacts.slice(1) }])
+            expect(collect({ ...item, ...change })).toEqual([]);
+        for (const change of [{ expected: 'hold' }, { expected: 'retry' }, { carried: {} }, { unsettledEffect: true }])
+            expect(collect({ ...item, subjects: [item.subjects[0], { ...item.subjects[1], ...change }] })).toEqual([]);
+        item.actionFacts[1].basis = 'unknown';
+        expect(collect()).toEqual([]);
+    }
+    item.actionFacts = factsFor(item, 'current');
+    expect(collect({ ...item, cause: { ...item.cause, author: 'model' } })).toEqual([]);
+});
 
 test('rank open stops by reach and bind their exact episodes, independently of poll order and revision', () => {
     const one = issue(), two = issue();
