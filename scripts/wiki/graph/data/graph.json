@@ -18883,8 +18883,15 @@
       "label": "Employee memory and project discussions",
       "type": "journal",
       "aliases": [],
-      "githubRefs": [],
-      "bytes": 1414,
+      "githubRefs": [
+        {
+          "repository": "jfusco/the-office",
+          "kind": "issue",
+          "number": 1882,
+          "url": "https://github.com/jfusco/the-office/issues/1882"
+        }
+      ],
+      "bytes": 1533,
       "degree": 5,
       "x": 0.361242,
       "y": -0.932472,
