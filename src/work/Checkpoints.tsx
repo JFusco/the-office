@@ -13,7 +13,7 @@ export function Checkpoints({snapshot}:{snapshot:OfficeSnapshot}){
     ? 'When an issue enters Backlog, the Office adds the selected assignee and moves it to Ready.'
     : 'The Office queues tickets assigned to the selected Jira account in To Do.';
   const listening = snapshot.paused ? 'Assignment listening is paused.' : c?.enabled
-    ? 'Assignments are checked every minute.'
+    ? snapshot.project?.provider === 'github' ? 'Assignments are checked every minute, or every two minutes while nothing is in motion.' : 'Assignments are checked every minute.'
     : 'Assignment listening is disabled.';
   const triageStatus = c?.triageUnavailable || (triage ? triage.enabled ? `Automatic triage is on. ${rule}` : 'Automatic triage is off.'
     : c?.backgroundActivatedAt !== undefined ? 'Automatic triage is unavailable for this project.'

@@ -15,6 +15,7 @@ import { backgroundHold, GRAPHQL_WORK } from '../github/quota-governor';
 import { DATA, ROOT } from './config';
 import type { ServiceContext } from './http/context';
 import { releaseIdentity } from './release-identity';
+import { nothingInFlight } from '../scheduling/nothing-in-flight';
 
 /** Background scheduling, checkpoint, IT, incident-observation and provider-refresh timers; returns a stop function. */
 export function startServiceTicks({ offices, itSpecialist, loadedRevision }: Pick<ServiceContext, 'offices' | 'itSpecialist' | 'loadedRevision'>): () => void {
@@ -63,7 +64,7 @@ export function startServiceTicks({ offices, itSpecialist, loadedRevision }: Pic
         }
         for (const [id, { store, coordinator }] of offices.entries) {
             const active = store.state.tickets.some(t => t.pilot && t.stage !== 'complete');
-            const interval = store.project.provider === 'github' ? (store.state.github?.prs.some(p => p.state === 'open') || store.state.coordination?.jobs?.some(j => !['completed', 'cancelled'].includes(j.status)) ? 60000 : 120000) : active ? 30000 : 120000;
+            const interval = store.project.provider === 'github' ? (nothingInFlight(store.state) ? 120000 : 60000) : active ? 30000 : 120000;
             coordinator?.pollTimings?.observeCadence(interval === 60000 ? 'active' : 'idle');
             if (Date.now() - (lastPoll.get(id) || 0) >= interval) {
                 // Like the fence, a GitHub quota hold defers the refresh to the first tick after it ends. It reads GraphQL.
