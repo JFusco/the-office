@@ -13,6 +13,8 @@ export interface Support {
     id: string;
     repository: number;
     project: string;
+    head: string;
+    input: string;
     change: string;
     workflow: number;
     sharedFailure: boolean;
@@ -93,7 +95,7 @@ export function committedProofs(store: Store, method: RegisteredMethod): Support
             !current(saved, row, method) || !current(local, row, method) ||
             !usableMethod(saved, method, project) || !usableMethod(local, method, project) ||
             ![saved, local].every(k => k.lessons.some(l => l.id === row.lesson.id && l.tier === 'guidance'))) continue;
-        proofs.push({ id: row.id, project, repository: proof.repository, change: proof.change, workflow: proof.workflow, sharedFailure });
+        proofs.push({ id: row.id, project, repository: proof.repository, head: proof.head, input: row.inputSha256, change: proof.change, workflow: proof.workflow, sharedFailure });
     }
     return proofs;
 }
@@ -103,7 +105,8 @@ export function independentPair(proofs: Support[]): string[] {
     const candidates = proofs.filter(row => !row.sharedFailure).sort((a, b) => a.id.localeCompare(b.id));
     for (const left of candidates) {
         const right = candidates.find(other => other.id !== left.id && other.repository !== left.repository &&
-            other.project !== left.project && other.change !== left.change && other.workflow !== left.workflow);
+            other.project !== left.project && other.head !== left.head && other.input !== left.input &&
+            other.change !== left.change && other.workflow !== left.workflow);
         if (right) return [left.id, right.id];
     }
     return [];

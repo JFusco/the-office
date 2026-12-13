@@ -109,7 +109,7 @@ test('dispatch renders current guidance and retains the exact prompt selection a
         return { provider: 'codex', model: 'fixture-model', effort: 'high', source: 'default' };
     });
     try {
-        await expect(runtime.run('lead', 'Review the PR', z.object({ ok: z.boolean() }).strict(), { readOnly: true, stage }))
+        await expect(runtime.run('lead', 'Review the PR', z.object({ ok: z.boolean() }).strict(), { readOnly: true, stage, knowledgeHints: { topic: 'React rendering' } }))
             .resolves.toEqual({ ok: true });
     } finally { route.mockRestore(); }
     const [exposure] = store.state.knowledge!.exposures!;

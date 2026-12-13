@@ -26,6 +26,7 @@ export interface RepositoryInstruction {
 export type LessonTier = 'hypothesis' | 'guidance' | 'procedure' | 'rule';
 export type BrainDelivery = 'skipped' | 'no-match' | 'unavailable' | 'partial' | 'supplied' | 'omitted';
 export interface CheckSummary {
+    assignmentId?: string;
     at: string; stage: string; lesson: LessonReference; result: 'confirmed' | 'contradicted' | 'unknown';
     offered: boolean; cited: boolean;
 }
@@ -33,7 +34,8 @@ export interface LearningSignals {
     brain: Partial<Record<BrainDelivery | 'unrecorded', number>>;
     checks: Record<CheckSummary['result'], number>;
     repeatedStops: number;
-    frequentOmissions: { lesson: LessonReference; count: number }[];
+    omittedNotes?: number;
+    frequentOmissions: { lesson: LessonReference; count: number; title?: string }[];
     awaitingSupport: number;
     unanswered: number;
 }
@@ -194,6 +196,8 @@ export interface OfficeKnowledge {
 }
 export interface KnowledgeState {
     checkSummaries?: CheckSummary[];
+    /** Currently shared method versions also held as local guidance. No other project identities. */
+    sharedMethods?: string[];
 
     learningStartedAt?: string;
     /** Eastern day of the last queued read-back of lesson issues. */

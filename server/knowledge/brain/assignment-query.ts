@@ -7,16 +7,19 @@ const vocabulary = new Set(('react next vue angular typescript javascript vite w
     'storybook forms tokens figma components responsive images typography fonts api sdk delivery authoring localization preview ' +
     'authentication oauth permissions concurrency subprocesses dependencies lockfile git github actions husky commitlint workflow ' +
     'timeout quota rate-limit memory-leak deployment pipeline lint validation build unit-test regression conflict').split(' '));
-const common = new Set(['api','sdk','delivery','validation','build','workflow','preview','permissions','browser','github']);
-export interface AssignmentHints { topic?: string; versions?: string[]; paths?: string[] }
+const common = new Set(['api','sdk','delivery','validation','build','workflow','preview','permissions','browser','github','actions','next','git','tokens','components','forms','unit','test']);
+export interface AssignmentHints { administrative?: boolean; topic?: string; versions?: string[]; paths?: string[] }
 const tokens = (text:string) => text.toLowerCase().match(/[a-z0-9]+/g) ?? [];
 export function assignmentQuery(stage:string, task:string, hints:AssignmentHints) {
+    if (hints.administrative && stage !== 'it-investigation') return;
     if (/^(?:github-)?(?:slack-.*|.*readback|merge|closeout|intake|assignment-review)$/.test(stage)) return;
-    const first = task.split('\n',1)[0].slice(0,400);
+    // A short task title may be supplied directly. Never search a generated prompt or conversation transcript.
+    const title = task.length <= 400 && !/[\r\n]/.test(task) ? task : '';
     if ((stage === 'it-investigation' || stage === 'conversation' && task.includes('\n')) && !hints.topic) return;
-    const source = (hints.topic ?? first).slice(0,600) + ' ' + (hints.paths ?? []).slice(0,60).join(' ');
-    const terms = [...new Set(tokens(source).filter(word => vocabulary.has(word)))].slice(0,12);
-    const specific = terms.filter(word => !common.has(word));
+    const source = (hints.topic ?? title).slice(0,600) + ' ' + (hints.paths ?? []).slice(0,60).join(' ');
+    const phrases = ['rate-limit','memory-leak','unit-test'].filter(term => source.toLowerCase().replaceAll(' ','-').includes(term));
+    const terms = [...new Set([...phrases, ...tokens(source).filter(word => vocabulary.has(word))])].slice(0,12);
+    const specific = terms.filter(word => !common.has(word) || word === 'next' && /\bnext(?:\.js|js|\.config)\b/i.test(source));
     if (!specific.length) return;
     const purpose = /review/.test(stage) ? 'review' : /validate|qa|retest/.test(stage) ? 'testing' :
         /repair|update-base|investigation/.test(stage) ? 'troubleshooting' : '';
@@ -25,5 +28,5 @@ export function assignmentQuery(stage:string, task:string, hints:AssignmentHints
 
 export function relevantNote(note:BrainNote, specific:string[]) {
     const index = new Set(tokens([note.title,note.path,note.summary,note.applicability].join(' ')));
-    return specific.some(term => index.has(term));
+    return specific.some(term => term.split('-').every(part => index.has(part)));
 }

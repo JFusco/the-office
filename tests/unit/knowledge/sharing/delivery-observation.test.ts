@@ -3,6 +3,9 @@ import { deliveryMethods, type RegisteredMethod } from '../../../../server/knowl
 import { observeDeliveryMethods, qualityDefinitions } from '../../../../server/knowledge/sharing/delivery-observation';
 import { recordObservedAction } from '../../../../server/knowledge/outcomes/observed';
 import { reconcileMethods } from '../../../../server/knowledge/sharing/reconcile';
+import { chatRecords } from '../../../../server/knowledge/chat-records';
+import { mirrorOfficeKnowledge } from '../../../../server/knowledge/office-lessons';
+import { storeKnowledgeSnapshot } from '../../../../server/knowledge/knowledge-snapshot';
 import { digest } from '../../../../server/store/readback-evidence';
 import { control, repair } from './fixture';
 
@@ -38,9 +41,20 @@ test.each(deliveryMethods)('requires independent retained support and withdraws 
     await b.bind();
     expect(reconcileMethods(office,stores)).toBe(true);
     expect(office.knowledge().lessons[0]).toMatchObject({status:'active',checkedMethod:method.registered});
+    mirrorOfficeKnowledge(office,stores);
+    const sharing=()=>storeKnowledgeSnapshot(a.store.project.id,a.store)?.lessons[0].assessment?.sharing;
+    expect(sharing()).toBe('Also confirmed across repositories');
+    const context = {stores:new Map(stores.map(s=>[s.project.id,s])),brain:{
+        snapshot:async()=>'',search:async()=>[],read:async()=>({text:'',contentSha256:''}),
+    }};
+    const view = storeKnowledgeSnapshot(a.store.project.id,a.store);
+    expect(chatRecords(view,'Which projects?',context).lessons.records[0].confirmingProjects).toHaveLength(2);
+    expect(chatRecords(view,'Which projects?').lessons.records[0].confirmingProjects).toBeUndefined();
     b.observe('contradicted','new');
     expect(reconcileMethods(office,stores)).toBe(true);
     expect(office.knowledge().lessons[0].status).toBe('retired');
+    mirrorOfficeKnowledge(office,stores);
+    expect(sharing()).toBe('Requires independent repository proof');
     expect(b.local.lessons[0].tier).toBe('hypothesis');
     const fresh=checked(method,14);
     fresh.observe('confirmed');

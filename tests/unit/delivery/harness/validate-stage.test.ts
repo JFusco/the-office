@@ -130,6 +130,7 @@ test('Office pause aborts the running check and leaves the job for ordinary inte
 
 test('a passing harness validate advances to draft without a QA model and satisfies team review', async () => {
     const { f, job } = setup();
+    f.store.state.knowledge!.enabled = true;
     const review: StageResult = { outcome: 'passed', summary: 'Reviewed', commit: HEAD, blocker: '', findings: [], receipts: [], evidence: [], worktree: job.worktree, branch: job.branch, prId: 0, previewUrl: '', qaRunDir: '', paidRuns: 0, approach: null, prerequisites: null, resolution: null };
     job.steps.push({ stage: 'review', result: review });
     f.engine.agents.run = (async (role: string) => { throw new Error(`No ${role} model expected`); }) as any;
@@ -138,6 +139,7 @@ test('a passing harness validate advances to draft without a QA model and satisf
     expect(job.steps.at(-1)).toMatchObject({ stage: 'validate', result: { outcome: 'passed' } });
     expect(job.steps.at(-1)!.workerId).toBeUndefined();
     expect(job.stage).toBe('draft');
+    expect(f.store.state.knowledge!.observedActions).toMatchObject([{stage:'github-validate',result:'confirmed',delivery:{head:HEAD}}]);
     expect(teamReviewedHead(f.store, job)).toBeTruthy();
 });
 

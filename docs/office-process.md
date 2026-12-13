@@ -2,6 +2,12 @@
 
 This is the shared process baseline agreed on November 15, 2026. Every employee
 uses the existing Office runtime, scheduler and role-specific response schema.
+The [knowledge loop](knowledge-loop.md) can check an accepted comparison handoff, revision range,
+validation or recovery. Existing owners still decide acceptance. A later observed
+workflow can corroborate a method across independent repositories. Learning adds
+no delivery, recovery or publication authority. External Brain is read-only and
+private Project Memory sessions stay outside the loop.
+
 There is no separate QA dispatcher or learning system. The diagrams describe
 the supported process, not proof that a particular ticket passed it. Configured
 project policy determines which optional stages run; a diagram grants no new

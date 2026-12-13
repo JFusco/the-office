@@ -26,6 +26,13 @@ export function LessonShape({ lesson }: { lesson: Pick<Lesson, 'when' | 'stateme
 export function LessonCard({ lesson, actions, footer }: { lesson: Lesson; actions?: ReactNode; footer?: ReactNode }) {
   return <Card as="article" className={knowledgeEnter}>
     <div className="flex flex-wrap items-center gap-1.5"><Tag>{lesson.kind}</Tag><Tag>{lesson.tier} · revision {lesson.revision}</Tag>{lesson.stages.map(stage => <Tag key={stage}>{stage}</Tag>)}{lesson.scope === 'office' ? <Tag>office-wide</Tag> : null}{lesson.supersedes ? <Tag>replaces an earlier lesson</Tag> : null}{lesson.supersededBy ? <Tag>replaced by a newer lesson</Tag> : null}{lesson.status === 'retired' && lesson.retiredBy === 'human' ? <Tag>retired by you</Tag> : null}{lesson.retiredBy === 'graduated' ? <Tag>graduated into the repository</Tag> : null}{lesson.retiredBy === 'expired' ? <Tag>expired</Tag> : null}{lesson.status === 'active' && lesson.validUntil ? <Tag>valid until {officeDate(lesson.validUntil)}</Tag> : null}</div>
+    {lesson.assessment && <div className="grid gap-1 wrap-anywhere text-12 text-card-detail">
+      <p><strong>{lesson.assessment.status}</strong> · {lesson.assessment.sharing}</p>
+      {lesson.checkedStage && <p>Checked method · {lesson.checkedStage} {lesson.checkedMethod && '· version ' + lesson.checkedMethod.version}</p>}
+      {lesson.assessment.lastConfirmed && <p>Last confirmed on {officeDate(lesson.assessment.lastConfirmed)}</p>}
+      {!!lesson.assessment.contradictions && <p>Recorded contradictions · {lesson.assessment.contradictions}</p>}
+      {!!lesson.assessment.excludedStages.length && <p>Withheld at {lesson.assessment.excludedStages.join(', ')}</p>}
+    </div>}
     <LessonShape lesson={lesson} />
     {lesson.detail ? <p className={mutedCopy}>{lesson.detail}</p> : null}
     {lesson.paths.length ? <p className="text-10 leading-relaxed text-card-detail">Paths: {lesson.paths.join(', ')}</p> : null}

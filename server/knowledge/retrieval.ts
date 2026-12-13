@@ -23,8 +23,16 @@ export function officeSearch(context: KnowledgeContext, project: string, query: 
             excerpt: text, citation: permitted.evidence[0]?.url || '', scope: lesson.scope, limitations: ['Advisory guidance; verify against current evidence'] } });
     }
     const terms = words(query);
-    const ranked = records.map(({ hit, lesson }) => ({ hit, lesson, score: terms.reduce((n, word) => n + (hit.title.toLowerCase().includes(word) ? 4 : 0) + (hit.excerpt.toLowerCase().includes(word) ? 1 : 0), 0) }))
-        .filter(r => !terms.length || r.score > 0).sort((a, b) => b.score - a.score || a.hit.reference.id.localeCompare(b.hit.reference.id));
+    const phrase = query.trim().toLowerCase();
+    const ranked = records.map(({ hit, lesson }) => {
+        const paths = lesson.paths.join(' ').toLowerCase(), title = hit.title.toLowerCase();
+        const stages = new Set([lesson.checkedStage, ...lesson.stages]);
+        const score = terms.reduce((n, word) => n + (title.includes(word) ? 4 : 0) +
+            (hit.excerpt.toLowerCase().includes(word) ? 1 : 0) + (paths.includes(word) ? 3 : 0) +
+            (stages.has(word) ? 2 : 0), 0);
+        return { hit, lesson, score: score + (phrase && (paths.includes(phrase) || title.includes(phrase)) ? 10 : 0) };
+    })
+        .filter(r => !terms.length || r.score > 0).sort((a, b) => b.score - a.score || Number(a.lesson.scope==='office') - Number(b.lesson.scope==='office') || a.hit.reference.id.localeCompare(b.hit.reference.id));
     return groupRecords(ranked, row => lessonKey(visibleLesson(row.lesson))).slice(0, limit)
         .map(([{ hit }]) => ({ ...hit, excerpt: hit.excerpt.slice(0, 1000) }));
 }

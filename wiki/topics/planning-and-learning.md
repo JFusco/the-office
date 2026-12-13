@@ -14,6 +14,8 @@ Ellis reads Morgan's operational handoffs on the IT lane with a claim of his own
 
 Brain’s nightly author and independent reviewer apply the current public-note rule even when a retained handover permits historical accounts. [Publication rule](../journal/2026-12-04-brain-publication-scope.md)
 
+The Office uses the assignment scope and question to select advice. A citation records what a worker named. Only an independent check of accepted evidence can establish a confirmed method. A second repository with distinct inputs and a verified workflow is required for sharing. [Learning and retrieval decisions](../journal/2026-12-13-office-learning.md)
+
 ## Evidence
 
 - [Feature planning](../../docs/feature-planning.md) and [knowledge loop](../../docs/knowledge-loop.md)

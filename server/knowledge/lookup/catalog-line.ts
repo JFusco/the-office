@@ -12,8 +12,9 @@ export function catalogLine(knowledge: KnowledgeState | undefined, supplied: Pic
     const given = new Set(supplied.selected.map(ref => `${ref.scope}:${ref.id}`));
     const available = [...(knowledge?.lessons || []), ...(knowledge?.officeLessons || [])]
         .filter(lesson => lesson.status === 'active' && lesson.tier !== 'hypothesis' && installedLesson(lesson) &&
-            appliesAtStage(knowledge, lesson, stage, project))
-        .sort(lessonRank(hints,l=>bucket && bucket !== 'general' && l.stages.includes(bucket) ? 1 : 0).compare);
+            appliesAtStage(knowledge, lesson, stage, project));
+    if (hints.paths?.length || hints.topic?.trim())
+        available.sort(lessonRank(hints, l => bucket && bucket !== 'general' && l.stages.includes(bucket) ? 1 : 0).compare);
     const others = groupRecords(available, lesson => lessonKey(visibleLesson(lesson)))
         .filter(group => !group.some(lesson => given.has(`${lesson.scope}:${lesson.id}`)))
         .map(group => group[0]);

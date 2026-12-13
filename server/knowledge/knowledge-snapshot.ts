@@ -17,8 +17,9 @@ export function knowledgeSnapshot(project: string, knowledge: KnowledgeState | u
     const { observedActions: _observed, lessonHistory: _history, wikiCandidates: _candidates, supersededProofs: _superseded, ...visible } = knowledge;
     const lessons = knowledge.lessons.filter(lesson => visibleHeldLesson(knowledge, lesson, recipient));
     const officeLessons = knowledge.officeLessons?.filter(lesson => visibleHeldLesson(knowledge, lesson, recipient));
+    const heldIds = new Set([...lessons, ...(officeLessons ?? [])].map(l => l.scope + ':' + l.id));
     const held = (ref: Pick<Lesson, 'id' | 'scope'>) =>
-        (ref.scope === 'project' ? lessons : officeLessons ?? []).some(lesson => lesson.id === ref.id && lesson.scope === ref.scope);
+        heldIds.has(ref.scope + ':' + ref.id);
     const heldReference = (ref: KnowledgeReference) => ref.kind !== 'lesson' || !!ref.lesson && held(ref.lesson);
     const checks = assessments(knowledge, recipient, held);
     const projectView = (lesson: Lesson) => visibleLesson({...lessonForProject(project, lesson), assessment: checks.forLesson(lesson)});
@@ -32,7 +33,7 @@ export function knowledgeSnapshot(project: string, knowledge: KnowledgeState | u
         outcomes: knowledge.outcomes?.filter(row => row.lessons.every(held) && row.evidence.every(heldReference)),
         exposures: knowledge.exposures
             ?.filter(row => row.selected.every(held) && (row.evidence ?? []).every(({ reference }) => heldReference(reference)))
-            .map(row => ({ ...row, eligible: row.eligible.filter(held), omitted: row.omitted.filter(held) })),
+            .map(row => ({ ...row, selectionReasons: row.selectionReasons?.filter(r => held(r.lesson)), eligible: row.eligible.filter(held), omitted: row.omitted.filter(held) })),
         officeProposals: knowledge.officeProposals?.filter(proposal => proposal.projectId === project),
     };
 }
@@ -47,5 +48,7 @@ export function officeKnowledgeSnapshot(project:string,knowledge:OfficeKnowledge
         suspendedMethods: [...(methodSuspensions(local) ?? []), ...(knowledge.suspendedMethods ?? [])] };
     const lessons = knowledge.lessons.filter(lesson => !lesson.automatic || lesson.status !== 'active' ||
         (!!view && !!recipient && eligibleMethod(view, lesson, recipient)));
-    return {...knowledge,proposals:knowledge.proposals.filter(p=>p.projectId===project),lessons:lessons.map(l=>visibleLesson(lessonForProject(project,l)))};
+    const checks = view && assessments(view, recipient, () => false);
+    return { ...knowledge, proposals: knowledge.proposals.filter(p => p.projectId === project),
+        lessons: lessons.map(l => visibleLesson({ ...lessonForProject(project, l), assessment: checks?.forLesson(l) })) };
 }

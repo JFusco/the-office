@@ -1,11 +1,17 @@
+import { committedProofs, independentPair } from './sharing/committed-proof';
+import { currentMethod, methods } from './sharing/methods';
 import { groupRecords, lessonKey } from '../../src/knowledge/lesson-groups';
 import type { KnowledgeState, Lesson } from '../../src/contracts/knowledge';
 import type { KnowledgeContext } from './context';
 
 /** Resolve only the names behind an already visible shared decision for Joe. */
 function confirmedBy(lesson: Lesson, context?: KnowledgeContext) {
-    if (!context || !lesson.automatic || lesson.status !== 'active') return;
-    const proofs = lesson.automatic.proofs;
+    if (!context || lesson.status !== 'active' || !lesson.checkedMethod || lesson.tier !== 'guidance') return;
+    const method = methods.find(m => currentMethod(lesson,m));
+    if (!method || !(lesson.automatic || lesson.assessment?.sharing === 'Also confirmed across repositories')) return;
+    const valid = [...context.stores.values()].flatMap(store => committedProofs(store,method));
+    const proofs = independentPair(lesson.automatic ? valid.filter(p => lesson.automatic!.proofs.includes(p.id)) : valid);
+    if (!proofs.length) return;
     return [...context.stores.values()].filter(store => store.state.knowledge?.observedActions?.some(row =>
         proofs.includes(row.id) && row.result === 'confirmed' && row.corroboration?.family === lesson.checkedMethod?.family &&
         row.corroboration?.version === lesson.checkedMethod?.version)).map(store => store.project.name);
@@ -14,7 +20,7 @@ function confirmedBy(lesson: Lesson, context?: KnowledgeContext) {
 export function chatRecords(k: KnowledgeState | undefined, question: string, context?: KnowledgeContext) {
     const terms = [...new Set(question.toLowerCase().match(/[\p{L}\d_-]{3,}/gu) ?? [])]
         .filter(t => !/^(the|what|when|about|how|and|have|was|our|from|this|that|did|with|why|are|can|for)$/.test(t)).slice(0,40);
-    const history = /\b(before|past|previous\w*|earlier|last|histor\w+|replaced|retired|supersed\w+|used to|changed|outdated|failed|again)\b/i.test(question);
+    const history = /\b(before|past|previous\w*|earlier|last|histor\w+|replaced|retired|supersed\w+|used to|changed|outdated|fail\w*|again|mistakes?|recurr\w*|repeat\w*|resolved|fixed)\b/i.test(question);
     function rank<T>(items: T[], text: (item:T) => string, date: (item:T) => string): T[] {
         return items.map(item => {
             const value = text(item).toLowerCase();
@@ -43,7 +49,11 @@ export function chatRecords(k: KnowledgeState | undefined, question: string, con
         historical:history ? select(all.filter(l => l.status === 'retired'),8) : undefined,
         retrospectives:rank(k?.retrospectives ?? [],r => r.key + ' ' + r.summary,r => r.at).slice(0,10)
             .map(r => ({ key:r.key, trigger:r.trigger, summary:r.summary.slice(0,600), at:r.at })),
-        blockers:rank(k?.followups ?? [],r => r.key + ' ' + r.nextAction + ' ' + r.disposition,r => r.updatedAt)
-            .slice(0,16).map(({source,owner,nextAction,disposition,updatedAt}) => ({source,owner,nextAction,disposition,updatedAt})),
+        blockers:rank(k?.followups ?? [],r => [r.key,r.nextAction,r.disposition,...r.history.map(h=>h.detail)].join(' '),r => r.updatedAt)
+            .slice(0,16).map(({source,owner,nextAction,disposition,updatedAt,history:events}) => ({
+                source,owner,nextAction,disposition,updatedAt,
+                previous: history ? rank(events, e => e.detail ?? '', e => e.at).slice(0,3)
+                    .map(e => ({at:e.at,disposition:e.disposition,detail:e.detail?.slice(0,300)})) : undefined,
+            })),
     };
 }

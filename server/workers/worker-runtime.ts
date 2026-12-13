@@ -217,7 +217,7 @@ export class WorkerRuntime {
             const briefing = lessonPurpose(opts.stage, this.store.project.provider);
             const stage = opts.stage || 'assignment';
             if (this.knowledgeContext && briefing)
-                evidence = await taskBriefing(this.knowledgeContext, this.store.project.id, stage, publicTask, {paths:opts.featureContext?.baseline.scope, ...opts.knowledgeHints});
+                evidence = await taskBriefing(this.knowledgeContext, this.store.project.id, stage, publicTask, {paths:opts.featureContext?.baseline.scope, ...opts.knowledgeHints, administrative:opts.effortKind === 'administrative'});
             const route = binding?.route ?? (claude ? null : await resolveModelRoute(role, LOCAL_BINDINGS.models, () => command('python3', [`${SKILLS.qa}/scripts/qa_harness.py`, 'model-policy']), !opts.officeQA));
             if (route) {
                 this.store.agent(role, { model: route.model, effort: route.effort });

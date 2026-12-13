@@ -1,3 +1,4 @@
+import { BrainDeliveryLine } from './LearningEvidence';
 import { officeTime } from '../contracts/office-time';
 import { LoadingState } from '../ui/LoadingState';
 import { useEffect, useRef, useState } from 'react';
@@ -15,6 +16,7 @@ function Lookup({ query, response }: { query: string; response: KnowledgeLookupR
         <h5 className="font-heading text-15">Lookup {response.index}</h5>
         <p className="my-2 text-11 text-muted">{response.outcome} · <time dateTime={response.at}>{officeTime(response.at)}</time></p>
         <p className="my-3 break-words text-12">Query: {query}</p>
+        <BrainDeliveryLine record={response}/>
         <EvidencePacket text={response.text} selected={response.selected}/>
         <OriginalText text={response.text || 'No evidence available.'} label="Exact lookup response"/>
         {response.selected.length > 0 && <details className="mt-3"><summary className={summary}>Lookup sources</summary><RecordedEvidence entries={response.selected}/></details>}
@@ -32,6 +34,13 @@ export function AssignmentKnowledge({ project, id, autoFocus = true }: { project
             <p className="my-3 text-11 text-muted">{data.stage}</p>
             <h4 className="my-3 font-heading text-15">Supplied at dispatch</h4>
             <p className="text-12 leading-relaxed text-muted">A formatted view of the recorded text. Inclusion does not establish application.</p>
+            <BrainDeliveryLine record={data.supplied}/>
+            {!!data.supplied.selectionReasons?.length && <details className="my-3 text-12">
+                <summary className={summary}>Why these lessons were selected</summary>
+                <ol className="mt-2 grid gap-1">{data.supplied.selectionReasons.map(({ lesson, reason }, i) =>
+                    <li key={lesson.scope + lesson.id}>Lesson {i+1} · {reason} · revision {lesson.revision}</li>)}</ol>
+                <p className="mt-2 text-muted">{data.supplied.omitted.filter(r => r.reason !== 'grouped').length} eligible lessons omitted for space.</p>
+            </details>}
             {data.supplied.lessonText && <div className="my-4"><h5 className="font-heading text-15">Advisory lessons</h5><MarkdownBody text={data.supplied.lessonText}/></div>}
             <h5 className="mt-5 font-heading text-15">Source evidence supplied</h5>
             <EvidencePacket text={data.supplied.sourceEvidenceText} selected={data.supplied.evidence}/>
