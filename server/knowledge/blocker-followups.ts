@@ -156,7 +156,14 @@ export function reconcileBlockerFollowups(store: Store): void {
         if (ticket.parked && knowledge.enabled) handoff(store, item, evidence, due(item));
     }
     for (const run of store.state.maintenance?.runs || []) {
-        if (!['blocked', 'interrupted'].includes(run.status) && !records.some(item => item.source.kind === 'maintenance' && item.source.id === run.id)) continue;
+        const existing = records.find(item => item.source.kind === 'maintenance' && item.source.id === run.id);
+        if (run.retirement?.failedNative !== undefined) {
+            // Administrative retirement ends the hand-off. It supplies no recovery evidence or new lesson.
+            if (existing) observe(existing.source, existing.key, 'Retired as incomplete history. The original native failure stands and its effects remain unverified.',
+                'superseded', { requestId: run.retirement.requestId, recordSha256: run.retirement.recordSha256 }, {}, false);
+            continue;
+        }
+        if (!['blocked', 'interrupted'].includes(run.status) && !existing) continue;
         const replacement = store.state.maintenance?.runs.find(other => other.id !== run.id && other.supersedes?.includes(run.id));
         const item = observe({ kind: 'maintenance', id: run.id }, '', replacement ? `Maintenance owner superseded this run with ${replacement.id}; original outcome remains unverified. ${run.error}` : run.error || 'Maintenance effects need source read-back; a later run does not resolve this one.', replacement ? 'superseded' : ['blocked', 'interrupted'].includes(run.status) ? 'unresolved' : 'unknown', { status: run.status, error: run.error, replacement: replacement?.id }, { owner: 'Morgan' }, true, undefined, requiresVendorReadback(store.state, run) ? vendorReadbackDetail(run) : undefined);
         if (item.disposition === 'unresolved' && knowledge.enabled) { const key = maintenanceStopKey(run); adoptLegacyKey(item, key); handoff(store, item, evidence, key); }

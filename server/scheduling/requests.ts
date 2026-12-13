@@ -125,7 +125,10 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
     try {
         const delivery = new GitHubDelivery(store, engine, coordinator?.execute, coordinator?.sessionBridge);
         switch (request.action) {
-            case 'retire-incomplete-history': retireIncompleteHistory(store, request); break;
+            case 'retire-incomplete-history':
+                await retireIncompleteHistory(store, request, undefined, coordinator?.execute, ticket =>
+                    coordinator?.sessionBridge?.forProject(store, ticket, request.id));
+                break;
             case 'reconcile-stopped-card': await runStoppedCardRequest(delivery, request, async () => {
                 await coordinator.sessionBridge?.refresh();
                 return coordinator.sessionBridge?.forProject(store, request.key, request.id);

@@ -43,6 +43,20 @@ function fixture() {
     return {store, checkpoint, run, native, worker, state, follow, report, disposition, read, execute, git};
 }
 
+test.each(['blocked', 'interrupted'])('an archived failed native run remains %s without opening any completion evidence', async status => {
+    const a = fixture();
+    a.run.status = status;
+    a.run.retirement.failedNative = { caseKey: hash('original case'), evidence: hash('held'), proof: hash('failed') };
+    const before = structuredClone(a.store.state);
+    const now = a.store.clock.now().getTime();
+    // This same synthetic ledger would establish later completion for a legacy retirement below.
+    await reconcileCompletedCheckpoints(a.store, a.read, a.execute, now);
+    await reconcileCompletedCheckpoints(a.store, a.read, a.execute, now + 6 * 60_000);
+    expect(a.read).not.toHaveBeenCalled();
+    expect(a.execute).not.toHaveBeenCalled();
+    expect(a.store.state).toEqual(before);
+});
+
 test('later native completion closes the retired attempt without certifying its missing history, and is idempotent', async () => {
     const a = fixture(), original = structuredClone(a.run);
     await reconcileCompletedCheckpoints(a.store, a.read, a.execute);

@@ -66,7 +66,7 @@ export function nativeRecoveryEvidence(store: Store, run: MaintenanceRun): strin
     } catch { /* A missing or unreadable ledger supplies no new evidence. */ }
 }
 
-function authority(store: Store, run: MaintenanceRun, point: DailyCheckpoint, worker: WorkTime) {
+export function nativeRecoveryAuthority(store: Store, run: MaintenanceRun, point: DailyCheckpoint, worker: WorkTime) {
     const { state, project } = store, c = state.coordination;
     if (!c?.enabled || state.paused || state.draining || !worker.claimId || worker.lane !== 'delivery' || worker.role !== 'pm' ||
         state.maintenance?.runs.filter(r => r.id === run.id || r.checkpointId === point.id).length !== 1 ||
@@ -105,7 +105,7 @@ export async function recoverNative(store: Store, runId: string, current: () => 
             !isNativeRecoveryStage(run.stage)) return changed();
         const worker = originalWorker(store, runId);
         if (!worker) return changed();
-        const before = authority(store, run, point, worker);
+        const before = nativeRecoveryAuthority(store, run, point, worker);
         if (!before) return held('Confirm the original Brain claim and settle competing work or uncertain writes before checking this checkpoint.');
         const saved = nightly(project.repo), ledger = JSON.parse(saved.raw);
         const gate = parseBrainStatus({ slotDate: point.date, active: ledger.active ?? null,
@@ -123,7 +123,7 @@ export async function recoverNative(store: Store, runId: string, current: () => 
         const completed = gate.completed;
         if (nativeReadbackOwner(state, run, point) !== worker || !completed || !matchesNativeCompletion(completed, run, point, worker))
             return held('Verify the original author, date, accepted run and native completion. No nightly claim or retry was sent.');
-        const stillOwned = () => current() && before === authority(store, run, point, worker) && saved.sha256 === nightly(project.repo).sha256;
+        const stillOwned = () => current() && before === nativeRecoveryAuthority(store, run, point, worker) && saved.sha256 === nightly(project.repo).sha256;
         await reconcileCompletedCheckpoints(store, path => {
             if (path !== saved.path) throw Error('Outside the original gate');
             return saved.raw;

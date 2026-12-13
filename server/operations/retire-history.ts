@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { digest } from '../store/readback-evidence';
-import { processGroupAlive } from '../workers/process';
+import { isDeepStrictEqual } from 'node:util';
+import { maintenanceBlockedId } from '../knowledge/maintenance-triggers';
+import { checkFailedNative, failedNativeScope, type FailedNativeOwnership } from '../overlord/failed-native-archive';
+import { processGroupAlive, type command } from '../workers/process';
 import { holdReason } from '../office/project-holds';
 import type { Store } from '../store/store';
 import type { HarnessRequest } from '../../src/shared';
@@ -8,9 +11,10 @@ import type { HistoryRetirementIntent } from '../../src/contracts/history-retire
 import { readHistoryScope } from './read-history-scope';
 import { recordAdmission } from '../store/admission-journal';
 
+const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const Intent = z.object({ acceptIncompleteHistory: z.literal(true), reason: z.string().trim().min(20).max(1000),
     targets: z.array(z.object({ kind: z.enum(['maintenance', 'investigation']), id: z.string().min(1).max(240),
-        sha256: z.string().regex(/^[a-f0-9]{64}$/) }).strict()).min(1).max(7)
+        sha256: hash, failedNative: z.strictObject({ caseKey: hash, evidence: hash, proof: hash }).optional() }).strict()).min(1).max(7)
         .refine(rows => new Set(rows.map(row => `${row.kind}:${row.id}`)).size === rows.length, 'Duplicate historical target'),
 }).strict();
 /** Hash the original record only; the separate disposition never rewrites its evidence. */
@@ -29,7 +33,12 @@ function records(store: Store, intent: HistoryRetirementIntent, alive: typeof pr
             throw Error('Exact blocked historical record changed or is unavailable');
         const run = target.kind === 'maintenance' ? store.state.maintenance!.runs.find(run => run.id === target.id)! : undefined;
         const entry = target.kind === 'investigation' ? store.state.it!.investigations!.find(entry => entry.id === target.id)! : undefined;
-        if (run && (store.project.id !== 'brain' || run.stage !== 'brain-maintenance' || run.blockerFollowup || run.nativeRunId ||
+        if (target.failedNative) {
+            if (intent.targets.length !== 1 || !run?.nativeRunId) throw Error('One failed native attempt required');
+            const original = failedNativeScope(store, target.failedNative.caseKey, alive);
+            if (run.id !== original.id || original.evidence !== target.failedNative.evidence) throw Error('Original native hold changed');
+        }
+        if (run && (store.project.id !== 'brain' || run.stage !== 'brain-maintenance' || run.blockerFollowup || run.nativeRunId && !target.failedNative ||
             run.steps.some(step => step.result.candidates.length) || !run.readbackRetry?.exhausted ||
             store.state.coordination?.checkpoints.some(checkpoint => checkpoint.runId === run.id &&
                 (!['blocked', 'interrupted'].includes(checkpoint.status) || checkpoint.repairResume || checkpoint.continuationId))))
@@ -70,15 +79,37 @@ export function enqueueHistoryRetirement(store: Store, input: unknown, alive = p
         (coordination.requests ??= []).push(request); recordAdmission(store.db, 'request', request.id, request.requestedAt); store.emit('history-retirement-queued', request.detail, 'pm'); return request;
     });
 }
-export function retireIncompleteHistory(store: Store, request: HarnessRequest, alive = processGroupAlive) {
+export function retireIncompleteHistory(store: Store, request: HarnessRequest, alive = processGroupAlive,
+    execute?: typeof command, ownership?: FailedNativeOwnership) {
     const intent = Intent.parse(request.historyRetirement);
     if (request.action !== 'retire-incomplete-history' || request.lane !== 'operations' || request.status !== 'working' || request.head !== digest(intent))
         throw Error('Bound historical retirement intent required');
+    const target = intent.targets[0], approval = target.failedNative;
+    if (!approval) return applyDisposition(store, request, intent, alive);
+    records(store, intent, alive);
+    return checkFailedNative(store, approval.caseKey, ownership, execute, alive).then(verified => {
+        if (!isDeepStrictEqual(verified, target) || request.status !== 'working' || request.lane !== 'operations' ||
+            request.action !== 'retire-incomplete-history' || request.head !== digest(intent) ||
+            !isDeepStrictEqual(request.historyRetirement, intent) || !store.state.coordination?.requests?.includes(request))
+            throw Error('Approval or failed native evidence changed during inspection');
+        applyDisposition(store, request, intent, alive);
+    });
+}
+
+function applyDisposition(store: Store, request: HarnessRequest, intent: HistoryRetirementIntent, alive: typeof processGroupAlive) {
     const selected = records(store, intent, alive);
     if (selected.some(record => record.retirement)) throw Error('Historical disposition already applied; do not replay');
     store.transaction(() => {
-        selected.forEach((record, index) => { record.retirement = { kind: 'incomplete-history', at: store.clock.now().toISOString(),
-            requestId: request.id, recordSha256: intent.targets[index].sha256, reason: intent.reason }; });
+        selected.forEach((record, index) => {
+            const { sha256, failedNative } = intent.targets[index];
+            record.retirement = { kind: 'incomplete-history', at: store.clock.now().toISOString(),
+                requestId: request.id, recordSha256: sha256, reason: intent.reason, ...(failedNative && { failedNative }) };
+            const knowledge = store.state.knowledge;
+            if (failedNative && knowledge && 'steps' in record) {
+                const trigger = maintenanceBlockedId(record);
+                if (!knowledge.consumed.includes(trigger)) knowledge.consumed.push(trigger);
+            }
+        });
         store.emit('history-retired-incomplete', `${selected.length} historical records retired by Joe. Original failures and counters remain; no success, cause or maintenance completion is claimed.`, 'pm');
     });
 }

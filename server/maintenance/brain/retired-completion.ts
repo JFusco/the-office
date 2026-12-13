@@ -29,7 +29,7 @@ export async function retiredBrainCompletion(store: Store, checkpoint: DailyChec
     read: (path: string) => string = path => readFileSync(path, 'utf8'), execute: typeof command = command) {
     if (store.project.id !== 'brain' || store.project.repository !== 'JFusco/brain' ||
         !['blocked', 'interrupted'].includes(run.status) || run.retirement?.kind !== 'incomplete-history' ||
-        !run.nativeRunId || run.stage !== 'brain-maintenance') return;
+        run.retirement.failedNative !== undefined || !run.nativeRunId || run.stage !== 'brain-maintenance') return;
     const workers = (store.state.workLog || []).filter(work => work.requestId === run.id && work.stage === 'brain-maintenance');
     const worker = workers[0];
     if (workers.length !== 1 || !worker.sessionId || !worker.endedAt ||
