@@ -2204,7 +2204,16 @@ Morgan or Joe:
   request merged into the target branch with no remote branch, local branch or worktree left at its
   head (`server/maintenance/brain/published-cleanup.ts`). The worker's follow-up notes have no
   fixed format and are never parsed by that legacy path.
-- An explicitly retired `incomplete-history` Brain attempt can separately record verified native
+- An operator can archive one failed native attempt after three exhausted reads.
+  The [archive procedure](overlord.md#archive-a-failed-native-attempt) checks the exact Overlord
+  hold, native failure, inactive work and unchanged provider evidence again at execution.
+  The catalog issue needs fresh, complete session ownership coverage. Competing work,
+  unsettled writes and an outstanding diagnosis or retrospective hold the archive.
+  A `failedNative` disposition leaves its checkpoint, counters, evidence gaps and failure
+  intact. It cannot become a completed follow-up, generate a new blocker lesson or
+  trigger a retrospective.
+  A future scheduled run must still check live state before repeating any work.
+- Other explicitly retired `incomplete-history` Brain attempts can separately record verified native
   completion after its original worker ended (`server/maintenance/brain/retired-completion.ts`).
   The exact date, run and original worker author must match; the native publication ID must match
   its completed follow-up. The native report at `nightly/reports/<run>.json` must match the gate's

@@ -14,6 +14,7 @@ import { readBoundedNoFollowSync } from '../store/owned-artifact';
 import { advanceRecovery, type RecoveryActions } from './advance-recovery';
 import { recoveryKey } from './drive-key';
 import { eligibleSubjects, recoveryCases } from './recovery-cases';
+import { checkFailedNative } from './failed-native-archive';
 import { caseHistory } from './recovery-journal';
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
@@ -41,6 +42,20 @@ export async function recoveryRoute(req: Request, url: URL, context: Context, op
     };
     const stores = offices.stores();
     if (req.method === 'GET' && !authentic()) return json({ error: 'Recovery is not authorized' }, 403);
+    if (req.method === 'GET' && url.searchParams.has('nativeArchive')) {
+        const key = hash.safeParse(url.searchParams.get('nativeArchive'));
+        const store = stores.get('brain');
+        if (!key.success || !store || offices.fenced()) return json({ error: 'A current native case is required' }, 409);
+        try {
+            const current = () => authentic() && !offices.fenced() && !req.signal.aborted;
+            if (current()) {
+                const target = await checkFailedNative(store, key.data, ticket =>
+                    offices.sessions.forProject(store, ticket));
+                if (current()) return json({ target });
+            }
+        } catch { /* Never expose provider diagnostics or private paths. */ }
+        return json({ error: 'The failed native case could not be verified' }, 409);
+    }
     if (req.method === 'GET') return json(sanitizeObject({ cases: Array.from(stores.values()).flatMap(caseHistory) }));
     if (req.method !== 'POST') return json({ error: 'Expected GET or POST' }, 405);
     if (!authentic()) return json({ error: 'Recovery is not authorized' }, 403);

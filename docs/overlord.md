@@ -124,3 +124,30 @@ From the prior installation, run `node --import tsx server/overlord/main.ts resu
 ## Supervised publication and future repair authority
 
 Before enabling any repair, verify a coordinated backup of the private store and an isolated end-to-end recovery. Use the [supervised App procedure](./overlord-app.md) for the separate Office-only binding and a verified route for each operation. A comment receipt grants no permission to push, create a PR or merge. No fallback to the operator is authorized for autonomous publishing.
+
+## Archive a failed native attempt
+
+Use only after Joe explicitly accepts incomplete history for one failed run.
+The supported case is an exhausted scheduled catalog attempt that stopped at
+the frozen install. Preserve missing command outputs and detached task results.
+Do not open transcripts to fill those gaps.
+
+1. Read the held native case from the authenticated recovery list. With the
+   same local recovery credential, request
+   `GET /api/overlord/recoveries?nativeArchive=<case key>`. Keep the credential
+   private. The response contains the exact record and evidence hashes only.
+2. Confirm the original run and checkpoint, completed claims, inactive process
+   groups, failed native attempt, unchanged local checkout, issue, visible
+   comments and project card. The Office requires fresh, complete session
+   coverage with clear ownership for that issue. Publication, unsettled
+   writes, competing work or an open diagnosis or retrospective stops the
+   procedure.
+3. Use the existing `retire-incomplete-history` Office command on that project.
+   Set `historyRetirement.acceptIncompleteHistory` to true, record the decision
+   and remaining gaps in `reason`, and pass the returned `target` as the sole
+   element of `targets`. Office verifies the evidence again at execution.
+4. Inspect the original request and its saved disposition before any further
+   action. The failure and linked checkpoint leave the active queue together.
+   Their original statuses, counters and Overlord hold stay in history.
+   No provider write, successful recovery, extra run or scheduling change
+   follows from this command. Check the next ordinary slot separately.
