@@ -10,9 +10,11 @@ const url = new URL('http://127.0.0.1/api/overlord/recoveries');
 const token = 'c'.repeat(64);
 
 function request(instance: string, commit: string, target: ReturnType<typeof stopped>['target'], key = token, method = 'POST') {
+    const headers = new Headers({ 'x-office-overlord': key });
+    if (method !== 'POST') return new Request(url, { method, headers });
     const body = JSON.stringify({ instance, commit, targets: [target] });
-    return new Request(url, { method, ...(method === 'POST' ? { body, headers: {
-        'content-length': String(Buffer.byteLength(body)), 'x-office-overlord': key } } : {}) });
+    headers.set('content-length', String(Buffer.byteLength(body)));
+    return new Request(url, { method, headers, body });
 }
 
 test('server requires the private opt-in, same service, resume switch, fresh ownership and exact receipt', async () => {
@@ -55,6 +57,7 @@ test('server requires the private opt-in, same service, resume switch, fresh own
     const recovered = await call();
     expect(recovered.status).toBe(200);
     expect(await recovered.json()).toMatchObject({ cases: [{ state: 'verified' }] });
+    expect((await call('one', 'wrong', 'GET')).status).toBe(403);
     expect(await (await call('one', token, 'GET')).json()).toMatchObject({ cases: [{ state: 'verified', owner: 'Overlord' }] });
     await call();
     expect(reader).toHaveBeenCalledTimes(1);

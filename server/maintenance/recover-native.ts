@@ -7,7 +7,7 @@ import { unsettledEffects } from '../operations/unsettled-effects';
 import { readBoundedBytesNoFollowSync } from '../store/owned-artifact';
 import { digest, ownedPath } from '../store/readback-evidence';
 import type { Store } from '../store/store';
-import type { command } from '../workers/process';
+import { command } from '../workers/process';
 import { parseBrainStatus } from './brain/brain-status';
 import { nativeReadbackOwner } from './brain/checkpoint-completion';
 import { reconcileCompletedCheckpoints } from './completed-checkpoints';
@@ -127,7 +127,10 @@ export async function recoverNative(store: Store, runId: string, current: () => 
         await reconcileCompletedCheckpoints(store, path => {
             if (path !== saved.path) throw Error('Outside the original gate');
             return saved.raw;
-        }, execute, store.clock.now().getTime(), { checkpoint: point, current: stillOwned, commit(receipt) {
+        }, (program, args, options) => {
+            if (!current() || program !== 'git' || options?.readOnly !== true) throw Error('Expected a current read-only repository check');
+            return (execute ?? command)(program, args, options);
+        }, store.clock.now().getTime(), { checkpoint: point, current: stillOwned, commit(receipt) {
             result = { state: 'verified', reason: 'Verified the original Brain completion and reconciled only its linked checkpoint.',
                 proof: digest({ before, nightly: saved.sha256, receipt }) };
             return commit?.(result);

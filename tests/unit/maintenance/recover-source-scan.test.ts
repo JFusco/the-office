@@ -1,6 +1,8 @@
 import { readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
+import { advanceRecovery } from '../../../server/overlord/advance-recovery';
+import { caseHistory, finishCases, reserveCases } from '../../../server/overlord/recovery-journal';
 import { workKey, type WorkTime } from '../../../src/shared';
 import { eligibleSourceStop, recoverSourceScan } from '../../../server/maintenance/recover-source-scan';
 import * as packets from '../../../server/maintenance/source-comparison-packet';
@@ -99,11 +101,32 @@ test('timeouts wait and oversized packets hold without leaking provider output o
 
 test('queued maintenance and a temporary provider read wait without consuming an unrelated stop', async () => {
     const { store, runs, ids, execute } = sourceRecheckFixture();
+    const release = 'a'.repeat(40);
+    const id = ids[0];
+    const item = { projectId: store.project.id, id, route: 'source' as const, key: digest(id), rows: [], incidents: [], evidence: digest('stop') };
+    const reserved = reserveCases(store, [item], release);
+    const [verified] = finishCases(store, reserved, { state: 'verified', reason: 'checked', proof: digest('original proof') });
+    const fresh = { ...item, id: ids[1], key: digest(ids[1]) };
+    const journal = () => store.db.prepare('SELECT body FROM overlord_recoveries ORDER BY sequence')
+        .all().map(row => JSON.parse(String(row.body)));
+    // Fail closed if a case reaches admission, so the default source handler cannot contact a provider.
+    const admit = vi.fn(() => false);
+
     runs.push({ ...runs[0], id: 'other', checkpointId: undefined, status: 'queued' });
-    expect(eligibleSourceStop(store, ids[0])).toBe(true);
+    expect(eligibleSourceStop(store, fresh.id)).toBe(true);
+    const held = await advanceRecovery(store, release, () => [item, fresh], undefined, admit);
+    expect(held).toMatchObject([{ key: item.key, state: 'held' }]);
+    const [withdrawal] = caseHistory(store);
+    expect(withdrawal).toMatchObject({ state: 'held', withdrawn: true, proof: verified.proof, attempt: verified.attempt });
+    const records = [reserved[0], verified, withdrawal];
+    expect(journal()).toEqual(records);
     expect(await recoverSourceScan(store, ids, active, execute)).toMatchObject({ state: 'waiting' });
     expect(execute).not.toHaveBeenCalled();
+
     runs.pop();
+    expect(await advanceRecovery(store, release, () => [item], undefined, admit)).toEqual(held);
+    expect(journal()).toEqual(records);
+    expect(admit).not.toHaveBeenCalled();
     execute.mockRejectedValueOnce(Error('provider busy'));
     expect(await recoverSourceScan(store, ids, active, execute)).toMatchObject({ state: 'waiting' });
     expect(stopped(store)).toHaveLength(4);

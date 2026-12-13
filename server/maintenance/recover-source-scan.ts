@@ -31,7 +31,7 @@ export function eligibleSourceStop(store: Store, id: string): boolean {
         .get(key('maintenance', id), key('delivery', id), key('checkpoint', checkpoint), id, checkpoint);
 }
 
-const busy = (store: Store) => store.state.paused || store.state.draining || !store.state.coordination?.enabled ||
+export const sourceScanBusy = (store: Store) => store.state.paused || store.state.draining || !store.state.coordination?.enabled ||
     store.state.maintenance?.runs.some(run => ['queued', 'working'].includes(run.status));
 
 /** One fresh comparison for a guarded batch. No maintenance admission, worker, handoff or daily completion. */
@@ -51,7 +51,7 @@ export async function recoverSourceScan(store: Store, runIds: string[], current:
     };
     try {
         if (!ids.length || new Set(ids).size !== ids.length || !ids.every(id => eligibleSourceStop(store, id))) return changed;
-        if (busy(store)) return waiting;
+        if (sourceScanBusy(store)) return waiting;
         const stops = ids.map(id => sourceStop(store.state, id)!);
         const before = Math.min(...stops.map(stop => Date.parse(stop.run.startedAt)));
         const packetId = randomUUID(), directory = join(store.dataRoot, 'runs');
@@ -76,7 +76,7 @@ export async function recoverSourceScan(store: Store, runIds: string[], current:
             issueCount: built.input.observations.length, checkedAt: store.clock.now().toISOString() };
         committing = true;
         return store.transaction<Result>(() => {
-            if (busy(store) || !ids.every(id => eligibleSourceStop(store, id))) return waiting;
+            if (sourceScanBusy(store) || !ids.every(id => eligibleSourceStop(store, id))) return waiting;
             const remaining = ids.map(id => sourceStop(store.state, id)!);
             if (remaining.some((stop, i) => stop.key !== stops[i].key)) return waiting;
             for (const { run, key } of remaining)

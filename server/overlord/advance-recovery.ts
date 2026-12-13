@@ -1,6 +1,6 @@
 import type { Store } from '../store/store';
 import { recoverReadOnly } from '../conversations/recover-read-only';
-import { eligibleSourceStop, recoverSourceScan } from '../maintenance/recover-source-scan';
+import { eligibleSourceStop, recoverSourceScan, sourceScanBusy } from '../maintenance/recover-source-scan';
 import { recoverNative } from '../maintenance/recover-native';
 import type { RecoveryCase } from './recovery-cases';
 import { due, finishCases, priorCase, recheckCase, reserveCases, type Outcome } from './recovery-journal';
@@ -13,17 +13,18 @@ export interface RecoveryActions {
     eligible?(store: Store, id: string): boolean;
 }
 const actions: RecoveryActions = {
-    reader: recoverReadOnly, eligible: eligibleSourceStop,
+    reader: recoverReadOnly, eligible: (store, id) => !sourceScanBusy(store) && eligibleSourceStop(store, id),
     source: (store, ids, current, commit) => recoverSourceScan(store, ids, current, undefined, commit),
     native: (store, id, current, commit) => recoverNative(store, id, current, undefined, commit),
 };
 
 /** One in-flight claim per project. Re-read after provider waits. Original writes are never run here. */
-export async function advanceRecovery(store: Store, release: string, read: () => RecoveryCase[], handlers = actions) {
+export async function advanceRecovery(store: Store, release: string, read: () => RecoveryCase[], handlers = actions,
+    admit: () => boolean = () => true) {
     const items = read();
     const eligible = (item: RecoveryCase) => handlers.eligible?.(store, item.id) ?? true;
-    const pending = items.filter(item => (item.route !== 'source' || eligible(item)) &&
-        due(recheckCase(store, item), item, store.clock.now()));
+    const pending = items.filter(item => due(recheckCase(store, item), item, store.clock.now()) &&
+        (item.route !== 'source' || eligible(item)));
     const shared = pending.filter(item => item.route === 'source').sort((a, b) => a.key.localeCompare(b.key));
     const groups = pending.filter(item => item.route !== 'source').map(item => [item]);
     if (shared.length) groups.push(shared);
@@ -32,7 +33,7 @@ export async function advanceRecovery(store: Store, release: string, read: () =>
         const batch = group[0].route === 'source' ? group.filter(eligible) : group;
         const matches = (cases: RecoveryCase[]) =>
             batch.every(item => cases.some(other => item.key === other.key && item.evidence === other.evidence));
-        if (!batch.length || !matches(live)) continue;
+        if (!batch.length || !matches(live) || !admit()) continue;
         const current = () => matches(read());
         const reserved = reserveCases(store, batch, release);
         if (!reserved.length) continue;
@@ -60,7 +61,7 @@ export async function advanceRecovery(store: Store, release: string, read: () =>
     }
     return items.flatMap(item => {
         const saved = priorCase(store, item.key);
-        return saved && saved.evidence === item.evidence ?
+        return saved && (saved.withdrawn || saved.evidence === item.evidence) ?
             [{ key: saved.key, state: saved.state, reason: saved.reason }] : [];
     });
 }

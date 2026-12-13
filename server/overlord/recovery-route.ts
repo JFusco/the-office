@@ -40,6 +40,7 @@ export async function recoveryRoute(req: Request, url: URL, context: Context, op
         catch { return false; }
     };
     const stores = offices.stores();
+    if (req.method === 'GET' && !authentic()) return json({ error: 'Recovery is not authorized' }, 403);
     if (req.method === 'GET') return json(sanitizeObject({ cases: Array.from(stores.values()).flatMap(caseHistory) }));
     if (req.method !== 'POST') return json({ error: 'Expected GET or POST' }, 405);
     if (!authentic()) return json({ error: 'Recovery is not authorized' }, 403);
@@ -54,10 +55,10 @@ export async function recoveryRoute(req: Request, url: URL, context: Context, op
         const active = releaseIdentity({ root: ROOT, dataRoot: data, loadedHash: context.loadedRevision.hash });
         return active.status === 'verified' ? active.commit : null;
     });
-    const open = () => !req.signal.aborted && authentic() && batch.instance === offices.serviceInstanceId &&
+    const open = () => authentic() && batch.instance === offices.serviceInstanceId &&
         !offices.fenced() && offices.resumes.read().enabled && release() === batch.commit &&
         ![join(dir, 'PAUSE'), lock, lock + '.reclaim', deployPaths(data).stop].some(exists);
-    if (!open()) return json({ error: 'Office recovery is paused or the release changed' }, 409);
+    if (req.signal.aborted || !open()) return json({ error: 'Office recovery is paused or the release changed' }, 409);
 
     const cases = [];
     for (const [id, entry] of offices.entries) {
@@ -78,7 +79,7 @@ export async function recoveryRoute(req: Request, url: URL, context: Context, op
             const subjects = eligibleSubjects(current, batch.targets, stores, fresh, owners);
             return recoveryCases(entry.store, offices.projection(entry), subjects);
         };
-        cases.push(...await advanceRecovery(entry.store, batch.commit, read, options.handlers));
+        cases.push(...await advanceRecovery(entry.store, batch.commit, read, options.handlers, () => !req.signal.aborted));
     }
     return json({ cases });
 }

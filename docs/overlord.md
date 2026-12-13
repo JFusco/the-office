@@ -40,7 +40,8 @@ The normal `check` and `plist` commands remain passive.
 3. Use `drive-plist` in place of `plist`. Stop the earlier agent before bootstrapping
    its replacement. The label and checkpoint directory stay the same.
 4. Inspect `status` for the most recent drive summary. Read
-   `GET /api/overlord/recoveries` for the most recent 100 case receipts in each project.
+   `GET /api/overlord/recoveries` with the private `x-office-overlord` header.
+   It shows the latest receipt for each of the 100 most recently updated cases per project.
    Compare the original rows with the current blocked queue and open incidents. A missing
    row alone cannot prove that the original operation succeeded.
 
@@ -54,10 +55,11 @@ provider target, remedy or successful result.
 | --- | --- |
 | Failed internal IT report | Same read-only assignment, answered reply and matching receipts without an outstanding write |
 | Native checkpoint | The original linked owner and accepted run with matching independent completion evidence |
-| Pre-worker source comparison failure | One fresh read of the scan, matching workflow identity, complete saved packet and proof for every covered pair |
+| Pre-worker source comparison failure | One shared read per admitted batch, matching workflow identity, complete saved packet and proof for every covered pair |
 
 The Office groups the blocked rows by their underlying failure. Its case journal survives
-restart. A transient read waits ten minutes, then twenty. The third unsuccessful check holds
+restart and retains every reservation and result. A stop that reopens after verification
+keeps the prior proof and requires inspection. A transient read waits ten minutes, then twenty. The third unsuccessful check holds
 for changed evidence. An interrupted claim spends an attempt. The original external operation
 is never repeated. A final verified disposition supplies one material learning opportunity
 to Harper. A case marked held records the missing decision or evidence. Inspect its reason

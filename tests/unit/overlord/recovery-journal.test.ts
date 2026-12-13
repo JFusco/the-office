@@ -45,3 +45,26 @@ test('a restart after the third reservation reports a hold and preserves the spe
     expect(recheckCase(store, sample)).toMatchObject({ state: 'held', nextAt: null, claim: saved.claim });
     expect(reserveCases(store, [sample], commit)).toEqual([]);
 });
+
+test('withdrawal retains every original receipt and cannot spend another attempt on changed evidence', () => {
+    const { store, sample, commit } = stopped();
+    const batch = reserveCases(store, [sample], commit);
+    const [done] = finishCases(store, batch, { state: 'verified', reason: 'checked', proof: 'b'.repeat(64) });
+    const reopened = { ...sample, evidence: 'changed' };
+    const hold = recheckCase(store, reopened)!;
+    expect(hold).toMatchObject({ state: 'held', withdrawn: true, proof: done.proof });
+    expect(due(hold, reopened, new Date())).toBe(false);
+    expect(reserveCases(store, [reopened], commit)).toEqual([]);
+    expect(recheckCase(store, sample)).toEqual(hold);
+    expect(caseHistory(store)).toEqual([hold]);
+    const records = store.db.prepare('SELECT body FROM overlord_recoveries ORDER BY sequence').all();
+    expect(records.map(row => JSON.parse(String(row.body)))).toEqual([batch[0], done, hold]);
+});
+
+test('drift does not restart the clock on an outstanding bounded read', () => {
+    const { store, sample, commit } = stopped();
+    const [waiting] = finishCases(store, reserveCases(store, [sample], commit), { state: 'waiting', reason: 'provider busy' });
+    const changed = { ...sample, evidence: 'new' };
+    expect(due(waiting, changed, new Date(Date.parse(waiting.nextAt!) - 1))).toBe(false);
+    expect(due({ ...waiting, attempt: 3 }, changed, new Date(waiting.nextAt!))).toBe(false);
+});

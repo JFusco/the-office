@@ -84,3 +84,22 @@ test('a crash while saving the receipt rolls back the domain changes and cannot 
     expect(caseHistory(store)).toMatchObject([{ state: 'waiting', attempt: 1 }]);
     expect(store.activeClaims()).toHaveLength(0);
 });
+
+test('a disconnected submitter cannot start a new read or discard an already admitted result', async () => {
+    const { store, sample, commit } = stopped();
+    const item = { ...sample, route: 'source' as const };
+    let connected = false;
+    const source = vi.fn<RecoveryActions['source']>(async (s, _ids, current, record) => {
+        connected = false;
+        expect(current()).toBe(true);
+        const result = { state: 'verified' as const, proof: 'f'.repeat(64), reason: 'accepted' };
+        s.transaction(() => record(result));
+        return result;
+    });
+    const check = () => advanceRecovery(store, commit, () => [item], { reader: vi.fn(), native: vi.fn(), source }, () => connected);
+    expect(await check()).toEqual([]);
+    expect(caseHistory(store)).toEqual([]);
+    connected = true;
+    expect(await check()).toMatchObject([{ state: 'verified' }]);
+    expect(source).toHaveBeenCalledOnce();
+});

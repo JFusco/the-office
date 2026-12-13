@@ -4,21 +4,22 @@ import type { RecoveryCase } from './recovery-cases';
 
 export type Outcome = { state: 'verified' | 'held' | 'waiting'; reason: string; proof?: string };
 export type FollowUp = RecoveryCase & Outcome & {
-    owner: 'Overlord'; attempt: number; at: string; nextAt: string | null; claim: string; release: string;
+    owner: 'Overlord'; withdrawn?: true; attempt: number; at: string; nextAt: string | null; claim: string; release: string;
 };
 
 export function caseHistory(store: Store): FollowUp[] {
-    return store.db.prepare('SELECT body FROM overlord_recoveries ORDER BY updated_at DESC LIMIT 100')
+    return store.db.prepare(`SELECT body FROM overlord_recoveries WHERE sequence IN
+        (SELECT MAX(sequence) FROM overlord_recoveries GROUP BY case_key) ORDER BY sequence DESC LIMIT 100`)
         .all().map(row => JSON.parse(String(row.body)));
 }
 
 export function priorCase(store: Store, key: string): FollowUp | undefined {
-    const row = store.db.prepare('SELECT body FROM overlord_recoveries WHERE case_key=?').get(key);
+    const row = store.db.prepare('SELECT body FROM overlord_recoveries WHERE case_key=? ORDER BY sequence DESC LIMIT 1').get(key);
     return row && JSON.parse(String(row.body));
 }
 
 function write(store: Store, row: FollowUp) {
-    store.db.prepare('INSERT OR REPLACE INTO overlord_recoveries(case_key,updated_at,body) VALUES(?,?,?)')
+    store.db.prepare('INSERT INTO overlord_recoveries(case_key,updated_at,body) VALUES(?,?,?)')
         .run(row.key, row.at, JSON.stringify(row));
     return row;
 }
@@ -32,15 +33,16 @@ export function recheckCase(store: Store, item: RecoveryCase) {
     if (row.state !== 'verified' && !interrupted) return row;
     const reason = interrupted ? 'Final check interrupted. Inspect the original receipts before another attempt.'
         : 'Work blocked again after verification. Inspect the original proof and changed evidence.';
-    return write(store, { ...row, state: 'held', reason, nextAt: null, at: store.clock.now().toISOString() });
+    return write(store, { ...row, state: 'held', reason, nextAt: null, at: store.clock.now().toISOString(),
+        ...(!interrupted ? { withdrawn: true as const } : {}) });
 }
 
 /** A repeat wake reads the prior decision. A process interruption spends the attempt.
  * Only a read-only recheck may be scheduled again, and only until its budget is spent. */
 export function due(row: FollowUp | undefined, item: RecoveryCase, now: Date) {
     if (!row) return true;
-    if (row.state === 'verified') return false;
-    if (row.evidence !== item.evidence) return true;
+    if (row.state === 'verified' || row.withdrawn) return false;
+    if (row.state === 'held') return row.evidence !== item.evidence;
     return row.state === 'waiting' && row.attempt < 3 && row.nextAt !== null && Date.parse(row.nextAt) <= +now;
 }
 
@@ -53,7 +55,7 @@ export function reserveCases(store: Store, batch: RecoveryCase[], release: strin
         if (!claim) return [];
         return batch.map(item => {
             const previous = priorCase(store, item.key);
-            const attempt = previous?.evidence === item.evidence ? previous.attempt + 1 : 1;
+            const attempt = previous && (previous.state === 'waiting' || previous.evidence === item.evidence) ? previous.attempt + 1 : 1;
             return write(store, { ...item, release, attempt, owner: 'Overlord', claim: claim.id,
                 at: now.toISOString(), state: 'waiting', reason: 'Checking original evidence. Reconcile the claim before another check.',
                 nextAt: new Date(+now + 15 * 60000).toISOString() });
