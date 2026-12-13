@@ -2234,7 +2234,10 @@ Morgan or Joe:
   `codex login status` query such as the Office's own health check runs
   (`server/workers/login-status-queries.ts`). Each is recognised by its exact start-up arguments, never by
   words in a prompt.
-- Claude’s native active list covers interactive sessions and working or blocked background tasks, including those between processes. Incomplete or contradictory identities leave ownership unverified.
+- Claude’s native active list covers interactive sessions and working or blocked background tasks,
+  including those between processes. When a completed task still reports a busy process, the Office
+  keeps the background session active if the task, process and session identities all verify.
+  Incomplete or contradictory identities leave ownership unverified.
 - A session shown actively working or waiting on the exact ticket is reported as `owned` for every
   provider, ahead of incomplete or expired coverage. The shared ownership gate (`assertOwnership`)
   stops quota recovery, covered-alert closeout and saved-implementation

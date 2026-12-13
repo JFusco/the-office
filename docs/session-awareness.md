@@ -99,7 +99,9 @@ is authorized by a saved parsing checkpoint.
 Office reads Claude’s live interactive and background session metadata with
 `claude agents --json`. A known background task that is still working or waiting
 for input can retain that ownership after its process exits. A completed turn
-with a live idle process remains idle. Incomplete identities, conflicting rows
+with a live idle process remains idle. A background task marked `done` with a
+`busy` process stays active when the task ID, session ID, working directory
+and process ID all verify. Incomplete identities, conflicting rows
 or an unrecognized activity leave the Claude source unavailable for that read.
 Older clients can report the same session as both active and idle. When their
 session ID, directory and title agree, the bridge preserves the active context.
