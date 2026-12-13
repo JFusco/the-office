@@ -54,8 +54,8 @@ export function operations(input: Input, wiring = defaults) {
     const recordDrift = (reason: string) => { drift = reason; };
     const live = async (idle = false) => {
         incident = undefined;
-        const found = await office.active(row.id, row, idle, recordDrift);
-        if (!current()) return null;
+        const found = await office.active(row.id, row, idle, recordDrift, current);
+        if (!current() || idle && !found) return null;
         // Retain the original issue solely for recognizing an already started episode on the unpinned read.
         const identity = found ?? (drift ? null : await office.active(row.id, { issue: row.issue }, idle));
         if (!current()) return null;
@@ -84,16 +84,21 @@ export function operations(input: Input, wiring = defaults) {
     const { capable, verify } = input.generated ?? { capable: supportsGeneratedUpdates, verify: repairMain };
     const idle = async (expectedMain?: string) => {
         const fresh = await inspect();
-        if (!fresh || !hasPublicationRoutes(fresh.publication) || !boundFix(row, fresh.incident) || !approved() || !await live(true)) return false;
+        if (!fresh || !hasPublicationRoutes(fresh.publication) || !boundFix(row, fresh.incident) || !approved()) return false;
+        let latest = await live(true);
+        if (!latest || latest.revision !== fresh.revision) return false;
         const step = authorizeRepair(fresh);
         if (step.step !== 'observe' || step.merge !== row.merge || fresh.merge?.onMain !== true ||
             expectedMain !== undefined && expectedMain !== fresh.search.main) return false;
-        if (fresh.search.main !== row.merge && (!capable(data) ||
-            !await verify(new TrialGitHub(store, bot, join(dir, 'candidate'), command),
-                row, fresh.search.main, current) || !await live(true) || !capable(data))) return false;
-        const fix = incident && boundFix(row, incident);
-        return incident?.state === 'shipped' && !!fix && fix.onMain && !fix.deployed && !fix.withdrawn &&
-            isDeepStrictEqual(fix.bindings, scopedBindings(incident, policy.grant!.bindings)) && approved() &&
+        if (fresh.search.main !== row.merge) {
+            if (!capable(data) || !await verify(new TrialGitHub(store, bot, join(dir, 'candidate'), command),
+                row, fresh.search.main, current)) return false;
+            latest = await live(true);
+            if (!latest || latest.revision !== fresh.revision || !capable(data)) return false;
+        }
+        const fix = boundFix(row, latest);
+        return latest.state === 'shipped' && !!fix && fix.onMain && !fix.deployed && !fix.withdrawn &&
+            isDeepStrictEqual(fix.bindings, scopedBindings(latest, policy.grant!.bindings)) && approved() &&
             hasPublicationRoutes(publicationRoutes(store, data, bot, policy));
     };
     return { idle, async step(claim: string, reserve: (value: Follow) => void) {

@@ -3104,6 +3104,12 @@ backup and keep all affected writers stopped.
 
 ### Deployment
 
+Before controller dispatch, a bound repair can wait up to two minutes per
+local idle check while ordinary polling finishes. A busy reading discards
+the incident read. A fresh pair of idle readings must enclose the replacement
+read. Authority loss, changed evidence and expiry stop the check. This wait
+never repeats a provider operation, build or controller launch.
+
 An unattended repair uses the pinned controller's separate `deploy-repair` verb.
 The caller owns independent review and CI evidence. The controller restricts the first
 rollout to a single reviewed display commit with UI tests, based directly on the
