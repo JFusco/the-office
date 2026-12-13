@@ -1,3 +1,4 @@
+import { learningSignals } from './learning-signals';
 import type { KnowledgeContext } from './context';
 import type { KnowledgeActivityPage } from '../../src/contracts/knowledge-views';
 import { storeKnowledgeSnapshot } from './knowledge-snapshot';
@@ -10,6 +11,6 @@ export function knowledgeActivity(context: KnowledgeContext, project: string): K
     for(const r of lookups)events.push({id:`lookup:${r.id}:${r.index}`,assignmentId:r.id,at:r.at,kind:'retrieved',title:`${r.stage} knowledge lookup`,detail:`${r.selected.length} excerpts returned in a recorded lookup · application unknown`});
     const outcomes=(knowledge?.outcomes||[]).filter(s=>supplied.some(e=>e.id===s.assignmentId));
     for(const r of outcomes)events.push({id:r.id,assignmentId:r.assignmentId,at:r.at,kind:'verified',title:`${r.stage} accepted outcome citation`,detail:`Accepted outcome cites ${r.lessons.length} exact lesson revisions and ${r.evidence.length} supplied or retrieved evidence identities. General application remains unknown.`});
-    return { events: events.sort((a,b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id)).slice(0,50), truncated: events.length > 50, supplied: supplied.length, retrieved: lookups.length, verified: outcomes.length,
+    return { signals: knowledge && learningSignals(knowledge), events: events.sort((a,b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id)).slice(0,50), truncated: events.length > 50, supplied: supplied.length, retrieved: lookups.length, verified: outcomes.length,
         limitations: ['Latest 50 events.', 'Supplied and retrieved knowledge do not prove application. Cited means an accepted result named the lesson or note; it is history, not a grade. General application remains unknown.'] };
 }

@@ -2,4 +2,4 @@ export interface KnowledgeNode { id: string; title: string; kind: 'project' | 'l
 export interface KnowledgeEdge { source: string; target: string; kind: 'supplied' | 'retrieved' | 'verified' | 'publication' | 'promotion'; relation?:string }
 export interface KnowledgeMap { nodes: KnowledgeNode[]; edges: KnowledgeEdge[]; truncated: boolean; snapshot?:string; technicalStatus?:'available'|'unavailable'; limitations?:string[] }
 export interface KnowledgeActivity { id: string; at: string; kind: 'curated' | 'supplied' | 'retrieved' | 'verified'; title: string; detail: string; assignmentId?:string }
-export interface KnowledgeActivityPage { events: KnowledgeActivity[]; truncated: boolean; supplied: number; retrieved: number | null; verified: number | null; limitations: string[] }
+export interface KnowledgeActivityPage { signals?: import('./knowledge').LearningSignals; events: KnowledgeActivity[]; truncated: boolean; supplied: number; retrieved: number | null; verified: number | null; limitations: string[] }

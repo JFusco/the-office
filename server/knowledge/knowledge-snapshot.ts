@@ -1,3 +1,4 @@
+import { assessments } from './assessments';
 import { eligibleMethod, methodSuspensions } from './sharing/eligible';
 import { visibleLesson } from './reviewed-groups';
 import type { KnowledgeState, Lesson, OfficeKnowledge } from '../../src/contracts/knowledge';
@@ -19,9 +20,11 @@ export function knowledgeSnapshot(project: string, knowledge: KnowledgeState | u
     const held = (ref: Pick<Lesson, 'id' | 'scope'>) =>
         (ref.scope === 'project' ? lessons : officeLessons ?? []).some(lesson => lesson.id === ref.id && lesson.scope === ref.scope);
     const heldReference = (ref: KnowledgeReference) => ref.kind !== 'lesson' || !!ref.lesson && held(ref.lesson);
-    const projectView = (lesson: Lesson) => visibleLesson(lessonForProject(project, lesson));
+    const checks = assessments(knowledge, recipient, held);
+    const projectView = (lesson: Lesson) => visibleLesson({...lessonForProject(project, lesson), assessment: checks.forLesson(lesson)});
     return {
         ...visible,
+        checkSummaries: checks.rows,
         suspendedMethods: methodSuspensions(knowledge),
         lessons: lessons.map(projectView),
         officeLessons: officeLessons?.map(projectView),
