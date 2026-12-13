@@ -22,6 +22,7 @@ import { pendingTrackerLink } from '../delivery/intake/dependency-bots/pending-t
 import { adoptedTrackerHandoff } from '../delivery/intake/dependency-bots/adopted-tracker';
 import { admitVerifiedCards } from '../delivery/intake/verified-pickup';
 import { reconcileBacklogPromotions } from '../delivery/intake/backlog-promotion';
+import { settleCardAdds } from '../delivery/intake/settle-card-adds';
 import { markObservedPromotions, promotionEffects, rejectStalePromotions } from '../delivery/intake/backlog-promotion-ledger';
 import { linkedPickup } from '../delivery/intake/linked-pickup';
 import { admittedOwners, matchingOwner } from '../delivery/intake/admitted-assignees';
@@ -343,6 +344,8 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
                     trackDependabotAlerts(this.store, this.execute, this.state.jobs!, this.pickup, undefined, inventory, undefined,
                         { delivery, stores: () => this.dependencyStores() }));
                 if (retired) assigned = assigned.filter(issue => !retired.has(issue.key));
+                // A card add a finished adoption or alert left uncertain is read back; nothing is resent.
+                await settleCardAdds(this.store, this.execute);
                 const linked = new Set<string>();
                 const routeLinked = linkedPickup(this, delivery, assigned, linked);
                 await withGitHubSource('discovery', () => delivery.discover(assigned, inventory, (key, pr, native, evidence) =>
