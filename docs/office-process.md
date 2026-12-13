@@ -1279,7 +1279,10 @@ A stopped native checkpoint requires accepted completion by its original owner. 
 reader stays on hold for the missing evidence. Related source scans can share one new
 read-only comparison. Only complete verified evidence can supersede the specific failures.
 Keep the failed records, original statuses and proofs. Record verified changes once for Harper
-through the existing learning queue. A new observation cannot establish a historical write.
+through the existing learning queue. For a shared source read, Harper receives the verified
+comparison identity, issue count and up to twelve issue numbers with known baseline gaps
+along with the count omitted. Every run must match the shared receipt. Keep the source
+review outstanding. A new observation cannot establish a historical write.
 The [recovery status](./overlord.md#following-blocked-work) separates these decisions from
 the delivery and deployment authority below.
 
