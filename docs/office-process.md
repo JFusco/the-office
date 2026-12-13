@@ -2938,7 +2938,10 @@ supplies a diagnosis or a proposed change. A worker-contract failure requires a
 human decision. A learning suggestion goes to review and confers no repair authority.
 The opt-in [display checks](overlord-display.md) cover health summary order,
 expired Slack receipt wording and future-dated build observations. Each owns a
-separate Office subject. One check at a time can qualify for a repair. Switching
+separate Office subject. For Slack and build timing the service verifies fixed
+control readings as well as the failure. The investigator receives both with
+the verified selector source. A prior insufficient diagnosis stays recorded.
+One check at a time can qualify for a repair. Switching
 checks preserves unresolved observations and cannot transfer a grant. Each fix
 can request only a repeat of its own check against the exact activated merge. This path
 requires its own exact grant, isolated reproduction, independent review, local

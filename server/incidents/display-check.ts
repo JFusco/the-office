@@ -5,7 +5,7 @@ import type { Incident, IncidentCandidate, RepairSubject, SubjectFix } from '../
 import type { ReleaseIdentity } from '../office/release-identity';
 import { fingerprint, incidentId } from './fingerprint';
 import { buildDisplay } from './display-build';
-import { slackDisplay } from './display-slack';
+import { historicalSlackDisplay, slackDisplay } from './display-slack';
 import { defineDisplay, DISPLAY_PROJECT, type DisplaySpec } from './display-spec';
 
 export { DISPLAY_PROJECT };
@@ -36,8 +36,11 @@ const summary = defineDisplay({
 });
 
 export const displaySpecs: readonly DisplaySpec[] = Object.freeze([summary, slackDisplay, buildDisplay]);
-export const displaySpec = (probe: unknown) => displaySpecs.find(s => s.probe === probe);
-export const displayBySubject = (subject: string) => displaySpecs.find(s => s.subject === subject);
+// Retain the original Slack identity for receipts and an independently selected passing
+// observation. It cannot generate new failures or confer delivery authority.
+const history = [...displaySpecs, historicalSlackDisplay];
+export const displaySpec = (probe: unknown) => history.find(s => s.probe === probe);
+export const displayBySubject = (subject: string) => history.find(s => s.subject === subject);
 
 function identity(spec: DisplaySpec) {
     const cause = { source: 'display-check', provider: 'office', stage: spec.stage, author: 'harness',
@@ -46,7 +49,7 @@ function identity(spec: DisplaySpec) {
     return { cause, subject };
 }
 
-const reserved = displaySpecs.map(spec => {
+const reserved = history.map(spec => {
     const { cause, subject } = identity(spec);
     return fingerprint(cause, subject);
 });
@@ -67,7 +70,7 @@ export function knownDisplay(reading?: DisplayReading | null): reading is Displa
         /^[0-9a-f]{64}$/.test(release.hash) && /^[0-9a-f]{64}$/.test(release.manifestDigest) &&
         !!release.operation && Number.isFinite(Date.parse(release.activatedAt)) &&
         (reading.result === 'passed' && reading.selector === spec.after ||
-         reading.result === 'failed' && reading.selector === spec.before);
+         reading.result === 'failed' && displaySpecs.includes(spec) && reading.selector === spec.before);
 }
 
 /** The oracle and exact failing selector are part of the episode. The cause survives a release. */
@@ -76,8 +79,9 @@ export function displayFailure(source: string, probe: string = DISPLAY_PROBE): I
     if (!spec) throw Error('Unknown display check');
     const { cause, subject } = identity(spec);
     // Preserve the first trial's exact episode bytes. Bind newer cases to both pins and their test.
-    const parts = spec === summary ? [spec.probe, DISPLAY_INPUT, spec.expected, spec.observed, spec.file, spec.before, source] :
+    const parts: unknown[] = spec === summary ? [spec.probe, DISPLAY_INPUT, spec.expected, spec.observed, spec.file, spec.before, source] :
         [spec.probe, spec.args, spec.expected, spec.observed, spec.file, spec.before, spec.after, spec.test, source];
+    if (spec.control) parts.push(spec.control.expected);
     const episode = createHash('sha256').update(JSON.stringify(parts)).digest('hex');
     return {
         cause,

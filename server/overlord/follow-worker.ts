@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { sanitize } from '../office/security';
 import { repairRoutes, type RepairPolicy, type RepairTask } from '../telemetry/repair-routes';
 import { command } from '../workers/process';
+import { displayDiagnosis } from './display-diagnosis';
 import { displayPolicy, displayScope } from './display-authority';
 import { approvedDisplayProposal, displayProposalPrompt } from './display-proposal';
 import { buildCandidate } from './candidate-build';
@@ -61,9 +62,10 @@ export function followWorker(config: FollowPolicy, row: Follow, dir: string, dat
             const response = await evidence();
             const { packet: identity } = evidenceResponse.parse(response);
             if (identity.incident.id !== row.id || identity.release.commit !== row.source) throw Error('Evidence names a different incident or source');
+            const comparison = await displayDiagnosis(config, row, (response as { packet: unknown }).packet, execute);
             const result = await model('diagnose', { stage: 'investigate' }, row.source, diagnosis,
                 'Assess this Office incident. Give a brief concrete next action, without private contents. Use learning for a safe existing procedure, display only for a proven presentation-only failure. Classify storage, worker contracts, permissions, recovery, writes and deployment as sensitive. Insufficient proof means insufficient.\n' +
-                sanitize(JSON.stringify(response)), identity);
+                sanitize(JSON.stringify(comparison ? { comparison, evidence: response } : response)), identity);
             const answer = diagnosis.parse(result.result);
             return { ...answer, summary: sanitize(answer.summary).slice(0, 600) };
         },

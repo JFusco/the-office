@@ -11,8 +11,10 @@ import { commitCall, compareCall, fakeGitHub, issueCall, REPO } from './github-f
 
 // The stored failure remains reproducible here after the live selector has been corrected.
 vi.mock('../../../src/health/blocked-summary', () => ({ blockedSummary: () => DISPLAY_REVERSED }));
-vi.mock('../../../src/health/service-health-view', () => ({ currentServices: () => displaySpec('slack-activity-expiry-v1')!.observed }));
-vi.mock('../../../src/timing/live-timing', () => ({ liveBuildTiming: () => displaySpec('build-observation-skew-v1')!.observed }));
+vi.mock('../../../src/health/service-health-view', () => ({ currentServices:
+    (report: { services: unknown[] }, _it: unknown, now: number) => now < 86400000 ? report.services : displaySpec('slack-activity-expiry-v2')!.observed }));
+vi.mock('../../../src/timing/live-timing', () => ({ liveBuildTiming:
+    (_build: unknown, _server: number, delta: number) => displaySpec('build-observation-skew-v1')![delta ? 'observed' : 'expected'] }));
 
 test('listing and first repair start independently reproduce the failure, including after the provider read', async () => {
     const { data, dir } = installation(), { ledger, sync } = displayOffice();
@@ -46,7 +48,7 @@ test('listing and first repair start independently reproduce the failure, includ
     expect(github.calls).toEqual([issueCall(7), issueCall(7)]);
 });
 
-test.each([DISPLAY_PROBE, 'build-observation-skew-v1', 'slack-activity-expiry-v1'])('the %s fix must be the exact on-main merge of the two approved files', async probe => {
+test.each([DISPLAY_PROBE, 'build-observation-skew-v1', 'slack-activity-expiry-v2'])('the %s fix must be the exact on-main merge of the two approved files', async probe => {
     const { data, file: flag } = installation(), { ledger, sync } = displayOffice();
     const spec = displaySpec(probe)!, otherCheck = displaySpec(probe === DISPLAY_PROBE ? 'build-observation-skew-v1' : DISPLAY_PROBE)!;
     const select = (key: string) => writeFileSync(flag, JSON.stringify({ version: 1, probe: key }));

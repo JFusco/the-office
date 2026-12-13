@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { chmodSync, linkSync, readFileSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { displaySpecs, DISPLAY_AFTER_SHA256, DISPLAY_BEFORE_SHA256, DISPLAY_EXPECTED, DISPLAY_INPUT, DISPLAY_PROBE, DISPLAY_REVERSED } from '../../../server/incidents/display-check';
 import { displayEnabled, parseUniqueJson, readDisplay, selectedDisplay } from '../../../server/incidents/display-installation';
 import { check, installation, loaded, merge } from './display-fixture';
@@ -107,4 +107,20 @@ test('only duplicate names in the same object are ambiguous, including escaped k
         expect(parseUniqueJson(raw)).toStrictEqual(JSON.parse(raw));
     for (const raw of ['{"a":1,"a":2}', '{"a":{"x":1,"x":2}}', '{"a":1,"\\u0061":2}'])
         expect(() => parseUniqueJson(raw)).toThrow('Duplicate JSON object member');
+});
+
+test.each(displaySpecs.slice(1))('control drift suppresses $probe even when its selector still matches', spec => {
+    const { data, file } = installation();
+    writeFileSync(file, JSON.stringify({ version: 1, probe: spec.probe }));
+    const { release } = check();
+    const hash = createHash('sha256').update(readFileSync(spec.file)).digest('hex');
+    const revision = { hash: release.hash, manifest: [{ path: spec.file, hash }] };
+    expect(readDisplay(data, revision, () => release)?.probe).toBe(spec.probe);
+    const control = vi.spyOn(spec.control!, 'read');
+    try {
+        control.mockReturnValueOnce(null);
+        expect(readDisplay(data, revision, () => release)).toBeNull();
+        control.mockImplementationOnce(() => { throw Error('unavailable'); });
+        expect(readDisplay(data, revision, () => release)).toBeNull();
+    } finally { control.mockRestore(); }
 });

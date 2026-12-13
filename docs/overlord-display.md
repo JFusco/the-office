@@ -7,7 +7,7 @@ do not fetch deliveries, contact build providers or inspect project tickets.
 | Check | Input and required result | Only permitted selector and new test |
 | --- | --- | --- |
 | `blocked-summary-history-last-v1` | One stop without a cause and one historical failure. Show history last. | `src/health/blocked-summary.ts` and `tests/unit/ui/blocked-summary-history-last.test.ts` |
-| `slack-activity-expiry-v1` | A cached receipt at exactly 24 hours. Describe the last recorded delivery without claiming recent activity. | `src/health/service-health-view.ts` and `tests/unit/ui/slack-activity-expiry.test.ts` |
+| `slack-activity-expiry-v2` | A cached receipt at exactly 24 hours. Describe the last recorded delivery without claiming recent activity. | `src/health/service-health-view.ts` and `tests/unit/ui/slack-activity-expiry.test.ts` |
 | `build-observation-skew-v1` | A build observation 20 seconds ahead of the snapshot. Even after 21 seconds the same snapshot must still show 70 seconds last confirmed. | `src/timing/live-timing.ts` and `tests/unit/ui/build-observation-skew.test.ts` |
 
 ## Observe one check
@@ -17,7 +17,7 @@ the Office data directory. Use a regular, owner-only file with one link,
 mode `0600` and exactly these settings, replacing the probe value as needed.
 
 ```json
-{"version":1,"probe":"slack-activity-expiry-v1"}
+{"version":1,"probe":"slack-activity-expiry-v2"}
 ```
 
 Only the verified startup manifest, known source hash and exact failing
@@ -26,6 +26,25 @@ a current failure and on both sides of the provider lookup for a repair.
 A disabled, unreadable, changed or unknown selection supplies no new evidence.
 Selecting another check preserves the previous incident. While a display
 repair is in progress, another check cannot begin a repair.
+
+## What the investigator receives
+
+For Slack, Office runs the cached row one millisecond before expiry and at
+expiry. It also calculates the server response for the same synthetic receipt
+at both times. For the build timer, Office compares the same snapshot at
+receipt and after 21 seconds. Each check must reproduce the control and the
+observed result, including when the service checks a deployed fix.
+
+The investigator receives the synthetic inputs, control, observed result,
+expected result and the exact selector source. The subject digest covers the
+comparison. A changed control, mismatched packet or unknown source cannot
+supply evidence. The investigator may still decline a repair.
+
+The original `slack-activity-expiry-v1` decision remains in history. That
+identifier can only confirm a passing observation when separately selected.
+It cannot open a new failure or grant a repair. The independently checked
+version requires its own first episode and explicit approval. A version
+change never rewrites the earlier decision.
 
 ## Authorize a single repair
 

@@ -6,6 +6,8 @@ export type DisplaySpec = Readonly<{
     file: string; before: string; after: string; test: string;
     selector: string; title: string; args: readonly unknown[];
     expected: unknown; observed: unknown;
+    /** Fixed baseline or server comparison that must agree on every reading. */
+    control?: { expected: unknown; read: () => unknown };
     evidence: string; instruction: string; render: () => unknown;
 }>;
 
