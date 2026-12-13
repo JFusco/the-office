@@ -50,13 +50,13 @@ test('only a positively identified display stop with an exact dispatchable route
 });
 
 test.each(['match', 'inspection', 'last idle read', 'generated', 'old controller', 'controller during verification',
-    'controller during final idle', 'changed tip', 'withdrawn', 'issue', 'push', 'draft', 'ready', 'merge'] as const)(
+    'controller during final idle', 'revision after verification', 'changed tip', 'withdrawn', 'issue', 'push', 'draft', 'ready', 'merge'] as const)(
     'deployment admission rechecks the exact fix and all activations for %s', async change => {
     const { data, dir } = await checkpointFixture();
     const { base, incident, policy, row } = setup();
     const merge = 'f'.repeat(40), fixEvent = 'bind-' + digest('original');
     const advanced = change === 'generated' || change === 'old controller' || change === 'changed tip' || change === 'withdrawn' ||
-        change === 'controller during verification' || change === 'controller during final idle';
+        change === 'controller during verification' || change === 'controller during final idle' || change === 'revision after verification';
     base.search.main = advanced ? 'd'.repeat(40) : merge;
     let verified = false, capable = change !== 'old controller';
     base.merge = { pr: 12, commit: merge, base: row.source, head: 'b'.repeat(40), tree: 'c'.repeat(40), onMain: true };
@@ -79,6 +79,8 @@ test.each(['match', 'inspection', 'last idle read', 'generated', 'old controller
             } },
             office: { async active(_id, _original, idle) {
                 if (idle && verified && change === 'controller during final idle') capable = false;
+                if (idle && verified && change === 'revision after verification')
+                    return { incident: { ...incident, revision: incident.revision + 1 }, source: row.source, instance: row.instance };
                 if (idle && !advanced && change !== 'match' && change !== 'inspection' && change !== 'last idle read') routes.revoke(change);
                 const replaced = verified && change === 'withdrawn' || change === (idle ? 'last idle read' : 'inspection');
                 return { incident: replaced ? late : incident, source: row.source, instance: row.instance };

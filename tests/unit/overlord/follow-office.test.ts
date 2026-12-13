@@ -1,14 +1,22 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import type { IncidentEvent } from '../../../src/contracts/incidents';
+import { withFollowCheckpoint } from '../../../server/overlord/follow-checkpoint';
 import { followOffice } from '../../../server/overlord/follow-office';
-import { startEvent } from '../../../server/overlord/repair-case';
+import { operations } from '../../../server/overlord/follow-operations';
+import type { FollowPolicy } from '../../../server/overlord/follow-policy';
+import { digest, repairCase, startEvent } from '../../../server/overlord/repair-case';
 import type { readActiveRelease } from '../../../server/release/active-release';
-import { ENABLED, PAUSED } from '../incidents/repair/resume-fixture';
+import { APP } from '../github/identity/support/route-fixture';
+import { ENABLED, PAUSED, reviewRoute } from '../incidents/repair/resume-fixture';
+import { checkpointFixture } from './follow-checkpoint-fixture';
 import { factsFor, fixture } from './fixture';
 import { progression } from './follow-fixture';
+import { recordedRoutes } from './follow-routes-fixture';
 import { admission, fixing } from './repair-fixture';
 
-function fakeOffice(started = false) {
+function fakeOffice(started = false, data?: string) {
     const { dir, info, active } = fixture();
     const a = admission({ projectId: 'alpha' });
     const incident = (started ? fixing(a) : a).incident;
@@ -28,9 +36,9 @@ function fakeOffice(started = false) {
             default: throw Error('Unexpected route');
         }
     });
-    const office = followOffice(dir, 4318, request, receipt);
+    const office = followOffice(data ?? dir, 4318, request, receipt);
     const original = { source: active.commit, instance: health.serviceInstanceId, issue: a.search.issue?.number };
-    return { office, request, item, health, receipt, original, active };
+    return { dir, office, request, item, health, receipt, original, active, assessment: a };
 }
 
 test('a matching prior repair still requires the same service, fresh owner, current facts and an idle release', async () => {
@@ -52,6 +60,95 @@ test('a matching prior repair still requires the same service, fresh owner, curr
     item.revision++;
     expect(await read()).toBeNull();
 });
+
+test.each(['fresh', 'stale', 'assigned', 'malformed', 'unreadable'])(
+    'a bound repair rechecks ownership after waiting for polling (%s)', async owner => {
+        const { dir, office, original, item, health, receipt, active } = fakeOffice(true);
+        health.busy = true;
+        receipt.mockImplementationOnce(() => {
+            health.busy = false;
+            health.readiness[0].ownershipFresh = owner !== 'stale';
+            return active;
+        });
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+        try {
+            const bound = { ...original, fixEvent: 'bind-' + 'a'.repeat(64), merge: 'a'.repeat(40) };
+            const result = office.active(item.id, bound, true, undefined, () => true);
+            await vi.advanceTimersByTimeAsync(2500);
+            const owners = join(dir, 'overlord', 'owners.json');
+            if (owner === 'assigned' || owner === 'malformed' || owner === 'unreadable') {
+                mkdirSync(join(dir, 'overlord'));
+                if (owner === 'unreadable') mkdirSync(owners);
+                else writeFileSync(owners, owner === 'assigned' ? JSON.stringify({ [item.id]: 'operator' }) : '{');
+            }
+            await vi.advanceTimersByTimeAsync(2500);
+            expect(!!await result).toBe(owner === 'fresh');
+            expect(receipt).toHaveBeenCalledTimes(3);
+        } finally { vi.useRealTimers(); }
+    });
+
+test.each(['unchanged', 'changed revision', 'expired'] as const)(
+    'idle handoff uses the inspected revision and ends at the deadline (%s)', async outcome => {
+        const { data, dir, row } = await checkpointFixture();
+        const { office, item, original, assessment, health, receipt, active, request } = fakeOffice(true, data);
+        item.state = 'shipped';
+        item.cause.kind = 'display-regression';
+        item.revision = 8;
+        item.actionFacts = factsFor(item);
+        const { key, subjects } = repairCase(item);
+        const merge = 'f'.repeat(40), fixEvent = 'bind-' + digest('fixture');
+        const bindings = subjects.map(subject => ({ ...subject, disposition: 'route' as const, route: reviewRoute('1'),
+            boundary: { kind: 'stage-left' as const, stage: 'review' } }));
+        item.fixes = [{ event: fixEvent, commit: merge, bindings, pullRequest: null, boundAt: assessment.now.toISOString(), onMain: true }];
+        const reply = request.getMockImplementation()!;
+        if (outcome === 'expired') request.mockImplementation((url, options) =>
+            performance.now() === 115000 && String(url).endsWith('/api/health')
+                ? new Promise(resolve => setTimeout(() => resolve(Response.json({ ...health, busy: false })), 6000))
+                : reply(url, options));
+        const unexpected = async () => { throw Error('Unexpected operation'); };
+        await withFollowCheckpoint(data, true, async session => {
+            const policy: FollowPolicy = { ...session.policy, repositoryId: APP.repositoryId, mode: 'deliver',
+                grant: { claim: key, source: original.source, files: ['src/health/status.ts'], test: 'tests/unit/ui/row.test.ts', bindings } };
+            const { token, all } = recordedRoutes(session.store, data, policy.hook);
+            all();
+            const run = operations({ data, dir, office, row: { ...row, ...original, id: item.id, key, merge, fixEvent },
+                session: { ...session, policy }, current: session.current }, {
+                approvedBot: () => APP, followWorker: () => ({ diagnose: unexpected, prepare: unexpected }), publishApproved: unexpected,
+                inspectRepair: async input => {
+                    const incident = await input.incident();
+                    if (!incident) return null;
+                    health.busy = true;
+                    receipt.mockImplementationOnce(() => {
+                        if (outcome === 'changed revision') {
+                            item.revision = 9;
+                            item.actionFacts = factsFor(item);
+                        }
+                        health.busy = outcome === 'expired';
+                        return active;
+                    });
+                    return { ...assessment, claim: key, incident, revision: incident.revision,
+                        search: { ...assessment.search, claim: key, main: merge }, bindings,
+                        merge: { pr: 12, commit: merge, base: original.source, head: 'b'.repeat(40), tree: 'c'.repeat(40), onMain: true } };
+                },
+            });
+            vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+            try {
+                const finished = vi.fn();
+                const result = run.idle().then(finished);
+                if (outcome === 'expired') {
+                    await vi.advanceTimersByTimeAsync(115000);
+                    const count = request.mock.calls.length;
+                    await vi.advanceTimersByTimeAsync(5000);
+                    expect(finished).toHaveBeenCalledExactlyOnceWith(false);
+                    await vi.advanceTimersByTimeAsync(1000);
+                    expect(request).toHaveBeenCalledTimes(count);
+                } else await vi.advanceTimersByTimeAsync(5000);
+                expect(finished).toHaveBeenCalledExactlyOnceWith(outcome === 'unchanged');
+                await result;
+                expect(token).not.toHaveBeenCalled();
+            } finally { vi.useRealTimers(); }
+        });
+    });
 
 test.each(['first', 'second'])('a resumed repair rejects duplicate ownership in the %s health snapshot', async snapshot => {
     const { office, item, receipt, active, health, original } = fakeOffice(true);
