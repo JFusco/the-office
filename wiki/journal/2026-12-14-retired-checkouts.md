@@ -3,6 +3,8 @@ title: Retire clean Office worktrees
 date: 2026-12-14
 topics: [checkout-cleanup]
 plans: [2026-12-14-clean-up-retired-office-checkouts-b665aee3cd.md]
+issue: 'https://github.com/jfusco/the-office/issues/1930'
+issues: ['https://github.com/jfusco/the-office/issues/1930']
 ---
 
 # Retire clean Office worktrees
