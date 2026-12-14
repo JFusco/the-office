@@ -1,5 +1,5 @@
 import type { Store } from '../store/store';
-import type { Inquiry, Team } from '../../src/contracts/initiative';
+import { trialTargets, type Inquiry, type Team } from '../../src/contracts/initiative';
 import { projectPolicy } from '../office/project-policy';
 import { safePath, narrowScope } from './paths';
 
@@ -25,8 +25,8 @@ export function trial(store: Store, team: Team) {
     const distinct = new Set(team.inquiries.filter(q => team.since && q.at >= team.since && q.proposal &&
         q.phase === 'done' && assessed(q)).map(q => q.proposal!.change.trim().toLowerCase()));
     const reasons: string[] = [];
-    if (!(days >= 14)) reasons.push('Observe at least 14 days.');
-    if (distinct.size < 3) reasons.push('Independently assess three different proposals.');
+    if (!(days >= trialTargets.days)) reasons.push(`Observe at least ${trialTargets.days} days.`);
+    if (distinct.size < trialTargets.assessed) reasons.push(`Independently assess ${trialTargets.assessed} different proposals.`);
     if (!team.inquiries.some(q => team.since && q.at >= team.since && q.state === 'accepted' && qualifies(q) && boundSource(q)))
         reasons.push('Avery needs an eligible example to recommend delivery.');
     if (store.project.provider !== 'github' || !projectPolicy(store.project).handsOff)

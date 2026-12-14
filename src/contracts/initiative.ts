@@ -10,6 +10,8 @@ export const talents: Record<Role, readonly string[]> = {
     analyst: ['Product discovery', 'Requirements', 'Usability'],
     knowledge: ['Research', 'Teaching', 'Knowledge gaps'],
 };
+/** Shared display targets. Only the server's readiness check authorizes delivery. */
+export const trialTargets = { days: 14, assessed: 3 } as const;
 export type Mode = 'off' | 'propose' | 'limited';
 export interface Experience {
     id: string; owner: Role; at: string; text: string; topic: string; source: string;

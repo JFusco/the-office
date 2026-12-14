@@ -57,3 +57,48 @@ test('the Outbox closes a deferred delivery and accepts into Harper without publ
     expect(saved.team.inquiries[1].state).toBe('declined');
     expect(await (await request.get('/__fixture/writes')).json()).toEqual([]);
 });
+
+test('project trial, history and Office limits are separate and usable at phone width', async({ page, request }) => {
+    await page.goto('/');
+    await page.locator('header select').selectOption('brain');
+    await expect(page.getByText('Brain · FLOORS',{exact:true})).toBeVisible();
+    await page.getByRole('button',{name:'Office settings'}).click();
+    await page.getByRole('button',{name:/Project settings/}).click();
+    await page.getByRole('button',{name:/Employee initiative/}).click();
+
+    const mode=page.getByRole('combobox',{name:'Project mode'});
+    const trial=page.getByRole('region',{name:'Delivery trial'});
+    const office=page.getByRole('region',{name:'Office-wide activity'});
+    await mode.selectOption('propose');
+    await expect(trial.getByText('In progress',{exact:true})).toBeVisible();
+    await expect(mode.locator('option[value=limited]')).toBeDisabled();
+    await expect(trial.getByRole('progressbar',{name:'Days in trial'})).toHaveAttribute('max','14');
+    await expect(trial.getByRole('progressbar',{name:'Proposals assessed'})).toHaveAttribute('max','3');
+    const requirements=trial.locator('summary');
+    const reasons=(await (await request.get('/api/knowledge/team?project=brain')).json()).trial.reasons;
+    await expect(trial.getByRole('listitem')).toHaveCount(0);
+    await requirements.click();
+    await expect(trial.getByRole('listitem')).toHaveText(reasons);
+    for(const width of [390,320]) {
+        await page.setViewportSize({width,height:844});
+        for(const region of [trial,office])
+            await expect.poll(()=>region.evaluate(el=>el.scrollWidth<=el.clientWidth && el.getBoundingClientRect().right<=innerWidth)).toBe(true);
+    }
+    await requirements.click();
+    const history=page.getByRole('region',{name:'Experience'});
+    await history.getByRole('button',{name:'Preview verified history'}).click();
+    await expect(history.getByText(/passed steps without/)).toBeVisible();
+    await history.getByRole('button',{name:/Import and keep current|Refresh experience/}).click();
+    await expect(history.getByRole('button',{name:'Refresh experience'})).toBeVisible();
+    await history.getByRole('button',{name:'Hide preview'}).click();
+    await office.getByRole('button',{name:'Pause employee initiative'}).click();
+    await expect(office.getByRole('button',{name:'Resume employee initiative'})).toBeVisible();
+    const limit=office.getByRole('spinbutton',{name:'Meetings daily limit'});
+    await limit.fill('1');
+    await office.getByRole('button',{name:'Save daily limits'}).click();
+    await expect.poll(async()=> (await (await request.get('/api/knowledge/team?project=brain')).json()).control)
+        .toMatchObject({paused:true,limits:{meetings:1}});
+    await office.getByRole('button',{name:'Resume employee initiative'}).click();
+    await expect(office.getByRole('button',{name:'Pause employee initiative'})).toBeVisible();
+    await expect(mode).toHaveValue('propose');
+});
