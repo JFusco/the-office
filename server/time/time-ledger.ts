@@ -1,3 +1,4 @@
+import { correctionAttempted } from './hours-correction-readback';
 import { publishJiraTime } from './jira-time';
 import type { Store } from '../store/store';
 import { command } from '../workers/process';
@@ -33,6 +34,10 @@ export class TimeLedger {
         const entry = reconcileKey ? ledger.entries.find(e => e.key === reconcileKey && e.status === 'uncertain') : publishableEntry(ledger, this.store.project.provider);
         if (!entry)
             return;
+        // Never let a stale reconciliation, including a failed read, overwrite a correction or release a new write.
+        const pending = reconcileKey && ledger.publications?.filter(row => row.key === entry.key && row.status === 'uncertain').at(-1);
+        const correctionOwns = () => pending && (pending.status !== 'uncertain' || correctionAttempted(this.store, pending.id));
+        if (correctionOwns()) return;
         const config = this.store.project.githubProject;
         if (!config) {
             entry.detail = 'No GitHub board configured.';
@@ -45,6 +50,7 @@ export class TimeLedger {
             const graphql = (query: string, variables: Record<string, string | number>) => this.graphql(query, variables);
             const { projectId, fieldId } = await numberField(graphql, config.owner, config.number, FIELD), project = { id: projectId };
             const item = await boardItem(graphql, projectId, Number(entry.key.slice(3)), this.store.project.repository);
+            if (correctionOwns()) return;
             const current = numberValue(item, fieldId);
             const baselines = ledger.baselines ??= {}, saved = baselines[entry.key];
             // A reconcile asked for a day with no write outstanding has nothing to read back: it writes the current total, as a retry would.
@@ -91,6 +97,7 @@ export class TimeLedger {
             this.store.emit('time-posted', `${entry.key}: ${hours} hours verified on the project board.`, 'pm', entry.key);
         }
         catch (error) {
+            if (correctionOwns()) return;
             if (attempted) {
                 const publication = ledger.publications?.filter(p => p.key === entry.key).at(-1);
                 if (publication)

@@ -1,3 +1,4 @@
+import { correctionAttempted, settleHoursCorrection } from './hours-correction-readback';
 import { TimeLedger, timeLedger } from './time-ledger';
 import { command } from '../workers/process';
 import type { Store } from '../store/store';
@@ -49,6 +50,10 @@ export async function readBackTime(store: Store, publicationId: string, execute:
     const ledger = new TimeLedger(store, execute), entry = timeLedger(store).entries.find(e => e.key === publication.key && e.status === 'uncertain')!;
     publication.readbackAt = now.toISOString();
     store.save();
+    if (correctionAttempted(store, publicationId)) {
+        await settleHoursCorrection(store, publicationId, execute);
+        return;
+    }
     const note = (detail: string) => {
         if (publication.readbackNote === detail) return;
         publication.readbackNote = entry.detail = detail;
@@ -56,6 +61,8 @@ export async function readBackTime(store: Store, publicationId: string, execute:
         store.save();
     };
     const data = await ledger.graphql('query($item:ID!){node(id:$item){... on ProjectV2Item{fieldValues(first:100){nodes{... on ProjectV2ItemFieldNumberValue{number field{... on ProjectV2Field{id}}}} pageInfo{hasNextPage}}}}}', { item: publication.itemId });
+    // A correction could have acquired this publication while the ordinary read was in flight.
+    if (publication.status !== 'uncertain' || correctionAttempted(store, publicationId)) return;
     if (data.node?.fieldValues?.pageInfo?.hasNextPage !== false)
         return note('Hours read-back could not see the board card or its full fields; reconcile by hand.');
     const current = data.node.fieldValues.nodes.find((n: any) => n.field?.id === publication.fieldId)?.number ?? null;

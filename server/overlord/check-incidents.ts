@@ -27,7 +27,7 @@ export type RecoveryTarget = { id: string; revision: number; digests: string[] }
 
 /** Selection means a candidate for diagnosis only. Even an expired wait confers no repair authority. */
 export function checkIncidents(input: ObservedIncident[], fresh: ReadonlySet<string>, owners: Owners,
-    collect?: (target: RecoveryTarget) => void, release?: string, displayConflict = fresh.has(DISPLAY_PROJECT)) {
+    collect?: (target: RecoveryTarget, hours?: string[]) => void, release?: string, displayConflict = fresh.has(DISPLAY_PROJECT)) {
     if (new Set(input.map(i => i.id)).size !== input.length) throw Error('Duplicate incident');
     const pausedProjects = new Set<string>();
     const seen = new Set<string>(), ambiguous = new Set<string>();
@@ -66,7 +66,16 @@ export function checkIncidents(input: ObservedIncident[], fresh: ReadonlySet<str
             if (extraFacts || group.some(row => row.conflict)) return 'conflict';
         };
         const eligible = ['observed', 'triaged'].includes(item.state) && item.research.eligible;
+        // A time hold remains ineligible for general repair. A fresh member may be inspected
+        // even when another project in the same incident needs a person.
+        const hours = new Set(members.filter(({ s, fact, subject }) =>
+            eligible && !assigned && !display && !extraFacts && item.cause.source === 'outbox' && item.cause.kind === 'time' &&
+            item.expected === 'uncertain-effect' && fact?.basis === 'hours' && s.kind === 'outbox' && s.stage === 'time' &&
+            s.id.startsWith('time:') && s.expected === 'uncertain-effect' && s.unsettledEffect && !s.stop &&
+            s.carried === undefined && fresh.has(s.projectId) && !pausedProjects.has(s.projectId) && !ambiguous.has(subject)
+        ).map(row => row.digest));
         const plans = members.map((member): ActionKind => {
+            if (hours.has(member.digest)) return 'inspectHours';
             const wait = hold([member]);
             if (wait) return wait;
             const basis = member.fact?.basis ?? 'unknown';
@@ -87,6 +96,7 @@ export function checkIncidents(input: ObservedIncident[], fresh: ReadonlySet<str
         if (!display && eligible && ['investigate', 'recovery', 'current'].includes(kind) &&
             members.every(member => member.fact?.basis === kind))
             collect?.({ id: item.id, revision: item.revision, digests });
+        if (hours.size) collect?.({ id: item.id, revision: item.revision, digests }, [...hours]);
         return { id: item.id, cause: item.fingerprint, digests,
             candidate: kind === 'current', reason, owner, actions };
     });
