@@ -76,6 +76,8 @@ export const WRITE_INVENTORY: readonly InventoryEntry[] = [
     direct('github-issue-comment', 'rest-issue-comment', 'server/github/identity/app-trial/trial-packet.ts'),
     direct('github-pr-comment', 'rest-pr-comment', 'server/delivery/repairs/bot-redo/request.ts'),
     direct('github-pr-comment', 'rest-pr-comment', 'server/github/identity/app-trial/trial-packet.ts'),
+    // The description trial's own adapter, declared with the rule that only it may be a `pr-edit` trial (`app-trial/trial-pr-edit.ts`).
+    direct('github-pr-edit-trial', 'rest-update-pull', 'server/github/identity/trial-grant.ts'),
     harness('ci-retry', 'rest-rerun-failed-jobs', 'server/delivery/repairs/ci-publication.ts'),
     harness('github-merge-scanner-retry', 'rest-rerun-failed-jobs', 'server/delivery/repairs/merge-scanner-retry.ts'),
     harness('github-project-add', 'graphql-add-project-item', 'server/delivery/intake/dependabot/tracking-issue.ts'),

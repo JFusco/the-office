@@ -4,6 +4,7 @@ import type { Store } from '../../store/store';
 import type { GitHubAppConfig, QualifyEntry, RouteEntry } from './app-config';
 import { activationIdOf, entryDigest, normalizedProofs } from './route-entry';
 import { bindingMatches, promoteRoute, revokeRoute, routeState, type RouteState } from './route-activation';
+import { trialAdapterRefusal } from './trial-grant';
 import type { WriteOperation } from './write-operations';
 
 /** One write the resolver is asked about: its stable Effect id, its route and its concrete binding. */
@@ -33,6 +34,8 @@ export const routeEntry = (store: Store, config: GitHubAppConfig | undefined, op
 /** A pending entry grants only its designated Effect, bound to the same concrete write; anything else on the route is independent traffic. */
 function trial(store: Store, config: GitHubAppConfig, entry: QualifyEntry, request: WriteRequest, revokes: string | undefined): WriteDecision {
     if (request.effectId !== entry.effectId) return operator(revokes);
+    const restricted = trialAdapterRefusal(request.operation, entry.adapter);
+    if (restricted) return hold(restricted);
     const { binding } = request;
     if (binding.adapter !== entry.adapter || binding.target !== entry.target || binding.expectedDigest !== entry.expectedDigest ||
         binding.board !== entry.board || binding.field !== entry.field || config.repositories[store.project.id]?.repositoryId !== entry.repositoryId)

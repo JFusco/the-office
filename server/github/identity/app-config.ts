@@ -1,5 +1,6 @@
 import { boardOperation, fieldOperation, isWriteOperation, type WriteOperation } from './write-operations';
 import { routeOf } from './write-inventory';
+import { trialAdapterRefusal } from './trial-grant';
 
 /**
  * The public `githubApp` block of office-config.json: the Office GitHub App's identifiers, its repository bindings,
@@ -84,6 +85,8 @@ function entry(raw: unknown, path: string, operation: WriteOperation, config: Pi
     const adapter = text(raw.adapter, `${path}.adapter`, /^[\w-]{1,80}$/);
     if (routeOf({ provider: 'github' }, adapter, { operation: { payload: { action: operation === 'board-add' ? 'add' : 'status' } } })?.operation !== operation)
         fail(`${path}.adapter`, `is not a ${operation} adapter in the write inventory`);
+    const restricted = trialAdapterRefusal(operation, adapter);
+    if (restricted) fail(`${path}.adapter`, restricted);
     const qualify: QualifyEntry = {
         mode: 'qualify', effectId: effectId(raw.effectId, `${path}.effectId`), installationId: raw.installationId as number, repositoryId: raw.repositoryId as number,
         adapter, target: text(raw.target, `${path}.target`, /^\S{1,500}$/),

@@ -14,6 +14,7 @@ import type { GitHubDelivery } from '../pipeline/github-delivery';
 import { assertAttestedSelection } from './attested-metadata-state';
 import { matchesAttestedRevision, matchesAttestedWrite } from './attested-description-history';
 import { readDescriptionHistory } from './description-history';
+import { CLOSING_LINK_QUERY } from './closing-link-query';
 import { ownDescription } from './own-description';
 import { isReleasedAttestedBlock, verifyAttestedReviewCard } from '../stopped-card/attested-card-readback';
 
@@ -82,9 +83,8 @@ export async function publishMetadata(delivery: GitHubDelivery, job: TicketJob):
             return null;
         }
         const [owner, name] = b.repository.split('/');
-        const query = 'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){number headRefOid closingIssuesReferences(first:100){nodes{url}pageInfo{hasNextPage}}}}}';
         const response = JSON.parse(await execute('gh', ['api', 'graphql', '--input', '-'], {
-            cwd: store.project.repo, input: JSON.stringify({ query, variables: { owner, name, number: b.pr } }), readOnly: true, timeout: 60000,
+            cwd: store.project.repo, input: JSON.stringify({ query: CLOSING_LINK_QUERY, variables: { owner, name, number: b.pr } }), readOnly: true, timeout: 60000,
         }));
         checkPatchReadGuard(sink, () => assertMetadataBinding(delivery, job));
         const native = response.data?.repository?.pullRequest, links = native?.closingIssuesReferences;
