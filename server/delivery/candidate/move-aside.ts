@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmdirSync } from 'node:fs';
+import { lstatSync, mkdirSync, readdirSync, renameSync, rmdirSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import type { command } from '../../workers/process';
 
@@ -10,6 +10,18 @@ function directory(path: string) {
     return lstatSync(path, { throwIfNoEntry: false })?.isDirectory();
 }
 
+export function candidateDirectoryIdentity(worktree: string): string | undefined {
+    const stat = lstatSync(worktree, { bigint: true, throwIfNoEntry: false });
+    if (!stat) return;
+    if (!stat.isDirectory()) throw Error('Candidate location changed; preserved');
+    return stat.dev + '.' + stat.ino;
+}
+
+export function assertCandidateDirectory(worktree: string, identity: string | undefined) {
+    if (candidateDirectoryIdentity(worktree) !== identity)
+        throw Error('Candidate location changed during cleanup; preserved');
+}
+
 // Never walk upward or recursively delete a shared parent. rmdir arbitrates concurrent creation.
 function trim(root: string) {
     if (!directory(dirname(root))) return;
@@ -18,42 +30,54 @@ function trim(root: string) {
     }
 }
 
-/** Keep the original identity in the staged name. Only a confirmed unregister makes this tree disposable. */
-export function moveAside(worktree: string): string {
-    const root = resolve(dirname(worktree), '.office-removed'), stat = lstatSync(worktree);
-    if (!directory(dirname(worktree)) || !stat.isDirectory()) throw Error('Candidate location changed');
+/** Keep the inspected identity in the staged name. Only a confirmed unregister makes this tree disposable. */
+export function moveAside(worktree: string, identity: string): string {
+    const root = resolve(dirname(worktree), '.office-removed');
+    if (!directory(dirname(worktree))) throw Error('Candidate location changed; preserved');
     mkdirSync(root, { recursive: true, mode: 0o700 });
     if (!directory(root)) throw Error('Unsafe candidate disposal directory');
-    const aside = resolve(root, basename(worktree) + '.' + stat.dev + '.' + stat.ino);
+    const aside = resolve(root, basename(worktree) + '.' + identity);
     if (lstatSync(aside, { throwIfNoEntry: false })) throw Error('Candidate disposal path already occupied');
+    assertCandidateDirectory(worktree, identity);
     renameSync(worktree, aside);
     return aside;
 }
 
-export function moveBack(aside: string, worktree: string): void {
-    if (existsSync(worktree)) throw Error('Candidate path reoccupied during removal');
+export function moveBack(aside: string, worktree: string, identity: string): void {
+    if (lstatSync(worktree, { throwIfNoEntry: false })) throw Error('Candidate path reoccupied during removal');
+    assertCandidateDirectory(aside, identity);
     renameSync(aside, worktree);
     trim(dirname(aside));
 }
 
 const purging = new Set<string>();
 
-/** Only the exact directory marked after Git read-back is retried. A failed restore or foreign file stays put. */
-export function purgeRemoved(execute: typeof command, repo: string, confirmed?: string): void {
+function purgeDisposal(execute: typeof command, path: string) {
+    const entry = basename(path);
+    if (purging.has(path) || !/^\d+-[\w.-]+\.\d+\.\d+\.removed$/.test(entry)) return;
+    const stat = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+    if (!stat?.isDirectory() || !entry.endsWith('.' + stat.dev + '.' + stat.ino + '.removed')) return;
+    purging.add(path);
+    void execute('rm', ['-rf', '--', path], { timeout: 30 * 60 * 1000 })
+        .catch(() => { /* retry on the next background poll */ })
+        .finally(() => { purging.delete(path); trim(dirname(path)); });
+}
+
+export function purgeConfirmedRemoval(execute: typeof command, aside: string, identity: string) {
+    const root = dirname(aside), confirmed = aside + '.removed';
+    if (!directory(dirname(root)) || !directory(root)) throw Error('Unsafe candidate disposal directory');
+    if (lstatSync(confirmed, { throwIfNoEntry: false })) throw Error('Confirmed candidate disposal path already occupied');
+    assertCandidateDirectory(aside, identity);
+    renameSync(aside, confirmed);
+    purgeDisposal(execute, confirmed);
+}
+
+/** The background poll retries confirmed disposals. Unconfirmed moves and foreign entries stay in place. */
+export function purgeRemoved(execute: typeof command, repo: string): void {
     const root = removedRoot(repo);
-    if (confirmed) renameSync(confirmed, confirmed + '.removed');
     try {
         if (!directory(dirname(root))) return;
-        if (directory(root)) for (const entry of readdirSync(root)) {
-            const path = resolve(root, entry);
-            if (purging.has(path) || !/^\d+-[\w.-]+\.\d+\.\d+\.removed$/.test(entry)) continue;
-            const stat = lstatSync(path);
-            if (!stat.isDirectory() || !entry.endsWith('.' + stat.dev + '.' + stat.ino + '.removed')) continue;
-            purging.add(path);
-            void execute('rm', ['-rf', '--', path], { timeout: 30 * 60 * 1000 })
-                .catch(() => { /* retry on the next poll */ })
-                .finally(() => { purging.delete(path); trim(root); });
-        }
+        if (directory(root)) for (const entry of readdirSync(root)) purgeDisposal(execute, resolve(root, entry));
         trim(root);
-    } catch { /* recheck the same directory on the next poll */ }
+    } catch { /* recheck on the next background poll */ }
 }

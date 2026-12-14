@@ -770,10 +770,11 @@ everything. A cleanup recorded before a maintenance run's candidate counted is t
 the poll. A branch the Office did not create is left alone.
 
 The harness checks the linked worktree registration, branch, head, lock and local changes before
-removal. It preserves unknown ignored files, allowing generated dependency and build directories,
-Husky's generated hooks and identical local input copies. It unregisters only the named worktree
-and deletes a local ref only at the observed commit. The background purge retries confirmed
-disposals by directory identity on later assignment polls. It removes the empty `.office-removed`
+removal. It preserves cited evidence and unknown ignored files. Uncited generated dependency
+and build directories, Husky's generated hooks and identical local input copies may be removed.
+The harness unregisters only the inspected worktree and deletes a direct local ref only at the
+observed commit. An assignment poll with current background authority retries confirmed disposals
+by directory identity while the project is neither paused nor draining. It removes the empty `.office-removed`
 and sibling `<repo>-worktrees` directories with nonrecursive directory removal. An unexpected
 entry or an unconfirmed move stays for inspection.
 
@@ -797,10 +798,12 @@ A person moving a stopped job's card to Backlog retires the job
 project and in every mode, for each job the Office may act on: every job with background authority,
 and under runtime-only triage the jobs triage or a person admitted. The job is kept while it has a
 pull request, a live worker, a queued request, an active claim, an unverified board update or an
-unsettled write. The Office first removes its own clean, unpublished worktree. At retirement
-it deletes the local branch only if Git proves the tip is in the live target. Otherwise it
-records the retained branch for recovery and a fresh pickup uses a separate job-specific
-name. A published branch needs verified closeout. A worker-created checkout stays in place.
+unsettled write. The Office first removes its own clean worktree. If the candidate was published
+at its recorded head and has no PR, retirement keeps its remote branch and any matching local
+branch for recovery. An unpublished local branch is removed only when Git proves its tip is in
+the live target. The cleanup record names retained refs, and a fresh pickup uses a job-specific
+name when a predecessor retains refs or has a scheduled retirement cleanup still pending.
+Remote branch deletion requires verified closeout. A worker-created checkout stays in place.
 On a project that is not hands-off,
 a job picked up from Backlog, or started by a person with no recorded lane, may still sit in the
 placement it was found in. It is retired only when the card's Status was set after the job began.

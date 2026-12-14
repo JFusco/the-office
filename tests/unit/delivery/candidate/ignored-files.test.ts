@@ -15,5 +15,7 @@ test('generated directories and identical config copies are disposable, unique l
     await expect(check()).rejects.toThrow('private ignored files');
     writeFileSync(resolve(f.repo, '.env.local'), 'private');
     await check();
+    await protectIgnoredFiles(async () => 'dist/\0', f.repo, worktree, ['dist-notes/report.png']);
+    await expect(protectIgnoredFiles(async () => '.env.local\0', f.repo, worktree, ['.env.local'])).rejects.toThrow('cited evidence');
     await expect(protectIgnoredFiles(async () => 'screenshots/\0', f.repo, worktree)).rejects.toThrow('Preserved');
 });

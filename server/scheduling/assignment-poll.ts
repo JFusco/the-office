@@ -391,11 +391,12 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
                 }
                 return withRecoveryReadPass(recoveryReadPass, () => delivery.observe(() => this.dependencyStores()));
             });
-            if (!this.store.state.paused && !this.store.state.draining) {
+            if (!this.store.state.paused && !this.store.state.draining)
                 await cleanupRetiredCheckouts(delivery, () => this.dependencyStores());
+            if (!this.store.state.paused && !this.store.state.draining)
                 cleanupDeliveryScratch(this.store, delivery.observableJobs());
+            if (!this.store.state.paused && !this.store.state.draining && hasBackgroundAuthority(this.state))
                 purgeRemoved(this.execute, this.store.project.repo);
-            }
             if (attempt) attempt.publication = 'returned';
             if (background) await withGitHubSource('merge-notices', () => observeGitHubMergeNotices(delivery, inventory, this.mergeNoticeEvidence));
         }

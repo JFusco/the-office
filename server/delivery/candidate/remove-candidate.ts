@@ -1,19 +1,20 @@
 import { protectIgnoredFiles } from './ignored-files';
 import { retiredBranchMerged } from './retired-branch';
+import { repositoryOf } from './create-candidate';
+import { assertCandidateDirectory, candidateDirectoryIdentity } from './move-aside';
 import { removeAdoptedClone } from './remove-adopted-clone';
 import { maintenanceCandidate } from './maintenance-candidate';
-import { existsSync } from 'node:fs';
 import { registrationPath, unregisterWorktree } from './unregister-worktree';
 import { basename, dirname, resolve, sep } from 'node:path';
 import { harnessEffect } from '../harness/effect';
 import { interruptedRemoval } from './interrupted-removal';
-import type { command } from '../../workers/process';
+import { CommandFailure, type command } from '../../workers/process';
 import type { Store } from '../../store/store';
 import { likePrefix } from '../../store/like-prefix';
 import type { TicketJob } from '../../../src/shared';
 
 type Execute = typeof command;
-export interface CandidateRemoval { worktree: boolean; local: boolean; remote: boolean; keptLocal?: boolean; skipped?: string; /** The candidate was one a maintenance run created (`maintenance-candidate.ts`). */ created?: boolean }
+export interface CandidateRemoval { worktree: boolean; local: boolean; remote: boolean; keptLocal?: boolean; keptRemote?: boolean; skipped?: string; /** The candidate was one a maintenance run created (`maintenance-candidate.ts`). */ created?: boolean }
 
 /** Only a candidate the Office created for this issue is removable: never an adopted PR branch or another checkout. */
 export function notOwned(store: Store, job: TicketJob): string {
@@ -68,7 +69,17 @@ async function removeOwned(store: Store, execute: Execute, job: TicketJob, workt
     const repo = store.project.repo, branch = job.branch, removed: CandidateRemoval = { worktree: false, local: false, remote: false };
     const git = (args: string[], write = false) => execute('git', args, { cwd: repo, timeout: 120000, readOnly: !write }).then(out => out.trim());
     const atTip = (sha: string, what: string) => { if (tip && sha !== tip) throw new Error(`${what} is at ${sha.slice(0, 7)}, not the delivered ${tip.slice(0, 7)}; preserved`); };
-    const localRef = () => git(['for-each-ref', '--format=%(objectname)', `refs/heads/${branch}`]);
+    const ref = `refs/heads/${branch}`;
+    const localRef = async () => {
+        const [sha, symref] = (await git(['for-each-ref', '--format=%(objectname)%09%(symref)', ref])).split('\t');
+        // Git omits dangling symbolic refs from for-each-ref.
+        const symbolic = symref || (!sha && await git(['symbolic-ref', '--quiet', '--no-recurse', ref]).catch(error => {
+            if (!(error instanceof CommandFailure) || error.nativeExitCode !== 1) throw error;
+            return '';
+        }));
+        if (symbolic) throw Error(`Local branch ${branch} is symbolic; preserved`);
+        return sha;
+    };
     const remoteSha = async () => (await git(['ls-remote', '--heads', 'origin', `refs/heads/${branch}`])).split(/\s/)[0] || '';
     const registered = async () => (await git(['worktree', 'list', '--porcelain'])).split('\n\n').map(block => block.split('\n'));
     const verifyRegistration = (entries: string[][], path: string, required = false) => {
@@ -82,7 +93,7 @@ async function removeOwned(store: Store, execute: Execute, job: TicketJob, workt
         return entry;
     };
     // Every preservation check reads before the first write, so a refusal leaves the candidate whole.
-    const present = !!worktree && existsSync(worktree);
+    const identity = candidateDirectoryIdentity(worktree), present = identity !== undefined;
     // Nothing of its own beyond the delivered head: at it, or (for a maintenance run's copy) an ancestor of it.
     const delivered = async (sha: string, what: string) => {
         if (!tip || sha === tip) return;
@@ -121,17 +132,29 @@ async function removeOwned(store: Store, execute: Execute, job: TicketJob, workt
         if (!/^[A-Za-z0-9._\/-]+$/.test(branch))
             throw new Error(`Remote branch ${branch} has a name the delete cannot address exactly; preserved`);
         atTip(remote, `Remote branch ${branch}`);
-        for (const side of ['--head', '--base'])
-            if (JSON.parse(await execute('gh', ['pr', 'list', '--repo', store.project.repository, side, branch, '--state', 'open', '--json', 'number'], { cwd: repo, timeout: 60000, readOnly: true })).length)
-                throw new Error(`Remote branch ${branch} has an open PR ${side === '--base' ? 'into it' : 'from it'}; preserved`);
+        for (const side of ['--head', '--base']) {
+            const prs: unknown = JSON.parse(await execute('gh', ['pr', 'list', '--repo', store.project.repository, side, branch,
+                '--state', retirement ? 'all' : 'open', '--json', 'number,state'], { cwd: repo, timeout: 60000, readOnly: true }));
+            if (!Array.isArray(prs)) throw Error('Could not check pull requests for the remote candidate branch; preserved');
+            if (prs.length) {
+                const reason = !retirement || prs.some(pr => pr.state === 'OPEN') ? 'an open PR' : 'PR history';
+                throw Error(`Remote branch ${branch} has ${reason} ${side === '--base' ? 'into it' : 'from it'}; preserved`);
+            }
+        }
     }
     if (retirement && remote) {
-        guard();
-        throw Error('Published branch needs verified closeout. Deletion will not be resent');
+        if (pendingRemoteDelete()) throw Error('Published branch needs verified closeout. Deletion will not be resent');
+        if (job.pr || job.prUrl || job.existingPR || job.parked?.published || job.steps.some(step => step.stage === 'draft' && step.result.prId) ||
+            remote !== job.head || (local && remote !== local) || (present && remote !== checkoutHead) ||
+            repositoryOf(await git(['remote', 'get-url', 'origin'])) !== store.project.repository.toLowerCase())
+            throw Error('Published branch does not match a settled candidate without a PR; preserved');
+        removed.keptRemote = true;
+        if (local) removed.keptLocal = true;
     }
     if (present) {
         guard();
-        await protectIgnoredFiles(execute, repo, worktree);
+        const evidencePaths = job.steps.flatMap(({ result }) => result.evidence?.map(evidence => evidence.path) ?? []);
+        await protectIgnoredFiles(execute, repo, worktree, evidencePaths);
         // Re-read just before acting: anything written during the network checks above is real work.
         const now = await execute('git', ['status', '--porcelain=v1', '--untracked-files=all'], { cwd: worktree, timeout: 30000, readOnly: true });
         if (now.trim() && !(interrupted && interruptedRemoval(now)))
@@ -141,29 +164,42 @@ async function removeOwned(store: Store, execute: Execute, job: TicketJob, workt
     }
     const path = registrationPath(worktree);
     if (verifyRegistration(await registered(), path, present)) {
-        await unregisterWorktree(execute, repo, worktree, registered, guard, interrupted);
+        await unregisterWorktree(execute, repo, worktree, registered, guard, interrupted, identity);
         removed.worktree = true;
     }
+    assertCandidateDirectory(worktree, undefined);
+    const guardRefs = () => {
+        guard();
+        assertCandidateDirectory(worktree, undefined);
+    };
     if (local && !removed.keptLocal) {
         verifyRegistration(await registered(), '');
-        guard();
-        await git(['update-ref', '-d', `refs/heads/${branch}`, local], true);
+        guardRefs();
+        await git(['update-ref', '--no-deref', '-d', ref, local], true);
         if (await localRef())
             throw new Error(`Local branch ${branch} remains after deletion`);
         removed.local = true;
     }
     // An earlier uncertain delete (including a `:retry-N` intent) is settled by read-back, even when the branch is already gone.
-    if (!unpublished && (remote || pendingRemoteDelete())) {
+    if (!unpublished && ((!retirement && remote) || pendingRemoteDelete())) {
         const absent = async () => await remoteSha() ? null : { deleted: true };
-        await harnessEffect(store, job, { key: `remove-remote:${branch}`, operation: 'git-remote-branch-delete', target: `refs/heads/${branch}`, payload: { branch }, guard,
+        await harnessEffect(store, job, { key: `remove-remote:${branch}`, operation: 'git-remote-branch-delete', target: ref, payload: { branch }, guard: guardRefs,
             // Through the provider, not a push: a push runs the repository's pre-push hook, which has nothing to check on a delete.
-            dispatch: async () => { await execute('gh', ['api', '-X', 'DELETE', `repos/${store.project.repository}/git/refs/heads/${branch}`], { cwd: repo, timeout: 60000 }); return absent(); },
+            dispatch: async () => {
+                if (retirement) throw Error('Published branch needs verified closeout. Deletion will not be resent');
+                guardRefs();
+                await execute('gh', ['api', '-X', 'DELETE', `repos/${store.project.repository}/git/refs/heads/${branch}`], { cwd: repo, timeout: 60000 });
+                return absent();
+            },
             readBack: absent,
             // A second delete of the same merged head changes nothing more. Still at the delivered head after every check above: it did not land.
             notLanded: async () => !!tip && await remoteSha() === tip });
         removed.remote = !!remote;
     }
-    store.emit('candidate-removed', `${job.key}: removed ${[removed.worktree && 'worktree', removed.local && 'local branch', removed.remote && 'remote branch'].filter(Boolean).join(', ') || 'nothing (already clean)'} for ${branch}.`, 'pm', job.key);
+    const kept = [removed.keptLocal && 'local branch', removed.keptRemote && 'remote branch'].filter(Boolean);
+    const cleared = [removed.worktree && 'worktree', removed.local && 'local branch', removed.remote && 'remote branch'].filter(Boolean);
+    const detail = kept.length ? ' Kept ' + kept.join(' and ') + ' for recovery.' : '';
+    store.emit('candidate-removed', `${job.key}: removed ${cleared.join(', ') || (detail ? 'nothing' : 'nothing (already clean)')} for ${branch}.${detail}`, 'pm', job.key);
     return removed;
 }
 
