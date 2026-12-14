@@ -2171,6 +2171,18 @@ Morgan or Joe:
   Retirement still allows the original issue to be recorded when the proposed publication matches
   the saved send. Closure is checked in the original provider and repository so only the
   owning issue can release improvement capacity.
+- An unpublished recommendation for the Office can still ask Morgan to route a fix after
+  the Office has shipped it. An operator who has checked the regression can record coverage
+  with `POST /api/commands?project=<id>`, action `close-office-improvement`. Supply
+  `resolution` with the recommendation's `id`, source `repository`, `digest`, single
+  `incident`, and `completion` (completed checkpoint ID or delivery merge SHA), plus the
+  Office `pullRequest` number, its exact merge `commit` and the review `reason`.
+  The Office checks GitHub and the running release, then rechecks the original work and
+  recommendation. Pending writes, publication history, changed evidence or an active
+  diagnosis prevent closure. The original failure and review history remain available.
+  Harper confirms the follow-up on the next pass. No issue, maintenance run, lesson or
+  delivery grant is created. Repeating the same evidence preserves the decision. A new
+  incident or additional evidence goes back to Morgan for review. Existing trial requirements still apply.
 - The IT diagnostics a worker prompt or Ellis's chat carries are capped at a fixed character budget
   (`server/it/bounded-diagnostics.ts`). The follow-up the run is about is kept first, whether the
   run is the investigation itself or Harper's follow-up about it, then follow-ups that are not
