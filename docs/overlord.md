@@ -54,7 +54,7 @@ provider target, remedy or successful result.
 
 | Case | Evidence required |
 | --- | --- |
-| Rejected implementation plan | Fresh, clear ticket ownership, matching hands-off stop and complete pre-work finding counts |
+| Rejected implementation plan | Fresh, clear ticket ownership and a matching hands-off stop. A held referral uses complete pre-work finding counts. A restart requires the sealed original advisory-only result and any retained counts must match it. |
 | Failed internal IT report | Same read-only assignment, answered reply and matching receipts without an outstanding write |
 | Native checkpoint | The original linked owner and accepted run with matching independent completion evidence |
 | Pre-worker source comparison failure | One shared read per admitted batch, matching workflow identity, complete saved packet and proof for every covered pair |
@@ -69,13 +69,14 @@ before acting. An unsupported stop retains its existing owner and controls.
 
 For a rejected plan, inspect the subject action in `status`. The Overlord rechecks the
 ticket on each observation. A competing intake review, IT investigation, shared branch
-or checkout also prevents a learning handoff. An older rejection with missing findings stays visible without
-a repair claim, a lesson or a retry. When complete evidence shows blocking findings, the
-Office queues a single Harper review for worker guidance. A valid advisory-only request now goes straight to plan review. Only a regression
-that records an advisory-only rejection after verified pre-work checks could support a
-harness correction proposal. The local receipt remains
-held in both cases. A second account of the same stop cannot replace a recorded referral.
-The next independent stop can receive its own assessment. Another session's work can settle through the Office's existing
+or checkout prevents the handoff. A recorded worker mistake can still go to Harper.
+If the original stop lacks counts, the service can inspect the sealed result while
+the candidate remains intact. A missing result or unresolved blocker keeps the hold.
+Only an advisory-only rejection with a verified original assignment, current open
+issue, clear ownership and untouched candidate can return to independent Lead review.
+The recovery receipt records one local handoff per job. It grants no writer approval,
+board change or lesson credit. See [reviewed planning](office-process.md#reviewed-planning-requests-during-github-implementation).
+Another session's work can settle through the Office's existing
 [completed issue check](office-process.md#an-issue-closed-as-completed-retires-its-job)
 after ownership clears. No planning diagnosis writes to GitHub or grants a retry.
 

@@ -1,7 +1,11 @@
 import type { OfficeProject, StageResult, TicketJob } from '../../../src/shared';
+import { competingPlanWork } from '../../incidents/action-planning';
+import { checkPlanCompetition } from './plan-competition';
 import { deliveryInputSha256 } from '../../github/github-context';
+import { unsettledEffects } from '../../operations/unsettled-effects';
 import { digest } from '../../store/readback-evidence';
 import { currentAssignment } from '../../workers/assignment-context';
+import { unsettledFor } from '../attempts/draft-retry';
 import { assertDeliveryMayMutate } from '../harness/guards';
 import { harnessDelivers } from '../harness/scope';
 import { assertUnpublishedEffects, unpublishedCandidate } from '../publication/unpublished-candidate';
@@ -35,8 +39,12 @@ export function unchangedPlanResult(job: TicketJob, result: StageResult) {
 }
 
 export function assertPlanOwner(delivery: GitHubDelivery, job: TicketJob) {
+    assertDeliveryMayMutate(delivery.store, delivery.jobs, job, '');
+    requireClearOwner(delivery, job);
+}
+
+function requireClearOwner(delivery: GitHubDelivery, job: TicketJob) {
     const { store, sessionBridge } = delivery;
-    assertDeliveryMayMutate(store, delivery.jobs, job, '');
     const inventory = sessionBridge?.forProject(store, job.key, job.id);
     if (!clearPlanningOwner(inventory, store.project.id, job.key))
         throw new Error('A fresh, clear ownership check is required before continuing the implementation plan');
@@ -72,20 +80,39 @@ async function verifyPlanLane(delivery: GitHubDelivery, job: TicketJob, issue: S
 
 /** Recheck the Office-created checkout, current owner and exact inputs at every claim boundary. */
 export async function planBinding(delivery: GitHubDelivery, job: TicketJob, issue: StageContext['issue'], proposal: StageResult, dispatch = false) {
+    const binding = await readPlanBinding(delivery, job, issue, proposal, dispatch, !!job.steps[0]?.rejectedPlan);
+    assertPlanOwner(delivery, job);
+    return binding;
+}
+
+/** A recovery can only read this proof. It never borrows the scheduler's delivery authority. */
+export function rejectedPlanBinding(delivery: GitHubDelivery, job: TicketJob, issue: StageContext['issue'], proposal: StageResult) {
+    return readPlanBinding(delivery, job, issue, proposal, true, true);
+}
+
+async function readPlanBinding(delivery: GitHubDelivery, job: TicketJob, issue: StageContext['issue'], proposal: StageResult,
+    dispatch: boolean, recovered: boolean) {
     const { store, sessionBridge } = delivery;
     assertPlanIssue(delivery, job, issue);
     const source = issueInputs(issue);
     const candidate = { head: job.candidateBase || '', branch: job.branch, worktree: job.worktree, checkoutSha256: checkoutIdentity(job.worktree) };
     // Publication checks normally throw a release-marker refusal. This route owns no marker or rewrite authority.
-    try { await unpublishedCandidate(store, delivery.execute, job, candidate); }
+    try {
+        const remote = await unpublishedCandidate(store, delivery.execute, job, candidate);
+        if (recovered && remote.target !== candidate.head) throw new Error('Target moved');
+    }
     catch { throw new Error('Planning requires a clean, unpublished candidate with no unsettled effects'); }
+    if (recovered) await checkPlanCompetition(delivery, job, issue.number);
     await sessionBridge?.refresh();
-    if (dispatch) await verifyPlanLane(delivery, job, issue);
+    if (dispatch || recovered) await verifyPlanLane(delivery, job, issue);
     const current = await delivery.api(`issues/${issue.number}`);
     assertPlanIssue(delivery, job, current);
     if (issueInputs(current) !== source) throw new Error('The implementation planning issue changed');
     await assertReviewCheckoutStatus(delivery, candidate);
-    assertPlanOwner(delivery, job);
+    requireClearOwner(delivery, job);
+    if (recovered && (competingPlanWork(store, job) ||
+        store.state.coordination?.pickup?.enabled === false || job.stoppedCard || job.mergeApprovalRequired))
+        throw new Error('Recovered proposal lost its delivery eligibility');
     if (!planningCandidate(store.project, job) ||
         job.writerRestarts?.some(run => job.stage !== 'implement' || job.steps[1]?.stage !== 'plan-review' ||
             run.stage !== 'implement' || run.accepted !== candidate.head) ||
@@ -95,7 +122,9 @@ export async function planBinding(delivery: GitHubDelivery, job: TicketJob, issu
     // A write can become pending or visible during any of the provider, session and checkout reads.
     try { assertUnpublishedEffects(store, job); }
     catch { throw new Error('Planning requires an unpublished candidate with no unsettled effects'); }
-    return digest({ candidate, proposal, approach: job.approach, inputs: deliveryInputSha256(store, job.key), issue: source });
+    if (recovered && unsettledFor(store, job, unsettledEffects(store)))
+        throw new Error('Recovered planning requires read-back of unsettled effects on the delivery or issue');
+    return digest({ ...(recovered && { recovered }), candidate, proposal, approach: job.approach, inputs: deliveryInputSha256(store, job.key), issue: source });
 }
 
 /** Existing delivery claims and the runtime's sealed assignment and completion, never prompt assertions. */

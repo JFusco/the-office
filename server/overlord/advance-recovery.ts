@@ -11,9 +11,10 @@ export interface RecoveryActions {
     reader(store: Store, id: string, commit: Commit): Outcome;
     source(store: Store, ids: string[], current: () => boolean, commit: Commit): Promise<Outcome>;
     native(store: Store, id: string, current: () => boolean, commit: Commit): Promise<Outcome>;
+    planning?(id: string, reservation: string, current: () => boolean, commit: Commit): Promise<Outcome>;
     eligible?(store: Store, id: string): boolean;
 }
-const actions: RecoveryActions = {
+export const actions: RecoveryActions = {
     reader: recoverReadOnly, eligible: (store, id) => !sourceScanBusy(store) && eligibleSourceStop(store, id),
     source: (store, ids, current, commit) => recoverSourceScan(store, ids, current, undefined, commit),
     native: (store, id, current, commit) => recoverNative(store, id, current, undefined, commit),
@@ -47,6 +48,9 @@ export async function advanceRecovery(store: Store, release: string, read: () =>
         try {
             if (!current()) result = { state: 'waiting', reason: 'Ownership or evidence changed. Recheck before admission.' };
             else if (first.route === 'planningWorker' || first.route === 'planningHarness') result = planningHold(first.route);
+            else if (first.route === 'planningRestart') result = handlers.planning
+                ? await handlers.planning(first.id, reserved[0].claim, current, commit)
+                : { state: 'held', reason: 'Planning recovery is unavailable.' };
             else if (first.route === 'reader') result = handlers.reader(store, first.id, commit);
             else if (first.route === 'source') result = await handlers.source(store, batch.map(item => item.id), current, commit);
             else result = await handlers.native(store, first.id, current, commit);

@@ -91,7 +91,7 @@ export function finishCases(store: Store, batch: FollowUp[], result: Outcome) {
         });
         if (result.state === 'held' && (first.route === 'planningWorker' || first.route === 'planningHarness'))
             teachPlanning(store, first, first.route);
-        else if (verified) {
+        else if (verified && first.route !== 'planningRestart') {
             const subject = { kind: first.route === 'reader' ? 'message' as const : 'maintenance' as const, id: first.id };
             const comparison = first.route === 'source' ? sourceLearning(store.state, batch, result.proof) : undefined;
             captureLearning(store, subject, '', 'overlord-reconciliation', first.key, {

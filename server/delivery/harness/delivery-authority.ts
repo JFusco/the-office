@@ -41,6 +41,15 @@ export function incompleteDeliveryWriters(store: Store, job: TicketJob, own?: Wo
 
 /** Eligibility is a queue decision only. It never grants an IT/observer a mutation. */
 export function assessDeliveryEligibility(store: Store, job: TicketJob, input: DeliveryAuthorityInput = {}) {
+    return assess(store, job, input);
+}
+
+/** Read-only queue check. A claimant can exclude only its own recovery reservation, never a delivery. */
+export function eligibleForPlanRecovery(store: Store, job: TicketJob, reservation: string) {
+    return job.status === 'blocked' && !currentAssignment() && assess(store, job, {}, reservation).eligible;
+}
+
+function assess(store: Store, job: TicketJob, input: DeliveryAuthorityInput, reservation?: string) {
     const assignment = currentAssignment(), blockers: string[] = [], conflicts: string[] = [];
     const admission = deliveryAdmission(store, job), request = input.request;
     const initiative = deliveryBlock(store,job);
@@ -54,13 +63,21 @@ export function assessDeliveryEligibility(store: Store, job: TicketJob, input: D
     if (store.state.draining) blockers.push('Office is draining');
     if (deliveryHumanHeld(store, job)) blockers.push('Explicit human hold');
     if (input.context && (input.context.project !== store.project.id || input.context.key !== job.key)) blockers.push('Context subject does not match delivery');
+    let found = false;
     for (const claim of store.activeClaims()) {
+        if (reservation && claim.id === reservation && claim.status === 'running' && claim.owner === 'Overlord' &&
+            claim.lane === 'operations' && claim.work.projectId === store.project.id && claim.work.kind === 'reconciliation' &&
+            claim.work.id === 'overlord-recovery' && claim.stage === 'overlord-recovery') {
+            found = true;
+            continue;
+        }
         const subject = resolveDeliveryWork(store, claim.work);
         if (subject.kind === 'unrelated') continue;
         if (subject.kind === 'unresolved') { conflicts.push(`${claim.id}: ${subject.reason}`); continue; }
         if (subject.job !== job || assignment?.claim.id === claim.id) continue;
         conflicts.push(`${claim.id}: ${claim.status} ${claim.stage}`);
     }
+    if (reservation && !found) blockers.push('Recovery reservation changed');
     for (const worker of store.state.workLog || []) {
         if (worker.requestId !== job.id || !['running', 'stopping'].includes(worker.status) || worker.claimId === assignment?.claim.id) continue;
         conflicts.push(`${worker.id}: original worker ${worker.status}`);

@@ -12,7 +12,9 @@ import { sanitizeObject } from '../office/security';
 import { deployLockPath } from '../release/deploy-lock';
 import { deployPaths } from '../release/deploy-paths';
 import { readBoundedNoFollowSync } from '../store/owned-artifact';
-import { advanceRecovery, type RecoveryActions } from './advance-recovery';
+import { GitHubDelivery } from '../delivery/pipeline/github-delivery';
+import { restartPlanning } from './restart-planning';
+import { actions, advanceRecovery, type RecoveryActions } from './advance-recovery';
 import { hoursApproval, type HoursReport } from './hours-approval';
 import { investigateHours, type HoursActions } from './investigate-hours';
 import { recoveryKey } from './drive-key';
@@ -100,7 +102,10 @@ export async function recoveryRoute(req: Request, url: URL, context: Context, op
             if (inspect) return [];
             return recoveryCases(entry.store, offices.projection(entry), subjects);
         };
-        cases.push(...await advanceRecovery(entry.store, batch.commit, () => read(), options.handlers, () => !req.signal.aborted));
+        const handlers: RecoveryActions = options.handlers ?? { ...actions, planning: (job, reservation, current, commit) =>
+            restartPlanning(new GitHubDelivery(entry.store, entry.engine, entry.coordinator?.execute, offices.sessions),
+                job, reservation, current, commit) };
+        cases.push(...await advanceRecovery(entry.store, batch.commit, () => read(), handlers, () => !req.signal.aborted));
         const subjects = () => {
             const candidates: { projectId: string; entryId: string }[] = [];
             read(candidates);

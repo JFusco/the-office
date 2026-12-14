@@ -422,6 +422,8 @@ export interface TicketJob {
         nativeResultSha256?: string;
         /** The unchanged proposal, checkout and human inputs a planning handoff covers. */
         planningSha256?: string;
+        /** Original stop retained when Overlord admits one independent assessment. */
+        rejectedPlan?: { stop: NonNullable<TicketJob['stop']>; detail: string };
         /** A blocked writer's refused reduction and the exact facts on which the Office parked or stopped. */
         implementRefusal?: {
             claim: string; workers: string[]; resultSha256: string; inputSha256: string;

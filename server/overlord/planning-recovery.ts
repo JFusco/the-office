@@ -1,3 +1,4 @@
+import { inspectRejectedPlan } from '../incidents/action-planning';
 import { subjectKey } from '../../src/contracts/incidents';
 import type { ProgressionItem } from '../../src/contracts/work';
 import { planningRejection } from '../delivery/pipeline/planning-reroute';
@@ -13,14 +14,20 @@ type Route = 'planningWorker' | 'planningHarness';
 /** Only a fresh, unowned, fully bound request reaches the journal. Observation of a legacy stop is read-only. */
 export function planningCases(store: Store, items: ProgressionItem[], subjects: ReturnType<typeof eligibleSubjects>): RecoveryCase[] {
     const { state, project } = store;
-    if (!state.knowledge?.enabled) return [];
     const cases: RecoveryCase[] = [];
     for (const { work, stage, eligibility } of items) {
         if (work.kind !== 'delivery' || work.projectId !== project.id || stage !== 'implement' || eligibility.state !== 'blocked') continue;
         const match = subjects.get(subjectKey(work));
         if (!match || match.stage !== stage || repairWaitFor(state, work, stage, store.clock.now())) continue;
         const job = state.coordination?.jobs?.find(row => row.id === work.id);
-        if (!job || !job.stop?.planningReroute || harperSource(store, { kind: 'job', id: job.id }, job.key)) continue;
+        if (job && inspectRejectedPlan(store, job)) {
+            if (state.coordination?.pickup?.enabled === false) continue;
+            const key = digest(['planningRestart', project.id, job.id]);
+            const evidence = digest([match.id, match.digest, job]);
+            cases.push({ projectId: project.id, id: job.id, route: 'planningRestart', key, evidence, rows: [work], incidents: [match.id] });
+            continue;
+        }
+        if (!state.knowledge?.enabled || !job || !job.stop?.planningReroute || harperSource(store, { kind: 'job', id: job.id }, job.key)) continue;
         const cause = planningRejection(job);
         if (cause !== 'worker' && cause !== 'harness') continue;
         const route = cause === 'worker' ? 'planningWorker' : 'planningHarness';
