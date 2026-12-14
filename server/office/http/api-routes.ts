@@ -1,3 +1,4 @@
+import { workResults } from './work-results';
 import { officeDiagnostics } from '../../scheduling/office-diagnostics';
 import { defaultProjectId } from '../projects';
 import { triageAssignableUsers } from '../../triage/assignable-users';
@@ -29,6 +30,7 @@ import { json, jsonText, fileResponse } from './responses';
 
 /** Read and write API routes other than office commands. */
 export async function apiRoute(req: Request, url: URL, context: ServiceContext & RequestContext): Promise<Response | undefined> {
+    if (url.pathname === '/api/work-results') return workResults(req, context.project, context.store, Date.now());
     const { offices, serviceHealth, itSpecialist, loadedRevision, snapshotText, project, store, engine, conversations, coordinator } = context;
     const continuation = await implementationContinuationRoute(req, url, store);
     if (continuation) return continuation;

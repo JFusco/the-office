@@ -9,6 +9,7 @@ import { withGitHubSource } from './call-scope';
 import { listedOpenIssues } from './open-issue-list';
 import { readOpenPRs } from './pr-observation-graphql';
 import { graphqlPR } from './pr-observation-shape';
+import { checkProvenance } from './check-provenance';
 import { terminalPRs } from './pr-transitions';
 import { GRAPHQL_WORK, type QuotaGate, type QuotaHold } from './quota-governor';
 import { heldBy, quotaCheck, type QuotaCheck } from './quota-hold';
@@ -99,14 +100,20 @@ export class GitHubMonitor {
       // complete is followed, once both reads have succeeded and the open PRs are projected, by the checked REST list;
       // the two are never mixed.
       let listed:ReturnType<typeof listedOpenIssues>;
+      const checks=checkProvenance(this.store.project.repository.toLowerCase(),prior);
+      // The first GraphQL page can already contain checks, even if later pages are slow.
+      const startedAt=new Date().toISOString();
       const results=await Promise.allSettled([
         readOpenPRs(this.store,this.execute,check,repository=>{listed=listedOpenIssues(repository,this.store.project.repository);}),this.api('actions/runs?per_page=100'),
       ]);
       for(const r of results)if(r.status==='rejected')throw r.reason;
       const [open,runs]=results.map(r=>(r as PromiseFulfilledResult<any>).value);
-      const openPRs:GitHubPR[]=open.map(graphqlPR);
+      const openPRs:GitHubPR[]=open.map((pr:Parameters<typeof graphqlPR>[0])=>{
+        checks.record(pr.node.number,pr.node.headRefOid,startedAt);
+        return graphqlPR(pr);
+      });
       const issues:any[]=listed??(check(),await this.api('issues?state=open&per_page=100',true));
-      const prs:GitHubPR[]=[...openPRs,...await terminalPRs(prior.prs,new Set(open.map((p:any)=>p.node.number)),(path,paginate)=>this.api(path,paginate),check)];
+      const prs:GitHubPR[]=[...openPRs,...await terminalPRs(prior.prs,new Set(openPRs.map(p=>p.number)),(path,paginate)=>this.api(path,paginate),check,checks)];
       const observedAt=new Date().toISOString();
       const allIssues=issues.filter((i:any)=>!i.pull_request);
       for(const old of prior.issues)if(old.state==='open'&&!allIssues.some((i:any)=>i.number===old.number)){check();allIssues.push(await this.api(`issues/${old.number}`));}
@@ -119,7 +126,7 @@ export class GitHubMonitor {
         if(heldBy(e)&&board?.error&&boardRefusal!==undefined)throw new Error(board.error.includes(boardRefusal)?board.error:`${boardRefusal} ${board.error}`);
         throw e;
       }
-      const state:GitHubState={status:'idle',observedAt,error:'',prs,board,issues:allIssues.map((i:any)=>({number:i.number,key:`GH-${i.number}`,title:i.title,state:i.state,url:i.html_url,updatedAt:i.updated_at})),
+      const state:GitHubState={status:'idle',observedAt,error:'',prs,checkProvenance:checks.byPR,board,issues:allIssues.map((i:any)=>({number:i.number,key:`GH-${i.number}`,title:i.title,state:i.state,url:i.html_url,updatedAt:i.updated_at})),
         runs:runs.workflow_runs.map((r:any)=>({id:r.id,workflowId:r.workflow_id,comparison:workflowComparison(r),name:r.name||r.display_title,status:r.status,conclusion:r.conclusion||'',head:r.head_sha,branch:r.head_branch,event:r.event,attempt:r.run_attempt,url:r.html_url,createdAt:r.created_at,updatedAt:r.updated_at,startedAt:r.run_started_at||''}))};
       rememberSupersededProofs(this.store, [...prior.runs, ...state.runs]);
       this.store.state.github=state;
