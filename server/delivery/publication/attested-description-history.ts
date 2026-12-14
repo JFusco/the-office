@@ -6,6 +6,8 @@ import { matchesBoundDescription } from './description-continuity';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
 import type { TicketJob } from '../../../src/shared';
 import type { AttestedMetadataRecheck, PRMetadataRepair } from '../../../src/contracts/pr-metadata';
+import type { EffectWriter } from '../../../src/contracts/write-identity';
+import { botEditor } from './bot-editor';
 
 type Binding = PRMetadataRepair['binding'];
 type Content = { title: string; body: string };
@@ -18,13 +20,19 @@ export function matchesAttestedRevision(history: DescriptionHistory, recheck: At
         history.revision.lastEditedAt === selection.editedAt && !history.edits.some(edit => edit.deletedAt !== null);
 }
 
-/** Exactly one new native edit in front of the unchanged attested revision suffices for the coordinated write. */
-export function matchesAttestedWrite(history: DescriptionHistory, b: Binding, selected: Content, login: string, dispatched: string): boolean {
+/**
+ * Exactly one new native edit in front of the unchanged attested revision suffices for the coordinated write. An App
+ * writer's edit must be its pinned bot by numeric id and either login form (`bot-editor.ts`); any other writer's login
+ * is compared as it is.
+ */
+export function matchesAttestedWrite(history: DescriptionHistory, b: Binding, selected: Content, writer: Pick<EffectWriter, 'principal' | 'login' | 'botId'>, dispatched: string): boolean {
     const before = b.staleDescription?.revision;
     if (!before || !matchesBoundDescription(history, { ...b, before: selected }) || history.edits.length !== before.edits + 1 ||
         history.edits.some(edit => edit.deletedAt !== null)) return false;
     const added = history.edits.filter(edit => edit.id === history.revision.lastEditId);
-    if (added.length !== 1 || added[0].editor?.login !== login || added[0].id === before.lastEditId ||
+    const byWriter = (editor: DescriptionHistory['edits'][number]['editor']) =>
+        writer.principal === 'app' ? botEditor(editor, writer) === 'match' : editor?.login === writer.login;
+    if (added.length !== 1 || !byWriter(added[0].editor) || added[0].id === before.lastEditId ||
         !(Date.parse(added[0].editedAt) > Date.parse(before.lastEditedAt ?? '') &&
           Math.floor(Date.parse(added[0].editedAt) / 1000) >= Math.floor(Date.parse(dispatched) / 1000))) return false;
     const baseline = descriptionRevision({ edits: history.edits.filter(edit => edit.id !== added[0].id),

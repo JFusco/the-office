@@ -45,6 +45,7 @@ import { prepareRefusalPickup } from '../parking/refusal-pickup';
 import { RefusalPickupParkFailure } from '../parking/park';
 import { ConflictingRefusal, repeatRefusal, refusalOrigin } from './blocked-implement-refusal';
 import { assertNoModelFallback } from '../attempts/retry-entry';
+import { assertWorkerAdmitted } from '../../github/identity/worker-gate';
 import { redispatchSavedAssessment } from '../recovery/redispatch-assessment';
 import { finishMetadataPark } from '../parking/finish-metadata-park';
 import { inspectMetadataPark, recordMetadataParkIssueStop } from '../parking/inspect-metadata-park';
@@ -368,7 +369,7 @@ export class GitHubDelivery {
             const writerCheckout = await observeWriterCheckout(this, job);
             const reacceptedQA = await savedQAResult(this, job);
             const harnessResult = reacceptedQA ?? await runHarnessStage(this, job, root, readyChecks);
-            if (!harnessResult) { assertNoModelFallback(job); assertDeliveryMayMutate(this.store, this.jobs, job, expectedHead); }
+            if (!harnessResult) { assertNoModelFallback(job); assertWorkerAdmitted(this.store, job.stage); assertDeliveryMayMutate(this.store, this.jobs, job, expectedHead); }
             const correction = harnessResult ? undefined : await runMarkerCorrection(this, job, { store: this.store, root, inputSha256, beforeWorkers,
                 task: text => deliveryTask({ store: this.store, project, job, root, issue, instructions: text, policyInstruction, discoveryNote, technicalPhase, recoveredFindingIds }) });
             if (correction?.kind === 'settled') return;

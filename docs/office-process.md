@@ -1794,7 +1794,9 @@ same exact revision and write-order checks.
 
 The guarded body-only write reads the live revision just before dispatch. GitHub does not condition
 the PATCH on the revision, so the operator coordinates the write and the Office verifies afterward
-that all prior edits remain and exactly one new edit matches the selected body. Extra or ambiguous
+that all prior edits remain and exactly one new edit matches the selected body. That edit must be by the
+dispatch's own writer: for the Office App, its pinned bot by numeric id and either login form, as in the patch
+observation; for the operator, its login. Extra or ambiguous
 edits hold readiness on the original Effect. A lost response is read back on that Effect without
 another PATCH. Fresh Lead readiness must verify the reserved metadata finding, preserve the carried
 advisories and recheck the saved description and card revisions before the ordinary merge gates.
@@ -2840,7 +2842,9 @@ Every Office GitHub mutation is a write route: one project and one fixed operati
 `comment`, `workflow-dispatch`, `workflow-rerun`, `board-add`, `board-status` and `board-field`. The
 inventory (`write-inventory.ts`) lists every publisher of each route, the mutation it sends, and the
 publishers that do not yet go through the checked claim: the journal-only board writers and the model
-workers that still publish directly until D4. A route is sent as the operator (Joe's stored `gh` login) or
+workers that still publish directly until D4. Two of those workers are gated rather than shared: the draft and
+preparation workers, which can edit a pull request (`rest-update-pull`) wherever the harness does not run their
+stage. A route is sent as the operator (Joe's stored `gh` login) or
 as the Office GitHub App, never by a model's choice.
 
 - **Configuration.** The public `githubApp` block of `office-config.json`
@@ -2916,9 +2920,23 @@ as the Office GitHub App, never by a model's choice.
   - **Issue packets** and their payloads and digests are unchanged.
 - **Promotion.** `office-app` applies only when every mutation of the route has a verified, actor-bearing
   trial for the full binding, the trials follow the route's latest revocation (or none, on first
-  promotion), no proof belongs to an earlier activation, and no unchecked publisher shares the route. One
+  promotion), no proof belongs to an earlier activation, and no unchecked publisher shares the route. A gated
+  worker of the route must also have drained: promotion is refused while one has a run that has not ended, or
+  while any delivery claim is stopping, because its processes are not yet observed gone. One
   project transaction saves the marker on the first proof id in sorted order and sets the reference;
   ordinary App writes start only after it commits. Reloading the same activation changes nothing.
+- **Worker gate.** The draft and preparation model workers can edit a pull request under the shared login: the
+  draft worker on a job the harness does not deliver (a legacy-recovery job, or any job on a project that is not
+  hands-off), and the preparation worker wherever the harness does not prepare, including its hands-off fallback
+  for a closed pull request, a different base or open dependents. While the project's `pr-edit` route is requested
+  (a `qualify` or `office-app` entry), active, or held, either worker stops before its model starts, with no
+  model worker started and the job blocked for a person (`server/github/identity/worker-gate.ts`). A route
+  admits them only when an ordinary write would select the operator cleanly: never activated with no App entry,
+  or revoked with its committed rollback entry and an unchanged binding. Ordinary harness preparation is not
+  affected. The configuration is read at start-up, so in any run of the service that can promote the route the
+  gate has already refused these workers; the promotion's drain check covers any worker started before it.
+  Deploy a change to the entry only while the service is idle. A worker process whose id was never recorded,
+  because the service stopped between starting it and saving its id, is outside what the store can see.
 - **Rollback.** On active(X), `{ "mode": "operator", "revokes": "X" }` re-reads and matches the reference,
   Effect, marker and binding inside one transaction, saves the rollback digest and project time on X and sets
   revoked(X). Operator writes resume only after that commit, through the stored login with ambient

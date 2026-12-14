@@ -99,7 +99,7 @@ export async function publishMetadata(delivery: GitHubDelivery, job: TicketJob):
             if (!effect?.dispatchedAt || !effect.writer?.login) throw new Error('The attested body update lacks its own writer and dispatch');
             const history = await readDescriptionHistory(store, execute, b.pr, true);
             checkPatchReadGuard(sink, checkReadIdentity);
-            const matched = matchesAttestedWrite(history, b, selected, effect.writer.login, effect.dispatchedAt);
+            const matched = matchesAttestedWrite(history, b, selected, effect.writer, effect.dispatchedAt);
             const observation = { revision: history.revision, edits: history.edits, contentSha256: digest({ title: history.title, body: history.body }), matched };
             store.transaction(() => {
                 checkReadIdentity();
