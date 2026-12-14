@@ -30,7 +30,7 @@ import { DATA, ROOT } from '../config';
 import { releaseIdentity } from '../release-identity';
 import { closeOfficeImprovement } from '../../knowledge/close-office-improvement';
 import { assertHarnessMayMerge } from '../../delivery/readiness/merge-ceiling';
-import { appTrialComment } from '../../github/identity/app-trial/trial-comment';
+import { runAppTrial } from '../../github/identity/app-trial/trial-route';
 import { configureTriage } from '../../triage/configure';
 import { quotaCheck } from '../../github/quota-hold';
 import { command } from '../../workers/process';
@@ -63,8 +63,8 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
                 if (url.searchParams.get('project') !== store.project.id || !coordinator)
                     throw new Error('An exact GitHub project is required for stopped workflow audit');
                 return json(await auditStoppedWorkflow(new GitHubDelivery(store, engine, coordinator.execute), key, workflowAudit), 200);
-            // Joe's approved GitHub App trial: checked against the store, config and GitHub, then sent once through Effects.
-            case 'app-trial-comment': return json(await appTrialComment(store, command, appTrial), 200);
+            // Joe's approved GitHub App trial (a comment, or a pull request description edit): checked against the store, config and GitHub, then sent once through Effects.
+            case 'app-trial-comment': return json(await runAppTrial(store, command, appTrial), 200);
             case 'continue-saved-implementation': return json(await decideImplementation(store, key, implementationContinuation, engine.implementationOwnership), 202);
             case 'recover-cto-input': return json(recoverCTOInput(store, messageId, DATA), 202);
             case 'recover-it-handoff':

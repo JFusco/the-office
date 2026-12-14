@@ -4,6 +4,7 @@ import { holdReason } from '../../../office/project-holds';
 import { harnessEffect } from '../../harness/effect';
 import { readBackOrThrow } from '../../harness/read-retry';
 import { projectGraphql, type Execute } from '../../board/project-graphql';
+import { PIN_COURIER_PR_QUERY } from './pin-courier-read';
 import type { PendingTrackerLink } from './pending-tracker-link';
 import { resumeLinkedDelivery } from './resume-linked-delivery';
 import { findTrackingIssue } from '../dependabot/tracking-issue';
@@ -28,8 +29,7 @@ export async function relinkPinCourier(store: Store, execute: Execute, record: D
             throw new Error('Pin Courier link repair is held or its original delivery is active/changed');
     };
     const [owner, name] = store.project.repository.split('/');
-    const read = async () => (await projectGraphql(store, execute,
-        'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){id url state headRefOid body lastEditedAt editor{__typename login ... on Bot{databaseId}} closingIssuesReferences(first:100){nodes{number url} pageInfo{hasNextPage}}}}}',
+    const read = async () => (await projectGraphql(store, execute, PIN_COURIER_PR_QUERY,
         { owner, name, number: pr.number })).repository?.pullRequest;
     const issueUrl = `https://github.com/${store.project.repository}/issues/${issue}`;
     const linked = (p: any, head: string) => p?.url === pr.url && p.state === 'OPEN' && p.headRefOid === head &&

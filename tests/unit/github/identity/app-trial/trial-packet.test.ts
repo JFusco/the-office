@@ -91,3 +91,13 @@ describe('a pull request conversation trial', () => {
         expect(() => bindPacket(PROJECT, parsed({ ...PR_PACKET, expectedDigest: relabeled }))).toThrow(/does not match the approved change/);
     });
 });
+
+test('the comment packets keep their shapes, key order and digests now that a description packet shares their identity fields', () => {
+    expect(canonicalDigest(PACKET)).toBe('056ab54f3f2b09868d751823d0e435ab07b3386de7a79284f5f3bd95e4ffaf13');
+    expect(canonicalDigest(PR_PACKET)).toBe('eec238ef692fe9c7a7598a66855b45393373ecc3dda87272283701d007ba767a');
+    // A parsed packet keeps the field order the schema had before the identity fields were shared.
+    const named = ['projectId', 'repository', 'repositoryId', 'appId', 'installationId', 'botLogin', 'botId', 'effectId', 'marker', 'body', 'beforeDigest', 'expectedDigest'];
+    expect(Object.keys(AppTrialPacket.parse(PACKET))).toEqual([...named, 'issue']);
+    expect(Object.keys(AppTrialPacket.parse(PR_PACKET))).toEqual([...named, 'pull']);
+    expect(() => AppTrialPacket.parse({ ...PACKET, edit: {} })).toThrow();
+});

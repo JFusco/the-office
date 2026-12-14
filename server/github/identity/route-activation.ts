@@ -8,6 +8,7 @@ import { normalizedProofs, rollbackDigest } from './route-entry';
 import { routeOf, sharedPublishers } from './write-inventory';
 import { checkpointPublisher } from './checkpoint-publisher';
 import { workerDrainRefusal } from './worker-drain';
+import { prEditProofRefusal } from './app-trial/pr-edit-proof';
 import { MUTATIONS, routeMutations, type WriteOperation } from './write-operations';
 
 /**
@@ -89,6 +90,7 @@ function proofRefusal(store: Store, config: GitHubAppConfig, operation: WriteOpe
     const evidence = proof.qualification;
     if (!evidence || evidence.actor.login !== writer.login || writer.login !== config.botLogin || config.botId !== undefined && evidence.actor.id !== config.botId || evidence.target !== writer.binding.target)
         return 'a proof Effect has no actor-bearing read-back for the App on its bound target';
+    return prEditProofRefusal(config, operation, proof);
 }
 
 /**

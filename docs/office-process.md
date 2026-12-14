@@ -2905,7 +2905,11 @@ as the Office GitHub App, never by a model's choice.
   target, pre-state digest and intended-change digest; every other write on the route still uses the
   operator, and a retry suffix needs its own grant. A different target or change on the reserved id holds.
   The trial is verified by the adapter's independent read-back; only actor-bearing evidence (the bot on the
-  bound target) qualifies. A lost response is reconciled read-only under the saved App writer.
+  bound target) qualifies. A lost response is reconciled read-only under the saved App writer. A `pr-edit`
+  trial may designate only the trial command's own adapter, `github-pr-edit-trial`
+  (`server/github/identity/trial-grant.ts`): start-up refuses an entry naming a harness PATCH, and the
+  resolver holds the designated id of one that reaches it any other way, so a harness or CI metadata PATCH,
+  including one an earlier build prepared, is never sent or qualified as the App trial.
 - **App comment trial command.** `pnpm office app-trial check|run --project <id> --file <packet.json>`
   (`server/github/identity/app-trial/`) posts Joe's approved public packet to `/api/commands`, under the
   service's origin, fence and body-size checks. The packet names the project, repository and id, App,
@@ -2956,9 +2960,54 @@ as the Office GitHub App, never by a model's choice.
   - **Qualification.** Only this operation qualifies a PR conversation comment, with the saved POST ID and
     the bot by login and id. A harness proof comment on a PR records no evidence.
   - **Issue packets** and their payloads and digests are unchanged.
+- **Pull request description trial.** The same command takes a packet keyed by `edit`, which never parses as a
+  comment packet (`server/github/identity/app-trial/trial-pr-edit.ts`). It qualifies the `pr-edit` route.
+  - **Packet.** The common identity fields, then `edit`: the PR's number, id, node id, head sha and ref and
+    base ref; the one issue it natively closes; the approved current title, body and edit-history
+    fingerprint (`descriptionRevision`); and the new body. The pre-state digest covers the title, body and
+    fingerprint; the change digest covers the PR facts, the issue and the new body. The command body must
+    stay within the 4,096-byte request limit, so both bodies are at most 1,000 characters. A new body
+    holding text the Office redacts when it saves an intent (a credential-like query value, for example) is
+    refused, because the claim sends the saved payload.
+  - **Admission.** As for a comment trial, against the pending `pr-edit` entry, with work `pr`. The PR must
+    also be unowned: no Office job that has not finished and no adoption names it. Use a scratch PR.
+  - **Check.** `check` reads the PR at its approved identity, head and base, the exact pre-state, and every
+    scoped read below as the operator, and answers with that read report. It sends nothing and creates no
+    intent.
+  - **Scoped reads.** As the boundary's credential check, under the App token minted for `rest-update-pull`,
+    the trial runs every read a `pr-edit` adapter makes after promotion
+    (`server/github/identity/app-trial/scoped-reads.ts`): the PR over REST, its closing references by
+    `gh pr view`, the paginated closing references, the delivery closing-link read-back, the description
+    edit history with editor evidence, the linked issue, and the dependency-bot body and link read. Each
+    is read-only and records its own outcome (`ok`, `forbidden`, `not-found`, `differs` or `failed`); the
+    dependency-bot read is `ok` only for the open PR at the approved head, as the relink requires. The
+    report is saved on the intent's receipt at once. Any read that is not `ok` rejects the intent unsent;
+    its saved error and the command's answer list every outcome, and the trial is spent. After the reads,
+    the PR target and the exact pre-state are read again under the App token; that history read must
+    also show the PR open at the approved head and base, and the patch observer's baseline must have
+    matched the approved history.
+  - **Dispatch.** One body-only PATCH through Effects with the patch observer; the title is never sent.
+    The scoped-read report is saved on the claimed intent before the PATCH and kept on the receipt,
+    including one a reconciliation writes. The receipt also holds the PR opener's numeric id from the REST
+    read after the PATCH.
+  - **Qualification.** Only the dispatch's own observation qualifies: a first read the dispatch reserved
+    (never reconciliation), observed with matched content, under the trial adapter, the trial
+    authorization and a trial grant. The recomputed comparison must show exactly one new edit by the pinned
+    bot (by numeric id), recorded with the edit id, that id and the pinned REST login. A first edit of a
+    never-edited description also qualifies, only in its one unambiguous shape
+    (`server/github/identity/app-trial/first-edit.ts`): an unedited baseline, then exactly the original
+    entry, dated at the PR's creation and made by someone other than the App (neither the bot's login nor
+    its numeric id), and the App's own later
+    edit. A baseline with no edits qualifies only in that shape. Delivery's shared comparison and its D5
+    rule are unchanged. A PR the App opened (its opener id is the bot's) or one with no opener id stays
+    unqualified. A lost response is read back under the saved writer, never resent, and never qualifies.
+  - **Requalification** after a rollback is not supported by this command, which sends no `revokes`.
 - **Promotion.** `office-app` applies only when every mutation of the route has a verified, actor-bearing
   trial for the full binding, the trials follow the route's latest revocation (or none, on first
-  promotion), no proof belongs to an earlier activation, and no unchecked publisher shares the route. A gated
+  promotion), no proof belongs to an earlier activation, and no unchecked publisher shares the route. A
+  `pr-edit` proof also needs the configured numeric bot id it pinned, a saved qualification that recomputes
+  exactly from its dispatch observation, and a receipt showing every scoped read `ok` under its own
+  installation token, so a missing permission stops promotion (`app-trial/pr-edit-proof.ts`). A gated
   worker of the route must also have drained: promotion is refused while one has a run that has not ended, or
   while any delivery claim is stopping, because its processes are not yet observed gone. One
   project transaction saves the marker on the first proof id in sorted order and sets the reference;

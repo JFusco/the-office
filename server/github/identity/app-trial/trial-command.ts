@@ -12,7 +12,8 @@ const USAGE = 'pnpm office app-trial check|run --project PROJECT --file PACKET.j
 
 /**
  * `pnpm office app-trial`: sends one approval packet to the running Office, which validates, binds and dispatches it
- * (`trial-comment.ts`). `check` creates and sends nothing. `run` sends the approved comment once, or reads back the
+ * (`trial-comment.ts`, or `trial-pr-edit.ts` for a packet keyed by `edit`). `check` creates and sends nothing. `run`
+ * sends the approved comment or description edit once, or reads back the
  * Effect already attempted; running it again with the same packet is the read-back. The project is never defaulted.
  * Returns the exit code: zero for a bound check or a qualified run.
  */

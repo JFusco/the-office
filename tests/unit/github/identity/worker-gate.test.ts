@@ -1,11 +1,12 @@
 import { afterEach, expect, test } from 'vitest';
-import type { EffectIntent, WorkTime } from '../../../../src/shared';
+import type { WorkTime } from '../../../../src/shared';
 import type { RouteEntry } from '../../../../server/github/identity/app-config';
 import { promoteRoute, revokeRoute, routeState } from '../../../../server/github/identity/route-activation';
 import { gatedStages } from '../../../../server/github/identity/worker-drain';
 import { assertWorkerAdmitted, routeExclusion } from '../../../../server/github/identity/worker-gate';
 import { retainStoppingClaim } from '../../../../server/scheduling/stopping-claims';
 import { appConfig, APP, routeFixture, type RouteFixture } from './support/route-fixture';
+import { editProof } from './support/pr-edit-proof';
 
 let f: RouteFixture;
 afterEach(() => f?.cleanup());
@@ -15,17 +16,9 @@ const active: RouteEntry = { mode: 'office-app', proofEffectIds: [PROOF] };
 const qualify: RouteEntry = { mode: 'qualify', effectId: PROOF, installationId: APP.installationId, repositoryId: APP.repositoryId, adapter: 'github-pr-body',
     target: TARGET, beforeDigest: 'a'.repeat(64), expectedDigest: 'b'.repeat(64) };
 
-/** A verified, actor-bearing App trial of the `pr-edit` route, saved as the trial command will save one. */
+/** A verified, actor-bearing App trial of the `pr-edit` route, saved as the trial command saves one. */
 function proof() {
-    const at = f.store.clock.now().toISOString();
-    f.store.putEffect({ id: PROOF, work: { projectId: 'brain', kind: 'pr', id: '7' }, attemptId: PROOF, operation: 'github-pr-body', target: TARGET,
-        authorization: 'joe-approved-app-trial', payload: {}, expectedState: {}, status: 'verified', createdAt: at, dispatchedAt: at, verifiedAt: at,
-        receipt: null, error: '', elapsedMs: 0,
-        writer: { principal: 'app', projectId: 'brain', repository: 'JFusco/brain', operation: 'pr-edit', login: APP.botLogin, appId: APP.appId,
-            installationId: APP.installationId, botId: APP.botId, repositoryId: APP.repositoryId, grant: { kind: 'trial', entryDigest: 'c'.repeat(64) },
-            binding: { adapter: 'github-pr-body', target: TARGET } },
-        qualification: { record: 'UCE_1', target: TARGET, transition: 'description edited', actor: { login: APP.botLogin, id: APP.botId }, observedAt: at },
-    } as EffectIntent);
+    f.store.putEffect(editProof(PROOF, { id: 'brain', repository: 'JFusco/brain' }, TARGET, APP));
 }
 function worker(stage: string, status: string, claimId?: string) {
     (f.store.state.workLog ??= []).push({ id: `${stage}-${status}`, stage, status, ...(claimId ? { claimId } : {}) } as unknown as WorkTime);

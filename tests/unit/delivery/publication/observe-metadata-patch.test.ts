@@ -545,33 +545,16 @@ test('a legacy prepared App intent dispatches without a marker or extra reads', 
     expect(f.store.getEffect(f.id)?.receipt).toStrictEqual(receiptOf(f, 'delivery'));
 });
 
-test('trial pre-state and subsequent verified-content reads leave the dispatch observation alone', async () => {
+test('a pr-edit trial designating a harness PATCH is held: no App token, no PATCH and no qualification', async () => {
     const f = metadataFixture(true), { record } = f;
     const id = `harness:${f.job.id}:pr-metadata:${record.id}`, operation = 'github-pr-metadata', target = f.job.prUrl;
-    const { workerId, resultSha256, proposalSha256, selected } = record.assessment!;
-    const payload = { binding: record.binding, origin: record.origin, original: null, workerId, resultSha256, proposalSha256, selected };
-    const beforeDigest = canonicalDigest(null);
-    usePatchApp(f.store, { mode: 'qualify', effectId: id, adapter: operation, target, beforeDigest,
-        expectedDigest: canonicalDigest({ operation, target, payload }), installationId: APP.installationId, repositoryId: APP.repositoryId });
-    const execute = f.delivery.execute, stages: string[] = [];
-    f.delivery.execute = (program, args, options) => {
-        const row = f.store.getEffect(id);
-        if (args.includes('PATCH')) {
-            expect(row?.patchObservation).not.toHaveProperty('firstRead');
-            expect(row?.writer).toMatchObject({ grant: { kind: 'trial' }, binding: { beforeDigest } });
-        }
-        if (isHistory(args, options?.input)) stages.push(row?.status ?? 'unprepared');
-        return execute(program, args, options);
-    };
-    const publish = () => f.run(() => publishMetadata(f.delivery, f.job));
-    await publish();
-    const settled = f.store.getEffect(id)!;
-    expect(settled).toMatchObject({ status: 'verified', patchObservation: { firstRead: { source: 'dispatch', status: 'observed' } } });
-    expect(settled.qualification).toBeUndefined();
-    await publish();
-    expect(f.store.getEffect(id)).toStrictEqual(settled);
-    expect(stages).toEqual(['prepared', 'dispatching']);
-    expect(f.writes.patches).toBe(1);
+    // Start-up refuses this entry; a hand-built one reaches the resolver, which holds the designated id.
+    usePatchApp(f.store, { mode: 'qualify', effectId: id, adapter: operation, target, beforeDigest: canonicalDigest(null),
+        expectedDigest: 'b'.repeat(64), installationId: APP.installationId, repositoryId: APP.repositoryId });
+    const execute = f.delivery.execute, principals = new Set<string>();
+    f.delivery.execute = (program, args, options) => { principals.add(currentPrincipal()); return execute(program, args, options); };
+    await expect(f.run(() => publishMetadata(f.delivery, f.job))).rejects.toThrow(/pr-edit writes are held: a pr-edit trial may designate only the trial command's own adapter/);
+    expect([f.store.getEffect(id), f.writes.patches, [...principals].filter(principal => principal !== 'operator')]).toEqual([undefined, 0, []]);
 });
 
 test('the operator fallback and synthetic original recovery retain their uninstrumented write path', async () => {
