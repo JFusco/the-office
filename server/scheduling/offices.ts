@@ -40,6 +40,7 @@ import { randomUUID } from 'node:crypto';
 import { Scheduler } from './scheduler';
 import { systemClock } from '../office/clock';
 import { scheduledWork } from './scheduled-work';
+import { inventoryWorker } from '../workers/session-inventory-worker';
 import { SessionBridge } from '../workers/session-bridge';
 import { Coordinator } from './coordination';
 import { resolve } from 'node:path';
@@ -117,7 +118,7 @@ export class Offices {
         return { context:{stores:this.stores(),brain:new CommittedBrain()}, dailyStatus: (date: string) => this.control.forDate?.(date)?.status,
             propose: (store: Store, rollupId: string, proposals: Parameters<typeof proposeOfficeLessons>[3]) => { const ids = proposeOfficeLessons(this.control, store.project.id, rollupId, proposals, Object.fromEntries((knowledgeSnapshot(store.project.id,store.state.knowledge,checkedProjectKey(store.project))?.lessons || []).flatMap(lesson => lesson.evidence).map(proof => [proof.ref, proof]))); mirrorOfficeKnowledge(this.control, this.stores().values()); return ids; } };
     }
-    sessions = new SessionBridge(() => [...this.entries.values()].map(e => e.store));
+    sessions = SessionBridge.forOffice(() => [...this.entries.values()].map(e => e.store), inventoryWorker());
     entries = new Map<string, {
         store: Store;
         engine: Engine;

@@ -2359,6 +2359,11 @@ Morgan or Joe:
   service that died then is removed by a sweep at start and every five minutes after, once it is older
   than a minute
   (`server/workers/session-snapshot-cleanup.ts`). Hosts without the clone primitive keep the byte copy.
+- Office collects native sessions, their context and Git checkout identities in a reusable
+  background worker. A refresh makes one round trip from the service, so a busy service loop
+  cannot delay each session read in turn. The 45-second ownership window starts before dispatch.
+  Office applies current worker claims on receipt. A failed scan leaves ownership unverified and
+  the next refresh can start a new worker.
 - The session inventory is complete when every Codex process is explained: by a session transcript it
   holds, by being a running Office worker, or by descending from one of these. Three kinds of process
   that hold no transcript and cannot work in a checkout are explained by what they are: an exec-server
