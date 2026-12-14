@@ -33,6 +33,9 @@ import { requeueUndispatchedAssessments } from '../delivery/recovery/undispatche
 import { requeueRefusedQAResults } from '../delivery/recovery/refused-qa-result';
 import { retireBacklogged } from '../delivery/parking/retire-backlogged';
 import { requeueReturned } from '../delivery/parking/requeue-returned';
+import { purgeRemoved } from '../delivery/candidate/move-aside';
+import { cleanupDeliveryScratch } from '../delivery/candidate/delivery-scratch';
+import { cleanupRetiredCheckouts } from '../delivery/candidate/retired-checkout';
 import { retryCandidateCleanup } from '../delivery/candidate/retry-candidate-cleanup';
 import { adoptDependabot } from '../delivery/intake/dependabot/adopt';
 import { trackDependabotAlerts } from '../delivery/intake/dependabot/track-alerts';
@@ -388,6 +391,12 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
                 }
                 return withRecoveryReadPass(recoveryReadPass, () => delivery.observe(() => this.dependencyStores()));
             });
+            if (!this.store.state.paused && !this.store.state.draining)
+                await cleanupRetiredCheckouts(delivery, () => this.dependencyStores());
+            if (!this.store.state.paused && !this.store.state.draining)
+                cleanupDeliveryScratch(this.store, delivery.observableJobs());
+            if (!this.store.state.paused && !this.store.state.draining && hasBackgroundAuthority(this.state))
+                purgeRemoved(this.execute, this.store.project.repo);
             if (attempt) attempt.publication = 'returned';
             if (background) await withGitHubSource('merge-notices', () => observeGitHubMergeNotices(delivery, inventory, this.mergeNoticeEvidence));
         }

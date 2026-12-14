@@ -769,6 +769,21 @@ or outside it, uncommitted work, or an open pull request from or into the branch
 everything. A cleanup recorded before a maintenance run's candidate counted is tried once more by
 the poll. A branch the Office did not create is left alone.
 
+The harness checks the linked worktree registration, branch, head, lock and local changes before
+removal. It preserves cited evidence and unknown ignored files. Uncited generated dependency
+and build directories, Husky's generated hooks and identical local input copies may be removed.
+The harness unregisters only the inspected worktree and deletes a direct local ref only at the
+observed commit. An assignment poll with current background authority retries confirmed disposals
+by directory identity while the project is neither paused nor draining. It removes the empty `.office-removed`
+and sibling `<repo>-worktrees` directories with nonrecursive directory removal. An unexpected
+entry or an unconfirmed move stays for inspection.
+
+GitHub delivery workers put disposable files and temporary screenshots in
+`ticket-work/<job>/.office-scratch`. Final screenshots, QA reports and other evidence stay
+outside that directory. After completion or cancellation, a regular poll removes only that
+private directory when the job has no pending cleanup, worker or claim and does not cite it.
+A linked directory or a reference to scratch preserves it. The next poll retries failed removals.
+
 The remote branch is deleted through the provider API, not by a push, so the repository's pre-push
 hook does not run on a delete. Deleting a merged branch a second time changes nothing more. When an attempted delete is still
 unverified ten minutes later and the branch is read back at the delivered head with every guard
@@ -783,8 +798,13 @@ A person moving a stopped job's card to Backlog retires the job
 project and in every mode, for each job the Office may act on: every job with background authority,
 and under runtime-only triage the jobs triage or a person admitted. The job is kept while it has a
 pull request, a live worker, a queued request, an active claim, an unverified board update or an
-unsettled write. A candidate the Office created is removed first; a branch or worktree a worker
-made itself is left where it is, and the retirement says so. On a project that is not hands-off,
+unsettled write. The Office first removes its own clean worktree. If the candidate was published
+at its recorded head and has no PR, retirement keeps its remote branch and any matching local
+branch for recovery. An unpublished local branch is removed only when Git proves its tip is in
+the live target. The cleanup record names retained refs, and a fresh pickup uses a job-specific
+name when a predecessor retains refs or has a scheduled retirement cleanup still pending.
+Remote branch deletion requires verified closeout. A worker-created checkout stays in place.
+On a project that is not hands-off,
 a job picked up from Backlog, or started by a person with no recorded lane, may still sit in the
 placement it was found in. It is retired only when the card's Status was set after the job began.
 Under triage the card then rests in Backlog. The placement was used while the job was live, so only
@@ -1353,11 +1373,15 @@ The job stays as it is while any of these hold (`retirement-hold.ts`):
   next poll reads again.
 
 An ended worker run whose result was never accepted does not hold the job. Retirement sends nothing to a
-provider and keeps the run's session, the worktree and the branch. The job is cancelled once with a
-verified `external-delivery-readback` receipt for the issue, and no Office review, CI or completion is
-claimed. The Office does not move the card. Reopening the issue does not start the job again under
-triage, because the cancelled job used its Ready promotion; moving the card back to Backlog does. A
-worktree kept at the same path has to be removed before a fresh candidate can be created there.
+provider and keeps the run's session. The job is cancelled once with a verified
+`external-delivery-readback` receipt. The Office leaves the card alone and claims no review, CI
+or delivery completion. When the job owns the checkout the same transaction schedules a separate
+cleanup. A regular assignment poll checks the holds again, verifies an unpublished clean checkout
+at the recorded head or original base, and applies the retirement branch rule above. Changed
+ownership, local edits, a competing job, a published ref or missing proof stop cleanup.
+The outbox reports pending cleanup. Old cancellations alone grant no removal authority.
+Reopening the issue does not start the job again under triage because the cancelled job used its
+Ready promotion. Moving the card back to Backlog does.
 
 
 | Observation | Next action | Boundary |

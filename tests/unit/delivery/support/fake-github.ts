@@ -1,8 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, realpathSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { Store } from '../../../../server/store/store';
 import { Engine } from '../../../../server/scheduling/engine';
+import { CommandFailure } from '../../../../server/workers/process';
 import { GitHubDelivery } from '../../../../server/delivery/pipeline/github-delivery';
 import { projectById } from '../../../../server/office/projects';
 import { promotionBase, type PromotionBefore, type PromotionTarget } from '../../../../server/delivery/intake/backlog-promotion-ledger';
@@ -69,6 +70,7 @@ export function fakeGitHub(issueNumber = 5, options: { onDisk?: boolean; reposit
         remote: {} as Record<string, string>,
         local: { head: BASE, branch: '', dirty: false } as { head: string; branch: string; dirty: boolean; status?: string },
         localBranches: new Set<string>(),
+        localSymrefs: new Map<string, string>(),
         comments: [] as any[],
         runs: [] as any[],
         lanes: [{ id: 'ready', name: 'Ready' }, { id: 'progress', name: 'In progress' }, { id: 'review', name: 'In review' }, { id: 'done', name: 'Done' }, { id: 'block', name: 'Block' }, { id: 'backlog', name: 'Backlog' }],
@@ -132,15 +134,34 @@ export function fakeGitHub(issueNumber = 5, options: { onDisk?: boolean; reposit
             // Repository instructions at the fetched target, read before a stage that starts in the primary checkout.
             if (cmd === 'ls-tree' && rest.join(' ') === `${BASE} -- AGENTS.md`) return `100644 blob ${'e'.repeat(40)}\tAGENTS.md\n`;
             if (cmd === 'show' && rest[0] === `${BASE}:AGENTS.md`) return '# Synthetic repository instructions\n';
+            if (cmd === 'update-ref' && rest[0] === '--no-deref' && rest[1] === '-d') {
+                if (state.local.head !== rest[3]) throw Error('Branch changed');
+                state.localBranches.delete(rest[2].replace('refs/heads/', ''));
+                return '';
+            }
             if (cmd === 'branch') { if (rest[0] === '-D') { state.localBranches.delete(rest[1]); return ''; } return state.local.branch; }
             if (cmd === 'status' && rest.includes('--porcelain=v2')) return state.local.status ??
                 `# branch.oid ${state.local.head}\n# branch.head ${state.local.branch}\n${state.local.dirty ? '? changed.txt\n' : ''}`;
             if (cmd === 'status') return state.local.status ?? (state.local.dirty ? ' M file.ts' : '');
-            if (cmd === 'for-each-ref') return state.localBranches.has(rest[1].replace('refs/heads/', '')) ? state.local.head : '';
+            if (cmd === 'ls-files' && rest.includes('--ignored')) return '';
+            if (cmd === 'for-each-ref') {
+                const target = state.localSymrefs.get(rest[1]), branch = (target ?? rest[1]).replace('refs/heads/', '');
+                if (!state.localBranches.has(branch)) return '';
+                return state.local.head + (target && rest[0].includes('%(symref)') ? '\t' + target : '');
+            }
+            if (cmd === 'symbolic-ref' && rest[0] === '--quiet') {
+                const target = state.localSymrefs.get(rest[2]);
+                if (target) return target;
+                throw Object.assign(new CommandFailure('Not a symbolic ref', 'other', true), { nativeExitCode: 1 });
+            }
             if (cmd === 'worktree') {
                 if (rest[0] === 'remove') { rmSync(rest.at(-1)!, { recursive: true, force: true }); return ''; }
                 if (rest[0] === 'prune') return '';
-                if (rest[0] === 'list') return '';
+                if (rest[0] === 'list') {
+                    const path = resolve(repo + '-worktrees', state.local.branch.slice(6));
+                    return state.local.branch && existsSync(path) ? ['worktree ' + realpathSync(path), 'HEAD ' + state.local.head,
+                        'branch refs/heads/' + state.local.branch, '', ''].join(args.includes('-z') ? '\0' : '\n') : '';
+                }
                 mkdirSync(rest[3], { recursive: true }); state.localBranches.add(rest[2]); Object.assign(state.local, { head: rest[4], branch: rest[2], dirty: false }); return '';
             }
             if (cmd === 'merge-base') { if (state.notAncestor) throw new Error('not an ancestor'); return ''; }
@@ -151,7 +172,12 @@ export function fakeGitHub(issueNumber = 5, options: { onDisk?: boolean; reposit
             if (cmd === 'log' && rest[0] === '-z') return state.markerLog;
             if (cmd === 'log') return 'fix(sources): restore release scans\n';
         }
-        if (program === 'rm') return '';
+        if (program === 'rm') {
+            const path = resolve(args.at(-1)!);
+            if (!path.startsWith(repo + '-worktrees/.office-removed/')) throw Error('Unexpected synthetic removal');
+            rmSync(path, { recursive: true, force: true });
+            return '';
+        }
         if (program === 'pnpm') { if (state.lintFails) throw new Error('lint:pr failed'); return ''; }
         if (program === 'gh' && args[0] === 'pr') {
             const flag = (name: string) => args[args.indexOf(name) + 1];

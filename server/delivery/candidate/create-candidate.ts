@@ -58,6 +58,14 @@ export async function createCandidate(store: Store, execute: Execute, job: Ticke
         throw new Error('Fetched target identity is unavailable');
     assertEmployeeBase(store,job,base);
     const identity = candidateIdentity(repo, issue.number, issue.title);
+    // A retired attempt may still own its original checkout or recovery refs.
+    if (store.state.coordination?.jobs?.some(prior => prior.status === 'cancelled' && prior.key === job.key &&
+        prior.branch === identity.branch && (prior.candidateCleanup?.keptLocal || prior.candidateCleanup?.keptRemote ||
+            prior.candidateCleanup?.retired && prior.candidateCleanup.status === 'pending'))) {
+        if (!/^[\w-]{1,80}$/.test(job.id)) throw Error('Invalid job identity for a fresh candidate');
+        identity.branch += '-' + job.id;
+        identity.worktree += '-' + job.id;
+    }
     if (existsSync(identity.worktree))
         throw new Error(`Candidate path ${identity.worktree} already exists; the harness will not adopt it`);
     const existingRef = (await execute('git', ['for-each-ref', '--format=%(objectname)', `refs/heads/${identity.branch}`], { cwd: repo, timeout: 30000, readOnly: true })).trim();

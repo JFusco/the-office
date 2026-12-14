@@ -18,8 +18,8 @@ const STOPPED = ['blocked', 'interrupted'];
 const pickupLane = (issue?: AssignedIssue) => issue?.pickupStatus?.trim().toLowerCase();
 
 /**
- * A stopped job whose card a person moved to Backlog is retired with a clean slate: its
- * Office-created worktree and branches are removed first, so a later move to the pickup lane starts fresh.
+ * A move to Backlog retires a stopped job after candidate cleanup. Any retained recovery branch
+ * is recorded so a later move to the pickup lane can start fresh.
  */
 export async function retireBacklogged(store: Store, execute: typeof command, jobs: TicketJob[], assigned: AssignedIssue[]): Promise<string[]> {
     const retired: string[] = [];
@@ -37,7 +37,7 @@ export async function retireBacklogged(store: Store, execute: typeof command, jo
     };
     // A pending retirement cleanup belongs to the Backlog decision; it is withdrawn when the card or job moves on.
     // A pending cleanup recorded at closeout is that stage's own, whatever the job's status while it waits.
-    for (const job of jobs.filter(job => !protectedAlertOriginal(store,job) && job.candidateCleanup?.status === 'pending' && job.status !== 'completed' && job.stage !== 'closeout' && (!STOPPED.includes(job.status) || !backlogDecision(job))))
+    for (const job of jobs.filter(job => !protectedAlertOriginal(store,job) && job.candidateCleanup?.status === 'pending' && !job.candidateCleanup.retired && job.status !== 'completed' && job.stage !== 'closeout' && (!STOPPED.includes(job.status) || !backlogDecision(job))))
         delete job.candidateCleanup;
     for (const job of jobs.filter(job => STOPPED.includes(job.status))) {
         if (protectedAlertOriginal(store,job) || pickupPark(job) || !backlogDecision(job) || initialManualStart(store.project.id, job) || initialBacklog(store.project.id, job))
