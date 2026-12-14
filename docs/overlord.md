@@ -18,7 +18,7 @@ Each saved row contains `actions` for its open subjects. Use the project and dig
 | --- | --- |
 | Interrupted refresh or poll | Match the original request and its outcome. Verify any downstream adoption or publication separately. A fresh poll proves only its own outcome. |
 | Recovery in progress | Follow the existing owner and its receipts. Keep a linked checkpoint visible with the original run. |
-| Uncertain provider action | Read the original target. After both allowed hours attempts are spent, Joe decides on a correction. |
+| Uncertain provider action | Read the original target. After two confirmed GitHub hours misses, the Overlord investigates and Joe can approve a specific correction. |
 | Improvement proposal or unexplained stop | Check existing coverage or ask Ellis to investigate. A Harper reference indicates a learning opportunity alongside the operational decision. |
 | Current, unowned harness failure | Consider diagnosis after checking all guards for every subject. |
 
@@ -151,3 +151,48 @@ Do not open transcripts to fill those gaps.
    Their original statuses, counters and Overlord hold stay in history.
    No provider write, successful recovery, extra run or scheduling change
    follows from this command. Check the next ordinary slot separately.
+
+## GitHub hours corrections
+
+With active recovery enabled, the Overlord sends the current incident revision
+and its complete set of subject digests. The Office derives each eligible hours
+item from its own records. In a shared incident, an approval for one item gives
+no authority over any sibling. Investigations are read-only by default.
+
+1. Run the installed Overlord's `status` command. Inspect
+   `recovery.lastDrive.hours` after a successful wake. A proposal lists the project,
+   day, failed publication, previous board value, attempted total, current measured
+   seconds, proposed absolute total, last field update, release and evidence digest.
+   Confirm the held day and inspect the saved receipts. A proposal is advisory.
+2. For one approved proposal only, create `$data/overlord/hours-approval.json`
+   as a new private regular file with mode 0600, one link and the same owner as
+   the recovery key. Copy exactly `commit`, `projectId`, `entryId`, `publicationId`
+   and `fingerprint` from that proposal. Add numeric `version` 1 and UTC ISO
+   timestamps `issuedAt` and `expiresAt` at most 15 minutes apart. Never put
+   a desired value in the grant. To withdraw an unused grant, remove the file.
+3. Let the next drive check the original receipts, item, hours field, permission,
+   unchanged value and timestamp again. It remeasures the covered days, including
+   additional confirmed work on the held day only. It requires the same proof at
+   the final claim. GitHub does not offer a conditional update on this field.
+   Avoid editing it during the short interval between the last read and update.
+4. Remove the grant after the wake. Confirm the separate verified correction Effect,
+   the posted revision, current number on the same card and cleared outbox item.
+   Preserve the original publications. If dispatch is uncertain or interrupted,
+   let scheduled read-back reconcile the existing Effect. If the local evidence
+   changes or read-back cannot confirm the exact receipt, the outbox explains why
+   the item stays on hold. Ordinary `reconcile-time` cannot release a dispatched
+   correction. Joe reviews the saved Effect, current board field and work log
+   against the original publications. Never resend the correction.
+
+Before an Effect is admitted, recheck the current evidence after a refusal such as
+`ledger-conflict`, `board-identity-or-permission`, `field-changed`, `unavailable` or
+`approval-mismatch` before considering a new proposal. Once an Effect is admitted,
+a preflight or claim refusal due to pause, drain, a ticket hold, an expired grant,
+changed evidence or a failed read records a `rejected` Effect with an empty
+`dispatchedAt` and spends that publication's correction without sending it.
+The drive reports `held` for the rejected Effect, the publication gets no new
+proposal, and Joe reviews the original attempts and board history by hand.
+
+Disabling active recovery stops new admissions. Existing provider
+writes still need read-back. There is no authority here to run a ticket, change
+an estimate, write a Jira worklog, send a message or update any other field.

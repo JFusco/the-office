@@ -84,6 +84,7 @@ export const WRITE_INVENTORY: readonly InventoryEntry[] = [
     harness('github-project-status', 'graphql-update-single-select', 'server/delivery/parking/resume-provider-review.ts'),
     direct('github-native-closeout-board', 'graphql-update-single-select', 'server/github/github-operations.ts'),
     direct('lesson-issue-lane', 'graphql-update-single-select', 'server/knowledge/lesson-issue-ready.ts'),
+    direct('github-hours-correction', 'graphql-update-number', 'server/time/hours-correction.ts'),
     direct('github-cost-field', 'graphql-update-number', 'server/telemetry/cost-ledger.ts'),
     // Board writes outside Effects until G2 routes them through it.
     journal('graphql-update-single-select', 'server/delivery/board/move-lane.ts'),

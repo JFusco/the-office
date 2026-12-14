@@ -26,6 +26,7 @@ test('fixed adapters map to explicit route labels; non-GitHub projects and unkno
     const github = { provider: 'github' } as const;
     expect(routeOf(github, 'git-push')).toEqual({ operation: 'push', mutation: 'git-push' });
     expect(routeOf(github, 'ci-commit-messages')).toEqual({ operation: 'force-push', mutation: 'git-force-push' });
+    expect(routeOf(github, 'github-hours-correction')).toEqual({ operation: 'board-field', mutation: 'graphql-update-number' });
     expect(routeOf(github, 'ci-retry')).toEqual({ operation: 'workflow-rerun', mutation: 'rest-rerun-failed-jobs' });
     expect(routeOf(github, 'feature-board', { operation: { payload: { action: 'add' } } })).toEqual({ operation: 'board-add', mutation: 'graphql-add-project-item' });
     expect(routeOf(github, 'feature-board', { operation: { payload: { action: 'status' } } })).toEqual({ operation: 'board-status', mutation: 'graphql-update-single-select' });

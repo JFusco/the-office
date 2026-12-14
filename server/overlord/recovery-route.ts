@@ -12,6 +12,8 @@ import { deployLockPath } from '../release/deploy-lock';
 import { deployPaths } from '../release/deploy-paths';
 import { readBoundedNoFollowSync } from '../store/owned-artifact';
 import { advanceRecovery, type RecoveryActions } from './advance-recovery';
+import { hoursApproval, type HoursReport } from './hours-approval';
+import { investigateHours, type HoursActions } from './investigate-hours';
 import { recoveryKey } from './drive-key';
 import { eligibleSubjects, recoveryCases } from './recovery-cases';
 import { checkFailedNative } from './failed-native-archive';
@@ -28,7 +30,7 @@ const body = z.strictObject({
 const ownerMap = z.record(z.string().regex(/^inc-[a-f0-9]{16}$/), z.string().min(1));
 const exists = (path: string) => !!lstatSync(path, { throwIfNoEntry: false });
 type Context = Pick<ServiceContext, 'offices' | 'loadedRevision'>;
-type Options = { data?: string; release?: () => string | null; handlers?: RecoveryActions };
+type Options = { data?: string; release?: () => string | null; handlers?: RecoveryActions; hours?: HoursActions };
 
 /** Only local recovery adapters can act here. Never accept a route, project, write payload or proof from a caller. */
 export async function recoveryRoute(req: Request, url: URL, context: Context, options: Options = {}) {
@@ -76,9 +78,11 @@ export async function recoveryRoute(req: Request, url: URL, context: Context, op
     if (req.signal.aborted || !open()) return json({ error: 'Office recovery is paused or the release changed' }, 409);
 
     const cases = [];
+    const hours: HoursReport[] = [];
+    const grant = hoursApproval(dir, batch.commit, new Date());
     for (const [id, entry] of offices.entries) {
-        const read = () => {
-            if (!open()) return [];
+        const read = (inspect?: { projectId: string; entryId: string }[]) => {
+            if (req.signal.aborted || !open()) return [];
             const current = offices.incidents.current().filter(row => row.subjects.some(subject => subject.status === 'open'));
             if (!current.some(row => batch.targets.some(t => t.id === row.id) &&
                 row.subjects.some(s => s.projectId === id && s.status === 'open'))) return [];
@@ -91,10 +95,17 @@ export async function recoveryRoute(req: Request, url: URL, context: Context, op
                 if (status.fresh && status.complete && !store.state.paused && !store.state.draining) fresh.add(project);
             }
             if (!fresh.has(id)) return [];
-            const subjects = eligibleSubjects(current, batch.targets, stores, fresh, owners);
+            const subjects = eligibleSubjects(current, batch.targets, stores, fresh, owners, inspect);
+            if (inspect) return [];
             return recoveryCases(entry.store, offices.projection(entry), subjects);
         };
-        cases.push(...await advanceRecovery(entry.store, batch.commit, read, options.handlers, () => !req.signal.aborted));
+        cases.push(...await advanceRecovery(entry.store, batch.commit, () => read(), options.handlers, () => !req.signal.aborted));
+        const subjects = () => {
+            const candidates: { projectId: string; entryId: string }[] = [];
+            read(candidates);
+            return candidates.filter(row => row.projectId === id).map(row => row.entryId);
+        };
+        hours.push(...await investigateHours(entry.store, dir, batch.commit, subjects, grant, options.hours));
     }
-    return json({ cases });
+    return json({ cases, ...(hours.length ? { hours } : {}) });
 }

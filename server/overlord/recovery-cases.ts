@@ -19,13 +19,19 @@ export interface RecoveryCase {
 
 /** An observed incident is a pointer, never a command. Recompute its facts from the owning stores.
  * Keep excluded members in the index so a partial request cannot bypass a held sibling. */
-export function eligibleSubjects(incidents: Incident[], targets: RecoveryTarget[], stores: Map<string, Store>, fresh: Set<string>, owners: Map<string, string>) {
+export function eligibleSubjects(incidents: Incident[], targets: RecoveryTarget[], stores: Map<string, Store>, fresh: Set<string>, owners: Map<string, string>,
+    hours?: { projectId: string; entryId: string }[]) {
     const subjects = new Map<string, { id: string; digest: string; stage: string } | null>();
     const live = ledger.parse({ incidents: incidents.map(item => ({ ...item, actionFacts: actionFacts(item, stores) })) });
     const matches = new Set<string>();
-    checkIncidents(live.incidents, fresh, owners, target => {
+    checkIncidents(live.incidents, fresh, owners, (target, proven) => {
         const sent = targets.find(t => t.id === target.id);
-        if (sent && sent.revision === target.revision && digest(sent.digests) === digest(target.digests)) matches.add(target.id);
+        if (!sent || sent.revision !== target.revision || digest(sent.digests) !== digest(target.digests)) return;
+        if (!proven) return void matches.add(target.id);
+        for (const s of incidents.find(row => row.id === target.id)!.subjects) {
+            if (s.status === 'open' && proven.includes(repairSubject(s).digest))
+                hours?.push({ projectId: s.projectId, entryId: s.id.slice('time:'.length) });
+        }
     });
     for (const item of incidents) {
         const open = item.subjects.filter(s => s.status === 'open');

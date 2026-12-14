@@ -2503,6 +2503,17 @@ five minutes up to six hours and no last try; it stays visible until it posts, a
 a board changed outside the Office is still never overwritten. A reconcile asked
 for such a day does the same at once (`server/time/unsent-time.ts`).
 
+After two confirmed misses, the Overlord can independently compare each GitHub
+hours outbox item with the board and the Office work log. The Office checks the
+card, field, owner, last verified publication, both misses, unchanged field timestamp,
+original revisions and confirmed intervals. Later confirmed work can increase only
+the held day's total. The [hours correction procedure](overlord.md#github-hours-corrections)
+requires a separate short-lived approval for one proposal. A fresh preflight
+precedes a single absolute update through Effects. The Office credits the day
+only after an independent read-back and preserves both misses. A lost response
+leaves read-back in charge even after a restart. Other outbox items, estimates,
+worklogs, and ticket state remain outside this authority.
+
 Board estimated cost (`Est. Cost (USD)`) is an absolute total as well. A cost write whose
 outcome is unknown is read back every five minutes. The attempted value on the board
 verifies it. A read that starts at least ten minutes after dispatch and still shows the
