@@ -1,5 +1,6 @@
+import type { TicketJob } from '../../src/shared';
 import { harnessDelivers } from '../delivery/harness/scope';
-import { clearPlanningOwner, planningRejection } from '../delivery/pipeline/planning-reroute';
+import { clearPlanningOwner, independentPlan, planningRejection } from '../delivery/pipeline/planning-reroute';
 import { holdReason } from '../office/project-holds';
 import type { Store } from '../store/store';
 import type { SessionBridge } from '../workers/session-bridge';
@@ -18,6 +19,26 @@ export function planningOwner(stores: ReadonlyMap<string, Store>, sessions?: Pic
     };
 }
 
+export function competingPlanWork({ state }: Pick<Store, 'state'>, job: TicketJob) {
+    const jobs = state.coordination?.jobs ?? [], id = job.id;
+    return jobs.some(j => j !== job && !['completed', 'cancelled'].includes(j.status) &&
+        (j.key === job.key || job.branch && j.branch === job.branch || job.worktree && j.worktree === job.worktree)) ||
+        state.coordination?.listener?.reviews?.some(r => r.key === job.key && ['queued', 'working'].includes(r.status)) ||
+        state.it?.investigations?.some(i => ['queued', 'working'].includes(i.status) &&
+            (i.source.requestId === id || i.source.ticket === job.key)) ||
+        state.workLog?.some(w => (w.requestId === id || w.ticket === job.key) && ['running', 'stopping'].includes(w.status)) ||
+        state.coordination?.requests?.some(r => r.key === job.key && ['queued', 'working'].includes(r.status));
+}
+
+// This only selects a read. The original sealed proposal and all live checks are mandatory.
+export function inspectRejectedPlan(store: Pick<Store, 'state'>, job: TicketJob) {
+    const cause = planningRejection(job);
+    return (cause === 'harness' || cause === 'unknown' && !job.stop?.planningReroute) &&
+        independentPlan(job.approach) && !job.stoppedCard && !job.retry && !job.parked &&
+        !!job.branch && !!job.worktree && !!job.candidateBase &&
+        store.state.workLog?.some(w => w.requestId === job.id && w.stage === 'github-implement' && w.executionStatus === 'completed');
+}
+
 /** The exact stop and both work keys have already been checked. Never infer fault from the error message. */
 export function planningAction(store: Pick<Store, 'project' | 'state'>, id: string, owner?: PlanningOwner): Pick<ActionFact, 'basis' | 'harper'> {
     const { project, state } = store;
@@ -32,13 +53,8 @@ export function planningAction(store: Pick<Store, 'project' | 'state'>, id: stri
     const status = owner?.(project.id, job.key);
     if (status === 'owned') return { basis: 'planningOwned', harper: false };
     if (status !== 'clear') return { basis: 'planningUnclear', harper: false };
+    if (competingPlanWork(store, job)) return skip;
+    if (inspectRejectedPlan(store, job)) return { basis: 'planningRestart', harper: false };
     if (cause === 'unknown') return { basis: 'planningEvidence', harper: false };
-    if (jobs.some(j => j !== job && !['completed', 'cancelled'].includes(j.status) &&
-        (j.key === job.key || job.branch && j.branch === job.branch || job.worktree && j.worktree === job.worktree)) ||
-        state.coordination?.listener?.reviews?.some(r => r.key === job.key && ['queued', 'working'].includes(r.status)) ||
-        state.it?.investigations?.some(i => ['queued', 'working'].includes(i.status) &&
-            (i.source.requestId === id || i.source.ticket === job.key)) ||
-        state.workLog?.some(w => (w.requestId === id || w.ticket === job.key) && ['running', 'stopping'].includes(w.status)) ||
-        state.coordination?.requests?.some(r => r.key === job.key && ['queued', 'working'].includes(r.status))) return skip;
     return { basis: cause === 'worker' ? 'planningWorker' : 'planningHarness', harper: true };
 }

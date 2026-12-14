@@ -652,6 +652,16 @@ post a stop comment. Existing writes still receive read-back. A sealed result re
 an unverified write keeps its receipt for reconciliation. Failed pre-work checks keep
 the original stop reason and cannot establish fault.
 
+Overlord may return a rejected, unowned proposal to the Lead once per delivery job.
+The original completed delivery claim, assignment and sealed developer result must
+show only advisory open findings. A missing stop summary can be checked against that
+result. A missing result, parked card, competing worker, changed base or published
+candidate keeps the stop. Office checks the issue, linked PRs, ticket branches,
+original In progress card where configured, clean checkout, session inventory and
+write ledger before queuing. The same checks protect review and first implementation.
+The local recovery receipt and the original stop on the plan step commit together.
+Recovery never restores a missing checkout, moves a card or grants approval to write.
+
 ### GitHub technical review receipts
 
 An ordinary implementation handback in a hands-off GitHub project binds the
@@ -1347,11 +1357,13 @@ through the existing learning queue. For a shared source read, Harper receives t
 comparison identity, issue count and up to twelve issue numbers with known baseline gaps
 along with the count omitted. Every run must match the shared receipt. Keep the source
 review outstanding. A new observation cannot establish a historical write.
-For a rejected implementation plan the Overlord checks the ticket owner and retained finding
-counts. An active or uncertain owner prevents admission. Missing historical findings stay
-unclassified. A verified worker error goes to Harper for guidance and only a regression retaining an advisory-only
-rejection after successful pre-work checks can support a harness correction proposal. Both remain held, with the original job and retry
-schedule intact. Office continues to check for [external completion](#an-issue-closed-as-completed-retires-its-job).
+For a rejected implementation plan, the Overlord requires fresh, clear ticket ownership.
+A verified worker mistake with blocking findings can go to Harper for guidance while the job stays
+held. A sealed original advisory-only result can support one independent Lead review through
+[reviewed planning](#reviewed-planning-requests-during-github-implementation).
+The saved counts may be absent. Any retained counts must match the sealed result.
+Other cases stay held, and Office continues to check for
+[external completion](#an-issue-closed-as-completed-retires-its-job).
 
 The [recovery status](./overlord.md#following-blocked-work) separates these decisions from
 the delivery and deployment authority below.

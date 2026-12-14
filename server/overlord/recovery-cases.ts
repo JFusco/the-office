@@ -15,7 +15,7 @@ import { digest } from './repair-case';
 import { checkIncidents, ledger, type RecoveryTarget } from './check-incidents';
 
 export interface RecoveryCase {
-    key: string; projectId: string; id: string; route: 'source' | 'native' | 'reader' | 'planningWorker' | 'planningHarness';
+    key: string; projectId: string; id: string; route: 'source' | 'native' | 'reader' | 'planningWorker' | 'planningHarness' | 'planningRestart';
     rows: WorkRef[]; incidents: string[]; evidence: string;
 }
 

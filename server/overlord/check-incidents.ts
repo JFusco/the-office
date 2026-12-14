@@ -93,7 +93,7 @@ export function checkIncidents(input: ObservedIncident[], fresh: ReadonlySet<str
         }).sort((a, b) => a.digest.localeCompare(b.digest) || a.action.localeCompare(b.action));
         const digests = actions.map(row => row.digest);
         // Bind the fresh revision only for this request. A displayed fallback or a held sibling never grants a route.
-        if (!display && eligible && ['investigate', 'recovery', 'current', 'planningWorker', 'planningHarness'].includes(kind) &&
+        if (!display && eligible && ['investigate', 'recovery', 'current', 'planningWorker', 'planningHarness', 'planningRestart'].includes(kind) &&
             members.every(member => member.fact?.basis === kind))
             collect?.({ id: item.id, revision: item.revision, digests });
         if (hours.size) collect?.({ id: item.id, revision: item.revision, digests }, [...hours]);
