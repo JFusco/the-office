@@ -2968,8 +2968,13 @@ rechecks the current episode. The private checkpoint keeps a bounded review
 result separate from any later failure. Prior decisions stay recorded.
 One check at a time can qualify for a repair. Switching
 checks preserves unresolved observations and cannot transfer a grant. Each fix
-can request only a repeat of its own check against the exact activated merge. This path
-requires its own exact grant, isolated reproduction, independent review, local
+can request only a repeat of its own check. Office may verify Slack expiry or
+build timing in a later activation after confirming merge ancestry, the installed
+selector and regression hashes, the original episode and a fresh passing control
+and result. The ledger retains the merge and actual activation separately.
+The Overlord can finish that private case in diagnosis mode by reading back the
+original reviews, App receipts and Office verdict. This grants no new launch,
+publication or ticket retry. Delivery requires its own exact grant, isolated reproduction, independent review, local
 verification of the build and UI suite, active App routes and the full hosted suite
 on the reviewed tree. Delivery defaults to separate providers and a verified
 operator checklist edit on the exact PR and head. An explicitly configured
@@ -3469,8 +3474,9 @@ found it. The lifecycle states `triaged`, `fixing`, `shipped`, `deployed`, `veri
 `observed` and never changes a state a later step set. `fixing`, `shipped` and `dismissed` are set
 by the write-back events below. The Office moves `shipped` to `deployed` when the running release
 holds the fix, and returns `deployed` to `shipped` with `fix-withdrawn` when the release loses the
-fix or can no longer be verified (see Deployed fixes). A dismissal that no longer holds returns
-its incident to `observed` (see Dismissal). The Office moves `deployed` to `verified` or `recurred`,
+fix, its identity becomes unknown, or a display mark names an earlier activation (see Deployed
+fixes). A dismissal that no longer holds returns its incident to `observed` (see Dismissal).
+The Office moves `deployed` to `verified` or `recurred`,
 and `verified` to `recurred`, from what became of the fix's resumes and from the cause stopping
 work again (see Resume after a fix). `triaged`, `needs-joe` and `abandoned` have no writer.
 
@@ -3945,8 +3951,9 @@ Then the Office settles incidents (`settle-incidents.ts`, verdict in `verify-inc
 the ledger. A `deployed` incident is settled only while the release that runs now is verified and
 known to hold its fix. While a release comparison is pending or inconclusive, the incident stays
 `deployed` and judging and settlement pause. If the comparison confirms the fix, both resume
-under the same deployment mark. The withdrawal pass returns the incident to `shipped` only if
-the release identity is unknown or the comparison confirms the fix is absent.
+under the same deployment mark for non-display incidents. The withdrawal pass returns the
+incident to `shipped` if the release identity is unknown, the comparison confirms the fix is
+absent, or a display mark differs from the verified running activation.
 
 A `deployed` incident becomes `recurred` when a resume's outcome is `recurred` or the ledger
 recorded any subject of the incident opening
@@ -4007,10 +4014,13 @@ never while a deployment holds the fence, the Office takes every `shipped` incid
 the fix commit with the release it runs (`server/incidents/deployed-fixes.ts`). When the release
 identity is verified and GitHub reports the fix commit in the history of the release commit, one
 `fix-deployed` event is recorded, the fix carries the release (commit, hash, deployment, activation
-time) and the incident becomes `deployed`. A release that does not hold the fix records nothing
-and the incident stays `shipped`. When the identity is unknown, one `release-identity-unknown`
-event per incident, fix and loaded hash explains why. If the Office withdrew the fix because
-its release identity was unknown, the key also includes the withdrawal event.
+time) and the incident becomes `deployed`. Marking a display fix in a later release requires a
+controlled probe, matching installed selector and regression pins, a fresh passing reading and
+a verified descendant comparison (see [Verify a display repair](overlord-display.md)).
+A release that does not hold the fix records nothing and the incident stays `shipped`. When the
+identity is unknown, one `release-identity-unknown` event per incident, fix and loaded hash
+explains why. If the Office withdrew the fix because its release identity was unknown, the key also
+includes the withdrawal event.
 An explanation changes no state and needs no GitHub read. An unclear or failed comparison is
 retried on a later tick. A definitive answer holds for the life of the process, with at most ten new
 comparisons a pass, and each pass starts after the incident the last one asked about, so reads
@@ -4022,19 +4032,20 @@ resumes is under Resume after a fix.
 
 In the same tick, before the pass above, the Office checks every `deployed` incident against
 the running release (`server/incidents/withdrawn-fixes.ts`).
-When the release identity is unknown, or is verified and GitHub reports the fix commit outside the
-history of the release commit, one `fix-withdrawn` event is recorded, the fix loses its
-deployment mark, keeping on record the release the mark named, when it was set and why it went
-(`not-in-release` or `release-identity-unknown`), and the incident returns to `shipped`. The pass
-above then treats it as any shipped incident: it explains an unknown identity, and makes the
-incident `deployed` again, with a new event and a new mark, when a verified release holds the
-fix. A release that still holds the fix records nothing: the commit the mark names is not asked
-about again, and another verified release is compared once. An unclear answer or a failed read
-withdraws nothing. The two passes share definitive answers, skip repeat attempts at failed
-comparisons in the same tick, and share ten reads per tick, with withdrawals first. When
-withdrawals use all ten reads and leave arrivals waiting, the next tick reserves one read for
-arrivals. A release identity that changes between the reading and the write withdraws nothing
-that tick. `fix-withdrawn` cannot be written through the events route. A withdrawal neither
+The Office records a `fix-withdrawn` event when the release identity is unknown, when GitHub
+confirms the running release lacks the fix, or when a verified activation changes for a display
+incident. The fix loses its deployment mark, retaining the release the mark named, when it was
+set and why it went (`not-in-release`, `release-identity-unknown` or `display-release-changed`).
+The incident returns to `shipped` and can receive a new mark through the pass above.
+A display mark belongs to one activation. Any other verified activation, including the same commit
+activated again, withdraws the mark with `display-release-changed` without a GitHub read and requires
+a fresh mark. For other fixes, a release that still holds the fix records nothing. The Office reuses
+the answer for the commit the mark names and compares another verified release once.
+An unclear answer or a failed read withdraws nothing. The two passes share definitive answers,
+skip repeat attempts at failed comparisons in the same tick, and share ten reads per tick, with
+withdrawals first. When withdrawals use all ten reads and leave arrivals waiting, the next tick
+reserves one read for arrivals. A release identity change between the reading and the write
+withdraws nothing that tick. `fix-withdrawn` cannot be written through the events route. A withdrawal neither
 shortens nor lengthens a repair wait: the mark it removed still
 counts as the progress it was (see Repair wait).
 

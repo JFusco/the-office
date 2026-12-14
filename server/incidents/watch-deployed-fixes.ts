@@ -1,4 +1,5 @@
 import type { ReleaseIdentity } from '../office/release-identity';
+import type { DisplayReading } from './display-check';
 import type { command } from '../workers/process';
 import { compareMemory, COMPARES_PER_PASS, recordDeployedFixes, type CompareMemory, type DeployedFixes } from './deployed-fixes';
 import type { IncidentLedger } from './incident-ledger';
@@ -10,6 +11,7 @@ export interface DeployedFixWatch {
     /** Read fresh whenever it is needed: the identity changes when a deployment records its activation. */
     identity: () => ReleaseIdentity;
     loadedHash: string;
+    display?: () => DisplayReading | null;
     execute: typeof command;
     allowed: () => boolean;
     /** What GitHub said, kept between ticks. Given by a caller that also needs to read it (see repair/running-release.ts). */
@@ -29,7 +31,7 @@ export type DeployedFixPass = DeployedFixes & { withdrawn: string[] };
  * for arrivals. Ticks do not overlap. Failures are reported with credentials removed, and the
  * next tick can run as usual.
  */
-export function watchDeployedFixes({ ledger, identity, loadedHash, execute, allowed, memory = compareMemory(), now = () => new Date(), report = console.error }: DeployedFixWatch): () => Promise<DeployedFixPass | undefined> {
+export function watchDeployedFixes({ ledger, identity, loadedHash, display, execute, allowed, memory = compareMemory(), now = () => new Date(), report = console.error }: DeployedFixWatch): () => Promise<DeployedFixPass | undefined> {
     let running = false, reserveArrivalRead = false;
     return async () => {
         if (running || !allowed()) return undefined;
@@ -40,7 +42,7 @@ export function watchDeployedFixes({ ledger, identity, loadedHash, execute, allo
             const withdrawn = await recordWithdrawnFixes({ ...comparison, now: now(), limit: withdrawalLimit });
             // The fence, once taken, ends the tick: the second pass asks GitHub before it asks whether it may.
             if (!allowed()) return { deployed: [], unknown: [], absent: [], waiting: [], withdrawn: withdrawn.withdrawn };
-            const arrivals = await recordDeployedFixes({ ...comparison, loadedHash, now: now(), limit: COMPARES_PER_PASS - withdrawn.reads });
+            const arrivals = await recordDeployedFixes({ ...comparison, loadedHash, display, now: now(), limit: COMPARES_PER_PASS - withdrawn.reads });
             reserveArrivalRead = withdrawn.reads === COMPARES_PER_PASS && arrivals.waiting.length > 0;
             return { ...arrivals, withdrawn: withdrawn.withdrawn };
         }

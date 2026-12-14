@@ -13,3 +13,18 @@ export async function inHistoryOf(commit: string, ref: string, execute: typeof c
     if (status === 'behind' || status === 'diverged') return false;
     throw new Error(`GitHub did not say how ${ref} compares with ${commit}`);
 }
+
+/** A later activation needs an affirmative comparison of these exact objects. Keep
+ * large file patches out of the command result and reject truncated or swapped tips. */
+export async function displayDescendant(merge: string, release: string, execute: typeof command) {
+    const reply = await readGitHub<{ status?: string; base?: string; common?: string; tip?: string;
+        ahead?: number; behind?: number }>(execute, [
+        'api', `repos/${OFFICE_REPOSITORY}/compare/${merge}...${release}`, '--jq',
+        '{status, base: .base_commit.sha, common: .merge_base_commit.sha, tip: .commits[-1].sha, ahead: .ahead_by, behind: .behind_by}',
+    ]);
+    if (reply.status === 'behind' || reply.status === 'diverged') return false;
+    if (reply.status !== 'ahead' || reply.base !== merge || reply.common !== merge ||
+        reply.tip !== release || reply.behind !== 0 || !Number.isSafeInteger(reply.ahead) || !(reply.ahead! > 0))
+        throw Error('The later Office release could not be confirmed against the merged repair.');
+    return true;
+}

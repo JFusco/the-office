@@ -38,8 +38,8 @@ export function startServiceTicks({ offices, itSpecialist, loadedRevision }: Pic
     const loadedHash = loadedRevision.hash, versions = sourceVersions(loadedRevision.manifest);
     // What GitHub said of a release and a fix is kept by the comparison and read by the resume pass: a fix is resumed only in a release known to hold it.
     const identity = () => releaseIdentity({ root: ROOT, dataRoot: DATA, loadedHash });
-    const display = () => readDisplay(DATA, loadedRevision, identity);
-    const release = releaseWatch({ ledger: offices.incidents, identity, loadedHash, execute: command, allowed: () => !fenced() });
+    const display = () => readDisplay(DATA, loadedRevision, identity, undefined, ROOT);
+    const release = releaseWatch({ ledger: offices.incidents, display, identity, loadedHash, execute: command, allowed: () => !fenced() });
     const incidentTick = setInterval(() => {
         if (timedStep(offices.stepTimings, 'incidents: fence', fenced)) return;
         try { timedStep(offices.stepTimings, 'incidents: observe', () => offices.observeIncidents(new Date(), display())); } catch (e) { console.error(redactEvidence(String(e))); }

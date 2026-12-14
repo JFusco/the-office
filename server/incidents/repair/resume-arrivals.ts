@@ -124,7 +124,7 @@ export function dispatchResumes({ ledger, entries, control, running, display, no
                 if (!displayRoute && store && resumeRequest(store.state, identity)) continue;
                 const held = standing.standing === 'held' || displayRoute && enabled.invalid;
                 const release = held || displayRoute && projects.has(DISPLAY_PROJECT) ? null : running(fix);
-                const proof = displayRoute && release?.commit === fix.commit &&
+                const proof = displayRoute && release?.commit === fix.deployed!.release.commit &&
                     release.operation === fix.deployed!.release.operation ? display?.() : null;
                 if (displayRoute && fenced()) return pass;
                 const at = now();

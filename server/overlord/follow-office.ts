@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import type { Incident, IncidentEvent, ResumeSwitch } from '../../src/contracts/incidents';
 import { displayIncident, isDisplayRecovery } from '../incidents/display-check';
+import { verifiedDisplayOutcome } from '../incidents/repair/display-recheck';
 import { readActiveRelease } from '../release/active-release';
 import { readBoundedNoFollowSync } from '../store/owned-artifact';
 import { checkIncidents, ledger } from './check-incidents';
@@ -14,7 +15,7 @@ import { positive, requireProof } from './trial-github';
 const status = z.object({
     ok: z.literal(true), mode: z.literal('running'), fence: z.object({ status: z.literal('open') }),
     busy: z.boolean(), serviceInstanceId: z.string().min(1),
-    release: z.object({ status: z.literal('verified'), commit: z.string(), hash: z.string(), manifestDigest: z.string(), operation: z.string() }),
+    release: z.object({ status: z.literal('verified'), commit: z.string(), hash: z.string(), manifestDigest: z.string(), operation: z.string(), activatedAt: z.string().optional() }),
     readiness: z.array(z.object({ projectId: z.string(), ownershipFresh: z.boolean() })),
     repairResumes: z.object({ enabled: z.boolean(), revision: z.int().nonnegative(), reason: z.string(),
         at: z.string().nullable(), invalid: z.literal(true).optional() }),
@@ -109,20 +110,24 @@ export function followOffice(data: string, port: number, request = fetch, releas
             return { incident, instance: info.serviceInstanceId, source: info.release.commit };
         },
         evidence: (id: string) => read(base(id) + '/evidence'),
-        async inspectRelease(id: string, original?: Pick<Follow, 'source' | 'manifestDigest'>) {
+        async inspectRelease(id: string, original?: Pick<Follow, 'source' | 'manifestDigest'> & { independent?: string }) {
             const first = await health(), result = await detail(id), latest = await health();
             requireProof(first.serviceInstanceId === latest.serviceInstanceId && isDeepStrictEqual(first.release, latest.release) &&
                 isDeepStrictEqual(first.repairResumes, latest.repairResumes));
             if (result.incident.state === 'verified' && isDisplayRecovery(result.incident)) {
-                const recorded = result.incident.fixes?.at(-1)?.deployed?.release;
+                const fix = result.incident.fixes?.at(-1), recorded = fix?.deployed?.release;
                 const { active } = latest;
                 const source = result.incident.subjects[0]?.head;
                 requireProof(recorded && recorded.commit === latest.release.commit && recorded.hash === latest.release.hash &&
                     recorded.operation === latest.release.operation && recorded.manifestDigest === latest.release.manifestDigest &&
-                    recorded.activatedAt === active.activatedAt && active.previous === source &&
+                    recorded.activatedAt === active.activatedAt &&
                     (!original || original.source === source) &&
                     (original?.manifestDigest === undefined || active.manifestDigest === original.manifestDigest) &&
                     isDeepStrictEqual(first.active, active));
+                if (recorded.commit === fix?.commit) requireProof(active.previous === source && !original?.independent);
+                else requireProof(original?.independent === recorded.commit && original.manifestDigest === undefined &&
+                    latest.release.activatedAt === active.activatedAt && !projectOwnership(first.readiness).displayConflict &&
+                    !projectOwnership(latest.readiness).displayConflict && verifiedDisplayOutcome(result.incident, result.events));
             }
             return { ...result, control: latest.repairResumes as ResumeSwitch };
         },

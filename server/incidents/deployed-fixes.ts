@@ -1,7 +1,11 @@
 import type { Incident, IncidentEvent } from '../../src/contracts/incidents';
 import type { ReleaseIdentity } from '../office/release-identity';
 import type { command } from '../workers/process';
-import { inHistoryOf } from './commit-ancestry';
+import { isDeepStrictEqual } from 'node:util';
+import { displayDescendant, inHistoryOf } from './commit-ancestry';
+import { displayIncident, isDisplayRecovery, type DisplayReading } from './display-check';
+import { confirmsDisplay } from './display-release';
+import { originalDisplay } from './repair/display-recheck';
 import { eventId } from './event-id';
 import type { IncidentLedger } from './incident-ledger';
 import { nextState } from './transitions';
@@ -28,6 +32,7 @@ export interface DeployedFixesInput {
     identity: () => ReleaseIdentity;
     /** The hash loaded at start-up: what an unknown identity is recorded against. */
     loadedHash: string;
+    display?: () => DisplayReading | null;
     execute: typeof command;
     now: Date;
     memory: CompareMemory;
@@ -57,7 +62,7 @@ const sameRelease = (a: ReleaseIdentity, b: Extract<ReleaseIdentity, { status: '
  * A merge or a binding never makes a fix live; only this comparison does. It reads GitHub at most
  * once per release and fix commit, and only for incidents that are `shipped`.
  */
-export async function recordDeployedFixes({ ledger, identity, loadedHash, execute, now, memory, failed = new Set<string>(), limit = COMPARES_PER_PASS, allowed = () => true }: DeployedFixesInput): Promise<DeployedFixes> {
+export async function recordDeployedFixes({ ledger, identity, loadedHash, display, execute, now, memory, failed = new Set<string>(), limit = COMPARES_PER_PASS, allowed = () => true }: DeployedFixesInput): Promise<DeployedFixes> {
     const result: DeployedFixes = { deployed: [], unknown: [], absent: [], waiting: [] };
     const at = now.toISOString(), served = identity(), shipped = ledger.inState('shipped');
     const first = memory.resumeAfter === null ? 0 : shipped.findIndex(incident => incident.id > memory.resumeAfter!);
@@ -75,15 +80,19 @@ export async function recordDeployedFixes({ ledger, identity, loadedHash, execut
             result.unknown.push(seen.id);
             continue;
         }
-        // A descendant could replace the selector again. Only the bound display release
-        // may supply the post-deploy measurement or take its deployment mark.
-        if (seen.cause.source === 'display-check' && served.commit !== fix.commit) { result.waiting.push(seen.id); continue; }
-        const key = comparison(served.commit, fix.commit);
+        const later = isDisplayRecovery(seen) && served.commit !== fix.commit;
+        if (later && (!displayIncident(seen) || served.hash !== loadedHash || !/^(?!0{40})[a-f0-9]{40}$/.test(fix.commit) ||
+            !confirmsDisplay(display?.(), seen.subjects[0].id, served))) {
+            result.waiting.push(seen.id);
+            continue;
+        }
+        // Approval to measure a display has no bearing on a project's resume eligibility.
+        const key = (later ? 'display:' : '') + comparison(served.commit, fix.commit);
         if (!memory.answers.has(key)) {
             if (failed.has(key) || reads >= limit) { result.waiting.push(seen.id); continue; }
             reads += 1;
             memory.resumeAfter = seen.id;
-            try { memory.answers.set(key, await inHistoryOf(fix.commit, served.commit, execute)); }
+            try { memory.answers.set(key, await (later ? displayDescendant : inHistoryOf)(fix.commit, served.commit, execute)); }
             catch { failed.add(key); }
             // The fence may have been taken while GitHub was asked, whatever it answered.
             if (!allowed()) return result;
@@ -96,6 +105,8 @@ export async function recordDeployedFixes({ ledger, identity, loadedHash, execut
         // Read again: the incident may have changed while GitHub was being asked.
         const incident = ledger.get(seen.id), current = incident?.fixes?.at(-1);
         if (!incident || incident.state !== 'shipped' || !current || current.event !== fix.event || current.commit !== fix.commit) continue;
+        if (later !== (isDisplayRecovery(incident) && served.commit !== current.commit) ||
+            later && !isDeepStrictEqual(incident, seen)) { result.waiting.push(seen.id); continue; }
         const revision = incident.revision + 1, release = {
             commit: served.commit, hash: served.hash, operation: served.operation, activatedAt: served.activatedAt,
             ...(incident.cause.source === 'display-check' ? { manifestDigest: served.manifestDigest } : {}),
@@ -109,6 +120,13 @@ export async function recordDeployedFixes({ ledger, identity, loadedHash, execut
             ...incident, state: nextState(incident.state, 'fix-deployed'), revision,
             fixes: [...incident.fixes!.slice(0, -1), { ...current, deployed: { event: event.id, release, at } }],
         };
+        if (later) {
+            const reading = display?.();
+            if (!confirmsDisplay(reading, incident.subjects[0].id, served)) { result.waiting.push(seen.id); continue; }
+            event.body.independent = { ancestor: fix.commit, descendant: served.commit, comparison: reading!.comparison };
+            if (!originalDisplay(next, [...ledger.events(incident.id), event]) ||
+                !isDeepStrictEqual(identity(), served) || !allowed()) { result.waiting.push(seen.id); continue; }
+        }
         ledger.record({ events: [event], incidents: [next] });
         result.deployed.push(incident.id);
     }

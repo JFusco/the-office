@@ -3,6 +3,7 @@ import type { ReleaseIdentity } from '../office/release-identity';
 import type { command } from '../workers/process';
 import { inHistoryOf } from './commit-ancestry';
 import { comparison, type CompareMemory } from './deployed-fixes';
+import { isDisplayRecovery } from './display-check';
 import { eventId } from './event-id';
 import type { IncidentLedger } from './incident-ledger';
 import { nextState } from './transitions';
@@ -49,7 +50,13 @@ export async function recordWithdrawnFixes({ ledger, identity, execute, now, mem
     for (const seen of first > 0 ? [...deployed.slice(first), ...deployed.slice(0, first)] : deployed) {
         const fix = seen.fixes?.at(-1), mark = fix?.deployed;
         if (!fix || !mark) continue;
-        if (served.status === 'verified') {
+        // A display mark belongs to a single activation. An intervening release
+        // must obtain its own pins and behavioral check, even on the same commit.
+        const display = isDisplayRecovery(seen);
+        if (served.status === 'verified' && display) {
+            if (same(served, { status: 'verified', ...mark.release, manifestDigest: mark.release.manifestDigest ?? '' }) &&
+                served.activatedAt === mark.release.activatedAt) { result.kept.push(seen.id); continue; }
+        } else if (served.status === 'verified') {
             // The same commit serves again: it holds whatever it held when the mark was made.
             if (served.commit === mark.release.commit) { result.kept.push(seen.id); continue; }
             const key = comparison(served.commit, fix.commit);
@@ -67,12 +74,15 @@ export async function recordWithdrawnFixes({ ledger, identity, execute, now, mem
         }
         if (!allowed()) return result;
         // What was read about the release may no longer be the release: nothing is withdrawn on a stale reading.
-        if (!same(identity(), served)) { result.waiting.push(seen.id); return result; }
+        const latest = identity();
+        if (!same(latest, served) || display && served.status === 'verified' &&
+            (latest.status !== 'verified' || latest.activatedAt !== served.activatedAt)) { result.waiting.push(seen.id); return result; }
         // Read again: the incident may have changed while GitHub was being asked.
         const incident = ledger.get(seen.id), current = incident?.fixes?.at(-1);
         if (!incident || incident.state !== 'deployed' || !current?.deployed || current.event !== fix.event || current.deployed.event !== mark.event) continue;
         const revision = incident.revision + 1, state = nextState(incident.state, 'fix-withdrawn');
-        const reason = served.status === 'unknown' ? 'release-identity-unknown' as const : 'not-in-release' as const;
+        const reason = served.status === 'unknown' ? 'release-identity-unknown' as const :
+            display ? 'display-release-changed' as const : 'not-in-release' as const;
         const running = served.status === 'unknown' ? { status: served.status, reason: served.reason } : { status: served.status, commit: served.commit, hash: served.hash, operation: served.operation };
         // Named by the mark it withdraws: one arrival is withdrawn once.
         const event: IncidentEvent = {

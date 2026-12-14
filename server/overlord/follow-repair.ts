@@ -1,5 +1,5 @@
 import type { ReviewRecord, ReviewStep } from './review-record';
-import type { Incident, IncidentEvent, ResumeSwitch, SubjectFix } from '../../src/contracts/incidents';
+import type { Incident, IncidentEvent, IncidentFix, ResumeSwitch, SubjectFix } from '../../src/contracts/incidents';
 import { authorizeRepair, diagnosisOnly, type RepairAdmission } from './authorize-repair';
 import { matchesDisplayFix } from './display-authority';
 import { recordedEvent } from './follow-office';
@@ -17,6 +17,7 @@ export interface Follow {
     verified: Partial<Record<Operation, string>>; issue?: number; pr?: number; diagnosis?: Diagnosis;
     reviews?: Partial<Record<ReviewStep, ReviewRecord>>;
     candidate?: Candidate; review?: Approval; merge?: string; fixEvent?: string;
+    independent?: NonNullable<IncidentFix['deployed']>['release'];
     launch?: 'reserved' | 'returned'; manifestDigest?: string;
     binding?: ReturnType<typeof startEvent> | NonNullable<ReturnType<typeof bindEvent>>;
     pending?: { action: RepairAction; intent: string }; outcomes?: { subject: string; status: string }[];

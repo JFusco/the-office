@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { DISPLAY_PROBE, displaySpec } from '../incidents/display-check';
-import type { DisplaySpec } from '../incidents/display-spec';
+import { regression } from '../incidents/display-release';
 import { readFix } from '../incidents/fix-identity';
 import { OFFICE_REPOSITORY, readGitHub } from '../incidents/office-repository';
 import { sha } from '../store/readback-evidence';
@@ -9,20 +9,6 @@ import type { command } from '../workers/process';
 import type { ProposedFile } from './candidate-files';
 
 export const DISPLAY_TEST = displaySpec(DISPLAY_PROBE)!.test;
-
-function regression(spec: DisplaySpec): ProposedFile {
-    const args = spec.args.map(value => value === undefined ? 'undefined' : JSON.stringify(value)).join(', ');
-    const matcher = spec.probe === DISPLAY_PROBE ? 'toBe' : 'toStrictEqual';
-    return { path: spec.test, text: [
-        "import { test, expect } from 'vitest';",
-        `import { ${spec.selector} } from '../../../${spec.file.slice(0, -3)}';`,
-        '',
-        `test('${spec.title}', () => {`,
-        `    expect(${spec.selector}(${args})).${matcher}(${JSON.stringify(spec.expected)});`,
-        '});',
-        '',
-    ].join('\n') };
-}
 
 /** Give the writer the exact JSON file object so it can copy the literal and its escaping directly. */
 export function displayProposalPrompt(probe: string = DISPLAY_PROBE): string {

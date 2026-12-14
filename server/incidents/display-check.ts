@@ -60,6 +60,7 @@ export type DisplayReading = {
     release: Extract<ReleaseIdentity, { status: 'verified' }>;
     selector: string;
     result: 'failed' | 'passed';
+    comparison?: { file: string; selector: string; test: string; regression: string; control: unknown; observed: unknown };
 };
 
 /** Never treat a missing, malformed or unexpected reading as either a failure or a clearance. */
