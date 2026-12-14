@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { PatchObservation, PatchSnapshot, PatchTarget } from '../../../src/contracts/pr-metadata';
 import type { EffectWriter } from '../../../src/contracts/write-identity';
-import { restLogin } from '../../github/pr-observation-shape';
+import { botEditor } from './bot-editor';
 
 export function matchesPatchTarget(h: Pick<PatchSnapshot, 'repository' | 'number' | 'url' | 'state' | 'base' | 'branch' | 'head'>, t: PatchTarget): boolean {
     return h.repository === t.repository && h.number === t.number && h.url === t.url && h.state === 'OPEN' &&
@@ -26,13 +26,8 @@ export function comparePatchHistory(record: PatchObservation, writer: EffectWrit
     if (added.length !== 1) return 'multiple-new-edits';
     const [edit] = added, edited = Date.parse(edit.editedAt);
     if (b.revision.lastEditId !== edit.id || a.edits.some(e => Date.parse(e.editedAt) >= edited)) return 'ambiguous-latest-edit';
-    const editor = edit.editor;
-    if (editor?.type && editor.type !== 'Bot') return 'different-editor';
-    if (!writer.botId || !editor?.type || typeof editor.id !== 'string' || !editor.id || typeof editor.login !== 'string' || !editor.login ||
-        !(typeof editor.databaseId === 'number' && editor.databaseId > 0)) return 'editor-unavailable';
-    // GraphQL gives a bot's login bare and REST adds `[bot]`; the pinned writer login is the REST form. The numeric id decides first.
-    if (editor.databaseId !== writer.botId || restLogin({ __typename: editor.type, login: editor.login }, 'description editor') !== writer.login)
-        return 'different-editor';
+    const editor = botEditor(edit.editor, writer);
+    if (editor !== 'match') return editor;
     // No bound on provider clock offset or edit timestamp precision establishes an ordering with the local request.
     return 'app-edit-request-window-unknown';
 }

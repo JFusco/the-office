@@ -41,6 +41,12 @@ test('shared unchecked publishers are recorded per project and operation', () =>
     expect(sharedPublishers({ provider: 'github' as const }, true, 'board-field').map(entry => entry.module)).toEqual(['server/time/time-ledger.ts']);
 });
 
+test.each([true, false])('the draft and preparation workers are gated pr-edit publishers, not shared ones, with hands-off=%s', handsOff => {
+    for (const stage of ['draft', 'prepare-pr'])
+        expect(WRITE_INVENTORY).toContainEqual({ adapter: '', module: 'server/delivery/pipeline/stage-prompts.ts', mutation: 'rest-update-pull', publisher: 'worker', scope: 'gated', stage });
+    expect(sharedPublishers({ provider: 'github' }, handsOff, 'pr-edit')).toEqual([]);
+});
+
 test.each([true, false])('Brain native issue assignments block GitHub promotion with hands-off=%s', handsOff => {
     expect(sharedPublishers({ provider: 'github' }, handsOff, 'issue-assign')).toContainEqual({
         adapter: '',
