@@ -1,10 +1,50 @@
 import { afterEach, expect, test } from 'vitest';
 import { existsSync } from 'node:fs';
 import { cleanupFakes, fakeGitHub, HEAD } from '../support/fake-github';
+import { planningFixture } from '../support/planning-fixture';
 import { retireBacklogged } from '../../../../server/delivery/parking/retire-backlogged';
 import { admitReadyCards } from '../../../../server/delivery/intake/admission';
 import type { StageResult } from '../../../../src/shared';
 afterEach(cleanupFakes);
+
+test('Backlog retirement of a planning refusal needs clear ownership through the last checkout check', async () => {
+    const f = planningFixture();
+    f.proposal.findings[0].advisory = false;
+    await f.step();
+    const { delivery, job, ownership } = f, { store, sessionBridge, execute } = delivery;
+    expect(job.stop?.planningReroute?.blocking).toBe(1);
+    f.state.localBranches.add(job.branch);
+    const cards = [{ ...store.state.tickets[0], pickupStatus: 'Backlog' }];
+    const retire = () => retireBacklogged(store, delivery.execute, delivery.jobs, cards, delivery.sessionBridge);
+    const prior = structuredClone(job), writes = structuredClone(f.state.mutations);
+    for (const status of ['owned', 'uncertain', 'unavailable']) {
+        ownership.ownership.status = status;
+        expect(await retire()).toEqual([]);
+    }
+    ownership.ownership.status = 'clear';
+    delivery.sessionBridge = undefined;
+    expect(await retire()).toEqual([]);
+    delivery.sessionBridge = sessionBridge;
+    f.refresh.mockImplementationOnce(async () => { ownership.ownership.status = 'owned'; });
+    expect(await retire()).toEqual([]);
+    ownership.ownership.status = 'clear';
+    delivery.execute = async (program, args, options) => {
+        const response = await execute(program, args, options);
+        if (args[0] === 'worktree' && args[1] === 'list') ownership.ownership.status = 'owned';
+        return response;
+    };
+    expect(await retire()).toEqual([]);
+    expect(ownership.ownership.status).toBe('owned');
+    expect(job).toEqual(prior);
+    expect(existsSync(job.worktree)).toBe(true);
+    expect(f.state.localBranches.has(job.branch)).toBe(true);
+    delivery.execute = execute;
+    ownership.ownership.status = 'clear';
+    expect(await retire()).toEqual([job.key]);
+    expect(job).toMatchObject({ status: 'cancelled', backlogRetired: true });
+    expect(existsSync(job.worktree)).toBe(false);
+    expect(f.state.mutations).toEqual(writes);
+});
 
 const step = (uncertain = false): { stage: string; result: StageResult } => ({ stage: 'implement', result: { outcome: 'passed', summary: 'Synthetic', blocker: '', commit: HEAD, evidence: [], findings: [], receipts: [{ id: 'r', action: 'git commit', target: 'local', verified: !uncertain, uncertain, detail: 'Synthetic' }], previewUrl: '', worktree: '', branch: '', prId: 0, qaRunDir: '', paidRuns: 0, resolution: null } as any });
 test('a stopped job whose card a person moved to Backlog is retired once and no longer surfaces', async () => {

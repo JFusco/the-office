@@ -3,6 +3,9 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { WorkTime } from '../../../../../src/shared';
 import { assessDeliveryEligibility } from '../../../../../server/delivery/harness/delivery-authority';
+import { planningFixture } from '../../support/planning-fixture';
+import { digest } from '../../../../../server/store/readback-evidence';
+import * as bound from '../../../../../server/delivery/attempts/bound-result';
 import { pendingQuotaWriter } from '../../../../../server/delivery/attempts/quota/pending-writer';
 import { withAssignment } from '../../../../../server/workers/assignment-context';
 import { passingResult, savedReturn } from '../../support/marker-records';
@@ -47,4 +50,29 @@ test('an original result retained for a bounded release-marker correction permit
     expect(pendingQuotaWriter(f.store,job)).toBeUndefined();
     returned.claimId = 'other-claim';
     expect(pendingQuotaWriter(f.store,job)).toBe(work);
+});
+
+test('a sealed plan settles only the exact originating quota writer and survives a restart', async () => {
+    const seal = 'e'.repeat(64);
+    const f = planningFixture(worker => Object.assign(worker, { quotaWriter: true, provider: 'codex', writerRouteSha256: seal }));
+    // Inject only the positive quota provider receipt. Acceptance still requires the sealed result,
+    // the original claim and an unchanged checkout. Each damaged binding below must reinstate the hold.
+    const proof = vi.spyOn(bound, 'readBoundResult').mockImplementationOnce(async (_delivery, _job, result, worker) =>
+        ({ workerId: worker.id, quotaWriter: true, boundWriterSha256: seal, nativeResultSha256: digest(result) }));
+    await f.step();
+    expect(proof).toHaveBeenCalledTimes(1);
+    f.reopen();
+    const step = f.job.steps[0], store = f.delivery.store;
+    expect(step).toMatchObject({ stage: 'plan', quotaWriter: true, boundWriterSha256: seal });
+    expect(pendingQuotaWriter(store, f.job)).toBeUndefined();
+    for (const fault of [{ boundWriterSha256: undefined }, { boundWriterSha256: 'b'.repeat(64) },
+        { workerId: 'other' }, { planningSha256: undefined }, { nativeResultSha256: 'a'.repeat(64) }]) {
+        const changed = { ...f.job, steps: [{ ...step, ...fault }] };
+        expect(pendingQuotaWriter(store, changed)?.id).toBe(step.workerId);
+    }
+    expect(assessDeliveryEligibility(store, f.job).eligible).toBe(true);
+    await f.step();
+    expect(f.job.stage, f.job.detail).toBe('implement');
+    await f.step();
+    expect(f.run.mock.calls.map(([role]) => role)).toEqual(['developer', 'lead', 'developer']);
 });

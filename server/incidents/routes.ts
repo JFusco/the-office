@@ -1,4 +1,7 @@
-import { actionFacts, type ActionStores } from './action-facts';
+import { actionFacts } from './action-facts';
+import { planningOwner } from './action-planning';
+import type { Store } from '../store/store';
+import type { SessionBridge } from '../workers/session-bridge';
 import { isDeepStrictEqual } from 'node:util';
 import { activeDisplayRepair, DISPLAY_PROBE, DISPLAY_PROJECT, displayIncident, isDisplayRecovery, knownDisplay } from './display-check';
 import { readDisplay } from './display-installation';
@@ -25,7 +28,8 @@ import { sanitizeObject } from '../office/security';
 
 export interface IncidentsRouteContext {
     /** `resumes`: the switch for automatic repair resumes; a context without one reads as never enabled and accepts no change. */
-    offices: { incidents: IncidentLedger; resumes?: ResumeControl; stores?(): ActionStores; fenced?(): boolean };
+    offices: { incidents: IncidentLedger; resumes?: ResumeControl; stores?(): ReadonlyMap<string, Store>;
+        sessions?: Pick<SessionBridge, 'forProject'>; fenced?(): boolean };
     /** The code this service loaded at start-up: its hash and every file's hash. */
     loadedRevision?: { hash: string; manifest: readonly { path: string; hash: string }[] };
     /** The release identity as it reads now; the service's own records when not given. */
@@ -142,8 +146,9 @@ export async function incidentsRoute(req: Request, url: URL, context: IncidentsR
         const now = (context.now ?? (() => new Date()))();
         const display = listed.some(i => i.cause.source === 'display-check') ? liveDisplay(context) : null;
         const active = display && records.find(activeDisplayRepair);
+        const owner = planningOwner(stores, context.offices.sessions);
         return json(sanitizeObject({ incidents: listed.map(incident => ({ ...incident,
-            actionFacts: actionFacts(incident, stores, now, active && active.id !== incident.id ? null : display) })) }));
+            actionFacts: actionFacts(incident, stores, now, active && active.id !== incident.id ? null : display, owner) })) }));
     }
     const evidence = /^\/api\/incidents\/(inc-[0-9a-f]{16})\/evidence$/.exec(url.pathname);
     if (evidence) {

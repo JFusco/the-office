@@ -21,6 +21,9 @@ import {enqueueRequest} from '../../scheduling/requests';
 import { conflictOnlyAssessment } from '../repairs/conflict-repair';
 import { holdReason } from '../../office/project-holds';
 import { handsOff, harnessDelivers } from '../harness/scope';
+import { acceptPlanRequest, planningRequest, proposedPlan } from './plan-handoff';
+import { planningCheckFailed, planningHoldError } from './stop-reason';
+import { REROUTE_FINDINGS } from './planning-reroute';
 import { approachApplies } from './approach-applies';
 import { findingsBlock, OPEN_FINDINGS_STOP } from '../findings/advisory';
 import { unownedFinding } from '../findings/unowned-findings';
@@ -77,8 +80,13 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
         job.steps.push({ stage: 'superseded-stage-result', result });
         throw new Error('Delivery ownership, candidate, hold or pause state changed during this stage; result retained for reconciliation');
     }
-    const boundWorker = currentBoundWorker(this,job,beforeWorkers);
-    const boundProof = boundWorker ? await readBoundResult(this,job,result,boundWorker,false) : undefined;
+    let boundWorker, boundProof;
+    try {
+        boundWorker = currentBoundWorker(this, job, beforeWorkers);
+        boundProof = boundWorker ? await readBoundResult(this, job, result, boundWorker, false) : undefined;
+    } catch (error) {
+        throw planningRequest(this, context) ? planningHoldError(error) : error;
+    }
     // A [skip release] package change is returned to its developer before any success write (#617).
     if (await returnMarkedCandidate(this, context)) return;
     const workerKnowledge = captureWorkerKnowledge(this.store, subject, job.key, originalStage, role, beforeWorkers, result, context.recoveredKnowledge);
@@ -127,6 +135,7 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
             throw new Error(gap);
         }
     }
+    const planning = proposedPlan(this, context, nativeProof);
     // A correction's retained approach is applied in its acceptance transaction.
     if (result.approach && !context.markerCorrection && approachApplies(this.store, job, result)) {
         const failedWorker = unresolvedWorkerFailure(this.store.state.workLog, job);
@@ -142,6 +151,7 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
             recordJobApproach(job, result.approach, role, failedWorker, handsOff(this.store), result);
         }
         catch (error) {
+            if (planning) throw planningCheckFailed(error, planning.evidence);
             const disposition = await retainBlockedRefusal(this, context, error, nativeProof);
             if (disposition) return disposition;
             job.steps.push({ ...nativeProof, stage: job.stage, result });
@@ -174,8 +184,8 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
         if (continuation || job.scopeRepairResumes?.length) throw new Error('Continuation cannot reroute its mandatory independent gates');
         if (!result.approach || result.receipts.length || result.paidRuns !== 0 || !['review', 'validate', 'lead-pr', 'implement'].includes(job.stage))
             throw new Error('A route change must precede work and include a reason, with no effects to replay');
-        if (result.findings.some(f => f.status !== 'verified'))
-            throw new Error('Resolve new findings before changing the route');
+        if (planning) { await acceptPlanRequest(this, context, planning); learn(true); return; }
+        if (result.findings.some(f => f.status !== 'verified')) throw new Error(REROUTE_FINDINGS);
         if (job.steps.filter(s => s.result.outcome === 'reroute' && s.result.commit === result.commit).length >= 3)
             throw new Error('Repeated approach changes need team reconciliation before another worker call');
         const reason = result.approach.reason, pickup = job.refusalPickup;

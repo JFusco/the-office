@@ -3,6 +3,7 @@ import { assertIssueOwner } from './issue-owner';
 import { commentMarkdown } from '../../comments/readable-comment';
 import { expectedAuthor } from '../../github/identity/office-authors';
 import { activeEffectId, harnessEffect } from '../harness/effect';
+import { protectedPlanning } from '../pipeline/planning-reroute';
 import type { Execute } from '../board/project-graphql';
 import type { Store } from '../../store/store';
 import type { TicketJob } from '../../../src/shared';
@@ -10,16 +11,22 @@ import type { StoppedCard } from '../../../src/contracts/stopped-card';
 
 export async function commentOnStop(store: Store, execute: Execute, job: TicketJob, card: StoppedCard, guard: () => void) {
     const key = `stopped-card:${card.id}:comment`, id = activeEffectId(store, `harness:${job.id}:${key}`);
+    if (protectedPlanning(job) && !store.getEffect(id)?.dispatchedAt) return false;
+    const assertCurrent = () => {
+        guard();
+        if (protectedPlanning(job)) throw new Error('A planning handoff cannot post a stopped-card comment.');
+    };
     const issue = Number(job.key.slice(3)), path = `repos/${card.repository}/issues/${issue}/comments`;
     const target = `https://github.com/${card.repository}/issues/${issue}`;
     const body = commentMarkdown({ headline: 'Delivery stopped', paragraphs: [`The Office moved this issue to Blocked during ${card.stage}.`, card.reason],
         needed: 'Joe can review the stop in the Office and choose the recovery shown for this ticket.', reference: `Office stop ${card.id}` });
     const read = () => readStopComment(store, execute, target, body, expectedAuthor(store, id, 'github-issue-comment'));
-    await harnessEffect(store, job, { key, operation: 'github-issue-comment', target, payload: { body }, assertCurrent:guard, guard: async () => { guard(); await assertIssueOwner(store, execute, job); guard(); }, readBack: read,
+    await harnessEffect(store, job, { key, operation: 'github-issue-comment', target, payload: { body }, assertCurrent, guard: async () => { guard(); await assertIssueOwner(store, execute, job); guard(); }, readBack: read,
         dispatch: async () => {
             await execute('gh', ['api', path, '--method', 'POST', '-f', `body=${body}`], { cwd: store.project.repo });
             return read();
         } });
+    return true;
 }
 
 export async function readStopComment(store: Store, execute: Execute, target: string, body: string, author: string, receipt?: unknown) {

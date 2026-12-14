@@ -1,5 +1,7 @@
 import { protectedAlertOriginal } from '../closeout/covered-alert/protect-original';
-import { hasUncertainEffects } from '../pipeline/github-delivery';
+import { isDeepStrictEqual } from 'node:util';
+import { hasUncertainEffects, type GitHubDelivery } from '../pipeline/github-delivery';
+import { clearPlanningOwner, protectedPlanning } from '../pipeline/planning-reroute';
 import { initialBacklog } from '../board/initial-backlog';
 import { pendingIssueAssignment } from '../../github/pending-issue-assignment';
 import { initialManualStart } from '../board/manual-start';
@@ -21,7 +23,8 @@ const pickupLane = (issue?: AssignedIssue) => issue?.pickupStatus?.trim().toLowe
  * A move to Backlog retires a stopped job after candidate cleanup. Any retained recovery branch
  * is recorded so a later move to the pickup lane can start fresh.
  */
-export async function retireBacklogged(store: Store, execute: typeof command, jobs: TicketJob[], assigned: AssignedIssue[]): Promise<string[]> {
+export async function retireBacklogged(store: Store, execute: typeof command, jobs: TicketJob[], assigned: AssignedIssue[],
+    sessions?: GitHubDelivery['sessionBridge']): Promise<string[]> {
     const retired: string[] = [];
     const handsOffProject = handsOff(store);
     const backlogDecision = (job: TicketJob) => {
@@ -51,20 +54,32 @@ export async function retireBacklogged(store: Store, execute: typeof command, jo
         const unpublished = !!push;
         let settlingPushId = !rejected.length && unsettled?.status === 'uncertain' ? unsettled.id : '';
         if (needsReconciliation(store, job, unpublished, settlingPushId)) continue;
+        const planning = protectedPlanning(job) ? structuredClone(job) : undefined;
         // Cleanup awaits Git and GitHub; a job requeued meanwhile is no longer this decision's to retire.
         const guard = () => {
             // The caller may pass only the jobs it may act on; identity is checked against the saved list.
             assertMayMutate(store, store.state.coordination?.jobs ?? jobs, job, head);
+            if (!!planning !== protectedPlanning(job) || planning && (!isDeepStrictEqual(job, planning) || !backlogDecision(job) ||
+                store.state.draining || !clearPlanningOwner(sessions?.forProject(store, planning.key), store.project.id, planning.key)))
+                throw new Error('Backlog retirement needs clear ownership of the original planning handoff');
             if (protectedAlertOriginal(store,job) || pickupPark(job) || !STOPPED.includes(job.status) || (unpublished && (job.branch !== branch || job.worktree !== worktree)) ||
                 needsReconciliation(store, job, unpublished, settlingPushId))
                 throw new Error(`${job.key} changed before Backlog retirement`);
         };
+        if (planning) {
+            try { guard(); await sessions?.refresh(); guard(); }
+            catch { continue; }
+        }
         if (push && !await readBackRejectedDraftPush(store, execute, job, push, guard))
             continue;
         settlingPushId = '';
         const removal = await removeCandidate(store, execute, job, guard, unpublished ? head : '', unpublished).catch(error => error instanceof Error ? error : new Error(String(error)));
         if (!STOPPED.includes(job.status) || protectedAlertOriginal(store,job) || pickupPark(job))
             continue; // Requeued while cleanup ran; nothing to record against this decision.
+        // An absent checkout needs no Git command, so removal may never have called the guard.
+        if (planning || protectedPlanning(job)) {
+            try { guard(); } catch { continue; }
+        }
         recordCandidateCleanup(store, job, removal);
         if (removal instanceof Error)
             continue; // The job stays visible, with the pending cleanup in the outbox.

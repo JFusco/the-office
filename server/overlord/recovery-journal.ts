@@ -1,6 +1,7 @@
 import { captureLearning } from '../knowledge/learning-events';
 import type { Store } from '../store/store';
 import type { RecoveryCase } from './recovery-cases';
+import { teachPlanning } from './planning-recovery';
 import { sourceLearning } from './source-learning';
 
 export type Outcome = { state: 'verified' | 'held' | 'waiting'; reason: string; proof?: string };
@@ -43,7 +44,12 @@ export function recheckCase(store: Store, item: RecoveryCase) {
 export function due(row: FollowUp | undefined, item: RecoveryCase, now: Date) {
     if (!row) return true;
     if (row.state === 'verified' || row.withdrawn) return false;
-    if (row.state === 'held') return row.evidence !== item.evidence;
+    if (row.state === 'held') {
+        // One material referral per planning stop. A changed account of the same episode
+        // cannot recast a worker mistake as a harness problem or supersede the first receipt.
+        if (row.route === 'planningWorker' || row.route === 'planningHarness') return false;
+        return row.evidence !== item.evidence;
+    }
     return row.state === 'waiting' && row.attempt < 3 && row.nextAt !== null && Date.parse(row.nextAt) <= +now;
 }
 
@@ -83,7 +89,9 @@ export function finishCases(store: Store, batch: FollowUp[], result: Outcome) {
                 reason: reason.replace(/[^ -~]/g, ' ').slice(0, 160), at: now.toISOString(),
                 nextAt: waiting ? new Date(+now + (2 ** row.attempt) * 300000).toISOString() : null });
         });
-        if (verified) {
+        if (result.state === 'held' && (first.route === 'planningWorker' || first.route === 'planningHarness'))
+            teachPlanning(store, first, first.route);
+        else if (verified) {
             const subject = { kind: first.route === 'reader' ? 'message' as const : 'maintenance' as const, id: first.id };
             const comparison = first.route === 'source' ? sourceLearning(store.state, batch, result.proof) : undefined;
             captureLearning(store, subject, '', 'overlord-reconciliation', first.key, {

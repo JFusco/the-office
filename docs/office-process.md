@@ -630,6 +630,28 @@ developer's note that its verification was unfinished once the review has settle
 QA disposition. A refusal names the findings that are missing
 (`server/jira-azure/qa/retest-dispositions.ts`).
 
+### Reviewed planning requests during GitHub implementation
+
+Before changing source on a hands-off job, the first developer can propose steps in a
+reviewed planning request. The harness verifies the worker result, ticket inputs,
+ownership and clean, unpublished checkout. A proposal can carry explicitly advisory
+open findings. Blocking or unclassified findings still stop the job. The stop retains
+counts and whether the pre-work checks passed, without copying the worker's narrative.
+
+The Lead reviews the proposal read-only in the next review slot. Only independent
+approval of the same proposal and inputs lets implementation continue. The returning
+developer receives the plan and advisory notes. The candidate still needs full
+technical review and independent validation. A plan approval earns no code review
+credit. A changed checkout, competing session or unverified result stops the handoff.
+The first writer reuses the verified In progress card. A later return after an actual
+implementation result follows the existing parking and pickup rules and keeps the review
+floor. A plan with a quota-bound writer counts only for its original sealed worker.
+
+The unfinished handoff cannot schedule a source-review retry, move a stopped card or
+post a stop comment. Existing writes still receive read-back. A sealed result reporting
+an unverified write keeps its receipt for reconciliation. Failed pre-work checks keep
+the original stop reason and cannot establish fault.
+
 ### GitHub technical review receipts
 
 An ordinary implementation handback in a hands-off GitHub project binds the
@@ -1325,6 +1347,12 @@ through the existing learning queue. For a shared source read, Harper receives t
 comparison identity, issue count and up to twelve issue numbers with known baseline gaps
 along with the count omitted. Every run must match the shared receipt. Keep the source
 review outstanding. A new observation cannot establish a historical write.
+For a rejected implementation plan the Overlord checks the ticket owner and retained finding
+counts. An active or uncertain owner prevents admission. Missing historical findings stay
+unclassified. A verified worker error goes to Harper for guidance and only a regression retaining an advisory-only
+rejection after successful pre-work checks can support a harness correction proposal. Both remain held, with the original job and retry
+schedule intact. Office continues to check for [external completion](#an-issue-closed-as-completed-retires-its-job).
+
 The [recovery status](./overlord.md#following-blocked-work) separates these decisions from
 the delivery and deployment authority below.
 
@@ -1350,7 +1378,12 @@ admission pause and escalates recurrence without attempting a second resume.
 
 Closing an issue as completed is the person's decision that the work is done. On observation the Office
 retires that issue's job from one provider read (`server/delivery/recovery/owner-completion/observe.ts`).
-It asks for no closing pull request, no ownership proof and no account of the earlier attempts. The rule
+It asks for no closing pull request or account of the earlier attempts. A rejected planning request
+also requires fresh, complete, clear ownership for that exact ticket before the read and again
+before retirement. Moving a protected ticket to Backlog also waits for clear ownership.
+Office checks ownership again before removing a retired planning checkout, even when cleanup
+runs in a later poll. A planning handoff cannot take the unstarted-job shortcut after the worker
+log is pruned. The rule
 covers a queued, blocked or interrupted job that has no pull request or merge of its own; a job with one
 is settled through that pull request, and a saved draft result that names a published pull request
 counts as one. It runs for every job the project may run, including a project in

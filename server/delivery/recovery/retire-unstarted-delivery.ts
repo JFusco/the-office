@@ -8,11 +8,13 @@ import type { Store } from '../../store/store';
 import { conflictingAlertAdmissionClaim } from '../intake/dependabot/admission-only-claim';
 import { alertIssueHasActiveOwner, captureWriterBinding, coveringDeliveryOwnsAlert, fixedWriterHandoff, trackedFirstWriter, trackingRow } from '../intake/dependabot/writer-observation';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
+import { protectedPlanning } from '../pipeline/planning-reroute';
 
 /** A source lifecycle change can retire an empty queue record, never attempted work. */
 export function unstartedDelivery(store: Store, job: TicketJob): boolean {
     return ['queued', 'working', 'blocked', 'interrupted'].includes(job.status) &&
-        ['implement', 'prepare-pr'].includes(job.stage) &&
+        // A rejected route is attempted work even after the worker log has aged out.
+        ['implement', 'prepare-pr'].includes(job.stage) && !protectedPlanning(job) &&
         !job.head && !job.worktree && !job.steps.length && !job.mergeAttempt && !job.mergeIntentId && !job.mergeCommit &&
         !job.boardUpdates?.length && !job.candidateRecovery && !job.candidateBase &&
         !job.implementationContinuation && !job.implementationRecovery && !job.discoveryRecovery &&

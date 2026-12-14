@@ -20,6 +20,7 @@ Each saved row contains `actions` for its open subjects. Use the project and dig
 | Recovery in progress | Follow the existing owner and its receipts. Keep a linked checkpoint visible with the original run. |
 | Uncertain provider action | Read the original target. After two confirmed GitHub hours misses, the Overlord investigates and Joe can approve a specific correction. |
 | Improvement proposal or unexplained stop | Check existing coverage or ask Ellis to investigate. A Harper reference indicates a learning opportunity alongside the operational decision. |
+| Rejected planning request | Verify the exact ticket owner. Wait for any active session. Incomplete findings cannot establish who was at fault. |
 | Current, unowned harness failure | Consider diagnosis after checking all guards for every subject. |
 
 The first positive check covers a request schema that a worker adapter rejected before dispatch. The rejection must match the current stage, provider, schema evidence and incident episode within the worker failure window. Other causes stay with the appropriate owner until the Office can verify their current state. A completed claim cannot establish the result of a provider read.
@@ -53,6 +54,7 @@ provider target, remedy or successful result.
 
 | Case | Evidence required |
 | --- | --- |
+| Rejected implementation plan | Fresh, clear ticket ownership, matching hands-off stop and complete pre-work finding counts |
 | Failed internal IT report | Same read-only assignment, answered reply and matching receipts without an outstanding write |
 | Native checkpoint | The original linked owner and accepted run with matching independent completion evidence |
 | Pre-worker source comparison failure | One shared read per admitted batch, matching workflow identity, complete saved packet and proof for every covered pair |
@@ -64,6 +66,18 @@ for changed evidence. An interrupted claim spends an attempt. The original exter
 is never repeated. A final verified disposition supplies one material learning opportunity
 to Harper. A case marked held records the missing decision or evidence. Inspect its reason
 before acting. An unsupported stop retains its existing owner and controls.
+
+For a rejected plan, inspect the subject action in `status`. The Overlord rechecks the
+ticket on each observation. A competing intake review, IT investigation, shared branch
+or checkout also prevents a learning handoff. An older rejection with missing findings stays visible without
+a repair claim, a lesson or a retry. When complete evidence shows blocking findings, the
+Office queues a single Harper review for worker guidance. A valid advisory-only request now goes straight to plan review. Only a regression
+that records an advisory-only rejection after verified pre-work checks could support a
+harness correction proposal. The local receipt remains
+held in both cases. A second account of the same stop cannot replace a recorded referral.
+The next independent stop can receive its own assessment. Another session's work can settle through the Office's existing
+[completed issue check](office-process.md#an-issue-closed-as-completed-retires-its-job)
+after ownership clears. No planning diagnosis writes to GitHub or grants a retry.
 
 Use `pause` to suspend wake admissions. Restore the previous passive plist or remove the
 private key to disable active recovery. Retain the journal, failed records and comparison
